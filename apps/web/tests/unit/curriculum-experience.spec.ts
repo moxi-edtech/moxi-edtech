@@ -83,3 +83,19 @@ test("the gated atomic class writer covers creation removal groups and evaluatio
  assert.match(page,/groupManagedSeparately=\{atomicEditSelected\}/);
  assert.match(editor,/!groupManagedSeparately && form.classificacao === "optativa"/);
 });
+
+test("atomic candidate is one coherent transaction and checks exact canonical cohort writer",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const baseline=readFileSync("../../supabase/migration_candidates/curriculum_template_first_atomic.sql","utf8");
+ const fixture=readFileSync("../../supabase/ops/tests/curriculum_director_policy_fixture.sql","utf8");
+ assert.equal((candidate.match(/^COMMIT;$/gm)??[]).length,1);
+ assert.equal((candidate.match(/^BEGIN;$/gm)??[]).length,1);
+ assert.equal((candidate.match(/^CREATE FUNCTION public\.curriculo_atomic_edit_v1\(/gm)??[]).length,1);
+ for(const tag of ["$preflight$","$group_preflight$","$expected_group$","$batch$","$body$"]) assert.equal(candidate.split(tag).length,3);
+ const expected=candidate.split("$expected_group$")[1];
+ const original=baseline.match(/CREATE OR REPLACE FUNCTION public\.curriculo_assign_cohort_group\([\s\S]*?AS \$batch\$([\s\S]*?)\$batch\$;/)?.[1];
+ const installed=fixture.match(/CREATE OR REPLACE FUNCTION public\.curriculo_assign_cohort_group\([\s\S]*?AS \$batch\$([\s\S]*?)\$batch\$;/)?.[1];
+ assert.ok(original);
+ assert.equal(expected,original);
+ assert.equal(installed,original);
+});
