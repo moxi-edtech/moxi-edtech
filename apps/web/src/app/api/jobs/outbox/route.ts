@@ -638,6 +638,53 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .maybeSingle();
   const escolaNome = escola?.nome ?? "Escola";
   if (escolaId !== event.escola_id) throw new Error("STUDENT_ACCESS_EVENT_SCOPE_MISMATCH");
+  if (payload.delivery_contract === 2) {
+    const notificationId = payload.notification_id;
+    if (typeof notificationId !== "string" || event.idempotency_key !== `student-access-delivery:${notificationId}`)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    const { data: notification, error: lookupError } = await admin.from("outbox_notificacoes")
+      .select("id,status,payload,created_at")
+      .eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).maybeSingle();
+    if (lookupError || !notification || (notification.payload as any)?.delivery_contract !== 2)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    if (notification.status === "sent") return;
+    if (notification.status !== "pending" || Date.parse(notification.created_at) + 30*86400000 <= Date.now())
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_UNAVAILABLE");
+    const {login} = await prepareStudentAccess(admin,escolaId,aluno.id);
+    const linked = Boolean(aluno.usuario_auth_id || aluno.profile_id);
+    const token = createActivationToken({escola_id:escolaId,escola_nome:escolaNome,
+      exp:Math.floor(Date.parse(notification.created_at)/1000)+30*86400,delivery_id:notificationId});
+    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://app.klasse.ao").replace(/\/$/, "");
+    if (!linked && (!token || !aluno.codigo_ativacao || !aluno.bi_numero?.trim()))
+      throw new Error("STUDENT_ACCESS_ACTIVATION_UNAVAILABLE");
+    const link = linked ? `${baseUrl}/login` :
+      `${baseUrl}/ativar-acesso?${new URLSearchParams({codigo:aluno.codigo_ativacao!,token:token!})}`;
+    const text = linked
+      ? `KLASSE — ${escolaNome}\nUtilizador: ${login}\nEntre com a sua senha. Se não a souber, contacte a Secretaria.\n${link}`
+      : `KLASSE — ${escolaNome}\nO seu convite de acesso está disponível. Confirme o BI para activar e obter a senha temporária.\n${link}`;
+    const destino = canal === "whatsapp" ? aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone : aluno.email?.trim() || aluno.encarregado_email?.trim();
+    let providerId: string | null = null;
+    if (!destino) throw new Error("STUDENT_ACCESS_CONTACT_MISSING");
+    if (canal === "email") {
+      const escape = (value:string) => value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      const sent = await sendMail({to:destino,subject:"KLASSE · Acesso ao Portal do Aluno",text,
+        html:`<p>${escape(text.slice(0,text.lastIndexOf("\n"))).replace(/\n/g,"<br>")}</p><p><a href="${escape(link)}">Aceder ao Portal do Aluno</a></p>`,
+        idempotencyKey:`student-access-delivery:${notificationId}`});
+      if (!sent.ok) throw new Error("STUDENT_ACCESS_EMAIL_FAILED");
+      providerId=sent.id ?? null;
+    } else {
+      const chatId = normalizeWhatsappChatId(destino);
+      if (!chatId) throw new Error("STUDENT_ACCESS_CONTACT_INVALID");
+      const provider=await getConnectedWahaProvider(admin,escolaId);
+      providerId=await sendWahaText(provider.session_name,chatId,text,notificationId);
+    }
+    const {error: persistError}=await admin.from("outbox_notificacoes").update({
+      status:"sent",mensagem_id:providerId,sent_at:new Date().toISOString(),processed_at:new Date().toISOString(),
+      error_message:null,payload:{delivery_contract:2, ...(linked ? {} : {codigo:aluno.codigo_ativacao})}
+    }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending");
+    if (persistError) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
+    return;
+  }
   const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
   const telefone = aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone || null;
   const token = createActivationToken({
@@ -660,7 +707,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
 
   const { data: outboxRows,error: notificationError } = await admin
     .from("outbox_notificacoes")
-    .select("id, request_id")
+    .select("id, request_id,payload")
     .eq("aluno_id", aluno.id)
     .eq("escola_id", escolaId)
     .eq("canal", canal)
@@ -672,6 +719,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const mensagem = `📚 KLASSE - ${escolaNome}\nAcesso liberado para ${aluno.nome}\nLogin: ${loginDisplay}\nCódigo: ${aluno.codigo_ativacao || ""}\nAtive em: ${activationLink}`;
 
   for (const row of outboxRows || []) {
+    if ((row.payload as any)?.delivery_contract === 2) continue;
     const {error: updateError} = await admin
       .from("outbox_notificacoes")
       .update({

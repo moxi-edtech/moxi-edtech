@@ -14,6 +14,11 @@ on:
       - 'supabase/migrations/20280126000500_student_registration_pending_conflict.sql'
       - 'apps/web/src/lib/student-integrity/provision-access.ts'
       - 'apps/web/tests/unit/student-access-reconciliation.spec.ts'
+      - 'apps/web/tests/unit/student-access-delivery-contract.spec.ts'
+      - 'apps/web/src/lib/activationLink.ts'
+      - 'apps/web/src/app/api/alunos/ativar-acesso/**'
+      - 'supabase/migrations/20280129063500_student_access_delivery_contract.sql'
+      - 'supabase/ops/tests/student_access_delivery_smoke.sql'
       - 'apps/web/src/app/api/jobs/auth-admin/route.ts'
       - 'apps/web/src/app/api/jobs/outbox/route.ts'
       - 'apps/web/src/app/api/escolas/**/alunos/invite/**'
@@ -39,7 +44,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify student access route wiring
-        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail

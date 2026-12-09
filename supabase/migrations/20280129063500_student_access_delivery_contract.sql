@@ -1,7 +1,14 @@
--- Candidate: promote to a uniquely allocated incremental migration after PG17
--- and authenticated-session validation. Preserve the canonical identity writer;
+-- PR #635: incremental student access delivery contract; PG17 sandbox tested.
+-- Preserve the canonical identity writer;
 -- close direct authenticated execution of the legacy lower-level writer.
 BEGIN;
+-- Fail closed against the exact declarations verified in both production and homologation.
+DO $baseline$
+BEGIN
+ IF md5(pg_get_functiondef('public.student_access_identity_v1(uuid,uuid,uuid)'::regprocedure)) <> 'b92c3ce3a3b419d84859c663831bc323'
+ OR md5(pg_get_functiondef('public.request_liberar_acesso(uuid,uuid[],text)'::regprocedure)) <> '04637e7442330ee055d7541edab15d18'
+ THEN RAISE EXCEPTION 'STUDENT_ACCESS_BASELINE_DRIFT'; END IF;
+END $baseline$;
 -- The existing school-wide identity fence serializes release and final binding.
 CREATE OR REPLACE FUNCTION internal.assert_student_access_capacity(p_escola_id uuid, p_additional integer)
 RETURNS void LANGUAGE plpgsql SET search_path TO '' AS $capacity$
@@ -31,11 +38,17 @@ RETURNS TABLE(aluno_id uuid, codigo_ativacao text, request_id uuid, enfileirado 
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $function$
 DECLARE
-  row record;
+  v_student record;
   v_request_id uuid := gen_random_uuid();
   v_additional integer;
+  v_notification uuid;
+  v_notification_status text;
+  v_code text;
+  v_attempts integer;
+  v_key text;
 BEGIN
   PERFORM internal.identity_school_authorize(p_escola_id);
+  IF NOT public.klasse_auth_session_live() THEN RAISE EXCEPTION 'STUDENT_ACCESS_SESSION_INVALID' USING ERRCODE='42501'; END IF;
   IF p_canal IS NULL OR p_canal NOT IN ('whatsapp','email','print') THEN
     RAISE EXCEPTION 'canal inválido' USING ERRCODE='22023';
   END IF;
@@ -62,24 +75,63 @@ BEGIN
       ORDER BY a.id;
     RETURN;
   END IF;
-  FOR row IN
-    SELECT * FROM public.liberar_acesso_alunos_v2(p_escola_id, ARRAY(
-      SELECT a.id FROM public.alunos a WHERE a.escola_id=p_escola_id AND a.id=ANY(p_aluno_ids)
-        AND a.deleted_at IS NULL AND NOT coalesce(a.acesso_bloqueado,false)
-        AND coalesce(a.status,'') NOT IN ('inativo','suspenso','transferido','desistente')
-      ORDER BY a.id
-    ), p_canal)
+  -- Remote channels deliver an invitation, never a temporary password.
+  -- Serialize per school and reuse a still-pending invitation for the same channel.
+  FOR v_student IN SELECT x.id, x.codigo_ativacao, x.bi_numero, x.usuario_auth_id, x.profile_id, x.email, x.encarregado_email, x.responsavel_contato, x.telefone_responsavel, x.encarregado_telefone
+    FROM public.alunos x
+    WHERE x.escola_id=p_escola_id AND x.id=ANY(p_aluno_ids)
+      AND x.deleted_at IS NULL AND NOT coalesce(x.acesso_bloqueado,false)
+      AND coalesce(x.status,'') NOT IN ('inativo','suspenso','transferido','desistente')
+      AND (NOT x.acesso_liberado OR x.usuario_auth_id IS NULL OR x.profile_id IS NULL)
+    ORDER BY x.id
   LOOP
-    PERFORM public.enqueue_outbox_event(
-      p_escola_id, 'auth_provision_student',
-      jsonb_build_object('aluno_id',row.aluno_id,'canal',p_canal,'actor_user_id',auth.uid()),
-      row.request_id,
-      'AUTH_PROVISION_USER:' || p_escola_id::text || ':' || row.aluno_id::text
-    );
-    aluno_id := row.aluno_id;
-    codigo_ativacao := row.codigo_ativacao;
-    request_id := row.request_id;
-    enfileirado := row.enfileirado;
+    -- A student without an existing identity needs BI to use self-service.
+    IF v_student.usuario_auth_id IS NULL AND v_student.profile_id IS NULL AND nullif(btrim(v_student.bi_numero),'') IS NULL THEN
+      CONTINUE;
+    END IF;
+    IF p_canal='email' AND coalesce(nullif(btrim(v_student.email),''),nullif(btrim(v_student.encarregado_email),'')) IS NULL THEN CONTINUE; END IF;
+    IF p_canal='whatsapp' AND coalesce(nullif(btrim(v_student.responsavel_contato),''),nullif(btrim(v_student.telefone_responsavel),''),nullif(btrim(v_student.encarregado_telefone),'')) IS NULL THEN CONTINUE; END IF;
+    v_notification := NULL;
+    v_notification_status := NULL;
+    SELECT n.id,n.request_id,n.status INTO v_notification,v_request_id,v_notification_status
+    FROM public.outbox_notificacoes n
+    WHERE n.escola_id=p_escola_id AND n.aluno_id=v_student.id AND n.canal=p_canal
+      AND n.payload->>'delivery_contract'='2'
+      AND ((n.status='sent' AND n.payload->>'codigo'=v_student.codigo_ativacao) OR (n.status='pending' AND EXISTS(
+        SELECT 1 FROM public.outbox_events ev
+        WHERE ev.escola_id=p_escola_id AND ev.dedupe_key='student-access-delivery:'||n.id::text
+          AND ev.event_type='auth_provision_student' AND ev.status IN ('pending','processing','failed')
+      )))
+      AND n.created_at>now()-interval '30 days'
+    ORDER BY n.created_at DESC LIMIT 1;
+    IF v_notification IS NULL THEN
+      v_request_id := gen_random_uuid();
+      v_code := v_student.codigo_ativacao;
+      -- Reuse an existing code only while this access is pending; never reset a password.
+      IF v_student.usuario_auth_id IS NULL AND v_student.profile_id IS NULL AND v_code IS NULL THEN
+        v_attempts := 0;
+        LOOP
+          v_attempts := v_attempts+1;
+          v_code := public.generate_activation_code();
+          BEGIN
+            UPDATE public.alunos SET codigo_ativacao=v_code WHERE id=v_student.id AND escola_id=p_escola_id;
+            EXIT;
+          EXCEPTION WHEN unique_violation THEN
+            IF v_attempts>=6 THEN RAISE; END IF;
+          END;
+        END LOOP;
+      END IF;
+      INSERT INTO public.outbox_notificacoes(escola_id,aluno_id,canal,status,request_id,payload)
+        VALUES(p_escola_id,v_student.id,p_canal,'pending',v_request_id,
+          jsonb_build_object('delivery_contract',2))
+        RETURNING id INTO v_notification;
+      v_key := 'student-access-delivery:'||v_notification::text;
+      INSERT INTO public.outbox_events(escola_id,event_type,dedupe_key,idempotency_key,payload,tenant_scope)
+        VALUES(p_escola_id,'auth_provision_student',v_key,v_key,
+          jsonb_build_object('aluno_id',v_student.id,'canal',p_canal,'actor_user_id',auth.uid(),
+            'notification_id',v_notification,'delivery_contract',2),'k12');
+    END IF;
+    aluno_id:=v_student.id; codigo_ativacao:=NULL; request_id:=v_request_id; enfileirado:=coalesce(v_notification_status<>'sent',true);
     RETURN NEXT;
   END LOOP;
 END;
@@ -157,4 +209,26 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('user_id',candidate,'email',login_email,'login',label,'nome',a.nome,'bound',bound);
 END $function$;
+-- Existing RLS allows staff to edit dossiers; do not let direct writes
+-- manufacture release flags or public activation codes. The trigger is INVOKER,
+-- so authenticated callers cannot spoof an executor through a session variable.
+CREATE OR REPLACE FUNCTION internal.guard_student_access_fields()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO '' AS $guard$
+BEGIN
+ IF current_user IN ('anon','authenticated') THEN
+   IF TG_OP='INSERT' THEN
+     IF NEW.acesso_liberado OR NEW.codigo_ativacao IS NOT NULL OR NEW.data_ativacao IS NOT NULL THEN
+       RAISE EXCEPTION 'STUDENT_ACCESS_WRITER_REQUIRED' USING ERRCODE='42501';
+     END IF;
+   ELSIF (NEW.acesso_liberado,NEW.codigo_ativacao,NEW.data_ativacao)
+     IS DISTINCT FROM (OLD.acesso_liberado,OLD.codigo_ativacao,OLD.data_ativacao) THEN
+     RAISE EXCEPTION 'STUDENT_ACCESS_WRITER_REQUIRED' USING ERRCODE='42501';
+   END IF;
+ END IF;
+ RETURN NEW;
+END $guard$;
+REVOKE ALL ON FUNCTION internal.guard_student_access_fields() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER aa_guard_student_access_fields
+BEFORE INSERT OR UPDATE ON public.alunos
+FOR EACH ROW EXECUTE FUNCTION internal.guard_student_access_fields();
 COMMIT;

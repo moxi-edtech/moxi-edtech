@@ -4,7 +4,6 @@ import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
 import { assertPortalAccess } from "@/lib/portalAccess";
-import { buildCredentialsEmail, sendMail } from "@/lib/mailer";
 import type { Database } from "~types/supabase";
 
 export async function POST(req: Request) {
@@ -29,8 +28,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Seleccione um método de entrega válido." }, { status: 400 });
     }
 
-    if (alunoIds.length === 0) {
-      return NextResponse.json({ ok: false, error: "Informe alunos para liberar" }, { status: 400 });
+    if (alunoIds.length === 0 || alunoIds.length > 50 || alunoIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+      return NextResponse.json({ ok: false, error: "Seleccione até 50 alunos válidos." }, { status: 400 });
     }
 
     const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdRequest);
@@ -60,20 +59,20 @@ export async function POST(req: Request) {
 
     if (rpcErr) {
       console.error("[student-access] request failed", { code: rpcErr.code, canal });
-      return NextResponse.json({ ok: false, error: "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : 400 });
+      return NextResponse.json({ ok: false, error: rpcErr.message === "PLAN_LIMIT" ? "O limite de licenças do plano foi atingido." : "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : rpcErr.message === "PLAN_LIMIT" ? 409 : 400 });
     }
 
     const rows = Array.isArray(rpcRes) ? rpcRes : [];
     const alunoIdsLiberados = rows.map((row: any) => row.aluno_id).filter(Boolean);
     let alunosMap = new Map<
       string,
-      { nome: string | null; email: string | null; codigo_ativacao: string | null; bi_numero: string | null }
+      { nome: string | null }
     >();
 
     if (alunoIdsLiberados.length > 0) {
       const { data: alunosData, error: alunosErr } = await s
         .from("alunos")
-        .select("id, nome, email, encarregado_email, codigo_ativacao, bi_numero")
+        .select("id, nome")
         .eq("escola_id", escolaId)
         .in("id", alunoIdsLiberados);
 
@@ -83,9 +82,6 @@ export async function POST(req: Request) {
             row.id,
             {
               nome: row.nome ?? null,
-              email: row.email ?? row.encarregado_email ?? null,
-              codigo_ativacao: row.codigo_ativacao ?? null,
-              bi_numero: row.bi_numero ?? null,
             },
           ])
         );
@@ -101,21 +97,20 @@ export async function POST(req: Request) {
       login?: string | null;
       senha?: string | null;
       error?: string | null;
-      delivery_status: "queued" | "ready_to_print" | "email_accepted" | "delivery_failed" | "requires_password_reset" | "not_delivered";
+      delivery_status: "queued" | "ready_to_print" | "invitation_sent" | "delivery_failed" | "requires_password_reset" | "not_delivered";
     }> = [];
 
     let activationFailed = false;
 
     for (const row of rows as any[]) {
-      const extra = alunosMap.get(row.aluno_id) || { nome: null, email: null, codigo_ativacao: null, bi_numero: null };
-      const codigo = extra.codigo_ativacao || row.codigo_ativacao || null;
+      const extra = alunosMap.get(row.aluno_id) || { nome: null };
       let login: string | null = null;
       let senha: string | null = null;
-      let status = "queued";
+      let status = canal !== "print" && !row.enfileirado ? "invitation_sent" : "queued";
       let error: string | null = null;
-      let deliveryStatus: (typeof detalhes)[number]["delivery_status"] = row.enfileirado && canal === "whatsapp" ? "queued" : "not_delivered";
+      let deliveryStatus: (typeof detalhes)[number]["delivery_status"] = canal === "print" ? "not_delivered" : row.enfileirado ? "queued" : "invitation_sent";
 
-      if (gerarCredenciais) {
+      if (gerarCredenciais && canal === "print") {
         {
           try {
             const result = await callAuthAdminJob(req, "activateStudentAccess", {
@@ -133,37 +128,6 @@ export async function POST(req: Request) {
             if (canal === "print") {
               deliveryStatus = login && senha ? "ready_to_print" : "requires_password_reset";
             }
-            // Only the selected email channel may send credentials.
-            if (canal === "email") {
-              deliveryStatus = !senha ? "requires_password_reset" : "delivery_failed";
-              if (!extra.email || !login || !senha) {
-                error = !senha ? "A conta já existe. Use Redefinir senha se necessário." : "E-mail do aluno ou encarregado indisponível.";
-              } else {
-              try {
-                const mail = buildCredentialsEmail({
-                  nome: extra.nome,
-                  email: extra.email,
-                  numero_processo_login: login,
-                  senha_temp: senha,
-                  escolaNome: escolaCfg.nome,
-                  loginUrl: process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL}/login` : null
-                });
-
-                const sent = await sendMail({
-                  idempotencyKey: `student-access:${row.request_id}:${row.aluno_id}`,
-                  to: extra.email,
-                  subject: mail.subject,
-                  html: mail.html,
-                  text: mail.text
-                });
-                deliveryStatus = sent.ok ? "email_accepted" : "delivery_failed";
-                if (!sent.ok) error = "Não foi possível enviar o e-mail. A conta foi liberada.";
-              } catch {
-                deliveryStatus = "delivery_failed";
-                error = "Não foi possível enviar o e-mail. A conta foi liberada.";
-              }
-              }
-            }
           } catch (activationError) {
             status = "activation_failed";
             activationFailed = true;
@@ -179,7 +143,7 @@ export async function POST(req: Request) {
         status,
         request_id: row.request_id,
         nome: extra.nome,
-        codigo_ativacao: canal === "print" ? null : codigo,
+        codigo_ativacao: null,
         login,
         senha,
         error,
@@ -189,7 +153,7 @@ export async function POST(req: Request) {
 
     const returned = new Set(detalhes.map(d => d.id));
     for (const id of alunoIds) {
-      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: "Aluno indisponível para liberação ou já liberado.", delivery_status: "not_delivered" });
+      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: "Aluno indisponível, já liberado ou sem BI/contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
     }
     const liberados = detalhes.filter((detalhe) => detalhe.status === "activated" || detalhe.status === "already_activated").length;
     const partial = activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));

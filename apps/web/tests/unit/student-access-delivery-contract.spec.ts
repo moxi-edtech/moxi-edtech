@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 const read=(p:string)=>readFileSync(new URL(p,import.meta.url),"utf8");
 
 test("print is a local preparation, not a notification or premature release",()=>{
- const source=read("../../../../supabase/migration_candidates/student_access_print_delivery.sql");
+ const source=read("../../../../supabase/migrations/20280129063500_student_access_delivery_contract.sql");
  const start=source.indexOf("IF p_canal = 'print' THEN");
- const stop=source.indexOf("  FOR row IN",start);
+ const stop=source.indexOf("  FOR v_student IN",start);
  assert.ok(start>=0&&stop>start);
  const print=source.slice(start,stop);
  assert.match(print,/a\.escola_id=p_escola_id/);
@@ -22,8 +22,8 @@ test("print is a local preparation, not a notification or premature release",()=
 
 test("delivery respects selection and does not reset existing passwords",()=>{
  const route=read("../../src/app/api/secretaria/alunos/liberar-acesso/route.ts");
- assert.match(route,/if \(canal === "email"\)/);
- assert.match(route,/sent\.ok \? "email_accepted" : "delivery_failed"/);
+ assert.match(route,/gerarCredenciais && canal === "print"/);
+ assert.doesNotMatch(route,/sendMail\(/);
  assert.match(route,/resetExistingPassword: false/);
  assert.match(route,/status: partial \? 207 : 200/);
  assert.match(route,/"Cache-Control": "no-store"/);
@@ -43,4 +43,44 @@ test("partial success preserves real printable credentials",()=>{
  assert.match(source,/item\.login && item\.senha/);
  assert.match(source,/requires_password_reset/);
  assert.doesNotMatch(source,/item\.senha \|\| "\*+"/);
+});
+
+test("new invitations are scoped, time limited and worker-owned",()=>{
+ const route=read("../../src/app/api/jobs/outbox/route.ts");
+ const auth=read("../../src/app/api/jobs/auth-admin/route.ts");
+ assert.match(route,/payload.delivery_contract === 2/);
+ assert.match(route,/student-access-delivery:/);
+ assert.match(route,/if \(!sent.ok\) throw new Error\("STUDENT_ACCESS_EMAIL_FAILED"\)/);
+ assert.match(auth,/verifyActivationToken\(activationToken\)/);
+ assert.match(auth,/\.eq\("escola_id",context.escola_id\)/);
+ assert.match(auth,/\.eq\("status","sent"\)/);
+ assert.match(auth,/\.filter\("payload->>codigo","eq",code\)/);
+});
+
+test("printing is isolated and uses text nodes, not the full student list",()=>{
+ const source=read("../../src/components/secretaria/AcessoPortalManager.tsx");
+ const print=read("../../src/lib/client/student-access-print.ts");
+ assert.match(source,/printStudentAccessCredentials\(liberados\)/);
+ assert.match(source,/printStudentAccessCredentials\(\[item\]\)/);
+ assert.doesNotMatch(source,/window\.print\(\)/);
+ assert.match(print,/el\.textContent = value/);
+ assert.doesNotMatch(print,/innerHTML|document\.write|localStorage|sessionStorage/);
+});
+test("activation token rejects tampering and expiry and preserves exact delivery ID",async()=>{
+ const previous=process.env.ACTIVATION_LINK_SECRET;
+ process.env.ACTIVATION_LINK_SECRET="fixture-only-token-secret";
+ try {
+  const {createActivationToken,verifyActivationToken}=await import(new URL("../../src/lib/activationLink.ts",import.meta.url).href);
+  const payload={escola_id:"fixture-school",escola_nome:"Fixture",delivery_id:"fixture-delivery",exp:Math.floor(Date.now()/1000)+60};
+  const token=createActivationToken(payload);
+  assert.ok(token);
+  assert.equal(verifyActivationToken(token)?.delivery_id,payload.delivery_id);
+  assert.equal(verifyActivationToken(token+".extra"),null);
+  assert.equal(verifyActivationToken(token.slice(0,-1)+(token.endsWith("A")?"B":"A")),null);
+  const expired=createActivationToken({...payload,exp:Math.floor(Date.now()/1000)-60});
+  assert.equal(verifyActivationToken(expired!),null);
+ } finally {
+  if(previous===undefined) delete process.env.ACTIVATION_LINK_SECRET;
+  else process.env.ACTIVATION_LINK_SECRET=previous;
+ }
 });
