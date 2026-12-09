@@ -9,5 +9,5 @@ export default async function Page({params,searchParams}:{params:Promise<{id:str
  const search=await searchParams;
  const query=daySchema.safeParse(search.date);
  const date=query.success&&query.data<=todayLuanda()?query.data:todayLuanda();
- return <ExpedienteWorkspace escolaId={access.escolaId} initialDate={date} portal="operacoes" initialHistory={search.view==="pendencias"} key={access.escolaId+":"+(search.view??"")}/>;
+ return <ExpedienteWorkspace escolaId={access.escolaId} initialDate={date} portal="operacoes" initialHistory={search.view==="pendencias"} key={access.escolaId+":"+date+":"+(search.view??"")}/>;
 }
