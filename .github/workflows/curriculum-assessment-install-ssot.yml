@@ -11,6 +11,8 @@ on:
       - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
       - "supabase/migration_candidates/curriculum_director_*"
       - "supabase/migration_candidates/curriculum_atomic_edit_v1.sql"
+      - "supabase/migration_candidates/curricular_language_transition_v1.sql"
+      - "supabase/ops/tests/curricular_language_transition_*.sql"
       - "supabase/ops/tests/curriculum_atomic_edit_assertions.sql"
       - "apps/web/tests/unit/curriculum-experience.spec.ts"
       - "supabase/ops/tests/curriculum_director_*"
@@ -163,3 +165,35 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_atomic_edit_assertions.sql
+
+  language-transition-postgres:
+    name: PostgreSQL 17 · language transition and versioned timetable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise exact transition and timetable writers on disposable PG17
+        run: |
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_writer_baseline.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_writer_authority_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curricular_language_transition_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_assertions.sql
