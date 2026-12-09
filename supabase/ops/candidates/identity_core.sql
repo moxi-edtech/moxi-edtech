@@ -6,8 +6,9 @@ REVOKE ALL ON SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role
 GRANT USAGE ON SCHEMA klasse_identity TO authenticated;
 -- Dedicated, non-login executor, not owner of any tables.
 CREATE ROLE klasse_identity_executor NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-GRANT USAGE ON SCHEMA klasse_identity,auth,public TO klasse_identity_executor;
-GRANT EXECUTE ON FUNCTION auth.uid() TO klasse_identity_executor;
+GRANT USAGE ON SCHEMA klasse_identity TO klasse_identity_executor;
+-- The installer may administer the role, but API principals cannot assume it.
+GRANT klasse_identity_executor TO CURRENT_USER WITH ADMIN TRUE, SET TRUE, INHERIT FALSE;
 
 -- Global, platform-owned catalogs. No tenant-customized definitions.
 CREATE TABLE klasse_identity.roles (
@@ -122,20 +123,37 @@ CREATE FUNCTION klasse_identity.scope_matches(p_scope text,p_school uuid,p_turma
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT CASE WHEN p_scope='school' THEN
    (p_turma IS NULL OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_school))
-   AND (p_td IS NULL OR EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.id=p_td AND td.escola_id=p_school AND (p_turma IS NULL OR td.turma_id=p_turma)))
+   AND (p_td IS NULL OR EXISTS(SELECT 1 FROM public.turma_disciplinas td
+      JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+      WHERE td.id=p_td AND td.escola_id=p_school AND (p_turma IS NULL OR td.turma_id=p_turma)))
  WHEN p_scope='teaching' THEN EXISTS(
    SELECT 1 FROM public.turma_disciplinas td
    JOIN public.professores p ON p.id=td.professor_id AND p.escola_id=td.escola_id AND p.profile_id=auth.uid()
-   JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
-   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo
+   JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
+   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.disciplina_id IS NOT NULL
      AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
    JOIN public.curso_curriculos c ON c.id=cm.curso_curriculo_id AND c.escola_id=td.escola_id
      AND c.status='published' AND c.ano_letivo_id=t.ano_letivo_id
-   WHERE td.id=p_td AND td.escola_id=p_school AND (p_turma IS NULL OR t.id=p_turma))
+   WHERE td.id=p_td AND td.escola_id=p_school AND (p_turma IS NULL OR t.id=p_turma)
+   -- Reject competing canonical offerings before ownership, as in the
+   -- teacher workspace. A duplicate professor identity is also ambiguous.
+   AND NOT EXISTS(SELECT 1 FROM public.professores other
+     WHERE other.escola_id=p.escola_id AND other.profile_id=p.profile_id AND other.id<>p.id)
+   AND NOT EXISTS(
+     SELECT 1 FROM public.turma_disciplinas conflict
+     JOIN public.curso_matriz cm2 ON cm2.id=conflict.curso_matriz_id AND cm2.escola_id=conflict.escola_id
+       AND cm2.ativo AND cm2.disciplina_id=cm.disciplina_id AND cm2.curso_id=t.curso_id AND cm2.classe_id=t.classe_id
+     JOIN public.curso_curriculos c2 ON c2.id=cm2.curso_curriculo_id AND c2.escola_id=conflict.escola_id
+       AND c2.status='published' AND c2.ano_letivo_id=t.ano_letivo_id
+     WHERE conflict.escola_id=td.escola_id AND conflict.turma_id=t.id AND conflict.id<>td.id
+   ))
  WHEN p_scope='class_direction' THEN EXISTS(
    SELECT 1 FROM public.turmas t JOIN public.professores p ON p.id=t.diretor_turma_id
      AND p.escola_id=t.escola_id AND p.profile_id=auth.uid()
-   WHERE t.id=p_turma AND t.escola_id=p_school
+   JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ativo AND y.arquivado_em IS NULL
+   WHERE t.id=p_turma AND t.escola_id=p_school AND t.session_id=t.ano_letivo_id
+     AND NOT EXISTS(SELECT 1 FROM public.professores other
+       WHERE other.escola_id=p.escola_id AND other.profile_id=p.profile_id AND other.id<>p.id)
      AND (p_td IS NULL OR EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.id=p_td AND td.turma_id=t.id AND td.escola_id=p_school)))
  ELSE false END
 $$;
@@ -179,6 +197,14 @@ $$;
 CREATE FUNCTION public.klasse_identity_preview_batch(p_school uuid,p_capabilities text[],p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  SELECT klasse_identity.decide_batch(p_school,p_capabilities,p_turma,p_td)
+$$;
+
+-- Hosted Supabase does not let the installer grant arbitrary privileges
+-- on auth schema. Read the signed request identity through a private,
+-- read-only helper owned by the installer; no actor ID input.
+CREATE FUNCTION klasse_identity.actor_uid() RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT auth.uid()
 $$;
 
 -- Private helper locks existing memberships without granting the executor
@@ -237,7 +263,7 @@ BEGIN
  OR (p_action IN ('suspend','close') AND (p_role IS NOT NULL OR p_assignment IS NOT NULL OR p_until IS NOT NULL))
  THEN RAISE EXCEPTION 'IDENTITY_INVALID_COMMAND' USING ERRCODE='22023'; END IF;
  -- Deny strangers before taking a school-wide lock.
- IF p_target=auth.uid() OR klasse_identity.live_member(p_school) IS NULL
+ IF p_target=klasse_identity.actor_uid() OR klasse_identity.live_member(p_school) IS NULL
  THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_school::text,0));
  actor_member:=klasse_identity.live_member(p_school);
@@ -249,7 +275,7 @@ BEGIN
  checked_at:=clock_timestamp();
  SELECT * INTO previous FROM klasse_identity.authority_events WHERE operation_id=p_operation;
  IF FOUND THEN
-   IF previous.actor_id<>auth.uid() OR previous.school_id<>p_school OR previous.membership_id<>target_member OR previous.action<>p_action
+   IF previous.actor_id<>klasse_identity.actor_uid() OR previous.school_id<>p_school OR previous.membership_id<>target_member OR previous.action<>p_action
    OR previous.reason<>p_reason OR (p_action='assign' AND NOT EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.id=previous.assignment_id AND a.role_code=p_role AND a.valid_until IS NOT DISTINCT FROM p_until))
    OR (p_action='revoke' AND (previous.assignment_id IS DISTINCT FROM p_assignment OR NOT EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.id=p_assignment AND a.role_code=p_role)))
    THEN RAISE EXCEPTION 'IDENTITY_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
@@ -276,7 +302,7 @@ BEGIN
     WHERE membership_id=target_member AND role_code=p_role AND revoked_at IS NULL AND superseded_at IS NULL AND valid_until<=checked_at
     RETURNING id INTO replaced_id;
    INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_from,valid_until,created_by,operation_id)
-    SELECT target_member,r.code,r.scope_kind,checked_at,p_until,auth.uid(),p_operation FROM klasse_identity.roles r WHERE r.code=p_role RETURNING id INTO result_id;
+    SELECT target_member,r.code,r.scope_kind,checked_at,p_until,klasse_identity.actor_uid(),p_operation FROM klasse_identity.roles r WHERE r.code=p_role RETURNING id INTO result_id;
    IF result_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_UNKNOWN_ROLE'; END IF;
  ELSIF p_action='revoke' THEN
    UPDATE klasse_identity.assignments SET revoked_at=checked_at WHERE id=p_assignment AND membership_id=target_member AND role_code=p_role AND revoked_at IS NULL AND superseded_at IS NULL RETURNING id INTO result_id;
@@ -294,7 +320,7 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'IDENTITY_TARGET_INACTIVE'; END IF;
  END IF;
  INSERT INTO klasse_identity.authority_events(school_id,actor_id,membership_id,action,assignment_id,operation_id,reason,replaced_assignment_id)
- VALUES(p_school,auth.uid(),target_member,p_action,result_id,p_operation,p_reason,replaced_id);
+ VALUES(p_school,klasse_identity.actor_uid(),target_member,p_action,result_id,p_operation,p_reason,replaced_id);
  RETURN result_id;
 END $$;
 CREATE FUNCTION public.klasse_identity_change(p_school uuid,p_target uuid,p_action text,p_role text,p_assignment uuid,p_operation uuid,p_reason text,p_until timestamptz DEFAULT NULL)
@@ -322,14 +348,14 @@ GRANT UPDATE (revoked_at,superseded_at) ON klasse_identity.assignments TO klasse
 GRANT UPDATE (revoked_at) ON klasse_identity.delegations TO klasse_identity_executor;
 GRANT UPDATE (state,changed_at) ON klasse_identity.membership_state TO klasse_identity_executor;
 GRANT USAGE ON SEQUENCE klasse_identity.authority_events_id_seq TO klasse_identity_executor;
-GRANT EXECUTE ON FUNCTION klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid),klasse_identity.can_delegate(uuid,text,timestamptz) TO klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION klasse_identity.actor_uid(),klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid),klasse_identity.can_delegate(uuid,text,timestamptz) TO klasse_identity_executor;
 CREATE POLICY executor_roles_read ON klasse_identity.roles FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_memberships_read ON klasse_identity.membership_state FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_assignments_read ON klasse_identity.assignments FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_delegations_read ON klasse_identity.delegations FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_events_read ON klasse_identity.authority_events FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_assignments_insert ON klasse_identity.assignments FOR INSERT TO klasse_identity_executor
- WITH CHECK(created_by=auth.uid() AND valid_until IS NOT NULL
+ WITH CHECK(created_by=klasse_identity.actor_uid() AND valid_until IS NOT NULL
  AND klasse_identity.can_delegate(membership_id,role_code,valid_until)
  AND EXISTS(SELECT 1 FROM klasse_identity.membership_state st WHERE st.membership_id=assignments.membership_id AND st.state='active')
  AND revoked_at IS NULL AND superseded_at IS NULL);
@@ -343,11 +369,14 @@ CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state F
  USING(klasse_identity.write_school(membership_id) IS NOT NULL AND state='active')
  WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND state IN ('suspended','closed'));
 CREATE POLICY executor_events_append ON klasse_identity.authority_events FOR INSERT TO klasse_identity_executor
- WITH CHECK(actor_id=auth.uid() AND school_id=klasse_identity.write_school(membership_id));
+ WITH CHECK(actor_id=klasse_identity.actor_uid() AND school_id=klasse_identity.write_school(membership_id));
+-- Set callable ACL while the installer still owns the function. ALTER
+-- OWNER transfers the existing ACL; the installer then loses SET privilege.
+GRANT EXECUTE ON FUNCTION klasse_identity.decide_batch(uuid,text[],uuid,uuid),klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
 GRANT CREATE ON SCHEMA klasse_identity TO klasse_identity_executor;
 ALTER FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) OWNER TO klasse_identity_executor;
 REVOKE CREATE ON SCHEMA klasse_identity FROM klasse_identity_executor;
-GRANT EXECUTE ON FUNCTION klasse_identity.decide_batch(uuid,text[],uuid,uuid),klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
+GRANT klasse_identity_executor TO CURRENT_USER WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview_batch(uuid,text[],uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;

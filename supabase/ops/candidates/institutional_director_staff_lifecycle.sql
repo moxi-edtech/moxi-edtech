@@ -79,6 +79,10 @@ CREATE OR REPLACE FUNCTION public.complete_school_staff_provision_v1(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE target_auth jsonb; target_role text;
 BEGIN
+ IF to_regclass('klasse_identity.membership_state') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=p_escola_id AND e.tenant_type='k12') THEN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_escola_id::text,0));
+ END IF;
  IF p_actor_id=p_user_id OR NOT klasse_presence_private.school_staff_authorized_v1(p_actor_id,p_escola_id,p_papel,'create') THEN
    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  PERFORM klasse_presence_private.require_institutional_staff_rollout_v1(p_escola_id,p_papel);
@@ -122,6 +126,10 @@ DECLARE
 BEGIN
  IF p_action IS NULL OR p_action NOT IN ('update','activate','deactivate') OR p_actor_id IS NULL THEN
   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF to_regclass('klasse_identity.membership_state') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=p_escola_id AND e.tenant_type='k12') THEN
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_escola_id::text,0));
+ END IF;
  -- Lock the actor in the same order as creation to fence concurrent role revocation.
  IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_actor_id AND p.deleted_at IS NULL) THEN
   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -129,6 +137,14 @@ BEGIN
  PERFORM 1 FROM public.escola_users e WHERE e.user_id=p_actor_id AND e.escola_id=p_escola_id FOR UPDATE;
  SELECT u.id,u.banned_until INTO uid,current_ban FROM auth.users u WHERE lower(u.email)=lower(trim(p_email)) FOR UPDATE;
  IF NOT FOUND OR uid=p_actor_id THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ -- No dual authority: managed memberships cannot be rewritten by the
+ -- old lifecycle while the stable-membership transition is incomplete.
+ IF to_regclass('klasse_identity.membership_state') IS NOT NULL THEN
+  IF EXISTS(SELECT 1 FROM public.escola_users eu JOIN klasse_identity.membership_state st ON st.membership_id=eu.id
+    WHERE eu.user_id=uid AND eu.escola_id=p_escola_id AND eu.tenant_type='k12') THEN
+   RAISE EXCEPTION 'IDENTITY_LIFECYCLE_TRANSITION_REQUIRED' USING ERRCODE='42501';
+  END IF;
+ END IF;
  SELECT * INTO target FROM public.profiles p WHERE p.user_id=uid AND p.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND OR target.role::text IN ('super_admin','global_admin')
    OR coalesce(target.global_role,'guest') NOT IN ('','guest')

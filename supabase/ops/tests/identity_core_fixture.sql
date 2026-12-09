@@ -11,9 +11,10 @@ CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users,dele
 CREATE TABLE public.escola_users(id uuid PRIMARY KEY,escola_id uuid REFERENCES public.escolas,user_id uuid REFERENCES auth.users,tenant_type text DEFAULT 'k12',UNIQUE(escola_id,user_id));
 CREATE TABLE klasse_presence_private.school_staff_suspensions(school_id uuid,user_id uuid,PRIMARY KEY(school_id,user_id));
 CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,profile_id uuid);
-CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ativo boolean,arquivado_em timestamptz);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid,session_id uuid);
 CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo_id uuid);
-CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curriculo_id uuid,ativo boolean,curso_id uuid,classe_id uuid);
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curriculo_id uuid,ativo boolean,curso_id uuid,classe_id uuid,disciplina_id uuid);
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
 GRANT USAGE ON SCHEMA public,auth TO authenticated;
 INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');

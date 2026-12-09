@@ -296,4 +296,13 @@ sql(f"delete from auth.sessions where user_id='{itarget}'")
 code,res=rpc("klasse_identity_preview",bt,other)
 assert code==200 and res["candidate_allowed"] is False,(code,res)
 assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="2"
+# Existing canonical service writer refuses to delete or rewrite a managed
+# membership before lifecycle cutover. No shadow grant is used as permission.
+legacy_manager_email=f"identity-legacy-{uuid.uuid4().hex[:12]}@example.invalid"
+legacy_manager,_=create(legacy_manager_email,ia)
+sql(f"update public.profiles set role='admin' where user_id='{legacy_manager}'; insert into public.escola_users(escola_id,user_id,papel) values('{ia}','{legacy_manager}','admin')")
+for action in ("update","deactivate","activate"):
+    code,res=rpc("school_staff_lifecycle_v1",service,{"p_actor_id":legacy_manager,"p_escola_id":ia,"p_email":actor_email,"p_action":action,"p_papel":"secretaria" if action=="update" else None},service)
+    assert code>=400 and res.get("message")=="IDENTITY_LIFECYCLE_TRANSITION_REQUIRED",(code,res)
+assert sql(f"select count(*) from public.escola_users where id='{actor_mem}'")=="1"
 print("PASS Identity Core real JWT delegation, batch, local suspension, revoked session and audit")
