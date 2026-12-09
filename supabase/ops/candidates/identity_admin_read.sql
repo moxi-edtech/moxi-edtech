@@ -249,14 +249,9 @@ BEGIN
    RAISE EXCEPTION 'IDENTITY_PROFILE_INVALID' USING ERRCODE='22023';
  END IF;
  IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
-   -- Serializes this command's exact contact-identifier checks. A competing
-   -- writer already in flight is an optimistic conflict, never an indefinite
-   -- lock wait (PostgREST would hold the request until the client timeout).
-   -- Other legacy phone writers must converge before declaring global alias
-   -- uniqueness.
-   IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0)) THEN
-     RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001';
-   END IF;
+   -- Serializes this command's exact contact-identifier checks. Other legacy
+   -- phone writers must converge before declaring global alias uniqueness.
+   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0));
    IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
      RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
    END IF;
