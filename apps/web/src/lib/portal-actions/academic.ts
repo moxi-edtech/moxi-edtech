@@ -16,6 +16,7 @@ export type AcademicActionCounts = {
   provas: number | null;
   fechos: number | null;
   academicAuthorized: boolean;
+  examAuthorized: boolean;
 };
 
 export function isActionCount(value: unknown): value is number {
