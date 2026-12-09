@@ -810,7 +810,7 @@ export default function DocumentosOficiaisBatchClient() {
                   job.status === "FAILED" ? "bg-rose-50 text-rose-700" :
                   "bg-amber-50 text-amber-700"
                 }`}>
-                  {job.status}
+                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : job.status}
                 </span>
                 {job.download_url && (
                   <a
@@ -820,7 +820,7 @@ export default function DocumentosOficiaisBatchClient() {
                     <Download size={12} /> ZIP
                   </a>
                 )}
-                {job.status === "FAILED" && (
+                {job.status === "FAILED" && !job.cancel_requested_at && (
                   <button
                     onClick={() => handleRetry(job.id)}
                     disabled={retryingJobId === job.id}
