@@ -25,7 +25,7 @@ def actor(role,school):
     assert code==200,code
     return uid,result["access_token"]
 def denied(result):assert result[0] in (400,401,403,404),result[0]
-def stale(result):assert result[0]>=400 and result[1].get("code")=="40001",(result[0],result[1].get("code"))
+def stale(result):assert result[0]==409 and result[1].get("code")=="PT409" and result[1].get("message")=="TEACHER_PROPOSAL_CHANGED",(result[0],result[1])
 school,foreign,year,t,c,cl,cv,mx,dc,academic,teacher,slot,room=(ident(i) for i in range(1,14))
 sql(f"""
 INSERT INTO public.escolas VALUES('{school}','activa',true,false,true,'{{}}'),('{foreign}','activa',true,false,true,'{{}}');
@@ -63,10 +63,13 @@ confirm="/rest/v1/rpc/school_teacher_confirm_proposal_v1"
 body={**params,"p_turma":t,"p_matrix":mx,"p_professor":academic}
 sql(f"UPDATE public.teachers SET turnos_disponiveis=ARRAY['Noite'] WHERE id='{teacher}'")
 stale(call(confirm,admin,body))
+assert sql(f"SELECT count(*) FROM public.turma_disciplinas WHERE turma_id='{t}' AND professor_id IS NOT NULL")=="0"
+assert sql(f"SELECT count(*) FROM public.turma_disciplinas_professores WHERE turma_id='{t}'")=="0"
 sql(f"UPDATE public.teachers SET turnos_disponiveis=ARRAY['Manhã'] WHERE id='{teacher}'")
 code,result=call(confirm,admin,body);assert code==200 and len(result)==1,(code,result)
 code,result=call(snapshot,admin,params);assert code==200 and result["needs"][0]["professor_id"]==academic,(code,result)
 stale(call(confirm,admin,body))
+assert sql(f"SELECT count(*) FROM public.turma_disciplinas_professores WHERE turma_id='{t}' AND professor_id='{academic}'")=="1"
 sql(f"DELETE FROM auth.sessions WHERE user_id='{uid}'")
 denied(call(snapshot,admin,params))
 assert sql("SELECT count(*) FROM public.horario_versoes")=="0"

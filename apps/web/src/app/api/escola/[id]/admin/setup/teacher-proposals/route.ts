@@ -17,6 +17,6 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
  if(!permission.allowed)return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
  const {data,error}=await (supabase as any).rpc("school_teacher_proposals_v1",{p_escola_id:access.escolaId,p_year:parsed.data.year,p_turma:parsed.data.turma});
  if(error||!data?.ok||data.turmaId!==parsed.data.turma||data.yearId!==parsed.data.year||!Array.isArray(data.items))
- return NextResponse.json({ok:false,error:"Não foi possível confirmar as propostas. Actualize a turma."},{status:error?.code==="42501"?403:error?.code==="40001"?409:503});
+ return NextResponse.json({ok:false,error:"Não foi possível confirmar as propostas. Actualize a turma."},{status:error?.code==="42501"?403:(error?.code==="40001"||error?.code==="PT409")?409:503});
  return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
 }

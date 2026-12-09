@@ -44,7 +44,7 @@ BEGIN
  RESET ROLE;
  UPDATE public.teachers SET turnos_disponiveis=ARRAY['Noite'] WHERE id=te;
  SET LOCAL ROLE authenticated;
- BEGIN PERFORM public.school_teacher_confirm_proposal_v1(s,y,t,mx,pr);RAISE EXCEPTION 'STALE_SHIFT_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ BEGIN PERFORM public.school_teacher_confirm_proposal_v1(s,y,t,mx,pr);RAISE EXCEPTION 'STALE_SHIFT_ACCEPTED';EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'TEACHER_PROPOSAL_CHANGED' THEN RAISE; END IF; END;
  RESET ROLE;
  UPDATE public.teachers SET turnos_disponiveis=ARRAY['Manhã'] WHERE id=te;
  SET LOCAL ROLE authenticated;

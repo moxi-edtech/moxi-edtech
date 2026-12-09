@@ -188,7 +188,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     if (rpcErr) {
       const msg = rpcErr.message || 'Falha ao atribuir professor'
       const status =
-        rpcErr.code==='40001' ? 409 : rpcErr.code==='42501' ? 403 :
+        (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
           ? 404
           : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('QUADRO_CONFLICT') || msg.includes('ALREADY_ASSIGNED') || msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')

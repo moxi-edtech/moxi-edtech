@@ -434,7 +434,7 @@ BEGIN
  AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
  WHERE t.escola_id=p_escola_id AND t.id=p_turma AND y.id=p_year AND y.ativo AND y.arquivado_em IS NULL
  AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
- IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_SCOPE' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_SCOPE' USING ERRCODE='PT409'; END IF;
  WITH targets AS MATERIALIZED (
   SELECT td.curso_matriz_id,cm.disciplina_id,dc.nome,coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal) carga
   FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
@@ -493,6 +493,8 @@ GRANT EXECUTE ON FUNCTION public.school_teacher_proposals_v1(uuid,uuid,uuid) TO 
 
 -- Confirmation revalidates the actual current suggestion under the existing
 -- assignment/schedule locks and delegates all DML to the canonical writer.
+-- PT409 represents a business conflict, not a retryable serialization failure.
+-- PostgREST can automatically retry 40001 and hide a deterministic conflict.
 CREATE FUNCTION public.school_teacher_confirm_proposal_v1(p_escola_id uuid,p_year uuid,p_turma uuid,p_matrix uuid,p_professor uuid)
 RETURNS TABLE(mode text,disciplina_id uuid,professor_profile_id uuid,carga_atual integer,carga_maxima integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $confirm_proposal$
@@ -502,21 +504,30 @@ BEGIN
  OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
  THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_FORBIDDEN' USING ERRCODE='42501'; END IF;
  PERFORM public.horario_assert_writer(p_escola_id);
- PERFORM pg_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0));
- PERFORM public.horario_guard_row_lock(p_escola_id);
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0)) THEN
+   RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409';
+ END IF;
+ BEGIN
+   PERFORM public.horario_guard_row_lock(p_escola_id);
+ EXCEPTION WHEN serialization_failure THEN
+   IF SQLERRM LIKE 'HORARIO_RETRY:%' THEN
+     RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409';
+   END IF;
+   RAISE;
+ END;
  PERFORM 1 FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL FOR SHARE;
- IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409'; END IF;
  PERFORM 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year
  AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409'; END IF;
  PERFORM 1 FROM public.teachers te JOIN public.professores pr ON pr.escola_id=te.escola_id AND pr.profile_id=te.profile_id
  WHERE pr.escola_id=p_escola_id AND pr.id=p_professor FOR SHARE OF te,pr;
- IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409'; END IF;
  v_plan:=public.school_teacher_proposals_v1(p_escola_id,p_year,p_turma);
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v_plan->'items') item
    CROSS JOIN LATERAL jsonb_array_elements(item->'candidates') c
    WHERE item->>'matrixId'=p_matrix::text AND c->>'professorId'=p_professor::text)
- THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'TEACHER_PROPOSAL_CHANGED' USING ERRCODE='PT409'; END IF;
  RETURN QUERY SELECT * FROM public.assign_professor_turma_disciplina_atomic(p_escola_id,p_turma,p_matrix,p_professor,NULL,NULL);
 END $confirm_proposal$;
 REVOKE ALL ON FUNCTION public.school_teacher_confirm_proposal_v1(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -538,7 +549,7 @@ BEGIN
  AND NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role IN ('super_admin','global_admin'))
  THEN RAISE EXCEPTION 'PLANNING_FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT y.ano INTO v_year FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL;
- IF NOT FOUND THEN RAISE EXCEPTION 'PLANNING_SCOPE' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'PLANNING_SCOPE' USING ERRCODE='PT409'; END IF;
  IF (SELECT count(*) FROM public.turmas t WHERE t.escola_id=p_escola_id AND (t.session_id=p_year OR t.ano_letivo_id=p_year))>150
  OR (SELECT count(*) FROM public.horario_slots WHERE escola_id=p_escola_id)>500
  OR (SELECT count(*) FROM public.teachers WHERE escola_id=p_escola_id)>500

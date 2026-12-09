@@ -13,4 +13,6 @@ test("teacher proposals use read-only preview and explicit canonical confirmatio
  assert.match(panel,/Confirma a atribuição/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(panel,/restrições ou preferências de horário/);
+ assert.match(preview,/PT409/);
+ assert.match(writer,/PT409/);
 });
