@@ -9,6 +9,7 @@ import {
   OperationalTableFilterBar,
   OperationalTablePagination,
 } from "@/components/ui/OperationalTableStates";
+import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { formatDateTime } from "@/lib/formatters";
 
 type Approval = {
@@ -24,7 +25,8 @@ type Approval = {
 type Decision = "approve" | "reject";
 const PAGE_SIZE = 10;
 
-export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountChange?: (count: number | null) => void } = {}) {
+export default function DocumentosAprovacoesQueue({ onCountChange, escolaId, userId }: { onCountChange?: (count: number | null) => void; escolaId?: string; userId?: string } = {}) {
+  const scopeQuery = academicDecisionQuery(escolaId, userId).toString();
   const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +50,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetch(`/api/secretaria/documentos/aprovacoes?${new URLSearchParams({ page: String(page), q: query })}`, {
+      const response = await fetch(`/api/secretaria/documentos/aprovacoes?${new URLSearchParams({ page: String(page), q: query })}${scopeQuery ? `&${scopeQuery}` : ""}`, {
         cache: "no-store", signal: controller.signal,
       });
       const json = await response.json().catch(() => null);
@@ -65,7 +67,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [onCountChange, page, query]);
+  }, [onCountChange, page, query, scopeQuery]);
 
   useEffect(() => {
     void load();
@@ -87,7 +89,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     setActionError(null);
     const selectedId = selected.id;
     try {
-      const response = await fetch("/api/secretaria/documentos/aprovacoes", {
+      const response = await fetch(`/api/secretaria/documentos/aprovacoes${scopeQuery ? `?${scopeQuery}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pedidoId: selectedId, decision, ...(decision === "reject" ? { motivo: reason.trim() } : {}) }),
@@ -97,6 +99,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
       setItems((current) => current.filter((entry) => entry.id !== selectedId));
       setFeedback(json.message || "Decisão registada.");
       setSelected(null);
+      window.dispatchEvent(new Event("klasse:portal-decision-updated"));
       await load();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Não foi possível concluir a decisão.");
