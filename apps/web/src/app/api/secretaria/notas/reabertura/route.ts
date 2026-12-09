@@ -6,8 +6,8 @@ import { requireRoleInSchool } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-const ROLES = ["secretaria", "admin_secretaria", "admin_escola", "admin", "staff_admin", "admin_financeiro"] as const;
-  const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().max(1000).nullable().optional() });
+const ROLES = ["secretaria", "admin_secretaria", "admin_escola", "admin", "staff_admin", "admin_financeiro", "diretor"] as const;
+  const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().max(1000).nullable().optional(), duracao_horas: z.number().int().min(1).max(24).optional() });
 
 export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
@@ -18,20 +18,25 @@ export async function GET(req: Request) {
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
   const requestedStatus = new URL(req.url).searchParams.get("status") ?? "PENDENTE";
-  if (requestedStatus !== "PENDENTE" && requestedStatus !== "APROVADO") {
+  if (!["PENDENTE", "APROVADO", "HISTORICO"].includes(requestedStatus)) {
     return NextResponse.json({ ok: false, error: "Estado inválido." }, { status: 400 });
   }
-  const { data, error, count } = await supabase.from("excecoes_pauta").select("id, turma_id, disciplina_id, trimestre, status, motivo, expira_em, created_at, solicitado_por", { count: "exact" }).eq("escola_id", escolaId).eq("status", requestedStatus).order("created_at", { ascending: true }).limit(100);
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  const now = new Date().toISOString();
+  let query = supabase.from("excecoes_pauta").select("id, turma_id, disciplina_id, trimestre, status, motivo, expira_em, created_at, solicitado_por", { count: "exact" }).eq("escola_id", escolaId).order("created_at", { ascending: requestedStatus === "PENDENTE" }).limit(100);
+  query = requestedStatus === "HISTORICO" ? query.or(`status.in.(REJEITADO,EXPIRADO),and(status.eq.APROVADO,expira_em.lte.${now})`) : query.eq("status", requestedStatus);
+  if (requestedStatus === "APROVADO") query = query.gt("expira_em", now);
+  const { data, error, count } = await query;
+  if (error) { console.error("[reabertura] lookup failed", error); return NextResponse.json({ ok: false, error: "Não foi possível consultar as exceções. Tente novamente." }, { status: 500 }); }
   const rows = data ?? [];
   const turmaIds = [...new Set(rows.map((item: any) => item.turma_id))];
   const disciplinaIds = [...new Set(rows.map((item: any) => item.disciplina_id))];
   const userIds = [...new Set(rows.map((item: any) => item.solicitado_por).filter(Boolean))];
-  const [{ data: turmas }, { data: disciplinas }, { data: profiles }] = await Promise.all([
-    turmaIds.length ? supabase.from("turmas").select("id, nome").eq("escola_id", escolaId).in("id", turmaIds) : Promise.resolve({ data: [] }),
-    disciplinaIds.length ? supabase.from("disciplinas_catalogo").select("id, nome").eq("escola_id", escolaId).in("id", disciplinaIds) : Promise.resolve({ data: [] }),
-    userIds.length ? supabase.from("profiles").select("user_id, nome").eq("escola_id", escolaId).in("user_id", userIds) : Promise.resolve({ data: [] }),
+  const [{ data: turmas, error: turmaError }, { data: disciplinas, error: disciplinaError }, { data: profiles, error: profileError }] = await Promise.all([
+    turmaIds.length ? supabase.from("turmas").select("id, nome").eq("escola_id", escolaId).in("id", turmaIds) : Promise.resolve({ data: [], error: null }),
+    disciplinaIds.length ? supabase.from("disciplinas_catalogo").select("id, nome").eq("escola_id", escolaId).in("id", disciplinaIds) : Promise.resolve({ data: [], error: null }),
+    userIds.length ? supabase.from("profiles").select("user_id, nome").eq("escola_id", escolaId).in("user_id", userIds) : Promise.resolve({ data: [], error: null }),
   ]);
+  if (turmaError || disciplinaError || profileError) return NextResponse.json({ok:false,error:"Não foi possível identificar os vínculos dos pedidos. Tente novamente."},{status:503});
   const turmaNames = new Map((turmas ?? []).map((row: any) => [row.id, row.nome]));
   const disciplinaNames = new Map((disciplinas ?? []).map((row: any) => [row.id, row.nome]));
   const profileNames = new Map((profiles ?? []).map((row: any) => [row.user_id, row.nome]));
@@ -52,8 +57,8 @@ export async function PATCH(req: Request) {
       (!parsed.data.motivo_decisao || parsed.data.motivo_decisao.trim().length < 5)) {
     return NextResponse.json({ ok: false, error: "Indica o motivo da decisão (mínimo 5 caracteres)." }, { status: 400 });
   }
-  const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao || null, expira_em: parsed.data.status === "APROVADO" ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+  const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao || null, expira_em: parsed.data.status === "APROVADO" ? new Date(Date.now() + (parsed.data.duracao_horas ?? 24) * 60 * 60 * 1000).toISOString() : new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
+  if (error) { console.error("[reabertura] decision failed", error); return NextResponse.json({ok:false,error:error.code === "42501" ? "Não tem autorização para esta decisão ou o pedido já não é válido." : "Não foi possível guardar a decisão. Actualize a lista antes de repetir."},{status:error.code === "42501" ? 403 : 500}); }
   if (!data) return NextResponse.json({ ok: false, error: "Solicitação não encontrada ou já decidida." }, { status: 409 });
   return NextResponse.json({ ok: true, item: data });
 }
