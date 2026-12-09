@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'supabase/ops/candidates/academic_support_authority.sql'
+      - 'supabase/ops/candidates/academic_support_http_conflict.sql'
+      - 'supabase/scripts/build_academic_support_conflict_migration.py'
+      - 'supabase/migrations/*_academic_support_http_conflict.sql'
       - 'supabase/ops/tests/academic_support_authority_pg17.sql'
       - 'supabase/scripts/build_academic_support_migration.py'
       - 'supabase/migrations/*_academic_support_authority.sql'
@@ -39,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 supabase/scripts/build_academic_support_migration.py
+          python3 supabase/scripts/build_academic_support_conflict_migration.py
           node scripts/ci/check-supabase-migration-ledger.mjs
       - name: PostgreSQL 17 authority and mutation boundary
         run: |
@@ -48,5 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: academic-support-incremental-migration
-          path: supabase/migrations/*_academic_support_authority.sql
+          path: |
+            supabase/migrations/*_academic_support_authority.sql
+            supabase/migrations/*_academic_support_http_conflict.sql
           if-no-files-found: error
