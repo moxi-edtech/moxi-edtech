@@ -8,21 +8,6 @@ CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curric
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
 
 -- Mirrors the school-access helper inspected on hosted Supabase; fixture only.
-CREATE FUNCTION public.safe_auth_uid()
-RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='public' AS $$
-DECLARE v_sub text;
-BEGIN
- v_sub:=nullif(current_setting('request.jwt.claim.sub',true),'');
- IF v_sub IS NOT NULL THEN
-   BEGIN RETURN v_sub::uuid; EXCEPTION WHEN others THEN v_sub:=NULL; END;
- END IF;
- BEGIN
-   v_sub:=nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub';
-   RETURN v_sub::uuid;
- EXCEPTION WHEN others THEN RETURN NULL;
- END;
-END;
-$$;
 CREATE FUNCTION public.has_access_to_escola_fast(p_escola_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='public' AS $$
  SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() LIMIT 1)

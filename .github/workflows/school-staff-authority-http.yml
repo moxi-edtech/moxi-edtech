@@ -74,7 +74,6 @@ jobs:
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_core_http_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
-          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
