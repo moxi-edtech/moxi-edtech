@@ -727,7 +727,22 @@ test("Admission checkout is exactly pinned, fiscal freeze and write boundaries r
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(path.split("/").at(-1)));
   assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Admission checkout migration differs")));
-  assert.ok(checkFiscalAndSchemaScope([path], () => content.replace("SECURITY INVOKER SET search_path", "SECURITY DEFINER SET search_path")).some(x => x.includes("missing guard")));
+  const declaration = /(\)\s+RETURNS jsonb LANGUAGE plpgsql )SECURITY INVOKER SET search_path=''( AS \$checkout\$)/;
+  assert.ok(declaration.test(content), "fixture must match the actual named RPC header");
+  const changed = content.replace(declaration, "$1SECURITY DEFINER SET search_path=''$2");
+  assert.notEqual(changed, content);
+  for (const candidate of [
+    changed,
+    "-- SECURITY INVOKER SET search_path=''\n" + changed,
+    "/* SECURITY INVOKER SET search_path='' */\n" + changed,
+    content.replace(declaration, "$1SECURITY INVOKER SET search_path=public$2"),
+    content.replace(declaration, "$1$2"),
+    content + "\n" + content.slice(content.indexOf("CREATE OR REPLACE FUNCTION public.admissao_checkout_financeiro_v1"), content.indexOf("DECLARE\n c public.candidaturas"))
+  ]) {
+    const violations = checkFiscalAndSchemaScope([path], () => candidate);
+    assert.ok(violations.some(x => x.includes("effective SECURITY INVOKER RPC declaration")), "effective header must fail");
+    assert.ok(violations.some(x => x.includes("Admission checkout migration differs")), "hash must fail independently");
+  }
   for (const extra of ["UPDATE public.pagamentos SET valor_pago=0;", "DELETE FROM public.matriculas;", "ALTER TABLE public.pagamentos DISABLE ROW LEVEL SECURITY;"]) {
     assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n" + extra).some(x => x.includes("cannot directly rewrite records or bypass security")), extra);
   }
