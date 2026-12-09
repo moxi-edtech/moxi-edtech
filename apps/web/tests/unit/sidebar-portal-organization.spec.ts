@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 
 const expected = {
@@ -41,4 +42,11 @@ for (const role of Object.keys(expected) as (keyof typeof expected)[]) {
 test("admin retains the existing conditional academic rollover menu", () => {
   const wizard = sidebarConfig.admin!.find(item => item.label === "Virada do ano letivo");
   assert.equal(wizard?.whenAcademicYearRollover, true);
+});
+
+test("admin shell displays the Pedagógico label without changing its internal role", () => {
+  const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /admin: \{ title: "Pedagógico", subtitle: "Portal pedagógico" \}/);
+  assert.ok(sidebarConfig.admin?.length);
+  assert.match(shell, /portalTitle=\{topbarLabels\?\.title\}/);
 });
