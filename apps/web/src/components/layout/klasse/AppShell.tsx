@@ -179,10 +179,11 @@ export default function AppShell({
   const [receivingCloseWarning, setReceivingCloseWarning] = useState(false);
   const activeReceivingModal = receivingModal && receivingModal.scope === receivingScope ? receivingModal : null;
   useEffect(() => { setReceivingModal(null); setReceivingCloseWarning(false); }, [receivingScope]);
-  const openReceivingModal = (paymentId?: string) => {
-    if (!receivingScope || !receivingBadge?.schoolId) return false;
+  const openReceivingModal = (paymentId?: string, resolvedSchool?: string) => {
+    const schoolId = resolvedSchool ?? receivingBadge?.schoolId;
+    if (!receivingScope || !schoolId || (resolvedSchool && receivingBadge?.schoolId && receivingBadge.schoolId !== resolvedSchool)) return false;
     setReceivingCloseWarning(false);
-    setReceivingModal({scope:receivingScope,schoolId:receivingBadge.schoolId,paymentId});
+    setReceivingModal({scope:receivingScope,schoolId,paymentId});
     return true;
   };
   const closeReceivingModal = () => {
@@ -230,7 +231,7 @@ export default function AppShell({
     setInbox(null);
     setInboxReturn(kind === "fechos" || (kind === "documentos" && !item) ? null : scope);
     if (kind === "recebimentos") {
-      if (!openReceivingModal(item?.id)) { setInbox(scope); setInboxReturn(null); }
+      if (!openReceivingModal(item?.id, scope.escolaId)) { setInbox(scope); setInboxReturn(null); }
     } else if (kind === "reabertura" || kind === "planos") {
       setAcademicModal({ ...scope, kind, requestId: item?.id });
     } else if (kind === "provas") {
