@@ -1,3 +1,4 @@
+import { filterCurricularRoster } from "@/lib/academico/matricula-curricular";
 import { sortProfessorStudentRoster } from "@/lib/professor/sort-student-roster";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
@@ -70,7 +71,11 @@ export async function GET(
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
-    const items = (data || []).map((row: MatriculaAlunoRow) => ({
+    // A generic class roster remains generic. A subject roster uses the
+    // exact canonical offering already authorized by the existing resolver.
+    const allowed = disciplinaId ? await filterCurricularRoster(supabase, escolaId,
+      hasAccess.turmaDisciplinaId, (data || []).map(row => row.id)) : null;
+    const items = (data || []).filter(row => !allowed || allowed.has(row.id)).map((row: MatriculaAlunoRow) => ({
       matricula_id: row.id,
       id: row.aluno_id ?? row?.alunos?.id ?? null,
       nome: row?.alunos?.nome ?? null,

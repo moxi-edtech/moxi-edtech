@@ -43,6 +43,8 @@ const AdmissaoConversionSheet = dynamic(
 )
 import { createClient } from '@/lib/supabase/client'
 import { formatTurnoDisplay } from '@/utils/formatters'
+import { admissionStateCopy, buildAdmissionDossier, isAdmissionDocumentCorrectionEvent, resolveAdmissionState } from '@/lib/admissoes/admission-state'
+import { DEFAULT_DOCUMENTOS_ADMISSAO } from '@/lib/admissoes/reserva'
 import { getAdmissionInboxNextStep, type AdmissionInboxStatus } from '@/lib/admissoes/inbox-next-step'
 
 type AdmissaoStatus = AdmissionInboxStatus
@@ -146,7 +148,7 @@ const STATUS_CONFIG: Record<AdmissaoStatus, { label: string; color: string; bg: 
 }
 
 const REJECTABLE_STATUSES: AdmissaoStatus[] = ['submetida', 'documentos_reenviados', 'em_analise', 'aprovada', 'aguardando_pagamento', 'aguardando_compensacao', 'pendente']
-const APPROVABLE_STATUSES: AdmissaoStatus[] = ['submetida', 'em_analise', 'pendente']
+const APPROVABLE_STATUSES: AdmissaoStatus[] = ['submetida', 'em_analise']
 const REOPENABLE_STATUSES: AdmissaoStatus[] = ['rejeitada', 'arquivada']
 const ARCHIVABLE_STATUSES: AdmissaoStatus[] = ['rascunho', 'submetida', 'documentos_reenviados', 'em_analise', 'aprovada', 'aguardando_pagamento', 'aguardando_compensacao', 'pendente', 'lista_espera']
 const DOCUMENT_CORRECTION_STATUSES: AdmissaoStatus[] = ['submetida', 'documentos_reenviados', 'em_analise', 'pendente', 'lista_espera']
@@ -226,7 +228,7 @@ function formatLogDate(value?: string | null) {
 
 function describeHistoryItem(item: CandidaturaStatusLogItem) {
   const tipo = item.metadata?.tipo
-  if (tipo === 'DOCUMENTOS_PENDENTES' || item.to_status === 'pendente') {
+  if (isAdmissionDocumentCorrectionEvent(item)) {
     const pendencias = Array.isArray(item.metadata?.pendencias) ? item.metadata.pendencias : []
     return {
       title: 'Pendência solicitada',
@@ -243,8 +245,11 @@ function describeHistoryItem(item: CandidaturaStatusLogItem) {
         : item.motivo || 'Documento reenviado pelo Cofre',
     }
   }
+  if (tipo === 'DOCUMENTOS_REENVIADOS_ACEITES') {
+    return { title: 'Documentos aceites', detail: item.motivo || 'A secretaria aceitou os documentos reenviados.' }
+  }
   return {
-    title: item.to_status || 'Atualização',
+    title: admissionStateCopy(item.to_status || '').label,
     detail: item.motivo || 'Sem observação',
   }
 }
@@ -357,15 +362,17 @@ export default function AdmissoesInboxClient({
     dedupingInterval: 15000,
   })
 
-  const items = radarData?.items || []
+  const items = useMemo(() => (radarData?.items || []).map(item => ({
+    ...item, status: resolveAdmissionState(item.status, item.dados_candidato) as AdmissaoStatus,
+  })), [radarData?.items])
   const counts = radarData?.counts || {}
   const loading = isLoading && items.length === 0
   const listError = swrError instanceof Error ? swrError.message : null
   const documentEntries = useMemo(() => {
-    const documentos = selectedData?.dados_candidato?.documentos
-    if (!documentos || typeof documentos !== 'object' || Array.isArray(documentos)) return []
-    return Object.entries(documentos).filter(([, path]) => typeof path === 'string' && path.trim())
-  }, [selectedData])
+    if (!selectedData) return [];
+    return buildAdmissionDossier(documentCatalog.length ? documentCatalog : DEFAULT_DOCUMENTOS_ADMISSAO,
+      selectedData.dados_candidato, selectedData.status).filter(doc => doc.path);
+  }, [selectedData, documentCatalog])
 
   const hasSelectedCandidate = Boolean(selectedId)
   // Configuração documental só é necessária após abrir uma candidatura.
@@ -412,7 +419,7 @@ export default function AdmissoesInboxClient({
       if (statusFilter === 'all') {
         matchesStatus = true
       } else if (statusFilter === 'novas') {
-        matchesStatus = item.status === 'submetida' || item.status === 'documentos_reenviados'
+        matchesStatus = item.status === 'submetida'
       } else if (statusFilter === 'rascunhos') {
         matchesStatus = item.status === 'rascunho'
       } else if (statusFilter === 'pre_candidaturas') {
@@ -761,12 +768,7 @@ export default function AdmissoesInboxClient({
 
     const catalog = documentCatalog.length > 0
       ? documentCatalog
-      : [
-          { id: 'bi_candidato', label: 'BI do candidato' },
-          { id: 'foto_candidato', label: 'Fotografia do candidato' },
-          { id: 'certificado_habilitacoes', label: 'Certificado ou declaração' },
-          { id: 'bi_encarregado', label: 'BI do encarregado' },
-        ]
+      : DEFAULT_DOCUMENTOS_ADMISSAO
 
     const baseDraft = catalog.map((doc) => {
       const current = currentById.get(doc.id) as { motivo?: string; label?: string; custom?: boolean } | undefined
@@ -780,7 +782,7 @@ export default function AdmissoesInboxClient({
     })
 
     const customPendencias = currentPendencias
-      .filter((item: any) => item && typeof item === 'object' && item.custom === true && typeof item.id === 'string')
+      .filter((item: any) => item && typeof item === 'object' && typeof item.id === 'string')
       .filter((item: any) => !catalog.some((doc) => doc.id === item.id))
       .map((item: any) => ({
         id: item.id,
@@ -857,7 +859,7 @@ export default function AdmissoesInboxClient({
           if (!prev) return prev;
           return {
             ...prev,
-            items: prev.items.map((item) => (item.id === selectedId ? { ...item, status: 'pendente' } : item))
+            items: prev.items.map((item) => (item.id === selectedId ? { ...item, status: 'pendente', dados_candidato: { ...item.dados_candidato, pendencias } } : item))
           };
         },
         false
@@ -1447,7 +1449,7 @@ export default function AdmissoesInboxClient({
                   }`}
                 >
                   <div className={`absolute top-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold ${status.bg} ${status.color}`}>
-                    {status.label}
+                    {admissionStateCopy(item.status).label}
                   </div>
 
                   {isBulkSelectable && (
@@ -1518,7 +1520,7 @@ export default function AdmissoesInboxClient({
                             Protocolo: {displayProtocol(selectedData)}
                           </Badge>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_CONFIG[selectedData.status]?.bg || 'bg-muted'} ${STATUS_CONFIG[selectedData.status]?.color || 'text-muted-foreground'}`}>
-                            {STATUS_CONFIG[selectedData.status]?.label || selectedData.status}
+                            {admissionStateCopy(selectedData.status).label}
                           </span>
                           {selectedData.status === 'documentos_reenviados' && (
                             <span className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/10 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
@@ -1731,9 +1733,9 @@ export default function AdmissoesInboxClient({
                         </h3>
                         <div className="flex flex-wrap gap-4">
                           {documentEntries.length > 0 ? (
-                            documentEntries.map(([name, path]) => (
+                            documentEntries.map(({ id, label: name, path, status: documentStatus }) => (
                               <div
-                                key={name}
+                                key={id}
                                 className="group relative w-24 h-32 bg-muted rounded-xl border border-border overflow-hidden hover:border-amber transition-all"
                               >
                                 <button
@@ -1744,7 +1746,7 @@ export default function AdmissoesInboxClient({
                                   <FileText className="h-8 w-8 text-muted-foreground" />
                                 </button>
                                 <div className="absolute inset-x-0 bottom-0 truncate bg-card/90 p-2 text-center text-[8px] font-bold uppercase text-foreground">
-                                  {name.replace('_', ' ')}
+                                  {name}{documentStatus === 'rejected' ? ' · Correcção solicitada' : ''}
                                 </div>
                                 <button
                                   type="button"

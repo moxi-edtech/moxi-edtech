@@ -2,13 +2,11 @@
 
 import { useSuperAdminWorkspace, useWorkspaceNavigate, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
-import React, { useState, useEffect, useCallback, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import React, { useState, Suspense } from "react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import AuditPageView from "@/components/audit/AuditPageView";
-import { createClient } from "@/lib/supabase/client";
 import {
   UserPlus,
   AlertTriangle,
@@ -26,18 +24,6 @@ import {
   Loader2
 } from "lucide-react";
 import { toast } from "sonner";
-
-// ─── Tipos ────────────────────────────────────────────────────────────────────
-interface OnboardingRequest {
-  id: string;
-  escola_nome: string;
-  escola_nif: string | null;
-  escola_morada: string | null;
-  escola_email: string | null;
-  escola_tel: string | null;
-  director_nome: string | null;
-  status: string;
-}
 
 export default function NovaEscolaPage() {
   return (
@@ -64,11 +50,8 @@ function NovaEscolaContent() {
 }
 
 function CriarEscolaForm() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
   const workspace = useSuperAdminWorkspace();
   const navigate = useWorkspaceNavigate();
-  const supabase = createClient();
 
   const [formData, setFormData] = useState({
     nome: "",
@@ -82,54 +65,11 @@ function CriarEscolaForm() {
   });
 
   const [loading, setLoading] = useState(false);
-  const [loadingOnboarding, setLoadingOnboarding] = useState(false);
-  const [onboardingRequests, setOnboardingRequests] = useState<OnboardingRequest[]>([]);
-  const [selectedOnboardingId, setSelectedOnboardingId] = useState("");
   
   const [msg, setMsg] = useState<null | { type: "ok" | "err"; text: string }>(null);
   const [creationResult, setCreationResult] = useState<any>(null);
   const [currentStep, setCurrentStep] = useState(1);
   useWorkspaceGuard("new-school", loading, !creationResult && (currentStep > 1 || Boolean(formData.nome.trim())));
-
-  // Carregar pedidos de onboarding pendentes para o Pre-fill
-  useEffect(() => {
-    const fetchRequests = async () => {
-      setLoadingOnboarding(true);
-      try {
-        const { data } = await supabase
-          .from('onboarding_requests')
-          .select('id, escola_nome, escola_nif, escola_morada, escola_email, escola_tel, director_nome, status')
-          .in('status', ['pendente', 'em_configuracao'])
-          .order('created_at', { ascending: false });
-        
-        if (data) setOnboardingRequests(data);
-      } catch (err) {
-        console.error("Erro ao carregar pedidos:", err);
-      } finally {
-        setLoadingOnboarding(false);
-      }
-    };
-    fetchRequests();
-  }, [supabase]);
-
-  // Aplicar Pre-fill se selecionado
-  const handlePreFill = (id: string) => {
-    const req = onboardingRequests.find(r => r.id === id);
-    if (!req) return;
-
-    setFormData({
-      nome: req.escola_nome,
-      nif: req.escola_nif || "",
-      endereco: req.escola_morada || "",
-      plano: "essencial",
-      adminEmail: req.escola_email || "",
-      adminTelefone: req.escola_tel || "",
-      adminNome: req.director_nome || "",
-      adminPapel: "admin",
-    });
-    setSelectedOnboardingId(id);
-    toast.success("Dados preenchidos a partir do pedido de onboarding!");
-  };
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -148,15 +88,18 @@ function CriarEscolaForm() {
     try {
       setLoading(true);
 
+      const operationKey = `klasse.school-provisioning.${formData.nif}`;
+      const operationId = localStorage.getItem(operationKey) || crypto.randomUUID();
+      localStorage.setItem(operationKey, operationId);
       const res = await fetch("/api/escolas/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          operation_id: operationId,
           nome: formData.nome.trim(),
           nif: formData.nif || null,
           endereco: formData.endereco || null,
           plano: formData.plano,
-          onboarding_id: selectedOnboardingId || null,
           admin: {
             email: formData.adminEmail.trim(),
             telefone: formData.adminTelefone || null,
@@ -169,9 +112,16 @@ function CriarEscolaForm() {
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
+        if (data.escolaId) {
+          workspace?.markChanged();
+          setCreationResult(data);
+          setCurrentStep(3);
+          return;
+        }
         throw new Error(data.error || "Erro desconhecido ao criar escola.");
       }
 
+      localStorage.removeItem(operationKey);
       setCreationResult(data);
       workspace?.markChanged();
       setMsg({
@@ -187,7 +137,7 @@ function CriarEscolaForm() {
     }
   };
 
-  const isNifValid = formData.nif.length === 0 || formData.nif.length === 9;
+  const isNifValid = formData.nif.length === 0 || /^[0-9]{9,10}$/.test(formData.nif);
 
   return (
     <div className="min-w-0 space-y-6 ">
@@ -212,7 +162,7 @@ function CriarEscolaForm() {
             <span className={`text-xs mt-2 font-semibold uppercase tracking-tight ${step === currentStep ? "text-emerald" : "text-muted-foreground"}`}>
               {step === 1 && "Instituição"}
               {step === 2 && "Administrador"}
-              {step === 3 && "Sucesso"}
+              {step === 3 && "Resultado"}
             </span>
           </div>
         ))}
@@ -225,28 +175,12 @@ function CriarEscolaForm() {
         {currentStep === 1 && (
           <div className="space-y-6 ">
             
-            {/* Pre-fill Selector */}
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/60 rounded-xl p-6 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-100 dark:bg-amber-950/30 rounded-xl text-amber-700 dark:text-amber-300">
-                  <Sparkles size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Preencher via Onboarding</h3>
-                  <p className="text-xs text-muted-foreground font-medium">Use dados já submetidos por uma escola.</p>
-                </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Escola com pedido de onboarding?</h3>
+                <p className="text-xs text-muted-foreground">Continue a configuração no pedido existente.</p>
               </div>
-              <select 
-                value={selectedOnboardingId}
-                onChange={(e) => handlePreFill(e.target.value)}
-                disabled={loadingOnboarding}
-                className="w-full bg-card border-amber-200 dark:border-amber-900/60 rounded-xl text-sm font-bold text-foreground focus:ring-amber-500 focus:border-amber-50 dark:focus:border-amber-900/60"
-              >
-                <option value="">Seleccionar pedido pendente...</option>
-                {onboardingRequests.map(r => (
-                  <option key={r.id} value={r.id}>{r.escola_nome} ({r.escola_nif || 'Sem NIF'})</option>
-                ))}
-              </select>
+              <Button type="button" variant="outline" onClick={() => navigate('/super-admin/onboarding')}>Ver pedidos <ArrowRight size={16} /></Button>
             </div>
 
             <Card className="rounded-xl border-border shadow-sm overflow-hidden">
@@ -271,10 +205,10 @@ function CriarEscolaForm() {
                     <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">NIF *</label>
                     <input
                       className={`w-full border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 outline-none transition-all ${!isNifValid ? 'border-rose-300 dark:border-rose-900/60' : 'border-border focus:border-emerald'}`}
-                      placeholder="9 dígitos"
+                      placeholder="NIF completo"
                       value={formData.nif}
-                      onChange={(e) => handleInputChange('nif', e.target.value.replace(/\D/g, '').slice(0, 9))}
-                      maxLength={9}
+                      onChange={(e) => handleInputChange('nif', e.target.value.replace(/\D/g, ''))}
+                      inputMode="numeric"
                       required
                     />
                   </div>
@@ -363,7 +297,7 @@ function CriarEscolaForm() {
                       placeholder="9XXXXXXXX"
                       value={formData.adminTelefone}
                       onChange={(e) => handleInputChange('adminTelefone', e.target.value.replace(/\D/g, ''))}
-                      maxLength={9}
+                      inputMode="numeric"
                     />
                   </div>
                 </div>
@@ -377,7 +311,6 @@ function CriarEscolaForm() {
                   >
                     <option value="admin">Administrador</option>
                     <option value="admin_financeiro">Administrador + Financeiro</option>
-                    <option value="secretaria_financeiro">Secretaria + Financeiro</option>
                   </select>
                 </div>
               </CardContent>
@@ -400,7 +333,17 @@ function CriarEscolaForm() {
         )}
 
         {/* Step 3: Success Confirmation */}
-        {currentStep === 3 && creationResult && (
+        {currentStep === 3 && creationResult && !creationResult.ok && (
+          <Card className="rounded-xl border-border">
+            <CardContent className="p-6 space-y-4">
+              <h2 className="text-lg font-semibold">Escola registada. Acesso pendente.</h2>
+              <p className="text-sm text-muted-foreground">{creationResult.adminError || "Confirme o administrador na gestão da escola."}</p>
+              <Button type="button" onClick={() => setCurrentStep(2)}>Retomar acesso <ArrowRight size={16} /></Button>
+              <Button type="button" variant="outline" onClick={() => navigate('/super-admin/escolas')}>Ver escolas</Button>
+            </CardContent>
+          </Card>
+        )}
+        {currentStep === 3 && creationResult?.ok && (
           <div className="space-y-6 ">
             <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-xl p-5 sm:p-8 text-center space-y-4">
               <div className="w-20 h-20 bg-emerald-100 dark:bg-emerald-950/30 rounded-full flex items-center justify-center mx-auto">
@@ -413,17 +356,16 @@ function CriarEscolaForm() {
             <Card className="rounded-xl border-border shadow-sm overflow-hidden bg-card">
               <CardContent className="p-8 space-y-6">
                 <div>
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Credenciais do Administrador</h4>
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Acesso do administrador</h4>
                   <div className="grid md:grid-cols-2 gap-6 bg-muted p-6 rounded-xl border border-border">
                     <div className="space-y-1">
                       <p className="text-xs font-bold text-muted-foreground uppercase">Utilizador / Email</p>
                       <p className="font-bold text-foreground break-all">{creationResult.adminEmail}</p>
                     </div>
                     <div className="space-y-1">
-                      <p className="text-xs font-bold text-muted-foreground uppercase">Senha Temporária</p>
-                      <p className="font-mono font-semibold text-emerald text-lg tracking-wider">
-                        {creationResult.adminPassword || "Já existente"}
-                      </p>
+                      <p className="text-xs font-bold text-muted-foreground uppercase">Primeiro acesso</p>
+                      <p className="text-sm font-medium">{creationResult.adminProvisioned ? "O administrador define a própria senha através da recuperação de acesso." : "Acesso do administrador por concluir."}</p>
+                      <p className="text-xs text-muted-foreground">{creationResult.welcomeEmailStatus === "queued" ? "E-mail registado para envio. Consulte o estado na ficha da escola." : "Consulte o estado do acesso na ficha da escola."}</p>
                     </div>
                   </div>
                 </div>
@@ -431,9 +373,9 @@ function CriarEscolaForm() {
                 <div className="flex flex-col md:flex-row gap-3">
                   <Button
                     className="flex-1 bg-emerald text-white rounded-xl font-bold py-6 shadow-sm "
-                    onClick={() => router.push(`/escola/${creationResult.escolaId}/admin`)}
+                    onClick={() => navigate(`/super-admin/escolas/${creationResult.escolaId}`)}
                   >
-                    Abrir Painel da Escola <ArrowRight size={18} className="ml-2" />
+                    Abrir ficha da escola <ArrowRight size={18} className="ml-2" />
                   </Button>
                   <Button
                     variant="outline"

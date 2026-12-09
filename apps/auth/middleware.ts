@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { readPasswordRotationStatus, passwordRotationBlocked, createMiddlewareSupabaseClient } from "@moxi/auth-middleware";
+import { readPasswordRotationStatus, passwordRotationBlocked, createMiddlewareSupabaseClient, isTransientAuthError } from "@moxi/auth-middleware";
 import type { Database } from "~types/supabase";
 import { readEnv } from "@/lib/env";
 
@@ -73,11 +73,23 @@ export async function middleware(request: NextRequest) {
   const response = NextResponse.next();
   applyCorsHeaders(response, allowedOrigin);
 
+  // Recovery is a public, credential-free redirect; never refresh or gate it.
+  if (request.method === "GET" && pathname === "/reset-password") return response;
+
+  // Static assets must never refresh a browser session.
+  if (request.method === "GET" && (pathname.startsWith("/_next/static/") || pathname === "/_next/image" || ["/favicon.ico", "/sw.js", "/manifest.json", "/offline.html"].includes(pathname) || (pathname.startsWith("/icons/") && PUBLIC_ASSET_PATTERN.test(pathname)))) return response;
+
   let hasSession = false;
   try {
     const supabase = buildSupabaseClient(request, response);
     if (supabase) {
-      const { data } = await supabase.auth.getUser();
+      const { data, error } = await supabase.auth.getUser();
+      if (error && isTransientAuthError(error)) {
+        const unavailable = NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "30" } });
+        applyResponseCookies(response, unavailable);
+        applyCorsHeaders(unavailable, allowedOrigin);
+        return unavailable;
+      }
       hasSession = Boolean(data.user);
       if (data.user && pathname !== "/redirect" && pathname !== "/logout" &&
           pathname !== "/login" && !pathname.startsWith("/_next/") && !PUBLIC_ASSET_PATTERN.test(pathname)) {
@@ -95,7 +107,10 @@ export async function middleware(request: NextRequest) {
     }
   } catch (error) {
     if (error instanceof Error && error.message === "PASSWORD_ROTATION_STATUS_UNAVAILABLE") {
-      return NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+      const unavailable = NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "30" } });
+      applyResponseCookies(response, unavailable);
+      applyCorsHeaders(unavailable, allowedOrigin);
+      return unavailable;
     }
     console.error(
       JSON.stringify({

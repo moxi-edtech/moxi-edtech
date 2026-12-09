@@ -110,6 +110,7 @@ export async function POST(request: Request) {
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
+        actor_id: user.id,
         escola_id: escolaId,
         turma_ids: turmaIds,
         tipo: "anual",

@@ -505,7 +505,7 @@ export async function middleware(request: NextRequest) {
           if (!pathname.startsWith("/api/")) return redirectWithCookies(response, NextResponse.redirect(new URL("/logout", UNIVERSAL_LOGIN_URL), 303));
           return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
         }
-        return NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+        return redirectWithCookies(response, NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "30" } }));
       }
     }
   }

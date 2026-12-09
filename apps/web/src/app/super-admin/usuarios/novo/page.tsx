@@ -198,13 +198,19 @@ function CriarUsuarioForm() {
         throw new Error(json.error || "Falha ao criar usuário");
       }
 
-      const tempPasswordText = json.tempPassword 
-        ? json.tempPassword
-        : '(usuário existente - senha mantida)';
-      
+      const emailStatus = json.emailStatus;
+      const deliveryFailed = emailStatus?.attempted && !emailStatus.ok;
+      const manualPassword = json.tempPassword ? ` Senha temporária: ${json.tempPassword}.` : "";
+      const deliveryMessage = deliveryFailed
+        ? " O e-mail não foi enviado. Solicite um novo link ou reenvie o convite."
+        : emailStatus?.kind === "recovery"
+          ? " Link seguro enviado para definir a senha."
+          : emailStatus?.kind === "invite"
+            ? " Convite enviado; a senha existente foi mantida."
+            : "";
       setMessage({
-        type: "success",
-        text: `✅ Usuário criado com sucesso! Senha temporária: ${tempPasswordText}.`,
+        type: deliveryFailed ? "error" : "success",
+        text: `Utilizador criado com sucesso.${deliveryMessage}${manualPassword}`,
       });
 
       workspace?.markChanged();
@@ -569,7 +575,7 @@ function Step3({
     <div className="space-y-6 animate-fadeIn">
       <StepHeader
         title="Senha e Confirmação"
-        description="Defina uma senha temporária e revise os dados"
+        description="Reveja os dados e confirme o acesso"
         icon={KeyIcon}
       />
 
@@ -611,7 +617,7 @@ function Step3({
           value={formData.tempPassword}
           onChange={(value) => onInputChange('tempPassword', value)}
           disabled={loading}
-          placeholder="Deixe em branco para gerar automaticamente"
+          placeholder={formData.papel === "aluno" ? "Deixe em branco para gerar automaticamente" : "Deixe em branco para enviar um link seguro"}
         />
         
         <div className="flex items-center gap-2 text-xs text-muted-foreground">

@@ -23,3 +23,14 @@ test("review requires a reason for corrections and revision",()=>{
  assert.equal(intakeReviewSchema.safeParse({...base,reason:"Rever o NIF"}).success,true);
  assert.equal(intakeReviewSchema.safeParse({...base,decision:"aprovado",revision:0}).success,false);
 });
+
+test("school intake accepts institutional roles without granting access",()=>{
+ const data=[{nome:"QA",email:"qa@test.invalid",telefone:"923000000",funcao:"recursos_humanos",cargo:"Chefe de RH",departamento:"Direcção do Colégio",perfil_sugerido:"sem_acesso",papel:"super_admin"}];
+ const command=schoolIntakeCommand.parse({section:"contactos",revision:1,data});
+ assert.equal(command.section,"contactos");
+ if(command.section!=="contactos")throw Error("invalid section");
+ assert.equal(command.data[0].cargo,"Chefe de RH");
+ assert.equal(command.data[0].departamento,"Direcção do Colégio");
+ assert.equal(command.data[0].perfil_sugerido,"sem_acesso");
+ assert.equal("papel" in command.data[0],false);
+});

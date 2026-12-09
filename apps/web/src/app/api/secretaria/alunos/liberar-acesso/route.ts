@@ -107,11 +107,12 @@ export async function POST(req: Request) {
       let error: string | null = null;
 
       if (gerarCredenciais) {
-        if (codigo) {
+        {
           try {
             const result = await callAuthAdminJob(req, "activateStudentAccess", {
-              codigo,
-              bi: extra.bi_numero || "",
+              actorId: user.id,
+              escolaId,
+              alunoId: row.aluno_id,
               // A liberação é idempotente: retries não devem invalidar uma senha
               // temporária que já tenha sido entregue ao aluno.
               resetExistingPassword: false,
@@ -147,10 +148,6 @@ export async function POST(req: Request) {
             activationFailed = true;
             error = activationError instanceof Error ? activationError.message : "Falha ao ativar acesso";
           }
-        } else {
-          status = "activation_failed";
-          activationFailed = true;
-          error = "Aluno sem código de ativação";
         }
       }
 

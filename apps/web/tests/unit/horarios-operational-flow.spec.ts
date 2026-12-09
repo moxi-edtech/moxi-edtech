@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { formatHorarioTurmaNome } from "../../src/utils/formatters";
 import { slotsOverlap, resourceConflicts, type LessonSlot } from "../../src/lib/horarios/temporal-conflicts";
 import { mapSlots } from "../../src/hooks/useHorarioData";
 import { buildTurnoTemplate } from "../../src/lib/horarios/turno-template";
@@ -68,7 +69,7 @@ test("horários: published version is not a draft save target and saved version 
   const page = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
   const version = readFileSync("src/app/api/secretaria/turmas/[id]/horario/versao/route.ts", "utf8");
   assert.match(route, /p_versao_id: sourceStatus === 'draft' \? sourceVersionId : null/);
-  assert.match(page, /setVersaoId\(persistedVersion\)/);
+  assert.match(page, /setVersion\(\{ scope: versionScope, id: persistedVersion \}\)/);
   assert.match(version, /savedDraft\?\.id \?\? publicada\?\.id/);
 });
 
@@ -188,17 +189,80 @@ test("horários: compact viewport uses a day editor with shared grid and persist
 });
 
 test("horários: bootstrap and onboarding use atomic writes, not direct publication", () => {
+  const auto = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
+  assert.match(auto,/rpc\('prepare_base_horarios'/);
+  assert.match(auto,/rpc\('apply_base_horarios_bulk'/);
+  const bulk = readFileSync("../../supabase/migrations/20280127000000_school_base_horarios_bulk.sql","utf8");
+  const apply = bulk.slice(bulk.indexOf("CREATE OR REPLACE FUNCTION public.apply_base_horarios_bulk("));
+  assert.match(apply,/PERFORM public\.horario_assert_writer\(p_escola_id\)/);
+  assert.match(apply,/PERFORM public\.horario_guard_row_lock\(p_escola_id\)/);
+  assert.match(apply,/t\.id = v_turma_id AND t\.escola_id = p_escola_id/);
+  assert.match(apply,/hv\.status = 'publicada'/);
+  assert.match(apply,/public\.ensure_horario_versao\(p_escola_id, v_turma_id, NULL, 'draft'\)/);
+  assert.match(apply,/public\.upsert_quadro_horarios_versao_atomic\(\s*p_escola_id, v_turma_id, v_version, v_items, true\s*\)/);
+  assert.doesNotMatch(apply,/\b(?:INSERT INTO|DELETE FROM|UPDATE)\s+public\.(?:quadro_horarios|horario_versoes)\b/i);
   for (const path of [
     "src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts",
     "src/app/api/escola/[id]/admin/curriculo/publish/route.ts",
     "src/app/api/escolas/[id]/onboarding/core/finalize/route.ts",
   ]) {
     const source=readFileSync(path,"utf8");
-    assert.match(source,/rpc\('upsert_quadro_horarios_versao_atomic'/);
+    if (!path.includes("/auto-resolve/")) assert.match(source,/rpc\('upsert_quadro_horarios_versao_atomic'/);
     assert.doesNotMatch(source,/\.from\('quadro_horarios'\)\s*\.(?:insert|delete|update)\(/);
     assert.doesNotMatch(source,/\.from\('horario_versoes'\)\s*\.update\(\{ status: 'publicada'/);
   }
   const route=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
   assert.match(route,/\.eq\('status', 'draft'\)\.select\('id'\)/);
   assert.match(route,/HORARIO_RETRY/);
+});
+
+test("horários: show full course, class, group and night shift instead of internal code",()=>{
+  const turma={nome:"CCH-11-N-F",turma_codigo:"CCH-11-N-F",turno:"N",curso:{nome:"Ciências Humanas"},classe:{nome:"11.ª Classe"}};
+  assert.equal(formatHorarioTurmaNome(turma),"Ciências Humanas — 11.ª Classe — Turma F (Noite)");
+  assert.equal(formatHorarioTurmaNome({...turma,nome:"Ciências Humanas — 11.ª F"}),"Ciências Humanas — 11.ª F");
+  assert.equal(formatHorarioTurmaNome({nome:null,turma_codigo:"opaque-123"}),"Nome não definido");
+  assert.equal(formatHorarioTurmaNome({turma_code:"CCH-11-N-F",curso:{nome:"Ciências Humanas"},classe:{nome:"11.ª Classe"}}),"Ciências Humanas — 11.ª Classe — Turma F (Noite)");
+});
+test("horários: keep full name and errors visible outside collapsed options",()=>{
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
+  assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
+  assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
+  assert.match(editor,/\{formatHorarioTurmaNome\(t\)\}/);
+  assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
+  assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
+  const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
+  const options=editor.indexOf(">Mais opções</summary>");
+  const end=editor.indexOf("</details>",options);
+  assert.ok(errors>=0&&errors<options&&end>options);
+  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
+  assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
+});
+
+test("horários: quadro compacto retains exceptional times, conflicts and accessible editing", () => {
+  const board = readFileSync("src/components/escola/horarios/SchedulerBoard.tsx", "utf8");
+  const editor = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
+  assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
+  assert.match(board, /!aula && showTime/);
+  assert.match(board, /hasConflict && conflictReason\?\.length/);
+  assert.match(board, /aria-label=\{\x60\$\{aula \? "Editar" : "Adicionar"\} disciplina:/);
+  assert.match(board, /aria-label="Pesquisar disciplinas"/);
+  assert.match(board, /visibleDisciplines\.map/);
+  assert.match(editor, /Referências curriculares/);
+  assert.match(editor, /Opcionais para publicar/);
+});
+
+test("setup preview returns before canonical write and stale plans are rejected", () => {
+  const route = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
+  const prepare = route.indexOf("if (parsed.data.preview) {");
+  const verify = route.indexOf("parsed.data.expected_plan !== plan");
+  const apply = route.indexOf("rpc('apply_base_horarios_bulk'");
+  assert.ok(prepare > route.indexOf("resolveSetupAccess({"));
+  assert.ok(prepare < verify && verify < apply);
+  assert.match(route,/auth\.user\.id, escolaId, normalized/);
+  assert.match(route,/status:409/);
+  const ui=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx","utf8");
+  assert.match(ui,/preview:true/);
+  assert.match(ui,/expected_plan:plan\?\.plan/);
+  assert.match(ui,/Aguarda professores/);
 });

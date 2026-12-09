@@ -75,7 +75,7 @@ test('demais operações usam as RPCs reais com parâmetros instalados', () => {
 
 test('lista de espera usa matrícula com verificação de capacidade, não aprovação simples', () => {
   assert.equal(getAdmissionInboxNextStep('lista_espera').action, 'convert');
-  assert.match(inbox, /const APPROVABLE_STATUSES:[^\n]*\['submetida', 'em_analise', 'pendente'\]/);
+  assert.match(inbox, /const APPROVABLE_STATUSES:[^\n]*\['submetida', 'em_analise'\]/);
   assert.match(route('convert'), /TURMA_LOTADA_CAPACIDADE/);
 });
 

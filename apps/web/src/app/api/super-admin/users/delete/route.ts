@@ -48,33 +48,7 @@ export async function POST(request: Request) {
 
     console.log(`[Super Admin] Iniciando exclusão do usuário: ${userId}`)
 
-    // 0. Opcional: obter export dos dados via RPC antes de qualquer modificação
-    const { data: exportData, error: exportError } =
-      (await s.rpc('get_user_export_json', { p_user_id: userId })) as unknown as RpcResult<unknown>
-
-    if (exportError) {
-      console.error('[Super Admin] Erro ao exportar dados do usuário:', exportError.message ?? exportError)
-      // Não abortamos por padrão; apenas logamos. Se preferires abortar, devolve 500 aqui.
-      // return NextResponse.json({ ok: false, error: 'Erro ao exportar dados do usuário' }, { status: 500 })
-    } else {
-      console.log('[Super Admin] Dados exportados (preparados para backup).')
-      // Se quiseres salvar no Storage supabase, descomenta e configure o bucket:
-      /*
-      try {
-        const bucket = 'user-exports' // <-- atualiza para o bucket que preferires
-        const filename = `exports/${userId}_${new Date().toISOString()}.json`
-        const payload = JSON.stringify(exportData)
-        const { error: uploadError } = await admin.storage.from(bucket).upload(filename, new Blob([payload], { type: 'application/json' }), { upsert: true })
-        if (uploadError) {
-          console.warn('[Super Admin] Falha ao gravar export no Storage:', uploadError.message)
-        } else {
-          console.log('[Super Admin] Export gravado em storage:', filename)
-        }
-      } catch (e) {
-        console.warn('[Super Admin] Exceção ao gravar export no Storage:', e)
-      }
-      */
-    }
+    // The former optional export was not persisted; do not fetch an entire private dossier into this request.
 
     // 1. Arquivar profile no DB (move para profiles_archive + marca deleted_at)
     const { error: archiveError } =

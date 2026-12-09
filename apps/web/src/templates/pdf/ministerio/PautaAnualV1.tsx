@@ -229,6 +229,7 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
           </View>
 
           <View style={s.footer}>
+            {alunos.some(aluno=>Object.values(aluno.disciplinas).some(nota=>nota.mt1==="NF")) && <Text>NF — Não frequenta</Text>}
             <Text>Local e Data: {metadata.local}, aos ____ de ____________ de 20__</Text>
             <View style={s.assinaturaRow}>
               <Text style={s.assinaturaBox}>O(A) Director(a) de Turma</Text>

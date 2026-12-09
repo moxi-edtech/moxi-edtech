@@ -5,7 +5,7 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { loadAlunoDossierData } from "@/lib/aluno/load-dossier-data";
+import { DossierReadError, loadAlunoDossierData } from "@/lib/aluno/load-dossier-data";
 import { canCorrigirNomeAluno } from "@/lib/aluno/nome-permissions";
 import { canManageBolsa } from "@/lib/aluno/bolsa-permissions";
 import { carregarCicloVidaAluno } from "@/lib/matriculas/load-student-lifecycle";
@@ -77,7 +77,7 @@ export async function GET(
   try {
     const result = await loadAlunoDossierData({ supabase, escolaId, alunoId });
     if (!result) {
-      return NextResponse.json({ ok: false, error: "Ficha integral indisponível." }, { status: 404 });
+      return NextResponse.json({ ok: false, error: "Ficha integral temporariamente indisponível." }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "30" } });
     }
     const { data: member, error: memberError } = await supabase
       .from("escola_users")
@@ -96,10 +96,11 @@ export async function GET(
       { ok: true, ...result, canEditNome, canManageBolsa: canManageBolsaForStudent, cicloVida, cicloVidaIndisponivel: cicloVida === null },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
-  } catch {
+  } catch (error) {
+    const status = error instanceof DossierReadError ? error.status : 503;
     return NextResponse.json(
-      { ok: false, error: "Não foi possível carregar a ficha integral. Tente novamente." },
-      { status: 500 },
+      { ok: false, error: status === 403 ? "Acesso não autorizado." : "Não foi possível carregar a ficha integral. Tente novamente." },
+      { status, headers: { "Cache-Control": "private, no-store", ...(status === 503 ? { "Retry-After": "30" } : {}) } },
     );
   }
 }

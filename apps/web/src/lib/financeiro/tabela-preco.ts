@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
-import { resolveMensalidade } from "./pricing";
 
 export function normalizeAnoLetivo(value: number | string | null | undefined): number {
   const currentYear = new Date().getFullYear();
@@ -63,116 +62,27 @@ export async function resolveTabelaPreco(
     cursoId?: string | null;
     classeId?: string | null;
     /**
-     * Quando false, não cai no fallback legado (tabelas_mensalidade).
-     * Útil para fluxos que exigem tabela explícita em financeiro_tabelas.
+     * @deprecated Compatibilidade de assinatura. O fallback legado não é usado.
      */
     allowMensalidadeFallback?: boolean;
   }
 ): Promise<TabelaPrecoResultado> {
-  const anoLetivo = normalizeAnoLetivo(params.anoLetivo);
+  // A price is an annual contract. Never substitute another year's price.
+  const input = String(params.anoLetivo ?? "").trim();
+  const match = /^(\d{4})(?:\s*\/\s*\d{4})?$/.exec(input);
+  const anoLetivo = match ? Number(match[1]) : NaN;
+  if (!Number.isInteger(anoLetivo) || anoLetivo < 1900 || anoLetivo > 3000) {
+    throw new Error("Ano lectivo inválido para resolver o preço.");
+  }
   const cursoId = params.cursoId || null;
   const classeId = params.classeId || null;
-  const allowFallback = params.allowMensalidadeFallback !== false;
-
-  const fetchTabela = async (
-    filters: { cursoId?: string | null; classeId?: string | null },
-    opts?: { ignoreAno?: boolean }
-  ): Promise<TabelaPreco | null> => {
-    const base = client.from("financeiro_tabelas").select("*").eq("escola_id", params.escolaId);
-    let scoped = opts?.ignoreAno ? base : base.eq("ano_letivo", anoLetivo);
-
-    if (filters.cursoId !== undefined) {
-      scoped = filters.cursoId ? scoped.eq("curso_id", filters.cursoId) : scoped.is("curso_id", null);
-    }
-
-    if (filters.classeId !== undefined) {
-      scoped = filters.classeId ? scoped.eq("classe_id", filters.classeId) : scoped.is("classe_id", null);
-    }
-
-    const prioritized = scoped
-      .order("ano_letivo", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: true })
-      .limit(1);
-
-    const { data, error } = await prioritized;
-    if (error && "code" in error && error.code !== "PGRST116") throw error;
-    const tabela = (data?.[0] as TabelaPreco | undefined) || null;
-    return tabela;
-  };
-
-  const tentarResolver = async (
-    filters: { cursoId?: string | null; classeId?: string | null },
-    origem: TabelaPrecoResultado["origem"],
-  ): Promise<TabelaPrecoResultado | null> => {
-    const tabelaAno = await fetchTabela(filters);
-    if (tabelaAno) return { tabela: tabelaAno, origem };
-
-    const tabelaMaisRecente = await fetchTabela(filters, { ignoreAno: true });
-    if (tabelaMaisRecente) return { tabela: tabelaMaisRecente, origem };
-
-    return null;
-  };
-
-  // 1) Específico (Curso + Classe)
-  if (cursoId && classeId) {
-    const resolved = await tentarResolver({ cursoId, classeId }, "especifica");
-    if (resolved) return resolved;
-  }
-
-  // 2) Por Classe: a classe de destino define a taxa quando configurada.
-  if (classeId) {
-    const resolved = await tentarResolver({ cursoId: null, classeId }, "classe");
-    if (resolved) return resolved;
-  }
-
-  // 3) Por Curso: fallback quando não há preço específico para a classe.
-  if (cursoId) {
-    const resolved = await tentarResolver({ cursoId, classeId: null }, "curso");
-    if (resolved) return resolved;
-  }
-
-  // 4) Geral
-  {
-    const resolved = await tentarResolver({ cursoId: null, classeId: null }, "geral");
-    if (resolved) return resolved;
-  }
-
-  // 5) Fallback para tabela de mensalidade legada (opcional)
-  if (allowFallback) {
-    const mensalidade = await resolveMensalidade(client, params.escolaId, { cursoId, classeId });
-
-    const valorMensalidade =
-      mensalidade.valor != null ? Number(mensalidade.valor) : Number.NaN;
-
-    if (Number.isFinite(valorMensalidade)) {
-      const origem =
-        mensalidade.source === "classe"
-          ? "mensalidade_classe"
-          : mensalidade.source === "curso"
-            ? "mensalidade_curso"
-            : mensalidade.source === "escola"
-              ? "mensalidade_escola"
-              : "nenhuma";
-
-      return {
-        tabela: {
-          id: `mensalidade-${origem}`,
-          escola_id: params.escolaId,
-          ano_letivo: anoLetivo,
-          curso_id: cursoId,
-          classe_id: classeId,
-          valor_matricula: null,
-          valor_mensalidade: valorMensalidade,
-          valor_confirmacao: null,
-          dia_vencimento: mensalidade.dia_vencimento ?? null,
-          multa_atraso_percentual: null,
-        },
-        origem,
-      };
-    }
-  }
-
-  return { tabela: null, origem: "nenhuma" };
+  // RPC is SECURITY INVOKER: same RLS and no elevated access. The database
+  // resolver is shared by the existing financial writers.
+  const {data,error} = await (client as unknown as SupabaseClient).rpc("financeiro_resolver_preco_v1", {
+    p_escola_id: params.escolaId, p_ano_letivo: anoLetivo, p_curso_id: cursoId, p_classe_id: classeId,
+  });
+  if(error) throw error;
+  const tabela=(Array.isArray(data)?data[0]:data) as TabelaPreco|undefined;
+  if(!tabela?.id) return {tabela:null,origem:"nenhuma"};
+  return {tabela,origem:tabela.curso_id&&tabela.classe_id?"especifica":tabela.classe_id?"classe":tabela.curso_id?"curso":"geral"};
 }

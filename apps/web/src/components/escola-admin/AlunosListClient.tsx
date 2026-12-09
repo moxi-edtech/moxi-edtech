@@ -34,6 +34,7 @@ export type Aluno = {
   email:               string | null;
   numero_processo_login:        string | null;
   numero_processo?:    string | null;
+  documento_identificacao?: string | null;
   created_at:          string;
   status?:             string | null;
   origem?:             "aluno" | "candidatura" | null;
@@ -65,6 +66,7 @@ type Filtros = {
   status_matricula:    StatusMatricula | "";
   ano_letivo_id:       string;
   bolsa:               "" | "sim" | "nao";
+  documento:           "" | "sem";
   classe_id:           string;
   turno:               "" | "manha" | "tarde" | "noite";
 };
@@ -509,6 +511,7 @@ const FILTROS_VAZIOS: Filtros = {
   status_matricula:    "",
   ano_letivo_id:       "",
   bolsa:               "",
+  documento:           "",
   classe_id:           "",
   turno:               "",
 };
@@ -573,6 +576,12 @@ function FiltrosPanel({ filtros, turmas, onChange, onClose, activeCount }: {
           </div>
         </div>
 
+        <div>
+          <label htmlFor="filtro-documento" className="mb-2 block text-xs font-semibold text-muted-foreground">Documento de identificação</label>
+          <select id="filtro-documento" value={local.documento} onChange={e => setLocal(f => ({...f, documento:e.target.value as Filtros["documento"]}))} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
+            <option value="">Todos</option><option value="sem">Sem documento</option>
+          </select>
+        </div>
         <div>
           <label htmlFor="filtro-bolsa" className="mb-2 block text-xs font-semibold text-muted-foreground">Bolsa</label>
           <select id="filtro-bolsa" value={local.bolsa} onChange={e => setLocal(f => ({...f, bolsa:e.target.value as Filtros["bolsa"]}))} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
@@ -834,6 +843,7 @@ export default function AlunosListClient({
       if (filtros.classe_id) url.searchParams.set("classe_id", filtros.classe_id);
       if (filtros.turno) url.searchParams.set("turno", filtros.turno);
       if (filtros.bolsa) url.searchParams.set("bolsa", filtros.bolsa);
+      if (filtros.documento) url.searchParams.set("documento", filtros.documento);
       if (filtros.status_matricula)        url.searchParams.set("status_matricula", filtros.status_matricula);
       if (orderBy)                         url.searchParams.set("order_by", orderBy);
       url.searchParams.set("limit", "30");
@@ -999,6 +1009,7 @@ export default function AlunosListClient({
       if (filtros.classe_id) url.searchParams.set("classe_id", filtros.classe_id);
       if (filtros.turno) url.searchParams.set("turno", filtros.turno);
       if (filtros.bolsa) url.searchParams.set("bolsa", filtros.bolsa);
+      if (filtros.documento) url.searchParams.set("documento", filtros.documento);
       if (filtros.status_matricula)    url.searchParams.set("status_matricula", filtros.status_matricula);
 
       await downloadAlunosExport(url.toString(), tipo, `alunos-${tab}-${Date.now()}.${tipo === "excel" ? "xlsx" : "pdf"}`);
@@ -1217,7 +1228,7 @@ export default function AlunosListClient({
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
-                placeholder="Pesquisar por nome, número de login ou ID…"
+                placeholder="Pesquisar por nome, n.º de processo ou BI…"
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-border bg-card
                   text-sm focus:outline-none focus:ring-2 focus:ring-klasse-gold/20
                   focus:border-klasse-gold shadow-sm"
@@ -1323,6 +1334,9 @@ export default function AlunosListClient({
                   : "Sem registo"}
                 <X size={10} />
               </button>
+            )}
+            {filtros.documento && (
+              <button onClick={() => setFiltros(f => ({...f, documento:""}))} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground">Sem documento <X size={11}/></button>
             )}
             {filtros.bolsa && (
               <button onClick={() => setFiltros(f => ({...f, bolsa:""}))} className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground">{filtros.bolsa === "sim" ? "Bolseiros" : "Não bolseiros"} <X size={11}/></button>
@@ -1471,9 +1485,15 @@ export default function AlunosListClient({
                             </div>
                             <div>
                               <p className="font-bold text-foreground">{aluno.nome ?? "—"}</p>
-                              <p className="font-mono text-[10px] text-muted-foreground">
-                                {aluno.id.slice(0, 8)}…
-                              </p>
+                              {aluno.documento_identificacao ? (
+                                <p className="text-xs text-muted-foreground">{aluno.documento_identificacao}</p>
+                              ) : aluno.documento_identificacao === null ? (
+                                <p className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                                  <AlertCircle size={12} aria-hidden="true" /> Sem documento
+                                </p>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">Documento indisponível</p>
+                              )}
                             </div>
                           </div>
                         </td>

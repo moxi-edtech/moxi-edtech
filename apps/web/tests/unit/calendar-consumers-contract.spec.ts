@@ -37,9 +37,12 @@ test("Dry-run, course cloning and closing share the canonical source validation"
   assert.match(cloning, /ACADEMIC_CALENDAR_CUTOVER_NOT_READY/);
   assert.match(closing, /readCanonicalCutoverTargetReview/);
   assert.match(closing, /if \(acao === "fechar_ano"\)/);
-  assert.match(closing, /academicYear.ano < 2026/);
+  assert.doesNotMatch(closing, /\.from\("periodos_letivos"\)\s*\.update\(/);
+  assert.match(closing, /cutover_ano_letivo_v3/);
   const legacyClosing = read("app/api/secretaria/fechamento-academico/route.ts");
-  assert.match(legacyClosing, /if \(ano.ano < 2026\)/);
+  assert.match(legacyClosing, /return await runFechamentoOrchestration\(params\)/);
+  assert.doesNotMatch(legacyClosing, /\.from\("periodos_letivos"\)\s*\.update\(/);
+  assert.match(legacyClosing, /\.is\("started_at", null\)/);
 });
 
 test("Onboarding does not reweight official periods and later binds events to courses", () => {
@@ -53,13 +56,16 @@ test("Onboarding does not reweight official periods and later binds events to co
   assert.doesNotMatch(helper, /\.from\("calendario_eventos"\)\.upsert\(/);
 });
 
-test("Archived MED years cannot be force-deleted and legacy rotation is denied", () => {
+test("All legacy session mutation endpoints are retired without writes", () => {
   const deletion = read("app/api/escolas/[id]/onboarding/session/[sessionId]/route.ts");
   const rotation = read("app/api/escolas/[id]/onboarding/session/rotate/route.ts");
-  assert.match(deletion, /found.ano >= 2026 && force/);
-  assert.match(deletion, /OFFICIAL_CALENDAR_DESTRUCTIVE_DELETE_BLOCKED/);
-  assert.match(rotation, /requestedYear >= 2026/);
-  assert.match(rotation, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
+  const repair = read("app/api/escolas/[id]/onboarding/session/repair-names/route.ts");
+  const reassign = read("app/api/escolas/[id]/onboarding/session/[sessionId]/reassign/route.ts");
+  for (const route of [deletion, rotation, repair, reassign]) {
+    assert.match(route, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+    assert.match(route, /status: 410/);
+    assert.doesNotMatch(route, /\.from\(|\.rpc\(/);
+  }
 });
 
 test("Atomicity is enforced by PostgreSQL with rollback and source tests in CI", () => {
@@ -183,4 +189,59 @@ test("Balcão grade modal recovers year, trimester and pauta inline with the sam
   assert.match(modal, /Atualizar pauta nesta ficha/);
   assert.match(modal, /anoLetivoId: academicYearId,\s*alunoId,/);
   assert.doesNotMatch(modal, /window\.location|location\.href/);
+});
+
+test("Initial academic setup uses the published official calendar without sending editable periods", () => {
+  const wizard = read("components/escola/onboarding/AcademicSetupWizard.tsx");
+  const step = read("components/escola/onboarding/AcademicStep1.tsx");
+  const initializer = read("app/api/escolas/[id]/onboarding/core/session/route.ts");
+  assert.match(wizard, /templates\.find\(t => t\.ano_base === anoLetivo && t\.is_oficial && t\.estado === "PUBLICADO"\)/);
+  assert.match(wizard, /officialPreviewId !== officialTemplate\.id/);
+  assert.match(wizard, /data_inicio: officialTemplate\?\.data_inicio \?\? dataInicio/);
+  assert.match(wizard, /\.\.\.\(anoLetivo >= 2026 \? \{\s*templateId: officialTemplate\?\.id,\s*\} : \{[\s\S]*?periodosConfig: periodosConfig\.map/);
+  assert.match(step, /anoLetivo < 2026 && <div[\s\S]*?Travar Notas/);
+  assert.match(initializer, /\(periodosConfig\?\.length \?\? 0\) > 0/);
+});
+
+test("onboarding persists the school period vocabulary accepted by the database", () => {
+  const initializer = read("app/api/escolas/[id]/onboarding/core/session/route.ts");
+  assert.match(initializer, /escola_id: userEscolaId, periodo_tipo: "trimestre"/);
+  assert.doesNotMatch(initializer, /periodo_tipo: ["']trimestral["']/);
+  assert.match(initializer, /periodo_tipo: configurationPeriodType/);
+  assert.match(initializer, /\? "trimestre" : "semestre"/);
+  assert.match(initializer, /UNSUPPORTED_PERIOD_SCHEME[\s\S]*?\/\/ 1\. Create\/Activate the Academic Year/);
+  assert.match(initializer, /if \(legacyConfigError\) throw legacyConfigError/);
+});
+
+test("onboarding preferences and final finance use scoped atomic database writers", () => {
+  const prefs = read("app/api/escola/[id]/admin/configuracoes/avaliacao-frequencia/route.ts");
+  const finalizer = read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+  const wizard = read("components/escola/onboarding/AcademicSetupWizard.tsx");
+  assert.match(prefs, /rpc\('klasse_save_academic_preferences_v1'/);
+  assert.match(prefs, /permitir_inscricao_condicional \?\? null/);
+  assert.doesNotMatch(prefs, /\.upsert\(/);
+  assert.match(wizard, /evaluationLoadedContext !== escolaContextId/);
+  assert.match(wizard, /preferencesInFlight\.current/);
+  assert.match(finalizer, /requiredPermissions: \['configurar_escola'\]/);
+  assert.match(finalizer, /rpc\('klasse_onboarding_finalize_v1'/);
+  assert.match(finalizer, /stableKey\('curriculum'/);
+  assert.match(finalizer, /stableKey\('turmas'/);
+  assert.match(finalizer, /if \(errUpdate \|\| !completedSchool\)/);
+  assert.doesNotMatch(finalizer, /rpc\('auto_assign_school_teachers_by_specialty'/);
+});
+
+test("academic completion atomically commits only after reserved preparation and checks persisted records", () => {
+  const route = read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+  const sql = readFileSync(resolve(process.cwd(),"../../supabase/migrations/20261207024759_onboarding_finalize_guard_actor_and_matrix.sql"),"utf8");
+  const begin = route.indexOf("p_action: 'begin'");
+  const commit = route.indexOf("p_action:'commit'");
+  assert.ok(begin >= 0 && commit > begin);
+  assert.match(route, /started\.completed/);
+  assert.match(route, /p_action: 'release'/);
+  assert.match(route, /finally \{[\s\S]*?await releaseAttempt\(\)/);
+  assert.match(sql, /AS RESTRICTIVE FOR ALL TO anon,authenticated/);
+  assert.match(sql, /ONBOARDING_BUSY/);
+  assert.match(sql, /ONBOARDING_CLASSES_MISSING/);
+  assert.match(sql, /internal\.curricular_cohort_matrix_ids_v1/);
+  assert.match(sql, /v_fin:=public\.klasse_onboarding_finance_v1[\s\S]*?UPDATE public\.escolas SET onboarding_finalizado=true[\s\S]*?INSERT INTO public\.audit_logs[\s\S]*?UPDATE public\.idempotency_keys SET result=jsonb_build_object\('status','completed'/);
 });

@@ -67,7 +67,7 @@ function AcademicContextSync({
 
 const TOPBAR_LABELS: Record<SidebarRole, { title: string; subtitle: string }> = {
   superadmin: { title: "Super Admin", subtitle: "Painel central" },
-  admin: { title: "Admin", subtitle: "Portal da escola" },
+  admin: { title: "Direção", subtitle: "Portal do Diretor Geral" },
   operacoes: { title: "Operações", subtitle: "Portal operacional" },
   secretaria: { title: "Secretaria", subtitle: "Portal da secretaria" },
   financeiro: { title: "Financeiro", subtitle: "Portal financeiro" },
@@ -81,11 +81,15 @@ export default function AppShell({
   mobileNav,
   hideSidebarOnMobile = false,
   canManageConnect = false,
+  canManageSecretaries = false,
+  showAcademicYearRollover = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
   hideSidebarOnMobile?: boolean;
   canManageConnect?: boolean;
+  canManageSecretaries?: boolean;
+  showAcademicYearRollover?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -183,7 +187,11 @@ export default function AppShell({
   const navItems = useMemo(() => {
     if (!navRole) return [];
     
-    let items = (sidebarConfig[navRole] || []).filter(item => navRole === "superadmin" || item.label !== "KLASSE Connect" || canManageConnect);
+    let items = (sidebarConfig[navRole] || []).filter(item =>
+      (navRole === "superadmin" || item.label !== "KLASSE Connect" || canManageConnect) &&
+      (item.href !== "/escola/[escolaId]/operacoes/funcionarios" || canManageSecretaries) &&
+      (!item.whenAcademicYearRollover || showAcademicYearRollover)
+    );
     
     if (
       navRole === "admin" ||
@@ -195,7 +203,7 @@ export default function AppShell({
     ) {
       items = items
         .map((item) => {
-          const children = item.children?.map((child) => {
+          const children = item.children?.filter((child) => !child.whenAcademicYearRollover || showAcademicYearRollover).map((child) => {
             let href = child.href;
             if (href.includes("[escolaId]")) {
               if (!navEscolaId) return null;
@@ -246,7 +254,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId) return;

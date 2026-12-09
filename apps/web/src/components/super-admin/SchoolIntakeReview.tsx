@@ -3,11 +3,15 @@ import {correctionFields,correctionReason} from "@/lib/crm/intake-correction";
 import {useCrmVisibleRefresh} from "./useCrmVisibleRefresh";
 import {useEffect,useState,useRef} from "react";
 import {intakeLabels,type IntakeEntry} from "@/lib/crm/school-intake";
-import {contactRoles} from "@/lib/crm/school-contacts";
+import {contactPositionLabel,schoolContactsSchema,suggestedAccessProfiles} from "@/lib/crm/school-contacts";
 import {onboardingCoursesSchema} from "@/lib/crm/onboarding-courses";
 const labels:Record<string,string>={escola_nome:"Nome",escola_nif:"NIF",escola_provincia:"Província",escola_municipio:"Município",escola_morada:"Morada",escola_email:"E-mail",escola_tel:"Telefone",director_nome:"Director",director_tel:"Telefone do director"};
 function Details({entry}:{entry:IntakeEntry}){
- if(entry.section==="contactos"&&Array.isArray(entry.data))return <ul className="space-y-2 text-sm">{entry.data.map((c,i)=><li key={i}>{c.nome} · {contactRoles[c.funcao as keyof typeof contactRoles]??c.funcao}<p className="break-all text-muted-foreground">{c.email} · {c.telefone}</p></li>)}</ul>;
+ if(entry.section==="contactos"){
+  const parsed=schoolContactsSchema.safeParse(entry.data);
+  if(!parsed.success)return <p className="text-sm text-red-600">Contactos inválidos. Solicite uma correcção.</p>;
+  return <ul className="space-y-2 text-sm">{parsed.data.map(c=><li key={c.email}><strong>{c.nome}</strong> · {contactPositionLabel(c)}{c.departamento ? " · "+c.departamento : ""}<p className="break-all text-muted-foreground">{c.email} · {c.telefone}</p><p className="text-muted-foreground">Perfil pretendido: {c.perfil_sugerido ? suggestedAccessProfiles[c.perfil_sugerido] : "Por definir"}</p></li>)}</ul>;
+ }
  const v=entry.data as Record<string,unknown>;
  if(entry.section==="estrutura"){const parsed=onboardingCoursesSchema.safeParse(v.cursos_curriculares);return <div className="space-y-2 text-sm"><p>Ano lectivo: {String(v.ano_letivo??"")}</p>{parsed.success&&parsed.data.map((c,i)=><div key={i}><strong>{c.nome}</strong>{c.classes.map((row,j)=><p key={j}>{row.classe}: {row.disciplinas.join(", ")}{row.turmas?.map(t=>" · "+t.turma+" / "+t.turno+" / "+t.sala)}</p>)}</div>)}</div>;}
  return <><div className="flex items-center gap-3 text-sm">{entry.has_logo&&(entry.logo_preview?<img src={entry.logo_preview} alt="Logótipo enviado pela escola" className="h-20 w-20 rounded-xl border border-border object-contain p-1"/>:<span>Logótipo enviado · actualize para visualizar.</span>)}</div><dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(v).map(([k,x])=><div key={k}><dt className="text-muted-foreground">{labels[k]??k}</dt><dd className="break-words">{String(x??"")}</dd></div>)}</dl></>;

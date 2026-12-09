@@ -89,6 +89,9 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.locator("div.border-b").filter({has:page.getByText("Contactos dos responsáveis",{exact:true})}).locator("form#intake-contactos").waitFor();
  await page.getByRole("button",{name:"Adicionar responsável"}).click();
  await page.getByLabel("Nome completo").fill("Secretária QA");
+ await page.getByLabel("Cargo institucional").fill("Chefe da Secretaria Geral");
+ await page.getByLabel("Departamento / órgão").fill("Direcção do Colégio");
+ await page.getByLabel("Perfil de acesso pretendido").selectOption("secretaria");
  await page.getByLabel("E-mail",{exact:true}).fill("qa@test.invalid");
  await page.getByLabel("Telefone",{exact:true}).fill("923000002");
  await page.getByRole("button",{name:"Guardar e enviar"}).click();
@@ -121,12 +124,17 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await contacts.getByLabel("Telefone",{exact:true}).check();
  await contacts.getByRole("button",{name:"Pedir correcção"}).click();
  await contacts.getByText("Contactos dos responsáveis · A corrigir",{exact:true}).waitFor();
+ await contacts.getByText(/Chefe da Secretaria Geral/).waitFor();
+ await contacts.getByText("Perfil pretendido: Secretaria",{exact:true}).waitFor();
  await open();
  await page.getByText("Tem 1 informação por corrigir",{exact:true}).waitFor();
  await page.getByText(/Campos a corrigir: Telefone/).waitFor();
  await page.getByRole("button",{name:"Ver correcções"}).click();
  await select("Contactos dos responsáveis","Corrigir").click();
  assert.equal(await page.getByLabel("E-mail",{exact:true}).inputValue(),"qa@test.invalid");
+ assert.equal(await page.getByLabel("Cargo institucional").inputValue(),"Chefe da Secretaria Geral");
+ assert.equal(await page.getByLabel("Departamento / órgão").inputValue(),"Direcção do Colégio");
+ assert.equal(await page.getByLabel("Perfil de acesso pretendido").inputValue(),"secretaria");
  await page.getByLabel("Telefone",{exact:true}).fill("923000003");
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
  assert.equal(await page.getByLabel("Telefone",{exact:true}).inputValue(),"923000003");
@@ -149,8 +157,16 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Escolher ficheiro").setInputFiles({name:"alunos-qa.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic fixture")});
  await page.getByRole("button",{name:"Enviar ficheiro"}).click();
  await page.getByText("alunos-qa.pdf",{exact:true}).first().waitFor();
+ // The upload response renders the filename before handleUpload's finally clears
+ // uploading. Focus refresh deliberately ignores busy uploads; wait for the
+ // actual idle control, not just the filename, before simulating an external review.
+ await page.locator('button[aria-label="Actualizar acompanhamento"]:not(:disabled)').waitFor({state:"visible"});
+ assert.equal(uploads.length,1);
  uploads[0].status="rejeitado";uploads[0].rejection_reason="Envie a lista actualizada";
- await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==="/api/onboarding/acompanhar/"+a && response.request().method()==="GET" && response.ok()),
+   page.evaluate(()=>window.dispatchEvent(new Event("focus"))),
+ ]);
  await page.getByText("Tem 1 documento por corrigir",{exact:true}).waitFor();
  const docsPanel=page.locator("#documentos-implementacao");
  await docsPanel.getByText("Envie a lista actualizada",{exact:true}).waitFor();
@@ -165,8 +181,14 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Mensagem",{exact:true}).fill("Dados para validação");
  await page.getByRole("button",{name:"Enviar mensagem"}).click();
  await page.getByText("Dados para validação",{exact:true}).waitFor();
+ // The inbox coalesces focus events within 750ms. The previous upload/focus
+ // and the send-triggered refresh must finish before simulating a new arrival.
+ await page.waitForTimeout(800);
  messages.push({id:"90000000-0000-4000-8000-000000000001",sender_type:"klasse",sender_name:"Equipa KLASSE",message:"Resposta nova da equipa",created_at:stamp,unread:true});
- await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==="/api/onboarding/acompanhar/"+a+"/messages"&&response.request().method()==="GET"&&response.ok()),
+   page.evaluate(()=>window.dispatchEvent(new Event("focus"))),
+ ]);
  await page.getByRole("button",{name:"Ler mensagens",exact:true}).waitFor();
  await open();
  await page.getByRole("button",{name:"Ler mensagens",exact:true}).click();

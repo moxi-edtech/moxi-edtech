@@ -4,12 +4,12 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState
 import { Lock, LogOut, ShieldCheck } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
+import { IDLE_TIMEOUT_OPTIONS, normalizeIdleTimeout, getAutoLockMs } from "@/lib/auth/session-idle-policy";
 
 const LOCK_EVENT = "klasse:lock-screen";
 const CONFIG_EVENT = "klasse:session-config";
 const LOCK_STORAGE_KEY = "klasse:screen-lock:v1";
 const LAST_ACTIVITY_KEY = "klasse:last-activity:v1";
-const DEFAULT_AUTO_LOCK_MINUTES = 15;
 const WARNING_BEFORE_LOCK_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll"];
 
@@ -29,7 +29,6 @@ function isLockExcludedPath(pathname: string | null) {
     path.startsWith("/redirect") ||
     path.startsWith("/forgot-password") ||
     path.startsWith("/reset-password") ||
-    path.startsWith("/mudar-senha") ||
     path.includes("/print") ||
     path.startsWith("/admissoes")
   );
@@ -61,8 +60,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   const excluded = isLockExcludedPath(pathname);
 
   const autoLockMs = useMemo(() => {
-    const minutes = user?.idleTimeoutMinutes ?? DEFAULT_AUTO_LOCK_MINUTES;
-    return minutes * 60 * 1000;
+    return getAutoLockMs(user?.idleTimeoutMinutes);
   }, [user?.idleTimeoutMinutes]);
 
   const lock = useCallback(() => {
@@ -110,6 +108,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
       if (updateError) throw updateError;
       setUser(prev => prev ? { ...prev, idleTimeoutMinutes: minutes } : null);
       setShowConfig(false);
+      setWarningVisible(false);
     } catch (err: any) {
       console.error("Erro ao atualizar timeout:", err);
     } finally {
@@ -138,7 +137,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
         id: authUser.id,
         email: authUser.email ?? null,
         name: metadata.full_name || metadata.name || authUser.email || "Utilizador",
-        idleTimeoutMinutes: metadata.idle_timeout ?? DEFAULT_AUTO_LOCK_MINUTES,
+        idleTimeoutMinutes: normalizeIdleTimeout(metadata.idle_timeout),
       });
 
       try {
@@ -163,7 +162,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
         id: authUser.id,
         email: authUser.email ?? null,
         name: metadata.full_name || metadata.name || authUser.email || "Utilizador",
-        idleTimeoutMinutes: metadata.idle_timeout ?? DEFAULT_AUTO_LOCK_MINUTES,
+        idleTimeoutMinutes: normalizeIdleTimeout(metadata.idle_timeout),
       });
     });
 
@@ -192,6 +191,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   }, []);
 
   useEffect(() => {
+    if (autoLockMs === null) setWarningVisible(false);
     if (excluded || !user || locked) return;
 
     const markActivity = () => {
@@ -216,13 +216,16 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
           })();
         }
       }
-      try {
-        localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-      } catch {}
+      if (autoLockMs !== null) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        } catch {}
+      }
     };
 
     ACTIVITY_EVENTS.forEach((eventName) => window.addEventListener(eventName, markActivity, { passive: true }));
-    const interval = window.setInterval(() => {
+    // Presence remains active even when automatic screen locking is disabled.
+    const interval = autoLockMs === null ? null : window.setInterval(() => {
       if (locked) return;
       const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || lastActivityRef.current);
       const idleFor = Date.now() - last;
@@ -236,7 +239,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
     markActivity();
     return () => {
       ACTIVITY_EVENTS.forEach((eventName) => window.removeEventListener(eventName, markActivity));
-      window.clearInterval(interval);
+      if (interval !== null) window.clearInterval(interval);
     };
   }, [excluded, lock, locked, user, autoLockMs, supabase]);
 
@@ -287,14 +290,6 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
     }
   }
 
-  const TIMEOUT_OPTIONS = [
-    { label: "5 min", value: 5 },
-    { label: "15 min", value: 15 },
-    { label: "30 min", value: 30 },
-    { label: "1 hora", value: 60 },
-    { label: "4 horas", value: 240 },
-  ];
-
   return (
     <>
       {children}
@@ -331,13 +326,14 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
 
             {showConfig && (
               <div className="mt-4 rounded-xl border border-emerald/20 bg-emerald/5 p-4 animate-in fade-in slide-in-from-top-2">
-                <p className="text-xs font-bold uppercase tracking-widest text-klasse-green dark:text-emerald-300 mb-3">Tempo para bloqueio</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-klasse-green dark:text-emerald-300 mb-3">Bloqueio automático</p>
                 <div className="flex flex-wrap gap-2">
-                  {TIMEOUT_OPTIONS.map((opt) => (
+                  {IDLE_TIMEOUT_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
                       disabled={busy}
+                      aria-pressed={user.idleTimeoutMinutes === opt.value}
                       onClick={() => updateIdleTimeout(opt.value)}
                       className={`
                         flex-1 min-w-[70px] rounded-lg px-2 py-2 text-xs font-bold transition-all
@@ -442,13 +438,14 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
 
             <div className="space-y-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Tempo para bloqueio</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Bloqueio automático</p>
                 <div className="flex flex-wrap gap-2">
-                  {TIMEOUT_OPTIONS.map((opt) => (
+                  {IDLE_TIMEOUT_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
                       disabled={busy}
+                      aria-pressed={user.idleTimeoutMinutes === opt.value}
                       onClick={() => updateIdleTimeout(opt.value)}
                       className={`
                         flex-1 min-w-[80px] rounded-xl px-2 py-2.5 text-xs font-bold transition-all

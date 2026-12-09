@@ -4,6 +4,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import EscolaAdminDashboardContent from "./EscolaAdminDashboardContent";
 import type { DBWithRPC } from "@/types/supabase-augment";
@@ -115,8 +116,8 @@ export default async function EscolaAdminDashboardData({
   mode = "admin",
 }: Props) {
   const s            = await supabaseServerTyped<LocalDatabase>();
-  const { data: userRes } = await s.auth.getUser();
-  const user = userRes?.user ?? null;
+  const { data: userRes, error: authError } = await s.auth.getUser();
+  const user = authError ? null : userRes?.user ?? null;
   const cookieHeader = (await cookies()).toString();
   const host         = (await headers()).get("host");
   const protocol     = process.env.NODE_ENV === "development" ? "http" : "https";
@@ -130,7 +131,7 @@ export default async function EscolaAdminDashboardData({
         metaEscolaId ? String(metaEscolaId) : null
       )
     : null;
-  const scopedEscolaId = resolvedEscolaId ?? (escolaId !== "null" ? (escolaId || null) : null);
+  const scopedEscolaId = resolvedEscolaId;
   const isValidId = Boolean(scopedEscolaId && scopedEscolaId !== "null");
 
   const fetchJson = async <T,>(
@@ -203,7 +204,7 @@ export default async function EscolaAdminDashboardData({
     });
 
     const [
-      dashboardCounts,
+      coreResult,
       pendingTurmasResult,
       draftCurriculosResult,
       admissoesCountsResult,
@@ -220,19 +221,12 @@ export default async function EscolaAdminDashboardData({
       escolaNomeResult,
       matriculasMesResult,
       financeiroMensalSeriesResult,
-      mensalidadesStatusResult,
       inadimplenciaTopRes,
       pagamentosRecentesRes,
       estadoVitalRes,
       avisosRes,
-      whatsappProviderRes,
-      whatsappFailedCountRes,
-      metricasAcessoRes,
     ] = await Promise.all([
-      s.from("vw_admin_dashboard_counts")
-        .select("alunos_ativos, turmas_total, professores_total, avaliacoes_total")
-        .eq("escola_id", validId)
-        .maybeSingle(),
+      readDashboardCore(s, validId),
 
       s.from("vw_admin_pending_turmas_count")
         .select("pendentes_total")
@@ -288,6 +282,7 @@ export default async function EscolaAdminDashboardData({
 
       (s as any).from("vw_financeiro_caixa_mes")
         .select("mes_ref, recebido_total, mensalidades_total, dividas_anteriores_total, servicos_total")
+        .eq("escola_id", validId)
         .eq("mes_ref", currentMonthStart)
         .maybeSingle(),
 
@@ -308,10 +303,6 @@ export default async function EscolaAdminDashboardData({
         .select("ano_letivo, competencia_mes, qtd_mensalidades, qtd_em_atraso, qtd_pagas_adiantadas")
         .eq("escola_id", validId)
         .order("competencia_mes", { ascending: true }),
-
-      s.from("vw_mensalidades_operacional_status_ano_ativo")
-        .select("status_operacional, total")
-        .eq("escola_id", validId),
 
       fetchJson<{ ok: boolean; data: InadimplenciaTopRow[] }>(
         `/api/escolas/${escolaId}/admin/financeiro/inadimplencia-top?limit=5`,
@@ -335,19 +326,17 @@ export default async function EscolaAdminDashboardData({
         .order("created_at", { ascending: false })
         .limit(5),
 
-      s.from("school_notification_providers")
-        .select("status, session_name")
-        .eq("school_id", validId)
-        .eq("provider_type", "whatsapp_waha")
-        .maybeSingle(),
-
-      s.from("communication_outbox")
-        .select("id", { count: "exact", head: true })
-        .eq("school_id", validId)
-        .eq("status", "failed"),
-
-      s.rpc("get_metricas_acesso_alunos", { p_escola_id: validId }),
     ]);
+
+    const criticalReadErrors = [coreResult.error, anoLetivoResult.error, financeiroKpiResult.error,
+      financeiroCaixaResult.error, financeiroDashboardResult.error, matriculasMesResult.error,
+      financeiroMensalSeriesResult.error].filter(Boolean);
+    if (criticalReadErrors.length || !coreResult.data?.counts || !Array.isArray(coreResult.data?.mensalidades_status)) {
+      console.error("Dashboard indicators unavailable", criticalReadErrors.map((err: {code?: string}) => err.code));
+      throw new Error("Não foi possível carregar os indicadores.");
+    }
+    const dashboardCounts = { data: coreResult.data.counts };
+    const mensalidadesStatusResult = { data: coreResult.data.mensalidades_status, error: null };
 
     // ─── Setup status ──────────────────────────────────────────────────────
     // Estado em tempo real do ano letivo ativo, com queries RLS e limites.
@@ -525,19 +514,10 @@ export default async function EscolaAdminDashboardData({
       inadimplentesPorMes[idx] = qtdEmAtraso;
     });
 
-    const statusRows = (mensalidadesStatusResult.data ?? []) as MensalidadesStatusRow[];
-    const pagamentosResumo = { pago: 0, pendente: 0, inadimplente: 0, ajuste: 0 };
-    statusRows.forEach((row) => {
-      const status = String(row.status_operacional ?? "").toLowerCase();
-      const total = Number(row.total ?? 0);
-      if (status === "pago") pagamentosResumo.pago += total;
-      else if (status === "pendente") pagamentosResumo.pendente += total;
-      else if (status === "inadimplente") pagamentosResumo.inadimplente += total;
-      else if (status === "ajuste") pagamentosResumo.ajuste += total;
-    });
-
-    // Both cards use the same active-school-year operational status read model.
-    const mensalidadesStatusDisponivel = !mensalidadesStatusResult.error && Boolean(anoLetivoResult.data?.ano);
+    const pagamentosResumo = summarizeMensalidadesStatus(
+      mensalidadesStatusResult, anoLetivoResult.data?.ano != null && !anoLetivoResult.error,
+    );
+    const mensalidadesStatusDisponivel = pagamentosResumo !== null;
 
     const setupBlockers = [
       !setupStatus.anoLetivoOk,
@@ -575,9 +555,9 @@ export default async function EscolaAdminDashboardData({
 
     const operationalSnapshot: OperationalSnapshot = {
       mensalidadesStatusDisponivel,
-      mensalidadesPendentes: pagamentosResumo.pendente,
+      mensalidadesPendentes: pagamentosResumo?.pendente ?? 0,
       mensalidadesCompetencia: null,
-      mensalidadesInadimplentes: pagamentosResumo.inadimplente,
+      mensalidadesInadimplentes: pagamentosResumo?.inadimplente ?? 0,
       turmasPendentes: pendingTurmasCount,
       curriculoHorarioPendencias: curriculoPendencias.horario + curriculoPendencias.avaliacao,
       setupBlockers,
@@ -593,8 +573,8 @@ export default async function EscolaAdminDashboardData({
       alunosPorMes,
       pendentesPorMes,
       inadimplentesPorMes,
-      pagamentos: pagamentosResumo,
-      pagamentosValores: {
+      pagamentos: pagamentosResumo ?? undefined,
+      pagamentosValores: financeiroDashboardResult.error || !financeiroDashboardResult.data ? undefined : {
         pago: totalPagoValor,
         pendente: totalPendenteValor,
         inadimplente: totalInadimplenteValor,
@@ -611,24 +591,6 @@ export default async function EscolaAdminDashboardData({
       resumo: aviso.resumo?.trim() || undefined,
       tipo: resolveAvisoTipo(aviso.origem),
     }));
-
-    const whatsappProvider = whatsappProviderRes?.data
-      ? {
-          status: whatsappProviderRes.data.status,
-          sessionNameMasked: whatsappProviderRes.data.session_name ? `${whatsappProviderRes.data.session_name.slice(0, 3)}***` : null,
-        }
-      : null;
-    const whatsappFailedCount = Number(whatsappFailedCountRes?.count ?? 0);
-    const rawMetricas = metricasAcessoRes?.data;
-    const metricasAcessoData = Array.isArray(rawMetricas) ? rawMetricas[0] : rawMetricas;
-    const metricasAcesso = metricasAcessoData
-      ? {
-          total_alunos: Number(metricasAcessoData.total_alunos ?? 0),
-          acesso_liberado: Number(metricasAcessoData.acesso_liberado ?? 0),
-          sem_acesso: Number(metricasAcessoData.sem_acesso ?? 0),
-          enviados_whatsapp: Number(metricasAcessoData.enviados_whatsapp ?? 0),
-        }
-      : null;
 
     return (
       <EscolaAdminDashboardContent
