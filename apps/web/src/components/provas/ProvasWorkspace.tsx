@@ -37,13 +37,13 @@ type Action="submeter"|"aprovar"|"devolver"|"arquivar"|"duplicar";
 type ConfirmAction=Action|"finalizar";
 class ProvaResponseError extends Error{constructor(message:string,readonly status:number){super(message);}}
 async function response(r:Response){const b=await r.json();if(!r.ok)throw new ProvaResponseError(b.error||"Não foi possível concluir a operação.",r.status);return b;}
-export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void}){
+export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss,initialReview=false}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void;initialReview?:boolean}){
  const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/provas";
  const [tab,setTab]=useState<"provas"|"calendario"|"historico">("provas");
  const [calendarVisited,setCalendarVisited]=useState(false);
  const [rows,setRows]=useState<ProvaResumo[]>([]),[school,setSchool]=useState(""),[permissions,setPermissions]=useState<Permissions|null>(null);
  const [offset,setOffset]=useState(0),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[listError,setListError]=useState("");
- const [activeFilters,setActiveFilters]=useState<Record<string,string>>({}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
+ const [activeFilters,setActiveFilters]=useState<Record<string,string>>(() => initialReview ? { estado: "em_revisao" } : {}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
  const filters=tab==="historico"?historyFilters:activeFilters;
  function setFilters(next:Record<string,string>){setOffset(0);if(tab==="historico")setHistoryFilters(next);else setActiveFilters(next);}
  const canCalendar=!teacherWizard&&Boolean(permissions?.admin||permissions?.distribute);
@@ -289,6 +289,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
    if(c.signal.aborted)return;
    const saved=b.prova as Prova;
    setNotice("Estado atualizado: "+estados[saved.estado]+".");
+   window.dispatchEvent(new Event("klasse:portal-decision-updated"));
    setOffset(0);setRevision(v=>v+1);
   }finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
@@ -323,6 +324,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   let createUnconfirmed=write==="criar",draftSaved=false;
   const post=async(data:unknown)=>response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store",signal:c.signal}));
   function adopt(saved:Prova,noticeText:string,keepPreview:boolean){
+   if(finalizing || ["submeter","aprovar","devolver","arquivar"].includes(action)) window.dispatchEvent(new Event("klasse:portal-decision-updated"));
    setOrganizing(false);if(action==="duplicar")setActiveBlock(0);setDistribution(false);setSelected(saved);setEditorEpoch(n=>n+1);setForm(editable(saved));setDirty(false);setPreview(saved.estado!=="rascunho"||keepPreview);setNotice(noticeText);setOffset(0);setRevision(v=>v+1);
   }
   try{
