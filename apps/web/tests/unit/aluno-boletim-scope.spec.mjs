@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertBoletimMatriculaScope as check } from '../../src/lib/aluno/resolveBoletimMatricula.ts';
+import * as ScopeModule from '../../src/lib/aluno/resolveBoletimMatricula.ts';
+
+const { assertBoletimMatriculaScope: check } = (ScopeModule.default ?? ScopeModule);
 const matriculas = {
   actual: { session_id: 'session-2026', status: 'ativa' },
   anterior: { session_id: 'session-2025', status: 'encerrada' },

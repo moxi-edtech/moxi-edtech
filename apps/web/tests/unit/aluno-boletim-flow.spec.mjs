@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
-import { isBoletimPaid, checkBoletimAccess } from '../../src/lib/aluno/boletimAccess.ts';
-import { organizarNotasLancadas, loadNotasLancadas } from '../../src/lib/aluno/boletimNotas.ts';
-import { criarPdfBoletim } from '../../src/lib/aluno/boletimPdf.ts';
+import * as AccessModule from '../../src/lib/aluno/boletimAccess.ts';
+const { isBoletimPaid, checkBoletimAccess } = (AccessModule.default ?? AccessModule);
+import * as NotasModule from '../../src/lib/aluno/boletimNotas.ts';
+const { organizarNotasLancadas, loadNotasLancadas } = (NotasModule.default ?? NotasModule);
+import * as PdfModule from '../../src/lib/aluno/boletimPdf.ts';
+const { criarPdfBoletim } = (PdfModule.default ?? PdfModule);
 
 const ESCOLA_A = 'escola-a';
 const ESCOLA_B = 'escola-b';
