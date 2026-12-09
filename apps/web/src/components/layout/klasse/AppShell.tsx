@@ -3,7 +3,8 @@
 import Sidebar from "./Sidebar";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { BellRing, ClipboardCheck, FileText, FileCheck, Wallet } from "lucide-react";
+import { BellRing } from "lucide-react";
+import { approvalTotal, type ApprovalItem, type ApprovalKind } from "@/lib/portal-actions/queue";
 import { buildPortalHref } from "@/lib/navigation";
 import PortalActionBanner, { PortalActionRow } from "./PortalActionBanner";
 import { AcademicActionContext, useAcademicActionSummary } from "./useAcademicActionSummary";
@@ -35,6 +36,7 @@ const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/Fila
 
 const SecretariaRecebimentosWorkspace = dynamic(() => import("@/components/secretaria/PagamentosPendentesWindow"), { ssr: false, loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">A carregar recebimentos…</div> });
 
+const ApprovalInbox = dynamic(() => import("./ApprovalInbox"), { ssr: false, loading: () => <p role="status" className="p-3 text-sm text-muted-foreground">A carregar aprovações…</p> });
 const ProvasReviewModal = dynamic(() => import("@/components/provas/ProvasModal"), { ssr: false });
 const ReaberturaWorkspace = dynamic(() => import("@/components/layout/operacoes/NotasReaberturaPanel"), { ssr: false });
 const PlanosWorkspace = dynamic(() => import("@/components/layout/operacoes/PlanosAulaReviewPanel"), { ssr: false });
@@ -173,7 +175,6 @@ export default function AppShell({
   const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,moduleRole]) : null;
   const [receivingModal, setReceivingModal] = useState<{scope:string;schoolId:string} | null>(null);
   const receivingCloseGuard = useRef<(() => boolean) | null>(null);
-  const receivingTrigger = useRef<HTMLButtonElement>(null);
   const [receivingCloseWarning, setReceivingCloseWarning] = useState(false);
   const activeReceivingModal = receivingModal && receivingModal.scope === receivingScope ? receivingModal : null;
   useEffect(() => { setReceivingModal(null); setReceivingCloseWarning(false); }, [receivingScope]);
@@ -191,27 +192,45 @@ export default function AppShell({
     (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
   const academic = useAcademicActionSummary(navEscolaId ?? null, userScope, actionPortal);
   const [examScope, setExamScope] = useState<{ scope: string; escolaId: string } | null>(null);
-  const examTrigger = useRef<HTMLButtonElement>(null);
   const activeExamModal = examScope && examScope.scope === academic.scope && !academic.forbidden && academic.counts?.examAuthorized !== false ? examScope : null;
   useEffect(() => { setExamScope(null); }, [academic.scope]);
-  const [academicModal, setAcademicModal] = useState<{ scope: string; kind: "reabertura" | "planos" } | null>(null);
-  const academicTrigger = useRef<HTMLButtonElement | null>(null);
-  const reopenTrigger = useRef<HTMLButtonElement>(null);
-  const plansTrigger = useRef<HTMLButtonElement>(null);
-  const activeAcademicModal = academicModal && academicModal.scope === academic.scope && academic.counts &&
-    academic.counts[academicModal.kind] !== null ? academicModal : null;
+  const [academicModal, setAcademicModal] = useState<{ scope: string; kind: "reabertura" | "planos"; requestId?: string; escolaId: string; userId: string } | null>(null);
+  const inboxTrigger = useRef<HTMLButtonElement>(null);
+  const [inbox, setInbox] = useState<{ scope: string; escolaId: string; userId: string } | null>(null);
+  const activeInbox = inbox && inbox.scope === academic.scope && !academic.forbidden ? inbox : null;
+  useEffect(() => { setInbox(null); }, [academic.scope]);
+  const activeAcademicModal = academicModal && academicModal.scope === academic.scope && !academic.forbidden && academic.counts?.academicAuthorized !== false ? academicModal : null;
   useEffect(() => { setAcademicModal(null); }, [academic.scope]);
-  const openAcademicModal = (kind: "reabertura" | "planos") => {
-    if (!academic.scope || !academic.counts?.[kind] || activeReceivingModal || activeExamModal) return;
-    academicTrigger.current = kind === "reabertura" ? reopenTrigger.current : plansTrigger.current;
-    setAcademicModal({ scope: academic.scope, kind });
-  };
+
   const hasReceivings = Boolean(showReceivingBadge && receivingBadge && receivingScope && receivingCount !== null && receivingCount > 0);
   const reopenCount = academic.counts?.reabertura ?? 0;
   const plansCount = academic.counts?.planos ?? 0;
   const documentCount = academic.counts?.documentos ?? 0;
   const examCount = academic.counts?.provas ?? 0;
   const cashCount = academic.counts?.fechos ?? 0;
+  const pendingTotal = approvalTotal({ recebimentos: hasReceivings ? receivingCount : 0, reabertura: reopenCount, planos: plansCount, documentos: documentCount, provas: examCount, fechos: cashCount });
+  function openInbox() {
+    const school = academic.counts?.escolaId ?? receivingBadge?.schoolId;
+    if (!academic.scope || !school || !userScope || activeReceivingModal || activeAcademicModal || activeExamModal) return;
+    setInbox({ scope: academic.scope, escolaId: school, userId: userScope });
+  }
+  function openApprovalDomain(kind: ApprovalKind, item?: ApprovalItem) {
+    if (!activeInbox || !actionPortal || !navEscolaId) return;
+    const scope = activeInbox;
+    setInbox(null);
+    if (kind === "recebimentos") {
+      if (!openReceivingModal()) setInbox(scope);
+    } else if (kind === "reabertura" || kind === "planos") {
+      setAcademicModal({ ...scope, kind, requestId: item?.id });
+    } else if (kind === "provas") {
+      setExamScope({ scope: scope.scope, escolaId: scope.escolaId });
+    } else if (kind === "documentos") {
+      router.push(buildPortalHref(navEscolaId, "/secretaria/documentos?tab=solicitacoes"));
+    } else {
+      const path = actionPortal === "operacoes" ? "/operacoes/fecho-diario" : "/financeiro/fecho-diario";
+      router.push(buildPortalHref(navEscolaId, path + (item?.date ? "?date=" + encodeURIComponent(item.date) : "?view=pendencias")));
+    }
+  }
   const receivingPath = navRole === "financeiro" ? "/financeiro/recebimentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
@@ -513,32 +532,11 @@ export default function AppShell({
             <AcademicContextBanner />
           </Suspense>
           <MaintenanceBanner />
-          <PortalActionBanner hasActions={hasReceivings || reopenCount > 0 || plansCount > 0 || documentCount > 0 || examCount > 0 || cashCount > 0}>
-            {hasReceivings && <PortalActionRow icon={BellRing}
-              title={`${receivingCount} ${receivingCount === 1 ? "comprovativo por validar" : "comprovativos por validar"}`}
-              description="Recebimentos de propinas e serviços." label="Ver recebimentos" onOpen={openReceivingModal}
-              triggerRef={receivingTrigger} expanded={Boolean(activeReceivingModal)} />}
-            {reopenCount > 0 && <PortalActionRow icon={ClipboardCheck}
-              title={`${reopenCount} ${reopenCount === 1 ? "pedido de reabertura de notas" : "pedidos de reabertura de notas"}`}
-              description="Professores aguardam uma decisão." label="Analisar pedidos" onOpen={() => openAcademicModal("reabertura")}
-              triggerRef={reopenTrigger} expanded={activeAcademicModal?.kind === "reabertura"} />}
-            {plansCount > 0 && <PortalActionRow icon={FileText}
-              title={`${plansCount} ${plansCount === 1 ? "plano de aula por rever" : "planos de aula por rever"}`}
-              description="Submetidos pelos professores." label="Rever planos" onOpen={() => openAcademicModal("planos")}
-              triggerRef={plansTrigger} expanded={activeAcademicModal?.kind === "planos"} />}
-            {documentCount > 0 && navEscolaId && <PortalActionRow icon={FileText}
-              title={`${documentCount} ${documentCount === 1 ? "pedido de documento por decidir" : "pedidos de documentos por decidir"}`}
-              description="Documentos gratuitos que aguardam aprovação." label="Analisar documentos"
-              onOpen={() => router.push(buildPortalHref(navEscolaId, "/secretaria/documentos?tab=solicitacoes"))} />}
-            {examCount > 0 && <PortalActionRow icon={FileCheck}
-              title={`${examCount} ${examCount === 1 ? "prova por rever" : "provas por rever"}`}
-              description="Provas submetidas pelos professores." label="Rever provas"
-              onOpen={() => { if (academic.scope && academic.counts?.examAuthorized && !activeAcademicModal && !activeReceivingModal) setExamScope({ scope: academic.scope, escolaId: academic.counts.escolaId }); }}
-              triggerRef={examTrigger} expanded={Boolean(activeExamModal)} />}
-            {cashCount > 0 && navEscolaId && <PortalActionRow icon={Wallet}
-              title={`${cashCount} ${cashCount === 1 ? "fecho de caixa por conferir" : "fechos de caixa por conferir"}`}
-              description="Declarações de outros responsáveis que aguardam decisão." label="Conferir fechos"
-              onOpen={() => router.push(buildPortalHref(navEscolaId, navRole === "operacoes" ? "/operacoes/fecho-diario?view=pendencias" : "/financeiro/fecho-diario?view=pendencias"))} />}
+          <PortalActionBanner hasActions={pendingTotal > 0 && Boolean(actionPortal)}>
+            <PortalActionRow icon={BellRing}
+              title={`${pendingTotal} ${pendingTotal === 1 ? "decisão por tratar" : "decisões por tratar"}`}
+              description="Consulte os pedidos que aguardam a sua intervenção."
+              label="Ver aprovações" onOpen={openInbox} triggerRef={inboxTrigger} expanded={Boolean(activeInbox)} />
           </PortalActionBanner>
           <AcademicActionContext.Provider value={academic}>
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
@@ -548,18 +546,21 @@ export default function AppShell({
         </div>
       </div>
       <ModalShell open={Boolean(activeReceivingModal)} size="wide" title="Recebimentos" description="Conferência de propinas e serviços." onClose={closeReceivingModal}
-        onRestoreFocus={() => receivingTrigger.current?.focus({preventScroll:true})}
+        onRestoreFocus={() => inboxTrigger.current?.focus({preventScroll:true})}
         footer={receivingCloseWarning ? <p role="status" className="text-sm text-muted-foreground">Conclua ou cancele a validação aberta antes de fechar.</p> : undefined}>
         {activeReceivingModal && (moduleRole==="secretaria" ? <SecretariaRecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard}/> : <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard} />)}
+      </ModalShell>
+      <ModalShell open={Boolean(activeInbox)} size="wide" title="Central de Aprovações" description="Pedidos que aguardam uma decisão da sua responsabilidade." onClose={() => setInbox(null)} onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
+        {activeInbox && actionPortal && <ApprovalInbox key={activeInbox.scope} escolaId={activeInbox.escolaId} userId={activeInbox.userId} portal={actionPortal} onOpen={item => openApprovalDomain(item.kind, item)} onOpenDomain={openApprovalDomain} />}
       </ModalShell>
       <ModalShell open={Boolean(activeAcademicModal)} size="wide"
         title={activeAcademicModal?.kind === "planos" ? "Revisão de planos de aula" : "Reabertura de notas"}
         description={activeAcademicModal?.kind === "planos" ? "Aprovar ou devolver planos submetidos." : "Pedidos de professores a aguardar decisão."}
-        onClose={() => setAcademicModal(null)}
-        onRestoreFocus={() => academicTrigger.current?.focus({ preventScroll: true })}>
-        {activeAcademicModal && academic.counts && (activeAcademicModal.kind === "reabertura"
-          ? <ReaberturaWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} />
-          : <PlanosWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} pendingOnly />)}
+        onClose={() => { setAcademicModal(null); academic.refresh(); }}
+        onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
+        {activeAcademicModal && (activeAcademicModal.kind === "reabertura"
+          ? <ReaberturaWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} />
+          : <PlanosWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} pendingOnly />)}
       </ModalShell>
       {activeExamModal && <ProvasReviewModal key={activeExamModal.scope} escolaId={activeExamModal.escolaId} initialReview onClose={() => { setExamScope(null); academic.refresh(); }} />}
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
