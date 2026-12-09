@@ -32,8 +32,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact owner-authorized incremental scope for PR 612
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 612 || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && github.event.pull_request.base.ref == 'feat/curriculum-self-service'))
+      - name: Verify exact owner-authorized incremental scope for PRs 612 and 618
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 612 || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
