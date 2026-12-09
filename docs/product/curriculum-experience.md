@@ -1,0 +1,11 @@
+# Experiência curricular — Direção e Gestão Pedagógica
+
+Refactorização de apresentação da página partilhada /admin/configuracoes/turmas e /operacoes/configuracoes/turmas. Pesquisa local de cursos e disciplinas; prioridade à personalização; estado de configuração recolhível; modal de lista com scroll e rodapé independentes usando ModalShell canónico. Formulário de disciplina neutro, compacto, com uma acção primária. Se nenhum campo de configuração completa mudou, o escritor de carga existente é usado e o alcance é explicado. Se mudou classificação, avaliação, identidade ou grupo, exige validação completa e usa o escritor completo. Não ampliar escopos, grants ou flags; personalização batch continua dependente da homologação SQL separada. Não altera APIs/RPCs, migrações ou critérios de publicação. Testar desktop, mobile, zoom, tema e ambas as rotas antes de promover.
+
+## Cabeçalho e acesso
+
+A opção existente Turmas passa a chamar-se Turmas e currículo e sobe no submenu Configurações de ambos os portais. Sem rota nova. Modo compacto opt-in no ConfigSystemShell, sem cartão exterior e sem títulos duplicados; ano lectivo no cabeçalho, pesquisa e lista imediatamente a seguir. Navegação do assistente, confirmação e teste preservados em opções de configuração recolhíveis. Restantes páginas mantêm a apresentação do shell. Corrige acesso opcional a classesBase identificado pelo typecheck no primeiro incremento.
+
+## Auditoria dos consumidores do cabeçalho
+
+Além de Turmas e currículo, modo compacto explícito em Política financeira, Fluxos, Excepções, Avançado, Avaliação e frequência, Estado da escola e Teste de configuração (Admin/Direção partilham as rotas). Fluxos mantém ano lectivo, alerta de ano fixado, requisitos de candidaturas e acções; remove explicação e cartão redundantes. Teste mantém aviso de simulação, acção e gate de confirmação, sem hero escuro decorativo. A configuração avançada mantém a operação existente. O shell conserva a acção primária de guardar visível fora das opções; só currículo recolhe a confirmação global secundária. Não renderiza opções vazias; mantém estado/impacto quando fornecidos. Assistente académico TipoPresencaStep e shells com menu interno permanecem inalterados. Auditoria estática, sem homologação visual completa. Nenhuma alteração a autorização ou dados.

@@ -84,6 +84,7 @@ test("principal operational pages use the same inset", () => {
 
   const configShell = source("components/escola/settings/ConfigSystemShell.tsx");
   assert.match(configShell, /embedded \? "h-full w-full min-w-0 space-y-6"/);
+  assert.match(configShell, /embedded \? "w-full min-w-0 space-y-3" : `\$\{PORTAL_PAGE_INSET\} space-y-3`/);
   assert.match(configShell, /\: `\$\{PORTAL_PAGE_INSET\} space-y-6`/);
 
   const auditReport = source("app/escola/[id]/(portal)/financeiro/relatorios/detalhados/page.tsx");

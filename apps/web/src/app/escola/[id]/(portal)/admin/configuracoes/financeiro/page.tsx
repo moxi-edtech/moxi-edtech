@@ -267,7 +267,7 @@ export default function FinanceiroConfiguracoesPage() {
       title="Política financeira"
       subtitle="Defina quando cobrar, os descontos para famílias e como tratar atrasos."
       menuItems={menuItems}
-      showInternalMenu={false}
+      showInternalMenu={false} compact
       embedded
       backHref={base}
       onSave={handleSave}
