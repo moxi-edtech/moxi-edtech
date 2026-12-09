@@ -25,7 +25,7 @@ export default function PortalActionBanner({ actions }: { actions: PortalAction[
             <p className="text-sm font-semibold text-primary">{title}</p>
             <p className="text-xs text-muted-foreground">{description}</p>
           </div>
-          <button ref={triggerRef} type="button" aria-haspopup="dialog" aria-expanded={Boolean(expanded)} onClick={onOpen}
+          <button ref={triggerRef} type="button" aria-haspopup={expanded === undefined ? undefined : "dialog"} aria-expanded={expanded} onClick={onOpen}
             className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900">
             {label}
           </button>
