@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { buildCredentialsEmail, sendMail } from "@/lib/mailer";
@@ -14,11 +12,6 @@ export async function POST(req: Request) {
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria");
-    if (!portalCheck.ok) {
-      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
-    }
-
     const body = await req.json().catch(() => null);
     const alunoIds = Array.isArray(body?.alunoIds) ? (body.alunoIds.filter(Boolean) as string[]) : [];
     const canal = (body?.canal || body?.metodoEnvio || "whatsapp") as string;
@@ -29,8 +22,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe alunos para liberar" }, { status: 400 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdRequest);
-    if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
+    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdRequest);
+    if (!portalCheck.ok) {
+      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
+    }
+    const escolaId = portalCheck.escolaId;
 
     const { data: escolaCfg, error: escolaCfgErr } = await s
       .from("escolas")
@@ -44,9 +40,6 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
-
-    const authz = await authorizeEscolaAction(s as any, escolaId, user.id, []);
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: `Sem permissão: ${authz.reason || "Ação não autorizada"}` }, { status: 403 });
 
     const { data: rpcRes, error: rpcErr } = await (s as any).rpc("request_liberar_acesso", {
       p_escola_id: escolaId,

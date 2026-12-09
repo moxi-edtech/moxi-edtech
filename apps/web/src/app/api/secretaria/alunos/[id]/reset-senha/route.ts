@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
-import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
 import { recordAuditServer } from "@/lib/audit";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { buildCredentialsEmail, sendMail } from "@/lib/mailer";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -28,33 +25,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
     }
 
-    const { data: prof, error: profErr } = await s
-      .from("profiles")
-      .select("role, escola_id, current_escola_id")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (profErr) {
-      return NextResponse.json({ ok: false, error: profErr.message }, { status: 400 });
-    }
-
-    const role = (prof as any)?.role as string | undefined;
-    let escolaFromProfile = await resolveEscolaIdForUser(s as any, user.id);
-    if (!escolaFromProfile) {
-      escolaFromProfile = (prof as any)?.current_escola_id || (prof as any)?.escola_id || null;
-    }
-
-    if (!escolaFromProfile) {
-      return NextResponse.json({ ok: false, error: "Perfil não está vinculado a uma escola" }, { status: 403 });
-    }
-    const authz = await requireRoleInSchool({
-      supabase: s as any,
-      escolaId: escolaFromProfile,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (authz.error) return authz.error;
+    const escolaFromProfile = portalCheck.escolaId;
 
     const { data: aluno, error: alunoErr } = await s
       .from("alunos")
@@ -128,7 +99,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         entityId: String(alunoId),
         details: {
           performed_by: user.id,
-          role,
+          role: portalCheck.role,
           login: response.login,
         },
       });

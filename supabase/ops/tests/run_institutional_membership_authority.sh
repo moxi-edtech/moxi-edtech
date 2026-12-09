@@ -22,6 +22,10 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(
 CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT auth.jwt()->>'role' $$;
 SQL
 "${psql[@]}" -f "$root/supabase/ops/tests/school_staff_authority_fixture.sql"
+# Load only the safe_auth_uid definition and the deployed role resolver,
+# not the historical migration chain.
+sed -n '/^CREATE OR REPLACE FUNCTION public.safe_auth_uid()/,/^\$\$;/p' "$root/supabase/migrations/20260310000024_update_safe_auth_uid.sql" | "${psql[@]}"
+"${psql[@]}" -f "$root/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
 # Prove missing installed dependencies fail closed.
 if "${psql[@]}" -f "$root/supabase/ops/candidates/institutional_membership_authority.sql" >"$tmp/preflight.log" 2>&1; then
   echo "FAIL: authority installed without prerequisites" >&2

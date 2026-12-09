@@ -19,32 +19,15 @@ function authClient(result: { data?: { user: { id: string } | null }; error?: { 
   };
 }
 
-function accessClient({ allowed }: { allowed: boolean }) {
-  const chain = (data: unknown[]) => {
-    const query: any = {
-      data,
-      error: null,
-      select: () => query,
-      eq: () => query,
-      order: () => query,
-      limit: () => query,
-      maybeSingle: async () => ({ data: data[0] ?? null, error: null }),
-    };
-    return query;
-  };
-
+function accessClient({ allowed, userId = allowed ? "user-allowed" : "user-denied" }: { allowed: boolean; userId?: string }) {
   return {
-    rpc: async (name: string) => {
-      if (name === "has_access_to_escola_fast") return { data: allowed, error: null };
-      return { data: null, error: null };
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      assert.equal(name, "klasse_institutional_membership_authority");
+      assert.equal(args.p_school, ESCOLA_ID);
+      assert.equal(args.p_context_only, true);
+      return { data: allowed ? { user_id:userId, school_id:ESCOLA_ID, membership_role:"admin_escola",global_actor:false,profile_role:null,role_allowed:null } : null, error:null };
     },
-    from: (table: string) => {
-      if (table === "profiles") {
-        return chain(allowed ? [{ role: "admin_escola", escola_id: ESCOLA_ID, current_escola_id: ESCOLA_ID }] : []);
-      }
-      if (table === "escola_users") return chain(allowed ? [{ papel: "admin_escola", role: null }] : []);
-      return chain([]);
-    },
+    from: () => { throw new Error("unexpected legacy authority lookup"); },
   };
 }
 

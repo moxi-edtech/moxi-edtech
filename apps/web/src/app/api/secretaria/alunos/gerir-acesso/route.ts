@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
-import { requireRoleInSchool } from "@/lib/authz";
-import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 
 export async function POST(req: Request) {
   try {
@@ -13,11 +10,6 @@ export async function POST(req: Request) {
     const { data: userRes } = await s.auth.getUser();
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-
-    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria");
-    if (!portalCheck.ok) {
-      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
-    }
 
     const body = await req.json().catch(() => null);
     const action = body?.action;
@@ -29,15 +21,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe os alunos" }, { status: 400 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdParam);
-    if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
-
-    const { error: roleError } = await requireRoleInSchool({
-      supabase: s as any,
-      escolaId,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (roleError) return roleError;
+    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdParam);
+    if (!portalCheck.ok) {
+      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
+    }
+    const escolaId = portalCheck.escolaId;
 
     const resultados: Array<{ id: string; status: string; data?: any; error?: string }> = [];
     if (action === "bloquear") {

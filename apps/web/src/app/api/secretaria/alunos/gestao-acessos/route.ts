@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
@@ -15,22 +13,17 @@ export async function GET(req: Request) {
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria");
-    if (!portalCheck.ok) {
-      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
-    }
-
     const url = new URL(req.url);
     const escolaIdParam = url.searchParams.get("escolaId") || null;
     const tab = url.searchParams.get("tab") || "pendentes";
     const search = url.searchParams.get("search") || "";
     const turmaId = url.searchParams.get("turmaId") || null;
 
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdParam);
-    if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
-
-    const authz = await authorizeEscolaAction(s as any, escolaId, user.id, []);
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
+    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdParam);
+    if (!portalCheck.ok) {
+      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
+    }
+    const escolaId = portalCheck.escolaId;
 
     let selectFields = `
       id, 

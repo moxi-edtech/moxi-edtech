@@ -5,6 +5,11 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $$
 BEGIN
+ -- Earlier one-argument candidate was never released. Refuse a mixed
+ -- installation rather than leaving a PostgREST overload or stale grant.
+ IF to_regprocedure('public.klasse_institutional_membership_authority(uuid)') IS NOT NULL
+ OR to_regprocedure('klasse_private.institutional_membership_authority(uuid)') IS NOT NULL
+ THEN RAISE EXCEPTION 'INSTITUTIONAL_AUTHORITY_OVERLOAD_RECONCILIATION_REQUIRED'; END IF;
  IF to_regprocedure('public.klasse_auth_session_live()') IS NULL
  OR to_regprocedure('public.klasse_password_rotation_status()') IS NULL
  OR to_regprocedure('klasse_presence_private.school_staff_authorized_v1(uuid,uuid,text,text)') IS NULL
@@ -21,13 +26,16 @@ END $$;
 
 -- Only the authenticated caller's own live K12 membership is authoritative.
 -- The profile is an active-identity gate, never a source of the school role.
--- No super-admin bypass, claims-based role, CRM intent, or fallback school.
-CREATE OR REPLACE FUNCTION klasse_private.institutional_membership_authority(p_school uuid)
+-- No claims-based role, CRM intent, or fallback school. Global actors are separate
+-- and returned only for explicit backend context mode.
+CREATE OR REPLACE FUNCTION klasse_private.institutional_membership_authority(p_school uuid, p_context_only boolean DEFAULT false, p_roles text[] DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE
  v_uid uuid := auth.uid();
  v_state jsonb;
  v_role text;
+ v_profile_role text;
+ v_global boolean;
  v_portal text;
  v_caps text[];
 BEGIN
@@ -38,19 +46,35 @@ BEGIN
  v_state := public.klasse_password_rotation_status();
  IF (v_state->>'required') IS DISTINCT FROM 'false'
     OR (v_state->>'session_stale') IS DISTINCT FROM 'false' THEN RETURN NULL; END IF;
- SELECT eu.papel INTO v_role
- FROM public.escola_users eu JOIN public.escolas e ON e.id=eu.escola_id
- JOIN public.profiles p ON p.user_id=eu.user_id AND p.deleted_at IS NULL
- WHERE eu.user_id=v_uid AND eu.escola_id=p_school AND eu.tenant_type='k12'
-   AND e.tenant_type='k12' AND e.status='ativa'
-   AND p.role::text <> 'guest'
+ -- One live source for every K12 guard, including global actor verification.
+ -- A global profile is never a substitute for a school membership.
+ SELECT eu.papel,p.role::text, p.role::text IN ('super_admin','global_admin')
+ INTO v_role,v_profile_role,v_global
+ FROM public.profiles p
+ JOIN public.escolas e ON e.id=p_school AND e.tenant_type='k12'
+ LEFT JOIN public.escola_users eu ON eu.user_id=p.user_id AND eu.escola_id=e.id AND eu.tenant_type='k12'
+ WHERE p.user_id=v_uid AND p.deleted_at IS NULL AND p.role::text <> 'guest'
+   AND e.status='ativa'
    AND NOT EXISTS (SELECT 1 FROM klasse_presence_private.school_staff_suspensions x
       WHERE x.school_id=p_school AND x.user_id=v_uid);
  IF NOT FOUND THEN RETURN NULL; END IF;
+ IF v_role IS NULL AND NOT (p_context_only IS TRUE AND v_global) THEN RETURN NULL; END IF;
+ IF v_role IS NOT NULL AND v_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','diretor','secretaria','secretaria_financeiro','financeiro','professor','aluno','encarregado','diretor_geral','diretor_pedagogico') THEN RETURN NULL; END IF;
  IF v_role IN ('diretor_geral','diretor_pedagogico') AND NOT EXISTS (
    SELECT 1 FROM klasse_presence_private.institutional_staff_rollout g
    WHERE g.school_id=p_school AND g.enabled
  ) THEN RETURN NULL; END IF;
+ IF p_context_only IS TRUE THEN
+   -- The SQL role resolver is canonical for inherited legacy role allowlists.
+   -- New directors have exact identity only, without legacy inheritance.
+   RETURN jsonb_build_object('user_id',v_uid,'school_id',p_school,'membership_role',v_role,
+      'global_actor',v_global,'profile_role',CASE WHEN v_global THEN v_profile_role ELSE NULL END,
+      'role_allowed',CASE WHEN p_roles IS NULL THEN NULL
+       WHEN v_global THEN true
+       WHEN v_role IN ('diretor_geral','diretor_pedagogico') THEN coalesce(v_role=ANY(p_roles),false)
+       ELSE coalesce(public.user_has_role_in_school(p_school,p_roles),false) END);
+ END IF;
+ IF v_global THEN RETURN NULL; END IF;
  -- Conservative bridge for existing staff. These capabilities are the
  -- initial presentation ceiling, NOT approval of a legacy API or route.
  -- Director capabilities are a presentation ceiling. No role assignment or domain grant here.
@@ -74,18 +98,18 @@ BEGIN
  RETURN jsonb_build_object('user_id',v_uid,'school_id',p_school,'membership_role',v_role,
    'portal',v_portal,'capabilities',to_jsonb(v_caps),'approved_route_templates','[]'::jsonb);
 END $$;
-REVOKE ALL ON FUNCTION klasse_private.institutional_membership_authority(uuid)
+REVOKE ALL ON FUNCTION klasse_private.institutional_membership_authority(uuid,boolean,text[])
  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION klasse_private.institutional_membership_authority(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.institutional_membership_authority(uuid,boolean,text[]) TO authenticated;
 
 -- Public RPC runs as invoker. Private helper has a fixed search_path and
--- only accepts a school, never a subject ID or a requested role/capability.
-CREATE OR REPLACE FUNCTION public.klasse_institutional_membership_authority(p_school uuid)
+-- accepts a school and optional role predicate, never a subject ID or an asserted actor role.
+CREATE OR REPLACE FUNCTION public.klasse_institutional_membership_authority(p_school uuid, p_context_only boolean DEFAULT false, p_roles text[] DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT klasse_private.institutional_membership_authority(p_school)
+ SELECT klasse_private.institutional_membership_authority(p_school,p_context_only,p_roles)
 $$;
-REVOKE ALL ON FUNCTION public.klasse_institutional_membership_authority(uuid)
+REVOKE ALL ON FUNCTION public.klasse_institutional_membership_authority(uuid,boolean,text[])
  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid,boolean,text[]) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;

@@ -30,6 +30,8 @@ SELECT set_config('request.jwt.claims','{"sub":"32000000-0000-4000-8000-00000000
 SET ROLE authenticated;
 DO $$ DECLARE a jsonb; BEGIN
  a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001');
+ IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['admin'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'director inherits admin'; END IF;
+ IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['diretor_geral'])->>'role_allowed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'exact role denied'; END IF;
  IF a->>'membership_role' IS DISTINCT FROM 'diretor_geral' OR a->'capabilities' ? 'curriculum.manage' OR NOT (a->'capabilities' ? 'curriculum.read') OR a->'approved_route_templates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'general director boundary'; END IF;
  IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002') IS NOT NULL OR public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000003') IS NOT NULL THEN RAISE EXCEPTION 'tenant boundary'; END IF;
 END $$;
@@ -58,10 +60,10 @@ SET ROLE authenticated;
 DO $$ BEGIN IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001') IS NOT NULL THEN RAISE EXCEPTION 'pending password'; END IF; END $$;
 RESET ROLE;
 DO $$ BEGIN
- IF has_function_privilege('anon','public.klasse_institutional_membership_authority(uuid)','EXECUTE')
- OR has_function_privilege('service_role','public.klasse_institutional_membership_authority(uuid)','EXECUTE')
+ IF has_function_privilege('anon','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
+ OR has_function_privilege('service_role','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
  OR has_function_privilege('authenticated','public.complete_school_staff_provision_v1(uuid,uuid,uuid,text,text,text,text)','EXECUTE')
- OR NOT has_function_privilege('authenticated','public.klasse_institutional_membership_authority(uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
  THEN RAISE EXCEPTION 'RPC ACL'; END IF;
 END $$;
 -- A stale profile or a legacy title cannot become institutional authority.
@@ -85,4 +87,21 @@ RESET ROLE;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.escola_users WHERE user_id='32000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'deactivation retained membership'; END IF;
 END $$;
+-- Real deployed role inheritance and verified global separation.
+UPDATE public.escola_users SET papel='admin_financeiro' WHERE user_id='32000000-0000-4000-8000-000000000003';
+SET ROLE authenticated;
+DO $$ DECLARE a jsonb; BEGIN
+ a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['admin']);
+ IF a->>'role_allowed' IS DISTINCT FROM 'true' OR a->>'membership_role' IS DISTINCT FROM 'admin_financeiro' OR a->>'profile_role' IS NOT NULL THEN RAISE EXCEPTION 'deployed inheritance divergence'; END IF;
+ IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['professor'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'unexpected inheritance'; END IF;
+END $$;
+RESET ROLE;
+UPDATE public.profiles SET role='super_admin' WHERE user_id='32000000-0000-4000-8000-000000000003';
+SET ROLE authenticated;
+DO $$ DECLARE a jsonb; BEGIN
+ a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002',true,ARRAY['admin']);
+ IF a->>'global_actor' IS DISTINCT FROM 'true' OR a->>'profile_role' IS DISTINCT FROM 'super_admin' THEN RAISE EXCEPTION 'verified global actor denied'; END IF;
+ IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000003',true,ARRAY['admin']) IS NOT NULL THEN RAISE EXCEPTION 'global actor escaped K12 boundary'; END IF;
+END $$;
+RESET ROLE;
 SELECT 'PASS incremental institutional membership, rollout, role distinction, tenant, revoked session, password and grants' AS result;

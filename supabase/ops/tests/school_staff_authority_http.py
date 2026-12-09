@@ -83,6 +83,15 @@ assert code==200 and res["membership_role"]=="secretaria" and res["school_id"]==
 assert set(res["capabilities"])=={"dashboard.read","operations.summary"} and res["approved_route_templates"]==[]
 code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b})
 assert code==200 and res is None,(code,res)
+# Same RPC, explicit backend context. No client-provided subject or role claim.
+for jwt, roles, expected in ((target_token,["admin"],False),(target_token,["secretaria"],True),(token,["admin"],True),(token,["financeiro"],True)):
+    code,res=rpc("klasse_institutional_membership_authority",jwt,{"p_school":a,"p_context_only":True,"p_roles":roles})
+    assert code==200 and res["role_allowed"] is expected and res["global_actor"] is False and res["profile_role"] is None,(code,res)
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b,"p_context_only":True,"p_roles":["secretaria"]})
+assert code==200 and res is None,(code,res)
+code,res=rpc("klasse_institutional_membership_authority",super_token,{"p_school":a,"p_context_only":True,"p_roles":["admin"]})
+assert code==200 and res["global_actor"] is True and res["profile_role"]=="super_admin",(code,res)
+deny(*rpc("klasse_institutional_membership_authority",anon,{"p_school":a,"p_context_only":True,"p_roles":["admin"]}))
 print("PASS institutional authority with a signed JWT and exact school membership")
 
 # Both director roles use the existing provisioner and retain the exact
