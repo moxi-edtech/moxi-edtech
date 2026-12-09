@@ -26,7 +26,7 @@ export function ContextualResolution({ kind, code, escolaId, year, expectedCount
     case "council-minutes": return <CouncilMinutes escolaId={escolaId} yearId={snapshot?.session_id} closeGuardRef={closeGuardRef}/>;
     case "assessment-realization": return <AssessmentRealization escolaId={escolaId} sessionId={snapshot?.session_id} onSaved={onComplete}/>;
     case "timetables": return <Timetables escolaId={escolaId} snapshot={snapshot} code={code} closeGuardRef={closeGuardRef} onComplete={onComplete}/>;
-    case "teachers": return <Teachers escolaId={escolaId} snapshot={snapshot} code={code} onSaved={onComplete}/>;
+    case "teachers": return <Teachers escolaId={escolaId} snapshot={snapshot} code={code} onSaved={onComplete} closeGuardRef={closeGuardRef}/>;
     case "financial-start": return <FinancialStart escolaId={escolaId} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete}/>;
     case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;

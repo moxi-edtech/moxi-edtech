@@ -1,6 +1,7 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useState,type MutableRefObject} from "react";
 import {UserPlus,UserCheck,Copy} from "lucide-react";
+import TeacherAssignmentProposals from "./TeacherAssignmentProposals";
 import TeacherLinkRepair from "./TeacherLinkRepair";
 import TeacherRegistrationForm,{type CreatedTeacherCredentials} from "./TeacherRegistrationForm";
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue";
@@ -16,7 +17,7 @@ const labels:Record<string,string>={
  alocacoes_without_teacher:"Atribuições sem vínculo docente",
  alocacoes_without_skill:"Atribuições sem disciplina associada ao professor",
 };
-export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved}:{escolaId:string;snapshot?:SetupResolutionSnapshot;code?:string;onSaved:()=>void}){
+export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved,closeGuardRef}:{escolaId:string;snapshot?:SetupResolutionSnapshot;code?:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>}){
  const data=snapshot?.teachers;
  const [register,setRegister]=useState(code==="TEAM_TEACHERS_MISSING");
  const [catalogue,setCatalogue]=useState<{id:string;nome:string}[]|null>(null);
@@ -26,6 +27,7 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
  const [created,setCreated]=useState<{creds:CreatedTeacherCredentials|null;delivered:boolean}|null>(null);
  const [copied,setCopied]=useState(false);
  const [repair,setRepair]=useState(false);
+ const [proposal,setProposal]=useState<SetupTeacherSnapshot["classes"][number]|null>(null);
  useEffect(()=>{
   if(!register||created)return;
   const controller=new AbortController();setError("");setCatalogue(null);
@@ -42,6 +44,7 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
  if(register)return <section className="space-y-3"><button type="button" className={secondary} onClick={()=>setRegister(false)}>Voltar aos professores</button>
   {error?<div role="alert" className="space-y-2 text-sm"><p>{error}</p><button type="button" className={secondary} onClick={()=>setRetry(n=>n+1)}>Tentar novamente</button></div>:catalogue===null?<p role="status">A carregar disciplinas…</p>:<TeacherRegistrationForm escolaId={escolaId} disciplinasCatalogo={catalogue} onCreated={(creds,delivered)=>setCreated({creds,delivered})}/>}
  </section>;
+ if(proposal&&snapshot?.session_id)return <section className="space-y-3"><TeacherAssignmentProposals escolaId={escolaId} yearId={snapshot.session_id} turma={proposal} onSaved={onSaved} closeGuardRef={closeGuardRef}/></section>;
  if(selected)return <TurmaAtribuirProfessoresModal embedded escolaId={escolaId} turma={selected} isOpen onClose={onSaved}/>;
  if(!data||!snapshot?.active)return <div className="space-y-2 text-sm"><p role="alert">Não foi possível confirmar as pendências docentes do ano lectivo.</p><button type="button" className={secondary} onClick={onSaved}>Actualizar pendências</button></div>;
  return <section className="space-y-4 text-sm">
@@ -50,6 +53,6 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
   {snapshot.session_id&&<button type="button" className={secondary} onClick={()=>setRepair(true)}>Rever vínculos existentes</button>}
   <h3 className="font-semibold">Turmas com disciplinas por atribuir</h3>
   {data.classes.length===0&&<p>Nenhuma turma com atribuições pendentes.</p>}
-  {data.classes.map(t=><article key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold">{t.nome??"Turma"}</p>{t.missing>0&&<p>{t.missing} disciplina(s) sem professor</p>}{!!t.mirrors&&<p>{t.mirrors} vínculo(s) incompleto(s)</p>}{t.conflicts>0&&<p className="text-muted-foreground">{t.conflicts} vínculo(s) divergente(s)</p>}</div>{t.conflicts===0&&t.missing>0&&<button type="button" className={primary} disabled={!data.registered} onClick={()=>setSelected(t)}><UserCheck size={16}/> Atribuir professores</button>}</article>)}
+  {data.classes.map(t=><article key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold">{t.nome??"Turma"}</p>{t.missing>0&&<p>{t.missing} disciplina(s) sem professor</p>}{!!t.mirrors&&<p>{t.mirrors} vínculo(s) incompleto(s)</p>}{t.conflicts>0&&<p className="text-muted-foreground">{t.conflicts} vínculo(s) divergente(s)</p>}</div>{t.conflicts===0&&t.missing>0&&<div className="flex flex-wrap gap-2">{snapshot.session_id&&<button type="button" className={primary} disabled={!data.registered} onClick={()=>setProposal(t)}>Gerar propostas</button>}<button type="button" className={primary} disabled={!data.registered} onClick={()=>setSelected(t)}><UserCheck size={16}/> Atribuir professores</button></div>}</article>)}
  </section>;
 }

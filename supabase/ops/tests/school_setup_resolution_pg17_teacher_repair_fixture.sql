@@ -7,3 +7,7 @@ ALTER TABLE public.turma_disciplinas_professores ADD COLUMN id uuid DEFAULT gen_
 ALTER TABLE public.turma_disciplinas_professores ADD CONSTRAINT uq_tdp_unique_escola UNIQUE(escola_id,turma_id,disciplina_id);
 ALTER TABLE public.turmas ADD COLUMN regime_docencia text DEFAULT 'pluridocencia',ADD COLUMN professor_titular_id uuid;
 CREATE FUNCTION public.teacher_weekly_load_internal(uuid,uuid,uuid) RETURNS TABLE(tempos int,minutos bigint) LANGUAGE sql AS $$ SELECT 1,45::bigint $$;
+
+ALTER TABLE public.teachers ADD COLUMN turnos_disponiveis text[] DEFAULT ARRAY[]::text[];
+CREATE TABLE public.professor_disponibilidade(escola_id uuid,professor_id uuid);
+CREATE FUNCTION public.teacher_period_minutes(uuid,uuid) RETURNS int LANGUAGE sql STABLE AS $$ SELECT 45 $$;

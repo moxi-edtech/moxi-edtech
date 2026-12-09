@@ -33,6 +33,28 @@ BEGIN
  INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES(s,other_profile,'professor');
  INSERT INTO public.teachers VALUES(other_teacher,s,other_profile,'Outro professor',24,NULL);
  INSERT INTO public.professores(id,escola_id,profile_id) VALUES(other,s,other_profile);
+ UPDATE public.teachers SET turnos_disponiveis=ARRAY['Manhã'] WHERE id=te;
+ INSERT INTO public.teacher_skills(escola_id,teacher_id,disciplina_id) VALUES(s,te,dc);
+ SET LOCAL ROLE authenticated;
+ v:=public.school_teacher_proposals_v1(s,y,t);
+ IF jsonb_array_length(v->'items')<>1 OR jsonb_array_length(v->'items'->0->'candidates')<>1
+ OR v->'items'->0->'candidates'->0->>'professorId'<>pr::text
+ THEN RAISE EXCEPTION 'PROPOSAL_WRONG_ELIGIBILITY %',v; END IF;
+ BEGIN PERFORM public.school_teacher_proposals_v1(other,y,t);RAISE EXCEPTION 'PROPOSAL_CROSS_TENANT';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ RESET ROLE;
+ UPDATE public.teachers SET turnos_disponiveis=ARRAY['Noite'] WHERE id=te;
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.school_teacher_confirm_proposal_v1(s,y,t,mx,pr);RAISE EXCEPTION 'STALE_SHIFT_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ RESET ROLE;
+ UPDATE public.teachers SET turnos_disponiveis=ARRAY['Manhã'] WHERE id=te;
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.school_teacher_confirm_proposal_v1(s,y,t,mx,pr);
+  IF jsonb_array_length(public.school_teacher_proposals_v1(s,y,t)->'items')<>0 THEN RAISE EXCEPTION 'ASSIGNED_PROPOSAL_VISIBLE'; END IF;
+  RAISE EXCEPTION 'ROLLBACK_PROPOSAL_TEST' USING ERRCODE='P0002';
+ EXCEPTION WHEN no_data_found THEN IF SQLERRM<>'ROLLBACK_PROPOSAL_TEST' THEN RAISE; END IF; END;
+ RESET ROLE;
+ DELETE FROM public.teacher_skills WHERE escola_id=s AND teacher_id=te AND disciplina_id=dc;
  UPDATE public.turma_disciplinas SET professor_id=pr WHERE id=td;
  SET LOCAL ROLE authenticated;
  v:=public.school_teacher_repair_v1(s,y,'list');
