@@ -26,7 +26,11 @@ export async function GET(req: Request) {
   if (requestedStatus !== "PENDENTE" && requestedStatus !== "APROVADO") {
     return NextResponse.json({ ok: false, error: "Estado inválido." }, { status: 400 });
   }
-  const { data, error, count } = await supabase.from("excecoes_pauta").select("id, turma_id, disciplina_id, trimestre, status, motivo, expira_em, created_at, solicitado_por", { count: "exact" }).eq("escola_id", escolaId).eq("status", requestedStatus).order("created_at", { ascending: true }).limit(100);
+  const requestId = scope.get("requestId");
+  if (requestId && !z.string().uuid().safeParse(requestId).success) return NextResponse.json({ ok: false, error: "Pedido inválido." }, { status: 400 });
+  let list = supabase.from("excecoes_pauta").select("id, turma_id, disciplina_id, trimestre, status, motivo, expira_em, created_at, solicitado_por", { count: "exact" }).eq("escola_id", escolaId).eq("status", requestedStatus);
+  if (requestId) list = list.eq("id", requestId);
+  const { data, error, count } = await list.order("created_at", { ascending: true }).limit(100);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   const rows = data ?? [];
   const turmaIds = [...new Set(rows.map((item: any) => item.turma_id))];
