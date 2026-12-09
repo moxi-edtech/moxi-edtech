@@ -335,13 +335,15 @@ export const pautasLote = inngest.createFunction(
       }
 
       if (successItems.length === 0) {
-        await supabase.from("pautas_lote_jobs").update({
+        const { data: failed, error: emptyError } = await supabase.from("pautas_lote_jobs").update({
           status: "FAILED",
           error_message: "Nenhum ficheiro válido gerado",
           processed: metrics.processed,
           success_count: 0,
           failed_count: failedItems.length,
-        }).eq("id", job_id)
+        }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null).select("id").maybeSingle()
+        if (emptyError) throw emptyError
+        if (!failed) await finishRequestedCancellation()
         return { ok: false }
       }
 
