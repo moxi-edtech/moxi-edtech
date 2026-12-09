@@ -50,7 +50,9 @@ test("new invitations are scoped, time limited and worker-owned",()=>{
  const auth=read("../../src/app/api/jobs/auth-admin/route.ts");
  assert.match(route,/payload.delivery_contract === 2/);
  assert.match(route,/student-access-delivery:/);
- assert.match(route,/if \(!sent.ok\) throw new Error\("STUDENT_ACCESS_EMAIL_FAILED"\)/);
+ assert.match(route,/deliverStudentAccessInvitation/);
+ const delivery=read("../../src/lib/student-integrity/deliver-access-invitation.ts");
+ assert.match(delivery,/if\(!sent.ok\) throw new Error\("STUDENT_ACCESS_EMAIL_FAILED"\)/);
  assert.match(auth,/verifyActivationToken\(activationToken\)/);
  assert.match(auth,/\.eq\("escola_id",context.escola_id\)/);
  assert.match(auth,/\.eq\("status","sent"\)/);

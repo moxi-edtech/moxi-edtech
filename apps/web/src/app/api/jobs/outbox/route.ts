@@ -1,3 +1,4 @@
+import { deliverStudentAccessInvitation } from "@/lib/student-integrity/deliver-access-invitation";
 import { prepareStudentAccess } from "@/lib/student-integrity/provision-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -647,42 +648,25 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
       .eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).maybeSingle();
     if (lookupError || !notification || (notification.payload as any)?.delivery_contract !== 2)
       throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
-    if (notification.status === "sent") return;
-    if (notification.status !== "pending" || Date.parse(notification.created_at) + 30*86400000 <= Date.now())
-      throw new Error("STUDENT_ACCESS_NOTIFICATION_UNAVAILABLE");
-    const {login} = await prepareStudentAccess(admin,escolaId,aluno.id);
-    const linked = Boolean(aluno.usuario_auth_id || aluno.profile_id);
-    const token = createActivationToken({escola_id:escolaId,escola_nome:escolaNome,
-      exp:Math.floor(Date.parse(notification.created_at)/1000)+30*86400,delivery_id:notificationId});
-    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://app.klasse.ao").replace(/\/$/, "");
-    if (!linked && (!token || !aluno.codigo_ativacao || !aluno.bi_numero?.trim()))
-      throw new Error("STUDENT_ACCESS_ACTIVATION_UNAVAILABLE");
-    const link = linked ? `${baseUrl}/login` :
-      `${baseUrl}/ativar-acesso?${new URLSearchParams({codigo:aluno.codigo_ativacao!,token:token!})}`;
-    const text = linked
-      ? `KLASSE — ${escolaNome}\nUtilizador: ${login}\nEntre com a sua senha. Se não a souber, contacte a Secretaria.\n${link}`
-      : `KLASSE — ${escolaNome}\nO seu convite de acesso está disponível. Confirme o BI para activar e obter a senha temporária.\n${link}`;
-    const destino = canal === "whatsapp" ? aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone : aluno.email?.trim() || aluno.encarregado_email?.trim();
-    let providerId: string | null = null;
-    if (!destino) throw new Error("STUDENT_ACCESS_CONTACT_MISSING");
-    if (canal === "email") {
-      const escape = (value:string) => value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-      const sent = await sendMail({to:destino,subject:"KLASSE · Acesso ao Portal do Aluno",text,
-        html:`<p>${escape(text.slice(0,text.lastIndexOf("\n"))).replace(/\n/g,"<br>")}</p><p><a href="${escape(link)}">Aceder ao Portal do Aluno</a></p>`,
-        idempotencyKey:`student-access-delivery:${notificationId}`});
-      if (!sent.ok) throw new Error("STUDENT_ACCESS_EMAIL_FAILED");
-      providerId=sent.id ?? null;
-    } else {
-      const chatId = normalizeWhatsappChatId(destino);
-      if (!chatId) throw new Error("STUDENT_ACCESS_CONTACT_INVALID");
-      const provider=await getConnectedWahaProvider(admin,escolaId);
-      providerId=await sendWahaText(provider.session_name,chatId,text,notificationId);
-    }
-    const {error: persistError}=await admin.from("outbox_notificacoes").update({
-      status:"sent",mensagem_id:providerId,sent_at:new Date().toISOString(),processed_at:new Date().toISOString(),
-      error_message:null,payload:{delivery_contract:2, ...(linked ? {} : {codigo:aluno.codigo_ativacao})}
-    }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending");
-    if (persistError) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
+    await deliverStudentAccessInvitation({
+      notificationId,notificationStatus:notification.status,createdAt:notification.created_at,
+      escolaId,escolaNome,canal,aluno,baseUrl:process.env.NEXT_PUBLIC_APP_URL || "https://app.klasse.ao",now:Date.now()
+    },{
+      prepare:()=>prepareStudentAccess(admin,escolaId,aluno.id),
+      createToken:createActivationToken,
+      sendEmail:sendMail,
+      normalizePhone:normalizeWhatsappChatId,
+      sendWhatsapp:async(chatId,text,id)=>{
+        const provider=await getConnectedWahaProvider(admin,escolaId);
+        return sendWahaText(provider.session_name,chatId,text,id);
+      },
+      persist:async({providerId,sentAt,payload})=>{
+        const {data:updated,error:persistError}=await admin.from("outbox_notificacoes").update({
+          status:"sent",mensagem_id:providerId,sent_at:sentAt,processed_at:sentAt,error_message:null,payload
+        }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending").select("id").maybeSingle();
+        if(persistError||!updated) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
+      }
+    });
     return;
   }
   const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
