@@ -35,7 +35,7 @@ export default async function DeclaracaoFrequenciaPrintDocument({
   const hoje = new Date().toLocaleDateString("pt-PT");
 
   return (
-    <div className={`min-h-screen ${styles.printRoot} font-serif text-slate-900`}>
+    <div className={`min-h-screen ${styles.printRoot} font-serif text-foreground`}>
       <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} shadow-lg`}>
         <div className="space-y-8">
@@ -47,16 +47,16 @@ export default async function DeclaracaoFrequenciaPrintDocument({
                 className="h-20 w-20 max-h-20 max-w-20 object-contain"
               />
             </div>
-            <p className="text-xs font-semibold uppercase text-slate-500">
+            <p className="text-xs font-semibold uppercase text-foreground">
               República de Angola · Ministério da Educação
             </p>
             <h1 className="text-2xl font-semibold">{escolaNome}</h1>
             <p className="text-sm font-semibold uppercase">
               Ficha de Declaração de Frequência
             </p>
-            <p className="text-xs text-slate-500">Data: {hoje}</p>
+            <p className="text-xs text-foreground">Data: {hoje}</p>
             {numero ? (
-              <p className="text-[11px] text-slate-500">Nº {String(numero).padStart(4, "0")}</p>
+              <p className="text-[11px] text-foreground">Nº {String(numero).padStart(4, "0")}</p>
             ) : null}
           </header>
 
@@ -78,12 +78,12 @@ export default async function DeclaracaoFrequenciaPrintDocument({
 
           <section className="flex items-end justify-between gap-6 pt-6">
             <div className="space-y-2">
-              <p className="text-xs text-slate-500">Assinatura do funcionário</p>
-              <div className="h-10 w-64 border-b border-slate-400" />
+              <p className="text-xs text-foreground">Assinatura do funcionário</p>
+              <div className="h-10 w-64 border-b border-border" />
             </div>
 
             {urlValidacao ? (
-              <div className="text-center text-[10px] text-slate-500">
+              <div className="text-center text-[10px] text-foreground">
                 <QRCode value={urlValidacao} size={96} />
                 <div className="mt-2">Validar autenticidade</div>
               </div>

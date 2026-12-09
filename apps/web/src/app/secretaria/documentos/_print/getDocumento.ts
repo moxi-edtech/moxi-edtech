@@ -65,7 +65,7 @@ function normalizeCustomLogoUrl(value: string | null | undefined) {
 
 export async function getDocumentoEmitido(
   docId: string,
-  opts?: { incrementPrintCount?: boolean; requireStudentOwnership?: boolean }
+  opts?: { requireStudentOwnership?: boolean }
 ) {
   const supabase = await supabaseServerTyped();
   const { data: auth } = await supabase.auth.getUser();
@@ -124,23 +124,6 @@ export async function getDocumentoEmitido(
     }
   }
 
-  let printMeta: { print_count: number; last_printed_at: string | null } | null = null;
-  if (opts?.incrementPrintCount && doc.tipo === "recibo") {
-    const { data: printData } = await (supabase as any).rpc("increment_documento_print", {
-      p_doc_id: doc.id,
-      p_actor_id: user.id,
-      p_actor_email: user.email ?? null,
-    });
-
-    const printRow = Array.isArray(printData) ? printData[0] : printData;
-    if (printRow && typeof printRow.print_count === "number") {
-      printMeta = {
-        print_count: printRow.print_count,
-        last_printed_at: typeof printRow.last_printed_at === "string" ? printRow.last_printed_at : null,
-      };
-    }
-  }
-
   const rawSnapshot = doc.dados_snapshot;
   const snapshot =
     rawSnapshot && typeof rawSnapshot === "object" && !Array.isArray(rawSnapshot)
@@ -191,6 +174,7 @@ export async function getDocumentoEmitido(
     } as Record<string, unknown>);
 
   return {
+    actor: { id: user.id },
     doc: {
       id: doc.id,
       public_id: doc.public_id,
@@ -200,8 +184,8 @@ export async function getDocumentoEmitido(
       tipo: doc.tipo,
       created_at: doc.created_at,
       hash_validacao: doc.hash_validacao ?? null,
-      print_count: printMeta?.print_count ?? doc.print_count ?? 0,
-      last_printed_at: printMeta?.last_printed_at ?? doc.last_printed_at ?? null,
+      print_count: doc.print_count ?? 0,
+      last_printed_at: doc.last_printed_at ?? null,
       dados_snapshot: {
         ...snapshot,
         hash_validacao: snapshot.hash_validacao ?? doc.hash_validacao ?? null,

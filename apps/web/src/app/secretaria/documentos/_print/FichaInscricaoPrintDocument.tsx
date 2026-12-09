@@ -37,11 +37,11 @@ export default async function FichaInscricaoPrintDocument({
   const valorTotalAnual = typeof snapshot.valor_total_anual === "number" ? snapshot.valor_total_anual : 0;
 
   return (
-    <div className={`min-h-screen ${styles.printRoot} font-serif text-slate-900`}>
+    <div className={`min-h-screen ${styles.printRoot} font-serif text-foreground`}>
       <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} shadow-lg`}>
         <div className="space-y-8">
-          <header className="text-center space-y-2 border-b border-slate-200 pb-6">
+          <header className="text-center space-y-2 border-b border-border pb-6">
             <div className="flex justify-center">
               <img
                 src={logoUrl ?? "/insignia_med.png"}
@@ -49,11 +49,11 @@ export default async function FichaInscricaoPrintDocument({
                 className="h-20 w-20 max-h-20 max-w-20 object-contain"
               />
             </div>
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500 font-bold">
+            <p className="text-xs uppercase tracking-[0.2em] text-foreground font-bold">
               {escolaNome}
             </p>
             <h1 className="text-2xl font-bold uppercase tracking-tight">Ficha de Inscrição Académica</h1>
-            <div className="flex justify-center gap-4 text-[10px] text-slate-500 font-sans">
+            <div className="flex justify-center gap-4 text-[10px] text-foreground font-sans">
               <p>Data de Emissão: {hoje}</p>
               {numero ? (
                 <p>Nº Registo: {String(numero).padStart(6, "0")}</p>
@@ -62,48 +62,48 @@ export default async function FichaInscricaoPrintDocument({
           </header>
 
           <section className="space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-400 border-b border-slate-100 pb-1">Dados Pessoais</h2>
+            <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground border-b border-border pb-1">Dados Pessoais</h2>
             <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm">
               <div className="col-span-2">
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Nome Completo</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Nome Completo</p>
                 <p className="font-semibold text-base">{snapshot.aluno_nome || "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Nº de Documento (BI)</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Nº de Documento (BI)</p>
                 <p className="font-medium">{snapshot.aluno_bi || "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Data de Nascimento</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Data de Nascimento</p>
                 <p className="font-medium">{snapshot.aluno_nascimento ? new Date(snapshot.aluno_nascimento).toLocaleDateString("pt-PT") : "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Pai</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Pai</p>
                 <p className="font-medium">{snapshot.aluno_pai || "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Mãe</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Mãe</p>
                 <p className="font-medium">{snapshot.aluno_mae || "—"}</p>
               </div>
               <div className="col-span-2">
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Residência</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Residência</p>
                 <p className="font-medium text-xs">{snapshot.aluno_endereco || "—"}</p>
               </div>
             </div>
           </section>
 
           <section className="space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-400 border-b border-slate-100 pb-1">Opção de Matrícula</h2>
+            <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground border-b border-border pb-1">Opção de Matrícula</h2>
             <div className="grid grid-cols-3 gap-4 text-sm">
               <div className="col-span-2">
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Curso / Classe</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Curso / Classe</p>
                 <p className="font-semibold">{(snapshot.curso_nome || snapshot.classe_nome) ? `${snapshot.curso_nome || ''} - ${snapshot.classe_nome || ''}` : "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Ano Letivo</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Ano Letivo</p>
                 <p className="font-semibold">{snapshot.ano_letivo || "—"}</p>
               </div>
               <div className="col-span-3">
-                <p className="text-[10px] uppercase text-slate-400 font-sans font-bold">Turma / Turno Designado</p>
+                <p className="text-[10px] uppercase text-muted-foreground font-sans font-bold">Turma / Turno Designado</p>
                 <p className="font-medium">
                   {snapshot.turma_nome
                     ? `${formatTurmaDisplayName({ turma_nome: snapshot.turma_nome, turma_turno: snapshot.turma_turno })} (${formatTurnoDisplay(snapshot.turma_turno) || "—"})`
@@ -115,10 +115,10 @@ export default async function FichaInscricaoPrintDocument({
 
           {mensalidades.length > 0 && (
             <section className="space-y-4 pt-4">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-slate-400 border-b border-slate-100 pb-1">Compromisso Financeiro (Propinas)</h2>
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground border-b border-border pb-1">Compromisso Financeiro (Propinas)</h2>
+              <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-50 text-slate-500 uppercase font-bold border-b border-slate-200">
+                  <thead className="bg-card text-foreground uppercase font-bold border-b border-border">
                     <tr>
                       <th className="px-3 py-2">Mês / Ano</th>
                       <th className="px-3 py-2">Vencimento</th>
@@ -134,7 +134,7 @@ export default async function FichaInscricaoPrintDocument({
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot className="bg-slate-50 font-bold border-t border-slate-200">
+                  <tfoot className="bg-card font-bold border-t border-border">
                     <tr>
                       <td colSpan={2} className="px-3 py-2 text-right uppercase">Total Anual Acordado:</td>
                       <td className="px-3 py-2 text-right text-sm">{valorTotalAnual.toLocaleString("pt-PT", { minimumFractionDigits: 2 })} Kz</td>
@@ -147,18 +147,18 @@ export default async function FichaInscricaoPrintDocument({
 
           <div className="pt-12 grid grid-cols-2 gap-12">
             <section className="flex flex-col justify-end items-center text-center space-y-2">
-              <div className="w-full border-b border-slate-300 pb-1"></div>
-              <p className="text-[10px] uppercase font-bold text-slate-600">Assinatura do Encarregado</p>
+              <div className="w-full border-b border-border pb-1"></div>
+              <p className="text-[10px] uppercase font-bold text-foreground">Assinatura do Encarregado</p>
             </section>
 
             <section className="flex flex-col justify-end items-center text-center space-y-2">
-              <div className="w-full border-b border-slate-300 pb-1"></div>
-              <p className="text-[10px] uppercase font-bold text-slate-600">Pela Instituição</p>
+              <div className="w-full border-b border-border pb-1"></div>
+              <p className="text-[10px] uppercase font-bold text-foreground">Pela Instituição</p>
             </section>
           </div>
 
-          <footer className="pt-8 flex items-center justify-between border-t border-slate-100 italic">
-            <div className="text-[8px] text-slate-400">
+          <footer className="pt-8 flex items-center justify-between border-t border-border italic">
+            <div className="text-[8px] text-muted-foreground">
               ID Digital: {doc.public_id} | Autenticado via Sistema KLASSE
             </div>
             {urlValidacao && (

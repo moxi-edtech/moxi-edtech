@@ -33,10 +33,10 @@ export default async function CartaoEstudantePrintDocument({
     : null;
 
   return (
-    <div className={`min-h-screen ${styles.printRoot} text-slate-900`}>
+    <div className={`min-h-screen ${styles.printRoot} text-foreground`}>
       <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} shadow-lg`}>
-        <div className="max-w-md border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="max-w-md border border-border rounded-xl p-6 space-y-4">
           <header className="text-center space-y-1">
           <div className="flex justify-center">
             <img
@@ -45,21 +45,21 @@ export default async function CartaoEstudantePrintDocument({
               className="h-12 w-12 max-h-12 max-w-12 object-contain"
             />
           </div>
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Cartão de Estudante</p>
+            <p className="text-xs uppercase tracking-[0.2em] text-foreground">Cartão de Estudante</p>
             <h1 className="text-lg font-semibold">{escolaNome}</h1>
             {numero ? (
-              <p className="text-[11px] text-slate-500">Nº {String(numero).padStart(4, "0")}</p>
+              <p className="text-[11px] text-foreground">Nº {String(numero).padStart(4, "0")}</p>
             ) : null}
           </header>
 
           <section className="flex items-center gap-4">
-            <div className="h-16 w-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+            <div className="h-16 w-16 rounded-full bg-card flex items-center justify-center text-muted-foreground">
               Foto
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold">{snapshot.aluno_nome || "—"}</p>
-              <p className="text-xs text-slate-500">BI: {snapshot.aluno_bi || "—"}</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-foreground">BI: {snapshot.aluno_bi || "—"}</p>
+              <p className="text-xs text-foreground">
                 Turma: {snapshot.turma_nome ? formatTurmaDisplayName({ turma_nome: snapshot.turma_nome }) : "—"} • {snapshot.classe_nome || "—"}
               </p>
             </div>
@@ -67,7 +67,7 @@ export default async function CartaoEstudantePrintDocument({
 
           {urlValidacao ? (
             <div className="flex items-center justify-between">
-              <div className="text-[10px] text-slate-500">Validar autenticidade</div>
+              <div className="text-[10px] text-foreground">Validar autenticidade</div>
               <QRCode value={urlValidacao} size={64} />
             </div>
           ) : null}
