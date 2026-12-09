@@ -128,7 +128,7 @@ ALTER TABLE public.matriculas ADD COLUMN session_id uuid;
 CREATE TABLE public.financeiro_agregados_familiares(id uuid PRIMARY KEY, escola_id uuid NOT NULL);
 CREATE TABLE public.financeiro_agregados_membros(agregado_id uuid NOT NULL, aluno_id uuid NOT NULL);
 CREATE TABLE public.financeiro_politicas_desconto_familiar(escola_id uuid, ano_letivo_id uuid, ativo boolean, minimo_filhos integer, percentagem numeric);
-CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $ SELECT false $;
+CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 
 CREATE TABLE public.escolas(id uuid PRIMARY KEY,config_portal_admissao jsonb DEFAULT '{}'::jsonb);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,nome_completo text,pai_nome text,mae_nome text,encarregado_nome text,encarregado_telefone text);
