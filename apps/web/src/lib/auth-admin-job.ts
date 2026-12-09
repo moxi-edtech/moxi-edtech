@@ -36,5 +36,10 @@ export async function callAuthAdminJob(_req: Request, action: AdminAction, paylo
     throw new Error("Missing AUTH_ADMIN_JOB_TOKEN or CRON_SECRET");
   }
 
-  return sendAuthAdminJob(process.env,token,{action,payload} satisfies AdminRequest);
+  return sendAuthAdminJob({
+    AUTH_ADMIN_JOB_ORIGIN: process.env.AUTH_ADMIN_JOB_ORIGIN,
+    VERCEL_URL: process.env.VERCEL_URL,
+    NODE_ENV: process.env.NODE_ENV,
+    PORT: process.env.PORT,
+  }, token, {action,payload} satisfies AdminRequest);
 }
