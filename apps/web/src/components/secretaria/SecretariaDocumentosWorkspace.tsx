@@ -37,7 +37,8 @@ function DocumentosWorkspace({ escolaId }: { escolaId: string }) {
     params.set("tab", next);
     router.replace(`${pathname}?${params}`, { scroll: false });
   };
-  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const [localPendingCount, setPendingCount] = useState<number | null>(null);
+  const pendingCount = shared?.counts?.escolaId === escolaId ? shared.counts.documentos : localPendingCount;
   const [provasOpen,setProvasOpen]=useState(false);
 
   return (
@@ -63,7 +64,7 @@ function DocumentosWorkspace({ escolaId }: { escolaId: string }) {
       </nav>
       {provasOpen&&<ProvasModal escolaId={escolaId} onClose={()=>setProvasOpen(false)}/>}
       <div hidden={tab !== "emitir"}><DocumentosEmissaoHubClient key={escolaId} escolaId={escolaId} /></div>
-      <div hidden={tab !== "solicitacoes"}><DocumentosAprovacoesQueue key={`${escolaId}:${shared?.scope ?? "legacy"}`} escolaId={escolaId} userId={shared?.counts?.escolaId === escolaId ? shared.counts.userId : undefined} onCountChange={setPendingCount} /></div>
+      <div hidden={tab !== "solicitacoes"}><DocumentosAprovacoesQueue key={`${escolaId}:${shared?.scope ?? "legacy"}`} escolaId={escolaId} userId={shared?.userId ?? undefined} onCountChange={setPendingCount} /></div>
       {tab === "emitidos" && <DocumentosEmitidosList key={escolaId} />}
       {tab === "faltas" && <FaltasJustificacoesQueue key={escolaId} />}
     </div>
