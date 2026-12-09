@@ -50,6 +50,7 @@ type JobItem = {
   failed_count: number;
   zip_path?: string | null;
   error_message?: string | null;
+  cancel_requested_at?: string | null;
   created_at: string;
   download_url?: string | null;
 };
@@ -438,7 +439,7 @@ export default function DocumentosOficiaisBatchClient() {
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
-      setToast({ message: "Lote cancelado.", type: "success" });
+      setToast({ message: "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
@@ -601,7 +602,7 @@ export default function DocumentosOficiaisBatchClient() {
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
                 {effectiveStatus === "RUNNING"
-                  ? "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto."
+                  ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto.")
                   : effectiveStatus === "DONE"
                   ? "O ficheiro com todos os PDFs está pronto para download."
                   : latestJob?.error_message ?? "Reprocesse o lote para tentar novamente."}
@@ -620,10 +621,10 @@ export default function DocumentosOficiaisBatchClient() {
             <button
               type="button"
               onClick={() => handleCancel(latestJob.id)}
-              disabled={cancellingJobId === latestJob.id}
+              disabled={cancellingJobId === latestJob.id || Boolean(latestJob.cancel_requested_at)}
               className="flex items-center gap-2 border border-rose-200 text-rose-700 px-4 py-2 rounded-xl text-sm font-semibold"
             >
-              {cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
+              {latestJob.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
             </button>
           )}
         </div>
@@ -831,10 +832,10 @@ export default function DocumentosOficiaisBatchClient() {
                 {job.status === "PROCESSING" && (
                   <button
                     onClick={() => handleCancel(job.id)}
-                    disabled={cancellingJobId === job.id}
+                    disabled={cancellingJobId === job.id || Boolean(job.cancel_requested_at)}
                     className="rounded-lg border border-rose-200 px-2 py-1 text-rose-700"
                   >
-                    {cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
+                    {job.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
                   </button>
                 )}
                 {!job.download_url && job.status === "PROCESSING" && (
