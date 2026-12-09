@@ -39,11 +39,11 @@ export default async function Page({ params }: PageProps = {}) {
     <div className={PORTAL_PAGE_INSET}>
       <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="admissoes_wizard" />
       <DashboardHeader
-        title="Nova Admissão"
+        title="Nova matrícula"
         breadcrumbs={[
           { label: "Início", href: "/" },
           { label: "Secretaria", href: "/secretaria" },
-          { label: "Admissões", href: "/secretaria/admissoes" },
+          { label: "Matrículas", href: "/secretaria/admissoes" },
           { label: "Novo" },
         ]}
       />

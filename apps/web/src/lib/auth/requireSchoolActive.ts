@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { isSuperAdminRole } from "./requireSuperAdminAccess";
 import { communicationAccess } from "@/lib/klasse-connect/communication-view";
-import { getAcademicYearRolloverState } from "@/lib/operacoes-academicas/academic-year-rollover-gate";
+import { getAcademicYearSidebarState } from "@/lib/operacoes-academicas/academic-year-rollover-gate";
 
 /**
  * Utilitário Server-Side para garantir que a escola está activa.
@@ -24,14 +24,14 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       .single();
     
     if (isSuperAdminRole(profile?.role)) {
-      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
+      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, showPreviousAcademicYear: false, directionScope: null };
     }
   }
 
   // 2. Verificar Status da Escola
   const resolved = await resolveEscolaParam(supabase as any, escolaId);
   if (!resolved.escolaId && resolved.paramType === "slug") {
-    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
+    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, showPreviousAcademicYear: false, directionScope: null };
   }
 
   const resolvedId = resolved.escolaId ?? escolaId;
@@ -42,7 +42,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     .eq("id", resolvedId)
     .single();
 
-  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
+  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, showPreviousAcademicYear: false, directionScope: null };
 
   if (escola.status === 'suspensa') {
     redirect('/escola/suspensa');
@@ -51,6 +51,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
   let canManageConnect = false;
   let canManageSecretaries = false;
   let showAcademicYearRollover = false;
+  let showPreviousAcademicYear = false;
   let directionScope: { userId: string; schoolParam: string } | null = null;
   if (includeConnectAccess && user) {
     const { data: membership, error: membershipError } = await supabase
@@ -64,9 +65,10 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       directionScope = { userId: user.id, schoolParam: escolaId };
     }
     if (!membershipError && membershipRole) {
-      const rollover = await getAcademicYearRolloverState(supabase, resolvedId, membershipRole);
-      showAcademicYearRollover = Boolean(rollover.activeYear && rollover.shouldOpenWizard);
+      const calendar = await getAcademicYearSidebarState(supabase, resolvedId, membershipRole);
+      showAcademicYearRollover = calendar.showAcademicYearRollover;
+      showPreviousAcademicYear = calendar.showPreviousAcademicYear;
     }
   }
-  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, showAcademicYearRollover, directionScope };
+  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, showAcademicYearRollover, showPreviousAcademicYear, directionScope };
 }

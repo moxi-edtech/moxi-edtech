@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { preservesDirectionContext, resolvePortalNavigationRole } from "../../src/lib/directionNavigation";
+import { preservesDirectionContext, resolvePortalNavigationRole, resolveDirectionPresentation } from "../../src/lib/directionNavigation";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 import { buildContextualPortalHref, isOperacoesContext } from "../../src/lib/navigation";
 
@@ -89,7 +89,7 @@ test("shared layout wires the exact authenticated school membership into the rea
   assert.match(gate, /\.eq\("escola_id", resolvedId\)\.eq\("user_id", user.id\)/);
   assert.match(gate, /membership\?\.tenant_type === "k12" && membershipRole === "admin_financeiro"/);
   assert.match(layout, /directionScope=\{directionScope\}/);
-  assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, userScope\)/);
+  assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, presentationActor\)/);
   assert.match(shell, /setUserScope\(session\?\.user.id \?\? null\)/);
 });
 
@@ -103,8 +103,28 @@ test("presentation does not change module receiving or assistant eligibility", (
 test("an in-place actor change invalidates the old server scope before rendering the shell", () => {
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
   const layout = readFileSync(new URL("../../src/app/escola/[id]/(portal)/layout.tsx", import.meta.url), "utf8");
-  assert.match(shell, /directionScope && directionScope.userId !== userScope/);
-  assert.match(shell, /if \(staleDirectionScope && userScope\) router.refresh\(\)/);
+  assert.match(shell, /resolveDirectionPresentation\(directionScope, lastKnownActor\)/);
+  assert.match(shell, /if \(staleDirectionScope\) router.refresh\(\)/);
   assert.match(shell, /if \(staleDirectionScope\) \{[\s\S]*?return <div/);
   assert.match(layout, /key=\{directionScope\?\.userId \?\? "school-portal"\}/);
+});
+
+test("server-authenticated Direction remains visible when browser identity is temporarily unavailable", () => {
+  for (const actor of [null, "director"]) {
+    const state = resolveDirectionPresentation(scope, actor);
+    assert.equal(state.changed, false);
+    assert.equal(resolvePortalNavigationRole("/escola/demo/financeiro", "financeiro", scope, state.actor), "operacoes");
+  }
+  assert.deepEqual(resolveDirectionPresentation(null, null), { actor: null, changed: false });
+});
+test("a different observed account invalidates the previous scope, and cannot inherit its sidebar", () => {
+  const state = resolveDirectionPresentation(scope, "another");
+  assert.equal(state.changed, true);
+  assert.equal(preservesDirectionContext("/escola/demo/financeiro", scope, state.actor), false);
+  const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /if \(nextUserId\) setLastKnownActor\(nextUserId\)/);
+  assert.match(shell, /if \(user\) \{[\s\S]*?setLastKnownActor\(user.id\)/);
+  assert.doesNotMatch(shell, /setLastKnownActor\(null\)/);
+  assert.match(shell, /if \(user \|\| !serverDirectionUserId\) setUserScope\(user\?\.id \?\? null\)/);
+  assert.match(shell, /if \(shouldRevalidate\) router.refresh\(\)/);
 });

@@ -8,6 +8,7 @@ export type SubNavItem = {
   label: string;
   badge?: string;
   whenAcademicYearRollover?: boolean;
+  whenPreviousAcademicYear?: boolean;
 };
 
 export type NavItem = {
@@ -17,6 +18,7 @@ export type NavItem = {
   badge?: string;
   section?: string;
   whenAcademicYearRollover?: boolean;
+  whenPreviousAcademicYear?: boolean;
   children?: SubNavItem[];
   /** Rotas equivalentes que devem manter a secção activa e expandida. */
   activePrefixes?: string[];
@@ -57,14 +59,13 @@ export const sidebarConfig: SidebarConfig = {
     { section: "Gestão escolar", href: "/escola/[escolaId]/operacoes/alunos", label: "Alunos", icon: "Users" },
     {
       section: "Gestão escolar",
-      href: "/escola/[escolaId]/operacoes/matriculas",
-      label: "Matrículas & Admissões",
+      href: "/escola/[escolaId]/operacoes/admissoes",
+      label: "Matrículas",
+      activePrefixes: ["/escola/[escolaId]/operacoes/matriculas", "/escola/[escolaId]/secretaria/admissoes", "/escola/[escolaId]/secretaria/matriculas"],
       icon: "UserPlus",
       children: [
-        { href: "/escola/[escolaId]/operacoes/admissoes", label: "Todas as admissões" },
-        { href: "/escola/[escolaId]/operacoes/admissoes/nova", label: "Nova admissão" },
-        { href: "/escola/[escolaId]/operacoes/matriculas", label: "Matrículas" },
-        { href: "/escola/[escolaId]/operacoes/matriculas/nova", label: "Nova matrícula" },
+        { href: "/escola/[escolaId]/operacoes/admissoes", label: "Lista de matrículas" },
+        { href: "/escola/[escolaId]/operacoes/admissoes/nova", label: "Nova matrícula" },
         { href: "/escola/[escolaId]/operacoes/rematricula", label: "Rematrículas" },
         { href: "/escola/[escolaId]/operacoes/rematricula/janelas", label: "Janelas de rematrícula" },
         { href: "/escola/[escolaId]/operacoes/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
@@ -105,7 +106,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/academico", label: "Visão geral" },
         { href: "/escola/[escolaId]/operacoes/academico/arquivo", label: "Arquivo Académico" },
         { href: "/escola/[escolaId]/operacoes/academico/calendario-avaliacoes", label: "Calendário de avaliações" },
-        { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", badge: "Resolver" },
+        { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
         { href: "/escola/[escolaId]/operacoes/academico/reconciliacao-historica", label: "Reconciliação Histórica" },
         { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas" },
         { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", whenAcademicYearRollover: true },
@@ -302,7 +303,6 @@ export const sidebarConfig: SidebarConfig = {
       icon: "Users",
       children: [
         { href: "/escola/[escolaId]/secretaria/alunos", label: "Lista de alunos" },
-        { href: "/escola/[escolaId]/secretaria/matriculas", label: "Matrículas" },
         { href: "/escola/[escolaId]/secretaria/rematricula", label: "Rematrícula" },
         { href: "/escola/[escolaId]/secretaria/rematricula/janelas", label: "Janelas de rematrícula" },
         { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
@@ -311,11 +311,12 @@ export const sidebarConfig: SidebarConfig = {
     {
       section: "Gestão escolar",
       href: "/escola/[escolaId]/secretaria/admissoes",
-      label: "Admissões",
+      label: "Matrículas",
       icon: "GraduationCap",
+      activePrefixes: ["/escola/[escolaId]/secretaria/matriculas"],
       children: [
-        { href: "/escola/[escolaId]/secretaria/admissoes", label: "Todas" },
-        { href: "/escola/[escolaId]/secretaria/admissoes/nova", label: "Nova admissão" },
+        { href: "/escola/[escolaId]/secretaria/admissoes", label: "Lista de matrículas" },
+        { href: "/escola/[escolaId]/secretaria/admissoes/nova", label: "Nova matrícula" },
       ],
     },
     {
@@ -338,7 +339,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Visão geral" },
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/arquivo", label: "Arquivo Académico" },
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/calendario-avaliacoes", label: "Calendário de avaliações" },
-        { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", badge: "Resolver" },
+        { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/reconciliacao-historica", label: "Reconciliação Histórica" },
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/reclassificacao-finalistas", label: "Reclassificação de Finalistas" },
       ],
@@ -417,8 +418,8 @@ export const sidebarConfig: SidebarConfig = {
     { section: "Gestão financeira", href: "/escola/[escolaId]/financeiro/fiscal", label: "Fiscal & Compliance", icon: "BadgeDollarSign" },
     { section: "Gestão escolar", href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },
     { section: "Académico", href: "/escola/[escolaId]/operacoes/calendario", label: "Calendário escolar", icon: "CalendarDays" },
-    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", icon: "GraduationCap", badge: "Académico" },
-    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", icon: "AlertTriangle", badge: "Resolver" },
+    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", whenPreviousAcademicYear: true, icon: "GraduationCap", badge: "Académico" },
+    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, icon: "AlertTriangle", badge: "Resolver" },
     { section: "Comunicação", href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
   ],
   aluno: [
@@ -441,3 +442,8 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/gestor/usuarios", label: "Gerenciar Usuários", icon: "Users" },
   ],
 };
+
+/** Presentation-only gates, shared by parent and child items. */
+export function isAcademicSidebarItemVisible(item: Pick<SubNavItem, "whenAcademicYearRollover" | "whenPreviousAcademicYear">, showRollover: boolean, showPreviousYear: boolean): boolean {
+  return (!item.whenAcademicYearRollover || showRollover) && (!item.whenPreviousAcademicYear || showPreviousYear);
+}

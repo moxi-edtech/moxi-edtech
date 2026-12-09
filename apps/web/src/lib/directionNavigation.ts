@@ -34,3 +34,16 @@ export function resolvePortalNavigationRole(
   if (/^\/(?:escola\/[^/]+\/)?admin\/operacoes-academicas(?:\/|$)/.test(pathname)) return "operacoes";
   return inferredRole;
 }
+
+// The school layout has already authenticated this actor on the server.
+// A missing browser identity is not evidence of a different account.
+// This fallback is strictly for navigation; never use it to authorize a request.
+export function resolveDirectionPresentation(
+  scope: DirectionScope | null,
+  lastKnownActor: string | null,
+) {
+  return {
+    actor: lastKnownActor ?? scope?.userId ?? null,
+    changed: Boolean(scope && lastKnownActor && scope.userId !== lastKnownActor),
+  };
+}

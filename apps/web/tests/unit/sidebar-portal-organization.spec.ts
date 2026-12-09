@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { sidebarConfig } from "../../src/lib/sidebarNav";
+import { sidebarConfig, isAcademicSidebarItemVisible } from "../../src/lib/sidebarNav";
 
 const expected = {
   admin: [
@@ -14,7 +14,7 @@ const expected = {
   ],
   secretaria: [
     ["", "Dashboard"],
-    ["Gestão escolar", "Alunos", "Admissões", "Turmas", "Acesso ao Portal"],
+    ["Gestão escolar", "Alunos", "Matrículas", "Turmas", "Acesso ao Portal"],
     ["Académico", "Operações Acadêmicas", "Horários", "Calendário"],
     ["Financeiro", "Recebimentos", "Fecho diário"],
     ["Documentação", "Documentos Oficiais"],
@@ -56,4 +56,27 @@ test("direction dashboard and shell use the same visible institutional title", (
   assert.match(read("components/layout/klasse/AppShell.tsx"), /operacoes: \{ title: "Direção"/);
   assert.match(read("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"), /isOperacoes \? "Direção" : dashboardTitle/);
   assert.match(read("components/aluno/DossierHeader.tsx"), /\? "Direção"/);
+});
+
+test("Matrículas exposes each canonical workflow once, preserving aliases for active navigation", () => {
+  const menu = sidebarConfig.operacoes!.find(item => item.label === "Matrículas")!;
+  assert.deepEqual(menu.children?.map(item => item.label), ["Lista de matrículas", "Nova matrícula", "Rematrículas", "Janelas de rematrícula", "Pendências de reconciliação", "Candidaturas com pagamento"]);
+  assert.ok(menu.activePrefixes?.includes("/escola/[escolaId]/operacoes/matriculas"));
+  const secretary = sidebarConfig.secretaria!.flatMap(item => [item, ...(item.children ?? [])]);
+  assert.equal(secretary.filter(item => item.href.endsWith("/secretaria/matriculas")).length, 0);
+});
+test("first academic year hides post-rollover tools without hiding historical reconciliation or preparation", () => {
+  for (const role of ["operacoes", "secretaria", "financeiro"] as const) {
+    const entries = sidebarConfig[role]!.flatMap(item => [item, ...(item.children ?? [])]);
+    for (const item of entries.filter(item => /pendencias-pos-virada|reclassificacao-finalistas/.test(item.href))) {
+      assert.equal(isAcademicSidebarItemVisible(item, false, false), false);
+      assert.equal(isAcademicSidebarItemVisible(item, false, true), true);
+    }
+    for (const item of entries.filter(item => /reconciliacao-historica|rematricula\/janelas/.test(item.href))) {
+      assert.equal(isAcademicSidebarItemVisible(item, false, false), true);
+    }
+  }
+  const wizard = sidebarConfig.admin!.find(item => item.whenAcademicYearRollover)!;
+  assert.equal(isAcademicSidebarItemVisible(wizard, false, true), false);
+  assert.equal(isAcademicSidebarItemVisible(wizard, true, false), true);
 });
