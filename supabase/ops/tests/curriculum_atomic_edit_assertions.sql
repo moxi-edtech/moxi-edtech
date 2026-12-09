@@ -13,7 +13,7 @@ VALUES(batch_id(893),batch_id(1),'trimestral',false,batch_id(301),now(),'{}'::js
 SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(55),'escola_id',batch_id(1))::text,true);
 SET LOCAL ROLE authenticated;
 DO $test$
-DECLARE r jsonb; v_new uuid; v_original uuid; v_subject uuid; v_row uuid; v_group_subject uuid; v_old_count integer;
+DECLARE r jsonb; v_new uuid; v_original uuid; v_subject uuid; v_row uuid; v_group_subject uuid; v_old_count integer; v_third uuid;
 BEGIN
  r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),3,ARRAY[1,2,3],true,true,'core');
  IF r->>'unchanged'<>'true' THEN RAISE EXCEPTION 'NO_OP_CREATED_VERSION'; END IF;
@@ -97,6 +97,28 @@ BEGIN
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND grupo_opcao_turma='escolha_teste' AND classificacao='optativa' AND NOT obrigatoria)<>2
  OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(890) AND status='draft')
  THEN RAISE EXCEPTION 'GROUP_NOT_ATOMIC'; END IF;
+ -- Extend to three members, then explicitly detach one while keeping two.
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,2,ARRAY[1,2,3],true,true,'complementar','create',
+ '{"nome":"Terceira alternativa","sigla":"TA","area":null,"isAvaliavel":true,"mode":"inherit_school","modelId":null,"baseId":null}'::jsonb);
+ v_new:=(r->>'publishedId')::uuid;
+ SELECT m.disciplina_id INTO STRICT v_third FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id
+ WHERE m.curso_curriculo_id=v_new AND d.nome='Terceira alternativa';
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+ jsonb_build_object('group','escolha_teste','disciplineIds',jsonb_build_array(batch_id(320),v_subject,v_third),'exits','{}'::jsonb));
+ v_new:=(r->>'publishedId')::uuid;
+ v_original:=v_new;
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+   jsonb_build_object('group','escolha_teste','disciplineIds',jsonb_build_array(batch_id(320),v_subject),'exits','{}'::jsonb));
+  RAISE EXCEPTION 'MISSING_PARTIAL_EXIT_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+ jsonb_build_object('group','escolha_teste','disciplineIds',jsonb_build_array(batch_id(320),v_subject),'exits',jsonb_build_object(v_third::text,'complementar')));
+ v_new:=(r->>'publishedId')::uuid;
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND grupo_opcao_turma='escolha_teste')<>2
+ OR NOT EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND disciplina_id=v_third AND grupo_opcao_turma IS NULL AND classificacao='complementar')
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_original AND grupo_opcao_turma='escolha_teste')<>3
+ THEN RAISE EXCEPTION 'PARTIAL_GROUP_EXIT_FAILED'; END IF;
  -- Exact composition must never silently detach a member.
  BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
@@ -112,7 +134,32 @@ BEGIN
  OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_original AND grupo_opcao_turma='escolha_teste')<>2
  OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=v_subject)
  THEN RAISE EXCEPTION 'GROUP_DISSOLUTION_LOST_HISTORY'; END IF;
+ -- Restore a two-member group for the active-turma negative test below.
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+ jsonb_build_object('group','escolha_teste','disciplineIds',jsonb_build_array(batch_id(320),v_third),'exits','{}'::jsonb));
 END $test$;
+RESET ROLE;
+INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id,opcoes_curriculares_turma)
+VALUES(batch_id(1),batch_id(301),batch_id(890),batch_id(31),2026,batch_id(31),jsonb_build_object('escolha_teste',batch_id(320)));
+SET LOCAL ROLE authenticated;
+DO $live_group$
+DECLARE v_published uuid; v_exits jsonb;
+BEGIN
+ SELECT id INTO STRICT v_published FROM public.curso_curriculos WHERE escola_id=batch_id(1) AND classe_id=batch_id(890) AND status='published';
+ SELECT jsonb_object_agg(disciplina_id::text,'core') INTO v_exits FROM public.curso_matriz
+ WHERE curso_curriculo_id=v_published AND grupo_opcao_turma='escolha_teste';
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_published,NULL,NULL,NULL,NULL,NULL,'group',
+  jsonb_build_object('group','escolha_teste','disciplineIds','[]'::jsonb,'exits',v_exits));
+  RAISE EXCEPTION 'LIVE_GROUP_DISSOLUTION_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED' THEN RAISE; END IF;
+ END;
+ IF EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(890) AND status='draft')
+ OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=v_published AND status='published')
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_published AND grupo_opcao_turma='escolha_teste')<>2
+ THEN RAISE EXCEPTION 'LIVE_GROUP_DISSOLUTION_NOT_ROLLED_BACK'; END IF;
+END $live_group$;
 RESET ROLE;
 DO $evidence$
 BEGIN
