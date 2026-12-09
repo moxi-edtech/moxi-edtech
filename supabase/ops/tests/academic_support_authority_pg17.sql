@@ -38,6 +38,7 @@ INSERT INTO public.matriculas VALUES
 INSERT INTO public.historico_snapshot_locks VALUES('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000002');
 INSERT INTO public.mensalidades VALUES('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',NULL,'2026',2026,1,10000);
 \ir ../candidates/academic_support_authority.sql
+\ir ../candidates/academic_support_http_conflict.sql
 DO $$
 BEGIN
  IF EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,'public.fix_academic_session_ids(uuid)','EXECUTE') OR has_function_privilege(r,'public.remediate_cutover_gaps(uuid,text,boolean)','EXECUTE')) THEN RAISE EXCEPTION 'legacy grants remain'; END IF;
@@ -59,7 +60,7 @@ BEGIN
  r:=public.klasse_admin_academic_integrity_v1(s);
  IF r->>'eligible_turmas'<>'1' OR r->>'eligible_matriculas'<>'1' OR r->>'financial_orphans'<>'1' THEN RAISE EXCEPTION 'bad preview %',r; END IF;
  BEGIN PERFORM public.klasse_admin_academic_integrity_v1(s,'20000000-0000-4000-8000-000000000002',true,'Confirmacao de suporte',1,1); RAISE EXCEPTION 'foreign year allowed'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
- BEGIN PERFORM public.klasse_admin_academic_integrity_v1(s,y,true,'Confirmacao de suporte',2,1); RAISE EXCEPTION 'stale preview allowed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.klasse_admin_academic_integrity_v1(s,y,true,'Confirmacao de suporte',2,1); RAISE EXCEPTION 'stale preview allowed'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  r:=public.klasse_admin_academic_integrity_v1(s,y,true,'Confirmacao de suporte',1,1);
  IF r->>'fixed_turmas'<>'1' OR r->>'fixed_matriculas'<>'1' THEN RAISE EXCEPTION 'bad repair %',r; END IF;
 END $$;
