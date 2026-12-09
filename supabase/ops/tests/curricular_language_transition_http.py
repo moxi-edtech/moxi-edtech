@@ -114,7 +114,7 @@ fingerprint=before()
 # The signed transition must return a retriable conflict and make no writes.
 holder=subprocess.Popen(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
 try:
-    holder.stdin.write(f"BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('klasse:teacher-assign:{school}',0)); SELECT 'LOCKED';\n")
+    holder.stdin.write(f"BEGIN; SELECT 'LOCKED' FROM (SELECT pg_advisory_xact_lock(hashtextextended('klasse:teacher-assign:{school}',0))) AS locked;\n")
     holder.stdin.flush()
     deadline=time.monotonic()+10
     while True:
