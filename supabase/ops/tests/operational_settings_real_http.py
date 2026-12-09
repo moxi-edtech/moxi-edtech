@@ -57,6 +57,8 @@ INSERT INTO public.mensalidades(id,escola_id,aluno_id,matricula_id,valor,valor_p
 ('{ident(402)}','{school}','{b}','{ident(302)}',10000,10000,10000,current_date),
 ('{ident(403)}','{school}','{b}','{ident(302)}',10000,10000,10000,current_date+30);
 INSERT INTO public.documentos_emitidos(escola_id,mensalidade_id) VALUES('{school}','{ident(403)}');""")
+# The lookup must work under the original restricted executor, without Auth access.
+assert sql("SELECT NOT has_schema_privilege('klasse_family_lookup_executor','auth','USAGE') AND NOT has_table_privilege('klasse_family_lookup_executor','auth.users','SELECT') AND NOT has_table_privilege('klasse_family_lookup_executor','auth.sessions','SELECT') AND NOT pg_has_role('authenticated','klasse_family_lookup_executor','MEMBER') AND NOT (SELECT rolbypassrls OR rolcanlogin FROM pg_roles WHERE rolname='klasse_family_lookup_executor')")=="t"
 lookup={"p_escola_id":school,"p_aluno_id":a}
 for attempt in range(20):
     res=rpc("klasse_sugerir_irmaos_v1",finance,lookup)
@@ -64,8 +66,8 @@ for attempt in range(20):
     assert res[0] in (404,503),res
     time.sleep(1)
 assert {r["aluno_id"] for r in ok(res)}=={b},res
-deny(rpc("klasse_sugerir_irmaos_v1",foreign,lookup))
-deny(rpc("klasse_sugerir_irmaos_v1",teacher,lookup))
+assert rpc("klasse_sugerir_irmaos_v1",foreign,lookup)==(403,{"code":"42501","details":None,"hint":None,"message":"FORBIDDEN"})
+assert rpc("klasse_sugerir_irmaos_v1",teacher,lookup)==(403,{"code":"42501","details":None,"hint":None,"message":"FORBIDDEN"})
 deny(http("/rest/v1/alunos?select=family_pai_key",finance,method="GET"))
 batch={"p_escola_id":school,"p_alunos":[a,b],"p_agregado_id":None,"p_confirmado":True,"p_nome":"Familia"}
 deny(rpc("klasse_associar_agregado_lote_v1",finance,{**batch,"p_alunos":[a,c]}))
@@ -112,7 +114,7 @@ print("PASS: signed exception, beneficiary visibility, grade write and revocatio
 ok(http("/auth/v1/logout?scope=local",finance))
 deny(rpc("klasse_associar_agregado_lote_v1",finance,{**batch,"p_agregado_id":group}))
 deny(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
-deny(rpc("klasse_sugerir_irmaos_v1",finance,lookup))
+assert rpc("klasse_sugerir_irmaos_v1",finance,lookup)==(403,{"code":"42501","details":None,"hint":None,"message":"FORBIDDEN"})
 print("PASS: old signed token denied after real logout")
 
 # Real platform-admin login; authority is assigned only by the disposable fixture owner.
