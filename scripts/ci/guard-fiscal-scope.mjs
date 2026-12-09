@@ -10,7 +10,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// PR #633: explicit byte-pinned incremental scope; no activation or fiscal scanner exemption.
+const reviewedOperationalSettings = Object.freeze({
+  "20280129000000_operational_school_settings.sql": "e5433ca93dd208b3e7f194c15c8deb27fa875d36a136a10af112c7047d616383",
+  "20280130000000_academic_support_authority.sql": "d86731fcf784228886bc6b36ef57ffe4c1ff08e1a52b18bdac44b1215f37b574",
+});
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  ...Object.keys(reviewedOperationalSettings),
   // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
   "20280128000500_admission_receiving_history.sql",
   // PR #623: exact receipt print metadata and audit writer, no fiscal activation.
@@ -472,6 +478,17 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       ]) if (!content.includes(token)) violations.push("Receipt print migration missing guard: " + token);
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("Receipt print migration cannot rewrite academic/financial records or disable security: " + path);
+      }
+    }
+    if (Object.hasOwn(reviewedOperationalSettings, name)) {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== reviewedOperationalSettings[name]) {
+        violations.push("Operational settings migration differs from reviewed SQL: " + path);
+      }
+      // Canonical membership RPC retains financial safeguards; this migration
+      // installs no direct fiscal or payment writer. Support repairs are restricted
+      // to current-year class/enrollment links.
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|historico_anos|historico_disciplinas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Operational settings migration cannot rewrite financial/history records or disable security: " + path);
       }
     }
     let sqlForFiscalScan = executableSql;
