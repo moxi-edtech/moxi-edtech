@@ -55,7 +55,7 @@ SELECT public.test_assert((SELECT role='professor' AND telefone='923000001' FROM
 UPDATE public.profiles SET telefone='923000099' WHERE user_id=public.test_id(1);
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
- BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Novo nome','923000099','Novo nome','923000001'); RAISE EXCEPTION 'duplicate phone accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Novo nome','923000099','Novo nome','923000001'); RAISE EXCEPTION 'duplicate phone accepted before safe resolver installed'; EXCEPTION WHEN unique_violation THEN NULL; END;
 END $$;
 RESET ROLE;
 INSERT INTO public.escolas(id,tenant_type) VALUES(public.test_id(9999),'formacao');

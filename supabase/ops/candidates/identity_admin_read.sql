@@ -248,9 +248,8 @@ BEGIN
    AND (length(p_phone)>40 OR p_phone !~ '^[+0-9() .-]+$')) THEN
    RAISE EXCEPTION 'IDENTITY_PROFILE_INVALID' USING ERRCODE='22023';
  END IF;
- IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
-   -- Serializes this command's exact contact-identifier checks. Other legacy
-   -- phone writers must converge before declaring global alias uniqueness.
+
+ IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL AND to_regprocedure('public.klasse_identity_resolve_numeric_login(text)') IS NULL THEN
    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0));
    IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
      RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
@@ -280,8 +279,8 @@ BEGIN
   FROM (SELECT coalesce(a.action,a.acao) AS action,a.created_at FROM public.audit_logs a
     WHERE a.created_at IS NOT NULL AND (
       (a.entity='profiles' AND coalesce(a.after->>'user_id',a.before->>'user_id')=p_user::text)
-      OR (a.entity='usuario' AND a.entity_id=p_user::text AND a.portal='super_admin'))
-    AND coalesce(a.action,a.acao) IN ('CREATE','UPDATE','DELETE','USUARIO_ATUALIZADO','RESET_PASSWORD_FORCADO','RESET_PASSWORD_SOLICITADO')
+      OR (a.entity='usuario' AND a.entity_id=p_user::text AND (a.portal='super_admin' OR a.action='IDENTITY_EMAIL_CHANGED')))
+    AND coalesce(a.action,a.acao) IN ('CREATE','UPDATE','DELETE','USUARIO_ATUALIZADO','RESET_PASSWORD_FORCADO','RESET_PASSWORD_SOLICITADO','IDENTITY_RECOVERY_REQUESTED','IDENTITY_RECOVERY_ACCEPTED','IDENTITY_RECOVERY_FAILED','IDENTITY_EMAIL_CHANGED')
     ORDER BY a.created_at DESC LIMIT 25) x
  ),'[]'::jsonb));
 END $$;
