@@ -1,10 +1,15 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
+const production = process.env.KLASSE_CF_TARGET === "production";
+
 export default defineConfig({
   worker: defineWorker({
-    name: "klasse-app-homologacao",
+    name: production ? "klasse-app" : "klasse-app-homologacao",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-23",
+    compatibilityFlags: ["nodejs_compat"],
+    observability: { enabled: true, redactQueryString: true, logs: { enabled: true, headSamplingRate: 0.1 }, traces: { enabled: true, headSamplingRate: 0.05 } },
+    ...(production ? { limits: { cpuMs: 1000, subrequests: 100 } } : {}),
     // Staging remains private until Access, environment isolation and runtime gates pass.
     workersDev: false,
     previewUrls: false,
