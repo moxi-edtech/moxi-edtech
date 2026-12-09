@@ -261,7 +261,7 @@ export default async function OperacoesAcademicasPage({
             description="Painel único para monitoramento de fechamento acadêmico e lotes oficiais."
             breadcrumbs={[
               { label: "Início", href: buildPortalHref(escolaParam, "/operacoes/dashboard") },
-              { label: "Operações", href: buildPortalHref(escolaParam, "/operacoes/dashboard") },
+              { label: "Direção", href: buildPortalHref(escolaParam, "/operacoes/dashboard") },
               { label: "Operações Académicas" },
             ]}
           />

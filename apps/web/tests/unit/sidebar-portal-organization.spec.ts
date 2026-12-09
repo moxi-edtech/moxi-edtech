@@ -50,3 +50,10 @@ test("admin shell displays the Pedagógico label without changing its internal r
   assert.ok(sidebarConfig.admin?.length);
   assert.match(shell, /portalTitle=\{topbarLabels\?\.title\}/);
 });
+
+test("direction dashboard and shell use the same visible institutional title", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  assert.match(read("components/layout/klasse/AppShell.tsx"), /operacoes: \{ title: "Direção"/);
+  assert.match(read("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"), /isOperacoes \? "Direção" : dashboardTitle/);
+  assert.match(read("components/aluno/DossierHeader.tsx"), /\? "Direção"/);
+});
