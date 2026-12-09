@@ -4,6 +4,9 @@ on:
     paths:
       - 'supabase/migrations/*_operational_school_settings.sql'
       - 'supabase/migrations/*_family_lookup_auth_schema_compatibility.sql'
+      - 'supabase/migrations/*_academic_support_http_conflict.sql'
+      - 'supabase/ops/candidates/academic_support_http_conflict.sql'
+      - 'supabase/scripts/build_academic_support_conflict_migration.py'
       - 'supabase/ops/candidates/family_lookup_auth_schema_compatibility.sql'
       - 'supabase/scripts/build_family_lookup_auth_migration.py'
       - 'supabase/ops/tests/operational_settings_real_http*'
@@ -26,11 +29,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 supabase/scripts/build_family_lookup_auth_migration.py
+          python3 supabase/scripts/build_academic_support_conflict_migration.py
           node scripts/ci/check-supabase-migration-ledger.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: family-lookup-auth-incremental-migration
-          path: supabase/migrations/*_family_lookup_auth_schema_compatibility.sql
+          path: |
+            supabase/migrations/*_family_lookup_auth_schema_compatibility.sql
+            supabase/migrations/*_academic_support_http_conflict.sql
           if-no-files-found: error
       - name: Start isolated Supabase without historical migrations
         run: |
@@ -52,6 +58,9 @@ jobs:
           files=(supabase/migrations/*_family_lookup_auth_schema_compatibility.sql)
           test "${#files[@]}" -eq 1
           psql "$db" -X -v ON_ERROR_STOP=1 -f "${files[0]}"
+          conflicts=(supabase/migrations/*_academic_support_http_conflict.sql)
+          test "${#conflicts[@]}" -eq 1
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "${conflicts[0]}"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Exercise real login, signed requests, roles and logout
         run: |
