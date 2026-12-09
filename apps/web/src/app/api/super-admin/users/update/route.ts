@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     }
 
     if (process.env.KLASSE_IDENTITY_ADMIN_READ === "true") {
-      const rpc = s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>}
+      const rpc = s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>}
       const context=await rpc.rpc("klasse_identity_admin_profile_context",{p_user:userId})
       const target=context.data as {user_id?:unknown;managed?:unknown;formation_link?:unknown;memberships?:unknown[]}|null
       if(context.error||target?.user_id!==userId||typeof target.managed!=="boolean"||typeof target.formation_link!=="boolean"||!Array.isArray(target.memberships))
