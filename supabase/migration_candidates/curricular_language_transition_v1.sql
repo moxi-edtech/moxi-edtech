@@ -37,7 +37,24 @@ BEGIN
   IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(r.signature) AND md5(btrim(prosrc))=r.body_hash)
   THEN RAISE EXCEPTION 'LANGUAGE_WRITER_DEFINITION_DRIFT: %',r.signature; END IF;
  END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.configuracoes_escola'::regclass AND relrowsecurity)
+ THEN RAISE EXCEPTION 'LANGUAGE_CONFIG_REQUIRES_RLS'; END IF;
 END $preflight$;
+
+-- The unchanged canonical RAA resolver reads the school configuration row.
+-- It uses SELECT * into %ROWTYPE, so table-level SELECT is required; retain
+-- a restrictive tenant/session/capability ceiling, with no write privileges.
+GRANT SELECT ON public.configuracoes_escola TO klasse_curriculum_writer;
+CREATE POLICY language_writer_config_scope ON public.configuracoes_escola AS RESTRICTIVE FOR SELECT TO klasse_curriculum_writer
+ USING(escola_id=(SELECT public.current_tenant_escola_id()) AND (SELECT public.klasse_auth_session_live()) AND public.curriculo_self_service_allowed_v1(escola_id));
+CREATE POLICY language_writer_config_read ON public.configuracoes_escola FOR SELECT TO klasse_curriculum_writer USING(true);
+GRANT EXECUTE ON FUNCTION internal.raa_offering_model_contract_v1(uuid,uuid) TO klasse_curriculum_writer;
+DO $config_acl$
+BEGIN
+ IF has_table_privilege('klasse_curriculum_writer','public.configuracoes_escola','INSERT,UPDATE,DELETE,TRUNCATE')
+ OR has_any_column_privilege('klasse_curriculum_writer','public.configuracoes_escola','INSERT,UPDATE')
+ THEN RAISE EXCEPTION 'LANGUAGE_CONFIG_WRITE_FORBIDDEN'; END IF;
+END $config_acl$;
 
 -- Pure comparison: only identity + mandatory group representation may differ.
 -- All model, preset, load, periods and other operational attributes are kept.
