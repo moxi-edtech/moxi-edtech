@@ -133,7 +133,7 @@ test("legado Admin redireciona para Operações, Secretaria preserva o portal pr
 
 test("Reconciliação Histórica permanece acessível nos grupos académicos dos três sidebars", () => {
   const contracts = {
-    operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: undefined, childLabel: "Reconciliação Histórica" },
+    operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: "Académico", childLabel: "Reconciliação Histórica" },
     admin: { group: "/escola/[escolaId]/admin/operacoes-academicas", label: "Académico", section: "Académico", childLabel: "Reconciliação histórica" },
     secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: undefined, childLabel: "Reconciliação Histórica" },
   } as const;

@@ -15,6 +15,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
+import { preservesDirectionContext, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
@@ -70,7 +71,7 @@ function AcademicContextSync({
 const TOPBAR_LABELS: Record<SidebarRole, { title: string; subtitle: string }> = {
   superadmin: { title: "Super Admin", subtitle: "Painel central" },
   admin: { title: "Direção", subtitle: "Portal do Diretor Geral" },
-  operacoes: { title: "Operações", subtitle: "Portal operacional" },
+  operacoes: { title: "Direção", subtitle: "Portal do Diretor Geral" },
   secretaria: { title: "Secretaria", subtitle: "Portal da secretaria" },
   financeiro: { title: "Financeiro", subtitle: "Portal financeiro" },
   aluno: { title: "Aluno", subtitle: "Portal do aluno" },
@@ -85,6 +86,7 @@ export default function AppShell({
   canManageConnect = false,
   canManageSecretaries = false,
   showAcademicYearRollover = false,
+  directionScope = null,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -92,6 +94,7 @@ export default function AppShell({
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
   showAcademicYearRollover?: boolean;
+  directionScope?: DirectionScope | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -102,7 +105,7 @@ export default function AppShell({
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [planoNome, setPlanoNome] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
-  const [userScope, setUserScope] = useState<string | null>(null);
+  const [userScope, setUserScope] = useState<string | null>(directionScope?.userId ?? null);
   const [_status, setStatus] = useState<string | null>(null);
 
   const safePathname = pathname ?? "";
@@ -138,6 +141,7 @@ export default function AppShell({
   }, [userRole, safePathname]);
 
   const navRole = useMemo<SidebarRole | null>(() => {
+    if (preservesDirectionContext(safePathname, directionScope, userScope)) return "operacoes";
     if (isOperationsPortalPath(safePathname)) return "operacoes";
     // The academic rollover wizard still lives under the legacy admin path,
     // but it belongs to the Operations Academic menu. Keeping the operations
@@ -150,7 +154,7 @@ export default function AppShell({
       return "operacoes";
     }
     return inferredRole;
-  }, [inferredRole, safePathname]);
+  }, [inferredRole, safePathname, directionScope, userScope]);
 
   const aiWidgetContext = useMemo<AiWidgetContext>(
     () => deriveWidgetContext(safePathname),
@@ -428,6 +432,7 @@ export default function AppShell({
             escolaNome={displayedEscolaNome}
             planoNome={displayedPlanoNome}
             portalTitle={topbarLabels?.title}
+            directionContext={navRole === "operacoes"}
           />
         </div>
         <div className="flex-1 min-w-0">

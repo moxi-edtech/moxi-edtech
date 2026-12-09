@@ -24,14 +24,14 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       .single();
     
     if (isSuperAdminRole(profile?.role)) {
-      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false };
+      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
     }
   }
 
   // 2. Verificar Status da Escola
   const resolved = await resolveEscolaParam(supabase as any, escolaId);
   if (!resolved.escolaId && resolved.paramType === "slug") {
-    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false };
+    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
   }
 
   const resolvedId = resolved.escolaId ?? escolaId;
@@ -42,7 +42,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     .eq("id", resolvedId)
     .single();
 
-  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false };
+  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, showAcademicYearRollover: false, directionScope: null };
 
   if (escola.status === 'suspensa') {
     redirect('/escola/suspensa');
@@ -51,6 +51,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
   let canManageConnect = false;
   let canManageSecretaries = false;
   let showAcademicYearRollover = false;
+  let directionScope: { userId: string; schoolParam: string } | null = null;
   if (includeConnectAccess && user) {
     const { data: membership, error: membershipError } = await supabase
       .from("escola_users").select("papel,role,tenant_type")
@@ -59,10 +60,13 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
     const membershipRole = membership?.papel ?? membership?.role;
     canManageSecretaries = !membershipError && canManageSchoolSecretaries(membershipRole);
+    if (!membershipError && membership?.tenant_type === "k12" && membershipRole === "admin_financeiro") {
+      directionScope = { userId: user.id, schoolParam: escolaId };
+    }
     if (!membershipError && membershipRole) {
       const rollover = await getAcademicYearRolloverState(supabase, resolvedId, membershipRole);
       showAcademicYearRollover = Boolean(rollover.activeYear && rollover.shouldOpenWizard);
     }
   }
-  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, showAcademicYearRollover };
+  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, showAcademicYearRollover, directionScope };
 }
