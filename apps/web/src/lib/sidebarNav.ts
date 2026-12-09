@@ -107,7 +107,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/academico/calendario-avaliacoes", label: "Calendário de avaliações" },
         { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
         { href: "/escola/[escolaId]/operacoes/academico/reconciliacao-historica", label: "Reconciliação Histórica" },
-        { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas" },
+        { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", whenPreviousAcademicYear: true },
         { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", whenAcademicYearRollover: true },
         { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico", label: "Fechamento Trimestral" },
         { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico/cockpit", label: "Cockpit de Prontidão" },
@@ -340,7 +340,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/calendario-avaliacoes", label: "Calendário de avaliações" },
         { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
         { href: "/escola/[escolaId]/secretaria/operacoes-academicas/reconciliacao-historica", label: "Reconciliação Histórica" },
-        { href: "/escola/[escolaId]/secretaria/operacoes-academicas/reclassificacao-finalistas", label: "Reclassificação de Finalistas" },
+        { href: "/escola/[escolaId]/secretaria/operacoes-academicas/reclassificacao-finalistas", label: "Reclassificação de Finalistas", whenPreviousAcademicYear: true },
       ],
     },
     {

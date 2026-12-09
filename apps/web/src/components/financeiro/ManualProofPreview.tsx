@@ -1,9 +1,9 @@
 "use client";
 import { ExternalLink, FileText } from "lucide-react";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
-type Payment = Pick<PagamentoPendenteRow,"escola_id"|"pagamento_id"|"comprovante_url">;
-export function manualProofHref(payment: Pick<Payment,"escola_id"|"pagamento_id">) {
-  return "/api/financeiro/recebimentos/comprovativo?"+new URLSearchParams({ escolaId: payment.escola_id, pagamentoId: payment.pagamento_id });
+type Payment = Pick<PagamentoPendenteRow,"escola_id"|"pagamento_id"|"comprovante_url"> & { candidatura_id?: string };
+export function manualProofHref(payment: Pick<Payment,"escola_id"|"pagamento_id"|"candidatura_id">) {
+  return "/api/financeiro/recebimentos/comprovativo?"+new URLSearchParams({ escolaId: payment.escola_id, ...(payment.candidatura_id ? { candidaturaId: payment.candidatura_id } : { pagamentoId: payment.pagamento_id }) });
 }
 export function ManualProofPreview({ payment }: { payment: Payment }) {
   const href=manualProofHref(payment);

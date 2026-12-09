@@ -481,7 +481,7 @@ function RecebimentoApprovalModal({
           <ContextDetail label="Valor declarado" value={formatKwanza(pagamento.valor_enviado)} />
           <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Enviado em (Angola)</p><ReceivingDate value={pagamento.comprovativo_enviado_em}/></div>
         </div>
-        {pagamento.comprovante_url && (pagamento.tipo_entidade==="matricula" ? <a className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-semibold text-primary" target="_blank" rel="noopener noreferrer" href={"/api/financeiro/recebimentos/comprovativo?"+new URLSearchParams({escolaId:pagamento.escola_id,candidaturaId:pagamento.candidatura_id})}>Abrir comprovativo</a> : <ManualProofPreview payment={pagamento} />)}
+        {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
         {isMatricula && <p className="text-sm text-muted-foreground">Confirme o valor no extrato bancário. A decisão utiliza a conversão de matrícula existente.</p>}
         <details className="rounded-xl border border-border px-3 text-sm">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
