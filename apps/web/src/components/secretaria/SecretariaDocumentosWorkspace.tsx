@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import dynamic from "next/dynamic";
 const ProvasModal=dynamic(()=>import("@/components/provas/ProvasModal"),{ssr:false});
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSharedAcademicActions } from "@/components/layout/klasse/useAcademicActionSummary";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import DocumentosEmissaoHubClient from "@/components/secretaria/DocumentosEmissaoHubClient";
 import DocumentosAprovacoesQueue from "@/components/secretaria/DocumentosAprovacoesQueue";
@@ -20,10 +21,22 @@ const tabs = [
 ] as const;
 
 export default function SecretariaDocumentosWorkspace({ escolaId }: { escolaId: string }) {
+  return <Suspense fallback={<p role="status" className="p-4 text-sm text-muted-foreground">A carregar documentos…</p>}><DocumentosWorkspace escolaId={escolaId} /></Suspense>;
+}
+
+function DocumentosWorkspace({ escolaId }: { escolaId: string }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const search = useSearchParams();
+  const shared = useSharedAcademicActions();
   const escolaParam = getEscolaParamFromPath(pathname);
   const recebimentosHref = buildPortalHref(escolaParam, "/secretaria/recebimentos");
-  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("emitir");
+  const tab = tabs.find(item => item.id === search?.get("tab"))?.id ?? "emitir";
+  const setTab = (next: (typeof tabs)[number]["id"]) => {
+    const params = new URLSearchParams(search?.toString());
+    params.set("tab", next);
+    router.replace(`${pathname}?${params}`, { scroll: false });
+  };
   const [pendingCount, setPendingCount] = useState<number | null>(null);
   const [provasOpen,setProvasOpen]=useState(false);
 
@@ -50,7 +63,7 @@ export default function SecretariaDocumentosWorkspace({ escolaId }: { escolaId: 
       </nav>
       {provasOpen&&<ProvasModal escolaId={escolaId} onClose={()=>setProvasOpen(false)}/>}
       <div hidden={tab !== "emitir"}><DocumentosEmissaoHubClient key={escolaId} escolaId={escolaId} /></div>
-      <div hidden={tab !== "solicitacoes"}><DocumentosAprovacoesQueue key={escolaId} onCountChange={setPendingCount} /></div>
+      <div hidden={tab !== "solicitacoes"}><DocumentosAprovacoesQueue key={`${escolaId}:${shared?.scope ?? "legacy"}`} escolaId={escolaId} userId={shared?.counts?.escolaId === escolaId ? shared.counts.userId : undefined} onCountChange={setPendingCount} /></div>
       {tab === "emitidos" && <DocumentosEmitidosList key={escolaId} />}
       {tab === "faltas" && <FaltasJustificacoesQueue key={escolaId} />}
     </div>
