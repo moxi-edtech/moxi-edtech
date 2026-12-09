@@ -19,7 +19,7 @@ type Item = {
 };
 type Response = { ok: boolean; items?: Item[]; total?: number; partial?: boolean; error?: string };
 
-export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { onDecided?: () => void; escolaId?: string; userId?: string } = {}) {
+export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requestId }: { onDecided?: () => void; escolaId?: string; userId?: string; requestId?: string } = {}) {
   const scopeQuery = academicDecisionQuery(escolaId, userId).toString();
   const [tab, setTab] = useState<Status>("PENDENTE");
   const [items, setItems] = useState<Item[]>([]);
@@ -36,7 +36,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}${scopeQuery ? `&${scopeQuery}` : ""}`, { cache: "no-store" });
+      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}${scopeQuery ? `&${scopeQuery}` : ""}${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}`, { cache: "no-store" });
       const data = await res.json().catch(() => null) as Response | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
       setItems(data.items ?? []);
@@ -47,7 +47,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { 
     } finally {
       setLoading(false);
     }
-  }, [tab, scopeQuery]);
+  }, [tab, scopeQuery, requestId]);
 
   useEffect(() => {
     setLoading(true);
@@ -97,7 +97,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { 
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
+      {!requestId && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
         {(["PENDENTE", "APROVADO"] as const).map((status) => (
           <button
             type="button" role="tab" aria-selected={tab === status}
@@ -108,7 +108,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { 
             {status === "PENDENTE" ? "Por decidir" : "Autorizadas"}
           </button>
         ))}
-      </div>
+      </div>}
 
       {loading ? <div className="h-14 animate-pulse rounded-xl bg-muted" /> :
         loadError ? <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm">
