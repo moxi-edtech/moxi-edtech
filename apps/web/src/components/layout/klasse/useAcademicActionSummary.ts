@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { academicDecisionQuery, isActionCount, type AcademicActionCounts } from "@/lib/portal-actions/academic";
+import { academicDecisionQuery, isActionCount, type ActionPortal, type AcademicActionCounts } from "@/lib/portal-actions/academic";
 
 const POLL_MS = 120_000;
 type State = { scope: string; counts: AcademicActionCounts | null; denied: boolean; loading: boolean };
@@ -17,14 +17,15 @@ type ContextValue = {
 export const AcademicActionContext = createContext<ContextValue | null>(null);
 export const useSharedAcademicActions = () => useContext(AcademicActionContext);
 
-export function useAcademicActionSummary(school: string | null, actor: string | null, managed: boolean): ContextValue {
-  const scope = managed && school && actor ? JSON.stringify([school, actor]) : null;
+export function useAcademicActionSummary(school: string | null, actor: string | null, portal: ActionPortal | null): ContextValue {
+  const managed = portal === "admin" || portal === "operacoes";
+  const scope = portal && school && actor ? JSON.stringify([school, actor, portal]) : null;
   const [state, setState] = useState<State | null>(null);
   const refreshRef = useRef<() => void>(() => {});
   const refresh = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
-    if (!scope || !school || !actor) return;
+    if (!scope || !school || !actor || !portal) return;
     let disposed = false;
     let inFlight: AbortController | null = null;
     let queued = false;
@@ -32,7 +33,7 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
     let failures = 0;
     let last = 0;
     let decisionTimer: number | null = null;
-    const endpoint = "/api/portal-actions/academic?" + academicDecisionQuery(school, actor).toString();
+    const endpoint = "/api/portal-actions/academic?" + academicDecisionQuery(school, actor).toString() + "&portal=" + portal;
     const load = async (force = false) => {
       const now = Date.now();
       if (disposed || document.visibilityState !== "visible" || !navigator.onLine || now < retryAfter) return;
@@ -55,12 +56,14 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
         if (!response.ok || payload?.ok !== true || payload.userId !== actor ||
             typeof payload.escolaId !== "string" ||
             !(payload.reabertura === null || isActionCount(payload.reabertura)) ||
-            !(payload.planos === null || isActionCount(payload.planos))) throw new Error("UNAVAILABLE");
+            !(payload.planos === null || isActionCount(payload.planos)) ||
+            ![payload.documentos, payload.provas, payload.fechos].every(value => value === null || isActionCount(value)) ||
+            typeof payload.academicAuthorized !== "boolean") throw new Error("UNAVAILABLE");
         if (disposed) return;
         if (controller.signal.aborted) throw new Error("UNAVAILABLE");
         failures = 0;
         retryAfter = 0;
-        setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos }, denied: false, loading: false });
+        setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos, documentos: payload.documentos, provas: payload.provas, fechos: payload.fechos, academicAuthorized: payload.academicAuthorized }, denied: managed && !payload.academicAuthorized, loading: false });
       } catch {
         if (disposed) return;
         failures++;
@@ -86,6 +89,7 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
     window.addEventListener("online", onVisible);
     window.addEventListener("klasse:reabertura-atualizada", onDecision);
     window.addEventListener("klasse:plano-aula-atualizado", onDecision);
+    window.addEventListener("klasse:portal-decision-updated", onDecision);
     return () => {
       disposed = true;
       refreshRef.current = () => {};
@@ -97,9 +101,10 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
       window.removeEventListener("online", onVisible);
       window.removeEventListener("klasse:reabertura-atualizada", onDecision);
       window.removeEventListener("klasse:plano-aula-atualizado", onDecision);
+      window.removeEventListener("klasse:portal-decision-updated", onDecision);
     };
-  }, [scope, school, actor]);
+  }, [scope, school, actor, portal, managed]);
 
   const current = scope && state?.scope === scope ? state : null;
-  return { managed, school, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: managed && (!current || current.loading), refresh };
+  return { managed, school, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: Boolean(portal) && (!current || current.loading), refresh };
 }
