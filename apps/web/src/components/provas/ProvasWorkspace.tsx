@@ -145,7 +145,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   const c=new AbortController();setLoading(true);setListError("");
   fetch(endpoint+"?offset="+offset+(requestId?"&requestId="+encodeURIComponent(requestId):"")+(printOnly?"&aprovadas=1":"")+(tab==="historico"?"&estado=arquivada":tab==="provas"&&canHistory?"&ativas=1":"")+(Object.keys(filters).length?"&"+new URLSearchParams(filters).toString():""),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted){setRows(b.provas);setSchool(b.escola);setPermissions(printOnly?{...b.permissions,author:false,admin:false}:b.permissions);}}).catch(e=>{if(!c.signal.aborted)setListError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
   return()=>c.abort();
- },[endpoint,offset,revision,printOnly,filters,tab,canHistory]);
+ },[endpoint,offset,revision,printOnly,filters,tab,canHistory,requestId]);
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
  function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){resumeDraftPending.current=false;if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
  function patch(index:number,part:Partial<Bloco>){setForm(p=>p?{...p,conteudo:p.conteudo.map((b,i)=>{if(i!==index)return b;const next={...b,...part};return next.tipo==="grupo"&&!next.texto.trim()&&!next.rich?{...next,texto:UNTITLED_GROUP}:next;})}:p);setDirty(true);setError("");}
