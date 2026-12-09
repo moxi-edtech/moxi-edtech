@@ -37,9 +37,9 @@ export async function GET(req: Request) {
     userIds.length ? supabase.from("profiles").select("user_id, nome").eq("escola_id", escolaId).in("user_id", userIds) : Promise.resolve({ data: [], error: null }),
   ]);
   if (turmaError || disciplinaError || profileError) return NextResponse.json({ok:false,error:"Não foi possível identificar os vínculos dos pedidos. Tente novamente."},{status:503});
-  const turmaNames = new Map((turmas ?? []).map((row: any) => [row.id, row.nome]));
-  const disciplinaNames = new Map((disciplinas ?? []).map((row: any) => [row.id, row.nome]));
-  const profileNames = new Map((profiles ?? []).map((row: any) => [row.user_id, row.nome]));
+  const turmaNames = new Map((turmas ?? []).map((row: any) => [row.id, row.nome] as const));
+  const disciplinaNames = new Map((disciplinas ?? []).map((row: any) => [row.id, row.nome] as const));
+  const profileNames = new Map((profiles ?? []).map((row: any) => [row.user_id, row.nome] as const));
   return NextResponse.json({ ok: true, total: count ?? rows.length, partial: (count ?? 0) > rows.length, items: rows.map((item: any) => ({ ...item, turma_nome: turmaNames.get(item.turma_id) ?? "Turma não identificada", disciplina_nome: disciplinaNames.get(item.disciplina_catalogo_id ?? item.disciplina_id) ?? "Disciplina não identificada", professor_nome: profileNames.get(item.user_id) ?? "Professor não identificado" })) });
 }
 
