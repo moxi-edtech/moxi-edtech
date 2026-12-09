@@ -17,6 +17,7 @@ ALTER TABLE public.disciplinas_catalogo ADD COLUMN nome_norm text GENERATED ALWA
 ALTER TABLE public.disciplinas_catalogo ADD UNIQUE(escola_id,nome_norm);
 ALTER TABLE public.modelos_avaliacao ADD COLUMN IF NOT EXISTS nome text,ADD COLUMN IF NOT EXISTS regras jsonb,ADD COLUMN IF NOT EXISTS formula jsonb;
 CREATE TABLE public.configuracoes_escola(escola_id uuid PRIMARY KEY,modelo_avaliacao text,avaliacao_config jsonb);
+ALTER TABLE public.configuracoes_escola ENABLE ROW LEVEL SECURITY;
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid REFERENCES public.turmas(id));
 ALTER TABLE public.frequencias ADD COLUMN IF NOT EXISTS curso_oferta_id uuid;
 CREATE TABLE public.turma_disciplinas_professores(escola_id uuid,turma_id uuid,disciplina_id uuid,professor_id uuid);
