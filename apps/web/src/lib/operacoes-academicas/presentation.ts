@@ -7,8 +7,8 @@ export function academicActivityState(value:string|null|undefined):{label:string
   const state=value?.trim().toUpperCase();
   if(state==="DONE"||state==="SUCCESS")return {label:"Concluído",tone:"success"};
   if(state==="FAILED"||state==="ERROR")return {label:"Por rever",tone:"warning"};
-  if(state==="PENDING"||state==="QUEUED")return {label:"A aguardar",tone:"neutral"};
-  if(state==="RUNNING"||state==="PROCESSING"||state==="STARTED")return {label:"Em curso",tone:"neutral"};
+  if(state==="PENDING"||state==="QUEUED"||state==="PENDING_VALIDATION")return {label:"A aguardar",tone:"neutral"};
+  if(["RUNNING","PROCESSING","STARTED","CLOSING_PERIOD","FINALIZING_ENROLLMENTS","GENERATING_HISTORY","OPENING_NEXT_PERIOD"].includes(state??""))return {label:"Em curso",tone:"neutral"};
   if(state==="CANCELLED"||state==="CANCELED")return {label:"Cancelado",tone:"neutral"};
   return {label:"Estado por confirmar",tone:"neutral"};
 }
