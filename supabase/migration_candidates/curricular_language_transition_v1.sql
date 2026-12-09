@@ -85,7 +85,7 @@ BEGIN
  THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos c JOIN public.anos_letivos y ON y.id=c.ano_letivo_id AND y.escola_id=c.escola_id AND y.ativo
   WHERE c.id=p_expected AND c.escola_id=p_school AND c.curso_id=p_course AND c.classe_id=p_class AND c.ano_letivo_id=p_year AND c.status='published')
- THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
  IF EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
    AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
    AND NOT coalesce(cc_security.allowed_turma(p_school,t.id,t.ano_letivo),false))
@@ -343,17 +343,19 @@ BEGIN
  THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_INVALID' USING ERRCODE='22023'; END IF;
  IF EXISTS(SELECT 1 FROM jsonb_each_text(p_choices) x WHERE x.key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR x.value IS NULL OR x.value NOT IN ('en','fr'))
  THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_INVALID' USING ERRCODE='22023'; END IF;
- IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='PT409'; END IF;
  PERFORM public.horario_assert_writer(p_school);
- PERFORM pg_advisory_xact_lock(hashtextextended(p_school::text||':'||p_course::text||':'||p_year::text,0));
+ -- Same canonical lock and acquisition order; do not queue a conflicting HTTP request.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended(p_school::text||':'||p_course::text||':'||p_year::text,0))
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='PT409'; END IF;
  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_school::text,0))
- THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='PT409'; END IF;
  PERFORM public.horario_guard_row_lock(p_school);
  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos WHERE id=p_year AND escola_id=p_school AND ativo)
  OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=p_expected AND escola_id=p_school AND curso_id=p_course AND classe_id=p_class AND ano_letivo_id=p_year AND status='published')
  OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE escola_id=p_school AND curso_id=p_course AND classe_id=p_class AND ano_letivo_id=p_year AND status='draft')
  OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE escola_id=p_school AND curso_curriculo_id=p_expected AND ativo AND grupo_opcao_turma IS NOT NULL)
- THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
  v_total:=internal.language_transition_lock_scope_v1(p_school,p_course,p_class,p_year,p_expected,p_choices);
  SELECT count(*) INTO v_count FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
  IF v_count<>v_total THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SCOPE_NOT_VISIBLE' USING ERRCODE='42501'; END IF;
@@ -383,7 +385,7 @@ BEGIN
    INSERT INTO public.disciplinas_catalogo(escola_id,nome,area,is_core,is_avaliavel,carga_horaria_semana,aplica_modelo_avaliacao_id,herda_de_disciplina_id)
    VALUES(p_school,CASE WHEN v_lang='en' THEN 'Língua Inglesa' ELSE 'Língua Francesa' END,v_catalog.area,v_catalog.is_core,v_catalog.is_avaliavel,v_catalog.carga_horaria_semana,v_catalog.aplica_modelo_avaliacao_id,v_catalog.herda_de_disciplina_id)
    ON CONFLICT(escola_id,nome_norm) DO NOTHING RETURNING * INTO v_dest;
-   IF NOT FOUND THEN RAISE EXCEPTION 'LANGUAGE_CATALOGUE_RETRY' USING ERRCODE='40001'; END IF;
+   IF NOT FOUND THEN RAISE EXCEPTION 'LANGUAGE_CATALOGUE_RETRY' USING ERRCODE='PT409'; END IF;
   END IF;
   IF internal.language_transition_catalogue_model_v1(p_school,
    CASE WHEN v_dual AND v_lang='fr' THEN v_second.id ELSE v_generic.id END,v_dest.id) IS DISTINCT FROM true
@@ -391,12 +393,12 @@ BEGIN
   IF v_lang='en' THEN v_en:=v_dest.id; ELSE v_fr:=v_dest.id; END IF;
  END LOOP;
  v_pre:=public.curriculo_ensure_editable_class(p_school,p_course,p_class,p_year);
- IF (v_pre->>'createdDraft')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ IF (v_pre->>'createdDraft')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
  v_draft:=(v_pre->>'draftCurriculoId')::uuid;
  SELECT version INTO STRICT v_version FROM public.curso_curriculos WHERE id=v_draft AND escola_id=p_school AND status='draft';
  DELETE FROM public.curso_matriz WHERE escola_id=p_school AND curso_curriculo_id=v_draft AND disciplina_id IN (v_generic.disciplina_id,v_second.disciplina_id);
  GET DIAGNOSTICS v_count=ROW_COUNT;
- IF v_count<>(CASE WHEN v_dual THEN 2 ELSE 1 END) THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ IF v_count<>(CASE WHEN v_dual THEN 2 ELSE 1 END) THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
  FOR v_lang IN SELECT unnest(ARRAY['en','fr']) LOOP
   v_old_id:=CASE WHEN v_dual AND v_lang='fr' THEN v_second.id ELSE v_generic.id END;
   v_target:=CASE WHEN v_lang='en' THEN v_en ELSE v_fr END;
@@ -407,7 +409,7 @@ BEGIN
    carga_horaria_semanal,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,
    status_completude,status_horario,status_avaliacao,conta_para_media_med,preset_subject_id,modelo_excecao_id,NULL
   FROM public.curso_matriz WHERE escola_id=p_school AND id=v_old_id RETURNING id INTO v_id;
-  IF v_id IS NULL THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+  IF v_id IS NULL THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
   IF v_lang='en' THEN v_en_matrix:=v_id; ELSE v_fr_matrix:=v_id; END IF;
  END LOOP;
  IF NOT v_dual THEN
@@ -439,7 +441,7 @@ BEGIN
    SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.id),'[]'::jsonb) INTO v_before_assess FROM public.avaliacoes a WHERE a.escola_id=p_school AND a.turma_disciplina_id=v_offer.id;
    UPDATE public.turma_disciplinas SET curso_matriz_id=v_new_id WHERE escola_id=p_school AND id=v_offer.id AND curso_matriz_id=v_old_id;
    GET DIAGNOSTICS v_count=ROW_COUNT;
-   IF v_count<>1 THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+   IF v_count<>1 THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='PT409'; END IF;
    SELECT to_jsonb(td)-ARRAY['curso_matriz_id','avaliacao_disciplina_id'] INTO STRICT v_after_offer FROM public.turma_disciplinas td WHERE td.escola_id=p_school AND td.id=v_offer.id;
    IF v_after_offer IS DISTINCT FROM v_before_offer THEN RAISE EXCEPTION 'LANGUAGE_OFFERING_CONTRACT_CHANGED' USING ERRCODE='23514'; END IF;
    v_records:=v_records||jsonb_build_array(jsonb_build_object('offer',v_offer.id,'old_matrix',v_old_id,'new_matrix',v_new_id,'before',v_before_offer,'assessments',v_before_assess));
@@ -490,6 +492,23 @@ BEGIN
    'admin_escola',jsonb_build_object('remapped_offers',v_remapped,'published_timetables',v_republished,'updated_drafts',v_drafts));
  RETURN jsonb_build_object('ok',true,'curriculum_id',v_draft,'previous_curriculum_id',p_expected,'remapped_offers',v_remapped,
   'published_timetables',v_republished,'updated_drafts',v_drafts,'provisional',p_provisional);
+EXCEPTION
+ WHEN lock_not_available THEN
+  -- A NOWAIT/lock timeout from the guarded operation is a domain conflict.
+  -- The exception block rolls back every change made by this transition.
+  RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='PT409',
+   HINT='Recarregue o currículo e tente novamente.';
+ WHEN serialization_failure THEN
+  -- Only translate the explicit concurrency sentinels raised by existing
+  -- canonical writers. Preserve genuine PostgreSQL serialization failures.
+  IF SQLERRM IN ('ACADEMIC_CONTEXT_RETRY','CURRICULO_CHANGED',
+     'CURRICULUM_YEAR_NOT_ACTIVE','TEACHER_ASSIGNMENT_RETRY',
+     'HORARIO_RETRY','HORARIO_RETRY: recarregue e tente novamente')
+  THEN
+   RAISE EXCEPTION '%',SQLERRM USING ERRCODE='PT409',
+    HINT='Recarregue o currículo e tente novamente.';
+  END IF;
+  RAISE;
 END $transition$;
 REVOKE ALL ON FUNCTION public.curriculo_language_transition_v1(uuid,uuid,uuid,uuid,uuid,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
