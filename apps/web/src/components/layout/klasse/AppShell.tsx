@@ -3,7 +3,8 @@
 import Sidebar from "./Sidebar";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { BellRing, ClipboardCheck, FileText } from "lucide-react";
+import { BellRing, ClipboardCheck, FileText, FileCheck, Wallet } from "lucide-react";
+import { buildPortalHref } from "@/lib/navigation";
 import PortalActionBanner, { type PortalAction } from "./PortalActionBanner";
 import { AcademicActionContext, useAcademicActionSummary } from "./useAcademicActionSummary";
 import { useManualReceivingBadge } from "@/hooks/useManualReceivingBadge";
@@ -34,6 +35,7 @@ const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/Fila
 
 const SecretariaRecebimentosWorkspace = dynamic(() => import("@/components/secretaria/PagamentosPendentesWindow"), { ssr: false, loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">A carregar recebimentos…</div> });
 
+const ProvasReviewModal = dynamic(() => import("@/components/provas/ProvasModal"), { ssr: false });
 const ReaberturaWorkspace = dynamic(() => import("@/components/layout/operacoes/NotasReaberturaPanel"), { ssr: false });
 const PlanosWorkspace = dynamic(() => import("@/components/layout/operacoes/PlanosAulaReviewPanel"), { ssr: false });
 
@@ -185,8 +187,13 @@ export default function AppShell({
     if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
     setReceivingCloseWarning(false); setReceivingModal(null);
   };
-  const academic = useAcademicActionSummary(navEscolaId ?? null, userScope,
-    !staleDirectionScope && !safePathname.includes("/print") && (navRole === "admin" || navRole === "operacoes"));
+  const actionPortal = !staleDirectionScope && !safePathname.includes("/print") &&
+    (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
+  const academic = useAcademicActionSummary(navEscolaId ?? null, userScope, actionPortal);
+  const [examScope, setExamScope] = useState<string | null>(null);
+  const examTrigger = useRef<HTMLButtonElement>(null);
+  const activeExamModal = Boolean(examScope && examScope === academic.scope && academic.counts?.provas != null);
+  useEffect(() => { setExamScope(null); }, [academic.scope]);
   const [academicModal, setAcademicModal] = useState<{ scope: string; kind: "reabertura" | "planos" } | null>(null);
   const academicTrigger = useRef<HTMLButtonElement | null>(null);
   const reopenTrigger = useRef<HTMLButtonElement>(null);
@@ -195,7 +202,7 @@ export default function AppShell({
     academic.counts[academicModal.kind] !== null ? academicModal : null;
   useEffect(() => { setAcademicModal(null); }, [academic.scope]);
   const openAcademicModal = (kind: "reabertura" | "planos") => {
-    if (!academic.scope || !academic.counts?.[kind] || activeReceivingModal) return;
+    if (!academic.scope || !academic.counts?.[kind] || activeReceivingModal || activeExamModal) return;
     academicTrigger.current = kind === "reabertura" ? reopenTrigger.current : plansTrigger.current;
     setAcademicModal({ scope: academic.scope, kind });
   };
@@ -218,6 +225,25 @@ export default function AppShell({
     id: "planos", icon: FileText, title: `${plansCount} ${plansCount === 1 ? "plano de aula por rever" : "planos de aula por rever"}`,
     description: "Submetidos pelos professores.", label: "Rever planos", onOpen: () => openAcademicModal("planos"),
     triggerRef: plansTrigger, expanded: activeAcademicModal?.kind === "planos",
+  });
+  const documentCount = academic.counts?.documentos ?? 0;
+  const examCount = academic.counts?.provas ?? 0;
+  const cashCount = academic.counts?.fechos ?? 0;
+  if (documentCount > 0 && navEscolaId) portalActions.push({
+    id: "documentos", icon: FileText, title: `${documentCount} ${documentCount === 1 ? "pedido de documento por decidir" : "pedidos de documentos por decidir"}`,
+    description: "Documentos gratuitos que aguardam aprovação.", label: "Analisar documentos",
+    onOpen: () => router.push(buildPortalHref(navEscolaId, "/secretaria/documentos?tab=solicitacoes")),
+  });
+  if (examCount > 0) portalActions.push({
+    id: "provas", icon: FileCheck, title: `${examCount} ${examCount === 1 ? "prova por rever" : "provas por rever"}`,
+    description: "Provas submetidas pelos professores.", label: "Rever provas",
+    onOpen: () => { if (academic.scope && !activeAcademicModal && !activeReceivingModal) setExamScope(academic.scope); },
+    triggerRef: examTrigger, expanded: activeExamModal,
+  });
+  if (cashCount > 0 && navEscolaId) portalActions.push({
+    id: "fechos", icon: Wallet, title: `${cashCount} ${cashCount === 1 ? "fecho de caixa por conferir" : "fechos de caixa por conferir"}`,
+    description: "Declarações de outros responsáveis que aguardam decisão.", label: "Conferir fechos",
+    onOpen: () => router.push(buildPortalHref(navEscolaId, navRole === "operacoes" ? "/operacoes/fecho-diario?view=pendencias" : "/financeiro/fecho-diario?view=pendencias")),
   });
   const receivingPath = navRole === "financeiro" ? "/financeiro/recebimentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
@@ -542,6 +568,7 @@ export default function AppShell({
           ? <ReaberturaWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} />
           : <PlanosWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} pendingOnly />)}
       </ModalShell>
+      {activeExamModal && academic.counts && <ProvasReviewModal key={examScope} escolaId={academic.counts.escolaId} initialReview onClose={() => { setExamScope(null); academic.refresh(); }} />}
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget
