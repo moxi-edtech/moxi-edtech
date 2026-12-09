@@ -152,7 +152,7 @@ CREATE TABLE public.avaliacoes(id uuid PRIMARY KEY,escola_id uuid,turma_discipli
 CREATE TABLE public.periodos_letivos(escola_id uuid,ano_letivo_id uuid,tipo text,numero int,data_inicio date,data_fim date,trava_notas_em timestamptz);
 CREATE TABLE public.excecoes_pauta(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,turma_id uuid,disciplina_id uuid,disciplina_catalogo_id uuid,trimestre integer,user_id uuid,motivo text,expira_em timestamptz,criado_por uuid,solicitado_por uuid,aprovado_por uuid,decidido_em timestamptz,ano_letivo_id uuid,status text,decisao_motivo text,created_at timestamptz DEFAULT now());
 CREATE TABLE public.notas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,avaliacao_id uuid,nota numeric);
-CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(auth.jwt()->'app_metadata'->>'escola_id','')::uuid$$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $SELECT escola_id FROM public.escola_users WHERE user_id=auth.uid()$;
 CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$SELECT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=$1 AND user_id=auth.uid() AND papel=ANY($2))$$;
 -- Readiness and campus hierarchy are fixture dependencies; the migration is exact, not mocked.
 CREATE FUNCTION public.get_school_operational_readiness(uuid,integer) RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT '{"ok":true,"badges":{"curriculo_published_ok":true,"turmas_ok":true,"precos_ok":true}}'::jsonb$$;
