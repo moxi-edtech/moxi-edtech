@@ -491,6 +491,8 @@ export function createMiddlewareSupabaseClient(params: {
   cookieDomain?: string | null;
   cookieSameSite?: string | null;
   nodeEnv?: string;
+  signal?: AbortSignal;
+  observeFetch?: (base: typeof fetch) => typeof fetch;
 }): SupabaseClient<Database> | null {
   const url = String(params.supabaseUrl ?? "").trim();
   const key = String(params.supabaseAnonKey ?? "").trim();
@@ -512,20 +514,20 @@ export function createMiddlewareSupabaseClient(params: {
     cookies: requestCookies,
   });
 
+  const authFetch = createAuthRefreshFetch(url, createSupabaseDebugFetch({
+    label: "middleware_supabase_client",
+    requestPath: params.request.nextUrl.pathname,
+    cookies: requestCookies,
+  }), params.signal);
   const client = createServerClient<Database>(url, key, {
     cookieOptions,
-    global: {
-      fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
-        label: "middleware_supabase_client",
-        requestPath: params.request.nextUrl.pathname,
-        cookies: requestCookies,
-      })),
-    },
+    global: { fetch: params.observeFetch?.(authFetch) ?? authFetch },
     cookies: {
       getAll() {
         return normalizeSupabaseAuthCookies(params.request.cookies.getAll());
       },
       setAll(cookiesToSet) {
+        if (params.signal?.aborted) return;
         cookiesToSet.forEach(({ name, value, options }) => {
           params.response.cookies.set(name, value, options);
         });
@@ -566,19 +568,20 @@ export async function resolveDbAuthContext(params: {
     };
   }
 
-  const { data: profileRows } = await params.supabase
-    .from("profiles")
-    .select("current_escola_id,created_at")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const [profile, membership] = await Promise.all([
+    params.supabase.from("profiles")
+      .select("current_escola_id,created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    params.supabase.from("escola_users")
+      .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
+  const profileRows = profile.data;
+  const membershipRows = membership.data;
   const currentEscolaId = profileRows?.[0]?.current_escola_id ?? null;
-
-  const { data: membershipRows } = await params.supabase
-    .from("escola_users")
-    .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false });
   const memberships = (membershipRows ?? []) as unknown as EscolaMembershipRow[];
 
   const selectedMembership =
@@ -713,11 +716,11 @@ export async function readPasswordRotationStatus(supabase: SupabaseClient<any>):
 }
 
 /** A PostgREST RPC validates the supplied JWT; no client claim is authoritative. */
-export async function readBearerPasswordRotationStatus(url: string, key: string, token: string) {
+export async function readBearerPasswordRotationStatus(url: string, key: string, token: string, requestFetch?: typeof fetch) {
   const { createClient } = await import("@supabase/supabase-js");
   return readPasswordRotationStatus(createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: `Bearer ${token}` }, ...(requestFetch ? { fetch: requestFetch } : {}) },
   }));
 }
 
@@ -738,6 +741,7 @@ export async function checkPasswordRotationRequest(params: {
   authorization: string | null;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
+  requestFetch?: typeof fetch;
 }): Promise<PasswordRotationStatus | null> {
   let result: PasswordRotationStatus | null = null;
   // Only an explicitly checked JWT may satisfy both identities.
@@ -750,15 +754,15 @@ export async function checkPasswordRotationRequest(params: {
     // getSession supplies a token only. PostgREST validates the exact JWT.
     if (token && token === data.session.access_token) {
       if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
-      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
+      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
     }
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
-    result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, data.session.access_token);
+    result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, data.session.access_token, params.requestFetch);
   }
   // A different bearer must be checked independently of the cookie.
   if (token) {
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
-    const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
+    const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
     if (!result || passwordRotationBlocked(bearer)) result = bearer;
   }
   return result;
