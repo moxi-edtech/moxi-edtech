@@ -97,6 +97,21 @@ BEGIN
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND grupo_opcao_turma='escolha_teste' AND classificacao='optativa' AND NOT obrigatoria)<>2
  OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(890) AND status='draft')
  THEN RAISE EXCEPTION 'GROUP_NOT_ATOMIC'; END IF;
+ -- Exact composition must never silently detach a member.
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+   jsonb_build_object('group','escolha_teste','disciplineIds','[]'::jsonb,'exits','{}'::jsonb));
+  RAISE EXCEPTION 'MISSING_GROUP_EXIT_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ v_original:=v_new;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+  jsonb_build_object('group','escolha_teste','disciplineIds','[]'::jsonb,'exits',jsonb_build_object(batch_id(320)::text,'core',v_subject::text,'remove')));
+ v_new:=(r->>'publishedId')::uuid;
+ IF NOT EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND disciplina_id=batch_id(320) AND grupo_opcao_turma IS NULL AND classificacao='core' AND obrigatoria)
+ OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND disciplina_id=v_subject)
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_original AND grupo_opcao_turma='escolha_teste')<>2
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=v_subject)
+ THEN RAISE EXCEPTION 'GROUP_DISSOLUTION_LOST_HISTORY'; END IF;
 END $test$;
 RESET ROLE;
 DO $evidence$
