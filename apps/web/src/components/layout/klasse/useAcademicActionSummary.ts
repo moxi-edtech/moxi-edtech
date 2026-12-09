@@ -8,6 +8,7 @@ type State = { scope: string; counts: AcademicActionCounts | null; denied: boole
 type ContextValue = {
   managed: boolean;
   school: string | null;
+  userId: string | null;
   scope: string | null;
   counts: AcademicActionCounts | null;
   denied: boolean;
@@ -106,5 +107,5 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
   }, [scope, school, actor, portal, managed]);
 
   const current = scope && state?.scope === scope ? state : null;
-  return { managed, school, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: Boolean(portal) && (!current || current.loading), refresh };
+  return { managed, school, userId: actor, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: Boolean(portal) && (!current || current.loading), refresh };
 }
