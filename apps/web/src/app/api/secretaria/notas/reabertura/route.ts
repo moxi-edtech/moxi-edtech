@@ -3,17 +3,22 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
+import { ACADEMIC_ACTION_ROLES } from "@/lib/portal-actions/academic";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-const ROLES = ["secretaria", "admin_secretaria", "admin_escola", "admin", "staff_admin", "admin_financeiro"] as const;
+const ROLES = ACADEMIC_ACTION_ROLES;
   const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().max(1000).nullable().optional() });
 
 export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const scope = new URL(req.url).searchParams;
+  const actor = scope.get("actor");
+  const school = scope.get("school");
+  if ((actor !== null || school !== null) && (!actor || !school || actor !== auth.user.id)) return NextResponse.json({ ok: false, error: "Contexto de acesso alterado." }, { status: 403 });
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
@@ -42,7 +47,11 @@ export async function PATCH(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const scope = new URL(req.url).searchParams;
+  const actor = scope.get("actor");
+  const school = scope.get("school");
+  if ((actor !== null || school !== null) && (!actor || !school || actor !== auth.user.id)) return NextResponse.json({ ok: false, error: "Contexto de acesso alterado." }, { status: 403 });
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
