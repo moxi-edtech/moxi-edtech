@@ -4,7 +4,6 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
 import { z } from "zod";
-import { recordAuditServer } from "@/lib/audit";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 
 export const dynamic = "force-dynamic";
@@ -129,10 +128,8 @@ export async function POST(request: Request) {
     const { ano_letivo, data_inicio, data_fim } = parsed.data;
     if (Date.parse(data_fim) <= Date.now()) return NextResponse.json({ok:false,error:"A data final deve ser futura."},{status:400});
     const db = supabase as any;
-    const [{ data: targetYear }, { data: school }] = await Promise.all([
-      db.from("anos_letivos").select("id,ano,ativo").eq("escola_id", escolaId).eq("ano", ano_letivo).maybeSingle(),
-      db.from("escolas").select("config_portal_admissao").eq("id", escolaId).maybeSingle(),
-    ]);
+    const { data: targetYear, error: targetError } = await db.from("anos_letivos").select("id,ano,ativo").eq("escola_id", escolaId).eq("ano", ano_letivo).maybeSingle();
+    if (targetError) return NextResponse.json({ok:false,error:"Não foi possível consultar o ano lectivo."},{status:503});
     if (!targetYear) return NextResponse.json({ ok: false, error: "Prepare este ano letivo antes de abrir inscrições." }, { status: 409 });
 
     const activeYear = await resolveAnoLetivoScope(supabase, escolaId);
@@ -153,32 +150,16 @@ export async function POST(request: Request) {
     ].filter(Boolean);
     if (missing.length) return NextResponse.json({ ok: false, error: `Conclua: ${missing.join(", ")}.`, missing }, { status: 409 });
 
-    const currentConfig = school?.config_portal_admissao && typeof school.config_portal_admissao === "object"
-      ? school.config_portal_admissao as Record<string, unknown>
-      : {};
-    const nextConfig = {
-      ...currentConfig,
-      ano_letivo_admissoes: ano_letivo,
-      ano_letivo_formais_aberto: ano_letivo,
-      modo_portal_admissoes: "ingresso_imediato",
-    };
-    const { error: configError } = await db.from("escolas").update({ config_portal_admissao: nextConfig }).eq("id", escolaId);
-    if (configError) throw configError;
-
-    const { data: existingWindow, error: existingWindowError } = await db.from("rematricula_janelas").select("id").eq("escola_id", escolaId).eq("ano_letivo", ano_letivo).maybeSingle();
-    if (existingWindowError) return NextResponse.json({ok:false,code:"INTAKE_PARTIAL",error:"As candidaturas foram configuradas, mas não foi possível consultar a janela. Verifique o estado antes de repetir."},{status:409});
-    const windowPayload = { data_inicio, data_fim, ativa: true, updated_at: new Date().toISOString(), updated_by: user.id };
-    const windowMutation = existingWindow
-      ? db.from("rematricula_janelas").update(windowPayload).eq("id", existingWindow.id).eq("escola_id", escolaId)
-      : db.from("rematricula_janelas").insert({ escola_id: escolaId, ano_letivo, ...windowPayload, created_by: user.id });
-    const { error: windowError } = await windowMutation;
-    if (windowError) {
-      console.error("[proximo-ano] window write failed", windowError);
-      return NextResponse.json({ok:false,code:"INTAKE_PARTIAL",error:"As candidaturas foram configuradas, mas a janela de rematrícula não foi guardada. Consulte as janelas antes de tentar novamente."},{status:409});
+    const { data, error } = await db.rpc("klasse_abrir_ingresso_proximo_ano_v1", {
+      p_escola_id: escolaId, p_ano_letivo: ano_letivo, p_data_inicio: data_inicio, p_data_fim: data_fim,
+    });
+    if (error || !data?.ok) {
+      console.error("[proximo-ano] atomic intake failed", error);
+      if (error?.code === "PGRST202" || error?.code === "42883") return NextResponse.json({ok:false,error:"A abertura conjunta está temporariamente indisponível. Nenhuma alteração foi guardada."},{status:503});
+      const status = error?.code === "42501" ? 403 : error?.code === "22023" ? 400 : ["23514","23505","40001"].includes(error?.code ?? "") ? 409 : 500;
+      return NextResponse.json({ok:false,error:status === 403 ? "Não tem autorização para abrir esta janela." : status === 400 ? "Confirme o ano e as datas da janela." : status === 409 ? "Os requisitos ou a janela mudaram. Actualize o estado e tente novamente." : "Não foi possível confirmar a abertura. Consulte o estado antes de repetir."},{status});
     }
-
-    recordAuditServer({ escolaId, portal: "secretaria", acao: "ABRIR_INSCRICOES_E_REMATRICULAS", entity: "anos_letivos", entityId: targetYear.id, details: { ano_letivo, data_inicio, data_fim } }).catch(() => null);
-    return NextResponse.json({ ok: true, ano_letivo, data_inicio, data_fim, candidaturas_formais_abertas: true, rematriculas_abertas: Date.parse(data_inicio) <= Date.now(), janela_agendada: Date.parse(data_inicio) > Date.now() });
+    return NextResponse.json(data);
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Erro interno" }, { status: 500 });
   }
