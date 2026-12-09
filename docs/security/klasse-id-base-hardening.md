@@ -25,6 +25,12 @@ mecânicos da fundação sem activar autoridade institucional em produção.
   parcial `identity_assignment_unrevoked` (23505). A renovação de grant
   expirado continua a funcionar (é superseded antes do INSERT). Teste SQL
   adicionado.
+- **Least privilege:** os wrappers públicos `klasse_identity_preview`,
+  `_preview_batch`, `klasse_identity_change` e `klasse_identity_lifecycle`
+  passaram a `SECURITY DEFINER` (owner do instalador). O instalador recebe
+  `EXECUTE` no writer privado antes do `ALTER OWNER`; `authenticated` deixou de
+  ter `EXECUTE` directo em `klasse_identity.decide_batch` e
+  `klasse_identity.change_authority`. Assertivas de ACL no contrato SQL.
 
 ## Variáveis de ambiente relevantes
 
@@ -59,14 +65,10 @@ node --experimental-strip-types --test \
    ledger por migração incremental aprovada (com as dependências de staff,
    rollout e sessão), ou os guardas têm de ficar atrás de uma flag de release.
    Instalar SQL antes da app; sem fallback permissivo.
-2. **KID-05:** `authenticated` ainda tem `EXECUTE` directo em
-   `klasse_identity.decide_batch`/`change_authority`. Manter os wrappers
-   públicos e reduzir os grants exige alterar a propriedade/SECURITY dos
-   wrappers e validar em PG17; fica para a tranche seguinte.
-3. **KID-03/06/08/09/10/11:** cutover de domínio, bootstrap auditável de
+2. **KID-03/06/08/09/10/11:** cutover de domínio, bootstrap auditável de
    delegações/rollout, paridade de escopos, `productContext` explícito e
    allowlist exacta no contrato de apresentação.
-4. CI verde no head: `postgres` e `authenticated-http` (este último falhou por
+3. CI verde no head: `postgres` e `authenticated-http` (este último falhou por
    porta ocupada; a limpeza acima deve resolver o flake), e confirmar o
    `Theme preference tests`.
 
