@@ -144,6 +144,13 @@ SELECT public.test_assert(NOT has_function_privilege('authenticated','klasse_ide
 SELECT public.test_assert(NOT has_function_privilege('authenticated','klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz)','EXECUTE'),'private writer denied to API');
 SELECT public.test_assert(has_function_privilege('authenticated','public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz)','EXECUTE'),'public writer wrapper allowed');
 SELECT public.test_assert(has_function_privilege('authenticated','public.klasse_identity_lifecycle(uuid,uuid,text,uuid,text)','EXECUTE'),'public lifecycle wrapper allowed');
+-- Granting to the owner before ALTER OWNER is a no-op; the installer must hold
+-- an explicit ACL entry after the executor becomes the writer's owner.
+SELECT public.test_assert(
+ EXISTS(SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl,'{}'::aclitem[])) a
+   WHERE p.oid='klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz)'::regprocedure
+     AND a.grantee=current_user::regrole AND a.privilege_type='EXECUTE'),
+ 'installer has explicit writer EXECUTE');
 SELECT public.test_assert((SELECT count(*)=3 FROM klasse_identity.authority_events),'atomic idempotent audit');
 SELECT public.test_assert((SELECT revoked_at IS NOT NULL FROM klasse_identity.delegations WHERE membership_id=public.test_id(102) AND role_code='director_pedagogical'),'suspension revokes delegated powers');
 SELECT public.test_assert((SELECT NOT rolcanlogin AND NOT rolbypassrls AND NOT rolsuper FROM pg_roles WHERE rolname='klasse_identity_executor'),'restricted executor');

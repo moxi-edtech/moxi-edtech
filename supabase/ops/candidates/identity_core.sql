@@ -472,16 +472,18 @@ CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state F
    OR (state='active' AND klasse_identity.can_reactivate(membership_id))));
 CREATE POLICY executor_events_append ON klasse_identity.authority_events FOR INSERT TO klasse_identity_executor
  WITH CHECK(actor_id=klasse_identity.actor_uid() AND school_id=klasse_identity.write_school(membership_id));
--- The public SECURITY DEFINER wrapper runs as the installer, so the installer
--- needs EXECUTE on the private writer. Grant it while the installer still owns
--- the function; ALTER OWNER preserves the ACL. API principals receive only the
--- public wrapper grants below.
-DO $$ BEGIN
- EXECUTE format('GRANT EXECUTE ON FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO %I',current_user);
-END $$;
 GRANT CREATE ON SCHEMA klasse_identity TO klasse_identity_executor;
 ALTER FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) OWNER TO klasse_identity_executor;
 REVOKE CREATE ON SCHEMA klasse_identity FROM klasse_identity_executor;
+-- The public SECURITY DEFINER wrappers run as the installer. Granting EXECUTE
+-- to the owner is a no-op, so the executor must grant it after the ownership
+-- transfer. The installer still has temporary SET on the executor here; API
+-- principals receive only the public wrapper grants below.
+DO $$ DECLARE installer name := current_user; BEGIN
+ EXECUTE 'SET LOCAL ROLE klasse_identity_executor';
+ EXECUTE format('GRANT EXECUTE ON FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO %I',installer);
+ EXECUTE 'RESET ROLE';
+END $$;
 DO $$ BEGIN
  EXECUTE format('GRANT klasse_identity_executor TO %I WITH SET FALSE, INHERIT FALSE',current_user);
 END $$;
