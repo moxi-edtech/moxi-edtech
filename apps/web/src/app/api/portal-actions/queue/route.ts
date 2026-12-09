@@ -61,7 +61,7 @@ export async function GET(req: Request) {
     switch (k) {
       case "recebimentos":
         result = await db.from("vw_recebimentos_manuais_datas").select("pagamento_id,aluno_nome,servico_nome,turma_codigo,created_at,comprovativo_enviado_em", { count: "exact" })
-          .eq("escola_id", escolaId).eq("estado_operacional", "comprovativo_enviado").order("created_at").order("pagamento_id").range(offset, offset + APPROVAL_PAGE_SIZE - 1).abortSignal(req.signal);
+          .eq("escola_id", escolaId).eq("estado_operacional", "comprovativo_enviado").order("comprovativo_enviado_em", { ascending: true, nullsFirst: false }).order("pagamento_id").range(offset, offset + APPROVAL_PAGE_SIZE - 1).abortSignal(req.signal);
         project = r => ({ kind: k, id: String(r.pagamento_id), title: label(r.aluno_nome, "Comprovativo recebido"), subtitle: join(r.servico_nome || "Propina", r.turma_codigo), requestedAt: timestamp(r.comprovativo_enviado_em || r.created_at) });
         break;
       case "documentos": {
@@ -88,7 +88,7 @@ export async function GET(req: Request) {
       case "fechos":
         result = await db.from("fecho_caixa").select("id,day_key,declared_at", { count: "exact" })
           .eq("escola_id", escolaId).eq("status", "declared").or(`declared_by.neq.${actor},and(declared_by.is.null,operador_id.neq.${actor})`)
-          .order("day_key").order("id").range(offset, offset + APPROVAL_PAGE_SIZE - 1).abortSignal(req.signal);
+          .order("declared_at", { ascending: true, nullsFirst: false }).order("id").range(offset, offset + APPROVAL_PAGE_SIZE - 1).abortSignal(req.signal);
         project = r => ({ kind: k, id: String(r.id), title: "Fecho de caixa", subtitle: label(r.day_key, "Declaração por conferir"), date: r.day_key, requestedAt: timestamp(r.declared_at) });
         break;
     }
