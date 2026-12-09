@@ -49,6 +49,19 @@ export const pautasLote = inngest.createFunction(
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
     const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
 
+    // Use the existing FAILED terminal contract for cancelled batches. Never
+    // revoke an official artifact already committed by its canonical writer.
+    const finishRequestedCancellation = async () => {
+      const { data, error } = await supabase.from("pautas_lote_jobs")
+        .update({ status: "FAILED", error_message: "Cancelado pelo usuário" })
+        .eq("id", job_id).eq("escola_id", escola_id).eq("tipo", tipo)
+        .eq("status", "PROCESSING").not("cancel_requested_at", "is", null)
+        .select("id").maybeSingle()
+      if (error) throw error
+      return Boolean(data)
+    }
+
+    let scopeVerified = false
     try {
       const { data: currentJob } = await supabase
         .from("pautas_lote_jobs")
@@ -73,9 +86,10 @@ export const pautasLote = inngest.createFunction(
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
       }
+      scopeVerified = true
       if (currentJob.cancel_requested_at) {
-        await supabase.from("pautas_lote_jobs").update({ status: "FAILED", error_message: "Cancelado pelo usuário" }).eq("id", job_id)
-        return { ok: false }
+        await finishRequestedCancellation()
+        return { ok: false, cancelled: true }
       }
 
       if (currentJob.status !== "PROCESSING") {
@@ -292,6 +306,7 @@ export const pautasLote = inngest.createFunction(
       if (officialBatch && allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
         return { ok: false, processing: true }
       }
+      if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
       const metrics = progressoLote(allItems)
       const successItems = allItems.filter(
         item => item.status === "SUCCESS" && Boolean(item.pdf_path) && Boolean(item.checksum_sha256)
@@ -424,13 +439,20 @@ export const pautasLote = inngest.createFunction(
         failed_count: failedItems.length,
       }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null).select("id").maybeSingle()
       if (completionError) throw completionError
-      if (!completed) return { ok: false, skipped: true }
+      if (!completed) {
+        const cancelled = await finishRequestedCancellation()
+        return { ok: false, cancelled, skipped: !cancelled }
+      }
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {
-      await supabase.from("pautas_lote_jobs").update({
-        status: "FAILED", error_message: "Não foi possível concluir o lote",
-      }).eq("id", job_id)
+      if (scopeVerified) {
+        if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
+        const { error: failError } = await supabase.from("pautas_lote_jobs").update({
+          status: "FAILED", error_message: "Não foi possível concluir o lote",
+        }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null)
+        if (failError) console.error("[documents-batch] failure state update failed", { jobId: job_id, code: failError.code })
+      }
       throw new Error("Não foi possível concluir o lote")
     }
   }
