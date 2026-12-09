@@ -98,6 +98,15 @@ BEGIN
  ORDER BY (status='draft') DESC,version DESC,id LIMIT 1;
  IF v_current IS DISTINCT FROM p_expected_curriculo_id THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
  v_draft:=(public.curriculo_ensure_editable_class(p_escola_id,p_curso_id,p_classe_id,p_ano_letivo_id)->>'draftCurriculoId')::uuid;
+ -- Distinct official language components cannot be collapsed into a single
+ -- choice. Use preset identity metadata, never a school catalogue label.
+ IF (SELECT count(DISTINCT ps.name) FROM public.curso_matriz m
+  JOIN public.curriculum_preset_subjects ps ON ps.id=m.preset_subject_id
+  WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id
+   AND m.curso_curriculo_id=v_draft AND m.ativo
+   AND (m.disciplina_id=ANY(p_disciplina_ids) OR m.grupo_opcao_turma=p_group)
+   AND ps.subject_type='core' AND ps.name IN ('Língua Estrangeira','Língua Estrangeira II'))>1
+ THEN RAISE EXCEPTION 'CURRICULAR_LANGUAGE_COMPONENTS_DISTINCT' USING ERRCODE='23514'; END IF;
  -- Lock all selected rows before validation; the update is all-or-nothing.
  PERFORM 1 FROM public.curso_matriz WHERE escola_id=p_escola_id AND curso_id=p_curso_id AND classe_id=p_classe_id AND curso_curriculo_id=v_draft AND disciplina_id=ANY(p_disciplina_ids) ORDER BY id FOR UPDATE;
  IF (SELECT count(*) FROM public.curso_matriz WHERE escola_id=p_escola_id AND curso_id=p_curso_id AND classe_id=p_classe_id AND curso_curriculo_id=v_draft AND ativo IS TRUE AND disciplina_id=ANY(p_disciplina_ids) AND (grupo_opcao_turma IS NULL OR grupo_opcao_turma=p_group))<>cardinality(p_disciplina_ids)
