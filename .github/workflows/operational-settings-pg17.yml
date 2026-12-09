@@ -5,10 +5,32 @@ on:
       - 'supabase/ops/candidates/operational_settings_*.sql'
       - 'supabase/ops/tests/operational_settings_*_pg17.sql'
       - '.github/workflows/operational-settings-pg17.yml'
+      - 'supabase/scripts/build_operational_settings_migration.py'
+      - 'supabase/migrations/*_operational_school_settings.sql'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  generate-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Generate or verify incremental migration (no database access)
+        run: |
+          set -euo pipefail
+          python3 supabase/scripts/build_operational_settings_migration.py
+          node scripts/ci/check-supabase-migration-ledger.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operational-settings-incremental-migration
+          path: supabase/migrations/*_operational_school_settings.sql
+          if-no-files-found: error
   database-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 10
