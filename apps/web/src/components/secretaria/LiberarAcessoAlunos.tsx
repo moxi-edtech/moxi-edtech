@@ -81,10 +81,12 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
       });
       const json = await res.json().catch(() => null);
       
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao liberar acesso');
+      if ((!res.ok || !json?.ok) && !Array.isArray(json?.detalhes)) throw new Error(json?.error || 'Falha ao liberar acesso');
       
-      setLiberados(Array.isArray(json.detalhes) ? json.detalhes : []);
-      setMessage(`${json.liberados} aluno(s) tiveram acesso liberado com sucesso.`);
+      const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
+      setLiberados(detalhes.filter((item: any) => item.login && item.senha && ['activated', 'already_activated'].includes(item.status)));
+      const queued = detalhes.filter((item: any) => item.delivery_status === 'queued').length;
+      setMessage(`${json.liberados ?? 0} acesso(s) liberado(s). ${queued} envio(s) WhatsApp em fila.${json.ok ? '' : ' Algumas operações não foram concluídas.'}`);
       limparSelecao();
       refetch();
     } catch (e: any) {
@@ -178,7 +180,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
                   <div className="flex items-center gap-3">
                     <div className="text-right font-geist text-sm">
                       <p className="text-foreground font-medium">{item.login || "—"}</p>
-                      <p className="text-muted-foreground text-xs">{item.senha || "Senha definida"}</p>
+                      <p className="text-muted-foreground text-xs">{item.senha}</p>
                     </div>
                     {(item.login && item.senha) && (
                       <button
