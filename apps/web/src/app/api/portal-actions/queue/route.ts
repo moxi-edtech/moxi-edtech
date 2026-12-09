@@ -67,7 +67,7 @@ export async function GET(req: Request) {
       case "documentos": {
         const response = await db.rpc("documentos_aprovacoes_pagina", { p_escola_id: escolaId, p_page: page, p_query: "" }).abortSignal(req.signal);
         result = { data: response.data?.items, count: response.data?.total, error: response.error || (response.data?.ok !== true ? "UNAVAILABLE" : null) };
-        project = r => ({ kind: k, id: String(r.id), title: label(r.servico_nome, "Pedido de documento"), subtitle: label(r.aluno?.nome_completo || r.aluno?.nome, "Aluno"), requestedAt: timestamp(r.created_at) });
+        project = r => ({ kind: k, id: String(r.id), title: label(r.servico_nome, "Pedido de documento"), subtitle: label(r.aluno?.nome_completo || r.aluno?.nome, "Aluno"), requestedAt: timestamp(r.created_at), page });
         break;
       }
       case "reabertura":
