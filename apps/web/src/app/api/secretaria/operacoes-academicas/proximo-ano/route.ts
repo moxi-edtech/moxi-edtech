@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     if (!school) return NextResponse.json({ok:false,error:"Não foi possível consultar a configuração da escola."},{status:503});
     const currentYear = Number(activeYear?.ano);
     const nextYear = Number.isInteger(currentYear) ? currentYear + 1 : null;
-    const now = new Date().toISOString();
+    const now = Date.now();
     const targetYear = nextYear
       ? (await db.from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim").eq("escola_id", escolaId).eq("ano", nextYear).maybeSingle()).data
       : null;
@@ -84,7 +84,7 @@ export async function GET(request: Request) {
     const readiness = readinessResult?.data ?? null;
     const readinessOk = Boolean(readiness?.ok && readiness?.badges?.curriculo_published_ok && readiness?.badges?.turmas_ok && readiness?.badges?.precos_ok);
     const window = windowResult?.data ?? null;
-    const windowStatus = !window ? "SEM_JANELA" : window.data_fim < now ? "ENCERRADA" : window.data_inicio > now ? "AGENDADA" : "ABERTA";
+    const windowStatus = !window ? "SEM_JANELA" : Date.parse(window.data_fim) < now ? "ENCERRADA" : Date.parse(window.data_inicio) > now ? "AGENDADA" : "ABERTA";
     const rematriculaWindowOpen = windowStatus === "ABERTA";
     const steps = {
       next_year_created: Boolean(targetYear),
