@@ -28,6 +28,7 @@ const messages:Record<string,string>={
  CURRICULO_REMOVAL_REVIEW_REQUIRED:"A disciplina tem vínculos activos, é utilizada por outra disciplina ou é a última da classe. Nenhuma alteração foi aplicada.",
  CURRICULO_EVALUATION_REVIEW_REQUIRED:"Confirme o modelo de avaliação ou a disciplina de referência.",
  CURRICULAR_CHOICE_INVALID:"Uma escolha precisa de duas alternativas ou deve ser dissolvida.",
+ CURRICULAR_LANGUAGE_COMPONENTS_DISTINCT:"Língua Estrangeira e Língua Estrangeira II são componentes curriculares distintos. Configure as alternativas de cada componente separadamente.",
  CURRICULAR_GROUP_EXIT_REQUIRED:"Indique o destino de cada disciplina retirada da escolha.",
  CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED:"Há turmas activas afectadas por esta mudança. Nenhuma alteração foi aplicada. Reveja os vínculos antes de continuar ou prepare o currículo do próximo ano lectivo.",
  CURRICULAR_CHOICE_SUBJECT_INVALID:"Uma das disciplinas já pertence a outra escolha.",
