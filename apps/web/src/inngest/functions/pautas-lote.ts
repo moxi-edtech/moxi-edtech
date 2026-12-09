@@ -238,12 +238,9 @@ export const pautasLote = inngest.createFunction(
               // claim or the job failed; its owner will reconcile the ZIP.
               if (officialBatch && err && typeof err === "object" && "message" in err &&
                 err.message === "DOCUMENT_BATCH_ITEM_IN_PROGRESS") return { turmaId, ok: false, deferred: true as const }
-              const rawMessage = err && typeof err === "object" && "message" in err ? err.message : null
-              const rawCode = err && typeof err === "object" && "code" in err ? err.code : null
-              const code = typeof rawMessage === "string" && /^(DOCUMENT_BATCH_[A-Z_]+|PAUTA_SOURCE_CHANGED|ACADEMIC_PUBLICATION_FILE_MISSING|LEGACY_PAUTA_PUBLICATION_DISABLED)$/.test(rawMessage)
-                ? rawMessage : typeof rawCode === "string" && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : "UNCLASSIFIED"
+              const { code, isDomainError } = classifyBatchFailure(err)
               console.error("[documents-batch] item generation failed", { jobId: job_id, turmaId, tipo, code, officialBatch })
-              const message = typeof rawMessage === "string" && rawMessage.startsWith("DOCUMENT_BATCH_") ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
+              const message = isDomainError ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
               await supabase.from("pautas_lote_itens").update({
                 status: "FAILED",
                 error_message: message,
@@ -459,6 +456,17 @@ export const pautasLote = inngest.createFunction(
     }
   }
 )
+
+// Do not include exception details, document contents, names, or secrets in logs.
+export function classifyBatchFailure(err: unknown): { code: string; isDomainError: boolean } {
+  const message = err && typeof err === "object" && "message" in err ? err.message : null
+  const rawCode = err && typeof err === "object" && "code" in err ? err.code : null
+  const domainCode = typeof message === "string" && /^(DOCUMENT_BATCH_[A-Z_]{1,80}|PAUTA_SOURCE_CHANGED|ACADEMIC_PUBLICATION_FILE_MISSING|LEGACY_PAUTA_PUBLICATION_DISABLED)$/.test(message) ? message : null
+  return {
+    code: domainCode ?? (typeof rawCode === "string" && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : "UNCLASSIFIED"),
+    isDomainError: Boolean(domainCode?.startsWith("DOCUMENT_BATCH_")),
+  }
+}
 
 export function resolveDocumentoTipoForLote(tipo: PautaLoteTipo) {
   if (tipo === "trimestral") return "pauta_trimestral"
