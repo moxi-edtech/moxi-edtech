@@ -26,3 +26,12 @@ INSERT INTO public.escola_users VALUES
  ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000100','00000000-0000-4000-8000-000000000001','k12'),
  ('00000000-0000-4000-8000-000000000102','00000000-0000-4000-8000-000000000100','00000000-0000-4000-8000-000000000002','k12'),
  ('00000000-0000-4000-8000-000000000202','00000000-0000-4000-8000-000000000200','00000000-0000-4000-8000-000000000002','k12');
+ALTER TABLE public.escola_users ADD COLUMN papel text NOT NULL DEFAULT 'professor';
+ALTER TABLE public.profiles ADD COLUMN escola_id uuid, ADD COLUMN current_escola_id uuid;
+CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT auth.uid() $$;
+CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.has_access_to_escola_fast(p_escola_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid())
+ OR EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND (p.escola_id=p_escola_id OR p.current_escola_id=p_escola_id));
+$$;

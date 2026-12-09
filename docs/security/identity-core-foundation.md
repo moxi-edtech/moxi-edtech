@@ -135,9 +135,21 @@ para não reabrir acesso por escola_users.papel depois da recuperação.
 Validação local: contrato PG17 de suspender → reactivar → login novo → atribuição
 explícita → fecho, repetição idempotente, negação sem delegação, sessão antiga/nova,
 preservação da segunda escola e grants revogados; seis testes TS de transporte e
-shadow; teste concorrente de expiração preservado. O workflow HTTP foi ampliado
-com login GoTrue real e JWT PostgREST; a execução remota do novo head precisa ser
-confirmada. Não se aplica SQL em produção neste incremento.
+shadow; teste concorrente de expiração preservado. GoTrue real e JWT PostgREST
+passaram no commit d9a8929b. Confirmar novamente o CI do head com a fence legada.
+Não se aplica SQL em produção neste incremento.
+
+`identity_legacy_revocation.sql`, instalado depois do core, acrescenta uma fence
+de negação aos helpers `user_has_role_in_school` e `has_access_to_escola_fast`.
+Preserva a matriz de aliases instalada e as decisões para vínculos não geridos.
+Para vínculos geridos, exige estado e sessão vivos; `legacy_blocked` impede que
+papel retido ou escola sugerida em profiles restaurem acesso após recuperação.
+A fence nunca converte grants novos em papéis legados. O instalador recusa
+implementações inesperadas para exigir reconciliação explícita. Contratos PG17
+e uma policy sintética dependente do helper cobrem suspensão e recuperação,
+preservando a outra escola. O teste HTTP repete estas verificações com sessão real.
+Isto cobre esses dois helpers e as policies que dependem deles; predicates directos
+de papel, membership, RPCs próprios e Storage ainda exigem inventário e cutover.
 
 O cutover das políticas de negócio/RLS/Storage/Realtime e o provisionamento
 estável ainda são gates. Esta integração não certifica que políticas legadas de

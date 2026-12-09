@@ -6,6 +6,7 @@ on:
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/institutional_membership_authority.sql'
       - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/candidates/identity_legacy_revocation.sql'
       - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
       - 'supabase/ops/tests/identity_core_http_fixture.sql'
@@ -73,6 +74,8 @@ jobs:
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_core_http_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

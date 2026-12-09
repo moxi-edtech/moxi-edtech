@@ -266,6 +266,15 @@ sql(f"insert into klasse_identity.domain_transition values('{ia}','academic','sh
 sql(f"insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{other_mem}','director_general','school','{iactor}','{uid()}')")
 at=login(actor_email,apw)
 bt=login(target_email,tpw)
+sql(f"insert into public.identity_test_legacy_records values('{ia}'),('{ib}')")
+def legacy_access(token, allowed):
+    for name,body in (("user_has_role_in_school",{"p_escola_id":ia,"p_roles":["professor"]}),
+                      ("has_access_to_escola_fast",{"p_escola_id":ia})):
+        code,res=rpc(name,token,body)
+        assert code==200 and res is allowed,(name,code,res)
+    code,res=http("/rest/v1/identity_test_legacy_records",token,method="GET")
+    assert code==200 and {r["escola_id"] for r in res}==({ia,ib} if allowed else {ib}),(code,res)
+legacy_access(bt,True)
 preview={"p_school":ia,"p_capability":"curriculum.manage"}
 code,res=rpc("klasse_identity_preview",bt,preview)
 assert code==200 and res["candidate_allowed"] is False and res["authoritative"] is False,(code,res)
@@ -287,6 +296,7 @@ code,res=rpc("klasse_identity_change",at,suspend)
 assert code==200 and res is None,(code,res)
 assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
 assert sql(f"select revoked_at is not null from klasse_identity.delegations where membership_id='{target_mem}'")=="t"
+legacy_access(bt,False)
 code,res=rpc("klasse_identity_preview",bt,preview)
 assert code==200 and res["candidate_allowed"] is False,(code,res)
 other={"p_school":ib,"p_capability":"academic.summary"}
@@ -306,6 +316,7 @@ assert sql(f"select count(*) from klasse_identity.delegations where membership_i
 code,res=rpc("klasse_institutional_membership_authority",bt,{"p_school":ia,"p_context_only":True})
 assert code==200 and res is None,(code,res)
 fresh_identity_token=login(target_email,tpw)
+legacy_access(fresh_identity_token,False)
 code,res=rpc("klasse_identity_preview",fresh_identity_token,preview)
 assert code==200 and res["candidate_allowed"] is False,(code,res)
 new_grant={**cmd,"p_operation":uid(),"p_reason":"explicit role after recovery"}
@@ -319,6 +330,8 @@ code,res=rpc("klasse_identity_preview",bt,other)
 assert code==200 and res["candidate_allowed"] is True,(code,res)
 assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
 print("PASS authenticated recovery: no restored authority, fresh session required locally, other school preserved")
+legacy_access(fresh_identity_token,False)
+print("PASS legacy revocation: signed JWT role/access helpers and dependent RLS remain denied after recovery and explicit new grant")
 sql(f"delete from auth.sessions where user_id='{itarget}'")
 code,res=rpc("klasse_identity_preview",bt,other)
 assert code==403 and res.get("message")=="SESSION_REVOKED",(code,res)

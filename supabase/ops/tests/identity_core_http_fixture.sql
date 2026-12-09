@@ -6,3 +6,30 @@ CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id u
 CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo_id uuid);
 CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curriculo_id uuid,ativo boolean,curso_id uuid,classe_id uuid,disciplina_id uuid);
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
+
+-- Mirrors the school-access helper inspected on hosted Supabase; fixture only.
+CREATE FUNCTION public.safe_auth_uid()
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='public' AS $$
+DECLARE v_sub text;
+BEGIN
+ v_sub:=nullif(current_setting('request.jwt.claim.sub',true),'');
+ IF v_sub IS NOT NULL THEN
+   BEGIN RETURN v_sub::uuid; EXCEPTION WHEN others THEN v_sub:=NULL; END;
+ END IF;
+ BEGIN
+   v_sub:=nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub';
+   RETURN v_sub::uuid;
+ EXCEPTION WHEN others THEN RETURN NULL;
+ END;
+END;
+$$;
+CREATE FUNCTION public.has_access_to_escola_fast(p_escola_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='public' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() LIMIT 1)
+ OR EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND (p.current_escola_id=p_escola_id OR p.escola_id=p_escola_id) LIMIT 1);
+$$;
+CREATE TABLE public.identity_test_legacy_records(escola_id uuid PRIMARY KEY);
+ALTER TABLE public.identity_test_legacy_records ENABLE ROW LEVEL SECURITY;
+CREATE POLICY legacy_read ON public.identity_test_legacy_records FOR SELECT TO authenticated
+ USING(public.user_has_role_in_school(escola_id,ARRAY['professor']));
+GRANT SELECT ON public.identity_test_legacy_records TO authenticated;

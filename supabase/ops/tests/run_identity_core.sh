@@ -9,8 +9,11 @@ trap '"$pg/pg_ctl" -D "$scratch/data" -m immediate stop >/dev/null 2>&1 || true'
 sql=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$scratch" -p 55439 -d postgres)
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_core_fixture.sql"
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_core.sql"
+"${sql[@]}" -f "$root/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_legacy_revocation.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_core.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_lifecycle.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_legacy_revocation.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_installer.sql"
 
 PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_core_concurrency.py"

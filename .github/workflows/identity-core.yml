@@ -11,6 +11,8 @@ on:
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
       - 'supabase/ops/tests/identity_lifecycle.sql'
       - 'supabase/ops/tests/identity_installer.sql'
+      - 'supabase/ops/tests/identity_legacy_revocation.sql'
+      - 'supabase/ops/candidates/identity_legacy_revocation.sql'
       - '.github/workflows/identity-core.yml'
   workflow_dispatch:
 permissions:
@@ -45,8 +47,11 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_core.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_legacy_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_lifecycle.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_legacy_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_installer.sql
           python3 supabase/ops/tests/identity_core_concurrency.py
       - name: Transport and portal composition
