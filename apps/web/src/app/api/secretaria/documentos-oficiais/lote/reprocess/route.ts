@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
-      .select("id, tipo, periodo_letivo_id, idempotency_key, created_by")
+      .select("id, tipo, periodo_letivo_id, idempotency_key, created_by, status, cancel_requested_at")
       .eq("id", parsed.data.job_id)
       .eq("escola_id", escolaId)
       .maybeSingle()
@@ -46,6 +46,8 @@ export async function POST(req: Request) {
     if (jobError || !job) {
       return NextResponse.json({ ok: false, error: jobError?.message || "Lote não encontrado" }, { status: 404 })
     }
+
+    if (job.cancel_requested_at) return NextResponse.json({ ok: false, error: "Lote cancelado ou com cancelamento solicitado. Não é possível reprocessá-lo." }, { status: 409 })
 
     const prefs = job.tipo === "lista_nominal"
       ? readNominalBatchKey(job.idempotency_key)
