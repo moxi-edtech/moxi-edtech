@@ -7,7 +7,6 @@ import { buildPortalHref } from "@/lib/navigation";
 import Link from "next/link";
 import type { Database } from "~types/supabase";
 import { NextYearFlowCard } from "@/components/secretaria/operacoes/NextYearFlowCard";
-import { CurtumeFechoHistoricoLote } from "@/components/secretaria/CurtumeFechoHistoricoLote";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { academicActivityLabel, academicActivityState } from "@/lib/operacoes-academicas/presentation";
 
@@ -76,7 +75,6 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
       {escolaId === "3744879f-2e19-4671-8995-78604302d8c5" && <details className={card}>
         <summary className="cursor-pointer text-sm font-semibold text-foreground">Fecho do ano lectivo 2025/2026</summary>
         <div className="mt-4 space-y-3">
-          <CurtumeFechoHistoricoLote balcaoHref={buildPortalHref(escolaParam, "/secretaria/balcao")} />
           <Link href={buildPortalHref(escolaParam, "/operacoes/academico/reconciliacao-historica?tipo=historicos&ano=2025")} className={linkClass}>Rever apenas os históricos com pendências</Link>
         </div>
       </details>}
