@@ -61,7 +61,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (view === "students") {
       let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, responsavel_nome, responsavel_contato, responsavel, telefone_responsavel").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
       if (cursor) query = query.gt("id",cursor);
-      if (q) query = query.ilike(searchBy === "encarregado" ? "encarregado_nome" : searchBy === "telefone" ? "encarregado_telefone" : "nome", "%" + q.replace(/[\\%_]/g, "\\if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");") + "%");
+      if (q) query = query.ilike(searchBy === "encarregado" ? "encarregado_nome" : searchBy === "telefone" ? "encarregado_telefone" : "nome", "%" + q.replace(/[\\%_]/g, (character) => "\\" + character) + "%");
       const {data,error: pageError}=await query;
       if (pageError) throw pageError;
       const rows=data??[];
