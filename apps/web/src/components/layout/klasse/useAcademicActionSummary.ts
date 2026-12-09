@@ -1,0 +1,97 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { academicDecisionQuery, isActionCount, type AcademicActionCounts } from "@/lib/portal-actions/academic";
+
+const POLL_MS = 120_000;
+type State = { scope: string; counts: AcademicActionCounts | null; denied: boolean; loading: boolean };
+type ContextValue = {
+  managed: boolean;
+  scope: string | null;
+  counts: AcademicActionCounts | null;
+  denied: boolean;
+  loading: boolean;
+  refresh: () => void;
+};
+export const AcademicActionContext = createContext<ContextValue | null>(null);
+export const useSharedAcademicActions = () => useContext(AcademicActionContext);
+
+export function useAcademicActionSummary(school: string | null, actor: string | null, managed: boolean): ContextValue {
+  const scope = managed && school && actor ? JSON.stringify([school, actor]) : null;
+  const [state, setState] = useState<State | null>(null);
+  const refreshRef = useRef<() => void>(() => {});
+  const refresh = useCallback(() => refreshRef.current(), []);
+
+  useEffect(() => {
+    if (!scope || !school || !actor) return;
+    let disposed = false;
+    let inFlight: AbortController | null = null;
+    let queued = false;
+    let retryAfter = 0;
+    let failures = 0;
+    let last = 0;
+    const endpoint = "/api/portal-actions/academic?" + academicDecisionQuery(school, actor).toString();
+    const load = async (force = false) => {
+      const now = Date.now();
+      if (disposed || document.visibilityState !== "visible" || !navigator.onLine || now < retryAfter) return;
+      if (inFlight) { if (force) queued = true; return; }
+      if (!force && now - last < POLL_MS) return;
+      last = now;
+      const controller = new AbortController();
+      inFlight = controller;
+      const deadline = window.setTimeout(() => controller.abort(), 15_000);
+      try {
+        const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
+        if (disposed || controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          retryAfter = Date.now() + 300_000;
+          setState({ scope, counts: null, denied: true, loading: false });
+          return;
+        }
+        const payload = await response.json();
+        if (!response.ok || payload?.ok !== true || payload.userId !== actor ||
+            typeof payload.escolaId !== "string" ||
+            !(payload.reabertura === null || isActionCount(payload.reabertura)) ||
+            !(payload.planos === null || isActionCount(payload.planos))) throw new Error("UNAVAILABLE");
+        if (disposed || controller.signal.aborted) return;
+        failures = 0;
+        retryAfter = 0;
+        setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos }, denied: false, loading: false });
+      } catch {
+        if (disposed) return;
+        failures++;
+        retryAfter = Date.now() + Math.min(300_000, 60_000 * 2 ** Math.min(failures - 1, 3));
+        setState({ scope, counts: null, denied: false, loading: false });
+      } finally {
+        window.clearTimeout(deadline);
+        inFlight = null;
+        if (queued && !disposed) { queued = false; void load(true); }
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    const onDecision = () => void load(true);
+    refreshRef.current = onDecision;
+    setState({ scope, counts: null, denied: false, loading: true });
+    void load();
+    const timer = window.setInterval(onVisible, POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
+    window.addEventListener("klasse:reabertura-atualizada", onDecision);
+    window.addEventListener("klasse:plano-aula-atualizado", onDecision);
+    return () => {
+      disposed = true;
+      refreshRef.current = () => {};
+      inFlight?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
+      window.removeEventListener("klasse:reabertura-atualizada", onDecision);
+      window.removeEventListener("klasse:plano-aula-atualizado", onDecision);
+    };
+  }, [scope, school, actor]);
+
+  const current = scope && state?.scope === scope ? state : null;
+  return { managed, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: managed && (!current || current.loading), refresh };
+}
