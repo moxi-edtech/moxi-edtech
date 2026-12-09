@@ -4,11 +4,18 @@ import type { Role } from "@/lib/authz";
 // a legacy diretor role; do not expand that authority through this surface.
 export const ACADEMIC_ACTION_ROLES = ["secretaria", "admin_secretaria", "admin_escola", "admin", "staff_admin", "admin_financeiro"] as const satisfies readonly Role[];
 
+export const ACTION_PORTALS = ["admin", "operacoes", "secretaria", "financeiro"] as const;
+export type ActionPortal = typeof ACTION_PORTALS[number];
+
 export type AcademicActionCounts = {
   escolaId: string;
   userId: string;
   reabertura: number | null;
   planos: number | null;
+  documentos: number | null;
+  provas: number | null;
+  fechos: number | null;
+  academicAuthorized: boolean;
 };
 
 export function isActionCount(value: unknown): value is number {
