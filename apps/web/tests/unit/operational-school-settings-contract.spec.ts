@@ -23,7 +23,8 @@ test("window updates preserve false and check effective dates and versions", () 
 
 test("intake distinguishes scheduled and partial openings", () => {
   const route = source("app/api/secretaria/operacoes-academicas/proximo-ano/route.ts");
-  assert.match(route, /INTAKE_PARTIAL/);
+  assert.match(route, /klasse_abrir_ingresso_proximo_ano_v1/);
+  assert.doesNotMatch(route, /INTAKE_PARTIAL/);
   assert.match(route, /window_status: windowStatus/);
   assert.match(route, /ano_letivo !== Number\(activeYear\.ano\) \+ 1/);
 });
