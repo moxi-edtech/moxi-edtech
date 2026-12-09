@@ -8,6 +8,7 @@ export type CandidateReceiving = Omit<PagamentoPendenteRow, "tipo_entidade" | "v
   valor_enviado: number | null;
   candidatura_id: string;
   candidatura_status: string;
+  receiving_revision: string | null;
   turma_preferencial_id: string | null;
   parcial: boolean;
 };
@@ -46,7 +47,7 @@ export function candidateReceivingRow(raw: unknown, school: string, supabaseUrl:
   const uploadedAt = uploaded && /^\d{4}-\d\d-\d\dT/.test(uploaded) && Number.isFinite(Date.parse(uploaded)) ? uploaded : null;
   const path = candidateProofPath(p, school, id, supabaseUrl);
   return {
-    pagamento_id: "candidatura:" + id, candidatura_id: id, candidatura_status: str(row.status) ?? "",
+    pagamento_id: "candidatura:" + id, candidatura_id: id, candidatura_status: str(row.status) ?? "", receiving_revision: str(row.updated_at),
     escola_id: school, mensalidade_id: "", aluno_id: "", aluno_nome: str(row.nome_candidato) ?? "Candidato sem nome",
     turma_codigo: str(course.nome), turma_preferencial_id: str(row.turma_preferencial_id),
     valor_esperado: receivingAmount(p.valor_esperado),
@@ -60,6 +61,7 @@ export function candidateReceivingRow(raw: unknown, school: string, supabaseUrl:
 }
 export function candidateConversionPayload(row: CandidateReceiving) {
   if (!(CANDIDATURE_RECEIVING_STATES as readonly string[]).includes(row.candidatura_status)) throw Error("O processo já não aguarda pagamento.");
+  if (!row.receiving_revision) throw Error("Actualize a fila antes de confirmar.");
   if (!row.turma_preferencial_id) throw Error("Defina a turma na matrícula antes de compensar.");
   if (row.parcial) throw Error("Pagamento parcial não permitido. Reveja o processo de matrícula.");
   const method = (row.metodo ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -69,7 +71,7 @@ export function candidateConversionPayload(row: CandidateReceiving) {
   if (row.valor_esperado !== null && Math.abs(row.valor_esperado-row.valor_enviado) >= 0.005) throw Error("O valor declarado diverge do valor esperado.");
   if (metodo === "TRANSFERENCIA" && !row.comprovante_url) throw Error("Comprovativo de transferência indisponível.");
   if (metodo === "TPA" && !row.reference) throw Error("Referência TPA não registada.");
-  return { candidatura_id: row.candidatura_id, turma_id: row.turma_preferencial_id, metodo_pagamento: metodo,
+  return { candidatura_id: row.candidatura_id, escola_id: row.escola_id, confirm_receiving: true, receiving_revision: row.receiving_revision, turma_id: row.turma_preferencial_id, metodo_pagamento: metodo,
     comprovativo_path: row.comprovante_url ?? undefined, referencia: row.reference ?? undefined,
     amount: row.valor_enviado, parcial: false };
 }

@@ -510,8 +510,9 @@ function ContextDetail({ label, value }: { label: string; value: string }) {
 
 async function decideCandidature(row: Extract<UnifiedReceivingRow,{tipo_entidade:"matricula"}>, approve: boolean, reason?: string) {
   if(!navigator.onLine) throw Error("É necessária ligação para confirmar uma matrícula.");
+  if(!row.receiving_revision) throw Error("Actualize a fila antes de decidir.");
   if(!approve && !reason?.trim()) throw Error("Indique o motivo de rejeição.");
-  const body=approve?candidateConversionPayload(row):{id:row.candidatura_id,motivo:reason};
+  const body=approve?candidateConversionPayload(row):{id:row.candidatura_id,escola_id:row.escola_id,receiving_revision:row.receiving_revision,motivo:reason};
   const response=await fetch(approve?"/api/secretaria/admissoes/convert":"/api/financeiro/candidaturas/rejeitar",{
     method:"POST",headers:{"Content-Type":"application/json",...(approve?{"idempotency-key":"convert-"+row.candidatura_id}:{})},
     body:JSON.stringify(body),

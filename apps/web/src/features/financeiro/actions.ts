@@ -329,7 +329,7 @@ export async function getUnifiedReceivingQueue(escolaId: string, options: {page?
     return q;
   };
   const candidates = (head:boolean,filtered:boolean) => {
-    let q=db.from("candidaturas").select(head?"id":"id,nome_candidato,turma_preferencial_id,status,created_at,pagamento:dados_candidato->pagamento,cursos(nome)",{count:"exact",head})
+    let q=db.from("candidaturas").select(head?"id":"id,nome_candidato,turma_preferencial_id,status,created_at,updated_at,pagamento:dados_candidato->pagamento,cursos(nome)",{count:"exact",head})
       .eq("escola_id",school).in("status",[...CANDIDATURE_RECEIVING_STATES]);
     if(filtered) {
       if(candidateId)q=q.eq("id",candidateId);

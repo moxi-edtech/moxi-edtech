@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { candidateProofPath,candidateReceivingRow,candidateConversionPayload,receivingPageWindow,interleaveReceivingPage,receivingAmount } from "../../src/lib/financeiro/receiving-candidature";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 const school="school-a", candidate="candidate-a";
-const valid={id:candidate,status:"aguardando_compensacao",turma_preferencial_id:"turma-a",pagamento:{metodo:"TRANSFERENCIA",valor_esperado:1000,valor_declarado:"1.000,00",comprovativo_path:school+"/"+candidate+"/proof.pdf",referencia:"REF"}};
+const valid={id:candidate,updated_at:"2026-12-09T12:00:00.000Z",status:"aguardando_compensacao",turma_preferencial_id:"turma-a",pagamento:{metodo:"TRANSFERENCIA",valor_esperado:1000,valor_declarado:"1.000,00",comprovativo_path:school+"/"+candidate+"/proof.pdf",referencia:"REF"}};
 test("public portal proof is scoped and legacy URLs cannot escape the bucket",()=>{
   const path=school+"/"+candidate+"/proof.pdf";
   assert.equal(candidateProofPath(valid.pagamento,school,candidate),path);
@@ -14,9 +14,12 @@ test("public portal proof is scoped and legacy URLs cannot escape the bucket",()
 test("conversion preserves canonical method reference and full amount; unknown amounts or methods are not fabricated",()=>{
   const row=candidateReceivingRow(valid,school,"");
   assert.equal(candidateConversionPayload(row).amount,1000);
+  assert.equal(candidateConversionPayload(row).receiving_revision,valid.updated_at);
+  assert.equal(candidateConversionPayload(row).confirm_receiving,true);
+  assert.equal(candidateConversionPayload(row).escola_id,school);
   assert.equal(candidateConversionPayload(row).referencia,"REF");
   assert.equal(candidateConversionPayload(row).comprovativo_path,valid.pagamento.comprovativo_path);
-  for(const patch of [{valor_enviado:null},{valor_enviado:200},{parcial:true},{metodo:null},{comprovante_url:null},{turma_preferencial_id:null}])assert.throws(()=>candidateConversionPayload({...row,...patch}));
+  for(const patch of [{receiving_revision:null},{valor_enviado:null},{valor_enviado:200},{parcial:true},{metodo:null},{comprovante_url:null},{turma_preferencial_id:null}])assert.throws(()=>candidateConversionPayload({...row,...patch}));
   assert.equal(receivingAmount("1000.50"),1000.50);
   assert.equal(receivingAmount(""),null);
 });

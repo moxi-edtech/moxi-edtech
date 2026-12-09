@@ -7,6 +7,8 @@ import type { Database } from '~types/supabase'
 
 const BodySchema = z.object({
   id: z.string().uuid(),
+  escola_id: z.string().uuid().optional(),
+  receiving_revision: z.string().datetime({offset:true}).optional(),
   motivo: z.string().trim().optional().nullable(),
 })
 
@@ -21,11 +23,11 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
-    const { id, motivo } = parsed.data
+    const { id, motivo, escola_id: requestedSchool, receiving_revision } = parsed.data
 
     const { data: cand } = await supabase
       .from('candidaturas')
-      .select('id, escola_id')
+      .select('id, escola_id, status, updated_at')
       .eq('id', id)
       .maybeSingle()
 
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
     })
     if (authError) return authError
 
+    if((requestedSchool && requestedSchool!==escolaId) || !cand.updated_at || !['aguardando_pagamento','aguardando_compensacao'].includes(cand.status??''))return NextResponse.json({ok:false,error:'Actualize a fila antes de rejeitar.'},{status:409});
     const motivoFinal = motivo || 'Pagamento não localizado'
     const { error: rejectErr } = await supabase.rpc('admissao_reject', {
       p_escola_id: escolaId,
@@ -50,11 +53,12 @@ export async function POST(req: Request) {
       p_motivo: motivoFinal,
       p_metadata: {
         origem: 'financeiro_candidaturas_rejeitar',
+        receiving_revision: receiving_revision ?? cand.updated_at,
         rejeicao: { motivo: motivoFinal, data: new Date().toISOString() },
       },
     })
 
-    if (rejectErr) return NextResponse.json({ ok: false, error: rejectErr.message }, { status: 400 })
+    if (rejectErr) return NextResponse.json({ ok: false, error: rejectErr.code==='40001'?'O recebimento foi alterado. Actualize a fila.':rejectErr.message }, { status: rejectErr.code==='40001'?409:400 })
 
     // Notifica secretaria
     await supabase
