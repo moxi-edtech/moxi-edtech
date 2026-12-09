@@ -530,6 +530,57 @@ AS $$ SELECT public.curriculo_ensure_editable_class(p_escola_id,p_curso_id,p_cla
 REVOKE ALL ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text) TO authenticated;
 
+-- Batch preparation is orchestration only: the existing restricted writer
+-- remains the sole installer. A known ambiguity is isolated per class.
+CREATE FUNCTION public.curriculo_prepare_missing_batch_v1(p_escola_id uuid,p_ano_letivo_id uuid,p_scopes jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $prepare_batch$
+DECLARE v_scope record; v_result jsonb; v_rows jsonb:='[]'::jsonb; v_message text;
+BEGIN
+ IF public.safe_auth_uid() IS NULL OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR NOT coalesce(public.curriculo_self_service_allowed_v1(p_escola_id),false)
+ THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF jsonb_typeof(p_scopes) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'CURRICULO_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ IF jsonb_array_length(p_scopes) NOT BETWEEN 1 AND 20 OR EXISTS(
+   SELECT 1 FROM jsonb_to_recordset(p_scopes) x("cursoId" uuid,"classeId" uuid)
+   WHERE x."cursoId" IS NULL OR x."classeId" IS NULL)
+ OR EXISTS(SELECT 1 FROM jsonb_to_recordset(p_scopes) x("cursoId" uuid,"classeId" uuid)
+ GROUP BY x."cursoId",x."classeId" HAVING count(*)>1)
+ THEN RAISE EXCEPTION 'CURRICULO_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL)
+ THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='40001'; END IF;
+ -- Global lock order matches the batch editor. Do not acquire unordered course locks.
+ FOR v_scope IN SELECT x."cursoId" curso_id,x."classeId" classe_id
+ FROM jsonb_to_recordset(p_scopes) x("cursoId" uuid,"classeId" uuid) ORDER BY 1,2 LOOP
+   PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||v_scope.curso_id::text||':'||p_ano_letivo_id::text,0));
+   IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=v_scope.curso_id
+     AND t.classe_id=v_scope.classe_id AND t.session_id=p_ano_letivo_id AND t.ano_letivo_id=p_ano_letivo_id)
+   THEN
+     v_result:=jsonb_build_object('status','review','code','CURRICULO_SCOPE_INVALID');
+   ELSIF EXISTS(SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=v_scope.curso_id
+     AND cc.classe_id=v_scope.classe_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status='published')
+   THEN
+     v_result:=jsonb_build_object('status','published');
+   ELSE
+     BEGIN
+       v_result:=public.curriculo_ensure_editable_class(p_escola_id,v_scope.curso_id,v_scope.classe_id,p_ano_letivo_id,NULL::text);
+       v_result:=v_result||jsonb_build_object('status',CASE WHEN (v_result->>'createdDraft')::boolean THEN 'prepared' ELSE 'existing' END);
+     EXCEPTION WHEN check_violation OR raise_exception THEN
+       GET STACKED DIAGNOSTICS v_message=MESSAGE_TEXT;
+       IF v_message NOT IN ('CURRICULO_MODELO_NECESSARIO','CURRICULO_BASE_REVER',
+         'CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO','CURRICULO_RASCUNHOS_AMBIGUOS',
+         'CURRICULO_CATALOGUE_REVIEW_REQUIRED','CURRICULO_BASE_VAZIO','CLASSE_NAO_ENCONTRADA',
+         'CURSO_NAO_ENCONTRADO','ANO_LECTIVO_INVALIDO') THEN RAISE; END IF;
+       v_result:=jsonb_build_object('status','review','code',v_message);
+     END;
+   END IF;
+   v_rows:=v_rows||jsonb_build_array(v_result||jsonb_build_object('cursoId',v_scope.curso_id,'classeId',v_scope.classe_id));
+ END LOOP;
+ RETURN jsonb_build_object('ok',true,'anoLetivoId',p_ano_letivo_id,'items',v_rows);
+END $prepare_batch$;
+REVOKE ALL ON FUNCTION public.curriculo_prepare_missing_batch_v1(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_prepare_missing_batch_v1(uuid,uuid,jsonb) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.curriculo_publish_atomic_v2(p_escola_id uuid, p_curso_id uuid, p_ano_letivo_id uuid, p_version integer, p_rebuild_turmas boolean, p_classe_id uuid)
  RETURNS TABLE(ok boolean, message text, published_curriculo_id uuid, previous_published_curriculo_id uuid, pendencias jsonb, pendencias_count integer, sync_summary jsonb)
  LANGUAGE plpgsql

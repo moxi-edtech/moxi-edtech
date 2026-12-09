@@ -16,6 +16,7 @@ BEGIN
   THEN RAISE EXCEPTION 'CURRICULUM_WRITER_REQUIRES_RLS: %',t; END IF;
  END LOOP;
  FOREACH f IN ARRAY ARRAY['public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text)',
+ 'public.curriculo_prepare_missing_batch_v1(uuid,uuid,jsonb)',
  'public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid)',
  'public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text)',
  'public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid)',
@@ -234,6 +235,7 @@ DO $entrypoints$
 DECLARE f text;
 BEGIN
  FOREACH f IN ARRAY ARRAY['public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text)',
+ 'public.curriculo_prepare_missing_batch_v1(uuid,uuid,jsonb)',
  'public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid)',
  'public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text)',
  'public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid)',

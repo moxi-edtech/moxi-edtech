@@ -137,3 +137,41 @@ END $test$;
 RESET ROLE;
 ROLLBACK;
 SELECT 'PASS: explicit class model and atomic batch draft save without publication';
+
+-- One batch prepares two known sources, reports ambiguous model, and skips
+-- previously published scopes. No new Auth, publication or grade writes.
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id)
+VALUES(batch_id(850),batch_id(1),batch_id(802),batch_id(812),batch_id(31),2026,batch_id(31)),
+(batch_id(851),batch_id(1),batch_id(803),batch_id(813),batch_id(31),2026,batch_id(31));
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(55),'escola_id',batch_id(1))::text,true);
+SET LOCAL ROLE authenticated;
+DO $batch$
+DECLARE scopes jsonb:=jsonb_build_array(
+ jsonb_build_object('cursoId',batch_id(801),'classeId',batch_id(811)),
+ jsonb_build_object('cursoId',batch_id(802),'classeId',batch_id(812)),
+ jsonb_build_object('cursoId',batch_id(803),'classeId',batch_id(813)));
+ result jsonb; first_id uuid; ver integer; pub record;
+BEGIN
+ result:=public.curriculo_prepare_missing_batch_v1(batch_id(1),batch_id(31),scopes);
+ IF (SELECT count(*) FROM jsonb_array_elements(result->'items') x WHERE x->>'status'='prepared')<>2
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(result->'items') x WHERE x->>'status'='review' AND x->>'code'='CURRICULO_MODELO_NECESSARIO')
+ OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id IN(batch_id(811),batch_id(812),batch_id(813)) AND status='published')
+ THEN RAISE EXCEPTION 'BATCH_PREPARE_INVALID %',result; END IF;
+ SELECT (x->>'draftCurriculoId')::uuid,(x->>'version')::int INTO first_id,ver FROM jsonb_array_elements(result->'items') x WHERE x->>'classeId'=batch_id(811)::text;
+ result:=public.curriculo_prepare_missing_batch_v1(batch_id(1),batch_id(31),scopes);
+ IF (SELECT count(*) FROM jsonb_array_elements(result->'items') x WHERE x->>'status'='existing')<>2
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(result->'items') x WHERE x->>'draftCurriculoId'=first_id::text)
+ THEN RAISE EXCEPTION 'BATCH_RETRY_CREATED_DRAFT %',result; END IF;
+ SELECT * INTO pub FROM public.curriculo_publish_atomic_v2(batch_id(1),batch_id(801),batch_id(31),ver,false,batch_id(811));
+ IF pub.ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'PUBLICATION_FAILED %',pub.message; END IF;
+ result:=public.curriculo_prepare_missing_batch_v1(batch_id(1),batch_id(31),scopes);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(result->'items') x WHERE x->>'classeId'=batch_id(811)::text AND x->>'status'='published')
+ OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(811) AND status='draft')
+ THEN RAISE EXCEPTION 'PUBLISHED_SCOPE_REOPENED'; END IF;
+ BEGIN PERFORM public.curriculo_prepare_missing_batch_v1(batch_id(2),batch_id(31),scopes); RAISE EXCEPTION 'CROSS_TENANT_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.curriculo_prepare_missing_batch_v1(batch_id(1),batch_id(31),scopes||scopes); RAISE EXCEPTION 'DUPLICATE_SCOPE_ACCEPTED'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $batch$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS: batch preparation, review exceptions, idempotent retry, publication and tenant protection';

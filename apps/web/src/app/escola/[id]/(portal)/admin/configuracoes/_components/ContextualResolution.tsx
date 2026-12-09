@@ -32,7 +32,7 @@ export function ContextualResolution({ kind, code, escolaId, year, expectedCount
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
     case "calendar": if (year == null) return <p className="text-sm">Ano lectivo por preparar pela equipa KLASSE.</p>; return <Calendar escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
-    case "curriculum": return <Curriculum escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
+    case "curriculum": return <Curriculum escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} closeGuardRef={closeGuardRef} />;
     case "academic": return <Academic key={escolaId} escolaId={escolaId} initialStep={academicResolutionStep(code)} onComplete={onComplete} />;
   }
 }

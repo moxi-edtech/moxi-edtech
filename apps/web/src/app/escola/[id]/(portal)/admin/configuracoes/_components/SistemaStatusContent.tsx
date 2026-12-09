@@ -86,7 +86,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
 
   function closeContextual() {
     if(closeGuardRef.current?.()){toast.info("Volte às turmas ou guarde a edição antes de sair.");return;}
-    if(contextual?.kind==="assessment-realization"||contextual?.kind==="timetables"||contextual?.kind==="council-minutes"||contextual?.kind==="teachers"||contextual?.kind==="calendar")refresh();
+    if(contextual?.kind==="assessment-realization"||contextual?.kind==="timetables"||contextual?.kind==="council-minutes"||contextual?.kind==="teachers"||contextual?.kind==="calendar"||contextual?.kind==="curriculum")refresh();
     setContextual(null);
   }
   function completeContextual() { setContextual(null); refresh(); }

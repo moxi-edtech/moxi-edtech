@@ -23,6 +23,7 @@ const bodySchema = z.object({
   revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 });
 
+const prepareBatchSchema=z.object({action:z.literal("prepare-missing"),anoLetivoId:uuid,scopes:z.array(scope.strict()).min(1).max(20)}).strict().refine(x=>new Set(x.scopes.map(s=>s.cursoId+":"+s.classeId)).size===x.scopes.length);
 const prepareSchema = z.object({ action:z.literal("prepare"), anoLetivoId:uuid, scope, model:z.string().trim().min(1).max(128).optional() }).strict();
 
 const messages: Record<string, string> = {
@@ -141,6 +142,19 @@ export async function POST(req: NextRequest, { params }: Context) {
     const auth = await access(id);
     if ("response" in auth) return auth.response;
     const payload:unknown=await req.json().catch(()=>null);
+    const batch=prepareBatchSchema.safeParse(payload);
+    if(batch.success){
+      const {anoLetivoId,scopes}=batch.data;
+      const {data,error}=await (auth.db as any).rpc("curriculo_prepare_missing_batch_v1",{p_escola_id:auth.school,p_ano_letivo_id:anoLetivoId,p_scopes:scopes});
+      if(error)return failure(error.code==="42501"?"Sem permissão.":"Não foi possível confirmar a preparação. Actualize as pendências.",error.code==="42501"?403:error.code==="40001"?409:503);
+      const result=z.object({ok:z.literal(true),anoLetivoId:uuid,items:z.array(scope.extend({
+        status:z.enum(["prepared","existing","published","review"]),version:z.number().int().positive().optional(),code:z.string().optional()
+      }))}).safeParse(data);
+      if(!result.success||result.data.anoLetivoId!==anoLetivoId||result.data.items.length!==scopes.length||
+        new Set(result.data.items.map(x=>x.cursoId+":"+x.classeId)).size!==scopes.length||
+        result.data.items.some(x=>!scopes.some(s=>s.cursoId===x.cursoId&&s.classeId===x.classeId)||((x.status==="prepared"||x.status==="existing")&&!x.version)))return failure("Não foi possível confirmar a preparação. Actualize as pendências.",503);
+      return NextResponse.json(result.data,{headers:{"Cache-Control":"no-store"}});
+    }
     const preparation=prepareSchema.safeParse(payload);
     if(preparation.success){
       const {anoLetivoId,scope:target,model}=preparation.data;
