@@ -193,17 +193,21 @@ test("single-item checkout retains canonical data.id for reversal and follow-up"
   assert.match(submit, /paymentCommitted = true;/);
 });
 
-test("issued receipt print page offers a manual fallback if automatic printing is blocked", () => {
+test("issued receipt preview requires an explicit, authorized and retry-safe print request", () => {
   const printPage = source("app/secretaria/documentos/_print/ReciboPrintDocument.tsx");
-  const trigger = source("app/secretaria/documentos/_print/PrintTrigger.tsx");
+  const trigger = source("app/secretaria/documentos/_print/ReceiptPrintTrigger.tsx");
   const rapidCheckout = source("components/secretaria/ModalPagamentoRapido.tsx");
-  assert.match(printPage, /<PrintTrigger showManualButton \/>/);
+  assert.match(printPage, /<ReceiptPrintTrigger docId=/);
+  assert.doesNotMatch(printPage, /incrementPrintCount/);
   assert.match(trigger, /Imprimir recibo/);
-  assert.match(trigger, /manuallyRequested\.current = true;[\s\S]*?window\.print\(\)/);
-  assert.match(trigger, /!cancelled && !manuallyRequested\.current/);
+  assert.match(trigger, /onClick=\{\(\) => void requestPrint\(\)\}/);
+  assert.match(trigger, /if \(locked.current\) return/);
+  assert.match(trigger, /pending.current \?\?= crypto.randomUUID/);
+  assert.match(trigger, /if \(!response.ok[\s\S]*?window\.print\(\)/);
+  assert.doesNotMatch(trigger, /useEffect/);
   assert.match(trigger, /print:hidden/);
   assert.match(trigger, /Promise\.race\(/);
-  assert.match(trigger, /Promise\.all\(\[imagesReady, fontsReady\]\)/);
+  assert.match(trigger, /document.fonts\?\.ready/);
   assert.match(rapidCheckout, /Imprimir recibo/);
   assert.match(rapidCheckout, /href=\{receiptHandoff\.url\}/);
 });

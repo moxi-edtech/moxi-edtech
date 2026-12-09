@@ -7,7 +7,7 @@ export const crmEmailNotificationWorker = inngest.createFunction(
     id: "crm-email-notifications",
     name: "CRM email notifications",
     concurrency: 1,
-    triggers: [{ cron: "*/5 * * * *" }],
+    triggers: [{ cron: "*/15 * * * *" }],
   },
   async ({ step }) => {
     // Only counters are persisted in Inngest, no email addresses or content.
