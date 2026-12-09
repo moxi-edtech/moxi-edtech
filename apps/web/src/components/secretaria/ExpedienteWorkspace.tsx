@@ -107,6 +107,7 @@ export default function ExpedienteWorkspace({ escolaId, initialDate, initialHist
     try{
       const res=await fetch("/api/financeiro/fecho/declarar",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"fecho-"+date},body:JSON.stringify({escolaId,day_key:date,correction,declared:{cash:values.numerario_declarado,tpa:values.tpa_declarado,transfer:values.transferencia_declarada,mcx:values.mcx_declarado}})});
       const body=await res.json();if(!res.ok||!body.ok)throw new Error(body.error||"Falha ao declarar caixa.");
+      window.dispatchEvent(new Event("klasse:portal-decision-updated"));
       const row=body.data;
       if(!row||["cash","tpa","transfer","mcx"].some(key=>row["system_"+key]==null||row["declared_"+key]==null||!Number.isFinite(Number(row["system_"+key]))||!Number.isFinite(Number(row["declared_"+key]))))throw new Error("Snapshot do caixa incompleto.");
       const sistema={numerario:Number(row.system_cash),tpa:Number(row.system_tpa),transferencia:Number(row.system_transfer),mcx:Number(row.system_mcx)};
@@ -121,6 +122,7 @@ export default function ExpedienteWorkspace({ escolaId, initialDate, initialHist
     try{
       const res=await fetch("/api/financeiro/fecho/aprovar",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":"fecho-"+data.cash.id+"-"+decision},body:JSON.stringify({escolaId,fecho_id:data.cash.id,aprovacao:decision,justificativa:cashNote.trim()||undefined,meta:{expected_revision:Number(data.cash.revision??1)}})});
       const body=await res.json();if(!res.ok||!body.ok)throw new Error(body.error||"Falha ao decidir caixa.");
+      window.dispatchEvent(new Event("klasse:portal-decision-updated"));
       setCashNote("");setNotice(decision==="approved"?"Caixa aprovado.":"Caixa rejeitado. A secretaria poderá regularizar.");setRevision(v=>v+1);
     }catch(err){setError(err instanceof Error?err.message:"Falha ao decidir caixa.");}
     finally{lock.current=false;setBusy(false);}
