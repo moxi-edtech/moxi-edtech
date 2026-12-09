@@ -66,6 +66,8 @@ type Props = {
   open: boolean;
   embedded?: boolean;
   submitLabel?: string;
+  groupManagedSeparately?: boolean;
+  catalogIdentityLocked?: boolean;
   matrixOnly?: boolean;
   mode: "create" | "edit";
   initial?: DisciplinaForm | null;
@@ -166,6 +168,8 @@ export function DisciplinaModal({
   open,
   embedded = false,
   submitLabel = "Guardar alterações",
+  groupManagedSeparately = false,
+  catalogIdentityLocked = false,
   matrixOnly = false,
   mode,
   initial,
@@ -434,7 +438,7 @@ export function DisciplinaModal({
         periodo_mode: "ano",
         periodos_ativos: [1, 2, 3],
         entra_no_horario: true,
-        is_avaliavel: true,
+        is_avaliavel: catalogIdentityLocked ? prev.is_avaliavel : true,
         conta_para_media_med: true,
         avaliacao: { mode: "inherit_school", base_id: null },
       });
@@ -591,9 +595,9 @@ export function DisciplinaModal({
                 <button
                   type="button"
                   onClick={() => updateScope("all")}
-                  className={`flex-1 py-3 px-4 rounded-lg border text-sm font-medium transition-all ${
+                  className={`flex-1 py-3 px-4 rounded-xl border text-sm font-medium transition-all ${
                     applyScope === "all"
-                      ? "bg-klasse-dark text-white border-klasse-dark"
+                      ? "bg-klasse-gold/10 text-foreground border-klasse-gold"
                       : "bg-card text-muted-foreground border-border hover:border-border"
                   }`}
                 >
@@ -602,9 +606,9 @@ export function DisciplinaModal({
                 <button
                   type="button"
                   onClick={() => updateScope("selected")}
-                  className={`flex-1 py-3 px-4 rounded-lg border text-sm font-medium transition-all ${
+                  className={`flex-1 py-3 px-4 rounded-xl border text-sm font-medium transition-all ${
                     applyScope === "selected"
-                      ? "bg-klasse-dark text-white border-klasse-dark"
+                      ? "bg-klasse-gold/10 text-foreground border-klasse-gold"
                       : "bg-card text-muted-foreground border-border hover:border-border"
                   }`}
                 >
@@ -621,7 +625,7 @@ export function DisciplinaModal({
                         key={classe.id}
                         type="button"
                         onClick={() => toggleClasse(classe.id)}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm transition-all ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm transition-all ${
                           active
                             ? "border-klasse-green bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300"
                             : "border-border text-muted-foreground hover:border-border"
@@ -655,9 +659,9 @@ export function DisciplinaModal({
                     periodos_ativos: [1, 2, 3],
                   }))
                 }
-                className={`flex-1 py-3 px-4 rounded-lg border text-sm font-medium transition-all ${
+                className={`flex-1 py-3 px-4 rounded-xl border text-sm font-medium transition-all ${
                   form.periodo_mode === "ano"
-                    ? "bg-klasse-dark text-white border-klasse-dark"
+                    ? "bg-klasse-gold/10 text-foreground border-klasse-gold"
                     : "bg-card text-muted-foreground border-border hover:border-border"
                 }`}
               >
@@ -666,9 +670,9 @@ export function DisciplinaModal({
               <button
                 type="button"
                 onClick={() => setForm((prev) => ({ ...prev, periodo_mode: "custom" }))}
-                className={`flex-1 py-3 px-4 rounded-lg border text-sm font-medium transition-all ${
+                className={`flex-1 py-3 px-4 rounded-xl border text-sm font-medium transition-all ${
                   form.periodo_mode === "custom"
-                    ? "bg-klasse-dark text-white border-klasse-dark"
+                    ? "bg-klasse-gold/10 text-foreground border-klasse-gold"
                     : "bg-card text-muted-foreground border-border hover:border-border"
                 }`}
               >
@@ -683,7 +687,7 @@ export function DisciplinaModal({
                     key={periodo}
                     type="button"
                     onClick={() => togglePeriodo(periodo)}
-                    className={`flex-1 py-2 rounded-lg border text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+                    className={`flex-1 py-2 rounded-xl border text-sm font-bold transition-all flex items-center justify-center gap-2 ${
                       form.periodos_ativos.includes(periodo)
                         ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300 border-klasse-green/30 ring-1 ring-klasse-green/20"
                         : "bg-muted text-muted-foreground border-border"
@@ -714,7 +718,7 @@ export function DisciplinaModal({
                       carga_horaria_semanal: Math.max(1, prev.carga_horaria_semanal - 1),
                     }))
                   }
-                  className="w-10 h-10 rounded-lg bg-muted text-muted-foreground hover:bg-muted-foreground/15 flex items-center justify-center font-bold text-lg"
+                  className="w-10 h-10 rounded-xl bg-muted text-muted-foreground hover:bg-muted-foreground/15 flex items-center justify-center font-bold text-lg"
                 >
                   -
                 </button>
@@ -732,7 +736,7 @@ export function DisciplinaModal({
                       carga_horaria_semanal: Math.min(10, prev.carga_horaria_semanal + 1),
                     }))
                   }
-                  className="w-10 h-10 rounded-lg bg-muted text-muted-foreground hover:bg-muted-foreground/15 flex items-center justify-center font-bold text-lg"
+                  className="w-10 h-10 rounded-xl bg-muted text-muted-foreground hover:bg-muted-foreground/15 flex items-center justify-center font-bold text-lg"
                 >
                   +
                 </button>
@@ -741,7 +745,7 @@ export function DisciplinaModal({
                 <p className="mt-2 text-xs text-red-600">{errors.carga_horaria_semanal}</p>
               )}
               {standardInfo && standardInfo.baseHours !== null && (
-                <div className={`mt-4 p-3 rounded-lg border text-[10px] font-bold uppercase tracking-wider flex items-center gap-2 ${
+                <div className={`mt-4 p-3 rounded-xl border text-[10px] font-bold uppercase tracking-wider flex items-center gap-2 ${
                   standardInfo.isOutOfStandard ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                 }`}>
                   <AlertCircle size={14} />
@@ -756,7 +760,7 @@ export function DisciplinaModal({
               </h3>
               
               <div className="space-y-2">
-                <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
+                <div className="flex items-center justify-between bg-muted p-3 rounded-xl border border-border">
                   <span className="text-sm font-medium text-foreground">Entra na grade?</span>
                   <button
                     type="button"
@@ -775,7 +779,7 @@ export function DisciplinaModal({
                   </button>
                 </div>
 
-                {!matrixOnly && <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
+                {!matrixOnly && !catalogIdentityLocked && <div className="flex items-center justify-between bg-muted p-3 rounded-xl border border-border">
                   <span className="text-sm font-medium text-foreground">É avaliável?</span>
                   <button
                     type="button"
@@ -794,7 +798,7 @@ export function DisciplinaModal({
                   </button>
                 </div>}
 
-                <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
+                <div className="flex items-center justify-between bg-muted p-3 rounded-xl border border-border">
                   <span className="text-sm font-medium text-foreground">Conta para média MED?</span>
                   <button
                     type="button"
@@ -829,6 +833,7 @@ export function DisciplinaModal({
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={groupManagedSeparately && Boolean(form.grupo_opcao_turma) && opt.id !== "optativa"}
                   onClick={() => {
                     if (opt.id !== "optativa" && form.grupo_opcao_turma != null) { setGroupTouched(true); setCreatingGroup(false); }
                     setForm((prev) => ({
@@ -863,7 +868,8 @@ export function DisciplinaModal({
                 </button>
               ))}
             </div>
-            {form.classificacao === "optativa" && (
+            {groupManagedSeparately && form.classificacao === "optativa" && <p className="mt-3 text-sm text-muted-foreground">{form.grupo_opcao_turma ? "Escolha da turma: "+cohortGroupLabel(form.grupo_opcao_turma) : "Disciplina facultativa individual. Para alternativas por turma, utilize Escolhas da turma."}</p>}
+            {!groupManagedSeparately && form.classificacao === "optativa" && (
               <div className="mt-4 space-y-3">
                 <label className="block text-sm font-medium text-foreground">Quem escolhe?</label>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -929,7 +935,7 @@ export function DisciplinaModal({
               ].map((opt) => (
                 <label
                   key={opt.id}
-                  className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                  className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
                     form.avaliacao.mode === opt.id
                       ? "bg-muted border-foreground"
                       : "bg-card border-border hover:bg-muted"

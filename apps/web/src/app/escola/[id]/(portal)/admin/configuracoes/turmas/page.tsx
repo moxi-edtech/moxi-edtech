@@ -748,7 +748,7 @@ export default function TurmasConfiguracoesPage() {
   // The atomic writer is deliberately restricted to an existing official
   // ordinary subject. Never silently fall back to a two-request mutation
   // after an atomic request fails or its result cannot be confirmed.
-  const officialClass = curriculos.find(c=>c.curso_id===selectedCursoId&&c.classe_id===disciplineClassId&&c.ano_letivo_id===anoLetivo?.id&&c.status==="published");
+  const officialClass = ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId??"")&&d.curriculo_status==="published");
   const atomicEditSelected = atomicEditEnabled && Boolean(officialClass) && (disciplinaModalMode==="create" ||
     Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d=>d.id===disciplinaEditing.id&&d.curriculo_status==="published")));
   const mutationLock=useRef(false);
@@ -820,7 +820,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -861,7 +862,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -1613,7 +1615,7 @@ export default function TurmasConfiguracoesPage() {
           title="Gerir currículo"
           description={selectedCurso?.nome ?? "Disciplinas do curso"}
           closeDisabled={disciplinaModalOpen || batchBusy || modalActionLoading}
-          onClose={() => { if (!classApplyLock.current && !disciplinaModalOpen) closeModal(); }}
+          onClose={() => { if (!classApplyLock.current && !mutationLock.current && !disciplinaModalOpen) closeModal(); }}
           footer={batch || disciplinaModalOpen ? undefined : (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading || modalActionLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
@@ -1635,6 +1637,8 @@ export default function TurmasConfiguracoesPage() {
         open={disciplinaModalOpen}
         embedded
         submitLabel={atomicEditSelected ? "Aplicar alterações" : "Guardar alterações"}
+        groupManagedSeparately={atomicEditSelected}
+        catalogIdentityLocked={atomicEditSelected && disciplinaModalMode==="edit"}
         mode={disciplinaModalMode}
         initial={disciplinaEditing}
         avaliacaoModelos={evaluationModels.filter(m=>!m.curso_id||m.curso_id===selectedCursoId)}

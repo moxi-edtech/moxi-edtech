@@ -79,4 +79,7 @@ test("the gated atomic class writer covers creation removal groups and evaluatio
  assert.match(candidate,/ON CONFLICT\(escola_id,nome_norm\) DO NOTHING/);assert.match(candidate,/curso_curriculo_id=v_draft_id/);
  assert.match(candidate,/curriculo_publish_atomic_v2\(p_escola_id,p_curso_id,p_ano_letivo_id,v_version,false,p_classe_id\)/);
  assert.match(page,/mutationLock.current=true/);
+ assert.match(candidate,/v_group_result:=public.curriculo_assign_cohort_group/);
+ assert.match(page,/groupManagedSeparately=\{atomicEditSelected\}/);
+ assert.match(editor,/!groupManagedSeparately && form.classificacao === "optativa"/);
 });

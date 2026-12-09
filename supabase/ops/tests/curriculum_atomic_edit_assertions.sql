@@ -7,10 +7,13 @@ INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_i
 VALUES(batch_id(891),batch_id(1),batch_id(301),batch_id(890),batch_id(31),1,'published');
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
 VALUES(batch_id(892),batch_id(1),batch_id(301),batch_id(890),batch_id(320),batch_id(891),3,3,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true);
+INSERT INTO public.modelos_avaliacao(id,escola_id,tipo,is_default,curso_id,updated_at,componentes)
+VALUES(batch_id(893),batch_id(1),'trimestral',false,batch_id(301),now(),'{}'::jsonb),
+(batch_id(894),batch_id(2),'trimestral',false,NULL,now(),'{}'::jsonb);
 SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(55),'escola_id',batch_id(1))::text,true);
 SET LOCAL ROLE authenticated;
 DO $test$
-DECLARE r jsonb; v_new uuid;
+DECLARE r jsonb; v_new uuid; v_original uuid; v_subject uuid; v_row uuid; v_group_subject uuid; v_old_count integer;
 BEGIN
  r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),3,ARRAY[1,2,3],true,true,'core');
  IF r->>'unchanged'<>'true' THEN RAISE EXCEPTION 'NO_OP_CREATED_VERSION'; END IF;
@@ -42,6 +45,45 @@ BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),5,ARRAY[1,2,3],true,true,'core');
   RAISE EXCEPTION 'STALE_SOURCE_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ -- Creation, exact catalogue identity, special assessment and removal in the same executor.
+ v_original:=v_new;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,2,ARRAY[1,2,3],true,true,'complementar','create',
+ '{"nome":"Disciplina atómica","sigla":"DA","area":null,"isAvaliavel":true,"mode":"inherit_school","modelId":null,"baseId":null}'::jsonb);
+ v_new:=(r->>'publishedId')::uuid;
+ SELECT m.id,m.disciplina_id INTO STRICT v_row,v_subject FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
+ WHERE m.curso_curriculo_id=v_new AND d.nome='Disciplina atómica';
+ IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=v_original AND status='archived') THEN RAISE EXCEPTION 'CREATE_NOT_PUBLISHED'; END IF;
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),v_row,v_new,2,ARRAY[1,2,3],true,true,'complementar','edit',
+   jsonb_build_object('mode','custom','modelId',batch_id(894),'baseId',NULL));
+  RAISE EXCEPTION 'CROSS_TENANT_MODEL_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),v_row,v_new,2,ARRAY[1,2,3],true,true,'complementar','edit',
+   jsonb_build_object('mode','custom','modelId',batch_id(893),'baseId',NULL));
+ v_new:=(r->>'publishedId')::uuid;
+ SELECT id INTO STRICT v_row FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND disciplina_id=v_subject AND avaliacao_mode='custom' AND modelo_excecao_id=batch_id(893);
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(311),batch_id(361),batch_id(341),NULL,NULL,NULL,NULL,NULL,'remove','{}');
+  RAISE EXCEPTION 'LIVE_OFFERING_REMOVAL_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ v_original:=v_new;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),v_row,v_new,NULL,NULL,NULL,NULL,NULL,'remove','{}');
+ v_new:=(r->>'publishedId')::uuid;
+ IF EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND disciplina_id=v_subject)
+ OR NOT EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=v_original AND disciplina_id=v_subject)
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=v_subject)
+ THEN RAISE EXCEPTION 'REMOVE_LOST_HISTORY'; END IF;
+ -- Group publication needs at least two alternatives. Use the existing catalogue
+ -- entry exactly; no turma is created by this operation.
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,2,ARRAY[1,2,3],true,true,'complementar','create',
+ '{"nome":"Disciplina atómica","sigla":"DA","area":null,"isAvaliavel":true,"mode":"inherit_school","modelId":null,"baseId":null}'::jsonb);
+ v_new:=(r->>'publishedId')::uuid;
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_new,NULL,NULL,NULL,NULL,NULL,'group',
+ jsonb_build_object('group','escolha_teste','disciplineIds',jsonb_build_array(batch_id(320),v_subject)));
+ v_new:=(r->>'publishedId')::uuid;
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=v_new AND grupo_opcao_turma='escolha_teste' AND classificacao='optativa' AND NOT obrigatoria)<>2
+ OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(890) AND status='draft')
+ THEN RAISE EXCEPTION 'GROUP_NOT_ATOMIC'; END IF;
 END $test$;
 RESET ROLE;
 ROLLBACK;
