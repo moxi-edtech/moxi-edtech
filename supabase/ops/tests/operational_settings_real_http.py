@@ -83,3 +83,33 @@ opened=ok(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
 assert opened["janela_agendada"] and not opened["rematriculas_abertas"],opened
 assert sql(f"SELECT config_portal_admissao->>'ano_letivo_formais_aberto' FROM public.escolas WHERE id='{school}'")=="2027"
 print("PASS: signed intake and scheduled window")
+
+class_id,course,classe,subject,curriculum,matrix,link,professor_id,assessment=map(ident,range(201,210))
+sql(f"""INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id) VALUES('{class_id}','{school}','{course}','{classe}','{year}',2026,'{year}');
+INSERT INTO public.disciplinas_catalogo VALUES('{subject}','{school}','Matematica');
+INSERT INTO public.curso_curriculos VALUES('{curriculum}','{school}','{year}','published');
+INSERT INTO public.curso_matriz VALUES('{matrix}','{school}','{curriculum}','{subject}','{subject}',true,'{course}','{classe}');
+INSERT INTO public.professores VALUES('{professor_id}','{school}','{teacher_id}');
+INSERT INTO public.turma_disciplinas VALUES('{link}','{school}','{class_id}','{matrix}','{subject}','{professor_id}');
+INSERT INTO public.avaliacoes VALUES('{assessment}','{school}','{link}',1);
+INSERT INTO public.periodos_letivos VALUES('{school}','{year}','TRIMESTRE',1,current_date-60,current_date-1,now()-interval '1 day');""")
+now=datetime.now(timezone.utc)
+grant={"escola_id":school,"turma_id":class_id,"disciplina_id":subject,"disciplina_catalogo_id":subject,"trimestre":1,"user_id":teacher_id,"motivo":"Rectificacao autorizada","expira_em":(now+timedelta(hours=4)).isoformat(),"criado_por":director_id,"solicitado_por":None,"aprovado_por":director_id,"decidido_em":now.isoformat(),"ano_letivo_id":year,"status":"APROVADO","decisao_motivo":"Rectificacao autorizada"}
+path="/rest/v1/excecoes_pauta"
+deny(http(path,teacher,{**grant,"criado_por":teacher_id,"aprovado_por":teacher_id}))
+deny(http(path,director,{**grant,"user_id":foreign_id}))
+row=ok(http(path,director,grant))[0]
+items=ok(http(path+"?id=eq."+row["id"],teacher,method="GET"))
+assert len(items)==1 and items[0]["user_id"]==teacher_id
+deny(http(path+"?id=eq."+row["id"],foreign,method="GET"))
+ok(http("/rest/v1/notas",teacher,{"escola_id":school,"avaliacao_id":assessment,"nota":16}))
+now=datetime.now(timezone.utc).isoformat()
+revoked=ok(http(path+"?id=eq."+row["id"],director,{"status":"EXPIRADO","aprovado_por":director_id,"decidido_em":now,"decisao_motivo":"Revogado pela Direcao","expira_em":now},method="PATCH"))
+assert revoked[0]["status"]=="EXPIRADO"
+deny(http("/rest/v1/notas",teacher,{"escola_id":school,"avaliacao_id":assessment,"nota":17}))
+print("PASS: signed exception, beneficiary visibility, grade write and revocation")
+ok(http("/auth/v1/logout?scope=local",finance))
+deny(rpc("klasse_associar_agregado_lote_v1",finance,{**batch,"p_agregado_id":group}))
+deny(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
+deny(rpc("klasse_sugerir_irmaos_v1",finance,lookup))
+print("PASS: old signed token denied after real logout")
