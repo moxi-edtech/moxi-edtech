@@ -1,4 +1,4 @@
-# Faixa de decisões pendentes — primeira entrega
+# Faixa de decisões pendentes — entregas 1 e 2
 
 A faixa já existente dos comprovativos (AppShell) torna-se PortalActionBanner. Não substitui o sino, histórico, feeds, dashboards ou filas operacionais. Não há tabelas, migrations, triggers, novos canais Realtime ou alteração dos fluxos financeiros.
 
@@ -12,6 +12,14 @@ A faixa já existente dos comprovativos (AppShell) torna-se PortalActionBanner. 
 
 CI integral e typecheck; ensaio HTTP autenticado com dois tenants, mudanças de conta e papel, autorização das filas sob RLS real; concorrência de decisões e revogação; medição de requests (dashboard e páginas internas); verificação desktop/mobile e foco ao concluir última pendência. Não activar na produção sem estes gates.
 
-## Fora da primeira entrega
+## Segunda entrega
 
-Documentos que exigem aprovação, provas, fecho de caixa, divergências, descontos e propostas de horário: confirmar filas, estados exactos, autorização para decidir e workspaces canónicos antes de integrar. Não contar mera actividade ou pedidos concluídos. O portal institucional separado, caso activado, exige o seu próprio mapeamento de capacidades antes de reutilizar a faixa. Não altera o sino e nem a sua RLS.
+- Secretaria: documentos gratuitos pendentes, usando o total da RPC canónica documentos_aprovacoes_pagina; não duplicar pagamentos, emissão individual ou documentos tratados. Abre a aba Solicitações da Central de Documentos. A API existente passa a aceitar escola explícita e actor quando fornecido.
+- Pedagógico/Direcção: provas em revisão, com papéis exactos de provaAccess e modal existente pré-filtrado. Rascunhos, aprovadas e arquivadas ficam fora do contador.
+- Financeiro/Direcção: fechos declared de terceiros, usando os papéis de aprovação do expediente; respeitar a proibição de auto-aprovação (declared_by, fallback operador_id). Abre histórico de pendências no workspace existente. Divergência pertence à mesma decisão; não duplicar alerta.
+- Mesmo endpoint e ciclo de leitura por portal; o portal indica apresentação, nunca autorização. As decisões locais reconciliam o contador. Documentos reutilizam RPC paginada (devolve até dez itens internamente, só o total sai no resumo). A consulta existente do expediente e o hook de recebimentos permanecem; não prometer eliminação de todas as leituras duplicadas sem medir.
+- Renderização de linhas JSX em vez de array de refs, corrigindo a origem do erro de lint observado na primeira entrega.
+
+## Fora desta entrega
+
+Descontos/bolsas excepcionais e propostas de alteração de horário: não foi identificada uma fila canónica de decisão na main que permita ligá-los com segurança nesta ronda. Não inventar novos estados ou transformar sugestões/rascunhos em pendências. O portal institucional separado exige mapeamento e homologação das capacidades efectivas. Não altera o sino nem a sua RLS.
