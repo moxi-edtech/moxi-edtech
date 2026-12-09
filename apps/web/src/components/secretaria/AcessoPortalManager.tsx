@@ -138,6 +138,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
     setSubmitting(true);
     setActionMessage(null);
+    setLiberados([]);
     if (action === 'bloquear') setShowBlockModal(false);
     if (action === 'gerar') setShowDistributionModal(false);
 
@@ -171,11 +172,19 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
       }
 
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao processar ação');
+      const hasReleaseResults = action === 'gerar' && Array.isArray(json?.detalhes);
+      if ((!res.ok || !json?.ok) && !hasReleaseResults) throw new Error(json?.error || 'Falha ao processar ação');
 
       if (action === 'gerar') {
-        setLiberados(Array.isArray(json.detalhes) ? json.detalhes : []);
-        setActionMessage({ type: 'success', text: `${json.liberados} aluno(s) tiveram acesso liberado.` });
+        const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
+        setLiberados(detalhes.filter((item: any) => item.login && item.senha && ['activated', 'already_activated'].includes(item.status)));
+        const ready = detalhes.filter((item: any) => item.delivery_status === 'ready_to_print').length;
+        const queued = detalhes.filter((item: any) => item.delivery_status === 'queued').length;
+        const accepted = detalhes.filter((item: any) => item.delivery_status === 'email_accepted').length;
+        const needsReset = detalhes.filter((item: any) => item.delivery_status === 'requires_password_reset').length;
+        const failed = detalhes.filter((item: any) => ['activation_failed', 'not_eligible'].includes(item.status) || item.delivery_status === 'delivery_failed').length;
+        const summary = [`${json.liberados ?? 0} acesso(s) liberado(s).`, ready ? `${ready} pronto(s) para imprimir.` : '', queued ? `${queued} envio(s) WhatsApp em fila.` : '', accepted ? `${accepted} e-mail(s) aceito(s) para envio.` : '', needsReset ? `${needsReset} conta(s) já existente(s): use Redefinir senha se necessário.` : '', failed ? `${failed} operação(ões) não concluída(s).` : ''].filter(Boolean).join(' ');
+        setActionMessage({ type: json.ok ? 'success' : 'error', text: summary });
       } else if (action === 'reset-senha') {
         const credenciais = Array.isArray(json.resultados)
           ? json.resultados
@@ -610,8 +619,8 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                 <Key className="w-5 h-5 text-klasse-gold-900" />
               </div>
               <div>
-                <h3 className="font-bold text-foreground">Credenciais Geradas com Sucesso</h3>
-                <p className="text-xs text-muted-foreground font-medium">Os alunos agora podem acessar o portal com os dados abaixo.</p>
+                <h3 className="font-bold text-foreground">Credenciais disponíveis</h3>
+                <p className="text-xs text-muted-foreground font-medium">Entregue os dados abaixo apenas ao aluno ou encarregado autorizado.</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -622,7 +631,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                  onClick={() => window.print()}
                >
                  <Printer className="w-4 h-4 mr-2 text-klasse-gold-700 dark:text-klasse-gold-300" />
-                 Imprimir Slips
+                 Imprimir credenciais
                </Button>
                <Button variant="ghost" size="sm" className="rounded-xl text-muted-foreground" onClick={() => setLiberados([])}>
                  <X className="w-4 h-4" />
@@ -644,7 +653,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground font-medium">Senha:</span>
-                      <span className="font-mono font-bold text-foreground">{item.senha || "********"}</span>
+                      <span className="font-mono font-bold text-foreground">{item.senha}</span>
                     </div>
                   </div>
                   {item.status === "bi_missing" && (
