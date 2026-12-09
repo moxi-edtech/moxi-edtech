@@ -7,6 +7,16 @@ INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_i
 VALUES(batch_id(891),batch_id(1),batch_id(301),batch_id(890),batch_id(31),1,'published');
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
 VALUES(batch_id(892),batch_id(1),batch_id(301),batch_id(890),batch_id(320),batch_id(891),3,3,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true);
+-- Independent official components: both must survive any attempt to group them.
+INSERT INTO public.curriculum_preset_subjects(id,name,subject_type)
+VALUES(batch_id(895),'Língua Estrangeira','core'),(batch_id(896),'Língua Estrangeira II','core');
+INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id)
+VALUES(batch_id(897),batch_id(1),batch_id(301),'Classe dois componentes',batch_id(31));
+INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_id,version,status)
+VALUES(batch_id(898),batch_id(1),batch_id(301),batch_id(897),1,'published');
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,preset_subject_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
+SELECT batch_id(v.id),batch_id(1),batch_id(301),batch_id(897),d.id,batch_id(898),batch_id(v.preset),v.carga,v.carga,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true
+FROM (VALUES(899,895,3,320),(900,896,4,321)) v(id,preset,carga,subject) JOIN public.disciplinas_catalogo d ON d.id=batch_id(v.subject) AND d.escola_id=batch_id(1);
 INSERT INTO public.modelos_avaliacao(id,escola_id,tipo,is_default,curso_id,updated_at,componentes)
 VALUES(batch_id(893),batch_id(1),'trimestral',false,batch_id(301),now(),'{}'::jsonb),
 (batch_id(894),batch_id(2),'trimestral',false,NULL,now(),'{}'::jsonb);
@@ -15,6 +25,17 @@ SET LOCAL ROLE authenticated;
 DO $test$
 DECLARE r jsonb; v_new uuid; v_original uuid; v_subject uuid; v_row uuid; v_group_subject uuid; v_old_count integer; v_third uuid;
 BEGIN
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=batch_id(898))<>2 THEN RAISE EXCEPTION 'LANGUAGE_COMPONENT_FIXTURE_MISSING'; END IF;
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(897),NULL,batch_id(898),NULL,NULL,NULL,NULL,NULL,'group',
+   jsonb_build_object('group','lingua_estrangeira','disciplineIds',jsonb_build_array(batch_id(320),batch_id(321))));
+  RAISE EXCEPTION 'DISTINCT_LANGUAGE_COMPONENTS_COLLAPSED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_LANGUAGE_COMPONENTS_DISTINCT' THEN RAISE; END IF;
+ END;
+ IF EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(897) AND status='draft')
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=batch_id(898) AND obrigatoria AND grupo_opcao_turma IS NULL)<>2
+ THEN RAISE EXCEPTION 'LANGUAGE_COMPONENTS_ROLLBACK_FAILED'; END IF;
  r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),3,ARRAY[1,2,3],true,true,'core');
  IF r->>'unchanged'<>'true' THEN RAISE EXCEPTION 'NO_OP_CREATED_VERSION'; END IF;
  BEGIN
