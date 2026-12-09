@@ -121,7 +121,7 @@ fingerprint=before()
 def held_lock(statement):
     holder=subprocess.Popen(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
-        holder.stdin.write("BEGIN; "+statement+";\\n")
+        holder.stdin.write("BEGIN; "+statement+";\n")
         holder.stdin.flush()
         deadline=time.monotonic()+10
         while True:
@@ -130,7 +130,7 @@ def held_lock(statement):
             if ready and holder.stdout.readline().strip()=="LOCKED": break
         yield
     finally:
-        holder.communicate("ROLLBACK;\\n",timeout=10)
+        holder.communicate("ROLLBACK;\n",timeout=10)
         assert holder.returncode==0,"lock holder failed"
 
 def assert_conflict(result, expected_messages):
