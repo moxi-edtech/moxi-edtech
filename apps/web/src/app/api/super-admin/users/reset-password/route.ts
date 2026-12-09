@@ -42,6 +42,11 @@ export async function POST(request: Request) {
       const target=result.data as {user_id?:unknown;formation_link?:unknown;email?:unknown;security?:{auth_present?:unknown}}|null
       if(result.error||target?.user_id!==userId||target.formation_link!==false||target.security?.auth_present!==true)
         return NextResponse.json({ok:false,error:"Recuperação indisponível para esta identidade."},{status:result.error?.code==="42501"?403:409})
+      if(process.env.KLASSE_IDENTITY_CREDENTIALS==="true"){
+        const result=await callAuthAdminJob(request,"recoverIdentity",{actorId:current.id,userId}) as {accepted?:boolean};
+        if(result.accepted!==true)return NextResponse.json({ok:false,error:"Não foi possível confirmar o pedido de recuperação."},{status:503});
+        return NextResponse.json({ok:true},{headers:{"Cache-Control":"private, no-store"}});
+      }
       const auth=await callAuthAdminJob(request,"getUserById",{userId}) as {user?:{id?:string;email?:string}}
       const email=auth.user?.email?.trim().toLowerCase()
       if(auth.user?.id!==userId||!email||typeof target.email!=="string"||target.email.trim().toLowerCase()!==email)

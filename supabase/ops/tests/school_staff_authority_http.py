@@ -394,3 +394,37 @@ assert code==200 and res is True,(code,res)
 sql(f"delete from auth.sessions where user_id='{iactor}'")
 deny(*rpc("klasse_identity_admin_directory",at,{**directory,"p_portal":"admin"}))
 print("PASS signed JWT Identity Admin read-plane isolation, academic projection, opt-in, revocation")
+
+# Genuine GoTrue admin API, not a SQL-only Auth simulation.
+sql(f"update public.profiles set email_auth=email,email_real='separate-contact@example.invalid' where user_id='{itarget}'; insert into klasse_identity.domain_transition values('{ia}','identity_credentials','controlled')")
+email_next=f"changed-{uuid.uuid4().hex[:12]}@example.invalid"
+email_fail=f"failure-{uuid.uuid4().hex[:12]}@example.invalid"
+reserve={"p_user":itarget,"p_actor":sa,"p_expected":target_email,"p_new":email_next,"p_operation":uid()}
+deny(*rpc("klasse_identity_reserve_email_change",super_token,reserve))
+code,res=rpc("klasse_identity_reserve_email_change",service,reserve,service)
+assert code==200 and res is True,(code,res)
+code,res=rpc("klasse_identity_reserve_email_change",service,{**reserve,"p_new":email_fail,"p_operation":uid()},service)
+assert code>=400,(code,res)
+code,res=http(f"/auth/v1/admin/users/{itarget}",service,{"email":email_next,"email_confirm":True},method="PUT",key=service)
+assert code==200,(code,res)
+assert sql(f"select count(*) from public.profiles where user_id='{itarget}' and email='{email_next}' and email_auth=email and email_real='separate-contact@example.invalid'")=="1"
+assert sql(f"select count(*) from public.audit_logs where action='IDENTITY_EMAIL_CHANGED' and actor_id='{sa}' and entity_id='{itarget}'")=="1"
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+new_token=login(email_next,tpw)
+code,_=http("/auth/v1/token?grant_type=password",anon,{"email":target_email,"password":tpw})
+assert code>=400
+sql(f"alter table public.profiles add constraint fixture_email_failure check(email<>'{email_fail}')")
+code,res=rpc("klasse_identity_reserve_email_change",service,{**reserve,"p_expected":email_next,"p_new":email_fail,"p_operation":uid()},service)
+assert code==200 and res is True,(code,res)
+code,res=http(f"/auth/v1/admin/users/{itarget}",service,{"email":email_fail,"email_confirm":True},method="PUT",key=service)
+assert code>=400,(code,res)
+assert sql(f"select email from auth.users where id='{itarget}'")==email_next
+assert sql(f"select email from public.profiles where user_id='{itarget}'")==email_next
+sql(f"update public.profiles set telefone='+244 923 000 123' where user_id='{iactor}'")
+code,res=rpc("klasse_identity_resolve_numeric_login",service,{"p_identifier":"923000123"},service)
+assert code==200 and res["state"]=="ambiguous" and res["email"] is None,(code,res)
+sql(f"update public.profiles set telefone=null where user_id='{iactor}'")
+code,res=rpc("klasse_identity_resolve_numeric_login",service,{"p_identifier":"00244 923 000 123"},service)
+assert code==200 and res["state"]=="resolved" and res["email"]==email_next,(code,res)
+deny(*rpc("klasse_identity_resolve_numeric_login",super_token,{"p_identifier":"923000123"}))
+print("PASS real GoTrue email reservation and atomic mirror, failure rollback, normalized numeric resolver")
