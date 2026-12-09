@@ -132,7 +132,7 @@ test("admission conversion rejects misaligned 2026/27 decree before financial wr
   assert.match(source, /ACADEMIC_CALENDAR_YEAR_MISMATCH/);
   assert.match(source, /ACADEMIC_CALENDAR_NOT_CONFIGURED/);
   const preflight = source.indexOf("const decreeHealth = await inspectDecreeSync");
-  const canonicalRpc = source.indexOf("supabase.rpc('admissao_finalizar_matricula'");
+  const canonicalRpc = source.indexOf("rpc('admissao_checkout_financeiro_v1'");
   assert.ok(preflight > 0);
   assert.ok(canonicalRpc > preflight, "preflight must precede the enrollment/financial transaction");
 });

@@ -14,7 +14,7 @@ import { AI_WIDGET_ROLES } from "@/lib/roles/ai-roles";
 import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
+import { sidebarConfig, isAcademicSidebarItemVisible, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
 import { resolvePortalNavigationRole, resolveDirectionPresentation, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -70,7 +70,7 @@ function AcademicContextSync({
 
 const TOPBAR_LABELS: Record<SidebarRole, { title: string; subtitle: string }> = {
   superadmin: { title: "Super Admin", subtitle: "Painel central" },
-  admin: { title: "Direção", subtitle: "Portal do Diretor Geral" },
+  admin: { title: "Pedagógico", subtitle: "Portal pedagógico" },
   operacoes: { title: "Direção", subtitle: "Portal do Diretor Geral" },
   secretaria: { title: "Secretaria", subtitle: "Portal da secretaria" },
   financeiro: { title: "Financeiro", subtitle: "Portal financeiro" },
@@ -86,6 +86,7 @@ export default function AppShell({
   canManageConnect = false,
   canManageSecretaries = false,
   showAcademicYearRollover = false,
+  showPreviousAcademicYear = false,
   directionScope = null,
 }: {
   children: React.ReactNode;
@@ -94,6 +95,7 @@ export default function AppShell({
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
   showAcademicYearRollover?: boolean;
+  showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
 }) {
   const router = useRouter();
@@ -178,7 +180,7 @@ export default function AppShell({
     if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
     setReceivingCloseWarning(false); setReceivingModal(null);
   };
-  const receivingPath = navRole === "financeiro" ? "/financeiro/pagamentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
+  const receivingPath = navRole === "financeiro" ? "/financeiro/recebimentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
@@ -192,7 +194,7 @@ export default function AppShell({
     let items = (sidebarConfig[navRole] || []).filter(item =>
       (navRole === "superadmin" || item.label !== "KLASSE Connect" || canManageConnect) &&
       (item.href !== "/escola/[escolaId]/operacoes/funcionarios" || canManageSecretaries) &&
-      (!item.whenAcademicYearRollover || showAcademicYearRollover)
+      isAcademicSidebarItemVisible(item, showAcademicYearRollover, showPreviousAcademicYear)
     );
     
     if (
@@ -205,7 +207,7 @@ export default function AppShell({
     ) {
       items = items
         .map((item) => {
-          const children = item.children?.filter((child) => !child.whenAcademicYearRollover || showAcademicYearRollover).map((child) => {
+          const children = item.children?.filter((child) => isAcademicSidebarItemVisible(child, showAcademicYearRollover, showPreviousAcademicYear)).map((child) => {
             let href = child.href;
             if (href.includes("[escolaId]")) {
               if (!navEscolaId) return null;
@@ -256,7 +258,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId || staleDirectionScope) return;
@@ -387,7 +389,6 @@ export default function AppShell({
         }
 
         const badges: Record<string, string> = {};
-        if (json.candidaturasPendentes > 0) badges["/financeiro/candidaturas"] = String(Math.min(json.candidaturasPendentes, 99));
         if (json.cobrancasPendentes > 0) badges["/financeiro/radar"] = String(Math.min(json.cobrancasPendentes, 99));
 
         setFinanceBadges(badges);

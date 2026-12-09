@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
+  "20280128000500_admission_receiving_history.sql",
   // PR #623: exact receipt print metadata and audit writer, no fiscal activation.
   "20280128000400_receipt_print_attempt_authority.sql",
   // PR #612: exact incremental academic/setup snapshot; fiscal scan stays active.
@@ -441,6 +443,17 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
       }
+    }
+    if (name === "20280128000500_admission_receiving_history.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "b198a425facc5064003fc3723c854a92aeb96a5d7c4bb2af7cbe1dde2f199e6f") violations.push("Admission checkout migration differs from tested SQL: "+path);
+      // Validate the named RPC's actual CREATE header, not an arbitrary token
+      // in a comment, another function or its body. The byte hash still applies.
+      const checkoutDeclarations = [...executableSql.matchAll(/\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.admissao_checkout_financeiro_v1\s*\([^)]*\)\s*([\s\S]*?)\bAS\s+\$[a-z_0-9]*\$/gi)];
+      if (checkoutDeclarations.length !== 1 || !/^RETURNS\s+jsonb\s+LANGUAGE\s+plpgsql\s+SECURITY\s+INVOKER\s+SET\s+search_path\s*=\s*''\s*$/i.test(checkoutDeclarations[0]?.[1] ?? "")) {
+        violations.push("Admission checkout guard missing: effective SECURITY INVOKER RPC declaration with empty search_path: " + path);
+      }
+      for (const token of ["security_invoker=true","ADMISSION_CHECKOUT_BASELINE_DRIFT","ADMISSION_CHECKOUT_STALE_REVIEW","ADMISSION_CHECKOUT_LEDGER_TOTAL_MISMATCH","public.klasse_auth_session_live()","public.financeiro_settle_pagamento(","REVOKE ALL ON FUNCTION public.admissao_checkout_financeiro_v1"]) if (!executableSql.includes(token)) violations.push("Admission checkout guard missing: "+token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Admission checkout migration cannot directly rewrite records or bypass security: "+path);
     }
     if (name === "20280128000400_receipt_print_attempt_authority.sql") {
       if (createHash("sha256").update(content, "utf8").digest("hex") !== "a28db811cac259c07e205a337abd4fbc6940b8ccc9269a09048e49bc5d40d648") {

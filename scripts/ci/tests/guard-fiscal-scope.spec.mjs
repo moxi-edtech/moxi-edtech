@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 98 previously reviewed migrations + the SHA256-pinned receipt print migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 99);
+  // 99 previously reviewed migrations + the SHA256-pinned admission checkout migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 100);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -719,4 +719,33 @@ test("Receipt print authority is exactly pinned; fiscal freeze and authorization
     assert.ok(violations.some(x => x.includes("Fiscal/AGT activation")), extra);
   }
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000401_unreviewed.sql"])[0], /Unapproved database migration/);
+});
+
+test("Admission checkout is exactly pinned, fiscal freeze and write boundaries remain enforced", () => {
+  const path = "supabase/migrations/20280128000500_admission_receiving_history.sql";
+  const content = readFileSync(path, "utf8");
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(path.split("/").at(-1)));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Admission checkout migration differs")));
+  const declaration = /(\)\s+RETURNS jsonb LANGUAGE plpgsql )SECURITY INVOKER SET search_path=''( AS \$checkout\$)/;
+  assert.ok(declaration.test(content), "fixture must match the actual named RPC header");
+  const changed = content.replace(declaration, "$1SECURITY DEFINER SET search_path=''$2");
+  assert.notEqual(changed, content);
+  for (const candidate of [
+    changed,
+    "-- SECURITY INVOKER SET search_path=''\n" + changed,
+    "/* SECURITY INVOKER SET search_path='' */\n" + changed,
+    content.replace(declaration, "$1SECURITY INVOKER SET search_path=public$2"),
+    content.replace(declaration, "$1$2"),
+    content + "\n" + content.slice(content.indexOf("CREATE OR REPLACE FUNCTION public.admissao_checkout_financeiro_v1"), content.indexOf("DECLARE\n c public.candidaturas"))
+  ]) {
+    const violations = checkFiscalAndSchemaScope([path], () => candidate);
+    assert.ok(violations.some(x => x.includes("effective SECURITY INVOKER RPC declaration")), "effective header must fail");
+    assert.ok(violations.some(x => x.includes("Admission checkout migration differs")), "hash must fail independently");
+  }
+  for (const extra of ["UPDATE public.pagamentos SET valor_pago=0;", "DELETE FROM public.matriculas;", "ALTER TABLE public.pagamentos DISABLE ROW LEVEL SECURITY;"]) {
+    assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n" + extra).some(x => x.includes("cannot directly rewrite records or bypass security")), extra);
+  }
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000501_unreviewed.sql"])[0], /Unapproved database migration/);
 });

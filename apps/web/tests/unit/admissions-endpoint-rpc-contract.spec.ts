@@ -18,7 +18,7 @@ test('efetivar matrícula usa a folha, endpoint e RPC canónica', () => {
   assert.match(conversion, /turma_id: academic\.turmaId/);
   assert.match(conversion, /onSuccess\(json\.matricula_id\)/);
   const api = route('convert');
-  assert.match(api, /supabase\.rpc\('admissao_finalizar_matricula'/);
+  assert.match(api, /rpc\('admissao_checkout_financeiro_v1'/);
   for (const param of ['p_escola_id:', 'p_candidatura_id:', 'p_turma_id:', 'p_pagamento:', 'p_idempotency_key:', 'p_observacao:', 'p_override_capacidade:', 'p_override_motivo:']) {
     assert.ok(api.includes(param), param);
   }
@@ -30,10 +30,16 @@ test('efetivar matrícula usa a folha, endpoint e RPC canónica', () => {
 
 test('o endpoint financeiro separa pagamento do recibo e mantém idempotência', () => {
   const api = route('convert');
-  assert.match(api, /rpc\("financeiro_registrar_pagamentos_secretaria_batch"/);
-  assert.match(api, /rpc\("financeiro_registrar_pagamento_secretaria"/);
+  const sql=readFileSync("../../supabase/migrations/20280128000500_admission_receiving_history.sql","utf8");
+  assert.match(sql,/public\.admissao_finalizar_matricula\(p_escola_id,p_candidatura_id,p_turma_id/);
+  assert.match(sql,/public\.financeiro_registrar_pagamentos_secretaria_batch\(/);
+  assert.match(sql,/public\.financeiro_registrar_pagamento_secretaria\(/);
+  assert.match(sql,/public\.financeiro_settle_pagamento\(/);
+  assert.doesNotMatch(api,/rpc\("financeiro_registrar_pagamento/);
+  assert.match(api,/p_confirm_receiving: confirm_receiving/);
+  assert.match(api,/p_revision: confirm_receiving \? receiving_revision : candidatura\.updated_at/);
   assert.match(api, /rpc\('emitir_recibo_servicos'/);
-  assert.match(api, /idempotencyKey\}:pagamento/);
+  assert.match(sql,/fk:=k\|\|':pagamento'/);
   assert.match(api, /pagamento_id: pagamento\?\.id \?\? null/);
   assert.match(api, /status: 'pending'/);
 });

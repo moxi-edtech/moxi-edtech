@@ -227,7 +227,7 @@ export default function CalendarioPage() {
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-8`}>
       <DashboardHeader title="Calendário escolar" description="Agenda académica e eventos da escola."
-        breadcrumbs={[{ label: "Início", href: "/" }, { label: operacoes ? "Operações" : "Secretaria", href: portalHref }, { label: "Calendário" }]}
+        breadcrumbs={[{ label: "Início", href: "/" }, { label: operacoes ? "Direção" : "Secretaria", href: portalHref }, { label: "Calendário" }]}
         actions={<button ref={triggerRef} type="button" className={primaryClass} aria-haspopup="dialog" aria-expanded={open} disabled={loading || Boolean(error) || !effectiveYearId} onClick={() => { setNotice(""); setOpen(true); }}><Plus className="size-4" aria-hidden="true" /> Novo evento</button>}
       />
 

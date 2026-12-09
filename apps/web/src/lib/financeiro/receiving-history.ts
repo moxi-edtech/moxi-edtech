@@ -2,10 +2,11 @@ export type ReceivingPeriod = "all" | "today" | "week" | "month" | "custom";
 export type ReceivingPeriodFilter = { period: ReceivingPeriod; from?: string; to?: string };
 export type ReceivingHistoryState = "approved" | "rejected" | "other" | "mixed";
 export type ReceivingHistoryRow = {
- pagamento_id:string; escola_id:string; aluno_id:string; aluno_nome:string;
- tipo_entidade:"mensalidade"|"servico"; quantidade_itens:number; valor_declarado:number;
+ pagamento_id:string; escola_id:string; aluno_id:string|null; aluno_nome:string;
+ tipo_entidade:"mensalidade"|"servico"|"matricula"; quantidade_itens:number; valor_declarado:number|null;
  competencias:string[]|null; servico_nome:string|null; reference:string|null;
  enviado_em:string|null; decidido_em:string|null; registado_em:string; estado:ReceivingHistoryState;
+ candidatura_id?:string|null; proof_available?:boolean;
 };
 const formatDate = new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"});
 function angolaDay(now: Date) {

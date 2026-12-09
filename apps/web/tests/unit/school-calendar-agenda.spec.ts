@@ -25,7 +25,7 @@ test("calendar keeps scoped filters and prevents concurrent reads and duplicate 
   assert.match(ui, /ano_letivo_id: effectiveYearId/);
   assert.match(ui, /fim_at: fimAt \|\| null/);
   assert.match(ui, /fimAt < inicioAt/);
-  assert.match(ui, /operacoes \? "Operações" : "Secretaria"/);
+  assert.match(ui, /operacoes \? "Direção" : "Secretaria"/);
 });
 
 test("civil-day events respect inclusive Luanda dates and midnight transitions", () => {

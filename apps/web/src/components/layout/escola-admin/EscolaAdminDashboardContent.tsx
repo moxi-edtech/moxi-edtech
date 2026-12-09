@@ -451,7 +451,7 @@ export default function EscolaAdminDashboardContent({
       <motion.div variants={itemVariants} className="flex items-start justify-between gap-4">
         <div>
           <h1 className={isOperacoes ? "text-2xl font-semibold tracking-tight text-foreground" : "text-2xl font-black leading-none tracking-tight text-foreground min-[1700px]:text-3xl"}>
-            {isOperacoes ? "Operações" : dashboardTitle}
+            {isOperacoes ? "Direção" : dashboardTitle}
           </h1>
           {isOperacoes ? (
             <p className="mt-1 text-sm text-muted-foreground">{escolaNome || "Visão geral da escola"}</p>
