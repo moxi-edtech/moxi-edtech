@@ -47,7 +47,8 @@ type Props = {
 type PainelId = "aulas" | "planos" | "reabertura" | "foco" | "graficos";
 
 export default function OperacoesPainelHub(props: Props) {
-  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}`} {...props} />;
+  const shared = useSharedAcademicActions();
+  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
 }
 
 function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
