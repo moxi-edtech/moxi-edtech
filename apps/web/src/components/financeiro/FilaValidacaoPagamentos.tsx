@@ -26,15 +26,16 @@ interface FilaValidacaoPagamentosProps {
   closeGuardRef?: MutableRefObject<(() => boolean) | null>;
   initialCandidaturaId?: string;
   initialEntity?: EntityFilter;
+  initialPaymentId?: string;
 }
 
-export function FilaValidacaoPagamentos({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity }: FilaValidacaoPagamentosProps) {
+export function FilaValidacaoPagamentos({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity, initialPaymentId }: FilaValidacaoPagamentosProps) {
   const localGuard=useRef<(() => boolean)|null>(null);
   const guard=closeGuardRef??localGuard;
-  return <div id="recebimentos"><ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<FilaValidacaoScope key={escolaId+":"+(initialCandidaturaId??"")} escolaId={escolaId} closeGuardRef={guard} initialCandidaturaId={initialCandidaturaId} initialEntity={initialEntity}/>}/></div>;
+  return <div id="recebimentos"><ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<FilaValidacaoScope key={escolaId+":"+(initialCandidaturaId??"")+":"+(initialPaymentId??"")} escolaId={escolaId} closeGuardRef={guard} initialCandidaturaId={initialCandidaturaId} initialEntity={initialEntity} initialPaymentId={initialPaymentId}/>}/></div>;
 }
 
-function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity }: FilaValidacaoPagamentosProps) {
+function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity, initialPaymentId }: FilaValidacaoPagamentosProps) {
   const [pagamentos, setPagamentos] = useState<UnifiedReceivingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -84,7 +85,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
       setPagamentos([]);
     }
     try {
-      const result = await getUnifiedReceivingQueue(escolaId,{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId});
+      const result = await getUnifiedReceivingQueue(escolaId,{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId,paymentId:initialPaymentId});
       const data = result.rows;
       const normalized = (Array.isArray(data) ? data : []).map((row): UnifiedReceivingRow => {
         if(row.tipo_entidade==="matricula") return row;
@@ -124,7 +125,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
     } finally {
       if (requestId === requestSequence.current && activeSchool.current === escolaId) {setLoading(false);setRefreshing(false);}
     }
-  }, [escolaId,page,debouncedQuery,entityFilter,period,candidaturaId]);
+  }, [escolaId,page,debouncedQuery,entityFilter,period,candidaturaId,initialPaymentId]);
 
   useEffect(() => {
     setApprovalTarget(null);
