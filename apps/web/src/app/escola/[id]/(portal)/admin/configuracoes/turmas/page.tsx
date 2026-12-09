@@ -85,6 +85,8 @@ type DisciplinaItem = {
   entra_no_horario?: boolean | null;
   avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
   avaliacao_disciplina_id?: string | null;
+  avaliacao_modelo_id?: string | null;
+  modelo_excecao_id?: string | null;
   status_completude?: string | null;
   curriculo_status?: string | null;
   matrix_ids: string[];
@@ -181,6 +183,8 @@ export default function TurmasConfiguracoesPage() {
   const modalRequest = useRef(0);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
+  const [evaluationModels,setEvaluationModels]=useState<{id:string;nome:string;curso_id:string|null}[]>([]);
+  useEffect(()=>{if(!disciplinaModalOpen||!escolaId)return;const controller=new AbortController();setEvaluationModels([]);void fetch(`/api/escolas/${escolaId}/modelos-avaliacao?tipo=trimestral&limit=100`,{cache:"no-store",signal:controller.signal}).then(async res=>{const j=await res.json();if(!controller.signal.aborted&&res.ok&&j.ok===true&&Array.isArray(j.data))setEvaluationModels(j.data);}).catch(()=>undefined);return()=>controller.abort();},[disciplinaModalOpen,escolaId]);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
   const [disciplinaEditing, setDisciplinaEditing] = useState<DisciplinaForm | null>(null);
   const [disciplinaEditingMatrixIds, setDisciplinaEditingMatrixIds] = useState<string[]>([]);
@@ -309,6 +313,8 @@ export default function TurmasConfiguracoesPage() {
           entra_no_horario: item.entra_no_horario ?? null,
           avaliacao_mode_key: item.avaliacao_mode ?? null,
           avaliacao_disciplina_id: item.avaliacao_disciplina_id ?? null,
+          avaliacao_modelo_id: item.avaliacao_modelo_id ?? null,
+          modelo_excecao_id: item.modelo_excecao_id ?? null,
           status_completude: item.status_completude ?? null,
           curriculo_status: incomingStatus,
           matrix_ids: [] as string[], // Explicitly cast to string[]
@@ -729,6 +735,7 @@ export default function TurmasConfiguracoesPage() {
         mode: disciplina.avaliacao_mode_key ?? (disciplina.avaliacao_mode === "personalizada" ? "custom" : "inherit_school"),
         base_id: disciplina.avaliacao_disciplina_id ?? null,
       },
+      modelo_excecao_id: disciplina.modelo_excecao_id ?? disciplina.avaliacao_modelo_id ?? null,
       area: disciplina.area ?? null,
       programa_texto: null,
       class_ids: disciplina.class_ids ?? [],
@@ -741,40 +748,41 @@ export default function TurmasConfiguracoesPage() {
   // The atomic writer is deliberately restricted to an existing official
   // ordinary subject. Never silently fall back to a two-request mutation
   // after an atomic request fails or its result cannot be confirmed.
-  const atomicEditSelected = atomicEditEnabled && disciplinaModalMode === "edit" &&
-    Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d => d.id === disciplinaEditing.id && d.curriculo_status === "published"));
-  const handleAtomicEdit = async (payload: DisciplinaForm) => {
-    if (!escolaId || !selectedCursoId || !disciplineClassId || !anoLetivo?.id || !disciplinaEditing?.id) throw new Error("Seleccione a disciplina e a classe.");
-    const source = ctx?.disciplinas?.find(d => d.id === disciplinaEditing.id && d.class_ids?.includes(disciplineClassId));
-    if (!source || source.curriculo_status !== "published") throw new Error("Actualize o currículo antes de aplicar.");
-    if (payload.nome !== disciplinaEditing.nome || payload.codigo !== disciplinaEditing.codigo ||
-        (payload.area ?? null) !== (disciplinaEditing.area ?? null) ||
-        payload.is_avaliavel !== disciplinaEditing.is_avaliavel ||
-        payload.avaliacao.mode !== "inherit_school" || disciplinaEditing.avaliacao.mode !== "inherit_school" ||
-        source.grupo_opcao_turma || payload.grupo_opcao_turma != null ||
-        (payload.class_ids && (payload.class_ids.length !== 1 || payload.class_ids[0] !== disciplineClassId))) {
-      throw new Error("Esta configuração exige revisão curricular. Nenhuma alteração foi aplicada.");
+  const officialClass = curriculos.find(c=>c.curso_id===selectedCursoId&&c.classe_id===disciplineClassId&&c.ano_letivo_id===anoLetivo?.id&&c.status==="published");
+  const atomicEditSelected = atomicEditEnabled && Boolean(officialClass) && (disciplinaModalMode==="create" ||
+    Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d=>d.id===disciplinaEditing.id&&d.curriculo_status==="published")));
+  const mutationLock=useRef(false);
+  const performAtomicMutation=async (body:Record<string,unknown>)=>{
+    if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!officialClass)throw new Error("Actualize o currículo e seleccione a classe.");
+    if(mutationLock.current)throw new Error("Uma alteração está em curso.");
+    const courseId=selectedCursoId;mutationLock.current=true;setModalActionLoading(true);
+    try{
+      const res=await fetch(`/api/escolas/${escolaId}/disciplinas/atomic-edit`,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,...body})});
+      const json=await res.json().catch(()=>null);
+      if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
+      invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
+      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
+      catch{error("Actualize a página para consultar o currículo actualizado.");}
+    }finally{mutationLock.current=false;setModalActionLoading(false);}
+  };
+  const handleAtomicEdit=async(payload:DisciplinaForm)=>{
+    if(!disciplineClassId)throw new Error("Seleccione a classe.");
+    if(payload.class_ids&&(payload.class_ids.length!==1||payload.class_ids[0]!==disciplineClassId))throw new Error("Seleccione apenas a classe actual.");
+    const source=ctx?.disciplinas?.find(d=>d.id===disciplinaEditing?.id&&d.class_ids?.includes(disciplineClassId));
+    const current=ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId)&&d.curriculo_status==="published");
+    const curriculumId=disciplinaModalMode==="create"?current?.curriculoId:source?.curriculoId;
+    if(!curriculumId)throw new Error("Actualize o currículo antes de aplicar.");
+    const evaluation={mode:payload.avaliacao.mode,modelId:payload.avaliacao.mode==="custom"?payload.modelo_excecao_id??null:null,baseId:payload.avaliacao.mode==="inherit_disciplina"?payload.avaliacao.base_id??null:null};
+    const fields={curriculumId,carga:payload.carga_horaria_semanal,periodos:payload.periodos_ativos,horario:payload.entra_no_horario,media:payload.conta_para_media_med,classificacao:payload.classificacao,evaluation};
+    if(payload.grupo_opcao_turma!==undefined)throw new Error("Para alterar as alternativas, utilize Escolhas da turma.");
+    if(disciplinaModalMode==="create"){
+      await performAtomicMutation({action:"create",...fields,nome:payload.nome,sigla:payload.codigo,area:payload.area??null,isAvaliavel:payload.is_avaliavel});return;
     }
-    const courseId = selectedCursoId;
-    const res = await fetch(`/api/escolas/${escolaId}/disciplinas/atomic-edit`, {
-      method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({cursoId: courseId, classeId: disciplineClassId, anoLetivoId: anoLetivo.id,
-        matrixId: source.id, curriculumId: source.curriculoId, carga: payload.carga_horaria_semanal,
-        periodos: payload.periodos_ativos, horario: payload.entra_no_horario,
-        media: payload.conta_para_media_med, classificacao: payload.classificacao}),
-    });
-    const json = await res.json().catch(()=>null);
-    if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
-    invalidateSetupStateCache(escolaId);
-    setPublicationFollowUp(json.data?.followUp ?? null);
-    success(json.data?.unchanged ? "Não há alterações por aplicar." : "Alterações aplicadas.");
-    try {
-      const disciplinas = await fetchCourseDisciplinas(courseId);
-      setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);
-      await fetchCurriculoStatus();
-    } catch {
-      error("Actualize a página para consultar o currículo actualizado.");
-    }
+    if(!source||!disciplinaEditing||source.curriculo_status!=="published"||payload.nome!==disciplinaEditing.nome||payload.codigo!==disciplinaEditing.codigo||
+      (payload.area??null)!==(disciplinaEditing.area??null)||payload.is_avaliavel!==disciplinaEditing.is_avaliavel)throw new Error("A identidade partilhada da disciplina não pode ser alterada nesta classe.");
+    await performAtomicMutation({action:"edit",...fields,matrixId:source.id});
   };
 
   const handleSaveDisciplina = async (payload: DisciplinaForm) => {
@@ -931,6 +939,10 @@ export default function TurmasConfiguracoesPage() {
     const matrixIds = disciplina?.matrix_ids ?? [];
     if (!matrixIds.length) return;
     try {
+      if(atomicEditEnabled&&disciplina?.curriculo_status==="published"){
+        if(matrixIds.length!==1||!disciplina.class_ids?.includes(disciplineClassId??""))throw new Error("Seleccione a classe.");
+        await performAtomicMutation({action:"remove",matrixId:disciplina.id,curriculumId:disciplina.curriculoId});return;
+      }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -1625,6 +1637,7 @@ export default function TurmasConfiguracoesPage() {
         submitLabel={atomicEditSelected ? "Aplicar alterações" : "Guardar alterações"}
         mode={disciplinaModalMode}
         initial={disciplinaEditing}
+        avaliacaoModelos={evaluationModels.filter(m=>!m.curso_id||m.curso_id===selectedCursoId)}
         existingCodes={visibleDisciplines.map((d) => d.codigo)}
         existingNames={visibleDisciplines.map((d) => d.nome)}
         existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
@@ -1672,8 +1685,8 @@ export default function TurmasConfiguracoesPage() {
                   </div>
                 </div>)}
               </section>)}
-              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
-              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
+              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Escolhas da turma</button>}
+              {choiceEditorOpen && <CurricularChoiceEditor submitLabel={atomicEditEnabled&&officialClass?"Aplicar alterações":"Guardar escolha"} key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); if(atomicEditEnabled&&officialClass){await performAtomicMutation({action:"group",curriculumId:visibleDisciplines[0].curriculoId,group,disciplineIds:ids});return;} const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
               {visibleDisciplines.length > 0 && filteredDisciplines.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina corresponde à pesquisa.</p>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </fieldset>

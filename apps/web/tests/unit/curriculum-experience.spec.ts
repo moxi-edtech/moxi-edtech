@@ -70,3 +70,13 @@ test("single drawer embeds the discipline editor and gates atomic edits",()=>{
  assert.match(candidate,/OWNER TO klasse_curriculum_writer/);
  assert.match(candidate,/status='draft'/);
 });
+
+test("the gated atomic class writer covers creation removal groups and evaluation settings",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/atomic-edit/route.ts","utf8");
+ for(const action of ["create","edit","remove","group"]){assert.ok(candidate.includes("'"+action+"'"));assert.ok(api.includes('z.literal("'+action+'")'));assert.ok(page.includes('action:"'+action+'"'));}
+ assert.match(candidate,/CURRICULO_REMOVAL_REVIEW_REQUIRED/);assert.match(candidate,/CURRICULO_EVALUATION_REVIEW_REQUIRED/);
+ assert.match(candidate,/ON CONFLICT\(escola_id,nome_norm\) DO NOTHING/);assert.match(candidate,/curso_curriculo_id=v_draft_id/);
+ assert.match(candidate,/curriculo_publish_atomic_v2\(p_escola_id,p_curso_id,p_ano_letivo_id,v_version,false,p_classe_id\)/);
+ assert.match(page,/mutationLock.current=true/);
+});

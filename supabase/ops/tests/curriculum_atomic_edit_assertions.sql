@@ -2,7 +2,7 @@
 -- Disposable PG17; installed canonical bodies and boundary, synthetic data.
 BEGIN;
 INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id)
-VALUES(batch_id(890),batch_id(1),batch_id(301),'10',batch_id(31));
+VALUES(batch_id(890),batch_id(1),batch_id(301),'Classe teste atómica',batch_id(31));
 INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_id,version,status)
 VALUES(batch_id(891),batch_id(1),batch_id(301),batch_id(890),batch_id(31),1,'published');
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
@@ -41,7 +41,7 @@ BEGIN
  BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),5,ARRAY[1,2,3],true,true,'core');
   RAISE EXCEPTION 'STALE_SOURCE_ACCEPTED';
- EXCEPTION WHEN check_violation THEN NULL; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $test$;
 RESET ROLE;
 ROLLBACK;

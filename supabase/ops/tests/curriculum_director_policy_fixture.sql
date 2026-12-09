@@ -6,6 +6,7 @@ CREATE FUNCTION internal.raa_offering_assessment_type_v1(uuid,uuid) RETURNS text
 GRANT USAGE ON SCHEMA internal TO authenticated;
 ALTER TABLE public.turmas ADD COLUMN IF NOT EXISTS session_id uuid, ADD COLUMN IF NOT EXISTS opcoes_curriculares_turma jsonb DEFAULT '{}';
 ALTER TABLE public.classes ADD COLUMN carga_horaria_semanal integer, ADD COLUMN min_disciplinas_core integer;
+ALTER TABLE public.disciplinas_catalogo ADD COLUMN IF NOT EXISTS sigla text, ADD COLUMN IF NOT EXISTS area text;
 CREATE TABLE public.modelos_avaliacao(id uuid,escola_id uuid,tipo text,is_default boolean,curso_id uuid,updated_at timestamptz,componentes jsonb);
 GRANT SELECT ON public.modelos_avaliacao TO authenticated;
 CREATE FUNCTION public.sum_component_pesos(jsonb) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$ SELECT 100::numeric $$;
