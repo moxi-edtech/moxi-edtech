@@ -26,8 +26,8 @@ test("summary is read-only, checks current actor and school role and counts only
   assert.match(route, /guard\.user\.id !== actor/);
   assert.match(route, /resolveEscolaIdForUser\(supabase, guard\.user\.id, school\)/);
   assert.match(route, /guard\.requireRoleInSchool/);
-  assert.equal((route.match(/count: "exact", head: true/g) ?? []).length, 2);
-  assert.equal((route.match(/\.eq\("escola_id", escolaId\)/g) ?? []).length, 2);
+  assert.equal((route.match(/count: "exact", head: true/g) ?? []).length, 4);
+  assert.equal((route.match(/\.eq\("escola_id", escolaId\)/g) ?? []).length, 5);
   assert.match(route, /\.eq\("status", "PENDENTE"\)/);
   assert.match(route, /\.eq\("status", "enviado"\)/);
   assert.doesNotMatch(route, /export async function (POST|PATCH|DELETE)|service_role/);
@@ -40,7 +40,7 @@ test("one upper banner uses existing workspaces, no history or new Realtime chan
   const hook = source("components/layout/klasse/useAcademicActionSummary.ts");
   const hub = source("components/layout/operacoes/useOperacoesPendencias.ts");
   assert.equal((shell.match(/<PortalActionBanner /g) ?? []).length, 1);
-  assert.match(surface, /if \(!actions.length\) return null/);
+  assert.match(surface, /if \(!hasActions\) return null/);
   assert.match(shell, /reopenCount > 0/);
   assert.match(shell, /plansCount > 0/);
   assert.match(shell, /<ReaberturaWorkspace[\s\S]*escolaId=\{academic.counts.escolaId\}/);
@@ -65,4 +65,39 @@ test("the scoped review does not include returned plans and guards concurrent ap
   const reopen = source("app/api/secretaria/notas/reabertura/route.ts");
   assert.equal((reopen.match(/actor !== auth\.user\.id/g) ?? []).length, 2);
   assert.match(reopen, /\.eq\("status", parsed.data.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"\)/);
+});
+
+test("document decisions reuse the canonical approval RPC and exclude paid workflows", () => {
+  const route = source("app/api/portal-actions/academic/route.ts");
+  assert.match(route, /portal === "secretaria"/);
+  assert.match(route, /K12_DOCUMENTOS_ROLE_GROUP/);
+  assert.match(route, /rpc\("documentos_aprovacoes_pagina"/);
+  const shell = source("components/layout/klasse/AppShell.tsx");
+  assert.match(shell, /\/secretaria\/documentos\?tab=solicitacoes/);
+  const workspace = source("components/secretaria/SecretariaDocumentosWorkspace.tsx");
+  assert.match(workspace, /search\?\.get\("tab"\)/);
+  assert.equal((workspace.match(/<DocumentosAprovacoesQueue /g) ?? []).length, 1);
+});
+
+test("exams are restricted to review state and role; the existing modal opens prefiltered", () => {
+  const route = source("app/api/portal-actions/academic/route.ts");
+  assert.match(route, /PROVA_REVIEW_ROLES\.includes\(role\)/);
+  assert.match(route, /\.eq\("estado", "em_revisao"\)/);
+  const shell = source("components/layout/klasse/AppShell.tsx");
+  assert.match(shell, /<ProvasReviewModal[^>]*initialReview/);
+  const workspace = source("components/provas/ProvasWorkspace.tsx");
+  assert.match(workspace, /initialReview \? \{ estado: "em_revisao" \}/);
+});
+
+test("cash count excludes own declarations and only includes declared fechos", () => {
+  const route = source("app/api/portal-actions/academic/route.ts");
+  assert.match(route, /APPROVE_ROLES\.includes\(role\)/);
+  assert.match(route, /\.eq\("status", "declared"\)/);
+  assert.match(route, /declared_by\.neq\.\$\{actor\},and\(declared_by\.is\.null,operador_id\.neq\.\$\{actor\}\)/);
+  const shell = source("components/layout/klasse/AppShell.tsx");
+  assert.match(shell, /\/operacoes\/fecho-diario\?view=pendencias/);
+  assert.match(shell, /\/financeiro\/fecho-diario\?view=pendencias/);
+  for (const path of ["components/secretaria/DocumentosAprovacoesQueue.tsx", "components/secretaria/ExpedienteWorkspace.tsx", "components/provas/ProvasWorkspace.tsx"]) {
+    assert.match(source(path), /klasse:portal-decision-updated/);
+  }
 });
