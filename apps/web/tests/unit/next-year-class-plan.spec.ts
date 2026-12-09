@@ -7,7 +7,7 @@ import { sidebarConfig } from "../../src/lib/sidebarNav";
 const row = { classe_id: "12345678-1234-4234-8234-123456789012", nome: "10.ª A", turno: "Manhã", sala: "12", vagas: 38 };
 
 test("only school and finance administrators have class planning in K12", () => {
-  for (const r of ["admin_escola", "admin", "staff_admin", "admin_financeiro"]) assert.equal(canPrepareSchoolClasses(r, "k12"), true);
+  for (const r of ["admin_escola", "admin", "staff_admin", "admin_financeiro", "diretor"]) assert.equal(canPrepareSchoolClasses(r, "k12"), true);
   for (const r of ["secretaria", "admin_secretaria", "financeiro", "professor", "aluno"]) assert.equal(canPrepareSchoolClasses(r, "k12"), false);
   assert.equal(canPrepareSchoolClasses("admin", "formacao"), false);
   assert.equal(canPrepareSchoolClasses("admin", null), false);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CLASS_PLAN_ROLES = ["admin_escola", "admin", "staff_admin", "admin_financeiro"] as const;
+export const CLASS_PLAN_ROLES = ["admin_escola", "admin", "staff_admin", "admin_financeiro", "diretor"] as const;
 export function canPrepareSchoolClasses(role: unknown, tenantType: unknown): boolean {
   return tenantType === "k12" && typeof role === "string" && CLASS_PLAN_ROLES.some((r) => r === role.trim().toLowerCase());
 }

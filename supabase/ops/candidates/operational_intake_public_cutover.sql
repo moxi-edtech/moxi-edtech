@@ -8,9 +8,9 @@ DECLARE v_actor uuid:=auth.uid(); v_active integer; v_year uuid; v_config jsonb;
  v_readiness jsonb; v_window uuid; v_year_end date;
  v_cutover jsonb; v_cutover_day date; v_formal_open boolean; v_public_scheduled boolean:=false;
 BEGIN
- IF v_actor IS NULL OR NOT public.klasse_auth_session_live()
+ IF v_actor IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
  OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
- OR NOT public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','diretor'])
+ OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','diretor']),false)
  THEN RAISE EXCEPTION 'INTAKE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_data_inicio IS NULL OR p_data_fim IS NULL OR p_data_fim<=p_data_inicio OR p_data_fim<=now()
  THEN RAISE EXCEPTION 'INTAKE_DATES_INVALID' USING ERRCODE='22023'; END IF;

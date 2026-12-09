@@ -19,13 +19,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_plan public.school_next_year_class_plans;
 BEGIN
-  IF NOT coalesce(public.klasse_auth_session_live(), false)
+  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.klasse_auth_session_live(), false)
     OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
     OR NOT EXISTS (
       SELECT 1 FROM public.escola_users e JOIN public.profiles p ON p.user_id = e.user_id
       WHERE e.escola_id = p_escola_id AND e.user_id = auth.uid() AND p.deleted_at IS NULL
         AND e.tenant_type = 'k12'
-        AND lower(trim(coalesce(e.papel, e.role))) IN ('admin_escola','admin','staff_admin','admin_financeiro')
+        AND lower(trim(coalesce(e.papel::text, e.role::text))) IN ('admin_escola','admin','staff_admin','admin_financeiro','diretor')
     )
   THEN RAISE EXCEPTION 'PLAN_FORBIDDEN' USING ERRCODE = '42501'; END IF;
 

@@ -156,7 +156,7 @@ export default function FluxosConfiguracaoPage() {
   return (
     <ConfigSystemShell escolaId={escolaParam} title="Matrículas e notas"
       subtitle="Regras para novos pedidos e atalhos para as operações da escola."
-      menuItems={buildConfigMenuItems(base)} showInternalMenu={false} embedded backHref={base}>
+      menuItems={buildConfigMenuItems(base)} showInternalMenu={false} compact embedded backHref={base}>
       <section aria-labelledby="fluxos-matriculas" className="mb-6 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

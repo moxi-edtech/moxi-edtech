@@ -4,6 +4,9 @@ on:
     paths:
       - 'supabase/ops/candidates/operational_settings_*.sql'
       - 'supabase/ops/candidates/operational_intake_public_cutover.sql'
+      - 'supabase/ops/candidates/operational_next_year_class_plan.sql'
+      - 'supabase/ops/tests/operational_class_plan_concurrency.py'
+      - 'supabase/migrations/*_school_operational_governance.sql'
       - 'supabase/ops/tests/operational_settings_*_pg17.sql'
       - '.github/workflows/operational-settings-pg17.yml'
       - 'supabase/scripts/build_operational_settings_migration.py'
@@ -63,3 +66,6 @@ jobs:
           set -euo pipefail
           psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
           psql -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/operational_settings_${CONTRACT}_pg17.sql"
+          if [ "$CONTRACT" = "intake_public_cutover" ]; then
+            python3 supabase/ops/tests/operational_class_plan_concurrency.py
+          fi
