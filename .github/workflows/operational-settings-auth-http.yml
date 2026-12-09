@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*_operational_school_settings.sql'
+      - 'supabase/migrations/*_family_lookup_auth_schema_compatibility.sql'
+      - 'supabase/ops/candidates/family_lookup_auth_schema_compatibility.sql'
+      - 'supabase/scripts/build_family_lookup_auth_migration.py'
       - 'supabase/ops/tests/operational_settings_real_http*'
       - '.github/workflows/operational-settings-auth-http.yml'
   workflow_dispatch:
@@ -19,6 +22,16 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0
+      - name: Generate or verify the exact forward-only compatibility migration
+        run: |
+          set -euo pipefail
+          python3 supabase/scripts/build_family_lookup_auth_migration.py
+          node scripts/ci/check-supabase-migration-ledger.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: family-lookup-auth-incremental-migration
+          path: supabase/migrations/*_family_lookup_auth_schema_compatibility.sql
+          if-no-files-found: error
       - name: Start isolated Supabase without historical migrations
         run: |
           set -euo pipefail
@@ -36,6 +49,10 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           psql "$db" -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int / 10000" | grep -qx 17
           psql "$db" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_settings_real_http_fixture.sql
+          files=(supabase/migrations/*_family_lookup_auth_schema_compatibility.sql)
+          test "${#files[@]}" -eq 1
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "${files[0]}"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Exercise real login, signed requests, roles and logout
         run: |
           set -euo pipefail
