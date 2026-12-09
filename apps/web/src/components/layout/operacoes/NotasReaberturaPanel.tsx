@@ -18,7 +18,8 @@ type Item = {
 };
 type Response = { ok: boolean; items?: Item[]; total?: number; partial?: boolean; error?: string };
 
-export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => void } = {}) {
+export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecided?: () => void; escolaId?: string } = {}) {
+  const endpoint = `/api/secretaria/notas/reabertura${escolaId ? `?escolaId=${encodeURIComponent(escolaId)}` : ""}`;
   const [tab, setTab] = useState<Status>("PENDENTE");
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
@@ -34,7 +35,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}`, { cache: "no-store" });
+      const res = await fetch(`${endpoint}${escolaId ? "&" : "?"}status=${tab}`, { cache: "no-store" });
       const data = await res.json().catch(() => null) as Response | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
       setItems(data.items ?? []);
@@ -45,16 +46,17 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [tab, endpoint, escolaId]);
 
   useEffect(() => {
     setLoading(true);
     void load();
+    if (escolaId) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [load, escolaId]);
 
   const decide = async (id: string, status: Decision) => {
     if (actingId) return;
@@ -65,7 +67,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
     setActingId(id);
     setMessage(null);
     try {
-      const res = await fetch("/api/secretaria/notas/reabertura", {
+      const res = await fetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
