@@ -1,6 +1,6 @@
 # KLASSE — Engineering Agents Contract
 > Versão: 2.0.0
-> Hash de versão: verificar com `sha256sum agents/ENGINEERING_AGENTS_CONTRACT.md`
+> Hash de versão: verificar com `sha256sum AGENTS.md`
 > Precedência: este ficheiro tem autoridade sobre qualquer opinião de agente, dev, ou atalho técnico.
 > Última revisão: 2026-02-24
 
