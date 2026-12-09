@@ -106,7 +106,15 @@ export default function FluxosConfiguracaoPage() {
   const [loadingAdmissoes, setLoadingAdmissoes] = useState(true);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [admissionReadiness, setAdmissionReadiness] = useState<AdmissionReadiness | null>(null);
-  const [formalAdmissionsOpen, setFormalAdmissionsOpen] = useState(false);
+  const [formalAdmissionsYear, setFormalAdmissionsYear] = useState<number | null>(null);
+  const [readinessError, setReadinessError] = useState("");
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [reloadConfig, setReloadConfig] = useState(0);
+  const [configError, setConfigError] = useState("");
+  const [intakeStart, setIntakeStart] = useState("");
+  const [intakeEnd, setIntakeEnd] = useState("");
+  const selectedYear = anoLetivoAdmissoes ?? anosLetivos.find(ano=>ano.ativo)?.ano ?? null;
+  const formalAdmissionsOpen = selectedYear !== null && formalAdmissionsYear === selectedYear;
   
   // Estado inicial fiel à imagem do print
   const [steps, setSteps] = useState<WorkflowStep[]>([
@@ -160,6 +168,7 @@ export default function FluxosConfiguracaoPage() {
     async function loadAdmissoesConfig() {
       setLoadingAdmissoes(true);
       setConfigLoaded(false);
+      setConfigError("");
       try {
         const [res, workflowRes] = await Promise.all([
           fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaId as string)}`, { cache: "no-store" }),
@@ -177,29 +186,7 @@ export default function FluxosConfiguracaoPage() {
           setModoPortalAdmissoes(json?.admissoes?.modo_portal_admissoes === "pre_candidatura_proximo_ano" ? "pre_candidatura_proximo_ano" : "ingresso_imediato");
           setAnosLetivos(Array.isArray(json?.anos_letivos) ? json.anos_letivos : []);
           setDocumentosAdmissao(Array.isArray(json?.admissoes?.documentos_admissao_catalogo) ? json.admissoes.documentos_admissao_catalogo : []);
-          const configuredYear = parseOptionalAcademicYear(json?.admissoes?.ano_letivo_admissoes);
-          const fallbackYear = Array.isArray(json?.anos_letivos)
-            ? json.anos_letivos.find((ano: AnoLetivoOption) => ano.ativo)?.ano ?? json.anos_letivos[0]?.ano
-            : null;
-          const readinessYear = configuredYear ?? fallbackYear ?? null;
-          setFormalAdmissionsOpen(
-            Number.isInteger(readinessYear)
-              && json?.admissoes?.ano_letivo_formais_aberto === readinessYear,
-          );
-          if (readinessYear) {
-            const readinessRes = await fetch(
-              `/api/escola/${encodeURIComponent(escolaId as string)}/admin/setup/status?ano=${readinessYear}`,
-              { cache: "no-store" },
-            );
-            const readinessJson = await readinessRes.json().catch(() => null);
-            if (readinessRes.ok && readinessJson?.ok) {
-              setAdmissionReadiness(readinessJson.data ?? null);
-            } else {
-              setAdmissionReadiness(null);
-            }
-          } else {
-            setAdmissionReadiness(null);
-          }
+          setFormalAdmissionsYear(parseOptionalAcademicYear(json?.admissoes?.ano_letivo_formais_aberto));
           setConfigLoaded(true);
           if (Array.isArray(workflowJson?.config?.grade_workflow)) {
             setSteps((current) => current.map((step) => {
@@ -210,7 +197,7 @@ export default function FluxosConfiguracaoPage() {
         }
       } catch (err) {
         if (!cancelled) {
-          toastError("Não foi possível carregar admissões", err instanceof Error ? err.message || "Erro desconhecido" : "Erro desconhecido");
+          setConfigError(err instanceof Error ? err.message : "Não foi possível carregar a configuração.");
         }
       } finally {
         if (!cancelled) setLoadingAdmissoes(false);
@@ -221,7 +208,22 @@ export default function FluxosConfiguracaoPage() {
     return () => {
       cancelled = true;
     };
-  }, [escolaId]);
+  }, [escolaId, reloadConfig]);
+
+  useEffect(() => {
+    setAdmissionReadiness(null);
+    setReadinessError("");
+    setReadinessLoading(false);
+    if (!escolaId || !selectedYear || !configLoaded) return;
+    const controller = new AbortController();
+    setReadinessLoading(true);
+    fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/setup/status?ano=${selectedYear}`, { cache: "no-store", signal: controller.signal })
+      .then(async response => {const result = await response.json(); if (!response.ok || !result?.ok) throw new Error("Não foi possível verificar os requisitos do ano seleccionado."); return result.data;})
+      .then(data => {if (!controller.signal.aborted) setAdmissionReadiness(data);})
+      .catch(err => {if (!controller.signal.aborted) setReadinessError(err instanceof Error ? err.message : "Falha na consulta.");})
+      .finally(() => {if (!controller.signal.aborted) setReadinessLoading(false);});
+    return () => controller.abort();
+  }, [escolaId, selectedYear, configLoaded, reloadConfig]);
 
 
   const handleSave = async () => {
@@ -258,18 +260,8 @@ export default function FluxosConfiguracaoPage() {
         setModoPortalAdmissoes(json?.admissoes?.modo_portal_admissoes === "pre_candidatura_proximo_ano" ? "pre_candidatura_proximo_ano" : modoPortalAdmissoes);
         setDocumentosAdmissao(Array.isArray(json?.admissoes?.documentos_admissao_catalogo) ? json.admissoes.documentos_admissao_catalogo : normalizedDocumentos);
       }
-      if (escolaId) {
-        const workflowRes = await fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/configuracoes/fluxos`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            steps: steps.map(({ icon: _icon, ...step }) => step),
-          }),
-        });
-        const workflowJson = await workflowRes.json();
-        if (!workflowRes.ok) throw new Error(formatApiError(workflowJson?.error, "Falha ao guardar pipeline de notas"));
-      }
-      success("Fluxo atualizado com sucesso.");
+      setReloadConfig(value=>value+1);
+      success("Configuração de candidaturas guardada.");
     } catch (err) {
       toastError("Não foi possível guardar", err instanceof Error ? formatApiError(err.message, "Erro desconhecido") : formatApiError(err, "Erro desconhecido"));
     } finally {
@@ -284,9 +276,12 @@ export default function FluxosConfiguracaoPage() {
     try {
       const currentYear = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
       const isCurrentYear = currentYear !== null && targetYear === currentYear;
-      const start = new Date();
-      const end = new Date(start);
-      end.setDate(end.getDate() + 30);
+      const start = new Date(`${intakeStart}T00:00:00+01:00`);
+      const end = new Date(`${intakeEnd}T23:59:59+01:00`);
+      if (!isCurrentYear && (!intakeStart || !intakeEnd || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start || end.getTime() <= Date.now())) {
+        toastError("Datas da janela", "Escolha as datas de início e fim da janela, com término futuro.");
+        return;
+      }
       const res = isCurrentYear
         ? await fetch("/api/secretaria/admissoes/config", {
             method: "PATCH",
@@ -298,7 +293,7 @@ export default function FluxosConfiguracaoPage() {
               abrir_admissoes_formais: true,
             }),
           })
-        : await fetch("/api/secretaria/operacoes-academicas/proximo-ano", {
+        : await fetch(`/api/secretaria/operacoes-academicas/proximo-ano?escolaId=${encodeURIComponent(escolaId)}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -310,9 +305,11 @@ export default function FluxosConfiguracaoPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(formatApiError(json?.error, "Não foi possível abrir inscrições e rematrículas"));
       if (isCurrentYear) setModoPortalAdmissoes("ingresso_imediato");
-      setFormalAdmissionsOpen(true);
+      setFormalAdmissionsYear(targetYear);
+      setReloadConfig(value=>value+1);
       success(isCurrentYear ? "Candidaturas formais abertas para o ano ativo." : "Candidaturas e rematrículas abertas para o próximo ano.");
     } catch (err) {
+      setReloadConfig(value=>value+1);
       toastError("Não foi possível abrir inscrições", err instanceof Error ? err.message : "Resolva os requisitos pendentes e tente novamente.");
     } finally {
       setSaving(false);
@@ -340,7 +337,7 @@ export default function FluxosConfiguracaoPage() {
       { label: "Preços configurados", ok: Boolean(badges.precos_ok) },
     ];
   }, [admissionReadiness]);
-  const formalAdmissionsReady = configLoaded && !loadingAdmissoes && admissionReadiness?.ano_letivo === (anoLetivoAdmissoes ?? anoLetivoOperacional) && admissionChecks.every((check) => check.ok);
+  const formalAdmissionsReady = configLoaded && !loadingAdmissoes && !readinessLoading && admissionReadiness?.ano_letivo === (anoLetivoAdmissoes ?? anoLetivoOperacional) && admissionChecks.every((check) => check.ok);
   const targetYear = admissionReadiness?.ano_letivo ?? anoLetivoAdmissoes;
   const targetYearIsCurrent = targetYear !== null && targetYear === anoLetivoOperacional;
 
@@ -360,6 +357,7 @@ export default function FluxosConfiguracaoPage() {
         onSave={handleSave}
         saveDisabled={saving || loadingAdmissoes || !configLoaded}
       >
+        {configError && <div role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm"><p>{configError}</p><button type="button" onClick={()=>setReloadConfig(value=>value+1)} className="mt-2 font-semibold underline">Tentar novamente</button></div>}
         <div className="mb-3 border-b border-border pb-3">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -383,7 +381,7 @@ export default function FluxosConfiguracaoPage() {
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Prontidão de candidaturas</p>
               <h3 className="mt-1 text-sm font-bold text-foreground">
-                {formalAdmissionsReady ? "Pronta para candidaturas formais" : "Ainda existem requisitos para candidaturas formais"}
+                {loadingAdmissoes || readinessLoading ? "A consultar requisitos…" : readinessError || configError ? "Estado indisponível" : formalAdmissionsReady ? "Pronta para candidaturas formais" : "Ainda existem requisitos para candidaturas formais"}
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
                 Ano consultado: {admissionReadiness?.ano_letivo ?? anoLetivoAdmissoesLabel}.
@@ -414,6 +412,8 @@ export default function FluxosConfiguracaoPage() {
               </Link>
             </div>
           )}
+          {readinessError && <div role="alert" className="mt-3 text-sm text-destructive">{readinessError} <button type="button" className="underline" onClick={()=>setReloadConfig(value=>value+1)}>Tentar novamente</button></div>}
+          {formalAdmissionsReady && !formalAdmissionsOpen && !targetYearIsCurrent && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Início da janela (Luanda)<input type="date" value={intakeStart} onChange={e=>setIntakeStart(e.target.value)} className="mt-1 block w-full rounded-xl border-border text-sm" /></label><label className="text-sm">Fim da janela (Luanda)<input type="date" value={intakeEnd} onChange={e=>setIntakeEnd(e.target.value)} className="mt-1 block w-full rounded-xl border-border text-sm" /></label></div>}
           {formalAdmissionsReady && !formalAdmissionsOpen && (
             <div className="mt-4 flex flex-col gap-3 rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-relaxed text-emerald-900">
@@ -424,7 +424,7 @@ export default function FluxosConfiguracaoPage() {
               <button
                 type="button"
                 onClick={() => void handleOpenFormalAdmissions()}
-                disabled={saving}
+                disabled={saving || (!targetYearIsCurrent && (!intakeStart || !intakeEnd))}
                 className="inline-flex shrink-0 items-center justify-center rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 {saving ? "A abrir..." : targetYearIsCurrent ? "Abrir candidaturas formais" : "Abrir inscrições e rematrículas"}
