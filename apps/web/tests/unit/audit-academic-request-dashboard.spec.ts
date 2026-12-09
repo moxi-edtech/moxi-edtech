@@ -47,7 +47,7 @@ test("o professor recebe apenas os próprios pedidos e não pode decidir", () =>
   assert.match(home, /<ProfessorReopeningRequests assignments=\{atribs\}/);
   assert.match(professor, /\.map\(\(item\) =>/);
   assert.match(professor, /PENDENTE|APROVADO/);
-  assert.match(api, /\.eq\("solicitado_por", user\.id\)/);
+  assert.match(api, /\.eq\("user_id", user\.id\)/);
   assert.doesNotMatch(api, /export async function PATCH/);
 });
 
