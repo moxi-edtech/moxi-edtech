@@ -29,7 +29,7 @@ BEGIN
   -- The repair scope is deliberately limited to an explicitly confirmed active year.
   SELECT y.* INTO STRICT v_year FROM public.anos_letivos y
   WHERE y.escola_id=p_escola_id AND y.ativo AND (p_ano_letivo_id IS NULL OR y.id=p_ano_letivo_id)
-  FOR UPDATE;
+  ;
   IF p_apply THEN
     IF p_ano_letivo_id IS NULL OR length(btrim(coalesce(p_reason,''))) NOT BETWEEN 10 AND 500
        OR p_expected_turmas IS NULL OR p_expected_matriculas IS NULL
@@ -37,6 +37,8 @@ BEGIN
        OR p_expected_turmas+p_expected_matriculas NOT BETWEEN 1 AND 100
     THEN RAISE EXCEPTION 'ACADEMIC_SUPPORT_CONFIRMATION_REQUIRED' USING ERRCODE='22023'; END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('academic-support:'||p_escola_id::text,0));
+    PERFORM 1 FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=v_year.id AND y.ativo FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'ACADEMIC_SUPPORT_PREVIEW_CHANGED' USING ERRCODE='40001'; END IF;
   END IF;
 
   SELECT count(*)::integer INTO v_turmas FROM public.turmas t
