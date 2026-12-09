@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { approvalTotal, mergeApprovalPages, type ApprovalPage } from "../../src/lib/portal-actions/queue";
 import { academicDecisionQuery, isActionCount } from "../../src/lib/portal-actions/academic";
 
 const source = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
@@ -41,9 +42,10 @@ test("one upper banner uses existing workspaces, no history or new Realtime chan
   const hub = source("components/layout/operacoes/useOperacoesPendencias.ts");
   assert.equal((shell.match(/<PortalActionBanner /g) ?? []).length, 1);
   assert.match(surface, /if \(!hasActions\) return null/);
-  assert.match(shell, /reopenCount > 0/);
-  assert.match(shell, /plansCount > 0/);
-  assert.match(shell, /<ReaberturaWorkspace[\s\S]*escolaId=\{academic.counts.escolaId\}/);
+  assert.equal((shell.match(/<PortalActionRow /g) ?? []).length, 1);
+  assert.match(shell, /pendingTotal > 0/);
+  assert.match(shell, /<ApprovalInbox[^>]*onOpen=/);
+  assert.match(shell, /<ReaberturaWorkspace[\s\S]*escolaId=\{activeAcademicModal.escolaId\}/);
   assert.match(shell, /<PlanosWorkspace[\s\S]*pendingOnly/);
   assert.match(shell, /<AcademicActionContext.Provider value=\{academic\}/);
   assert.match(hub, /if \(managed && onlyReopen\) return/);
@@ -95,9 +97,52 @@ test("cash count excludes own declarations and only includes declared fechos", (
   assert.match(route, /\.eq\("status", "declared"\)/);
   assert.match(route, /declared_by\.neq\.\$\{actor\},and\(declared_by\.is\.null,operador_id\.neq\.\$\{actor\}\)/);
   const shell = source("components/layout/klasse/AppShell.tsx");
-  assert.match(shell, /\/operacoes\/fecho-diario\?view=pendencias/);
-  assert.match(shell, /\/financeiro\/fecho-diario\?view=pendencias/);
+  assert.match(shell, /\/operacoes\/fecho-diario/);
+  assert.match(shell, /\/financeiro\/fecho-diario/);
+  assert.match(shell, /\?date=/);
+  assert.match(shell, /\?view=pendencias/);
   for (const path of ["components/secretaria/DocumentosAprovacoesQueue.tsx", "components/secretaria/ExpedienteWorkspace.tsx", "components/provas/ProvasWorkspace.tsx"]) {
     assert.match(source(path), /klasse:portal-decision-updated/);
   }
+});
+
+test("one combined inbox keeps same ids from different domains, deduplicates by kind and orders available pages", () => {
+  const pages: ApprovalPage[] = [
+    { kind: "provas", page: 1, total: 1, items: [{ kind: "provas", id: "a", title: "Prova", subtitle: "", requestedAt: "2026-12-09T10:00:00Z" }] },
+    { kind: "documentos", page: 1, total: 1, items: [{ kind: "documentos", id: "a", title: "Documento", subtitle: "", requestedAt: "2026-12-09T09:00:00Z" }] },
+  ];
+  assert.deepEqual(mergeApprovalPages([...pages, pages[0]!]).map(item => item.kind), ["documentos", "provas"]);
+  assert.equal(approvalTotal({ recebimentos: 3, provas: 1, documentos: null }), 4);
+});
+test("unified queue is read-only, bounded, explicit actor and tenant, with canonical decision states", () => {
+  const route = source("app/api/portal-actions/queue/route.ts");
+  assert.match(route, /guard\.user\.id !== actor/);
+  assert.match(route, /resolveEscolaIdForUser\(db, guard\.user\.id, school\)/);
+  assert.match(route, /K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP/);
+  assert.match(route, /rpc\("documentos_aprovacoes_pagina"/);
+  assert.match(route, /\.eq\("estado_operacional", "comprovativo_enviado"\)/);
+  assert.match(route, /\.eq\("status", "PENDENTE"\)/);
+  assert.match(route, /\.eq\("status", "enviado"\)/);
+  assert.match(route, /\.eq\("estado", "em_revisao"\)/);
+  assert.match(route, /\.eq\("status", "declared"\)/);
+  assert.match(route, /operador_id\.neq/);
+  assert.match(route, /Promise\.allSettled/);
+  assert.match(route, /\.range\(offset, offset \+ APPROVAL_PAGE_SIZE - 1\)/);
+  assert.doesNotMatch(route, /export async function (POST|PATCH|DELETE)|service_role/);
+  const inbox = source("components/layout/klasse/ApprovalInbox.tsx");
+  assert.match(inbox, /body\.escolaId !== escolaId \|\| body\.userId !== userId/);
+  assert.match(inbox, /mergeApprovalPages/);
+  assert.doesNotMatch(inbox, /setInterval|\.channel\(/);
+});
+test("selected approval IDs stay scoped and use existing writers", () => {
+  const shell = source("components/layout/klasse/AppShell.tsx");
+  assert.match(shell, /initialPaymentId=\{activeReceivingModal.paymentId\}/);
+  assert.match(shell, /requestId=\{activeDocument.requestId\}/);
+  assert.match(shell, /requestId=\{activeExamModal.requestId\}/);
+  const receipt = source("features/financeiro/actions.ts");
+  assert.match(receipt, /\.eq\("pagamento_id", options.paymentId\)\.eq\("estado_operacional", "comprovativo_enviado"\)/);
+  const docs = source("components/secretaria/DocumentosAprovacoesQueue.tsx");
+  assert.match(docs, /rows\.filter\(item => item.id === requestId\)/);
+  const exam = source("app/api/escola/[id]/provas/route.ts");
+  assert.match(exam, /list\.eq\("id",requestId\)\.eq\("estado","em_revisao"\)/);
 });
