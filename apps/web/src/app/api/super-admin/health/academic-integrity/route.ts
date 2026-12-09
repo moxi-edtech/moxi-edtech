@@ -18,7 +18,7 @@ async function execute(auth:Extract<Awaited<ReturnType<typeof requireSuperAdminR
   const {data,error}=await (auth.supabase as unknown as SupabaseClient).rpc("klasse_admin_academic_integrity_v1",args);
   if(error||!data?.ok){
     if(error)console.error("[academic support]",error.code);
-    const status=error?.code==="42501"?403:error?.code==="22023"?422:error?.code==="40001"?409:503;
+    const status=error?.code==="42501"?403:error?.code==="22023"?422:(error?.code==="PT409"||error?.code==="40001")?409:503;
     return reply({ok:false,error:status===403?"Acesso restrito ao Super Admin.":status===422?"Confirme a escola, o ano activo e os dados da operação.":status===409?"Os registos mudaram. Consulte novamente antes de reparar.":"Diagnóstico indisponível."},status);
   }
   return reply(data);
