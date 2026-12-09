@@ -111,6 +111,48 @@ REVOKE ALL ON FUNCTION internal.language_transition_lock_lesson_v1() FROM PUBLIC
 CREATE TRIGGER a_00_language_transition_lesson_lock BEFORE INSERT OR UPDATE ON public.aulas
  FOR EACH ROW EXECUTE FUNCTION internal.language_transition_lock_lesson_v1();
 
+-- A nullable legacy catalogue override is equivalent to an explicit model
+-- only when the canonical matrix resolver proves it is the same school
+-- default. No catalogue DML, no approximate comparison of formula/weights.
+CREATE FUNCTION internal.language_transition_catalogue_model_v1(p_school uuid,p_matrix uuid,p_subject uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $legacy$
+DECLARE m public.curso_matriz%ROWTYPE; a public.disciplinas_catalogo%ROWTYPE;
+ b public.disciplinas_catalogo%ROWTYPE; v_contract jsonb; v_model uuid;
+BEGIN
+ IF public.safe_auth_uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
+ OR p_school IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
+ OR public.curriculo_self_service_allowed_v1(p_school) IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT m FROM public.curso_matriz WHERE id=p_matrix AND escola_id=p_school AND ativo;
+ SELECT * INTO STRICT a FROM public.disciplinas_catalogo WHERE id=m.disciplina_id AND escola_id=p_school FOR SHARE;
+ SELECT * INTO STRICT b FROM public.disciplinas_catalogo WHERE id=p_subject AND escola_id=p_school FOR SHARE;
+ IF m.avaliacao_mode IS DISTINCT FROM 'inherit_school' OR m.avaliacao_disciplina_id IS NOT NULL
+ OR m.avaliacao_modelo_id IS NOT NULL OR m.modelo_excecao_id IS NOT NULL
+ OR a.nome_norm NOT IN ('lingua estrangeira','lingua estrangeira ii')
+ OR b.nome_norm NOT IN ('lingua inglesa','lingua francesa')
+ OR (a.area,a.is_core,a.is_avaliavel,a.carga_horaria_semana,a.herda_de_disciplina_id)
+ IS DISTINCT FROM (b.area,b.is_core,b.is_avaliavel,b.carga_horaria_semana,b.herda_de_disciplina_id)
+ THEN RETURN false; END IF;
+ v_contract:=internal.raa_offering_model_contract_v1(p_school,m.id);
+ IF v_contract->>'tipo' IS DISTINCT FROM 'trimestral'
+ OR v_contract->>'estado' NOT IN ('resolvido','configuracao_legada')
+ THEN RETURN false; END IF;
+ IF a.aplica_modelo_avaliacao_id IS NOT DISTINCT FROM b.aplica_modelo_avaliacao_id
+ THEN
+  RETURN a.aplica_modelo_avaliacao_id IS NULL OR a.aplica_modelo_avaliacao_id::text=v_contract->>'modelo_id';
+ END IF;
+ IF a.aplica_modelo_avaliacao_id IS NOT NULL AND b.aplica_modelo_avaliacao_id IS NOT NULL THEN RETURN false; END IF;
+ v_model:=coalesce(a.aplica_modelo_avaliacao_id,b.aplica_modelo_avaliacao_id);
+ IF v_contract->>'estado' IS DISTINCT FROM 'resolvido'
+ OR v_contract->>'origem' IS DISTINCT FROM 'escola'
+ OR v_contract->>'modelo_id' IS DISTINCT FROM v_model::text THEN RETURN false; END IF;
+ PERFORM 1 FROM public.modelos_avaliacao ma WHERE ma.id=v_model AND ma.escola_id=p_school
+  AND ma.curso_id IS NULL AND ma.tipo='trimestral' AND ma.is_default FOR SHARE;
+ RETURN FOUND;
+END $legacy$;
+REVOKE ALL ON FUNCTION internal.language_transition_catalogue_model_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.language_transition_catalogue_model_v1(uuid,uuid,uuid) TO klasse_curriculum_writer;
+
 -- Private, fixed, read-only evidence gate. It deliberately sees evidence hidden
 -- by end-user grade RLS; never returns individual records. Only the dedicated
 -- writer can call it. No client JWT flag, no write privilege to evidence tables.
@@ -144,8 +186,7 @@ BEGIN
  OR od.nome_norm NOT IN ('lingua estrangeira','lingua estrangeira ii')
  OR nd.nome_norm NOT IN ('lingua inglesa','lingua francesa')
  OR internal.language_transition_matrix_equivalent_v1(to_jsonb(om),to_jsonb(nm)) IS DISTINCT FROM true
- OR (od.area,od.is_core,od.is_avaliavel,od.carga_horaria_semana,od.aplica_modelo_avaliacao_id,od.herda_de_disciplina_id)
-  IS DISTINCT FROM (nd.area,nd.is_core,nd.is_avaliavel,nd.carga_horaria_semana,nd.aplica_modelo_avaliacao_id,nd.herda_de_disciplina_id)
+ OR internal.language_transition_catalogue_model_v1(p_school,om.id,nm.disciplina_id) IS DISTINCT FROM true
  OR o.avaliacao_disciplina_id IS DISTINCT FROM om.disciplina_id
  THEN RAISE EXCEPTION 'LANGUAGE_CONTRACT_OR_IDENTITY_MISMATCH' USING ERRCODE='23514'; END IF;
  SELECT EXISTS(SELECT 1 FROM public.curso_matriz x JOIN public.disciplinas_catalogo d ON d.id=x.disciplina_id AND d.escola_id=x.escola_id
@@ -156,6 +197,7 @@ BEGIN
  OR (NOT dual AND (od.nome_norm<>'lingua estrangeira' OR nm.grupo_opcao_turma IS DISTINCT FROM 'lingua_estrangeira'))
  THEN RAISE EXCEPTION 'LANGUAGE_COMPONENT_MISMATCH' USING ERRCODE='23514'; END IF;
  IF internal.raa_offering_model_contract_v1(p_school,om.id) IS DISTINCT FROM internal.raa_offering_model_contract_v1(p_school,nm.id)
+ OR (o.modelo_avaliacao_id IS NOT NULL AND o.modelo_avaliacao_id::text IS DISTINCT FROM internal.raa_offering_model_contract_v1(p_school,om.id)->>'modelo_id')
  OR (o.avaliacao_modelo_snapshot IS NOT NULL AND
    (o.avaliacao_modelo_snapshot->>'tipo' IS DISTINCT FROM 'trimestral'
     OR o.avaliacao_modelo_snapshot IS DISTINCT FROM internal.raa_offering_model_contract_v1(p_school,om.id)))
@@ -326,8 +368,8 @@ BEGIN
    ON CONFLICT(escola_id,nome_norm) DO NOTHING RETURNING * INTO v_dest;
    IF NOT FOUND THEN RAISE EXCEPTION 'LANGUAGE_CATALOGUE_RETRY' USING ERRCODE='40001'; END IF;
   END IF;
-  IF (v_catalog.area,v_catalog.is_core,v_catalog.is_avaliavel,v_catalog.carga_horaria_semana,v_catalog.aplica_modelo_avaliacao_id,v_catalog.herda_de_disciplina_id)
-   IS DISTINCT FROM (v_dest.area,v_dest.is_core,v_dest.is_avaliavel,v_dest.carga_horaria_semana,v_dest.aplica_modelo_avaliacao_id,v_dest.herda_de_disciplina_id)
+  IF internal.language_transition_catalogue_model_v1(p_school,
+   CASE WHEN v_dual AND v_lang='fr' THEN v_second.id ELSE v_generic.id END,v_dest.id) IS DISTINCT FROM true
   THEN RAISE EXCEPTION 'LANGUAGE_CATALOGUE_CONTRACT_MISMATCH' USING ERRCODE='23514'; END IF;
   IF v_lang='en' THEN v_en:=v_dest.id; ELSE v_fr:=v_dest.id; END IF;
  END LOOP;
