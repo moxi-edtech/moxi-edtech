@@ -21,6 +21,7 @@ export function CurricularChoiceEditor({subjects,onSave,onClose,submitLabel="Gua
   !(selectedGroup==="__new"&&groups.some(g=>g.key===key))&&(!allowRemoval||outgoing.every(s=>Boolean(exits[s.id])));
  return <section className="rounded-xl border border-border bg-card p-4 space-y-3">
   <h3 className="text-sm font-semibold text-foreground">Escolhas da turma</h3>
+  <p className="text-xs text-muted-foreground">Cada turma lecciona apenas uma alternativa por escolha. Componentes distintos do currículo, como Língua Estrangeira e Língua Estrangeira II, não são alternativas entre si.</p>
   <label className="block text-sm font-medium">Escolha
    <select disabled={saving} value={selectedGroup} onChange={e=>{setSelectedGroup(e.target.value);setIds(e.target.value==="__new"?[]:subjects.filter(s=>s.grupo_opcao_turma===e.target.value).map(s=>s.id));setExits({});setDissolve(false);setError("");}} className="mt-1 w-full rounded-xl border border-border bg-card p-3 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
     <option value="">Seleccionar</option>{groups.map(g=><option key={g.key} value={g.key}>{g.label}</option>)}<option value="__new">Nova escolha</option>
