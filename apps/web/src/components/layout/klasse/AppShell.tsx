@@ -15,7 +15,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
-import { resolvePortalNavigationRole, type DirectionScope } from "@/lib/directionNavigation";
+import { resolvePortalNavigationRole, resolveDirectionPresentation, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
@@ -105,7 +105,11 @@ export default function AppShell({
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [planoNome, setPlanoNome] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
-  const [userScope, setUserScope] = useState<string | null>(directionScope?.userId ?? null);
+  const serverDirectionUserId = directionScope?.userId ?? null;
+  const [userScope, setUserScope] = useState<string | null>(serverDirectionUserId);
+  // Remember only positive identity observations. A transient null cannot undo
+  // a detected account switch or invalidate a server-authenticated layout.
+  const [lastKnownActor, setLastKnownActor] = useState<string | null>(null);
   const [_status, setStatus] = useState<string | null>(null);
 
   const safePathname = pathname ?? "";
@@ -142,10 +146,10 @@ export default function AppShell({
 
   // Keep the route's existing feature behaviour separate from the visual portal.
   const moduleRole = resolvePortalNavigationRole(safePathname, inferredRole, null, null);
-  const staleDirectionScope = Boolean(directionScope && directionScope.userId !== userScope);
+  const { actor: presentationActor, changed: staleDirectionScope } = resolveDirectionPresentation(directionScope, lastKnownActor);
   const navRole = useMemo(
-    () => staleDirectionScope ? null : resolvePortalNavigationRole(safePathname, inferredRole, directionScope, userScope),
-    [inferredRole, safePathname, directionScope, userScope, staleDirectionScope],
+    () => staleDirectionScope ? null : resolvePortalNavigationRole(safePathname, inferredRole, directionScope, presentationActor),
+    [inferredRole, safePathname, directionScope, presentationActor, staleDirectionScope],
   );
 
   const aiWidgetContext = useMemo<AiWidgetContext>(
@@ -297,7 +301,7 @@ export default function AppShell({
   useEffect(() => {
     let cancelled = false;
     let authVersion = 0;
-    let observedUserId: string | null = null;
+    let observedUserId: string | null = serverDirectionUserId;
     const supabase = createClient();
     // Clear the actor boundary immediately on SIGNED_OUT/SIGNED_IN,
     // rather than keying sensitive UI by an optional, never-passed prop.
@@ -313,8 +317,13 @@ export default function AppShell({
             setUserName(null);
             setFinanceBadges({});
           }
+          const shouldRevalidate = event === "SIGNED_OUT" && observedUserId !== null && serverDirectionUserId !== null;
           observedUserId = nextUserId;
+          if (nextUserId) setLastKnownActor(nextUserId);
           setUserScope(session?.user.id ?? null);
+          // Real logout is handled by the existing logout flow. A cross-tab
+          // signal asks the server to revalidate once, not to hide a valid shell.
+          if (shouldRevalidate) router.refresh();
         }
       },
     );
@@ -324,13 +333,15 @@ export default function AppShell({
         data: { user },
       } = await supabase.auth.getUser();
       if (cancelled || requestVersion !== authVersion) return;
-      observedUserId = user?.id ?? null;
-      setUserScope(user?.id ?? null);
+      if (user) {
+        observedUserId = user.id;
+        setLastKnownActor(user.id);
+      }
+      if (user || !serverDirectionUserId) setUserScope(user?.id ?? null);
       if (!user) {
         setUserName(null);
         return;
       }
-      if (!cancelled) setUserScope(user.id);
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -349,12 +360,14 @@ export default function AppShell({
       }
     };
 
-    void load();
+    void load().catch(() => {
+      if (!cancelled) setUserName(null);
+    });
     return () => {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [router, serverDirectionUserId]);
 
   useEffect(() => {
     if (navRole !== "financeiro") return;
@@ -411,8 +424,8 @@ export default function AppShell({
   // On an in-place account switch, discard the old server-issued presentation
   // scope. Normal navigation and token refresh never trigger a server refresh.
   useEffect(() => {
-    if (staleDirectionScope && userScope) router.refresh();
-  }, [staleDirectionScope, userScope, router]);
+    if (staleDirectionScope) router.refresh();
+  }, [staleDirectionScope, router]);
 
   if (staleDirectionScope) {
     return <div className="min-h-screen bg-background grid place-items-center">
