@@ -3,8 +3,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
 import { markTemporaryPassword } from "@/lib/auth/temporary-password";
-import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { generateFriendlyPassword } from "@/lib/auth/passwords";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +14,6 @@ type AdminAction =
   | "inviteUserByEmail"
   | "updateUserById"
   | "updateTeacherEmail"
-  | "updateIdentityEmail"
-  | "recoverIdentity"
   | "schoolStaffLifecycle"
   | "completeSchoolStaffProvision"
   | "upsertProfile"
@@ -165,16 +161,6 @@ export async function POST(req: Request) {
           return NextResponse.json({ ok: true, data: { email: raw.toLowerCase() } });
         }
 
-        if(process.env.KLASSE_IDENTITY_CREDENTIALS==="true" && /^[+0-9(). -]+$/.test(raw)){
-          // Fail closed if the candidate is absent, ambiguous, or unavailable.
-          // No exact-phone or profile-email fallback to a different account.
-          const rpc=admin as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>};
-          const result=await rpc.rpc("klasse_identity_resolve_numeric_login",{p_identifier:raw});
-          const resolved=result.data as {state?:unknown;email?:unknown}|null;
-          if(result.error)return NextResponse.json({ok:false,error:"IDENTIFIER_UNAVAILABLE"},{status:503});
-          return NextResponse.json({ok:true,data:{email:resolved?.state==="resolved"&&typeof resolved.email==="string"?resolved.email:null}});
-        }
-
         let email: string | null = null;
         const resolveProfileEmail = async (row?: ProfileAuthLookup | null) => {
           if (!row) return null;
@@ -203,9 +189,8 @@ export async function POST(req: Request) {
             .from("profiles")
             .select("user_id,email_auth,email")
             .eq("numero_processo_login", raw)
-            .is("deleted_at",null).limit(2);
-          if(e1||!byNumero||byNumero.length>1)return NextResponse.json({ok:true,data:{email:null}});
-          if(byNumero.length===1)email=await resolveProfileEmail(byNumero[0]);
+            .limit(1);
+          if (!e1) email = await resolveProfileEmail(byNumero?.[0]);
         }
 
         if (!email && onlyDigits.test(raw)) {
@@ -213,9 +198,9 @@ export async function POST(req: Request) {
             .from("profiles")
             .select("user_id,email_auth,email")
             .eq("telefone", raw)
-            .is("deleted_at",null).limit(2);
-          if(e2||!byPhone||byPhone.length>1)return NextResponse.json({ok:true,data:{email:null}});
-          if(byPhone.length===1)email=await resolveProfileEmail(byPhone[0]);
+            .order("created_at", { ascending: false })
+            .limit(1);
+          if (!e2) email = await resolveProfileEmail(byPhone?.[0]);
         }
 
         // BI fallback (ex.: 001234567LA049), mantendo email como fonte final de auth.
@@ -306,21 +291,6 @@ export async function POST(req: Request) {
           if (duplicateErr) return NextResponse.json({ ok: false, error: "Cannot check email uniqueness" }, { status: 500 });
           if (duplicate?.length) return NextResponse.json({ ok: false, error: "EMAIL_IN_USE" }, { status: 409 });
         }
-        if(process.env.KLASSE_IDENTITY_CREDENTIALS==="true"){
-          const rpc=admin as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>};
-          const enabled=await rpc.rpc("klasse_identity_email_mirror_enabled",{p_user:userId});
-          if(enabled.error||typeof enabled.data!=="boolean")return NextResponse.json({ok:false,error:"EMAIL_MIRROR_UNAVAILABLE"},{status:503});
-          if(enabled.data){
-            const reservation=await rpc.rpc("klasse_identity_reserve_email_change",{p_user:userId,p_actor:actorId,p_expected:oldEmail,p_new:newEmail,p_operation:randomUUID()});
-            if(reservation.error||reservation.data!==true)return NextResponse.json({ok:false,error:"EMAIL_BUSY_OR_STALE"},{status:409});
-            const {error}=await admin.auth.admin.updateUserById(userId as string,{email:newEmail,email_confirm:true});
-            if(error)return NextResponse.json({ok:false,error:"EMAIL_CHANGE_REJECTED"},{status:409});
-            const verified=await admin.from("profiles").select("email,email_auth").eq("user_id",userId as string).maybeSingle();
-            if(verified.error||verified.data?.email!==newEmail||verified.data.email_auth!==newEmail)
-              return NextResponse.json({ok:false,error:"EMAIL_RECONCILIATION_REQUIRED"},{status:409});
-            return NextResponse.json({ok:true,data:{email:newEmail}});
-          }
-        }
         // Auth Admin is the login authority; profile fields mirror that identity.
         // Compensation is necessary because the Auth HTTP API and PostgREST are not one transaction.
         const { error: changeErr } = await admin.auth.admin.updateUserById(userId as string, {
@@ -345,64 +315,6 @@ export async function POST(req: Request) {
           }, { status: 500 });
         }
         return NextResponse.json({ ok: true, data: { email: newEmail } });
-      }
-      case "updateIdentityEmail":
-      case "recoverIdentity": {
-        if(process.env.KLASSE_IDENTITY_CREDENTIALS!=="true")return NextResponse.json({ok:false,error:"IDENTITY_CREDENTIALS_DISABLED"},{status:403});
-        const common=z.object({actorId:z.string().uuid(),userId:z.string().uuid()});
-        const parsed=action==="updateIdentityEmail"
-          ?common.extend({email:z.string().trim().toLowerCase().email().max(254),expectedEmail:z.string().trim().toLowerCase().email().max(254)}).strict().safeParse(payload)
-          :common.strict().safeParse(payload);
-        if(!parsed.success)return NextResponse.json({ok:false,error:"INVALID_IDENTITY_COMMAND"},{status:400});
-        const {actorId,userId}=parsed.data;
-        // Trusted server job only. The authenticated caller route also checks
-        // the exact live actor with the candidate SQL context.
-        const actor=await admin.from("profiles").select("role,deleted_at").eq("user_id",actorId).maybeSingle();
-        if(actor.error||!actor.data||actor.data.deleted_at||!["super_admin","global_admin"].includes(actor.data.role??""))
-          return NextResponse.json({ok:false,error:"IDENTITY_ADMIN_DENIED"},{status:403});
-        const rpc=admin as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>};
-        const enabled=await rpc.rpc("klasse_identity_email_mirror_enabled",{p_user:userId});
-        if(enabled.error||enabled.data!==true)return NextResponse.json({ok:false,error:"IDENTITY_CREDENTIALS_NOT_ENABLED"},{status:409});
-        const [account,profile]=await Promise.all([admin.auth.admin.getUserById(userId),
-          admin.from("profiles").select("email,email_auth,deleted_at").eq("user_id",userId).maybeSingle()]);
-        const currentEmail=account.data?.user?.email?.trim().toLowerCase();
-        if(account.error||profile.error||!currentEmail||profile.data?.deleted_at||profile.data?.email?.toLowerCase()!==currentEmail||
-           (profile.data.email_auth!==null&&profile.data.email_auth.toLowerCase()!==currentEmail))
-          return NextResponse.json({ok:false,error:"EMAIL_RECONCILIATION_REQUIRED"},{status:409});
-        if(action==="updateIdentityEmail"){
-          const command=parsed.data as {email:string;expectedEmail:string;actorId:string;userId:string};
-          if(actorId===userId||command.expectedEmail!==currentEmail)
-            return NextResponse.json({ok:false,error:"EMAIL_STALE_OR_SELF_CHANGE"},{status:409});
-          if(command.email===currentEmail)return NextResponse.json({ok:true,data:{email:currentEmail}});
-          const reservation=await rpc.rpc("klasse_identity_reserve_email_change",{p_user:userId,p_actor:actorId,p_expected:currentEmail,p_new:command.email,p_operation:randomUUID()});
-          if(reservation.error||reservation.data!==true)return NextResponse.json({ok:false,error:"EMAIL_BUSY_OR_STALE"},{status:409});
-          const changed=await admin.auth.admin.updateUserById(userId,{email:command.email,email_confirm:true});
-          if(changed.error)return NextResponse.json({ok:false,error:"EMAIL_CHANGE_REJECTED"},{status:409});
-          const mirrored=await admin.from("profiles").select("email,email_auth").eq("user_id",userId).maybeSingle();
-          if(mirrored.error||mirrored.data?.email!==command.email||mirrored.data.email_auth!==command.email)
-            return NextResponse.json({ok:false,error:"EMAIL_RECONCILIATION_REQUIRED"},{status:409});
-          return NextResponse.json({ok:true,data:{email:command.email}});
-        }
-        const operationId=randomUUID();
-        const log=async(outcome:"REQUESTED"|"ACCEPTED"|"FAILED")=>{
-          const event="IDENTITY_RECOVERY_"+outcome;
-          return await admin.from("audit_logs").insert({escola_id:null,actor_id:actorId,user_id:actorId,actor_role:actor.data!.role,portal:"super_admin",action:event,acao:event,entity:"usuario",tabela:"usuario",entity_id:userId,registro_id:userId,details:{operation_id:operationId},meta:{operation_id:operationId}});
-        };
-        const started=await log("REQUESTED");
-        if(started.error)return NextResponse.json({ok:false,error:"RECOVERY_AUDIT_UNAVAILABLE"},{status:503});
-        let accepted=false;
-        try{
-          const result=await admin.auth.resetPasswordForEmail(currentEmail,{redirectTo:`${new URL(req.url).origin}/reset-password`});
-          accepted=!result.error;
-        }catch{
-          // A transport failure can leave the provider outcome unknown. Do not
-          // claim the message was delivered or automatically retry.
-          return NextResponse.json({ok:false,error:"RECOVERY_OUTCOME_UNKNOWN"},{status:503});
-        }
-        const recorded=await log(accepted?"ACCEPTED":"FAILED");
-        if(recorded.error)return NextResponse.json({ok:false,error:"RECOVERY_OUTCOME_AUDIT_UNAVAILABLE"},{status:503});
-        if(!accepted)return NextResponse.json({ok:false,error:"RECOVERY_REJECTED"},{status:400});
-        return NextResponse.json({ok:true,data:{accepted:true}});
       }
       case "schoolStaffLifecycle": {
         const { actorId, escolaId, email, action, papel } = payload as any;

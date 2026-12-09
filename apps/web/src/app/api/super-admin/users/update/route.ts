@@ -8,7 +8,7 @@ import { allowedPapeisSet } from '@/lib/roles'
 import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLimit'
 import { deriveSuperAdminSchoolRoleAssignment } from '@/lib/superAdminRoleAssignment'
 import { z } from 'zod'
-import { PersonalProfileCommandSchema,IdentityEmailCommandSchema } from '@/lib/institutional-access/super-admin-profile'
+import { PersonalProfileCommandSchema } from '@/lib/institutional-access/super-admin-profile'
 
 const SUPER_ADMIN_USERS_UPDATE_MAX_JSON_BYTES = 64 * 1024 // 64KB
 const UserUpdatesSchema = z.object({
@@ -38,12 +38,11 @@ export async function POST(request: Request) {
       maxBytes: SUPER_ADMIN_USERS_UPDATE_MAX_JSON_BYTES,
     })
     const personal=PersonalProfileCommandSchema.safeParse(rawBody)
-    const emailCommand=IdentityEmailCommandSchema.safeParse(rawBody)
-    const parsedBody = personal.success||emailCommand.success ? null : UpdateBodySchema.safeParse(rawBody)
-    if (!personal.success && !emailCommand.success && !parsedBody?.success) {
+    const parsedBody = personal.success ? null : UpdateBodySchema.safeParse(rawBody)
+    if (!personal.success && !parsedBody?.success) {
       return NextResponse.json({ ok: false, error: 'Payload inválido' }, { status: 400 })
     }
-    const command=personal.success?personal.data:emailCommand.success?emailCommand.data:parsedBody?.success?parsedBody.data:null
+    const command=personal.success?personal.data:parsedBody?.success?parsedBody.data:null
     if(!command)return NextResponse.json({ok:false,error:"Payload inválido"},{status:400})
     const {userId}=command
     const updates=command.updates as z.infer<typeof UserUpdatesSchema>
@@ -59,19 +58,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
     }
 
-    if(emailCommand.success){
-      if(process.env.KLASSE_IDENTITY_ADMIN_READ!=="true"||process.env.KLASSE_IDENTITY_CREDENTIALS!=="true")
-        return NextResponse.json({ok:false,error:"Operação indisponível"},{status:403})
-      const rpc=s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>}
-      const context=await rpc.rpc("klasse_identity_admin_profile_context",{p_user:userId})
-      const target=context.data as {user_id?:unknown;formation_link?:unknown;managed?:unknown}|null
-      if(context.error||target?.user_id!==userId||target.formation_link!==false||target.managed!==true)
-        return NextResponse.json({ok:false,error:"Alteração de e-mail indisponível."},{status:context.error?.code==="42501"?403:409})
-      const result=await callAuthAdminJob(request,"updateIdentityEmail",{actorId:current.id,userId,email:emailCommand.data.updates.email,expectedEmail:emailCommand.data.expected.email}) as {email?:unknown}
-      if(result.email!==emailCommand.data.updates.email)return NextResponse.json({ok:false,error:"Alteração não confirmada."},{status:503})
-      return NextResponse.json({ok:true,email:result.email},{headers:{"Cache-Control":"private, no-store"}})
-    }
-
     if(personal.success){
       if(process.env.KLASSE_IDENTITY_ADMIN_READ!=="true")
         return NextResponse.json({ok:false,error:"Operação indisponível"},{status:403})
@@ -80,7 +66,7 @@ export async function POST(request: Request) {
       const {data,error}=await rpc.rpc("klasse_identity_admin_update_profile",{p_user:userId,p_name:patch.nome,p_phone:patch.telefone,p_expected_name:expected.nome,p_expected_phone:expected.telefone})
       if(error){
         const conflict=error.code==="40001"||error.code==="23505"
-        return NextResponse.json({ok:false,error:conflict?"Dados alterados. Actualize e tente novamente.":"Não foi possível guardar os dados pessoais."},{status:conflict?409:error.code==="42501"?403:error.code==="22023"?400:503})
+        return NextResponse.json({ok:false,error:conflict?"Dados alterados ou telefone já associado. Actualize e tente novamente.":"Não foi possível guardar os dados pessoais."},{status:conflict?409:error.code==="42501"?403:error.code==="22023"?400:503})
       }
       const profile=data as {user_id?:unknown;nome?:unknown;telefone?:unknown}|null
       if(profile?.user_id!==userId||typeof profile.nome!=="string"||!(profile.telefone===null||typeof profile.telefone==="string"))
@@ -94,8 +80,6 @@ export async function POST(request: Request) {
       const target=context.data as {user_id?:unknown;managed?:unknown;formation_link?:unknown;memberships?:unknown[]}|null
       if(context.error||target?.user_id!==userId||typeof target.managed!=="boolean"||typeof target.formation_link!=="boolean"||!Array.isArray(target.memberships))
         return NextResponse.json({ok:false,error:"Não foi possível verificar a autoridade do utilizador."},{status:context.error?.code==="42501"?403:503})
-      if(process.env.KLASSE_IDENTITY_CREDENTIALS==="true"&&!target.formation_link&&updates.email!==undefined)
-        return NextResponse.json({ok:false,error:"Utilize a alteração de identidade de autenticação."},{status:409})
       if(target.managed||target.memberships.length>1||(target.formation_link&&target.memberships.length>0))
         return NextResponse.json({ok:false,error:"Utilizador com autoridade gerida ou múltiplos vínculos. Utilize o fluxo institucional."},{status:409})
       if(!target.formation_link&&(["role","escola_id","papel_escola"] as const).some(k=>updates[k]!==undefined)&&(["nome","email","telefone"] as const).some(k=>updates[k]!==undefined))

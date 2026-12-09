@@ -53,8 +53,3 @@ CREATE FUNCTION public.fixture_global_profile_actor() RETURNS boolean LANGUAGE s
 $$;
 CREATE POLICY fixture_profile_read ON public.profiles FOR SELECT TO authenticated USING(user_id=auth.uid() OR public.fixture_global_profile_actor());
 CREATE POLICY fixture_profile_update ON public.profiles FOR UPDATE TO authenticated USING(public.fixture_global_profile_actor()) WITH CHECK(public.fixture_global_profile_actor());
-
-ALTER TABLE public.profiles ADD COLUMN email_auth text,ADD COLUMN numero_processo_login text;
-ALTER TABLE auth.users ADD COLUMN email text UNIQUE;
-
-ALTER TABLE public.audit_logs ADD COLUMN IF NOT EXISTS escola_id uuid, ADD COLUMN IF NOT EXISTS actor_id uuid, ADD COLUMN IF NOT EXISTS user_id uuid, ADD COLUMN IF NOT EXISTS actor_role text, ADD COLUMN IF NOT EXISTS tabela text, ADD COLUMN IF NOT EXISTS registro_id text, ADD COLUMN IF NOT EXISTS details jsonb, ADD COLUMN IF NOT EXISTS meta jsonb;

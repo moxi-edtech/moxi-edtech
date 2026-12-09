@@ -8,8 +8,6 @@ on:
       - 'supabase/ops/candidates/identity_core.sql'
       - 'supabase/ops/candidates/identity_legacy_revocation.sql'
       - 'supabase/ops/candidates/identity_admin_read.sql'
-      - 'supabase/ops/candidates/identity_credentials.sql'
-      - 'supabase/ops/tests/identity_credentials.sql'
       - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
       - 'supabase/ops/tests/identity_core_http_fixture.sql'
@@ -79,7 +77,6 @@ jobs:
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read.sql"
-          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_credentials.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

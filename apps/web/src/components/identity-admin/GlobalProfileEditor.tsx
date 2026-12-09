@@ -13,7 +13,7 @@ type Tab="profile"|"authority"|"memberships"|"security"|"history";
 const sections=[{id:"profile",label:"Perfil",icon:User},{id:"authority",label:"Papéis e acessos",icon:ShieldCheck},{id:"memberships",label:"Vínculos",icon:School},{id:"security",label:"Segurança",icon:KeyRound},{id:"history",label:"Histórico",icon:History}] as const;
 const inputClass="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
 const date=(v:string)=>new Intl.DateTimeFormat("pt-AO",{dateStyle:"medium",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(v));
-const historyLabels:Record<string,string>={CREATE:"Perfil criado",UPDATE:"Perfil actualizado",DELETE:"Perfil removido",USUARIO_ATUALIZADO:"Utilizador actualizado",RESET_PASSWORD_FORCADO:"Senha redefinida",RESET_PASSWORD_SOLICITADO:"Recuperação solicitada",IDENTITY_RECOVERY_REQUESTED:"Pedido de recuperação registado",IDENTITY_RECOVERY_ACCEPTED:"Pedido aceite pelo serviço Auth",IDENTITY_RECOVERY_FAILED:"Pedido recusado pelo serviço Auth",IDENTITY_EMAIL_CHANGED:"E-mail de autenticação actualizado"};
+const historyLabels:Record<string,string>={CREATE:"Perfil criado",UPDATE:"Perfil actualizado",DELETE:"Perfil removido",USUARIO_ATUALIZADO:"Utilizador actualizado",RESET_PASSWORD_FORCADO:"Senha redefinida",RESET_PASSWORD_SOLICITADO:"Recuperação solicitada"};
 
 export function GlobalProfileEditor({userId,name,initialMember,inline,onClose,onSaved,onLegacyEdit}:{userId:string;name:string;initialMember?:string;inline:boolean;onClose:()=>void;onSaved:(profile:{nome:string;telefone:string|null})=>void;onLegacyEdit?:()=>void}){
  const confirm=useConfirm();

@@ -23,5 +23,3 @@ GRANT SELECT ON public.identity_test_legacy_records TO authenticated;
 CREATE TABLE IF NOT EXISTS public.audit_logs(entity text,entity_id text,portal text,action text,acao text,created_at timestamptz DEFAULT now(),before jsonb,after jsonb);
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_real text;
-
-ALTER TABLE public.audit_logs ADD COLUMN IF NOT EXISTS escola_id uuid, ADD COLUMN IF NOT EXISTS actor_id uuid, ADD COLUMN IF NOT EXISTS user_id uuid, ADD COLUMN IF NOT EXISTS actor_role text, ADD COLUMN IF NOT EXISTS tabela text, ADD COLUMN IF NOT EXISTS registro_id text, ADD COLUMN IF NOT EXISTS details jsonb, ADD COLUMN IF NOT EXISTS meta jsonb;
