@@ -2,6 +2,10 @@
 
 Este repositório contém o módulo acadêmico/secretaria do Moxi Nexa, preparado para operação em escolas de Angola com foco em importação em massa, backfill automático da estrutura acadêmica, matrícula por turma (RPC) e rematrícula em massa. Para detalhes aprofundados do fluxo de importação e matrícula, consulte também `README-IMP.md`.
 
+## Entrada de engenharia — todos os agentes
+
+Antes de planear ou implementar, ler o [contrato canónico AGENTS.md](AGENTS.md), incluindo a doutrina de produto e arquitectura e o protocolo de entrada. O KLASSE é modular na engenharia e unificado na experiência. Em branches antigas, consultar também o contrato da main actual sem reconciliar a branch automaticamente. Aplicar as regras ao escopo da tarefa e registar evidência no PR/handoff.
+
 ## Padrão de produto — Graciosidade
 
 Todos os fluxos de utilizador do KLASSE devem seguir o padrão canônico de **Graciosidade**: estado explícito, contexto preservado, ação segura, feedback verdadeiro, próximo passo e recuperação. A referência obrigatória para novas funcionalidades, correções e revisões de UI/UX é `docs/product/graciosidade.md`.
