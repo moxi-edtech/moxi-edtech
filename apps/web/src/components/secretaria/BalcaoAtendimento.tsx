@@ -44,6 +44,7 @@ import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
+import { resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
 import type { BalcaoActionId, BalcaoFocusAction } from "@/lib/balcao/action-registry";
 import Link from "next/link";
 
@@ -671,6 +672,9 @@ function useCheckout({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [billingWindowIssue, setBillingWindowIssue] = useState<BillingWindowIssue | null>(null);
   const [printQueue, setPrintQueue] = useState<Array<{ label: string; url: string }>>([]);
+  const [receiptNotice, setReceiptNotice] = useState<{ scope: string; receipt: BalcaoReceiptStatus } | null>(null);
+  const receiptScope = JSON.stringify([escolaId, aluno?.id, academicYearId]);
+  const confirmedReceipt = receiptNotice?.scope === receiptScope ? receiptNotice.receipt : null;
   const checkoutRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
   // Serviços que emitem documento e acabaram de ser pagos. O carrinho é limpo no
   // sucesso, e sem isto o item pago desaparecia do ecrã sem forma de emitir o
@@ -690,6 +694,7 @@ function useCheckout({
       error("Documentos são cobrados e emitidos na Central de Documentos. Remova-os do carrinho para continuar com os demais pagamentos.");
       return false;
     }
+    setReceiptNotice(null);
     setIsSubmitting(true);
 
     try {
@@ -738,11 +743,12 @@ function useCheckout({
         throw new Error(json.error || "Erro ao processar pagamento");
       }
 
-      if (json.recibo?.print_url) {
+      const receipt = resolveBalcaoReceipt(json.recibo);
+      if (receipt.state === "available") {
         // Antes isto era um `window.open` sem verificação nenhuma: com popups
         // bloqueados o comprovativo de um pagamento já recebido desaparecia sem
         // qualquer aviso. Agora, se não abrir, fica na fila de impressão.
-        const impressao = abrirParaImpressao(String(json.recibo.print_url));
+        const impressao = abrirParaImpressao(receipt.url);
         if (!impressao.ok) {
           setPrintQueue((prev) => [
             { label: `Recibo — ${aluno.nome}`, url: impressao.url },
@@ -768,6 +774,7 @@ function useCheckout({
         return true;
       }
       if (settlement.state === "settled") {
+        setReceiptNotice({ scope: receiptScope, receipt });
         setPagos(documentosDoCheckout);
         setPendentes([]);
         success("Pagamento confirmado com sucesso.");
@@ -792,7 +799,7 @@ function useCheckout({
     } finally {
       setIsSubmitting(false);
     }
-  }, [aluno, carrinho, escolaId, academicYearId, onSuccess, success, error]);
+  }, [aluno, carrinho, escolaId, academicYearId, receiptScope, onSuccess, success, error]);
 
   const saveBillingWindow = useCallback(async (dataFim: string) => {
     if (!billingWindowIssue) return false;
@@ -818,6 +825,8 @@ function useCheckout({
     isSubmitting,
     printQueue,
     setPrintQueue,
+    confirmedReceipt,
+    setReceiptNotice,
     pagos,
     setPagos,
     pendentes,
@@ -2219,6 +2228,33 @@ function CarrinhoPanel({
           })
         )}
 
+        {checkout.confirmedReceipt && (
+          <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <div role="status">
+              <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <CheckCircle className="h-4 w-4 text-emerald" aria-hidden="true" />
+                Pagamento confirmado
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {checkout.confirmedReceipt.state === "available"
+                  ? "Recibo disponível."
+                  : "Recibo indisponível. Consulte o histórico financeiro sem voltar a cobrar."}
+              </p>
+            </div>
+            {checkout.confirmedReceipt.state === "available" &&
+              !checkout.printQueue.some((item) => item.url === checkout.confirmedReceipt?.url) && (
+              <a
+                href={checkout.confirmedReceipt.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Abrir recibo
+              </a>
+            )}
+          </div>
+        )}
+
         {checkout.pendentes.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -2696,6 +2732,7 @@ export default function BalcaoAtendimento({
     checkout.setPagos([]);
     checkout.setPendentes([]);
     checkout.setPrintQueue([]);
+    checkout.setReceiptNotice(null);
     setItensRematricula([]);
     setDebtModalOpen(false);
     setDebtSourceId(null);
@@ -2794,6 +2831,7 @@ export default function BalcaoAtendimento({
       checkout.setPagos([]);
       checkout.setPendentes([]);
       checkout.setPrintQueue([]);
+      checkout.setReceiptNotice(null);
     }
     setItensRematricula([]);
     void dossier.load(alunoId);
@@ -2805,6 +2843,7 @@ export default function BalcaoAtendimento({
     checkout.setPagos([]);
     checkout.setPendentes([]);
     checkout.setPrintQueue([]);
+    checkout.setReceiptNotice(null);
     setItensRematricula([]);
     dossier.clear();
     search.clear();

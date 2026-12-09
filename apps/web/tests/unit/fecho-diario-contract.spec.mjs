@@ -76,7 +76,7 @@ test("contextual history, supervision and cash experience",()=>{
  const access=src("lib/secretaria/expediente.ts");
  const api=src("app/api/escola/[id]/expediente/route.ts");
  assert.match(ui,/Expediente de hoje/);
- assert.match(ui,/Encerrar sem declaração de caixa/);
+ assert.match(ui,/O expediente será encerrado\. O caixa continua por concluir\./);
  assert.match(ui,/Detalhes técnicos/);
  assert.match(ui,/student_name/);
  assert.match(history,/Caixas por validar/);
@@ -181,7 +181,7 @@ test("financial close has one workspace, legacy navigation and server-side repor
  assert.match(control,/query.vista === "fecho"/);
  assert.match(control,/conciliacao/);
  assert.match(ui,/FechoMovimentacoes/);
- for(const name of ["Fecho de caixa","Expediente","Histórico"])assert.ok(ui.includes(name));
+ for(const [id,label] of [["cash","Caixa"],["detail","Expediente"],["history","Histórico"]])assert.ok(ui.includes(`{id:"${id}",label:"${label}"`));
  assert.match(ui,/visibleData\?\.canViewMovements/);
  assert.match(report,/if \(!enabled\) return;/);
  assert.match(report,/AbortController/);
@@ -201,8 +201,9 @@ test("secretaria presents a short guided close and loads activity only on demand
  const globalAlias=src("app/secretaria/(portal-secretaria)/fecho/page.tsx");
  const route=src("app/escola/[id]/(portal)/secretaria/(portal-secretaria)/fecho-diario/page.tsx");
  assert.match(ui,/const simple=portal==="secretaria"/);
- assert.match(ui,/1\. Conferir caixa/);
- assert.match(ui,/2\. Encerrar expediente/);
+ assert.match(ui,/data\.cash\?\.status==="rejected"\?"Regularizar caixa":"Declarar caixa"/);
+ assert.match(ui,/<Button[^\n]+onClick=\{\(\)=>setConfirm\(true\)\}>Encerrar expediente<\/Button>/);
+ assert.match(ui,/const cashApproved=visibleData\?\.cash\?\.status==="approved"/);
  assert.match(ui,/\(simple&&!activityOpen\)/);
  assert.match(ui,/Ver atividade do dia/);
  assert.match(ui,/enabled=\{!simple&&canViewMovements\}/);
@@ -215,4 +216,17 @@ test("secretaria presents a short guided close and loads activity only on demand
    assert.doesNotMatch(old,/FechoCaixaCego|fetch\(/);
  }
  assert.match(route,/initialCash=\{queryParams.view==="cash"\}/);
+});
+
+test("finance dashboard takes users directly to the authorised daily cash view",()=>{
+ const dashboard=src("app/escola/[id]/(portal)/financeiro/page.tsx");
+ const route=src("app/escola/[id]/(portal)/financeiro/fecho-diario/page.tsx");
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ assert.match(dashboard,/actions=\{\s*escolaId \?/);
+ assert.match(dashboard,/href=\{\x60\/escola\/\$\{encodeURIComponent\(escolaParam\)\}\/financeiro\/fecho-diario\x60\}[\s\S]*?> Conferir caixa/);
+ assert.match(route,/const access=await expedienteAccess\(id\);\s*if\(!access.ok\)redirect\("\/redirect"\)/);
+ assert.match(route,/portal="financeiro"/);
+ assert.match(ui,/portal==="secretaria"\?"detail":"cash"/);
+ assert.match(ui,/data\.cash\?\.status==="declared"&&data\.canApprove/);
+ assert.match(ui,/mutate\(\{action:"close",date\}\)\}>Confirmar encerramento do expediente/);
 });
