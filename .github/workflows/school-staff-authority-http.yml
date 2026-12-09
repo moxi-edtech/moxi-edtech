@@ -86,6 +86,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/school-staff-http"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_http.py"
+      - name: Diagnose database waits on failure
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/school-staff-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -c "select pid,usename,application_name,state,wait_event_type,wait_event,left(query,160) as query from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() order by state,pid;"
+          psql "$db" -X -c "select locktype,mode,granted,pid,relation::regclass,objid,classid,objsubid from pg_locks where not granted or pid in (select pid from pg_stat_activity where datname=current_database() and state<>'idle') order by pid;"
       - name: Stop disposable services
         if: always()
         run: |
