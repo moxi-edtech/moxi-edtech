@@ -20,6 +20,7 @@ export function AcademicIntegrityPanel({schools}:{schools:School[]}){
  const [revision,setRevision]=useState(0);
  const [error,setError]=useState("");
  const [success,setSuccess]=useState("");
+ const [mutationError,setMutationError]=useState("");
  const [confirm,setConfirm]=useState(false);
  const [reason,setReason]=useState("");
  const [saving,setSaving]=useState(false);
@@ -41,7 +42,7 @@ export function AcademicIntegrityPanel({schools}:{schools:School[]}){
  const eligible=report?report.eligible_turmas+report.eligible_matriculas:0;
  async function apply(){
   if(!report||report.escola_id!==school||!selected||reason.trim().length<10||eligible<1||eligible>100||inFlight.current)return;
-  inFlight.current=true;setSaving(true);setError("");setSuccess("");
+  inFlight.current=true;setSaving(true);setMutationError("");setSuccess("");
   try{
    const r=await fetch("/api/super-admin/health/academic-integrity",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
      escolaId:school,anoLetivoId:report.ano_letivo_id,reason:reason.trim(),
@@ -50,17 +51,18 @@ export function AcademicIntegrityPanel({schools}:{schools:School[]}){
    const json=await r.json();
    if(!r.ok||!json.ok)throw Error(json.error||"Não foi possível confirmar a reparação.");
    setSuccess(`${json.fixed_turmas} turma(s) e ${json.fixed_matriculas} matrícula(s) corrigidas. Operação registada.`);
-  }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar a reparação.");}
+  }catch(e){setMutationError(e instanceof Error?e.message:"Não foi possível confirmar a reparação.");}
   finally{inFlight.current=false;setSaving(false);setConfirm(false);setReason("");setReport(null);setRevision(v=>v+1);}
  }
  return <section className="space-y-3 rounded-xl border border-border bg-card p-4">
   <div><h2 className="flex items-center gap-2 text-base font-semibold"><ClipboardCheck className="h-5 w-5"/> Integridade académica</h2><p className="mt-1 text-sm text-muted-foreground">Diagnóstico por escola. Corrija apenas ligações inequívocas do ano activo.</p></div>
   <div className="flex flex-wrap items-end gap-2">
-   <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">Escola<select value={school} disabled={saving} onChange={e=>{setSchool(e.target.value);setReport(null);setSuccess("");setError("");}} className="min-h-10 rounded-xl border border-border bg-card px-3 text-sm"><option value="">Seleccionar escola</option>{schools.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
+   <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">Escola<select value={school} disabled={saving} onChange={e=>{setSchool(e.target.value);setReport(null);setSuccess("");setError("");setMutationError("");}} className="min-h-10 rounded-xl border border-border bg-card px-3 text-sm"><option value="">Seleccionar escola</option>{schools.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <button type="button" className={btn} disabled={!school||loading||saving} onClick={()=>{setSuccess("");setRevision(v=>v+1);}}><RefreshCw size={16}/> Actualizar</button>
   </div>
   {loading&&<p role="status" className="text-sm text-muted-foreground">A consultar…</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+  {mutationError&&<p role="alert" className="text-sm text-destructive">{mutationError}</p>}
   {success&&<p role="status" className="text-sm text-foreground">{success}</p>}
   {report&&report.escola_id===school&&<div className="space-y-3">
    <p className="text-sm font-semibold">Ano activo: {report.ano_letivo}/{report.ano_letivo+1}</p>
