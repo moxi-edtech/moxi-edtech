@@ -190,9 +190,9 @@ export default function AppShell({
   const actionPortal = !staleDirectionScope && !safePathname.includes("/print") &&
     (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
   const academic = useAcademicActionSummary(navEscolaId ?? null, userScope, actionPortal);
-  const [examScope, setExamScope] = useState<string | null>(null);
+  const [examScope, setExamScope] = useState<{ scope: string; escolaId: string } | null>(null);
   const examTrigger = useRef<HTMLButtonElement>(null);
-  const activeExamModal = Boolean(examScope && examScope === academic.scope && academic.counts?.provas != null);
+  const activeExamModal = examScope && examScope.scope === academic.scope && !academic.forbidden && academic.counts?.examAuthorized !== false ? examScope : null;
   useEffect(() => { setExamScope(null); }, [academic.scope]);
   const [academicModal, setAcademicModal] = useState<{ scope: string; kind: "reabertura" | "planos" } | null>(null);
   const academicTrigger = useRef<HTMLButtonElement | null>(null);
@@ -533,8 +533,8 @@ export default function AppShell({
             {examCount > 0 && <PortalActionRow icon={FileCheck}
               title={`${examCount} ${examCount === 1 ? "prova por rever" : "provas por rever"}`}
               description="Provas submetidas pelos professores." label="Rever provas"
-              onOpen={() => { if (academic.scope && !activeAcademicModal && !activeReceivingModal) setExamScope(academic.scope); }}
-              triggerRef={examTrigger} expanded={activeExamModal} />}
+              onOpen={() => { if (academic.scope && academic.counts?.examAuthorized && !activeAcademicModal && !activeReceivingModal) setExamScope({ scope: academic.scope, escolaId: academic.counts.escolaId }); }}
+              triggerRef={examTrigger} expanded={Boolean(activeExamModal)} />}
             {cashCount > 0 && navEscolaId && <PortalActionRow icon={Wallet}
               title={`${cashCount} ${cashCount === 1 ? "fecho de caixa por conferir" : "fechos de caixa por conferir"}`}
               description="Declarações de outros responsáveis que aguardam decisão." label="Conferir fechos"
@@ -561,7 +561,7 @@ export default function AppShell({
           ? <ReaberturaWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} />
           : <PlanosWorkspace key={activeAcademicModal.scope} escolaId={academic.counts.escolaId} userId={academic.counts.userId} pendingOnly />)}
       </ModalShell>
-      {activeExamModal && academic.counts && <ProvasReviewModal key={examScope} escolaId={academic.counts.escolaId} initialReview onClose={() => { setExamScope(null); academic.refresh(); }} />}
+      {activeExamModal && <ProvasReviewModal key={activeExamModal.scope} escolaId={activeExamModal.escolaId} initialReview onClose={() => { setExamScope(null); academic.refresh(); }} />}
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget
