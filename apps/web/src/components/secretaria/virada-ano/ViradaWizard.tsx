@@ -13,8 +13,7 @@ import {
   Wand2
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import type { CutoverHealthReport } from "@/lib/operacoes-academicas/cutover-health";
-import { useToast } from "@/components/feedback/FeedbackSystem";
+import type { SchoolCutoverReadiness } from "@/lib/operacoes-academicas/school-readiness";
 
 // Sub-components
 import { FreezeStep } from "./FreezeStep";
@@ -55,17 +54,9 @@ type WizardResponse = {
 
 type HealthResponse = {
   ok?: boolean;
-  report?: CutoverHealthReport;
+  report?: SchoolCutoverReadiness;
 };
 
-type FixSessionsResponse = {
-  ok?: boolean;
-  error?: string;
-  result?: {
-    fixed_turmas?: number;
-    fixed_matriculas?: number;
-  };
-};
 
 const STEPS: Step[] = [
   { id: 0, title: "Preparar", description: "O KLASSE valida e prepara automaticamente o próximo ano." },
@@ -74,10 +65,10 @@ const STEPS: Step[] = [
 ];
 
 const JOURNEY_STAGES = [
-  { title: "Dados de 2025", description: "Notas, frequência e dados académicos", macroStep: 0 },
-  { title: "Decisão RAA", description: "Aprovação, retenção, recurso ou conclusão", macroStep: 0 },
-  { title: "Fechar 2025", description: "Pautas, histórico e matrículas encerradas", macroStep: 0 },
-  { title: "Reservas 2026", description: "Criação em lote, ainda sem activação", macroStep: 1 },
+  { title: "Dados do ano anterior", description: "Notas, frequência e dados académicos", macroStep: 0 },
+  { title: "Resultados finais", description: "Aprovação, retenção, recurso ou conclusão", macroStep: 0 },
+  { title: "Fechar o ano", description: "Pautas, histórico e matrículas encerradas", macroStep: 0 },
+  { title: "Reservas do próximo ano", description: "Criação em lote, ainda sem activação", macroStep: 1 },
   { title: "Turmas destino", description: "Aprovados avançam; retidos permanecem", macroStep: 1 },
   { title: "Activação final", description: "Dívida antiga bloqueia somente esta etapa", macroStep: 2 },
 ] as const;
@@ -100,19 +91,18 @@ export function ViradaWizard() {
   const [payload, setPayload] = useState<WizardPayload>({});
   
   // Health Data
-  const [health, setHealth] = useState<CutoverHealthReport | null>(null);
+  const [health, setHealth] = useState<SchoolCutoverReadiness | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
-  const [fixingSessions, setFixingSessions] = useState(false);
 
-  const { success, error: toastError } = useToast();
 
   const fetchHealth = useCallback(async () => {
-    setLoadingHealth(true);
+    setLoadingHealth(true);setHealth(null);
     try {
       const res = await fetch("/api/secretaria/operacoes-academicas/virada/health", { cache: 'no-store' });
       const json = (await res.json()) as HealthResponse;
-      if (json.ok && json.report) setHealth(json.report);
-    } finally {
+      if (!res.ok || !json.ok || !json.report) throw Error("unavailable");
+      setHealth(json.report);
+    } catch { setHealth(null); } finally {
       setLoadingHealth(false);
     }
   }, []);
@@ -160,105 +150,16 @@ export function ViradaWizard() {
   const targetSessionId = String(payload.target_session_id || "");
   const cutoverAlreadyCompleted = payload.cutover_completed === true;
 
-  // 3. Ações de Correção (Low Friction)
-  const handleFixSessions = async () => {
-    setFixingSessions(true);
-    try {
-      const res = await fetch("/api/secretaria/operacoes-academicas/virada/fix-sessions", { method: "POST" });
-      const json = (await res.json()) as FixSessionsResponse;
-      if (json.ok) {
-        success(`Sucesso: ${json.result?.fixed_turmas ?? 0} turmas e ${json.result?.fixed_matriculas ?? 0} matrículas vinculadas.`);
-        await fetchHealth();
-      } else {
-        toastError(json.error || "Falha ao corrigir sessões.");
-      }
-    } finally {
-      setFixingSessions(false);
-    }
-  };
-
-  const step0Issues = (() => {
-    if (!health) return [] as StepIssue[];
-    const list: StepIssue[] = [];
-
-    health.blockers.forEach((blocker) => {
-        // 1. Session ID Null
-        if (blocker.includes("sem session_id")) {
-            list.push({
-                id: 'session_id_null',
-                label: blocker,
-                severity: 'critical',
-                action: { label: 'Vincular Automaticamente', handler: handleFixSessions, loading: fixingSessions }
-            });
-        }
-        // 2. No active year
-        else if (blocker.includes("Nenhum ano letivo ativo")) {
-            list.push({
-                id: 'no_active_year',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Configurar Ano Letivo', 
-                    handler: async () => { window.location.href = `/escola/${health.escola_id}/admin/configuracoes/estrutura`; }, 
-                    loading: false 
-                }
-            });
-        }
-        // 3. Past Data
-        else if (blocker.includes("anos PASSADOS")) {
-            list.push({
-                id: 'past_data',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Abrir Fechamento', 
-                    handler: async () => { window.location.href = `/escola/${health.escola_id}/admin/operacoes-academicas/fechamento-academico`; }, 
-                    loading: false 
-                }
-            });
-        }
-        // 4. Null year data
-        else if (blocker.includes("ano_letivo NULO")) {
-            list.push({
-                id: 'null_year',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Limpar Dados Órfãos', 
-                    handler: async () => { success("Funcionalidade de limpeza manual em desenvolvimento."); }, 
-                    loading: false 
-                }
-            });
-        }
-        // 5. Technical Errors
-        else if (blocker.includes("Falha técnica")) {
-            list.push({
-                id: 'tech_error',
-                label: blocker,
-                severity: 'critical',
-                action: { label: 'Tentar Novamente', handler: fetchHealth, loading: loadingHealth }
-            });
-        }
-        // Default (Unmapped)
-        else {
-            list.push({
-                id: Math.random().toString(),
-                label: blocker,
-                severity: 'critical'
-            });
-        }
-    });
-
-    return list;
-  })();
+  const step0Issues:StepIssue[] = health ? health.issues.map((issue,index)=>({
+    id:issue.kind+":"+index,label:issue.label,severity:"critical",
+    ...(issue.kind==="year"?{action:{label:"Configurar ano lectivo",handler:async()=>{window.location.href=`/escola/${health.escola_id}/admin/configuracoes/estrutura`;},loading:false}}:
+       issue.kind==="history"?{action:{label:"Rever fecho do ano",handler:async()=>{window.location.href=`/escola/${health.escola_id}/admin/operacoes-academicas/fechamento-academico`;},loading:false}}:
+       issue.kind==="retry"?{action:{label:"Tentar novamente",handler:fetchHealth,loading:loadingHealth}}:{})
+  })) : [{id:"unavailable",label:"Não foi possível verificar a preparação do ano.",severity:"critical",action:{label:"Tentar novamente",handler:fetchHealth,loading:loadingHealth}}];
 
   if (loading) return <div className="h-40 animate-pulse rounded-2xl bg-muted" />;
 
-  const hasTechnicalPreparationBlocker = health?.blockers.some((blocker) =>
-    blocker.includes("Falha técnica") ||
-    blocker.includes("Nenhum ano letivo ativo") ||
-    blocker.includes("sem session_id")
-  );
+  const hasTechnicalPreparationBlocker = !health || health.preparation_blocked;
   const canProceed = currentStep === 0
     ? Boolean(payload.target_session_id) && !hasTechnicalPreparationBlocker
     : true;
@@ -268,8 +169,8 @@ export function ViradaWizard() {
     <div className="rounded-3xl border border-border bg-card p-8 shadow-sm">
       <div className="mb-10 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-black text-foreground tracking-tight">Assistente de Virada de Ano Letivo</h1>
-          <p className="text-sm font-medium text-muted-foreground mt-1">Siga o percurso guiado para uma transição segura e auditável.</p>
+          <h1 className="text-2xl font-black text-foreground tracking-tight">Preparar o próximo ano lectivo</h1>
+          <p className="text-sm font-medium text-muted-foreground mt-1">Confirme os passos necessários para iniciar o próximo ano.</p>
         </div>
         <div className="h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center">
             <ShieldCheck className="h-6 w-6 text-emerald-600" />
@@ -353,7 +254,7 @@ export function ViradaWizard() {
                    className="mt-1 h-4 w-4 accent-amber-600"
                  />
                  <span className="text-left text-xs leading-relaxed text-amber-900">
-                   <strong>Reduzir fricção: permitir virada retroativa.</strong> Arquivar o ano anterior mesmo com pautas, snapshots ou estados académicos pendentes.
+                   <strong>Preparar o próximo ano com pendências.</strong> Arquivar o ano anterior mesmo com pautas, registos escolares ou resultados pendentes.
                  </span>
                </label>
 
@@ -485,11 +386,6 @@ export function ViradaWizard() {
         </div>
       </div>
 
-      {/* Footer Audit */}
-      <div className="mt-8 flex items-center justify-center gap-2.5 py-3 px-6 rounded-2xl bg-muted/50 border border-border w-fit mx-auto">
-        <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Ambiente de Produção • Auditado via Ledger SSOT</span>
-      </div>
     </div>
   );
 }
