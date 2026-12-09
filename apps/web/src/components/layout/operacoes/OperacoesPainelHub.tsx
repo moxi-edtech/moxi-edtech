@@ -229,7 +229,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Revisão de planos de aula"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        <PlanosAulaReviewPanel escolaId={academicScope?.escolaId} userId={academicScope?.userId} pendingOnly={Boolean(academicScope)} />
+        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
@@ -238,7 +238,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Reabertura de notas"
         description="Pedidos de professores a aguardar decisão"
       >
-        <NotasReaberturaPanel onDecided={refresh} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />
+        {aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
