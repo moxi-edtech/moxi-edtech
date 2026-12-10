@@ -37,7 +37,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
 
   const selecionarTodos = () => {
     // Trava de Segurança: Não deixar selecionar mais do que o limite do plano
-    const limiteSeguro = alunos.slice(0, licencasDisponiveis);
+    const limiteSeguro = [...alunos.filter(a => a.acesso_liberado), ...alunos.filter(a => !a.acesso_liberado).slice(0, licencasDisponiveis)];
     setSelecionados(limiteSeguro.map((a) => a.id));
   };
 
@@ -64,7 +64,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
 
   const handleLiberar = async () => {
     if (selecionados.length === 0) return;
-    if (selecionados.length > licencasDisponiveis) {
+    if (alunos.filter(a => selecionados.includes(a.id) && !a.acesso_liberado).length > licencasDisponiveis) {
       setMessage("Erro: A seleção excede o limite do seu plano atual.");
       return;
     }
@@ -77,14 +77,17 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
       const res = await fetch('/api/secretaria/alunos/liberar-acesso', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escolaId, alunoIds: selecionados, canal: 'whatsapp', gerarCredenciais: true }),
+        body: JSON.stringify({ escolaId, alunoIds: selecionados, canal: 'digital', gerarCredenciais: true }),
       });
       const json = await res.json().catch(() => null);
       
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao liberar acesso');
+      if ((!res.ok || !json?.ok) && !Array.isArray(json?.detalhes)) throw new Error(json?.error || 'Falha ao liberar acesso');
       
-      setLiberados(Array.isArray(json.detalhes) ? json.detalhes : []);
-      setMessage(`${json.liberados} aluno(s) tiveram acesso liberado com sucesso.`);
+      const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
+      setLiberados(detalhes.filter((item: any) => item.login && item.senha && ['activated', 'already_activated'].includes(item.status)));
+      const sent = detalhes.filter((item: any) => item.delivery_status === "invitation_sent").length;
+      const queued = detalhes.filter((item: any) => item.delivery_status === 'queued').length;
+      setMessage(`${json.liberados ?? 0} acesso(s) liberado(s). ${queued} convite(s) digitais em fila (WhatsApp e/ou e-mail). ${sent ? ` ${sent} convite(s) já enviado(s).` : ""} Aguardam activação.${json.ok ? '' : ' Algumas operações não foram concluídas.'}`);
       limparSelecao();
       refetch();
     } catch (e: any) {
@@ -95,7 +98,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
   };
 
   const pendentes = useMemo(() => alunos || [], [alunos]);
-  const isOverLimit = selecionados.length > licencasDisponiveis;
+  const isOverLimit = alunos.filter(a => selecionados.includes(a.id) && !a.acesso_liberado).length > licencasDisponiveis;
 
   return (
     <Card className="rounded-xl shadow-sm border-border">
@@ -178,7 +181,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
                   <div className="flex items-center gap-3">
                     <div className="text-right font-geist text-sm">
                       <p className="text-foreground font-medium">{item.login || "—"}</p>
-                      <p className="text-muted-foreground text-xs">{item.senha || "Senha definida"}</p>
+                      <p className="text-muted-foreground text-xs">{item.senha}</p>
                     </div>
                     {(item.login && item.senha) && (
                       <button

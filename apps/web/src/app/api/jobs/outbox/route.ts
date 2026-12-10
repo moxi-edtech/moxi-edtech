@@ -1,3 +1,4 @@
+import { deliverStudentAccessInvitation } from "@/lib/student-integrity/deliver-access-invitation";
 import { prepareStudentAccess } from "@/lib/student-integrity/provision-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -611,6 +612,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const payload = (event.payload || {}) as Record<string, any>;
   const alunoId = payload.aluno_id as string | undefined;
   const canal = (payload.canal || "whatsapp") as string;
+  if (canal !== "whatsapp" && canal !== "email") throw new Error("STUDENT_ACCESS_CHANNEL_INVALID");
   const actorUserId = payload.actor_user_id as string | undefined;
   const idempotencyKey = event.idempotency_key || payload.idempotency_key;
 
@@ -621,7 +623,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const { data: aluno, error: alunoErr } = await admin
     .from("alunos")
     .select(
-      "id, nome, email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
+      "id, nome, email, encarregado_email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
     )
     .eq("id", alunoId)
     .maybeSingle();
@@ -637,6 +639,36 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .maybeSingle();
   const escolaNome = escola?.nome ?? "Escola";
   if (escolaId !== event.escola_id) throw new Error("STUDENT_ACCESS_EVENT_SCOPE_MISMATCH");
+  if (payload.delivery_contract === 2) {
+    const notificationId = payload.notification_id;
+    if (typeof notificationId !== "string" || event.idempotency_key !== `student-access-delivery:${notificationId}`)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    const { data: notification, error: lookupError } = await admin.from("outbox_notificacoes")
+      .select("id,status,payload,created_at")
+      .eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).maybeSingle();
+    if (lookupError || !notification || (notification.payload as any)?.delivery_contract !== 2)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    await deliverStudentAccessInvitation({
+      notificationId,notificationStatus:notification.status,createdAt:notification.created_at,
+      escolaId,escolaNome,canal,aluno,baseUrl:process.env.NEXT_PUBLIC_APP_URL || "https://app.klasse.ao",now:Date.now()
+    },{
+      prepare:()=>prepareStudentAccess(admin,escolaId,aluno.id),
+      createToken:createActivationToken,
+      sendEmail:sendMail,
+      normalizePhone:normalizeWhatsappChatId,
+      sendWhatsapp:async(chatId,text,id)=>{
+        const provider=await getConnectedWahaProvider(admin,escolaId);
+        return sendWahaText(provider.session_name,chatId,text,id);
+      },
+      persist:async({providerId,sentAt,payload})=>{
+        const {data:updated,error:persistError}=await admin.from("outbox_notificacoes").update({
+          status:"sent",mensagem_id:providerId,sent_at:sentAt,processed_at:sentAt,error_message:null,payload
+        }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending").select("id").maybeSingle();
+        if(persistError||!updated) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
+      }
+    });
+    return;
+  }
   const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
   const telefone = aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone || null;
   const token = createActivationToken({
@@ -659,9 +691,10 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
 
   const { data: outboxRows,error: notificationError } = await admin
     .from("outbox_notificacoes")
-    .select("id, request_id")
+    .select("id, request_id,payload")
     .eq("aluno_id", aluno.id)
     .eq("escola_id", escolaId)
+    .eq("canal", canal)
     .eq("status", "pending")
     .order("created_at", { ascending: false })
     .limit(5);
@@ -670,15 +703,20 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const mensagem = `📚 KLASSE - ${escolaNome}\nAcesso liberado para ${aluno.nome}\nLogin: ${loginDisplay}\nCódigo: ${aluno.codigo_ativacao || ""}\nAtive em: ${activationLink}`;
 
   for (const row of outboxRows || []) {
-    await admin
+    if ((row.payload as any)?.delivery_contract === 2) continue;
+    const {error: updateError} = await admin
       .from("outbox_notificacoes")
       .update({
-        canal,
-        destino: telefone,
+        destino: canal === "whatsapp" ? telefone : aluno.email || aluno.encarregado_email || null,
         mensagem,
         payload: { login: loginDisplay, codigo: aluno.codigo_ativacao, aluno_nome: aluno.nome, canal },
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("escola_id", escolaId)
+      .eq("aluno_id", aluno.id)
+      .eq("canal", canal)
+      .eq("status", "pending");
+    if (updateError) throw updateError;
   }
 
   await admin.from("audit_logs").insert({

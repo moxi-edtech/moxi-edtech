@@ -1,3 +1,4 @@
+import { readAdmissionLedger, type AdmissionLedgerRow } from "@/lib/financeiro/admission-ledger-proof";
 import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 // apps/web/src/app/api/secretaria/admissoes/convert/route.ts
 import { NextResponse } from 'next/server'
@@ -15,6 +16,9 @@ import type { Json } from '~types/supabase';
 
 const convertPayloadSchema = z.object({
   candidatura_id: z.string().uuid(),
+  escola_id: z.string().uuid().optional(),
+  confirm_receiving: z.boolean().optional().default(false),
+  receiving_revision: z.string().datetime({offset:true}).optional(),
   turma_id: z.string().uuid(),
   opcoes_curriculares_turma: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), z.string().uuid()).refine(value => parseCohortChoices(value) !== null).optional(),
   metodo_pagamento: z.enum(['TPA', 'CASH', 'TRANSFERENCIA']),
@@ -55,7 +59,8 @@ function isOfficialMatriculaStatus(status: unknown): boolean {
 async function getFinalizedAdmissionResult(
   supabase: Awaited<ReturnType<typeof createClient>>,
   candidaturaId: string,
-  escolaId: string | null
+  escolaId: string | null,
+  expectedTurmaId: string
 ) {
   if (!escolaId) return null;
 
@@ -68,17 +73,23 @@ async function getFinalizedAdmissionResult(
   const statusAfter = String(candAfter?.status ?? "").toLowerCase();
   if (statusAfter !== "matriculado" || !candAfter?.matricula_id) return null;
 
-  const { data: matricula } = await supabase
+  const { data: matricula, error: matriculaError } = await supabase
     .from("matriculas")
-    .select("numero_matricula")
+    .select("numero_matricula,turma_id,aluno_id")
     .eq("id", candAfter.matricula_id)
     .eq("escola_id", escolaId)
     .maybeSingle();
 
+  if(matriculaError || !matricula || matricula.aluno_id!==candAfter.aluno_id || matricula.turma_id!==expectedTurmaId)return null;
+  const {data:ledger,error:ledgerError}=await supabase.from("pagamentos").select("id,status,valor_pago,mensalidade_id,meta")
+    .eq("escola_id",escolaId).eq("aluno_id",matricula.aluno_id).eq("meta->>origem","admissao").eq("meta->>matricula_id",candAfter.matricula_id).limit(34);
+  const proof=ledgerError?null:readAdmissionLedger((ledger??[]) as AdmissionLedgerRow[],true);
+  if(!proof)return null;
   return {
     ok: true,
     idempotent: true,
-    message: "Matrícula já havia sido finalizada.",
+    ...proof,
+    message: proof.payment_status==="settled"?"Matrícula e pagamento já registados.":"Matrícula registada; pagamento pendente de liquidação.",
     matricula_id: candAfter.matricula_id,
     aluno_id: candAfter.aluno_id,
     numero_matricula: (matricula?.numero_matricula as string | null) ?? null,
@@ -196,6 +207,9 @@ export async function POST(request: Request) {
   
   const {
     candidatura_id,
+    escola_id: requestedSchool,
+    confirm_receiving,
+    receiving_revision,
     turma_id,
     opcoes_curriculares_turma,
     metodo_pagamento,
@@ -221,7 +235,7 @@ export async function POST(request: Request) {
   try {
     const { data: candidatura, error: candError } = await supabase
         .from('candidaturas')
-        .select('escola_id, ano_letivo, status, matricula_id, aluno_id, dados_candidato')
+        .select('escola_id, ano_letivo, status, matricula_id, aluno_id, dados_candidato, updated_at')
         .eq('id', candidatura_id)
         .single();
 
@@ -248,6 +262,9 @@ export async function POST(request: Request) {
     roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, 'diretor'],
   });
     if (authError) return authError;
+    if (confirm_receiving && (!requestedSchool || requestedSchool!==escolaId || !receiving_revision)) {
+      return NextResponse.json({ok:false,code:"ADMISSION_CHECKOUT_REVIEW_INVALID",error:"Actualize a fila e reveja o recebimento."},{status:409});
+    }
 
 
     const statusAtual = String(candidatura.status ?? "").toLowerCase();
@@ -263,7 +280,6 @@ export async function POST(request: Request) {
     }
 
     if (statusAtual === "matriculado" && candidatura.matricula_id) {
-      let numeroMatricula: string | null = null;
       const { data: matricula } = await supabase
         .from("matriculas")
         .select("numero_matricula, turma_id")
@@ -283,16 +299,9 @@ export async function POST(request: Request) {
           matricula_id: candidatura.matricula_id,
         }, { status: 409 });
       }
-      numeroMatricula = (matricula.numero_matricula as string | null) ?? null;
-
-      return NextResponse.json({
-        ok: true,
-        idempotent: true,
-        message: "Matrícula já havia sido finalizada.",
-        matricula_id: candidatura.matricula_id,
-        aluno_id: candidatura.aluno_id,
-        numero_matricula: numeroMatricula,
-      });
+      const finalized = await getFinalizedAdmissionResult(supabase,candidatura_id,escolaIdContext,turma_id);
+      if(finalized)return NextResponse.json(finalized);
+      return NextResponse.json({ok:false,code:"ADMISSION_FINANCIAL_RECONCILIATION_REQUIRED",error:"Matrícula existente, mas o checkout financeiro não está comprovado. Reveja o histórico; não repita a cobrança."},{status:409});
     }
 
     // Idempotência canônica: se já temos resultado persistido para esta chave/scope, devolvemos.
@@ -318,7 +327,9 @@ export async function POST(request: Request) {
             error: "A chave de operação já está vinculada a outra candidatura ou turma.",
           }, { status: 409 });
         }
-        return NextResponse.json(idempotencyResult);
+        const finalized = await getFinalizedAdmissionResult(supabase,candidatura_id,escolaIdContext,turma_id);
+        if(finalized)return NextResponse.json(finalized);
+        return NextResponse.json({ok:false,code:"ADMISSION_FINANCIAL_RECONCILIATION_REQUIRED",error:"Existe uma operação anterior sem confirmação financeira completa. Reveja o histórico."},{status:409});
       }
     }
 
@@ -448,7 +459,7 @@ export async function POST(request: Request) {
     }
 
     // 3. Chamada canónica: valida turma/preço e faz rascunho -> submetida -> aprovada -> matriculado numa transação.
-    const { data, error } = await supabase.rpc('admissao_finalizar_matricula', {
+    const { data, error } = await (supabase as any).rpc('admissao_checkout_financeiro_v1', {
       p_escola_id: candidatura.escola_id,
       p_candidatura_id: candidatura_id,
       p_turma_id: turma_id,
@@ -465,7 +476,11 @@ export async function POST(request: Request) {
       p_idempotency_key: idempotencyKey,
       p_observacao: 'Finalização via Nova Admissão',
       p_override_capacidade: override_capacidade,
-      p_override_motivo: overrideMotivo ?? undefined,
+      p_override_motivo: overrideMotivo,
+      p_servicos_ids: servicos_ids,
+      p_mensalidades_competencias: mensalidades_competencias,
+      p_revision: confirm_receiving ? receiving_revision : candidatura.updated_at,
+      p_confirm_receiving: confirm_receiving,
     })
 
     if (error && /CURRICULAR_COHORT_CHOICE_(MISMATCH|REQUIRED_OR_INVALID)|ENROLLMENT_CURRICULAR_COHORT_OFFER_INCOMPLETE/.test(error.message ?? "")) {
@@ -474,193 +489,27 @@ export async function POST(request: Request) {
     }
     if (error) throw error
 
+    // All enrollment, family and ledger writes have already committed together.
     const result = (data && typeof data === 'object' ? data : {}) as {
-      matricula_id?: string | null
-      numero_matricula?: string | null
-      valor_matricula?: number | null
-      valor_pago?: number | null
-      status?: string | null
-      override_capacidade?: boolean | null
-      override_motivo?: string | null
-      capacidade_maxima?: number | null
-      matriculados_antes?: number | null
-      aluno_id?: string | null
+      ok?: boolean; matricula_id?: string | null; aluno_id?: string | null;
+      numero_matricula?: string | null; valor_matricula?: number | null;
+      pagamento_id?: string | null; payment_status?: string | null;
+      valor_total?: number; valor_mensalidades?: number; itens_pagamento?: unknown[];
+      override_capacidade?: boolean | null; override_motivo?: string | null;
+      capacidade_maxima?: number | null; matriculados_antes?: number | null;
+      familia?: {ok:boolean; agregado_id?:string; error?:string}|null;
+    };
+    const matriculaId=typeof result.matricula_id==="string"?result.matricula_id:null;
+    if(result.ok!==true || !matriculaId || !result.aluno_id || !result.pagamento_id ||
+       !["pending","settled"].includes(result.payment_status??"") ||
+       (confirm_receiving && result.payment_status!=="settled")) {
+      throw new Error("ADMISSION_CHECKOUT_LEDGER_FAILED");
     }
-    const matriculaId = typeof result.matricula_id === 'string' ? result.matricula_id : null
-    const alunoId = typeof result.aluno_id === 'string' ? result.aluno_id : null
-
-    const valorMatricula = Number(result.valor_matricula ?? 0);
-    if (!alunoId || !matriculaId) throw new Error("Não foi possível associar o pagamento ao aluno matriculado.");
-
-    // O desconto familiar precisa ser aplicado antes de resolver as propinas
-    // selecionadas; assim o checkout usa exatamente o saldo real das mensalidades.
-    let familia: { ok: boolean; agregado_id?: string; error?: string } | null = null;
-    const candidaturaDados = candidatura.dados_candidato && typeof candidatura.dados_candidato === "object" && !Array.isArray(candidatura.dados_candidato)
-      ? candidatura.dados_candidato as Record<string, unknown>
-      : {};
-    const agregadoFamiliarId = typeof candidaturaDados.agregado_familiar_id === "string" ? candidaturaDados.agregado_familiar_id : null;
-    const { data: matriculaContext } = await supabase
-      .from("matriculas")
-      .select("aluno_id, session_id")
-      .eq("escola_id", candidatura.escola_id)
-      .eq("id", matriculaId)
-      .maybeSingle();
-
-    if (agregadoFamiliarId && matriculaContext?.aluno_id) {
-      const { data: agregado } = await (supabase as any)
-        .from("financeiro_agregados_familiares")
-        .select("id")
-        .eq("id", agregadoFamiliarId)
-        .eq("escola_id", candidatura.escola_id)
-        .maybeSingle();
-      if (agregado) {
-        // The staff wizard explicitly selects the aggregate before conversion.
-        const { error: familyError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
-          p_escola_id: candidatura.escola_id,
-          p_aluno_id: matriculaContext.aluno_id,
-          p_agregado_id: agregado.id,
-          p_confirmado: true,
-          p_ano_letivo_id: matriculaContext.session_id ?? null,
-        });
-        if (familyError) {
-          familia = { ok: false, agregado_id: agregado.id, error: "Não foi possível associar o agregado familiar." };
-          throw familyError;
-        }
-        familia = { ok: true, agregado_id: agregado.id };
-      }
-    }
-
-    const { data: mensalidadesGeradas, error: mensalidadesError } = mensalidades_competencias.length > 0
-      ? await supabase
-          .from("mensalidades")
-          .select("id, ano_referencia, mes_referencia, valor_previsto, valor, valor_pago_total, status, data_vencimento")
-          .eq("escola_id", candidatura.escola_id)
-          .eq("aluno_id", alunoId)
-          .eq("matricula_id", matriculaId)
-          .order("ano_referencia", { ascending: true })
-          .order("mes_referencia", { ascending: true })
-      : { data: [], error: null };
-    if (mensalidadesError) throw mensalidadesError;
-
-    const mensalidadesAbertas = (mensalidadesGeradas ?? [])
-      .map((row: any) => ({
-        ...row,
-        competencia: `${row.ano_referencia}-${String(row.mes_referencia).padStart(2, "0")}`,
-        saldo: Math.max(Number(row.valor_previsto ?? row.valor ?? 0) - Number(row.valor_pago_total ?? 0), 0),
-      }))
-      .filter((row: any) => row.saldo > 0 && !["pago", "isento", "cancelado"].includes(String(row.status ?? "").toLowerCase()));
-
-    if (mensalidades_competencias.length > 0) {
-      const expectedPrefix = mensalidadesAbertas
-        .slice(0, mensalidades_competencias.length)
-        .map((row: any) => row.competencia);
-      if (
-        expectedPrefix.length !== mensalidades_competencias.length ||
-        expectedPrefix.some((competencia: string, index: number) => competencia !== mensalidades_competencias[index])
-      ) {
-        return NextResponse.json({
-          ok: false,
-          error: "As mensalidades devem ser selecionadas em ordem cronológica, começando pela primeira competência em aberto.",
-          code: "MENSALIDADES_SELECTION_ORDER_INVALID",
-        }, { status: 409 });
-      }
-    }
-
-    const mensalidadesSelecionadas = mensalidadesAbertas
-      .filter((row: any) => mensalidades_competencias.includes(row.competencia));
-    if (mensalidadesSelecionadas.length !== mensalidades_competencias.length) {
-      return NextResponse.json({
-        ok: false,
-        error: "Uma das mensalidades selecionadas não foi gerada para esta matrícula.",
-        code: "MENSALIDADES_NOT_GENERATED",
-      }, { status: 409 });
-    }
-
-    const valorServicos = servicos.reduce((sum, service) => sum + service.preco, 0);
-    const valorMensalidades = mensalidadesSelecionadas.reduce((sum: number, row: any) => sum + row.saldo, 0);
-    const valorTotal = valorMatricula + valorServicos + valorMensalidades;
-    const valorPago = parcial && amount !== undefined ? Number(amount) : valorTotal;
-    if (valorPago <= 0) throw new Error("Não foi possível associar o pagamento ao aluno matriculado.");
-
-    const itensPagamento = [
-      // O batch processa mensalidades em ordem cronológica, mas devolve como
-      // "data" o item de maior batch_index. Mantemos a matrícula por último
-      // para que a emissão do recibo use um pagamento de serviço
-      // (mensalidade_id IS NULL), conforme o contrato de emitir_recibo_servicos.
-      ...mensalidadesSelecionadas.map((row: any) => ({
-        id: row.id,
-        nome: `Propina ${String(row.mes_referencia).padStart(2, "0")}/${row.ano_referencia}`,
-        codigo: `MENSALIDADE_${row.competencia}`,
-        preco: row.saldo,
-        quantidade: 1,
-        tipo: "mensalidade",
-        competencia: row.competencia,
-      })),
-      ...servicos.map((service) => ({ ...service, tipo: "servico" })),
-      { id: matriculaId, nome: "Matrícula", codigo: "SERV_MATRICULA", preco: valorMatricula, quantidade: 1, tipo: "servico" },
-    ].filter((item) => Number(item.preco ?? 0) > 0);
-
-    const metodoFinanceiro = metodo_pagamento === "CASH" ? "cash" : metodo_pagamento === "TPA" ? "tpa" : "transfer";
-    let pagamento: any = null;
-
-    if (!parcial && itensPagamento.length > 1) {
-      const { data: batch, error: batchError } = await (supabase as any).rpc("financeiro_registrar_pagamentos_secretaria_batch", {
-        p_escola_id: candidatura.escola_id,
-        p_aluno_id: alunoId,
-        p_itens: itensPagamento.map((item) => ({
-          id: item.id,
-          tipo: item.tipo,
-          nome: item.nome,
-          preco: item.preco,
-        })),
-        p_metodo: metodoFinanceiro,
-        p_idempotency_key: `${idempotencyKey}:pagamento`,
-        p_reference: referencia || null,
-        p_evidence_url: comprovativo || null,
-        p_gateway_ref: null,
-        p_meta: {
-          origem: "admissao",
-          tipo_comprovativo: "matricula",
-          matricula_id: matriculaId,
-          itens_pagamento: itensPagamento,
-          valor_total: valorTotal,
-          valor_matricula: valorMatricula,
-          valor_servicos: valorServicos,
-          valor_mensalidades: valorMensalidades,
-          mensalidades_competencias,
-        },
-      });
-      if (batchError) throw batchError;
-      if (batch?.ok !== true || !batch?.data?.id) {
-        throw new Error(batch?.error || "Não foi possível registar o checkout financeiro.");
-      }
-      pagamento = batch.data;
-    } else {
-      const { data: pagamentoSingle, error: pagamentoError } = await (supabase as any).rpc("financeiro_registrar_pagamento_secretaria", {
-        p_escola_id: candidatura.escola_id,
-        p_aluno_id: alunoId,
-        p_mensalidade_id: null,
-        p_valor: valorPago,
-        p_metodo: metodoFinanceiro,
-        p_reference: referencia || undefined,
-        p_evidence_url: comprovativo || undefined,
-        p_gateway_ref: null,
-        p_meta: {
-          idempotency_key: `${idempotencyKey}:pagamento`,
-          origem: "admissao",
-          tipo_comprovativo: "matricula",
-          matricula_id: matriculaId,
-          itens_pagamento: itensPagamento,
-          valor_total: valorTotal,
-          valor_matricula: valorMatricula,
-          valor_servicos: valorServicos,
-          valor_mensalidades: valorMensalidades,
-          mensalidades_competencias,
-        },
-      });
-      if (pagamentoError) throw pagamentoError;
-      pagamento = pagamentoSingle;
-    }
+    const pagamento={id:result.pagamento_id,status:result.payment_status};
+    const valorTotal=result.valor_total;
+    const valorMensalidades=result.valor_mensalidades;
+    const itensPagamento=result.itens_pagamento;
+    const familia=result.familia??null;
 
     recordAuditServer({
       escolaId: candidatura.escola_id,
@@ -753,6 +602,7 @@ export async function POST(request: Request) {
       ...result,
       matricula_id: matriculaId,
       pagamento_id: pagamento?.id ?? null,
+      payment_status: pagamento?.status ?? null,
       valor_total: valorTotal,
       valor_mensalidades: valorMensalidades,
       mensalidades_competencias,
@@ -772,6 +622,13 @@ export async function POST(request: Request) {
       typeof error === 'object' && error && 'message' in error
         ? String((error as { message?: string }).message ?? '')
         : '';
+    if (/ADMISSION_CHECKOUT_(?:ALREADY_FINALIZED|RECONCILIATION_REQUIRED)/.test(errorMessage)) {
+      const finalized=await getFinalizedAdmissionResult(supabase,candidatura_id,escolaIdContext,turma_id);
+      if(finalized)return NextResponse.json(finalized);
+      return NextResponse.json({ok:false,code:"ADMISSION_FINANCIAL_RECONCILIATION_REQUIRED",error:"Existe uma operação anterior sem confirmação financeira completa. Não repita a cobrança."},{status:409});
+    }
+    if (/ADMISSION_CHECKOUT_FORBIDDEN|ADMISSION_CHECKOUT_NOT_FOUND/.test(errorMessage))return NextResponse.json({ok:false,error:"Sem permissão para este recebimento."},{status:403});
+    if (/ADMISSION_CHECKOUT_(?:STALE_REVIEW|REVIEW_INVALID|REVIEW_METHOD_MISMATCH|REVIEW_AMOUNT_INVALID|AMOUNT_MISMATCH|REFERENCE_MISMATCH|PROOF_INVALID)|MENSALIDADES_SELECTION_ORDER_INVALID|SERVICE_NOT_AVAILABLE/.test(errorMessage))return NextResponse.json({ok:false,code:"ADMISSION_CHECKOUT_REVIEW_REQUIRED",error:"Os dados, comprovativo ou preço do recebimento não correspondem ao processo actual. Actualize e reveja antes de confirmar."},{status:409});
     if (isIdentityConflict(errorMessage) && escolaIdContext) return identityConflictResponse(supabase as any, escolaIdContext, 'admission', candidatura_id);
     const errorDetails =
       typeof error === 'object' && error && 'details' in error
@@ -784,23 +641,9 @@ export async function POST(request: Request) {
       /idempotency_keys|idempotency_keys_pkey|admissao_finalizar_matricula/i.test(`${errorMessage} ${errorDetails}`);
 
     if (isIdempotencyUniqueViolation || isAlreadyProcessedMessage) {
-      // 1) Tenta recuperar resultado idempotente já gravado pela RPC.
-      if (idempotencyKey && escolaIdContext) {
-        const { data: existingIdempotency } = await supabase
-          .from("idempotency_keys")
-          .select("result")
-          .eq("escola_id", escolaIdContext)
-          .eq("scope", "admissao_finalizar_matricula")
-          .eq("key", idempotencyKey)
-          .maybeSingle();
-        const idempotencyResult = existingIdempotency?.result ?? null;
-        if (isJsonObject(idempotencyResult)) {
-          return NextResponse.json(idempotencyResult);
-        }
-      }
-
+      // Never return an enrolment-only idempotency record as a completed checkout.
       // 2) Fallback: verifica estado final da candidatura/matrícula.
-      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext);
+      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext,turma_id);
       if (finalizedResult) return NextResponse.json(finalizedResult);
 
       return NextResponse.json(
@@ -813,7 +656,7 @@ export async function POST(request: Request) {
       );
     }
     if (isUniqueViolation) {
-      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext);
+      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext,turma_id);
       if (finalizedResult) return NextResponse.json(finalizedResult);
 
       const conflictText = `${errorMessage} ${errorDetails}`;

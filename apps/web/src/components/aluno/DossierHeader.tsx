@@ -36,7 +36,7 @@ export function DossierHeader({
   const breadcrumbPath =
     role === "admin" ? "/admin/alunos" : "/secretaria/alunos";
   const breadcrumbLabel = isOperacoes
-    ? "Operações"
+    ? "Direção"
     : role === "admin"
       ? "Admin"
       : "Secretaria";

@@ -70,9 +70,9 @@ export async function GET(req: Request) {
 
     // Filtros de Tab
     if (tab === "pendentes") {
-      query = query.eq("acesso_liberado", false).not("status", "eq", "inativo");
+      query = query.or("acesso_liberado.eq.false,usuario_auth_id.is.null,profile_id.is.null").eq("acesso_bloqueado", false).not("status", "in", "(inativo,suspenso,transferido,desistente)");
     } else if (tab === "ativos") {
-      query = query.eq("acesso_liberado", true).eq("acesso_bloqueado", false).not("status", "eq", "suspenso");
+      query = query.eq("acesso_liberado", true).not("usuario_auth_id", "is", null).not("profile_id", "is", null).eq("acesso_bloqueado", false).not("status", "in", "(inativo,suspenso,transferido,desistente)");
     } else if (tab === "bloqueados") {
       query = query.or("acesso_bloqueado.eq.true,status.eq.suspenso");
     }

@@ -1420,7 +1420,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
       <div className="w-full max-w-6xl mx-auto px-6 py-8 space-y-6">
         <Breadcrumb
           items={[
-            { label: pathname?.includes("/operacoes") ? "Operações" : "Secretaria", href: secretariaBase },
+            { label: pathname?.includes("/operacoes") ? "Direção" : "Secretaria", href: secretariaBase },
             { label: "Alunos" },
           ]}
         />
