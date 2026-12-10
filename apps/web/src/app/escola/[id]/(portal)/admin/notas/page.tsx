@@ -1,3 +1,5 @@
+import ActivityPautaPreview from "@/components/academico/ActivityPautaPreview";
+import type { ActivityPautaSearch } from "@/lib/academico/activity-pauta-preview";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -8,10 +10,13 @@ import { notFound } from "next/navigation";
 
 export const dynamic = 'force-dynamic';
 
-type Search = { q?: string; orderBy?: string; dir?: string; page?: string; pageSize?: string };
+type Search = ActivityPautaSearch & { q?: string; orderBy?: string; dir?: string; page?: string; pageSize?: string };
 
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>, searchParams?: Promise<Search> }) {
-  const { id: idParam } = await params;
+  const [{ id: idParam }, search] = await Promise.all([params, searchParams]);
+  if (search && (search.turma_id !== undefined || search.avaliacao_id !== undefined || search.trimestre !== undefined)) {
+    return <ActivityPautaPreview escolaParam={idParam} search={search} portalBase="admin" />;
+  }
   const s = await supabaseServer();
 
   const { data: { user } } = await s.auth.getUser();
@@ -20,7 +25,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const escolaId = await resolveEscolaIdForUser(s as any, user.id, idParam);
   if (!escolaId) return notFound();
 
-  const sp = (await searchParams) || {};
+  const sp = search ?? {};
   const q = (sp.q || '').trim();
   const orderBy = (sp.orderBy || 'recentes');
   const dir = (sp.dir || (orderBy === 'nota' ? 'desc' : 'desc')).toLowerCase() === 'asc' ? 'asc' : 'desc';

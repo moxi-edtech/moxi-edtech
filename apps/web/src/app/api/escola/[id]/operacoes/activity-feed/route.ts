@@ -3,6 +3,7 @@ import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
 import { ACTIVITY_FEED_ALLOWED_FAMILIES, parseActivityFeedFamilies, type ActivityFeedItem } from "@/lib/admin/activityFeed";
+import { getGradeActivityContextIds, withGradeActivityContext } from "@/lib/admin/operationalGradeActivityContext";
 import { K12_OPERACOES_ROLE_GROUP } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
@@ -113,10 +114,28 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const hasNextPage = rows.length > limit;
     const items = hasNextPage ? rows.slice(0, limit) : rows;
     const nextCursor = hasNextPage ? encodeCursor(items[items.length - 1]) : null;
+    const { eventIds, subjectIds } = getGradeActivityContextIds(items);
+
+    // Enrich only the already-authorized page, using the same tenant session.
+    const [grades, subjects] = await Promise.all([
+      eventIds.length
+        ? supabase.from("admin_activity_events")
+            .select("id, entity_id")
+            .eq("escola_id", resolvedEscolaId)
+            .eq("event_type", "NOTA_LANCADA_BATCH")
+            .in("id", eventIds)
+        : { data: null },
+      subjectIds.length
+        ? supabase.from("disciplinas_catalogo")
+            .select("id, nome")
+            .eq("escola_id", resolvedEscolaId)
+            .in("id", subjectIds)
+        : { data: null },
+    ]);
 
     return jsonNoStore({
       ok: true,
-      items,
+      items: withGradeActivityContext(items, grades.data ?? [], subjects.data ?? []),
       nextCursor,
       serverNow: new Date().toISOString(),
     });
