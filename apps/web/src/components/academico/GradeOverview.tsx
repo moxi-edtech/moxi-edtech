@@ -278,7 +278,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           <option value="nota">Nota mais alta</option>
         </Filter>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-          <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-white hover:brightness-95"><Search className="size-4" aria-hidden="true" /> Aplicar filtros</button>
+          <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Search className="size-4" aria-hidden="true" /> Aplicar filtros</button>
           {hasFilters && <Link href={base} className={actionClass}><RotateCcw className="size-4" aria-hidden="true" /> Limpar</Link>}
         </div>
         <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-3">As disciplinas e os professores respeitam as ofertas do contexto seleccionado.</p>

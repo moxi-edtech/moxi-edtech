@@ -56,7 +56,13 @@ assert rpc(teacher,params)==(200,res)
 assert sql("select count(*) from public.audit_logs")==count
 conflicting={**params,"p_notas":[{**params["p_notas"][0],"valor":3}]}
 status,body=rpc(teacher,conflicting)
-assert status>=400 and body.get("code")=="40001" and body.get("message","").startswith("GRADE_REQUEST_CONFLICT"),(status,body)
+assert status==409 and body.get("code")=="PT409" and body.get("message","").startswith("GRADE_REQUEST_CONFLICT"),(status,body)
+stale={**conflicting,"p_request_key":"stale-"+uuid.uuid4().hex}
+status,body=rpc(teacher,stale)
+assert status==409 and body.get("code")=="PT409" and body.get("message","").startswith("GRADE_CONFLICT"),(status,body)
+assert sql("select count(*) from public.audit_logs")==count
+assert sql("select count(*) from public.idempotency_keys where scope='professor_grade_save_v1'")=="1"
+assert sql("select valor from public.notas")=="0"
 denied(rpc(foreign,params))
 denied(rpc(unassigned,params))
 for token,key in ((anon,anon),(service,service)):

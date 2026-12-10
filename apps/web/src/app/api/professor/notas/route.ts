@@ -85,7 +85,7 @@ export async function POST(req: Request) {
       console.error('[professor-notas] save failed', { code: error.code });
       const message = error.message || 'Não foi possível guardar as notas.'
       const status =
-        /^GRADE_CONFLICT:|^GRADE_REVISION_REQUIRED:|^GRADE_REQUEST_CONFLICT:|^GRADE_REQUEST_IN_PROGRESS:/i.test(message) || error.code === '40001'
+        /^GRADE_CONFLICT:|^GRADE_REVISION_REQUIRED:|^GRADE_REQUEST_CONFLICT:|^GRADE_REQUEST_IN_PROGRESS:/i.test(message) || error.code === '40001' || error.code === 'PT409'
           ? 409
           : error.code === '42501' || /^AUTH:|permission|não autorizado|unauthorized|forbidden/i.test(message)
           ? 403

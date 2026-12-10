@@ -729,7 +729,7 @@ BEGIN
  request_hash := encode(sha256(convert_to(jsonb_build_array(p_escola_id,p_ano_letivo_id,p_turma_id,
    p_disciplina_id,p_turma_disciplina_id,p_trimestre,p_tipo_avaliacao,p_notas)::text,'UTF8')),'hex');
  IF NOT pg_try_advisory_xact_lock(hashtextextended('professor_grade_save_v1:'||p_escola_id::text||':'||request_key,0)) THEN
-  RAISE EXCEPTION 'GRADE_REQUEST_IN_PROGRESS: confirme o resultado ao recarregar a pauta.' USING ERRCODE='40001';
+  RAISE EXCEPTION 'GRADE_REQUEST_IN_PROGRESS: confirme o resultado ao recarregar a pauta.' USING ERRCODE='PT409';
  END IF;
  -- Recheck assignment even when replaying a completed request. Only the
  -- current, direct teacher assignment in the published curriculum is valid.
@@ -758,7 +758,7 @@ BEGIN
  WHERE k.escola_id=p_escola_id AND k.scope='professor_grade_save_v1' AND k.key=request_key;
  IF FOUND THEN
   IF saved->>'hash' IS DISTINCT FROM request_hash OR saved->'result' IS NULL THEN
-   RAISE EXCEPTION 'GRADE_REQUEST_CONFLICT: pedido já utilizado com outros dados.' USING ERRCODE='40001';
+   RAISE EXCEPTION 'GRADE_REQUEST_CONFLICT: pedido já utilizado com outros dados.' USING ERRCODE='PT409';
   END IF;
   RETURN saved->'result';
  END IF;
@@ -773,7 +773,14 @@ BEGIN
  VALUES(p_escola_id,'professor_grade_save_v1',request_key,jsonb_build_object('hash',request_hash,'result',outcome));
  RETURN outcome;
 EXCEPTION WHEN lock_not_available THEN
- RAISE EXCEPTION 'GRADE_REQUEST_IN_PROGRESS: a atribuição ou nota está a ser alterada.' USING ERRCODE='40001';
+ RAISE EXCEPTION 'GRADE_REQUEST_IN_PROGRESS: a atribuição ou nota está a ser alterada.' USING ERRCODE='PT409';
+ WHEN serialization_failure THEN
+  -- Translate only deterministic revision conflicts from the canonical writer.
+  -- Genuine database serialization failures retain their original SQLSTATE.
+  IF SQLERRM LIKE 'GRADE_CONFLICT:%' OR SQLERRM LIKE 'GRADE_REVISION_REQUIRED:%' THEN
+   RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE=SQLERRM;
+  END IF;
+  RAISE;
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text) TO authenticated;

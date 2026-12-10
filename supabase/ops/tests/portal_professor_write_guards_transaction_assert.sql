@@ -25,12 +25,12 @@ BEGIN
  BEGIN
   PERFORM public.fixture_grade_transaction('zero',jsonb_build_array(public.fixture_note(1,rev)));
   RAISE EXCEPTION 'changed payload accepted';
- EXCEPTION WHEN serialization_failure THEN IF SQLERRM NOT LIKE 'GRADE_REQUEST_CONFLICT:%' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'GRADE_REQUEST_CONFLICT:%' THEN RAISE; END IF; END;
  prior:=(SELECT count(*) FROM public.idempotency_keys);
  BEGIN
   PERFORM public.fixture_grade_transaction('stale',jsonb_build_array(public.fixture_note(2,rev)));
   RAISE EXCEPTION 'stale revision accepted';
- EXCEPTION WHEN serialization_failure THEN IF SQLERRM NOT LIKE 'GRADE_CONFLICT:%' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM NOT LIKE 'GRADE_CONFLICT:%' THEN RAISE; END IF; END;
  IF (SELECT count(*) FROM public.idempotency_keys)<>prior THEN RAISE EXCEPTION 'failed reservation persisted'; END IF;
  cleared:=public.fixture_grade_transaction('clear',jsonb_build_array(public.fixture_note(NULL,result->'versions'->'00000000-0000-4000-8000-000000000041')));
  IF cleared->'versions'->'00000000-0000-4000-8000-000000000041'->'valor' IS DISTINCT FROM 'null'::jsonb

@@ -103,7 +103,7 @@ jobs:
           set -euo pipefail
           test "$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)" = "$(printf 'A\t%s\nA\t%s' supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql supabase/migrations/20280204064100_professor_grade_save_transaction.sql)"
           echo '40e4fa537488c7f0aef1b78e6ebc2ddca47f08e90f0e29165539bd77082e638d  supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql' | sha256sum -c -
-          echo '9988066d1c4ca11b80759f9e2d9f57032d1da5baa2bd63673ef17a92fe88545e  supabase/migrations/20280204064100_professor_grade_save_transaction.sql' | sha256sum -c -
+          echo '0356f3293e35b6dcd6b2581cd00740fa7ae8550272aac7da0c89d51ca6d15a35  supabase/migrations/20280204064100_professor_grade_save_transaction.sql' | sha256sum -c -
           node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
   full-schema:
     # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
