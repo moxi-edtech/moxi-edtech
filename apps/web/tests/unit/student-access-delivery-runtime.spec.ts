@@ -5,13 +5,13 @@ import {printStudentAccessCredentials} from "../../src/lib/client/student-access
 import {createActivationToken,verifyActivationToken} from "../../src/lib/activationLink.ts";
 
 const now=Date.now();
-const input={notificationId:"notification-test",notificationStatus:"pending",createdAt:new Date(now-60000).toISOString(),escolaId:"school-test",escolaNome:"<Synthetic School>",canal:"email" as const,aluno:{codigo_ativacao:"TEST-ONLY",bi_numero:"BI-TEST",email:"test@example.invalid",responsavel_contato:"900000000"},baseUrl:"https://test.invalid",now};
+const input={notificationId:"notification-test",notificationStatus:"pending",createdAt:new Date(now-60000).toISOString(),escolaId:"school-test",escolaNome:"<Synthetic School>",canal:"email" as const,aluno:{id:"student-test",codigo_ativacao:null,email:"test@example.invalid",responsavel_contato:"900000000"},baseUrl:"https://test.invalid",now};
 
 function fixture(){
  const events:{type:string;value?:any}[]=[];
  const deps={
    prepare:async()=>{events.push({type:"prepare"});return {login:"DLV-1"};},
-   createToken:(payload:Parameters<typeof createActivationToken>[0])=>createActivationToken(payload),
+   createToken:(payload:Parameters<typeof createActivationToken>[0],recipient:string)=>createActivationToken(payload,recipient),
    sendEmail:async(mail:any)=>{events.push({type:"email",value:mail});return {ok:true,id:"email-test"};},
    normalizePhone:(phone:string)=>phone==="900000000"?"244900000000@c.us":null,
    sendWhatsapp:async(chatId:string,text:string,id:string)=>{events.push({type:"whatsapp",value:{chatId,text,id}});return "wa-test";},
@@ -27,23 +27,27 @@ test("email sends signed invitation only; provider acceptance precedes persisten
  assert.deepEqual(events.map(x=>x.type),["prepare","email","persist"]);
  const mail=events[1].value;
  assert.equal(mail.to,"test@example.invalid");
- assert.equal(mail.idempotencyKey,"student-access-delivery:notification-test");
+ assert.match(mail.idempotencyKey,/^student-access-delivery:notification-test:[a-f0-9]{24}$/);
  assert.match(mail.html,/&lt;Synthetic School&gt;/);
  assert.doesNotMatch(mail.text,/BI-TEST/);
  const url=new URL(mail.text.split("\n").at(-1));
  assert.equal(url.pathname,"/ativar-acesso");
- assert.equal(url.searchParams.get("codigo"),"TEST-ONLY");
- const token=verifyActivationToken(url.searchParams.get("token")!);
+ assert.equal(url.search,"");
+ const token=verifyActivationToken(new URLSearchParams(url.hash.slice(1)).get("token")!);
  assert.equal(token?.delivery_id,input.notificationId);
  assert.equal(token?.escola_id,input.escolaId);
- assert.deepEqual(events[2].value.payload,{delivery_contract:2,codigo:"TEST-ONLY"});
+ assert.equal(token?.aluno_id,input.aluno.id);
+ assert.equal(token?.purpose,"student_invitation");
+ assert.equal(events[2].value.payload.activation_version,2);
+ assert.match(events[2].value.payload.token_hash,/^[a-f0-9]{64}$/);
+ assert.equal(events[2].value.destination,input.aluno.email);
 });
 test("WhatsApp uses only tenant-scoped provider adapter and stable notification ID",async()=>{
  const {events,deps}=fixture();
  await deliverStudentAccessInvitation({...input,canal:"whatsapp"},deps);
  assert.deepEqual(events.map(x=>x.type),["prepare","whatsapp","persist"]);
  assert.equal(events[1].value.chatId,"244900000000@c.us");
- assert.equal(events[1].value.id,input.notificationId);
+ assert.match(events[1].value.id,/^notification-test-[a-f0-9]{24}$/);
  assert.doesNotMatch(events[1].value.text,/BI-TEST/);
  assert.equal(events[2].value.providerId,"wa-test");
 });
@@ -63,7 +67,7 @@ test("already accepted, expired, invalid contact and linked identity",async()=>{
  const {events,deps}=fixture();
  await deliverStudentAccessInvitation({...input,notificationStatus:"sent"},deps);
  assert.equal(events.length,0);
- await assert.rejects(deliverStudentAccessInvitation({...input,createdAt:new Date(now-31*86400000).toISOString()},deps),/NOTIFICATION_UNAVAILABLE/);
+ await assert.rejects(deliverStudentAccessInvitation({...input,createdAt:new Date(now-8*86400000).toISOString()},deps),/NOTIFICATION_UNAVAILABLE/);
  assert.equal(events.length,0);
  await assert.rejects(deliverStudentAccessInvitation({...input,aluno:{...input.aluno,email:"",encarregado_email:null}},deps),/CONTACT_MISSING/);
  assert.equal(events.some(x=>x.type==="email"),false);
@@ -102,4 +106,14 @@ test("print creates isolated individual or batch document with actual credential
   if(previous)Object.defineProperty(globalThis,"window",previous);
   else Reflect.deleteProperty(globalThis,"window");
  }
+});
+
+test("changed recorded recipient changes the token and provider idempotency binding",async()=>{
+ const {events,deps}=fixture();
+ await deliverStudentAccessInvitation(input,deps);
+ const first=events[2].value.payload.token_hash;
+ events.length=0;
+ await deliverStudentAccessInvitation({...input,aluno:{...input.aluno,email:"new@example.invalid"}},deps);
+ assert.notEqual(events[2].value.payload.token_hash,first);
+ assert.equal(events[2].value.destination,"new@example.invalid");
 });

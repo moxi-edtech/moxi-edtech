@@ -165,7 +165,7 @@ export async function POST(req: Request) {
 
     const returned = new Set(detalhes.map(d => d.id));
     for (const id of alunoIds) {
-      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: canal === "print" ? "Aluno indisponível, bloqueado ou com acesso já liberado. Verifique o cadastro; para uma conta existente, use Redefinir senha se necessário." : "Aluno indisponível, já liberado ou sem BI/contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
+      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: canal === "print" ? "Aluno indisponível, bloqueado ou com acesso já liberado. Verifique o cadastro; para uma conta existente, use Redefinir senha se necessário." : "Aluno indisponível, já liberado ou sem contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
     }
     const liberados = detalhes.filter((detalhe) => detalhe.status === "activated" || detalhe.status === "already_activated").length;
     const partial = channelErrors.length > 0 || activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));

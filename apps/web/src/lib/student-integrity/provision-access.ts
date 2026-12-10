@@ -15,23 +15,26 @@ export async function prepareStudentAccess(admin:SupabaseClient<any>,escolaId:st
   if(context.bound&&context.user_id)await readIdentity(admin,escolaId,alunoId,context.user_id);
   return {login:context.login};
 }
-export async function provisionStudentAccess(admin: SupabaseClient<any>, escolaId: string, alunoId: string, resetExistingPassword=false, expectedUserId?:string) {
+export async function provisionStudentAccess(admin: SupabaseClient<any>, escolaId: string, alunoId: string, resetExistingPassword=false, expectedUserId?:string, chosenPassword?:string) {
   const context=(userId:string|null=null)=>readIdentity(admin,escolaId,alunoId,userId);
   let identity=await context();
   if(expectedUserId&&(!identity.bound||identity.user_id!==expectedUserId))throw new Error("STUDENT_IDENTITY_CONFLICT");
+  if(chosenPassword!==undefined && (identity.user_id || resetExistingPassword)) throw new Error('STUDENT_INVITATION_INVALID');
   let password="";
   let created=false;
   if(!identity.user_id) {
-    const candidate=generateFriendlyPassword();
-    const result=await admin.auth.admin.createUser(markTemporaryPassword({
+    const candidate=chosenPassword ?? generateFriendlyPassword();
+    const attributes={
       email:identity.email,password:candidate,email_confirm:true,
       user_metadata:{nome:identity.nome},
       app_metadata:{student_access_aluno_id:alunoId,student_access_school_id:escolaId},
-    }));
+    };
+    const result=await admin.auth.admin.createUser(chosenPassword===undefined ? markTemporaryPassword(attributes) : attributes);
     // Resolve only the server-owned marker. A duplicate email alone is never proof.
     identity=await context();
     if(!identity.user_id) throw new Error("STUDENT_AUTH_CREATE_PENDING_OR_CONFLICT");
-    if(!result.error&&result.data.user?.id===identity.user_id) {password=candidate;created=true;}
+    if(!result.error&&result.data.user?.id===identity.user_id) {password=chosenPassword===undefined?candidate:'';created=true;}
+    if(chosenPassword!==undefined&&!created) throw new Error('STUDENT_INVITATION_INVALID');
   }
   const userId=identity.user_id;
   if(!userId) throw new Error("STUDENT_AUTH_UNAVAILABLE");

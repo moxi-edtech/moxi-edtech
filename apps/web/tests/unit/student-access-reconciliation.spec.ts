@@ -25,7 +25,7 @@ test("student activation only adopts trusted markers and scoped resets",()=>{
  const job=read("../../src/app/api/jobs/auth-admin/route.ts");
  const activation=job.slice(job.indexOf('case "activateStudentAccess"'),job.indexOf('case "seedSuperAdmin"'));
  assert.match(activation,/assertStudentAccessOperator/);
- assert.match(activation,/provisionStudentAccess\(admin,aluno.escola_id,aluno.id,false\)/);
+ assert.match(activation,/provisionStudentAccess\(admin,escolaId,alunoId,resetExistingPassword===true\)/);
  assert.doesNotMatch(activation,/\.upsert\(|listUsers/);
 });
 

@@ -20,7 +20,7 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 
 test("allows only audited enrollment and historical evidence migrations", () => {
   // 101 main approvals plus six exact PR #633 migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 107);
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 108);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
