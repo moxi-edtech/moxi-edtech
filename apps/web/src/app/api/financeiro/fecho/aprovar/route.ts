@@ -10,7 +10,7 @@ const payloadSchema = z.object({
   escolaId: z.string().min(1).optional(),
   fecho_id: z.string().uuid(),
   aprovacao: z.enum(["approved", "rejected"]),
-  justificativa: z.string().trim().min(1).max(255).optional(),
+  justificativa: z.string().trim().min(5).max(255),
   meta: z.object({ expected_revision: z.number().int().positive() }).optional(),
 });
 
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       p_escola_id: escolaId,
       p_fecho_id: parsed.data.fecho_id,
       p_aprovacao: parsed.data.aprovacao,
-      p_justificativa: parsed.data.justificativa ?? null,
+      p_justificativa: parsed.data.justificativa,
       p_aprovacao_meta: parsed.data.meta ?? {},
     });
 
