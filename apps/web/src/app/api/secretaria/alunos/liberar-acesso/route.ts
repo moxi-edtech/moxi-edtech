@@ -63,7 +63,10 @@ export async function POST(req: Request) {
         p_canal: deliveryChannel,
       });
       if (rpcErr) {
-        console.error("[student-access] request failed", { code: rpcErr.code, canal: deliveryChannel });
+        const reason = rpcErr.message === "STUDENT_ACCESS_UNAVAILABLE" ? "STUDENT_ACCESS_UNAVAILABLE"
+          : rpcErr.message === "STUDENT_ACCESS_SESSION_INVALID" ? "STUDENT_ACCESS_SESSION_INVALID"
+          : rpcErr.message === "PLAN_LIMIT" ? "PLAN_LIMIT" : "OTHER";
+        console.error("[student-access] request failed", { code: rpcErr.code, canal: deliveryChannel, reason });
         if (channels.length === 1) {
           return NextResponse.json({ ok: false, error: rpcErr.message === "PLAN_LIMIT" ? "O limite de licenças do plano foi atingido." : "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : rpcErr.message === "PLAN_LIMIT" ? 409 : 400 });
         }

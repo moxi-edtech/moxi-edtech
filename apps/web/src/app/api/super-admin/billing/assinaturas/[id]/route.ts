@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@moxi/tenant-sdk';
 import type { AuditEvent } from '@/lib/audit';
 import { sendMail, buildBillingRenewalEmail } from '@/lib/mailer';
 import { PLAN_NAMES, type PlanTier } from '@/config/plans';
+import { schoolStatusFromSubscription } from '@/lib/super-admin/school-status-from-subscription';
 
 /**
  * API para Gestão Individual de Assinaturas (Cockpit Super Admin)
@@ -126,6 +127,9 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     const { pagamento_id: _paymentId, motivo: _reason, ...updates } = rawUpdates;
     if (action === 'suspend_subscription') updates.status = 'suspensa';
     if (action === 'reactivate_subscription') updates.status = 'activa';
+    if ('status' in updates && !['activa', 'pendente', 'suspensa', 'cancelada'].includes(updates.status)) {
+      return NextResponse.json({ ok: false, error: 'Estado da assinatura inválido.' }, { status: 400 });
+    }
 
     if ('plano' in updates || 'ciclo' in updates || 'valor_kz' in updates) {
       const plano = (updates.plano ?? body.plano) as PlanTier | undefined;
@@ -255,7 +259,10 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       const diff = buildSubscriptionDiff(assBefore, assAfter);
       const changedFields = diff.filter((field) => field.changed).map((field) => field.field);
 
-      await s.from('escolas').update({ status: assAfter.status }).eq('id', assBefore.escola_id);
+      const { error: schoolStatusError } = await s.from('escolas')
+        .update({ status: schoolStatusFromSubscription(assAfter.status) })
+        .eq('id', assBefore.escola_id);
+      if (schoolStatusError) throw schoolStatusError;
       const syncedFormacaoCenter = await syncFormacaoCenterSubscription(s, {
         escolaId: assBefore.escola_id,
         assinaturaStatus: assAfter.status,
@@ -311,7 +318,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (updates.status) {
       const { error: errorEsc } = await s
         .from('escolas')
-        .update({ status: updates.status })
+        .update({ status: schoolStatusFromSubscription(updates.status) })
         .eq('id', assBefore.escola_id);
       
       if (errorEsc) throw errorEsc;
