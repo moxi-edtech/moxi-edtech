@@ -156,6 +156,12 @@
     gap: 0.5rem;
   }
   .klasse-academic-mobile .klasse-portal-section h2 { font-size: 1rem; }
+  .klasse-academic-mobile .klasse-academic-topbar > div { min-height: 3.5rem; }
+  .klasse-academic-mobile .klasse-portal-bottom-nav > div { padding-block: 0.25rem; }
+  .klasse-academic-mobile .klasse-portal-bottom-nav > div > :is(a, button) {
+    min-height: 3rem;
+    padding-block: 0.25rem;
+  }
   .klasse-academic-mobile [data-testid="portal-welcome-card"] .klasse-welcome-signature {
     block-size: 14px;
     background-size: 56px 14px;

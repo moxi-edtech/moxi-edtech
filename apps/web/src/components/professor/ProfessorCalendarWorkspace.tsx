@@ -326,7 +326,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
         ) : (
           <>
             {(!embedded || view === "calendar") && <div className={embedded ? "grid min-w-0 gap-3" : "grid gap-3 sm:gap-4 lg:grid-cols-[1.4fr_1fr]"}>
-              <section className="min-w-0 rounded-xl border border-border bg-card p-4 text-foreground sm:p-6">
+              <section className="min-w-0 rounded-xl border border-border bg-card p-4 text-foreground sm:p-6 max-md:p-3">
                 <div className="space-y-4 sm:space-y-6">
                   <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
                     <div className="space-y-1 sm:space-y-2">
