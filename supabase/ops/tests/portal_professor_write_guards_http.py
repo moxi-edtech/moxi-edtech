@@ -62,7 +62,9 @@ status,body=rpc(teacher,stale)
 assert status==409 and body.get("code")=="PT409" and body.get("message","").startswith("GRADE_CONFLICT"),(status,body)
 assert sql("select count(*) from public.audit_logs")==count
 assert sql("select count(*) from public.idempotency_keys where scope='professor_grade_save_v1'")=="1"
-assert sql("select valor from public.notas")=="0"
+# Verify numeric equality and exact cardinality, not PostgreSQL's decimal text format.
+grade_state = sql("select count(*)=1 and coalesce(bool_and(valor=0 and is_isento is false),false) from public.notas")
+assert grade_state=="t", ("grade changed after rejected conflict", sql("select jsonb_agg(jsonb_build_object('valor',valor,'is_isento',is_isento)) from public.notas"))
 denied(rpc(foreign,params))
 denied(rpc(unassigned,params))
 for token,key in ((anon,anon),(service,service)):
