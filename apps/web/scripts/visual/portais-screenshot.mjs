@@ -364,8 +364,8 @@ try {
       if (!(await grid.getByRole("button", { name: /Exibir notas indisponível até à liberação/ }).isDisabled())) {
         errors.push("grade-unpaid: published grades unexpectedly available");
       }
-      const action = grid.getByTestId("boletim-context-action");
-      await action.getByText("Solicitar boletim", {exact:true}).waitFor();
+      const action = grid.getByRole("button", {name:"Solicitar boletim",exact:true});
+      await action.waitFor();
       if (await action.isDisabled() || await grid.getByRole("button", {name:/Descarregar boletim em PDF|Imprimir boletim indisponível/}).count()) errors.push("grade-unpaid: contextual action or PDF gate incorrect");
       if (await page.locator("#boletim-locked").count()) errors.push("grade-unpaid: redundant bulletin card still rendered");
       await grid.getByRole("button",{name:"Ver detalhes de Matemática"}).click();

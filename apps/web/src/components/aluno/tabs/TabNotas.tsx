@@ -15,6 +15,7 @@ import { ServicePaymentDrawer } from "@/components/aluno/layout/ServicePaymentDr
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
 import { accessPresentation } from "@/lib/aluno/gradesPresentation";
+import type { DocumentPaymentState } from "@/lib/aluno/document-lifecycle";
 
 type Disciplina = {
   id: string;
@@ -34,7 +35,7 @@ type BoletimResponse = {
   context?: { anoLetivoLabel?: string | null; mode?: "CURRENT" | "HISTORICAL_READ" } | null;
 };
 
-type BoletimServico = { codigo: string; nome?: string; valor: number; status: string; pagamento_configurado?: boolean; reject_reason?: string | null; pedido_id?: string | null; pagamento_intent_id?: string | null };
+type BoletimServico = { codigo: string; nome?: string; valor: number; status: string; pagamento_estado?: DocumentPaymentState; pagamento_configurado?: boolean; reject_reason?: string | null; pedido_id?: string | null; pagamento_intent_id?: string | null };
 
 type MelhoriaSessao = { id: string; data_inicio: string; data_fim: string; estado: string; observacoes?: string | null };
 
@@ -383,6 +384,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   const gridYearLabel = academicYear ?? (curriculumScope === bulletinQuery ? curriculumYear : null);
   const catalogReady = catalogScope === bulletinQuery;
   const rawStatus = catalogReady ? boletimServico?.status : undefined;
+  const paymentState = catalogReady ? boletimServico?.pagamento_estado : undefined;
   const moneyStatus = rawStatus === "blocked" ? "pending"
     : rawStatus === "available" || rawStatus === "pending_payment" || rawStatus === "pending" || rawStatus === "rejected" || rawStatus === "granted" ? rawStatus : "unknown";
   const paymentConfigured = catalogReady && boletimServico?.pagamento_configurado !== false && Number.isFinite(Number(boletimServico?.valor)) && Number(boletimServico?.valor) > 0;
@@ -463,12 +465,12 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
     : historicalRead ? "Não é possível solicitar um boletim neste ano lectivo."
     : missingIntent ? "Pagamento original por confirmar. Não voltes a pagar."
     : moneyStatus === "available" ? `Taxa: ${new Intl.NumberFormat("pt-AO",{style:"currency",currency:"AOA"}).format(Number(boletimServico?.valor))}`
-    : moneyStatus === "pending" ? "Comprovativo recebido. Em análise."
-    : moneyStatus === "rejected" ? "Comprovativo rejeitado. Não voltes a pagar."
+    : moneyStatus === "pending" ? (paymentState === "proof_review" ? "Comprovativo recebido. Em análise." : paymentState === "confirmed" ? "Pagamento confirmado. Pedido em análise." : paymentState === "processing" ? "Pagamento em processamento." : "Pedido em análise.")
+    : moneyStatus === "rejected" ? (paymentState === "rejected" ? "Comprovativo rejeitado. Não voltes a pagar." : "Pagamento não concluído. Não voltes a pagar sem confirmar o estado.")
     : moneyStatus === "pending_payment" ? "A aguardar comprovativo de pagamento."
     : access.title;
   const handleBoletimAction = () => {
-    if (actionDisabled) return;
+    if (actionDisabled || paymentRequest.current) return;
     if (!catalogReady || boletimPago || moneyStatus === "unknown") { setPaymentError(null); setRefreshVersion(v => v + 1); return; }
     if (canPay && !boletimPago) { void startBoletimPayment(); return; }
     openDocuments();

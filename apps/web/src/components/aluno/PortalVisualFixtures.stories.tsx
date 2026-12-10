@@ -44,7 +44,7 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
       id: "fixture-service", codigo: "DOC_BOLETIM_TRIMESTRAL",
       nome: "Boletim de notas trimestral", descricao: "Notas efetivamente lançadas.",
       valor: mode === "grade-no-fee" ? 0 : 1500, status: ["paid", "grade-paid", "grade-empty"].includes(mode) ? "granted" : ["rejected", "grade-rejected"].includes(mode) ? "rejected" : ["grade-unpaid","grade-no-fee"].includes(mode) ? "available" : mode === "grade-awaiting-proof" ? "pending_payment" : "pending",
-      pagamento_estado: ["paid","grade-paid","grade-empty"].includes(mode) ? "confirmed" : ["grade-unpaid","grade-no-fee","grade-awaiting-proof"].includes(mode) ? "none" : ["rejected","grade-rejected"].includes(mode)?"rejected":"proof_review",
+      pagamento_estado: ["paid","grade-paid","grade-empty"].includes(mode) ? "confirmed" : mode==="grade-awaiting-proof" ? "awaiting" : ["grade-unpaid","grade-no-fee"].includes(mode) ? "none" : ["rejected","grade-rejected"].includes(mode)?"rejected":"proof_review",
       pedido_id: "fixture-order", pagamento_intent_id: INTENT,
       exige_pagamento_antes_de_liberar: true, pagamento_configurado: mode !== "grade-no-fee",
       reject_reason: ["rejected", "grade-rejected"].includes(mode) ? "O ficheiro enviado não estava legível." : null,
