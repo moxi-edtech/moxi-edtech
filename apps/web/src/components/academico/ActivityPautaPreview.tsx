@@ -171,43 +171,47 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
 
   return (
     <section className={`${PORTAL_PAGE_INSET} space-y-5`}>
-      {heading(selected ? 'Pauta · ' + (selected.nome || selected.tipo) : 'Pauta da turma', context)}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        {heading(selected ? selected.nome || selected.tipo : 'Pauta da turma', context)}
+        {selected && selected.nota_max > 0 && (
+          <p className="text-sm text-muted-foreground">Cotação: <span className="font-medium text-foreground">{selected.nota_max} valores</span></p>
+        )}
+      </header>
       <section aria-label="Notas da pauta" className="overflow-hidden rounded-xl border border-border bg-card">
         {tableRows.length === 0 ? (
           <p className="p-5 text-sm text-muted-foreground">{page > 1 ? 'Não há notas nesta página.' : selected ? 'Não há alunos nesta pauta.' : 'Ainda não há notas registadas nesta pauta.'}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-border bg-muted/60 text-muted-foreground">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Aluno</th>
-                  {!selected && <th scope="col" className="px-4 py-3 font-medium">Avaliação</th>}
-                  <th scope="col" className="px-4 py-3 text-right font-medium">Nota</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Situação da nota</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {tableRows.map(({ key, aluno, assessment, grade }) => {
-                  const status = describeActivityPautaGrade(grade, assessment.nota_max, regime?.escala ?? null);
-                  return (
-                    <tr key={key}>
-                      <th scope="row" className="px-4 py-3 font-medium text-foreground">{aluno}</th>
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="border-b border-border bg-muted/40 text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-3 py-2.5 font-medium sm:px-4">{selected ? 'Aluno' : 'Aluno e avaliação'}</th>
+                <th scope="col" className="w-[8rem] px-3 py-2.5 text-right font-medium sm:w-[10rem] sm:px-4">Nota</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {tableRows.map(({ key, aluno, assessment, grade }) => {
+                const status = describeActivityPautaGrade(grade, assessment.nota_max, regime?.escala ?? null);
+                const mark = formatActivityPautaMark(grade, assessment.nota_max);
+                return (
+                  <tr key={key}>
+                    <th scope="row" className="break-words px-3 py-3 font-medium text-foreground sm:px-4">
+                      {aluno}
                       {!selected && (
-                        <td className="px-4 py-3 text-foreground">
-                          <span className="block">{assessment.nome || assessment.tipo}</span>
-                          <span className="block text-xs text-muted-foreground">{[disciplines.get(assessment.turma_disciplina_id), assessment.trimestre ? `${assessment.trimestre}.º trimestre` : null].filter(Boolean).join(' · ')}</span>
-                        </td>
+                        <div className="mt-1 space-y-0.5 text-xs font-normal text-muted-foreground">
+                          <p>{assessment.nome || assessment.tipo}</p>
+                          <p>{[disciplines.get(assessment.turma_disciplina_id), assessment.trimestre ? `${assessment.trimestre}.º trimestre` : null].filter(Boolean).join(' · ')}</p>
+                        </div>
                       )}
-                      <td className={`whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums ${status.tone}`}>
-                        {formatActivityPautaMark(grade, assessment.nota_max)}
-                      </td>
-                      <td className={`px-4 py-3 text-sm ${status.tone}`}>{status.label}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    </th>
+                    <td className="px-3 py-3 text-right sm:px-4">
+                      {mark !== '—' && <span className={`whitespace-nowrap font-semibold tabular-nums ${status.tone}`}>{mark}</span>}
+                      <span className="block text-xs text-muted-foreground">{status.label}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </section>
       {(page > 1 || hasNext) && (
