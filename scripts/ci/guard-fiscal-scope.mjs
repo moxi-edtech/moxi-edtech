@@ -10,7 +10,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// PR #633: explicit byte-pinned incremental scope; no activation or fiscal scanner exemption.
+const reviewedOperationalSettings = Object.freeze({
+  "20280129000000_operational_school_settings.sql": "e5433ca93dd208b3e7f194c15c8deb27fa875d36a136a10af112c7047d616383",
+  "20280130000000_academic_support_authority.sql": "d86731fcf784228886bc6b36ef57ffe4c1ff08e1a52b18bdac44b1215f37b574",
+  "20280131000000_family_lookup_auth_schema_compatibility.sql": "782273187aed0518b978182eabe72db178e8502ffeb6d5174da8ebf1c4fb1dfc",
+  "20280201000000_academic_support_http_conflict.sql": "354f34ff9996e6860c25bd622320a82a9ca019361a44f658f4a91b1c1c4b4f4d",
+  "20280202000000_school_operational_governance.sql": "3738a244a79f27182326b5c14ebee199b55f1dee5b2253d58794f3adc993b630",
+  "20280203000000_operational_governance_authority.sql": "49a6047e5d17d614eeb70332f2f056bbb669899f5d5b9c123b939f378736989d",
+});
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  ...Object.keys(reviewedOperationalSettings),
   // PR #635: exact incremental student access delivery authority, no fiscal changes.
   "20280129063500_student_access_delivery_contract.sql",
   // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
@@ -481,6 +491,17 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       ]) if (!content.includes(token)) violations.push("Receipt print migration missing guard: " + token);
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("Receipt print migration cannot rewrite academic/financial records or disable security: " + path);
+      }
+    }
+    if (Object.hasOwn(reviewedOperationalSettings, name)) {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== reviewedOperationalSettings[name]) {
+        violations.push("Operational settings migration differs from reviewed SQL: " + path);
+      }
+      // Canonical membership RPC retains financial safeguards; this migration
+      // installs no direct fiscal or payment writer. Support repairs are restricted
+      // to current-year class/enrollment links.
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|historico_anos|historico_disciplinas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Operational settings migration cannot rewrite financial/history records or disable security: " + path);
       }
     }
     let sqlForFiscalScan = executableSql;

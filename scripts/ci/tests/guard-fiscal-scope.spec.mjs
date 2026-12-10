@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 100 previously reviewed migrations + the SHA256-pinned student access migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 101);
+  // 101 main approvals plus six exact PR #633 migrations.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 107);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -758,4 +758,24 @@ test("Student access incremental migration is hash-pinned without weakening fisc
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Student access migration differs")));
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nUPDATE public.pagamentos SET valor_pago=0;").some(x => x.includes("cannot rewrite academic/financial records")));
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
+});
+
+test("Operational settings and academic support are byte-pinned without fiscal exemptions",()=>{
+  for(const name of ["20280129000000_operational_school_settings.sql","20280130000000_academic_support_authority.sql","20280131000000_family_lookup_auth_schema_compatibility.sql","20280201000000_academic_support_http_conflict.sql","20280202000000_school_operational_governance.sql","20280203000000_operational_governance_authority.sql"]){
+    const path="supabase/migrations/"+name;
+    const content=readFileSync(path,"utf8");
+    assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- one byte drift").some(x=>x.includes("differs from reviewed SQL")));
+    for(const sql of ["UPDATE public.mensalidades SET valor=0;","DELETE FROM public.pagamentos;","ALTER TABLE public.alunos DISABLE ROW LEVEL SECURITY;"]){
+      const issues=checkFiscalAndSchemaScope([path],()=>content+"\n"+sql);
+      assert.ok(issues.some(x=>x.includes("differs from reviewed SQL")),sql);
+      assert.ok(issues.some(x=>x.includes("cannot rewrite financial/history records or disable security")),sql);
+    }
+    for(const sql of ["SELECT public.agt_activate();","CREATE TABLE public.fiscal_config(enabled boolean);","CREATE TABLE public.saft_exports(id uuid);"]){
+      const issues=checkFiscalAndSchemaScope([path],()=>content+"\n"+sql);
+      assert.ok(issues.some(x=>x.includes("differs from reviewed SQL")),sql);
+      assert.ok(issues.some(x=>x.includes("Fiscal/AGT activation")),sql);
+    }
+  }
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280130000001_unreviewed.sql"])[0],/Unapproved database migration/);
 });

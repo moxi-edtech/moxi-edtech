@@ -65,6 +65,12 @@ export async function GET(req:Request,{params}:Context){
  }
  if(f.professor&&!access.admin)return json({error:"Sem autorização para filtro docente."},403);
  let list=(f.professor?db.rpc("provas_por_professor",{p_escola:escolaId,p_professor:f.professor}).select(summaryColumns):db.from("provas_pedagogicas").select(summaryColumns)).eq("escola_id",escolaId);
+ const requestId=query.get("requestId");
+ if(requestId!==null){
+   if(!access.admin||printOnly)return json({error:"Sem autorização."},403);
+   if(!z.string().uuid().safeParse(requestId).success)return json({error:"Pedido inválido."},400);
+   list=list.eq("id",requestId).eq("estado","em_revisao");
+ }
  const yearId=query.get("ano_letivo_id");
  if(yearId!==null){
    if(!z.string().uuid().safeParse(yearId).success)return json({error:"Ano lectivo inválido."},400);

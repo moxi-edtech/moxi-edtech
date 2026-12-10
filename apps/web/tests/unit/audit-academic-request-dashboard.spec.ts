@@ -21,7 +21,7 @@ test("os três portais usam a mesma fila e o mesmo modal de decisão", () => {
   assert.ok(decisionHub, "Admin must mount the shared decision-only hub");
   assert.match(decisionHub[1], /\bonlyReopen\s*$/);
   assert.equal((admin.match(/<OperacoesPainelHub\b/g) ?? []).length, 2);
-  assert.equal((shared.match(/useOperacoesPendencias\(\{ onlyReopen \}\)/g) ?? []).length, 1);
+  assert.equal((shared.match(/useOperacoesPendencias\(\{ onlyReopen, escolaId \}\)/g) ?? []).length, 1);
   assert.match(secretaria, /<OperacoesPainelHub escolaId=\{escolaId\} onlyReopen/);
   assert.match(panel, /method: "PATCH"/);
   assert.match(panel, /onDecided\?\.\(\)/);
@@ -47,7 +47,7 @@ test("o professor recebe apenas os próprios pedidos e não pode decidir", () =>
   assert.match(home, /<ProfessorReopeningRequests assignments=\{atribs\}/);
   assert.match(professor, /\.map\(\(item\) =>/);
   assert.match(professor, /PENDENTE|APROVADO/);
-  assert.match(api, /\.eq\("solicitado_por", user\.id\)/);
+  assert.match(api, /\.eq\("user_id", user\.id\)/);
   assert.doesNotMatch(api, /export async function PATCH/);
 });
 

@@ -10,6 +10,7 @@ import { AlertsTab } from '@/components/super-admin/health/AlertsTab';
 import { SchoolsTab } from '@/components/super-admin/health/SchoolsTab';
 import { WorkersTab } from '@/components/super-admin/health/WorkersTab';
 import { StudentIntegrityTab } from "@/components/super-admin/health/StudentIntegrityTab";
+import { AcademicIntegrityPanel } from "@/components/super-admin/health/AcademicIntegrityPanel";
 import { ArchivedStudentIntegrityTab } from "@/components/super-admin/health/ArchivedStudentIntegrityTab";
 import { InfraTab } from '@/components/super-admin/health/InfraTab';
 import { SystemStatus } from '@/components/super-admin/health/SystemStatus';
@@ -119,7 +120,7 @@ export default function AdminHealthDashboard() {
               onRecalcAggregates={handleRecalcAggregates}
             />
           </TabsContent>
-          <TabsContent value="integridade" className="space-y-6"><StudentIntegrityTab /><ArchivedStudentIntegrityTab /></TabsContent>
+          <TabsContent value="integridade" className="space-y-6"><StudentIntegrityTab /><ArchivedStudentIntegrityTab /><AcademicIntegrityPanel schools={schoolsAvailable ? escolas : []} /></TabsContent>
           <TabsContent value="infra">
             {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}

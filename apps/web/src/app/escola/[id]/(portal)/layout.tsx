@@ -11,10 +11,10 @@ export default async function PortalLayout({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { canManageConnect, canManageSecretaries, showAcademicYearRollover, showPreviousAcademicYear, directionScope } = await requireSchoolActive(id, true);
+  const { canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, directionScope } = await requireSchoolActive(id, true);
 
   return (
-    <AppShell key={directionScope?.userId ?? "school-portal"} canManageConnect={canManageConnect} canManageSecretaries={canManageSecretaries} showAcademicYearRollover={showAcademicYearRollover} showPreviousAcademicYear={showPreviousAcademicYear} directionScope={directionScope}>
+    <AppShell key={directionScope?.userId ?? "school-portal"} canManageConnect={canManageConnect} canManageSecretaries={canManageSecretaries} canPrepareClasses={canPrepareClasses} showAcademicYearRollover={showAcademicYearRollover} showPreviousAcademicYear={showPreviousAcademicYear} directionScope={directionScope}>
       {children}
       {modal}
     </AppShell>
