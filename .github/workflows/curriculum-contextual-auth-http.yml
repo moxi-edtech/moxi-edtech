@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migration_candidates/curriculum_*.sql'
+      - 'supabase/migration_candidates/curricular_language_transition_v1.sql'
+      - 'supabase/ops/tests/curricular_language_transition_*'
       - 'supabase/ops/tests/curriculum*'
       - 'apps/web/src/app/api/escolas/**/disciplinas/**'
       - '.github/workflows/curriculum-contextual-auth-http.yml'
@@ -42,6 +44,19 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/curriculum-http"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/curriculum_contextual_http.py"
+      - name: Install language transition candidate and exact timetable fixture
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/curriculum-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          cd "$GITHUB_WORKSPACE"
+          for f in supabase/migration_candidates/curriculum_atomic_edit_v1.sql supabase/ops/tests/curricular_language_transition_fixture.sql supabase/migration_candidates/curricular_language_transition_v1.sql; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Race independent signed sessions through language transition
+        run: |
+          cd "$RUNNER_TEMP/curriculum-http"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/curricular_language_transition_http.py"
       - name: Capture disposable PostgreSQL diagnostics on failure
         if: failure()
         run: |

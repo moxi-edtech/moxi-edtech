@@ -7,7 +7,22 @@ const repoFile = (path) =>
 const inventory = JSON.parse(
   repoFile("docs/product/KLASSE_THEME_P0_INVENTORY_20261122.json"),
 );
-const files = inventory.files.map(({ name }) => name);
+const historicalFiles = inventory.files.map(({ name }) => name);
+const retired = new Set([
+  "apps/web/src/components/secretaria/virada-ano/CutoverResolveActions.tsx",
+  "apps/web/src/components/secretaria/virada-ano/RetroactivePendingPanel.tsx",
+]);
+const replacement = "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx";
+const files = [...historicalFiles.filter(path => !retired.has(path)), replacement];
+
+test("retired technical controls are absent and their replacement is theme-checked", () => {
+  for (const path of retired) {
+    assert.ok(historicalFiles.includes(path), path);
+    assert.throws(() => repoFile(path), { code: "ENOENT" });
+  }
+  assert.ok(files.includes(replacement));
+  assert.equal(files.length, historicalFiles.length - retired.size + 1);
+});
 
 // The invariant applies to standard operating chrome (surfaces, text, borders).
 // Semantic status colors and deliberately dark panels are different contracts.
@@ -15,8 +30,8 @@ const fixedNeutral =
   /(?<![\w:/-])(?:(?:hover|focus|group-hover|focus-visible):)?(?:bg-(?:white(?:\/(?:[4-9]\d|100))?|(?:slate|gray|zinc)-(?:50|100|200|300)(?:\/\d+)?)|(?:text|placeholder:text)-(?:slate|gray|zinc)-(?:400|500|600|700|800|900|950)(?:\/\d+)?|(?:border|divide|ring)-(?:slate|gray|zinc)-(?:100|200|300|400)(?:\/\d+)?)(?![\w/-])/g;
 
 test("P0 theme migration manifest contains four operational groups and no fiscal/print files", () => {
-  assert.equal(files.length, 184);
-  assert.equal(new Set(files).size, files.length);
+  assert.equal(historicalFiles.length, 184);
+  assert.equal(new Set(historicalFiles).size, historicalFiles.length);
   assert.deepEqual(
     Object.keys(inventory.groups).sort(),
     ["app/escola", "app/secretaria", "components/escola", "components/secretaria"].sort(),
@@ -32,7 +47,7 @@ test("P0 theme migration manifest contains four operational groups and no fiscal
       ["components/secretaria", 67],
     ].sort(([a], [b]) => a.localeCompare(b)),
   );
-  for (const file of files) {
+  for (const file of historicalFiles) {
     assert.match(file, /^apps\/web\/src\/(?:app\/(?:escola|secretaria)|components\/(?:secretaria|escola))\//);
     assert.doesNotMatch(file, /\/(?:api|fiscal|_print|print|imprimir|pdf|professor|aluno)\//i);
     assert.doesNotMatch(file, /\/onboarding\.bak\//);

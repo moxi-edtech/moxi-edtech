@@ -37,13 +37,13 @@ type Action="submeter"|"aprovar"|"devolver"|"arquivar"|"duplicar";
 type ConfirmAction=Action|"finalizar";
 class ProvaResponseError extends Error{constructor(message:string,readonly status:number){super(message);}}
 async function response(r:Response){const b=await r.json();if(!r.ok)throw new ProvaResponseError(b.error||"Não foi possível concluir a operação.",r.status);return b;}
-export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void}){
+export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss,initialReview=false,requestId}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void;initialReview?:boolean;requestId?:string}){
  const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/provas";
  const [tab,setTab]=useState<"provas"|"calendario"|"historico">("provas");
  const [calendarVisited,setCalendarVisited]=useState(false);
  const [rows,setRows]=useState<ProvaResumo[]>([]),[school,setSchool]=useState(""),[permissions,setPermissions]=useState<Permissions|null>(null);
  const [offset,setOffset]=useState(0),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[listError,setListError]=useState("");
- const [activeFilters,setActiveFilters]=useState<Record<string,string>>({}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
+ const [activeFilters,setActiveFilters]=useState<Record<string,string>>((): Record<string,string> => initialReview ? { estado: "em_revisao" } : {}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
  const filters=tab==="historico"?historyFilters:activeFilters;
  function setFilters(next:Record<string,string>){setOffset(0);if(tab==="historico")setHistoryFilters(next);else setActiveFilters(next);}
  const canCalendar=!teacherWizard&&Boolean(permissions?.admin||permissions?.distribute);
@@ -143,9 +143,9 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  useEffect(()=>{
   if(tab==="calendario")return;
   const c=new AbortController();setLoading(true);setListError("");
-  fetch(endpoint+"?offset="+offset+(printOnly?"&aprovadas=1":"")+(tab==="historico"?"&estado=arquivada":tab==="provas"&&canHistory?"&ativas=1":"")+(Object.keys(filters).length?"&"+new URLSearchParams(filters).toString():""),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted){setRows(b.provas);setSchool(b.escola);setPermissions(printOnly?{...b.permissions,author:false,admin:false}:b.permissions);}}).catch(e=>{if(!c.signal.aborted)setListError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+  fetch(endpoint+"?offset="+offset+(requestId?"&requestId="+encodeURIComponent(requestId):"")+(printOnly?"&aprovadas=1":"")+(tab==="historico"?"&estado=arquivada":tab==="provas"&&canHistory?"&ativas=1":"")+(Object.keys(filters).length?"&"+new URLSearchParams(filters).toString():""),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted){setRows(b.provas);setSchool(b.escola);setPermissions(printOnly?{...b.permissions,author:false,admin:false}:b.permissions);}}).catch(e=>{if(!c.signal.aborted)setListError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
   return()=>c.abort();
- },[endpoint,offset,revision,printOnly,filters,tab,canHistory]);
+ },[endpoint,offset,revision,printOnly,filters,tab,canHistory,requestId]);
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
  function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){resumeDraftPending.current=false;if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
  function patch(index:number,part:Partial<Bloco>){setForm(p=>p?{...p,conteudo:p.conteudo.map((b,i)=>{if(i!==index)return b;const next={...b,...part};return next.tipo==="grupo"&&!next.texto.trim()&&!next.rich?{...next,texto:UNTITLED_GROUP}:next;})}:p);setDirty(true);setError("");}
@@ -289,6 +289,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
    if(c.signal.aborted)return;
    const saved=b.prova as Prova;
    setNotice("Estado atualizado: "+estados[saved.estado]+".");
+   window.dispatchEvent(new Event("klasse:portal-decision-updated"));
    setOffset(0);setRevision(v=>v+1);
   }finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
@@ -323,6 +324,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   let createUnconfirmed=write==="criar",draftSaved=false;
   const post=async(data:unknown)=>response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store",signal:c.signal}));
   function adopt(saved:Prova,noticeText:string,keepPreview:boolean){
+   if(finalizing || ["submeter","aprovar","devolver","arquivar"].includes(action)) window.dispatchEvent(new Event("klasse:portal-decision-updated"));
    setOrganizing(false);if(action==="duplicar")setActiveBlock(0);setDistribution(false);setSelected(saved);setEditorEpoch(n=>n+1);setForm(editable(saved));setDirty(false);setPreview(saved.estado!=="rascunho"||keepPreview);setNotice(noticeText);setOffset(0);setRevision(v=>v+1);
   }
   try{

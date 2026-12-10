@@ -135,12 +135,17 @@ export function AdmissaoConversionSheet({
   elevated = false,
 }: Props) {
   const { success, error: toastError } = useToast()
-  const { turmas, loading: loadingTurmas } = useTurmas(escolaId)
 
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const idempotencyKeyRef = useRef<string | null>(null)
   const [detail, setDetail] = useState<CandidaturaDetail | null>(null)
+  const { turmas, loading: loadingTurmas, error: turmasError } = useTurmas(
+    isOpen && detail?.id === candidaturaId ? escolaId : null,
+    detail?.ano_letivo,
+    detail?.curso_id,
+    detail?.classe_id,
+  )
   
   // Form State
   const [studentData, setStudentData] = useState({
@@ -658,11 +663,12 @@ export function AdmissaoConversionSheet({
           </div>
           <SheetTitle className="text-2xl font-bold text-foreground">Efetivar Matrícula</SheetTitle>
           <SheetDescription className="text-muted-foreground">
-            Conclua o processo acadêmico e financeiro para este candidato sem sair do Balcão.
+            {detail?.ano_letivo ? `Ano lectivo do pedido: ${detail.ano_letivo}/${detail.ano_letivo + 1}` : "Escolha a turma para concluir a matrícula."}
           </SheetDescription>
         </SheetHeader>
 
         <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto bg-muted/30 p-4 sm:p-6">
+          {turmasError && <p role="alert" className="text-sm text-foreground">Não foi possível carregar as turmas deste ano lectivo.</p>}
           {calendarIssue && (
             <AdmissionCalendarResolution
               escolaId={escolaId}

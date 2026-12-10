@@ -31,7 +31,7 @@ import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
 import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
-import { buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
+import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -85,6 +85,8 @@ type DisciplinaItem = {
   entra_no_horario?: boolean | null;
   avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
   avaliacao_disciplina_id?: string | null;
+  avaliacao_modelo_id?: string | null;
+  modelo_excecao_id?: string | null;
   status_completude?: string | null;
   curriculo_status?: string | null;
   matrix_ids: string[];
@@ -172,6 +174,7 @@ export default function TurmasConfiguracoesPage() {
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
   const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
+  const atomicEditEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT === "true";
   const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null; draftOnly?:boolean } | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [publicationFollowUp, setPublicationFollowUp] = useState<CurriculumFollowUp | null>(null);
@@ -180,6 +183,8 @@ export default function TurmasConfiguracoesPage() {
   const modalRequest = useRef(0);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
+  const [evaluationModels,setEvaluationModels]=useState<{id:string;nome:string;curso_id:string|null}[]>([]);
+  useEffect(()=>{if(!disciplinaModalOpen||!escolaId)return;const controller=new AbortController();setEvaluationModels([]);void fetch(`/api/escolas/${escolaId}/modelos-avaliacao?tipo=trimestral&limit=100`,{cache:"no-store",signal:controller.signal}).then(async res=>{const j=await res.json();if(!controller.signal.aborted&&res.ok&&j.ok===true&&Array.isArray(j.data))setEvaluationModels(j.data);}).catch(()=>undefined);return()=>controller.abort();},[disciplinaModalOpen,escolaId]);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
   const [disciplinaEditing, setDisciplinaEditing] = useState<DisciplinaForm | null>(null);
   const [disciplinaEditingMatrixIds, setDisciplinaEditingMatrixIds] = useState<string[]>([]);
@@ -308,6 +313,8 @@ export default function TurmasConfiguracoesPage() {
           entra_no_horario: item.entra_no_horario ?? null,
           avaliacao_mode_key: item.avaliacao_mode ?? null,
           avaliacao_disciplina_id: item.avaliacao_disciplina_id ?? null,
+          avaliacao_modelo_id: item.avaliacao_modelo_id ?? null,
+          modelo_excecao_id: item.modelo_excecao_id ?? null,
           status_completude: item.status_completude ?? null,
           curriculo_status: incomingStatus,
           matrix_ids: [] as string[], // Explicitly cast to string[]
@@ -448,6 +455,11 @@ export default function TurmasConfiguracoesPage() {
     if (rows.length === 0) return null;
     return rows.reduce((latest, row) => (row.version > latest.version ? row : latest), rows[0]);
   }, [curriculos, selectedCursoId]);
+  const selectedClassDraft = useMemo(() => {
+    if (!selectedCursoId || !disciplineClassId || !anoLetivo?.id) return null;
+    return curriculos.find(c => c.curso_id === selectedCursoId && c.classe_id === disciplineClassId && c.ano_letivo_id === anoLetivo.id && c.status === "draft") ?? null;
+  }, [curriculos, selectedCursoId, disciplineClassId, anoLetivo?.id]);
+  const classApplyLock = useRef(false);
   const selectedCurriculoAllPublished = useMemo(() => {
     const rows = curriculos.filter((c) => c.curso_id === selectedCursoId);
     if (rows.length === 0) return false;
@@ -536,6 +548,39 @@ export default function TurmasConfiguracoesPage() {
       }
       error(e?.message || "Erro ao publicar currículo.");
     } finally {
+      setModalActionLoading(false);
+    }
+  };
+
+  const handleApplySelectedClass = async () => {
+    if (!escolaId || !selectedCursoId || !selectedClassDraft || !disciplineClassId || modalActionLoading || modalLoading || classApplyLock.current) return;
+    classApplyLock.current = true;
+    setModalActionLoading(true);
+    const courseId = selectedCursoId;
+    try {
+      const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
+        cursoId: courseId,
+        classeId: disciplineClassId,
+        anoLetivoId: selectedClassDraft.ano_letivo_id,
+        version: selectedClassDraft.version,
+      }), crypto.randomUUID());
+      if (!res.ok || json?.ok === false) throw new Error(json?.error || "Não foi possível aplicar as alterações.");
+      success("Alterações aplicadas.", buildPublishSyncMessage(json));
+      // Refresh separately: a read failure after a committed publication must
+      // not be presented as a failed write or trigger a duplicate publication.
+      try {
+        const disciplinas = await fetchCourseDisciplinas(courseId);
+        setCtx(prev => prev?.cursoId === courseId ? {...prev, disciplinas} : prev);
+        await fetchCurriculoStatus();
+      } catch {
+        error("Actualize a página para consultar o currículo actualizado.");
+      }
+    } catch (e) {
+      const networkIssue = resolvePublishNetworkIssue(e);
+      if (networkIssue) error(networkIssue.title, networkIssue.detail);
+      else error(e instanceof Error ? e.message : "Não foi possível aplicar as alterações.");
+    } finally {
+      classApplyLock.current = false;
       setModalActionLoading(false);
     }
   };
@@ -690,6 +735,7 @@ export default function TurmasConfiguracoesPage() {
         mode: disciplina.avaliacao_mode_key ?? (disciplina.avaliacao_mode === "personalizada" ? "custom" : "inherit_school"),
         base_id: disciplina.avaliacao_disciplina_id ?? null,
       },
+      modelo_excecao_id: disciplina.modelo_excecao_id ?? disciplina.avaliacao_modelo_id ?? null,
       area: disciplina.area ?? null,
       programa_texto: null,
       class_ids: disciplina.class_ids ?? [],
@@ -699,9 +745,50 @@ export default function TurmasConfiguracoesPage() {
     setDisciplinaModalOpen(true);
   };
 
+  // The atomic writer is deliberately restricted to an existing official
+  // ordinary subject. Never silently fall back to a two-request mutation
+  // after an atomic request fails or its result cannot be confirmed.
+  const officialClass = ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId??"")&&d.curriculo_status==="published");
+  const atomicEditSelected = atomicEditEnabled && Boolean(officialClass) && (disciplinaModalMode==="create" ||
+    Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d=>d.id===disciplinaEditing.id&&d.curriculo_status==="published")));
+  const mutationLock=useRef(false);
+  const performAtomicMutation=async (body:Record<string,unknown>)=>{
+    if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!officialClass)throw new Error("Actualize o currículo e seleccione a classe.");
+    if(mutationLock.current)throw new Error("Uma alteração está em curso.");
+    const courseId=selectedCursoId;mutationLock.current=true;setModalActionLoading(true);
+    try{
+      const res=await fetch(`/api/escolas/${escolaId}/disciplinas/atomic-edit`,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,...body})});
+      const json=await res.json().catch(()=>null);
+      if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
+      invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
+      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
+      catch{error("Actualize a página para consultar o currículo actualizado.");}
+    }finally{mutationLock.current=false;setModalActionLoading(false);}
+  };
+  const handleAtomicEdit=async(payload:DisciplinaForm)=>{
+    if(!disciplineClassId)throw new Error("Seleccione a classe.");
+    if(payload.class_ids&&(payload.class_ids.length!==1||payload.class_ids[0]!==disciplineClassId))throw new Error("Seleccione apenas a classe actual.");
+    const source=ctx?.disciplinas?.find(d=>d.id===disciplinaEditing?.id&&d.class_ids?.includes(disciplineClassId));
+    const current=ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId)&&d.curriculo_status==="published");
+    const curriculumId=disciplinaModalMode==="create"?current?.curriculoId:source?.curriculoId;
+    if(!curriculumId)throw new Error("Actualize o currículo antes de aplicar.");
+    const evaluation={mode:payload.avaliacao.mode,modelId:payload.avaliacao.mode==="custom"?payload.modelo_excecao_id??null:null,baseId:payload.avaliacao.mode==="inherit_disciplina"?payload.avaliacao.base_id??null:null};
+    const fields={curriculumId,carga:payload.carga_horaria_semanal,periodos:payload.periodos_ativos,horario:payload.entra_no_horario,media:payload.conta_para_media_med,classificacao:payload.classificacao,evaluation};
+    if(payload.grupo_opcao_turma!==undefined)throw new Error("Para alterar as alternativas, utilize Escolhas da turma.");
+    if(disciplinaModalMode==="create"){
+      await performAtomicMutation({action:"create",...fields,nome:payload.nome,sigla:payload.codigo,area:payload.area??null,isAvaliavel:payload.is_avaliavel});return;
+    }
+    if(!source||!disciplinaEditing||source.curriculo_status!=="published"||payload.nome!==disciplinaEditing.nome||payload.codigo!==disciplinaEditing.codigo||
+      (payload.area??null)!==(disciplinaEditing.area??null)||payload.is_avaliavel!==disciplinaEditing.is_avaliavel)throw new Error("A identidade partilhada da disciplina não pode ser alterada nesta classe.");
+    await performAtomicMutation({action:"edit",...fields,matrixId:source.id});
+  };
+
   const handleSaveDisciplina = async (payload: DisciplinaForm) => {
     if (!escolaId || !selectedCursoId || !ctx?.classesBase) throw new Error("Seleccione o curso e a classe.");
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       if (disciplinaModalMode === "create") {
         if (!ctx.classesBase.length) {
           throw new Error("Cadastre classes antes.");
@@ -733,7 +820,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -774,7 +862,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -793,7 +882,7 @@ export default function TurmasConfiguracoesPage() {
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
       invalidateSetupStateCache(escolaId);
-      success("Disciplina guardada.");
+      success("Disciplina guardada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
       throw e;
@@ -815,6 +904,7 @@ export default function TurmasConfiguracoesPage() {
     }
 
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -838,7 +928,7 @@ export default function TurmasConfiguracoesPage() {
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
-      success("Carga da disciplina guardada.");
+      success("Alteração guardada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao guardar carga da disciplina.");
       throw e;
@@ -851,6 +941,10 @@ export default function TurmasConfiguracoesPage() {
     const matrixIds = disciplina?.matrix_ids ?? [];
     if (!matrixIds.length) return;
     try {
+      if(atomicEditEnabled&&disciplina?.curriculo_status==="published"){
+        if(matrixIds.length!==1||!disciplina.class_ids?.includes(disciplineClassId??""))throw new Error("Seleccione a classe.");
+        await performAtomicMutation({action:"remove",matrixId:disciplina.id,curriculumId:disciplina.curriculoId});return;
+      }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -865,7 +959,7 @@ export default function TurmasConfiguracoesPage() {
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
-      success("Disciplina removida do rascunho.");
+      success("Remoção preparada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao remover disciplina.");
       throw e;
@@ -1101,7 +1195,7 @@ export default function TurmasConfiguracoesPage() {
                         <h4 className="font-bold text-foreground">{curso.nome}</h4>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-0.5">
                           <span className={`font-medium ${isPublished ? "text-emerald-700" : "text-amber-700"}`}>
-                            {isPublished ? "Currículo publicado" : status === "draft" ? "Por publicar" : "Por configurar"}
+                            {isPublished ? "Currículo actualizado" : status === "draft" ? "Alterações por aplicar" : "Por configurar"}
                           </span>
                           <span>•</span>
                           <span>{classesDoCurso} classes</span>
@@ -1516,32 +1610,54 @@ export default function TurmasConfiguracoesPage() {
         </ModalShell>
       )}
 
-      {modal === "disciplinas" && !disciplinaModalOpen && (
-        <ModalShell
-          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Disciplinas do curso"}
-          subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
-          onClose={closeModal}
-          footer={batch ? undefined : (
+      {modal === "disciplinas" && (
+        <SharedModalShell open presentation="drawer" mobileFullscreen
+          title="Gerir currículo"
+          description={selectedCurso?.nome ?? "Disciplinas do curso"}
+          closeDisabled={disciplinaModalOpen || batchBusy || modalActionLoading}
+          onClose={() => { if (!classApplyLock.current && !mutationLock.current && !disciplinaModalOpen) closeModal(); }}
+          footer={batch || disciplinaModalOpen ? undefined : (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
-              {curriculos.some(c=>c.curso_id===selectedCursoId && c.status==="draft") && <button type="button" disabled={modalActionLoading || modalLoading} onClick={()=>{if(selectedCursoId) void openModal(selectedCursoId,"publish");}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900"><BookOpenCheck size={16}/> Rever e aplicar</button>}
+              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading || modalActionLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
+              
               <button
                 type="button"
                 onClick={openCreateDisciplina}
-                disabled={!disciplineClassId}
-                className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900"
+                disabled={!disciplineClassId || modalActionLoading || modalLoading}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${selectedClassDraft ? "border border-border bg-card text-foreground" : "bg-klasse-gold text-klasse-gold-900"}`}
               >
                 <Plus className="h-4 w-4" /> Nova disciplina
               </button>
+              {selectedClassDraft && <button type="button" disabled={modalActionLoading || modalLoading} onClick={handleApplySelectedClass} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-60"><BookOpenCheck size={16}/>{modalActionLoading ? "A aplicar…" : "Aplicar alterações"}</button>}
             </div>
           )}
         >
-          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          {disciplinaModalOpen ? (
+            <DisciplinaModal escolaId={escolaId ?? undefined}
+        open={disciplinaModalOpen}
+        embedded
+        submitLabel={atomicEditSelected ? "Aplicar alterações" : "Guardar alterações"}
+        groupManagedSeparately={atomicEditSelected}
+        catalogIdentityLocked={atomicEditSelected && disciplinaModalMode==="edit"}
+        mode={disciplinaModalMode}
+        initial={disciplinaEditing}
+        avaliacaoModelos={evaluationModels.filter(m=>!m.curso_id||m.curso_id===selectedCursoId)}
+        existingCodes={visibleDisciplines.map((d) => d.codigo)}
+        existingNames={visibleDisciplines.map((d) => d.nome)}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        classOptions={disciplineClassOptions}
+        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
+        onClose={() => setDisciplinaModalOpen(false)}
+        onSave={handleSaveDisciplina}
+        onQuickSave={handleQuickSaveDisciplina}
+      />
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <div className="space-y-3">
+            <fieldset disabled={modalActionLoading} className="min-w-0 space-y-3">
+              {selectedClassDraft && <p role="status" className="text-sm text-muted-foreground">Há alterações por aplicar na classe seleccionada. A aplicação não recria turmas; se houver incompatibilidades, o KLASSE bloqueia a operação.</p>}
               {publicationFollowUp && <section className="rounded-xl border border-border p-3 space-y-2" aria-label="Após publicação">
                 <p className="font-semibold text-sm text-klasse-green">Currículo actualizado</p>
                 {publicationFollowUp.notificationPending && <p className="text-xs text-muted-foreground">O envio do aviso aos professores não foi confirmado.</p>}
@@ -1560,7 +1676,7 @@ export default function TurmasConfiguracoesPage() {
                 ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:filteredDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
                 {title:"Disciplinas facultativas",rows:filteredDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
               ].filter(group=>group.rows.length).map(group=><section key={group.title} className="divide-y divide-border rounded-xl border border-border bg-card">
-                <h3 className="px-3 py-2 text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
+                <h3 className="px-3 py-2 text-sm font-semibold text-foreground">{group.title}</h3>
                 {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                   <div className="min-w-0">
                     <div className="font-semibold text-sm text-foreground">{disc.nome}</div>
@@ -1573,28 +1689,15 @@ export default function TurmasConfiguracoesPage() {
                   </div>
                 </div>)}
               </section>)}
-              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
-              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
+              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Escolhas da turma</button>}
+              {choiceEditorOpen && <CurricularChoiceEditor allowRemoval={atomicEditEnabled&&Boolean(officialClass)&&!selectedClassDraft} submitLabel={atomicEditEnabled&&officialClass?"Aplicar alterações":"Guardar escolha"} key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids,exits)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); if(atomicEditEnabled&&officialClass){await performAtomicMutation({action:"group",curriculumId:visibleDisciplines[0].curriculoId,group,disciplineIds:ids,exits});return;} const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
               {visibleDisciplines.length > 0 && filteredDisciplines.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina corresponde à pesquisa.</p>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
-            </div>
+            </fieldset>
           )}
-        </ModalShell>
+        </SharedModalShell>
       )}
 
-      <DisciplinaModal escolaId={escolaId ?? undefined}
-        open={disciplinaModalOpen}
-        mode={disciplinaModalMode}
-        initial={disciplinaEditing}
-        existingCodes={visibleDisciplines.map((d) => d.codigo)}
-        existingNames={visibleDisciplines.map((d) => d.nome)}
-        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
-        classOptions={disciplineClassOptions}
-        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
-        onClose={() => setDisciplinaModalOpen(false)}
-        onSave={handleSaveDisciplina}
-        onQuickSave={handleQuickSaveDisciplina}
-      />
     </ConfigSystemShell>
   );
 }

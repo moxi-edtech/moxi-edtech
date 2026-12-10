@@ -4,6 +4,8 @@ import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { listAlunos } from "@/lib/services/alunos.service";
+import { createSchoolRoleGuard } from "@/lib/authz";
+import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
 import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +14,8 @@ export const revalidate = 0;
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id: escolaId } = await params;
   const supabase = await supabaseServerTyped<Database>();
-  const { data: session } = await supabase.auth.getUser();
-  const user = session?.user;
+  const guard = await createSchoolRoleGuard(supabase);
+  const { user } = guard;
 
   if (!user) {
     redirect("/redirect");
@@ -24,6 +26,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     redirect("/redirect");
   }
 
+  // Direção reuses this page. Match the search API's permission before
+  // requesting the masked identification on the first server-rendered page.
+  const { error: documentoRoleError } = await guard.requireRoleInSchool({
+    escolaId: resolvedEscolaId,
+    roles: [...K12_ADMIN_SECRETARIA_ROLE_GROUP],
+  });
+
   const { items: initialAlunos, page } = await listAlunos(
     supabase,
     resolvedEscolaId,
@@ -31,6 +40,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     {
       includeFinanceiro: true,
       includeResumo: true,
+      includeDocumento: !documentoRoleError,
     }
   );
 

@@ -78,10 +78,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     // 3. Parâmetros da URL
     const url = new URL(request.url);
+    const requestedYear = url.searchParams.get("ano");
+    if (requestedYear !== null && !/^\d{4}$/.test(requestedYear)) {
+      return NextResponse.json({ ok: false, error: "Ano lectivo inválido." }, { status: 400 });
+    }
     const context = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
       requestedEscolaId: userEscolaId,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
+      requestedYear: requestedYear === null ? null : Number(requestedYear),
       operation: "READ",
     });
     const turno = url.searchParams.get('turno');

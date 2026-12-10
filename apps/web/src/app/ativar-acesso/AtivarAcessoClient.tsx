@@ -68,7 +68,7 @@ export function AtivarAcessoClient() {
       const res = await fetch("/api/alunos/ativar-acesso", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigo: codigo.trim(), bi: bi.trim(), escola: escolaParam || undefined }),
+        body: JSON.stringify({ codigo: codigo.trim(), bi: bi.trim(), token: tokenParam || undefined }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Erro ao ativar acesso");

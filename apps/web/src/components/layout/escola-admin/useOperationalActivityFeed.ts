@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import { createClient } from "@/lib/supabase/client";
-import type { ActivityFeedItem } from "@/lib/admin/activityFeed";
+import { DIRECTION_ACTIVITY_EXCLUDED_TYPES, type ActivityFeedItem } from "@/lib/admin/activityFeed";
 
 type FeedResponse = {
   ok: boolean;
@@ -15,6 +15,7 @@ type RealtimeState = "live" | "polling";
 
 const POLLING_MS = 60_000;
 const REALTIME_THROTTLE_MS = 2_000;
+const excludedEventTypes = new Set<string>(DIRECTION_ACTIVITY_EXCLUDED_TYPES);
 const REALTIME_ENABLED = process.env.NEXT_PUBLIC_SUPABASE_REALTIME_ENABLED !== "false";
 
 const parseEnvMs = (value: string | undefined, fallback: number) => {
@@ -141,8 +142,8 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
           table: "admin_activity_events",
           filter: `escola_id=eq.${escolaId}`,
         },
-        () => {
-          if (disposed) return;
+        ({ new: activity }) => {
+          if (disposed || excludedEventTypes.has(String(activity.event_type))) return;
           setRealtimeState("live");
           void handleRealtimeUpdate();
         }

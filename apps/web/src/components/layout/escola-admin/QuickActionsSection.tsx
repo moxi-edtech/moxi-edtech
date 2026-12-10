@@ -1,7 +1,6 @@
 // apps/web/src/components/layout/escola-admin/QuickActionsSection.tsx
 "use client";
 
-import Link from "next/link";
 import { Suspense, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -61,7 +60,7 @@ export default function QuickActionsSection({
 }) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { anoLetivoOk, avaliacaoFrequenciaOk, turmasOk } = setupStatus;
+  const { anoLetivoOk, turmasOk } = setupStatus;
   const [selectedAction, setSelectedAction] = useState<QuickAction | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
   const closeGuardRef = useRef<(() => boolean) | null>(null);
@@ -78,8 +77,6 @@ export default function QuickActionsSection({
     setSelectedAction(null);
     window.requestAnimationFrame(() => actionTriggerRef.current?.focus({preventScroll:true}));
   };
-
-  const canLaunchNota = avaliacaoFrequenciaOk && turmasOk;
 
   const actions: QuickAction[] = portalBase === "operacoes"
     ? [
@@ -140,14 +137,9 @@ export default function QuickActionsSection({
         },
         {
           key: "nota",
-          label:    "Lançar Nota",
-          icon:     FileText,
-          href:     buildPortalHref(escolaParam, "/admin/notas"),
-          opensModal: true,
-          disabled: !canLaunchNota,
-          reason:   !avaliacaoFrequenciaOk
-            ? "Configure avaliação e frequência primeiro."
-            : "Crie turmas antes de lançar notas.",
+          label: "Gestão de Notas",
+          icon: FileText,
+          href: buildPortalHref(escolaParam, "/admin/notas"),
           variant: "green",
         },
         {
@@ -186,21 +178,6 @@ export default function QuickActionsSection({
         return <AvisosNovoPage />;
       case "evento":
         return <EventosPage />;
-      case "nota":
-        return (
-          <div className="py-6 space-y-4">
-            <p className="text-sm text-foreground/80">
-              A gestão completa de notas fica disponível na página dedicada. Abra para lançar,
-              revisar e exportar notas com todos os filtros.
-            </p>
-            <Link
-              href={buildPortalHref(escolaParam, "/admin/notas")}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald px-4 py-2 text-sm font-semibold text-white hover:brightness-95 transition-all shadow-md shadow-emerald/20"
-            >
-              Abrir Painel de Notas
-            </Link>
-          </div>
-        );
       default:
         return null;
     }
