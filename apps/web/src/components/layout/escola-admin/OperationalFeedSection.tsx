@@ -9,6 +9,7 @@ import { activityDetailTitle, buildActivityDetails } from "@/lib/admin/activityF
 import { useAdminActivityFeed } from "./useAdminActivityFeed";
 import { useOperationalActivityFeed } from "./useOperationalActivityFeed";
 import { buildPortalHref } from "@/lib/navigation";
+import { gradeActivityQuery } from "@/lib/academico/grade-overview";
 import { officialPautaQuery } from "@/lib/academico/official-trimester-pauta";
 import { 
   Sheet, 
@@ -38,7 +39,15 @@ function getActivityAction(item: ActivityFeedItem, escolaParam: string, portalBa
     return { href: buildPortalHref(escolaParam, "/operacoes/recebimentos"), label: "Ver recebimentos" };
   }
 
-  if (item.event_type === "NOTA_LANCADA_BATCH" || item.event_type === "PAUTA_FECHADA") {
+  if (item.event_type === "NOTA_LANCADA_BATCH") {
+    const params = gradeActivityQuery(payload);
+    return params ? {
+      href: buildPortalHref(escolaParam, `/${portalBase}/notas?${params}`),
+      label: "Ver notas lançadas",
+    } : null;
+  }
+
+  if (item.event_type === "PAUTA_FECHADA") {
     const params = officialPautaQuery(payload);
     if (!params) return null;
     return {

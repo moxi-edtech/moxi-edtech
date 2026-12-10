@@ -1,5 +1,5 @@
 import { formatActivityPautaMark } from "@/lib/academico/activity-pauta-preview";
-import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview, type GradeOverviewSearch } from "@/lib/academico/grade-overview";
+import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, legacyTeacherOfferingIds, parseGradeOverview, type GradeOverviewSearch } from "@/lib/academico/grade-overview";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
@@ -27,6 +27,32 @@ async function loadOptions<T>(fetchPage: (start: number, end: number) => Promise
     rows.push(...data);
     if (data.length < filterBatch) return { data: rows, error: false };
   }
+}
+
+async function loadTeacherLegacyOfferings(db: DB, escola: string, professor: string, turma?: string, disciplina?: string) {
+  const links = await loadOptions((start, end) => {
+    let query = db.from('turma_disciplinas_professores').select('turma_id,disciplina_id')
+      .eq('escola_id', escola).eq('professor_id', professor);
+    if (turma) query = query.eq('turma_id', turma);
+    if (disciplina) query = query.eq('disciplina_id', disciplina);
+    return query.order('id').range(start, end);
+  });
+  if (links.error || !links.data) return null;
+  if (!links.data.length) return [];
+  const classes = [...new Set(links.data.map(row => row.turma_id))];
+  const ids: string[] = [];
+  for (let offset = 0; offset < classes.length; offset += 50) {
+    const offerings = await loadOptions((start, end) => db.from('turma_disciplinas')
+      .select('id,turma_id,curso_matriz!inner(escola_id,disciplina_id)')
+      .eq('escola_id', escola).eq('curso_matriz.escola_id', escola)
+      .is('professor_id', null).in('turma_id', classes.slice(offset, offset + 50))
+      .order('id').range(start, end));
+    if (offerings.error || !offerings.data) return null;
+    ids.push(...legacyTeacherOfferingIds(links.data, offerings.data.map(row => ({
+      id: row.id, turma_id: row.turma_id, disciplina_id: row.curso_matriz?.disciplina_id,
+    }))));
+  }
+  return ids;
 }
 
 async function loadProgress(db: DB, escola: string, turma: { id: string; session_id: string | null }, assessment: Assessment): Promise<Progress | null> {
@@ -87,35 +113,54 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   if (roleError) notFound();
 
   const filters = parseGradeOverview(search);
-  const { q, turma, disciplina, periodo, avaliacao, orderBy, dir, page, pageSize } = filters;
+  const { q, turma, disciplina, professor, periodo, avaliacao, orderBy, dir, page, pageSize } = filters;
   const base = buildPortalHref(idParam, `/${portalBase}/notas`);
   const pageHref = (next: number) => {
     const params = gradeOverviewParams(filters, next);
     return params.size ? `${base}?${params}` : base;
   };
 
-  const [turmas, disciplines] = await Promise.all([
+  const [turmas, disciplines, teachers] = await Promise.all([
     loadOptions((start, end) => db.from('turmas').select('id,nome,turno,ano_letivo,session_id')
       .eq('escola_id', escola).order('ano_letivo', { ascending: false }).order('nome').order('id').range(start, end)),
     loadOptions((start, end) => db.from('disciplinas_catalogo').select('id,nome,curso_matriz!curso_matriz_disciplina_id_fkey!inner(escola_id)')
       .eq('escola_id', escola).eq('curso_matriz.escola_id', escola).order('nome').order('id')
       .limit(1, { referencedTable: 'curso_matriz' }).range(start, end)),
+    loadOptions((start, end) => db.from('professores').select('id,apelido,profiles!professores_profile_id_fkey(nome)')
+      .eq('escola_id', escola).order('id').range(start, end)),
   ]);
   // Keep old-year cohorts selectable and distinguish identical names from different years.
   const selectedTurma = turmas.data?.find(item => item.id === turma);
+  const teachersById = new Map((teachers.data ?? []).flatMap(row => {
+    const nome = row.profiles?.nome?.trim() || row.apelido?.trim();
+    return nome ? [[row.id, nome] as const] : [];
+  }));
+  const teacherOptions = [...teachersById].sort((a, b) => a[1].localeCompare(b[1], 'pt'));
   const invalidScope = (!turmas.error && !!turma && !selectedTurma)
-    || (!disciplines.error && !!disciplina && !disciplines.data?.some(item => item.id === disciplina));
+    || (!disciplines.error && !!disciplina && !disciplines.data?.some(item => item.id === disciplina))
+    || (!teachers.error && !!professor && !teachersById.has(professor));
+
+  const legacyOfferings = professor && !invalidScope && !teachers.error
+    ? await loadTeacherLegacyOfferings(db, escola, professor, turma, disciplina)
+    : [];
+  const teacherFilterError = !!professor && (teachers.error || legacyOfferings === null);
+  // The current offering owner wins. Legacy class+subject assignments only fill
+  // offerings with no primary owner; never ascribe a note to an unknown author.
+  const legacyIds = legacyOfferings ?? [];
 
   let assessments: Assessment[] = [];
   let assessmentError = false;
-  if (selectedTurma && !invalidScope) {
-    let query = db.from('avaliacoes').select('id,nome,tipo,trimestre,nota_max,turma_disciplina_id,turma_disciplinas!inner(escola_id,turma_id,curso_matriz!inner(escola_id,disciplina_id,obrigatoria,disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome)))')
+  if (selectedTurma && !invalidScope && !teacherFilterError) {
+    let query = db.from('avaliacoes').select('id,nome,tipo,trimestre,nota_max,turma_disciplina_id,turma_disciplinas!inner(id,professor_id,escola_id,turma_id,curso_matriz!inner(escola_id,disciplina_id,obrigatoria,disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome)))')
       .eq('escola_id', escola).eq('turma_disciplinas.escola_id', escola)
       .eq('turma_disciplinas.turma_id', selectedTurma.id)
       .eq('turma_disciplinas.curso_matriz.escola_id', escola);
     if (selectedTurma.ano_letivo) query = query.eq('ano_letivo', selectedTurma.ano_letivo);
     if (disciplina) query = query.eq('turma_disciplinas.curso_matriz.disciplina_id', disciplina);
     if (periodo) query = query.eq('trimestre', periodo);
+    if (professor) query = legacyIds.length
+      ? query.or(`professor_id.eq.${professor},and(professor_id.is.null,id.in.(${legacyIds.join(',')}))`, { referencedTable: 'turma_disciplinas' })
+      : query.eq('turma_disciplinas.professor_id', professor);
     const ordered = query.order('trimestre').order('nome').order('id');
     const result = await loadOptions((start, end) => ordered.range(start, end));
     assessmentError = Boolean(result.error);
@@ -132,7 +177,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
     id,valor,is_isento,
     matriculas!inner(escola_id,turma_id,alunos!inner(nome,escola_id),turmas!inner(id,nome,turno,escola_id)),
     avaliacoes!inner(id,nome,tipo,nota_max,escola_id,trimestre,
-      turma_disciplinas!inner(escola_id,turma_id,
+      turma_disciplinas!inner(id,professor_id,escola_id,turma_id,
         curso_matriz!inner(escola_id,disciplina_id,disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))))
   `)
     .eq('escola_id', escola).eq('matriculas.escola_id', escola)
@@ -146,15 +191,18 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   }
   if (disciplina) notes = notes.eq('avaliacoes.turma_disciplinas.curso_matriz.disciplina_id', disciplina);
   if (periodo) notes = notes.eq('avaliacoes.trimestre', periodo);
+  if (professor) notes = legacyIds.length
+    ? notes.or(`professor_id.eq.${professor},and(professor_id.is.null,id.in.(${legacyIds.join(',')}))`, { referencedTable: 'avaliacoes.turma_disciplinas' })
+    : notes.eq('avaliacoes.turma_disciplinas.professor_id', professor);
   if (selected) notes = notes.eq('avaliacao_id', selected.id);
 
   const [noteResult, progress] = await Promise.all([
-    invalidScope || unavailableAssessment || (avaliacao && assessmentError) ? { data: null, error: null } :
+    invalidScope || unavailableAssessment || (avaliacao && assessmentError) || teacherFilterError ? { data: null, error: null } :
       notes.order(orderBy === 'nota' ? 'valor' : 'created_at', { ascending: dir === 'asc', nullsFirst: false })
         .order('id').range((page - 1) * pageSize, page * pageSize),
     selected && selectedTurma ? loadProgress(db, escola, selectedTurma, selected).catch(() => null) : null,
   ]);
-  const loadError = Boolean(noteResult.error || turmas.error || disciplines.error || assessmentError);
+  const loadError = Boolean(noteResult.error || turmas.error || disciplines.error || assessmentError || teacherFilterError);
   const hasNext = (noteResult.data?.length ?? 0) > pageSize;
   const notas = (noteResult.data ?? []).slice(0, pageSize).map(row => ({
     id: row.id,
@@ -163,17 +211,18 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
     turma_id: row.matriculas?.turmas?.id,
     turma: row.matriculas?.turmas ? formatTurmaDisplayName(row.matriculas.turmas) : null,
     aluno: row.matriculas?.alunos?.nome,
+    professor: row.avaliacoes?.turma_disciplinas?.professor_id ? teachersById.get(row.avaliacoes.turma_disciplinas.professor_id) : professor ? teachersById.get(professor) : undefined,
     avaliacao: row.avaliacoes,
     disciplina: row.avaliacoes?.turma_disciplinas?.curso_matriz?.disciplinas_catalogo?.nome,
   }));
-  const hasFilters = Boolean(q || turma || disciplina || periodo || avaliacao);
+  const hasFilters = Boolean(q || turma || disciplina || professor || periodo || avaliacao);
   const assessmentFormFilters = gradeOverviewParams({ ...filters, avaliacao: undefined });
   const progressUnavailable = selected && !selected.obrigatoria && curricularSelectionEnabled();
 
   return (
     <section className={`${PORTAL_PAGE_INSET} space-y-4`}>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Gestão de Notas</h1>
-      <form method="get" action={base} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 xl:grid-cols-5">
+      <form method="get" action={base} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 xl:grid-cols-6">
         <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
           Aluno
           <input name="q" type="search" placeholder="Pesquisar por nome" defaultValue={q} maxLength={100} className={fieldClass} />
@@ -185,6 +234,10 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
         <Filter label="Disciplina" name="disciplina" value={disciplina}>
           <option value="">Todas</option>
           {(disciplines.data ?? []).map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
+        </Filter>
+        <Filter label="Professor da disciplina" name="professor" value={professor}>
+          <option value="">Todos</option>
+          {teacherOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </Filter>
         <Filter label="Trimestre" name="periodo" value={periodo}>
           <option value="">Todos</option>
@@ -198,6 +251,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           <button type="submit" className={actionClass}>Aplicar filtros</button>
           {hasFilters && <Link href={base} className={actionClass}>Limpar</Link>}
         </div>
+        {teachers.error && <p className="text-xs text-muted-foreground sm:col-span-2">O filtro por professor não está disponível agora.</p>}
       </form>
 
       {selectedTurma && assessments.length > 0 && (
@@ -233,7 +287,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           <Link href={pageHref(page)} className={actionClass}>Tentar novamente</Link>
         </div>
       ) : invalidScope || unavailableAssessment ? (
-        <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">A turma, disciplina ou avaliação seleccionada já não está disponível. Ajusta os filtros.</p>
+        <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Um dos filtros seleccionados já não está disponível. Ajusta os filtros.</p>
       ) : notas.length === 0 ? (
         <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">{hasFilters ? 'Nenhuma nota corresponde aos filtros.' : 'Ainda não há notas nesta página.'}</p>
       ) : (
@@ -256,7 +310,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
                     <th scope="row" className="break-words px-3 py-3 font-medium text-foreground sm:px-4">
                       <div>{nota.aluno || 'Aluno não identificado'}</div>
                       <div className="mt-0.5 text-xs font-normal text-muted-foreground">
-                        {[nota.turma, nota.disciplina].filter(Boolean).join(' · ')}
+                        {[nota.turma, nota.disciplina, nota.professor].filter(Boolean).join(' · ')}
                       </div>
                       {pautaHref
                         ? <Link href={pautaHref} className="mt-1 inline-block text-xs font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">{assessment?.nome || 'Ver pauta'}</Link>

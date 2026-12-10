@@ -1,6 +1,6 @@
 type Param = string | string[] | undefined;
 export type GradeOverviewSearch = {
-  q?: Param; turma?: Param; disciplina?: Param; periodo?: Param;
+  q?: Param; turma?: Param; disciplina?: Param; periodo?: Param; professor?: Param;
   avaliacao?: Param; orderBy?: Param; dir?: Param; page?: Param; pageSize?: Param;
 };
 
@@ -15,6 +15,7 @@ export function parseGradeOverview(search: GradeOverviewSearch) {
     q: typeof search.q === 'string' ? search.q.replace(/\*/g, '').trim().slice(0, 100) : '',
     turma,
     disciplina: id(search.disciplina),
+    professor: id(search.professor),
     periodo: typeof search.periodo === 'string' && /^[123]$/.test(search.periodo) ? Number(search.periodo) : undefined,
     avaliacao: turma ? id(search.avaliacao) : undefined,
     orderBy: search.orderBy === 'nota' ? 'nota' as const : 'recentes' as const,
@@ -34,6 +35,7 @@ export function gradeOverviewParams(filters: ReturnType<typeof parseGradeOvervie
   if (filters.q) params.set('q', filters.q);
   if (filters.turma) params.set('turma', filters.turma);
   if (filters.disciplina) params.set('disciplina', filters.disciplina);
+  if (filters.professor) params.set('professor', filters.professor);
   if (filters.periodo) params.set('periodo', String(filters.periodo));
   if (filters.avaliacao) params.set('avaliacao', filters.avaliacao);
   if (filters.orderBy === 'nota') {
@@ -56,4 +58,26 @@ export function gradeLaunchProgress(rows: ReadonlyArray<{
     else progress.pending++;
   }
   return progress;
+}
+
+/** A launch opens the notes consultation, not the official publication. */
+export function gradeActivityQuery(payload: Record<string, unknown>) {
+  const turma = typeof payload.turma_id === 'string' ? id(payload.turma_id) : undefined;
+  if (!turma) return null;
+  const trimestre = payload.trimestre;
+  const scope = parseGradeOverview({
+    turma,
+    periodo: typeof trimestre === 'number' || typeof trimestre === 'string' ? String(trimestre) : undefined,
+    avaliacao: typeof payload.avaliacao_id === 'string' ? payload.avaliacao_id : undefined,
+  });
+  return gradeOverviewParams(scope);
+}
+
+export function legacyTeacherOfferingIds(
+  links: ReadonlyArray<{ turma_id: string; disciplina_id: string }>,
+  offerings: ReadonlyArray<{ id: string; turma_id: string; disciplina_id?: string | null }>,
+) {
+  const pairs = new Set(links.map(row => row.turma_id + ':' + row.disciplina_id));
+  return offerings.filter(row => row.disciplina_id && pairs.has(row.turma_id + ':' + row.disciplina_id))
+    .map(row => row.id).filter(value => uuid.test(value));
 }

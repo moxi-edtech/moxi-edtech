@@ -9,7 +9,7 @@ const periodo = '00000000-0000-4000-8000-000000000003';
 const escola = '00000000-0000-4000-8000-000000000004';
 const source = (name: string) => readFileSync(new URL('../../src/' + name, import.meta.url), 'utf8');
 
-test('grade notification opens the official trimester instead of the assessment preview', () => {
+test('closed-pauta notification opens the official trimester, separate from launched grades', () => {
   const params = officialPautaQuery({ turma_id: turma, avaliacao_id: avaliacao, trimestre: 1 });
   assert.ok(params);
   const query = Object.fromEntries(params);
