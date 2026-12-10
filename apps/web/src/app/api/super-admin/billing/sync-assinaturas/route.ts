@@ -49,7 +49,8 @@ export async function POST(_req: NextRequest) {
     const { data: escolas, error: escError } = await s
       .from('escolas')
       .select('id, nome, plano_atual')
-      .neq('status', 'excluida');
+      .neq('status', 'excluida')
+      .neq('tenant_type', 'k12');
 
     if (escError) throw escError;
 
@@ -65,7 +66,7 @@ export async function POST(_req: NextRequest) {
     const escolasParaSync = (escolas || []).filter(e => !idsComAssinatura.has(e.id));
 
     if (escolasParaSync.length === 0) {
-      return NextResponse.json({ ok: true, message: 'Todas as escolas já possuem assinaturas configuradas.' });
+      return NextResponse.json({ ok: true, message: 'Todos os centros de formação já possuem assinaturas configuradas.' });
     }
 
     // 4. Mapeamento comercial configurável por plano/ciclo
