@@ -61,7 +61,7 @@ export default function AcaoRapidaCard({
       ? (tone === "neutral" || tone === "attention" ? "bg-muted text-foreground" : "bg-accent text-accent-foreground")
       : operationalCardIconClasses[tone];
     const className = (portalTile
-      ? "group flex h-full min-h-24 w-full min-w-0 flex-col items-start gap-3 rounded-xl border border-border bg-card p-3 text-left"
+      ? "group flex h-full min-h-24 w-full min-w-0 flex-col items-start gap-3 rounded-xl border border-border bg-card p-3 text-left" + (mobileCompact ? " max-md:min-h-[72px] max-md:gap-1.5 max-md:p-2" : "")
       : portalClean
       ? "group flex h-full min-h-16 w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 text-left"
       : mobileCompact
@@ -69,7 +69,7 @@ export default function AcaoRapidaCard({
       : "group flex h-full min-h-[88px] w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm") + " klasse-portal-operational-card transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
     const content = (
       <>
-        <span aria-hidden="true" data-portal-tone={tone} className={`flex shrink-0 items-center justify-center rounded-xl ${portalClean ? "h-9 w-9 [&>svg]:size-[18px]" : "h-8 w-8 [&>svg]:size-4"} ${iconTone}`}>
+        <span aria-hidden="true" data-portal-tone={tone} className={`flex shrink-0 items-center justify-center rounded-xl ${portalClean ? "h-9 w-9 [&>svg]:size-[18px]" : "h-8 w-8 [&>svg]:size-4"} ${portalTile && mobileCompact ? "max-md:h-7 max-md:w-7 max-md:[&>svg]:size-4" : ""} ${iconTone}`}>
           {disabled ? <Lock className="h-4 w-4" /> : icon}
         </span>
         <span className={portalTile ? "w-full min-w-0 flex-1" : "min-w-0 flex-1"}>

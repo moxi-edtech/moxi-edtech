@@ -126,8 +126,8 @@ export function CartaoEstudante() {
 
   if (!data) return <div role="alert" className="rounded-xl border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">{error?.message || "Falha ao carregar identidade."}</div>;
 
-  const qrContent = (<div className="w-full max-w-[340px] mx-auto space-y-6">
-          <div className="flex flex-col items-center space-y-5 rounded-xl border border-border bg-card p-5 text-center  sm:p-6">
+  const qrContent = (<div className="w-full max-w-[340px] mx-auto space-y-6 max-md:space-y-4">
+          <div className="flex flex-col items-center space-y-5 rounded-xl border border-border bg-card p-5 text-center  sm:p-6 max-md:space-y-3 max-md:p-3">
             
             {/* The QR is a machine-readable document, not a themed surface.
                 Its own SVG includes a quiet zone of at least four modules

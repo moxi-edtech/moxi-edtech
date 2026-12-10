@@ -138,7 +138,7 @@ export default function ProfessorAtividadeDetalhesPage({
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-24">
-      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6`}>
+      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6 max-md:space-y-4`}>
         
         <Link
           href={professorHref("/professor/atividades")}
@@ -151,14 +151,14 @@ export default function ProfessorAtividadeDetalhesPage({
         {loading ? (
           <ProfessorAtividadeDetalheSkeleton />
         ) : !activity ? (
-          <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center">
+          <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center max-md:p-5">
             <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-2" />
             <h3 className="text-lg font-semibold text-foreground">Actividade não encontrada</h3>
           </div>
         ) : (
           <>
             {/* HERO CARD DA ACTIVIDADE */}
-            <div className="rounded-xl border border-border bg-card p-6  space-y-4">
+            <div className="rounded-xl border border-border bg-card p-6  space-y-4 max-md:p-3 max-md:space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">

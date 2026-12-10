@@ -126,7 +126,7 @@ export function AcademicCarryoversCard({ studentId }: { studentId?: string | nul
   const abertas = items.filter((item) => !item.presentation.terminal).length;
 
   return (
-    <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
+    <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6 max-md:p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.16em] text-muted-foreground">Anos anteriores</p>

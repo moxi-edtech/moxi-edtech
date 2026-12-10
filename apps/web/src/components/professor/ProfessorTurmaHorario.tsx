@@ -52,7 +52,7 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
 
   return (
     <div className={embedded ? "min-w-0 text-foreground" : "min-h-screen bg-background text-foreground"}>
-      <div className={embedded ? "space-y-5" : "mx-auto max-w-5xl space-y-5 p-4 sm:p-6"}>
+      <div className={embedded ? "space-y-5" : "mx-auto max-w-5xl space-y-5 p-4 sm:p-6 max-md:space-y-3 max-md:p-3"}>
         {!embedded && <DashboardHeader
           title={`Horário · ${payload?.turma?.nome ?? "Turma"}`}
           description="Consulta as aulas, os horários e as salas da turma."
@@ -71,7 +71,7 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
         ) : !payload ? (
           <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Turma não disponível.</p>
         ) : !payload.publicado ? (
-          <div className="rounded-xl border border-border bg-card p-5">
+          <div className="rounded-xl border border-border bg-card p-5 max-md:p-3">
             <p className="font-semibold text-foreground">Horário ainda não publicado</p>
             <p className="mt-1 text-sm text-muted-foreground">A escola ainda não publicou as aulas desta turma.</p>
           </div>

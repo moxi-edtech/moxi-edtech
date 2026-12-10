@@ -68,7 +68,7 @@ export default function ProfessorIntervencoesPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-24">
-      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6`}>
+      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6 max-md:space-y-4`}>
         
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <DashboardHeader
@@ -87,7 +87,7 @@ export default function ProfessorIntervencoesPage() {
         ) : loading ? (
           <ProfessorIntervencoesSkeleton />
         ) : interventions.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center space-y-3">
+          <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center space-y-3 max-md:p-5">
             <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
@@ -101,7 +101,7 @@ export default function ProfessorIntervencoesPage() {
             {interventions.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-border bg-card p-5  space-y-3"
+                className="rounded-xl border border-border bg-card p-5  space-y-3 max-md:p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold uppercase bg-amber-50 text-amber-800 border border-amber-200">

@@ -147,9 +147,15 @@ try {
           if (await buttons.count() !== 3) errors.push(`${name}: expected exactly three summary cards`);
           const targets = await buttons.evaluateAll(nodes => nodes.map(el => ({
             width: el.offsetWidth, height: el.offsetHeight,
+            minHeight: getComputedStyle(el).minHeight,
+            padding: getComputedStyle(el).paddingTop,
+            gap: getComputedStyle(el).rowGap,
           })));
           if (targets.some(target => target.width < 44 || target.height < 44)) {
             errors.push(`${name} ${width}x${height} zoom ${zoom}: summary card below 44px touch target`);
+          }
+          if (width < 768 && zoom === 1 && targets.some(target => target.minHeight !== "72px" || target.padding !== "8px" || target.gap !== "6px")) {
+            errors.push(`${name} ${width}x${height}: mobile summary density regression ${JSON.stringify(targets)}`);
           }
           if (name === "dashboard-clean") {
             await buttons.first().focus();
@@ -177,9 +183,12 @@ try {
               font: faces.some(face => face.status === "loaded") && getComputedStyle(el).fontFamily.includes("Sora"),
               signature: Boolean(signature && signature.getBoundingClientRect().height > 0 && getComputedStyle(signature).backgroundImage.includes("klasse-welcome-signature.svg") && img.naturalWidth > 0),
               dates: el.querySelectorAll("time").length,
+              height: el.offsetHeight,
+              bandHeight: signature?.offsetHeight,
             };
           });
           if (!identity.font || !identity.signature || identity.dates !== 1) errors.push(name + ": invalid welcome identity " + JSON.stringify(identity));
+          if (identity.height > 168 || identity.bandHeight !== 14) errors.push(name + ": mobile welcome density regression " + JSON.stringify(identity));
           if (name === "dashboard-clean" || name === "professor-com-turmas") {
             const more = page.getByRole("button", { name: "Mais áreas" });
             await more.click();
