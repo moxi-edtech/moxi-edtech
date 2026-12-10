@@ -40,6 +40,6 @@ test("dashboard do docente recarrega os pedidos sem reload após foco, decisão 
   assert.match(component, /klasse:reabertura-atualizada/);
   assert.match(action, /dispatchEvent\(new Event\("klasse:reabertura-atualizada"\)\)/);
   assert.match(route, /reopeningDisplayState\(status as ReopeningStoredState, item\.expira_em, now\)/);
-  assert.match(route, /\.eq\("solicitado_por", user\.id\)/);
+  assert.match(route, /\.eq\("user_id", user\.id\)/);
   assert.doesNotMatch(route, /export async function PATCH/);
 });

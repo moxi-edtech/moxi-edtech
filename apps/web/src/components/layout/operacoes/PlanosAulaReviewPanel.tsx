@@ -1,11 +1,13 @@
 "use client";
 
+import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, RotateCcw } from "lucide-react";
 
 type ReviewPlan = { id: string; data: string; status: string; tema: string; objetivos: string | null; returned_reason: string | null };
 
-export default function PlanosAulaReviewPanel() {
+export default function PlanosAulaReviewPanel({ escolaId, userId, pendingOnly = false, requestId }: { escolaId?: string; userId?: string; pendingOnly?: boolean; requestId?: string } = {}) {
+  const scopeQuery = academicDecisionQuery(escolaId, userId, pendingOnly).toString();
   const [items, setItems] = useState<ReviewPlan[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [returningId, setReturningId] = useState<string | null>(null);
@@ -16,13 +18,15 @@ export default function PlanosAulaReviewPanel() {
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const response = await fetch("/api/secretaria/planos-aula", { cache: "no-store" });
+      const readQuery = new URLSearchParams(scopeQuery);
+      if (requestId) readQuery.set("requestId", requestId);
+      const response = await fetch(`/api/secretaria/planos-aula?${readQuery}`, { cache: "no-store" });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível carregar os planos.");
       setItems(payload.items ?? []);
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
     finally { setLoading(false); }
-  }, []);
+  }, [scopeQuery, requestId]);
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => {
@@ -37,11 +41,12 @@ export default function PlanosAulaReviewPanel() {
     if (status === "devolvido" && !reviewReason) { setMessage("Informe o motivo da devolução."); return; }
     setActingId(id);
     try {
-    const response = await fetch(`/api/secretaria/planos-aula?id=${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, returned_reason: reviewReason }) });
+    const response = await fetch(`/api/secretaria/planos-aula?id=${encodeURIComponent(id)}${scopeQuery ? `&${scopeQuery}` : ""}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, returned_reason: reviewReason }) });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload?.ok) { setMessage(payload?.error ?? "Não foi possível atualizar o plano."); return; }
     setMessage(status === "aprovado" ? "Plano aprovado." : "Plano devolvido para ajustes."); setReturningId(null); setReason(""); await load();
-    } finally { setActingId(null); }
+    window.dispatchEvent(new Event("klasse:plano-aula-atualizado"));
+    } catch { setMessage("Não foi possível atualizar o plano."); } finally { setActingId(null); }
   };
   if (loading) return <section className="space-y-3"><div className="h-5 w-56 animate-pulse rounded bg-muted" /><div className="h-12 animate-pulse rounded-xl bg-muted" /></section>;
   if (loadError) return <section className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><p className="font-black">Não foi possível carregar a revisão de planos.</p><p className="mt-1">{loadError}</p><button type="button" onClick={() => void load()} className="mt-3 rounded-lg bg-rose-700 px-3 py-2 text-xs font-black text-white">Tentar novamente</button></section>;

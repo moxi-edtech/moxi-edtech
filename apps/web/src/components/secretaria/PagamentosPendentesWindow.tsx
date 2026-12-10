@@ -38,13 +38,13 @@ type RematriculaTarget = {
   itens_pagamento?: RematriculaPaymentItem[];
 };
 
-export default function PagamentosPendentesWindow({ escolaId, closeGuardRef }: { escolaId: string; closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+export default function PagamentosPendentesWindow({ escolaId, closeGuardRef, initialPaymentId }: { escolaId: string; closeGuardRef?:MutableRefObject<(()=>boolean)|null>; initialPaymentId?: string }) {
   const localGuard=useRef<(() => boolean)|null>(null);
   const guard=closeGuardRef??localGuard;
-  return <ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<PagamentosPendentesScope key={escolaId} escolaId={escolaId} guard={guard}/>}/>;
+  return <ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<PagamentosPendentesScope key={escolaId+":"+(initialPaymentId??"")} escolaId={escolaId} guard={guard} initialPaymentId={initialPaymentId}/>}/>;
 }
 
-function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:MutableRefObject<(()=>boolean)|null> }) {
+function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaId: string;guard:MutableRefObject<(()=>boolean)|null>; initialPaymentId?: string }) {
   const { success, error: toastError } = useToast();
   const rejection=useReceivingRejection();
   const rejectionLock=useRef(false);
@@ -75,7 +75,7 @@ function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:M
     matriculaId: rematriculaTarget?.matricula_id ?? null,
     academicYearId: rematriculaTarget?.ano_letivo_id ?? null,
   });
-  const queryFilters = useMemo(() => filters, [filters]);
+  const queryFilters = useMemo(() => ({ ...filters, ...(initialPaymentId ? { paymentId: initialPaymentId, estado: "comprovativo_enviado" as const } : {}) }), [filters, initialPaymentId]);
   const {
     rows,
     total,

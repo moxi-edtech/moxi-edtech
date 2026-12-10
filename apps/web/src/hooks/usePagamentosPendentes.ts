@@ -35,6 +35,7 @@ export type PagamentosPendentesFilters = {
   estado?: "todos" | "sem_comprovativo" | "comprovativo_enviado";
   prioridade?: "todos" | "normal" | "importante" | "urgente";
   period?: ReceivingPeriodFilter;
+  paymentId?: string;
 };
 
 export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendentesFilters = {}, escolaId?: string) {
@@ -55,7 +56,7 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
       let data: PagamentoPendenteRow[]|null=null, count=0, queryError: {message:string}|null=null;
       try {
         if (!escolaId) throw Error("Escola não seleccionada.");
-        const result=await getPagamentosPendentes(escolaId,{page:targetPage+1,pageSize,entity:filters.origem,estado:filters.estado,prioridade:filters.prioridade,period:filters.period});
+        const result=await getPagamentosPendentes(escolaId,{page:targetPage+1,pageSize,entity:filters.origem,estado:filters.estado,prioridade:filters.prioridade,period:filters.period,paymentId:filters.paymentId});
         data=result.rows as PagamentoPendenteRow[]; count=result.total;
       } catch {
         queryError={message:"Não foi possível consultar os recebimentos."};
@@ -75,7 +76,7 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
       setLoading(false);
       return queryError ? null : data ?? [];
     },
-    [filters.estado, filters.origem, filters.prioridade, filters.period, pageSize, escolaId],
+    [filters.estado, filters.origem, filters.prioridade, filters.period, filters.paymentId, pageSize, escolaId],
   );
 
   const previousLoad = useRef(load);

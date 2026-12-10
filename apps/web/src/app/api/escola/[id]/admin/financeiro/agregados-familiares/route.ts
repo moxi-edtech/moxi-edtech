@@ -10,6 +10,7 @@ const bodySchema = z.object({
   confirmado: z.literal(true),
   agregado_id: z.string().uuid().optional(),
   aluno_id: z.string().uuid().optional(),
+  alunos_ids: z.array(z.string().uuid()).min(1).max(13).refine(ids=>new Set(ids).size===ids.length).optional(),
   nome: z.string().trim().min(2).max(160).optional(),
   telefone: z.string().trim().max(40).optional().nullable(),
 });
@@ -51,15 +52,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const cursor = paramsQuery.get("cursor");
   const studentId = paramsQuery.get("aluno_id");
   const q = (paramsQuery.get("q") ?? "").trim().slice(0,100);
+  const searchBy = paramsQuery.get("search_by") ?? "aluno";
+  if (!["aluno", "encarregado", "telefone"].includes(searchBy)) return NextResponse.json({ok:false,error:"Tipo de pesquisa inválido."},{status:400});
   if (!["groups","students","suggestions"].includes(view) || (cursor && !z.string().uuid().safeParse(cursor).success) || (view==="suggestions" && !z.string().uuid().safeParse(studentId).success)) {
     return NextResponse.json({ok:false,error:"Pesquisa inválida."},{status:400});
   }
   const respond = (data: object) => NextResponse.json({ok:true,...data},{headers:{"Cache-Control":"no-store"}});
   try {
     if (view === "students") {
-      let query = supabase.from("alunos").select("id, nome, nome_completo").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
+      let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, responsavel_nome, responsavel_contato, responsavel, telefone_responsavel").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
       if (cursor) query = query.gt("id",cursor);
-      if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");
+      if (q) query = query.ilike(searchBy === "encarregado" ? "encarregado_nome" : searchBy === "telefone" ? "encarregado_telefone" : "nome", "%" + q.replace(/[\\%_]/g, (character) => "\\" + character) + "%");
       const {data,error: pageError}=await query;
       if (pageError) throw pageError;
       const rows=data??[];
@@ -73,15 +76,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return respond({sugestoes:data??[]});
     }
     const groups=await collect<Group>(after => {
-      let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
+      let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros!financeiro_agregados_membros_agregado_id_fkey(aluno_id, alunos!financeiro_agregados_membros_aluno_id_fkey(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
       if (after) query = query.gt("id", after);
       return query;
     });
     groups.sort((a,b) => a.nome.localeCompare(b.nome, "pt"));
     return respond({agregados:groups});
   } catch (error) {
-    console.error("family directory fetch failed", error);
-    return NextResponse.json({ ok: false, error: "Não foi possível carregar os agregados familiares." }, { status: 500 });
+    console.error("family directory fetch failed", { view, error });
+    return NextResponse.json({ ok: false, error: view === "students" ? "Não foi possível pesquisar alunos. Tente novamente." : view === "suggestions" ? "Não foi possível consultar possíveis irmãos. Confirme o vínculo manualmente." : "Não foi possível carregar os agregados familiares. Tente novamente.", code: view === "students" ? "FAMILY_STUDENT_LOOKUP_FAILED" : view === "suggestions" ? "FAMILY_SUGGESTIONS_FAILED" : "FAMILY_DIRECTORY_FAILED" }, { status: 500 });
   }
 }
 
@@ -90,16 +93,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success || !parsed.data.aluno_id) return NextResponse.json({ ok: false, error: "Aluno obrigatório." }, { status: 400 });
-  const { data, error: mutationError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
-    p_escola_id: escolaId, p_aluno_id: parsed.data.aluno_id,
+  if (!parsed.success || (!parsed.data.aluno_id && !parsed.data.alunos_ids) || (parsed.data.aluno_id && parsed.data.alunos_ids)) return NextResponse.json({ ok: false, error: "Seleccione os alunos e confirme a família." }, { status: 400 });
+  const ids = parsed.data.alunos_ids ?? [parsed.data.aluno_id!];
+  const { data, error: mutationError } = await (supabase as any).rpc("klasse_associar_agregado_lote_v1", {
+    p_escola_id: escolaId, p_alunos: ids,
     p_agregado_id: parsed.data.agregado_id ?? null, p_confirmado: parsed.data.confirmado,
     p_nome: parsed.data.nome ?? null, p_telefone: parsed.data.telefone ?? null,
   });
   if (mutationError) {
     console.error("family association failed", mutationError);
+    if (mutationError.code === "PGRST202" || mutationError.code === "42883") return NextResponse.json({ok:false,error:"A associação familiar está temporariamente indisponível. Nenhuma alteração foi guardada."},{status:503});
     const status = mutationError.code === "42501" ? 403 : mutationError.code === "23505" ? 409 : mutationError.code === "22023" ? 400 : 500;
-    return NextResponse.json({ ok: false, error: status === 409 ? "Este aluno já pertence a um agregado familiar." : status === 400 ? "Confirme os dados da família." : "Não foi possível associar o aluno." }, { status });
+    return NextResponse.json({ ok: false, error: status === 409 ? "Este aluno já pertence a um agregado familiar." : status === 403 ? "Não tem autorização para associar alunos nesta escola." : status === 400 ? "Confirme os dados da família e se todos os alunos continuam disponíveis." : "Não foi possível associar o aluno." }, { status });
   }
   return NextResponse.json(data);
 }

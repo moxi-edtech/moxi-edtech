@@ -9,7 +9,7 @@ import ReactPDF, { type DocumentProps } from '@react-pdf/renderer'
 import { FichaInscricaoPDF } from '@/components/secretaria/FichaInscricaoPDF';
 import type { ReactElement } from 'react'
 import { createElement } from 'react'
-import { getAnoLetivoAdmissoesFromConfig, getReservaExpiracaoHorasFromConfig } from '@/lib/admissoes/reserva'
+import { resolvePublicAdmissionCycle, getReservaExpiracaoHorasFromConfig } from '@/lib/admissoes/reserva'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 
 export const runtime = 'nodejs';
@@ -108,10 +108,10 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const configuredAdmissionYear = getAnoLetivoAdmissoesFromConfig(
+    const configuredAdmissionYear = resolvePublicAdmissionCycle(
       escolaConfig?.config_portal_admissao,
       activeYear?.ano ?? null
-    );
+    ).year;
     const persistedCandidateYear = candAny.ano_letivo == null ? null : Number(candAny.ano_letivo);
     const candidateYear = persistedCandidateYear !== null && Number.isInteger(persistedCandidateYear) && persistedCandidateYear >= 2000 && persistedCandidateYear <= 2100
       ? persistedCandidateYear

@@ -5,6 +5,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { buildCutoverHealthReport } from "@/lib/operacoes-academicas/cutover-health";
 import { reviewCanonicalCutoverTarget } from "@/lib/academico/validate-canonical-cutover";
 import type { CanonicalMedCalendar, MedCourseProfile, MedCourseOffering } from "@/lib/academico/canonical-med-calendar";
+import { schoolCutoverReadiness } from "@/lib/operacoes-academicas/school-readiness";
 import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
@@ -146,18 +147,15 @@ export async function POST() {
     blockers.push("Nenhum ano de destino está completamente reconciliado com o calendário oficial e os cursos.");
   }
 
-  const warnings = [...report.warnings];
   const pendingImports = pendingImportsResult.count ?? 0;
-  if (pendingImports > 0) {
-    warnings.push(`${pendingImports} lote(s) de notas aprovado(s) aguardam aplicação.`);
-  }
   const canExecute = report.can_cutover && blockers.length === 0 && readyCount > 0;
 
   return NextResponse.json({
     ok: true, dry_run: true,
     can_execute: canExecute,
     status: canExecute ? report.status : "BLOCKED",
-    blockers, warnings,
+    blockers: [...schoolCutoverReadiness(report).issues.map(issue=>issue.label), ...(!canExecute ? ["Confirme os requisitos de preparação do ano de destino."] : [])],
+    warnings: pendingImports > 0 ? [`${pendingImports} importação(ões) de notas aguardam aplicação.`] : [],
     readiness: {
       target_sessions: targets,
       official_calendars: calendars,
@@ -167,10 +165,10 @@ export async function POST() {
         ano_base: item.ano_base, nome: `Calendário MED ${item.ano_base}/${item.ano_base + 1}`,
         versao_documento: item.versao_documento,
       })),
-      target_calendar_checks: targetChecks,
+      target_calendar_checks: targetChecks.map(target=>({ano:target.ano,ano_letivo_id:target.ano_letivo_id,ready:target.ready,blockers:target.ready?[]:["Confirme as datas, os períodos e o calendário dos cursos."]})),
       approved_note_batches_pending_apply: pendingImports,
-      errors: readinessErrors,
+      unavailable: readinessErrors.length > 0,
     },
-    report,
+    report: schoolCutoverReadiness(report),
   }, { headers: { "Cache-Control": "no-store" } });
 }

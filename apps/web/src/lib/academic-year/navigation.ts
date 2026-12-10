@@ -39,7 +39,7 @@ export function supportsAcademicContext(path: string | null | undefined) {
   if (!path) return false;
   const normalized = routePath(path);
   // O arquivo escolhe seu próprio ano; nunca preencher a URL com o ano ativo.
-  if (normalized.endsWith("/arquivo")) return false;
+  if (normalized.endsWith("/arquivo") || normalized.endsWith("/turmas/preparar")) return false;
   return academicContextRoutes.some(
     (route) => normalized === route || normalized.startsWith(`${route}/`),
   );

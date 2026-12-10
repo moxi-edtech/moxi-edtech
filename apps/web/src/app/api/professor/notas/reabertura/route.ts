@@ -32,7 +32,7 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   let query = supabase.from("excecoes_pauta")
     .select("id, turma_id, disciplina_id, disciplina_catalogo_id, trimestre, status, motivo, decisao_motivo, expira_em, created_at, decidido_em, ano_letivo_id")
-    .eq("escola_id", escolaId).eq("solicitado_por", user.id)
+    .eq("escola_id", escolaId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(20);
   if (params.get("turma_id")) query = query.eq("turma_id", params.get("turma_id"));
   if (params.get("ano_letivo_id")) query = query.eq("ano_letivo_id", params.get("ano_letivo_id"));
@@ -120,7 +120,7 @@ export async function POST(req: Request) {
     .eq("ano_letivo_id", parsed.data.ano_letivo_id)
     .eq("disciplina_id", disciplinaAvaliadaId)
     .eq("trimestre", parsed.data.trimestre)
-    .eq("solicitado_por", user.id)
+    .eq("user_id", user.id)
     .in("status", ["PENDENTE", "APROVADO"])
     .gt("expira_em", new Date().toISOString())
     .order("created_at", { ascending: false }).limit(1).maybeSingle();

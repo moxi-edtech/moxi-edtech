@@ -201,6 +201,28 @@ export async function POST(request: Request) {
   } catch {}
 
   try {
+    if (candidaturaId && (candidateData.ano_letivo != null || candidateData.turma_preferencial_id)) {
+      const { data: existing, error: existingError } = await supabase.from("candidaturas")
+        .select("ano_letivo, dados_candidato").eq("escola_id", escolaId).eq("id", candidaturaId).maybeSingle();
+      if (existingError) throw existingError;
+      const origin = existing?.dados_candidato;
+      const publicYear = origin && typeof origin === "object" && !Array.isArray(origin) &&
+        origin.modo_portal_admissoes === "ingresso_imediato" ? existing?.ano_letivo : null;
+      if (publicYear != null) {
+        if (candidateData.ano_letivo != null && candidateData.ano_letivo !== publicYear) {
+          return NextResponse.json({ error: "Este pedido pertence a outro ano lectivo." }, { status: 409 });
+        }
+        if (candidateData.turma_preferencial_id) {
+          const { data: target, error: targetError } = await supabase.from("turmas")
+            .select("ano_letivo").eq("escola_id", escolaId).eq("id", candidateData.turma_preferencial_id).maybeSingle();
+          if (targetError) throw targetError;
+          if (target?.ano_letivo !== publicYear) {
+            return NextResponse.json({ error: "Escolha uma turma do ano lectivo do pedido." }, { status: 409 });
+          }
+        }
+        candidateData.ano_letivo = publicYear;
+      }
+    }
     if (candidateData.turma_preferencial_id && (!candidateData.curso_id || !candidateData.classe_id)) {
       const { data: turmaRow } = await supabase
         .from("turmas")

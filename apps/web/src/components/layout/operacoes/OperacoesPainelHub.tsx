@@ -28,6 +28,7 @@ import AulasOperacionaisPanel from "./AulasOperacionaisPanel";
 import PlanosAulaReviewPanel from "./PlanosAulaReviewPanel";
 import NotasReaberturaPanel from "./NotasReaberturaPanel";
 import { useOperacoesPendencias } from "./useOperacoesPendencias";
+import { useSharedAcademicActions } from "../klasse/useAcademicActionSummary";
 
 type Props = {
   escolaId: string;
@@ -46,13 +47,16 @@ type Props = {
 type PainelId = "aulas" | "planos" | "reabertura" | "foco" | "graficos";
 
 export default function OperacoesPainelHub(props: Props) {
-  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}`} {...props} />;
+  const shared = useSharedAcademicActions();
+  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
 }
 
 function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen });
+  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen, escolaId });
+  const sharedAcademic = useSharedAcademicActions();
+  const academicScope = sharedAcademic?.managed && sharedAcademic.counts && (sharedAcademic.counts.escolaId === escolaId || sharedAcademic.school === escolaId) ? sharedAcademic.counts : null;
   const [aberto, setAberto] = useState<PainelId | null>(null);
 
   const counterTrigger = useRef<HTMLButtonElement | null>(null);
@@ -226,7 +230,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Revisão de planos de aula"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        <PlanosAulaReviewPanel />
+        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
@@ -235,7 +239,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Reabertura de notas"
         description="Pedidos de professores a aguardar decisão"
       >
-        <NotasReaberturaPanel onDecided={refresh} />
+        {aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
