@@ -1,6 +1,6 @@
 type Param = string | string[] | undefined;
 export type GradeOverviewSearch = {
-  q?: Param; turma?: Param; disciplina?: Param; periodo?: Param; professor?: Param;
+  q?: Param; ano?: Param; classe?: Param; turma?: Param; disciplina?: Param; periodo?: Param; professor?: Param;
   avaliacao?: Param; orderBy?: Param; dir?: Param; page?: Param; pageSize?: Param;
 };
 
@@ -13,6 +13,8 @@ export function parseGradeOverview(search: GradeOverviewSearch) {
   const turma = id(search.turma);
   return {
     q: typeof search.q === 'string' ? search.q.replace(/\*/g, '').trim().slice(0, 100) : '',
+    ano: typeof search.ano === 'string' && /^\d{4}$/.test(search.ano) ? Number(search.ano) : undefined,
+    classe: id(search.classe),
     turma,
     disciplina: id(search.disciplina),
     professor: id(search.professor),
@@ -33,6 +35,8 @@ export function gradeNamePattern(name: string) {
 export function gradeOverviewParams(filters: ReturnType<typeof parseGradeOverview>, page?: number) {
   const params = new URLSearchParams();
   if (filters.q) params.set('q', filters.q);
+  if (filters.ano !== undefined) params.set('ano', String(filters.ano));
+  if (filters.classe) params.set('classe', filters.classe);
   if (filters.turma) params.set('turma', filters.turma);
   if (filters.disciplina) params.set('disciplina', filters.disciplina);
   if (filters.professor) params.set('professor', filters.professor);
@@ -80,4 +84,35 @@ export function legacyTeacherOfferingIds(
   const pairs = new Set(links.map(row => row.turma_id + ':' + row.disciplina_id));
   return offerings.filter(row => row.disciplina_id && pairs.has(row.turma_id + ':' + row.disciplina_id))
     .map(row => row.id).filter(value => uuid.test(value));
+}
+
+/** Options come from real school-scoped offerings, not unrelated catalog entries. */
+export function gradeOfferingOptions(
+  offerings: ReadonlyArray<{ id: string; turma_id: string; disciplina_id: string | null | undefined; professor_id: string | null }>,
+  links: ReadonlyArray<{ turma_id: string; disciplina_id: string; professor_id: string }>,
+  disciplina?: string,
+  professor?: string,
+) {
+  const disciplines = new Set<string>();
+  const teachers = new Set<string>();
+  const legacyIds = new Set<string>();
+  const legacyByPair = new Map<string, Set<string>>();
+  for (const link of links) {
+    const key = link.turma_id + ':' + link.disciplina_id;
+    const ids = legacyByPair.get(key) ?? new Set<string>();
+    ids.add(link.professor_id);
+    legacyByPair.set(key, ids);
+  }
+  for (const offering of offerings) {
+    if (!offering.disciplina_id) continue;
+    disciplines.add(offering.disciplina_id);
+    if (disciplina && offering.disciplina_id !== disciplina) continue;
+    if (offering.professor_id) teachers.add(offering.professor_id);
+    else {
+      const ids = legacyByPair.get(offering.turma_id + ':' + offering.disciplina_id);
+      for (const teacher of ids ?? []) teachers.add(teacher);
+      if (professor && ids?.has(professor) && uuid.test(offering.id)) legacyIds.add(offering.id);
+    }
+  }
+  return { disciplines, teachers, legacyIds: [...legacyIds] };
 }

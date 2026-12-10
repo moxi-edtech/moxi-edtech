@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { gradeActivityQuery, legacyTeacherOfferingIds, gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview } from '../../src/lib/academico/grade-overview';
+import { gradeActivityQuery, legacyTeacherOfferingIds, gradeOfferingOptions, gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview } from '../../src/lib/academico/grade-overview';
 
 const turma = '00000000-0000-4000-a000-000000000003';
 const disciplina = '00000000-0000-4000-a000-000000000004';
@@ -17,7 +17,7 @@ test('search and all filter selections round trip through next/previous page URL
 
 test('query validation drops malformed scope and ambiguous arrays; assessment requires a class', () => {
   const scope = parseGradeOverview({ q: ['Ana','Bruno'], turma: 'bad', disciplina: [disciplina], periodo: '4', avaliacao, page: '-10', pageSize: '400' });
-  assert.deepEqual(scope, { q: '', turma: undefined, disciplina: undefined, professor: undefined, periodo: undefined,
+  assert.deepEqual(scope, { q: '', ano: undefined, classe: undefined, turma: undefined, disciplina: undefined, professor: undefined, periodo: undefined,
     avaliacao: undefined, orderBy: 'recentes', dir: 'desc', page: 1, pageSize: 100 });
   assert.equal(parseGradeOverview({q: ' *  * '}).q, '');
   assert.equal(gradeNamePattern('Ana_%*'), String.raw`%Ana\_\%%`);
@@ -81,6 +81,39 @@ test('teacher filter preserves school scope, exact legacy class/subject and orde
     { id: disciplina, turma_id: disciplina, disciplina_id: disciplina },
   ]), [avaliacao]);
   const view = readFileSync(new URL('../../src/components/academico/GradeOverview.tsx', import.meta.url), 'utf8');
-  assert.match(view, /from\('turma_disciplinas_professores'\)[\s\S]{0,180}eq\('escola_id', escola\)\.eq\('professor_id', professor\)/);
+  assert.match(view, /from\('turma_disciplinas_professores'\)[\s\S]{0,300}eq\('escola_id', escola\)\.eq\('turmas.escola_id', escola\)/);
   assert.match(view, /if \(professor\) notes = [\s\S]*?referencedTable: 'avaliacoes.turma_disciplinas'[\s\S]*?range\(\(page - 1\)/);
+});
+
+test('academic year and canonical class round trip; class and year apply before pagination', () => {
+  const classe = '00000000-0000-4000-a000-000000000008';
+  const scope = parseGradeOverview({ ano: '2026', classe, turma, disciplina });
+  assert.deepEqual(Object.fromEntries(gradeOverviewParams(scope)), { ano: '2026', classe, turma, disciplina });
+  assert.equal(parseGradeOverview({ ano: '2026/27', classe: 'bad' }).ano, undefined);
+  assert.equal(parseGradeOverview({ classe: 'bad' }).classe, undefined);
+  const view = readFileSync(new URL('../../src/components/academico/GradeOverview.tsx', import.meta.url), 'utf8');
+  assert.match(view, /notes\.eq\('matriculas.turmas.classe_id', classe\)[\s\S]*?eq\('avaliacoes.turma_disciplinas.turmas.classe_id', classe\)/);
+  assert.match(view, /notes\.eq\('matriculas.turmas.ano_letivo', ano\)[\s\S]*?eq\('avaliacoes.ano_letivo', ano\)/);
+});
+
+test('teacher options follow scoped offerings; direct owner wins over legacy and unknown stays unassigned', () => {
+  const other = '00000000-0000-4000-a000-000000000010';
+  const prof = '00000000-0000-4000-a000-000000000009';
+  const offered = [
+    { id: avaliacao, turma_id: turma, disciplina_id: disciplina, professor_id: null },
+    { id: other, turma_id: turma, disciplina_id: other, professor_id: other },
+    { id: prof, turma_id: other, disciplina_id: other, professor_id: null },
+  ];
+  const links = [
+    { turma_id: turma, disciplina_id: disciplina, professor_id: prof },
+    { turma_id: turma, disciplina_id: other, professor_id: prof },
+    { turma_id: other, disciplina_id: disciplina, professor_id: other },
+  ];
+  const options = gradeOfferingOptions(offered, links, disciplina, prof);
+  assert.deepEqual([...options.disciplines], [disciplina, other]);
+  assert.deepEqual([...options.teachers], [prof]);
+  assert.deepEqual(options.legacyIds, [avaliacao]);
+  assert.deepEqual([...gradeOfferingOptions(offered, links, other, prof).teachers], [other]);
+  assert.deepEqual(gradeOfferingOptions(offered, links, other, prof).legacyIds, []);
+  assert.equal(gradeOfferingOptions([], links).teachers.size, 0);
 });
