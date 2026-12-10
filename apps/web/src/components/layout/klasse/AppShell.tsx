@@ -19,7 +19,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isAcademicSidebarItemVisible, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
-import { resolvePortalNavigationRole, resolveDirectionPresentation, type DirectionScope } from "@/lib/directionNavigation";
+import { resolvePortalNavigationRole, resolveDirectionPresentation, preservesDirectionContext, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
@@ -254,6 +254,7 @@ export default function AppShell({
     setCurrentSearch(search);
   }, []);
 
+  const showDirectionLinks = preservesDirectionContext(safePathname, directionScope, presentationActor);
   const navItems = useMemo(() => {
     if (!navRole) return [];
     
@@ -273,7 +274,7 @@ export default function AppShell({
     ) {
       items = items
         .map((item) => {
-          const children = item.children?.filter((child) => (!child.requiresClassPlanning || canPrepareClasses) && isAcademicSidebarItemVisible(child, showAcademicYearRollover, showPreviousAcademicYear)).map((child) => {
+          const children = item.children?.filter((child) => (!child.requiresClassPlanning || canPrepareClasses) && (!child.requiresDirectionScope || showDirectionLinks) && isAcademicSidebarItemVisible(child, showAcademicYearRollover, showPreviousAcademicYear)).map((child) => {
             let href = child.href;
             if (href.includes("[escolaId]")) {
               if (!navEscolaId) return null;
@@ -324,7 +325,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks]);
 
   useEffect(() => {
     if (!navEscolaId || staleDirectionScope) return;
