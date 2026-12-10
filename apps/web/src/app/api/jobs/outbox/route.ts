@@ -623,7 +623,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const { data: aluno, error: alunoErr } = await admin
     .from("alunos")
     .select(
-      "id, nome, email, encarregado_email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
+      "id, nome, email, encarregado_email, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
     )
     .eq("id", alunoId)
     .maybeSingle();
@@ -660,9 +660,9 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
         const provider=await getConnectedWahaProvider(admin,escolaId);
         return sendWahaText(provider.session_name,chatId,text,id);
       },
-      persist:async({providerId,sentAt,payload})=>{
+      persist:async({providerId,sentAt,payload,destination})=>{
         const {data:updated,error:persistError}=await admin.from("outbox_notificacoes").update({
-          status:"sent",mensagem_id:providerId,sent_at:sentAt,processed_at:sentAt,error_message:null,payload
+          status:"sent",mensagem_id:providerId,sent_at:sentAt,processed_at:sentAt,error_message:null,payload,destino:destination
         }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending").select("id").maybeSingle();
         if(persistError||!updated) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
       }

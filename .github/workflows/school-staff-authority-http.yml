@@ -21,6 +21,8 @@ on:
       - 'apps/web/src/lib/activationLink.ts'
       - 'apps/web/src/app/api/alunos/ativar-acesso/**'
       - 'supabase/migrations/20280129063500_student_access_delivery_contract.sql'
+      - 'supabase/migrations/20280204064500_student_access_invitation_without_bi.sql'
+      - 'apps/web/src/lib/student-integrity/operator-access.ts'
       - 'supabase/ops/tests/student_access_delivery_*'
       - 'apps/web/src/app/api/jobs/auth-admin/route.ts'
       - 'apps/web/src/app/api/jobs/outbox/route.ts'
@@ -80,6 +82,7 @@ jobs:
           db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/student_access_delivery_http_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280129063500_student_access_delivery_contract.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280204064500_student_access_invitation_without_bi.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Three delivery channels with signed JWT, GoTrue and concurrent sessions
         run: |

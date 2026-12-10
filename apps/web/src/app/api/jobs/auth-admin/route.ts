@@ -1,5 +1,5 @@
-import { verifyActivationToken } from "@/lib/activationLink";
 import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
+import { assertStudentAccessOperator } from "@/lib/student-integrity/operator-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
@@ -72,15 +72,6 @@ function buildLoginIdentifierCandidates(value: string) {
   return Array.from(new Set(candidates.filter(Boolean)));
 }
 
-async function assertStudentAccessOperator(admin:NonNullable<ReturnType<typeof getAdminClient>>,actorId:string,escolaId:string) {
-  const [member,profile]=await Promise.all([
-    admin.from("escola_users").select("papel,tenant_type").eq("escola_id",escolaId).eq("user_id",actorId).maybeSingle(),
-    admin.from("profiles").select("deleted_at").eq("user_id",actorId).maybeSingle(),
-  ]);
-  if(member.error||profile.error||!profile.data||profile.data.deleted_at||member.data?.tenant_type!=="k12"||
-    !["admin","admin_escola","staff_admin","secretaria","secretaria_financeiro","admin_financeiro"].includes(member.data?.papel??""))
-    throw new Error("STUDENT_ACCESS_FORBIDDEN");
-}
 
 export async function POST(req: Request) {
   const token = normalizeToken(resolveJobToken(req));
@@ -434,33 +425,13 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data });
       }
       case "activateStudentAccess": {
-        const { codigo, bi, actorId, escolaId, alunoId, resetExistingPassword, activationToken } = payload as any;
+        const { actorId, escolaId, alunoId, resetExistingPassword } = payload as any;
         if(typeof actorId==="string"&&typeof escolaId==="string"&&typeof alunoId==="string") {
           await assertStudentAccessOperator(admin,actorId,escolaId);
           const result=await provisionStudentAccess(admin,escolaId,alunoId,resetExistingPassword===true);
           return NextResponse.json({ok:true,data:result});
         }
-        const code=String(codigo??"").trim(), biInput=String(bi??"").trim();
-        const invalid=()=>NextResponse.json({ok:false,error:"Código ou BI inválido."},{status:403});
-        if(!code||!biInput) return invalid();
-        const context=typeof activationToken==="string"&&activationToken ? verifyActivationToken(activationToken) : null;
-        if(activationToken&&!context) return invalid();
-        let lookup=admin.from("alunos").select("id,escola_id,bi_numero,acesso_liberado")
-          .eq("codigo_ativacao",code).is("deleted_at",null);
-        if(context) lookup=lookup.eq("escola_id",context.escola_id);
-        const {data:aluno,error}=await lookup.maybeSingle();
-        if(error||!aluno||!aluno.bi_numero||aluno.bi_numero.trim().toLowerCase()!==biInput.toLowerCase()) return invalid();
-        if(!aluno.acesso_liberado) {
-          if(!context?.delivery_id) return invalid();
-          const {data:issued,error:issuedError}=await admin.from("outbox_notificacoes")
-            .select("id").eq("id",context.delivery_id).eq("escola_id",aluno.escola_id).eq("aluno_id",aluno.id).eq("status","sent")
-            .filter("payload->>delivery_contract","eq","2").filter("payload->>codigo","eq",code)
-            .gt("created_at",new Date(Date.now()-30*86400000).toISOString()).limit(1).maybeSingle();
-          if(issuedError||!issued) return invalid();
-        }
-        // The public code is not a password-reset authority for an existing account.
-        const result=await provisionStudentAccess(admin,aluno.escola_id,aluno.id,false);
-        return NextResponse.json({ok:true,data:result});
+        return NextResponse.json({ok:false,error:"Solicite um novo convite de activação."},{status:403});
       }
       case "resetStudentPassword": {
         const {actorId,escolaId,alunoId,userId}=payload as any;

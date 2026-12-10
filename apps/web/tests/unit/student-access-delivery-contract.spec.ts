@@ -24,7 +24,7 @@ test("delivery respects selection and does not reset existing passwords",()=>{
  const route=read("../../src/app/api/secretaria/alunos/liberar-acesso/route.ts");
  assert.match(route,/gerarCredenciais && canal === "print"/);
  assert.doesNotMatch(route,/sendMail\(/);
- assert.match(route,/resetExistingPassword: false/);
+ assert.match(route,/provisionStudentAccessForOperator\(s, user.id, escolaId, row.aluno_id, false\)/);
  assert.match(route,/status: partial \? 207 : 200/);
  assert.match(route,/"Cache-Control": "no-store"/);
 });
@@ -47,16 +47,24 @@ test("partial success preserves real printable credentials",()=>{
 
 test("new invitations are scoped, time limited and worker-owned",()=>{
  const route=read("../../src/app/api/jobs/outbox/route.ts");
- const auth=read("../../src/app/api/jobs/auth-admin/route.ts");
+ const auth=read("../../src/app/api/alunos/ativar-acesso/route.ts");
+ const claim=read("../../../../supabase/migrations/20280204064500_student_access_invitation_without_bi.sql");
  assert.match(route,/payload.delivery_contract === 2/);
  assert.match(route,/student-access-delivery:/);
  assert.match(route,/deliverStudentAccessInvitation/);
  const delivery=read("../../src/lib/student-integrity/deliver-access-invitation.ts");
  assert.match(delivery,/if\(!sent.ok\) throw new Error\("STUDENT_ACCESS_EMAIL_FAILED"\)/);
- assert.match(auth,/verifyActivationToken\(activationToken\)/);
- assert.match(auth,/\.eq\("escola_id",context.escola_id\)/);
- assert.match(auth,/\.eq\("status","sent"\)/);
- assert.match(auth,/\.filter\("payload->>codigo","eq",code\)/);
+ assert.match(auth,/verifyActivationToken\(body.data.token\)/);
+ assert.match(auth,/context.purpose!=="student_invitation"/);
+ assert.match(auth,/consume_student_access_invitation_v1/);
+ assert.match(claim,/n.status IS DISTINCT FROM 'sent'/);
+ assert.match(claim,/n.destino IS DISTINCT FROM target/);
+ assert.match(claim,/n.payload->>'token_hash' IS DISTINCT FROM p_token_hash/);
+ assert.match(claim,/activation_consumed_at/);
+ assert.match(claim,/internal.student_identity_fence\(p_escola_id\)/);
+ assert.match(claim,/GRANT EXECUTE ON FUNCTION public.consume_student_access_invitation_v1\(uuid,uuid,uuid,text\) TO service_role/);
+ assert.doesNotMatch(auth,/callAuthAdminJob|body\.data\.bi/);
+ assert.doesNotMatch(delivery,/bi_numero|Confirme o BI/);
 });
 
 test("printing is isolated and uses text nodes, not the full student list",()=>{

@@ -71,7 +71,7 @@ p,w,e,f,n,recovery,quota1,quota2=[uid() for _ in range(8)]
 for index,(student,school) in enumerate(((p,a),(w,a),(e,a),(f,b),(n,a),(recovery,a),(quota1,a),(quota2,a))):
     process=f"DLV{index}{uuid.uuid4().hex[:8]}"
     sql(f"insert into public.alunos(id,escola_id,numero_processo,nome,bi_numero,email,responsavel_contato) values('{student}','{school}','{process}','Synthetic','BI{index}','{student}@example.invalid','900000000')")
-sql(f"update public.alunos set bi_numero=null,email=null,responsavel_contato=null where id='{n}'; update public.alunos set acesso_liberado=true where id='{recovery}'")
+sql(f"update public.alunos set bi_numero=null,email=null,responsavel_contato=null where id='{n}'; update public.alunos set bi_numero=null where id in ('{w}','{e}'); update public.alunos set acesso_liberado=true where id='{recovery}'")
 
 def bind(student):
     args={"p_escola_id":a,"p_aluno_id":student,"p_user_id":None}
@@ -106,9 +106,36 @@ for channel,student in (("whatsapp",w),("email",e)):
     assert sql(f"select count(*) from public.alunos where id='{student}' and not acesso_liberado and codigo_ativacao is not null and usuario_auth_id is null")=="1"
     # No external send. Simulate only the provider acknowledgement to test DB
     # lifecycle, then create and bind the Auth identity as the real service does.
-    sql(f"update public.outbox_notificacoes set status='sent',payload=payload||jsonb_build_object('codigo',(select codigo_ativacao from public.alunos where id='{student}')) where aluno_id='{student}'")
+    digest="a"*64
+    delivery=sql(f"select id from public.outbox_notificacoes where aluno_id='{student}' and canal='{channel}'")
+    dest=student+"@example.invalid" if channel=="email" else "900000000"
+    claim={"p_escola_id":a,"p_aluno_id":student,"p_delivery_id":delivery,"p_token_hash":digest}
+    deny(rpc("consume_student_access_invitation_v1",service,claim,service))
+    sql(f"update public.outbox_notificacoes set status='sent',sent_at=now(),destino='{dest}',payload=payload||jsonb_build_object('activation_version',2,'token_hash','{digest}') where id='{delivery}'")
+    deny(rpc("consume_student_access_invitation_v1",secretary,claim))
+    deny(rpc("consume_student_access_invitation_v1",service,{**claim,"p_token_hash":"b"*64},service))
+    deny(rpc("consume_student_access_invitation_v1",service,{**claim,"p_escola_id":b},service))
+    field="email" if channel=="email" else "responsavel_contato"
+    sql(f"update public.alunos set {field}='changed@example.invalid' where id='{student}'")
+    deny(rpc("consume_student_access_invitation_v1",service,claim,service))
+    sql(f"update public.alunos set {field}='{dest}' where id='{student}'")
+    sql(f"update public.outbox_notificacoes set created_at=now()-interval '8 days' where id='{delivery}'")
+    deny(rpc("consume_student_access_invitation_v1",service,claim,service))
+    sql(f"update public.outbox_notificacoes set created_at=now() where id='{delivery}'")
     status,rows=release(secretary,a,[student],channel)
     assert status==200 and len(rows)==1 and not rows[0]["enfileirado"]
+    # Both channels can have valid invitations; the first redemption invalidates the others.
+    other="email" if channel=="whatsapp" else "whatsapp"
+    assert release(secretary,a,[student],other)[0]==200
+    other_id=sql(f"select id from public.outbox_notificacoes where aluno_id='{student}' and canal='{other}'")
+    other_dest=student+"@example.invalid" if other=="email" else "900000000"
+    sql(f"update public.outbox_notificacoes set status='sent',sent_at=now(),destino='{other_dest}',payload=payload||jsonb_build_object('activation_version',2,'token_hash','{digest}') where id='{other_id}'")
+    other_claim={**claim,"p_delivery_id":other_id}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        consumed=list(pool.map(lambda body: rpc("consume_student_access_invitation_v1",service,body,service),(claim,other_claim)))
+    assert sum(200<=status<300 for status,_ in consumed)==1,consumed
+    deny(rpc("consume_student_access_invitation_v1",service,claim,service))
+    deny(rpc("consume_student_access_invitation_v1",service,other_claim,service))
     user,email,password,args=bind(student)
     status,res=rpc("student_access_identity_v1",service,args,service)
     assert status==200 and res["user_id"]==user,status

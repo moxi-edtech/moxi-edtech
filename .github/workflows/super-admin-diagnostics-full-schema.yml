@@ -67,6 +67,24 @@ jobs:
           set -euo pipefail
           python3 scripts/ci/verify_operational_governance_incremental_scope.py
           node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+  student-invitation-incremental-scope:
+    # PR #645: one reviewed forward migration; actual signed JWT and PG17 in school-staff-authority-http.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 645 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/p0-student-print-in-process-20261210' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact migration and fiscal scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)" = "$(printf 'A\t%s' supabase/migrations/20280204064500_student_access_invitation_without_bi.sql)"
+          echo '656d0f01935c7be629e8a5943fc28e954366e55eb6a72dcd01050cc9f029450e  supabase/migrations/20280204064500_student_access_invitation_without_bi.sql' | sha256sum -c -
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
   full-schema:
     # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
     # #533 and #535 use the PostgreSQL 17 installed-contract gate with exact migration scope checks.
@@ -83,7 +101,7 @@ jobs:
     # #627: owner-requested incremental-only checkout; admission-checkout-pg17.yml
     # requires the exact candidate and exercises the installed transition bodies.
     # Manual dispatch and other PRs retain the original replay gate.
-    if: github.event_name == 'workflow_dispatch' || (!(github.event_name == 'pull_request' && github.event.pull_request.number == 633 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/operational-school-settings' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 635 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/student-access-delivery-contract' && github.event.pull_request.base.ref == 'main') && !(github.event.pull_request.number == 627 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/unified-enrollment-receivings' && github.event.pull_request.base.ref == 'main') && github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592 && github.event.pull_request.number != 604 && github.event.pull_request.number != 594 && github.event.pull_request.number != 606 && github.event.pull_request.number != 555 && github.event.pull_request.number != 612 && !(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))
+    if: github.event_name == 'workflow_dispatch' || (!(github.event_name == 'pull_request' && github.event.pull_request.number == 645 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/p0-student-print-in-process-20261210' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 633 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/operational-school-settings' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 635 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/student-access-delivery-contract' && github.event.pull_request.base.ref == 'main') && !(github.event.pull_request.number == 627 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/unified-enrollment-receivings' && github.event.pull_request.base.ref == 'main') && github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592 && github.event.pull_request.number != 604 && github.event.pull_request.number != 594 && github.event.pull_request.number != 606 && github.event.pull_request.number != 555 && github.event.pull_request.number != 612 && !(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
