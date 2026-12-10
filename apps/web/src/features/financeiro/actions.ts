@@ -152,13 +152,17 @@ export async function registrarPagamentoAction(payload: RegistrarPagamentoPayloa
 /**
  * Obtém a lista de pagamentos pendentes de validação (comprovativos enviados por alunos).
  */
-export async function getPagamentosPendentes(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:string; estado?:string; prioridade?:string; period?:ReceivingPeriodFilter} = {}) {
+export async function getPagamentosPendentes(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:string; estado?:string; prioridade?:string; period?:ReceivingPeriodFilter; paymentId?:string} = {}) {
   const supabase = await createClient();
   const resolvedEscolaId = await requireFinanceiroAccess(supabase, escolaId);
   const pageSize = Math.max(1, Math.min(50, Number.isInteger(options.pageSize) ? options.pageSize! : 10));
   const page = Math.max(1, Number.isSafeInteger(options.page) ? options.page! : 1);
   const offset = (page-1)*pageSize;
   let query = (supabase as any).from("vw_recebimentos_manuais_datas").select("*", {count:"exact"}).eq("escola_id",resolvedEscolaId);
+  if (options.paymentId !== undefined) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.paymentId)) throw Error("Comprovativo inválido.");
+    query = query.eq("pagamento_id", options.paymentId).eq("estado_operacional", "comprovativo_enviado");
+  }
   if(options.entity==="mensalidade"||options.entity==="servico") query=query.eq("tipo_entidade",options.entity);
   if(options.estado==="sem_comprovativo"||options.estado==="comprovativo_enviado")query=query.eq("estado_operacional",options.estado);
   if(["normal","importante","urgente"].includes(options.prioridade??""))query=query.eq("prioridade",options.prioridade);
@@ -309,20 +313,23 @@ export async function validarPagamentoAction(
 
 /** The shared validation workspace reads both canonical sources under the same tenant grant.
  * Keep getPagamentosPendentes unchanged for legacy consumers that accept only payment IDs. */
-export async function getUnifiedReceivingQueue(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:ReceivingEntity; period?:ReceivingPeriodFilter; candidaturaId?:string} = {}) {
+export async function getUnifiedReceivingQueue(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:ReceivingEntity; period?:ReceivingPeriodFilter; candidaturaId?:string; paymentId?:string} = {}) {
   const supabase = await createClient();
   const school = await requireFinanceiroAccess(supabase, escolaId);
   const size = Math.max(1,Math.min(50,Number.isSafeInteger(options.pageSize)?options.pageSize!:10));
   const page = Math.max(1,Math.min(10000,Number.isSafeInteger(options.page)?options.page!:1));
   const entity = options.entity ?? "todos";
   const candidateId = typeof options.candidaturaId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.candidaturaId) ? options.candidaturaId : null;
+  const paymentId = options.paymentId;
+  if (paymentId !== undefined && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId) || candidateId)) throw Error("Comprovativo inválido.");
   const includeManual = entity !== "matricula" && !candidateId;
-  const includeCandidates = entity === "todos" || entity === "matricula" || Boolean(candidateId);
+  const includeCandidates = !paymentId && (entity === "todos" || entity === "matricula" || Boolean(candidateId));
   const bounds = receivingPeriodBounds(options.period ?? {period:"all"});
   const search = typeof options.search === "string" ? options.search.trim().slice(0,100).replace(/[^\p{L}\p{N} .-]/gu," ").trim() : "";
   const db = supabase as any;
   const manual = (head:boolean) => {
     let q = db.from("vw_recebimentos_manuais_datas").select("*",{count:"exact",head}).eq("escola_id",school);
+    if(paymentId) q=q.eq("pagamento_id",paymentId).eq("estado_operacional","comprovativo_enviado");
     if(entity==="mensalidade"||entity==="servico") q=q.eq("tipo_entidade",entity);
     if(bounds)q=q.gte("comprovativo_enviado_em",bounds.from).lt("comprovativo_enviado_em",bounds.toExclusive);
     if(search)q=q.ilike("search_text","%"+search+"%");

@@ -1,5 +1,6 @@
 "use client";
 
+import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ShieldX } from "lucide-react";
 
@@ -18,8 +19,9 @@ type Item = {
 };
 type Response = { ok: boolean; items?: Item[]; total?: number; partial?: boolean; error?: string };
 
-export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecided?: () => void; escolaId?: string } = {}) {
-  const endpoint = `/api/secretaria/notas/reabertura${escolaId ? `?escolaId=${encodeURIComponent(escolaId)}` : ""}`;
+export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requestId }: { onDecided?: () => void; escolaId?: string; userId?: string; requestId?: string } = {}) {
+  const scopeQuery = escolaId && userId ? academicDecisionQuery(escolaId,userId).toString() : escolaId ? new URLSearchParams({escolaId}).toString() : "";
+  const endpoint = `/api/secretaria/notas/reabertura${scopeQuery ? `?${scopeQuery}` : ""}`;
   const [tab, setTab] = useState<Status>("PENDENTE");
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
@@ -36,7 +38,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await fetch(`${endpoint}${escolaId ? "&" : "?"}status=${tab}`, { cache: "no-store" });
+      const res = await fetch(`${endpoint}${scopeQuery ? "&" : "?"}status=${tab}${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}`, { cache: "no-store" });
       const data = await res.json().catch(() => null) as Response | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
       setItems(data.items ?? []);
@@ -47,7 +49,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
     } finally {
       setLoading(false);
     }
-  }, [tab, endpoint, escolaId]);
+  }, [tab, endpoint, scopeQuery, requestId]);
 
   useEffect(() => {
     setLoading(true);
@@ -61,7 +63,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
 
   const decide = async (id: string, status: Decision) => {
     if (actingId) return;
-    if (reason.trim().length < 5) {
+    if (reason.trim().length < 5 || reason.trim().length > 1000) {
       setMessage("Indica o motivo da decisão (mínimo de 5 caracteres).");
       return;
     }
@@ -99,7 +101,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
+      {!requestId && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
         {(["PENDENTE", "APROVADO", "HISTORICO"] as const).map((status) => (
           <button
             type="button" role="tab" aria-selected={tab === status}
@@ -110,7 +112,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
             {status === "PENDENTE" ? "Por decidir" : status === "APROVADO" ? "Autorizadas" : "Histórico"}
           </button>
         ))}
-      </div>
+      </div>}
 
       {tab === "PENDENTE" && <label className="flex flex-wrap items-center gap-2 text-sm">Duração da próxima autorização<select value={duration} onChange={e=>setDuration(Number(e.target.value))} disabled={Boolean(actingId)} className="rounded-xl border-border text-sm">{[1,4,12,24].map(h=><option key={h} value={h}>{h} hora(s)</option>)}</select></label>}
       {loading ? <div className="h-14 animate-pulse rounded-xl bg-muted" /> :
@@ -136,7 +138,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
                     {editingId === item.id ? (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <input
-                          aria-label="Motivo da decisão" autoFocus value={reason}
+                          aria-label="Motivo da decisão" required maxLength={1000} autoFocus value={reason}
                           onChange={(event) => setReason(event.target.value)}
                           placeholder="Motivo da decisão" className="min-w-0 flex-1 rounded-xl border border-border px-3 py-2 text-sm"
                         />

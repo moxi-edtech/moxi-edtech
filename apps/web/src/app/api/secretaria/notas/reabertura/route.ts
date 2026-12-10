@@ -3,17 +3,23 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
+import { ACADEMIC_ACTION_ROLES } from "@/lib/portal-actions/academic";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-const ROLES = ["secretaria", "admin_secretaria", "admin_escola", "admin", "staff_admin", "admin_financeiro", "diretor"] as const;
-  const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().min(5).max(1000), duracao_horas: z.number().int().min(1).max(24).optional() });
+const ROLES = ACADEMIC_ACTION_ROLES;
+const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().min(5).max(1000), duracao_horas: z.number().int().min(1).max(24).optional() });
 
 export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, new URL(req.url).searchParams.get("escolaId") ?? undefined);
+  const scope = new URL(req.url).searchParams;
+  const actor = scope.get("actor");
+  const school = scope.get("school");
+  const legacySchool = scope.get("escolaId");
+  if ((actor !== null || school !== null) && (!actor || !school || actor !== auth.user.id) || (legacySchool && school && legacySchool !== school)) return NextResponse.json({ ok: false, error: "Contexto de acesso alterado." }, { status: 403 });
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
@@ -25,6 +31,9 @@ export async function GET(req: Request) {
   let query = supabase.from("excecoes_pauta").select("id, turma_id, disciplina_id, trimestre, status, motivo, expira_em, created_at, solicitado_por, user_id, disciplina_catalogo_id", { count: "exact" }).eq("escola_id", escolaId).order("created_at", { ascending: requestedStatus === "PENDENTE" }).limit(100);
   query = requestedStatus === "HISTORICO" ? query.or(`status.in.(REJEITADO,EXPIRADO),and(status.eq.APROVADO,expira_em.lte.${now})`) : query.eq("status", requestedStatus);
   if (requestedStatus === "APROVADO") query = query.gt("expira_em", now);
+  const requestId = scope.get("requestId");
+  if (requestId && !z.string().uuid().safeParse(requestId).success) return NextResponse.json({ ok: false, error: "Pedido inválido." }, { status: 400 });
+  if (requestId) query = query.eq("id", requestId);
   const { data, error, count } = await query;
   if (error) { console.error("[reabertura] lookup failed", error); return NextResponse.json({ ok: false, error: "Não foi possível consultar as exceções. Tente novamente." }, { status: 500 }); }
   const rows = data ?? [];
@@ -47,7 +56,12 @@ export async function PATCH(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, new URL(req.url).searchParams.get("escolaId") ?? undefined);
+  const scope = new URL(req.url).searchParams;
+  const actor = scope.get("actor");
+  const school = scope.get("school");
+  const legacySchool = scope.get("escolaId");
+  if ((actor !== null || school !== null) && (!actor || !school || actor !== auth.user.id) || (legacySchool && school && legacySchool !== school)) return NextResponse.json({ ok: false, error: "Contexto de acesso alterado." }, { status: 403 });
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
