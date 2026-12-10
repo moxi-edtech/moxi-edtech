@@ -33,6 +33,9 @@ const actionLabels: Record<string, string> = {
   AVALIACAO_CRIADA: "Avaliação criada",
   AVALIACAO_EDITADA: "Avaliação actualizada",
   PAGAMENTO_REGISTRADO: "Pagamento registado",
+  COMPROVATIVO_RECEBIDO: "Comprovativo recebido",
+  COMPROVATIVO_PROCESSADO: "Comprovativo processado",
+  COMPROVATIVO_PENDENTE_RECONCILIACAO: "Comprovativo sinalizado para conciliação",
   PAGAMENTO_CONCILIADO: "Pagamento conciliado",
   RECIBO_EMITIDO: "Recibo emitido",
   VENDA_AVULSA_REGISTRADA: "Venda avulsa registada",
@@ -50,6 +53,13 @@ const actionLabels: Record<string, string> = {
   MATRICULA_MASSA_TURMA: "Matrículas processadas em lote",
   MATRICULA_STATUS_ATUALIZADO: "Estado da matrícula actualizado",
   MATRICULA_TRANSFERIDA: "Matrícula transferida",
+  MATRICULA_CLASSE_RETIFICADA: "Classe da matrícula corrigida",
+  MATRICULA_TURMA_CORRIGIDA_MANUALMENTE: "Turma da matrícula corrigida",
+  MATRICULA_DEMO_RECONCILIADA: "Matrícula de demonstração reconciliada",
+  MATRICULA_FINANCEIRO_SINCRONIZADO: "Propinas da matrícula sincronizadas",
+  MATRICULA_ORIGEM_RECONCILIADA: "Matrícula de origem reconciliada",
+  MATRICULA_ORIGEM_RESULTADO_ACADEMICO_REGISTADO: "Resultado académico anterior registado",
+  ADMISSAO_APROVADA: "Admissão aprovada",
   ADMISSAO_CONVERTIDA_MATRICULA: "Admissão convertida em matrícula",
   ADMISSION_RESERVED_48H: "Vaga reservada por 48 horas",
   CANDIDATURA_CRIADA: "Candidatura criada",
@@ -132,6 +142,11 @@ function formatDateTime(value: string): string | null {
   });
 }
 
+export function activityDetailTitle(item: Pick<ActivityFeedItem, "event_type" | "headline">): string {
+  const action = item.event_type.toUpperCase();
+  return Object.prototype.hasOwnProperty.call(actionLabels, action) ? actionLabels[action] : item.headline;
+}
+
 export function buildActivityDetails(item: ActivityFeedItem): ActivityDetail[] {
   const payload = item.payload ?? {};
   const details: ActivityDetail[] = [];
@@ -154,13 +169,18 @@ export function buildActivityDetails(item: ActivityFeedItem): ActivityDetail[] {
   const student = () => add("Aluno", "person", [item.aluno_nome, ...fields("aluno_nome", "nome_aluno")]);
   const group = () => add("Turma", "group", [item.turma_nome, ...fields("turma_nome", "nome_turma")]);
   const reason = () => add("Motivo", "description", fields("motivo", "reason"));
+  const count = (label: string, ...keys: string[]) => add(label, "operation", fields(...keys), formatCount);
+  const year = () => add("Ano lectivo", "date", fields("ano_letivo"), (value) => {
+    const candidate = typeof value === "number" ? String(value) : formatValue(value);
+    return candidate && /^\d{4}(?:\s*[/–-]\s*\d{4})?$/.test(candidate) ? candidate : null;
+  });
   const status = () => {
     const from = fields("from_status", "status_anterior", "estado_anterior").map(formatCode).find(Boolean);
     const to = fields("to_status", "status_novo", "estado_novo", "status", "estado").map(formatCode).find(Boolean);
     add("Estado", "status", [from && to && from !== to ? `${from} → ${to}` : to]);
   };
 
-  add("Operação", "operation", [actionLabels[action] ?? item.headline]);
+  add("Operação", "operation", [activityDetailTitle(item)]);
 
   if (item.event_family === "financeiro" && moneyActions.has(action)) {
     student();
@@ -170,6 +190,26 @@ export function buildActivityDetails(item: ActivityFeedItem): ActivityDetail[] {
     if (action === "RECIBO_EMITIDO") add("Recibo", "document", fields("numero_recibo", "numero_documento", "recibo_numero"));
     status();
     if (action.startsWith("ESTORNO_")) reason();
+  } else if (item.event_family === "financeiro" && (
+    action === "COMPROVATIVO_RECEBIDO" || action === "COMPROVATIVO_PROCESSADO" ||
+    action === "COMPROVATIVO_PENDENTE_RECONCILIACAO"
+  )) {
+    student();
+    add("Referência", "date", fields("mes_referencia", "referencia", "competencia"));
+    add("Valor indicado", "money", [item.amount_kz, ...fields("valor_numeric", "valor", "montante")], formatMoney);
+    if (action === "COMPROVATIVO_PENDENTE_RECONCILIACAO") {
+      if (!details.some((detail) => detail.label === "Aluno")) {
+        add("Aluno e cobrança", "description", [item.subline]);
+      }
+      add("Estado ao sinalizar", "status", ["Por conciliar"]);
+      add("Tempo pendente ao sinalizar", "date", fields("idade_horas"), (value) => {
+        const hours = parseDecimal(value);
+        return hours !== null && hours >= 0 ? `${hours.toLocaleString("pt-PT", { maximumFractionDigits: 1 })} h` : null;
+      });
+      add("Próximo passo", "description", ["Conferir o comprovativo em Recebimentos"]);
+    } else {
+      add("Estado", "status", fields("to_status", "estado_novo", "status", "estado"), formatCode);
+    }
   } else if (action.startsWith("FECHO_CAIXA_") || action === "FECHO_DECLARADO") {
     add("Data do caixa", "date", fields("data_referencia", "data", "dia"));
     add("Declarado em numerário", "money", fields("declarado_especie", "valor_declarado_especie"), formatMoney);
@@ -213,13 +253,42 @@ export function buildActivityDetails(item: ActivityFeedItem): ActivityDetail[] {
       student();
     }
     group();
-    if (action === "MATRICULA_TRANSFERIDA") {
-      add("Turma de origem", "group", fields("turma_origem_nome", "origem_turma_nome"));
-      add("Turma de destino", "group", fields("turma_destino_nome", "destino_turma_nome"));
+    if (action === "MATRICULA_TRANSFERIDA" || action === "MATRICULA_TURMA_CORRIGIDA_MANUALMENTE" ||
+        action === "MATRICULA_FINANCEIRO_SINCRONIZADO") {
+      add("Turma de origem", "group", fields("turma_origem_nome", "origem_turma_nome", "turma_antiga_nome"));
+      add("Turma de destino", "group", fields("turma_destino_nome", "destino_turma_nome", "turma_nova_nome"));
     }
     if (countActions.has(action)) {
-      add("Matrículas concluídas", "operation", fields("success_count"), formatCount);
-      add("Matrículas por corrigir", "operation", fields("error_count"), formatCount);
+      count("Matrículas concluídas", "success_count");
+      count("Matrículas por corrigir", "error_count");
+    }
+    if (action === "TURMAS_GERADAS_FROM_CURRICULO") {
+      year();
+      add("Curso", "group", fields("curso_nome"));
+      count("Turmas criadas", "turmas_count");
+      count("Disciplinas nas turmas", "turma_disciplinas_count");
+    }
+    if (action === "ADMISSAO_CONVERTIDA_MATRICULA") {
+      add("Método de pagamento", "payment", fields("metodo_pagamento"), formatCode);
+      count("Alunos antes da matrícula", "matriculados_antes");
+      count("Capacidade da turma", "capacidade_maxima");
+    }
+    if (action === "MATRICULA_TURMA_CORRIGIDA_MANUALMENTE" || action === "MATRICULA_CLASSE_RETIFICADA") {
+      count("Propinas actualizadas", "mensalidades_reprecificadas", "mensalidades_abertas_reprecificadas");
+      count("Propinas por rever", "mensalidades_para_revisao");
+    }
+    if (action === "MATRICULA_FINANCEIRO_SINCRONIZADO") {
+      count("Propinas sincronizadas", "sincronizadas");
+      count("Propinas pendentes protegidas", "pendentes_protegidas");
+      add("Ajuste total", "money", fields("ajuste_total"), formatMoney);
+      add("Nova propina", "money", fields("propina_destino"), formatMoney);
+    }
+    if (action === "MATRICULA_DEMO_RECONCILIADA") year();
+    if (action === "MATRICULA_ORIGEM_RECONCILIADA") count("Notas alteradas", "notas_alteradas");
+    if (action === "MATRICULA_ORIGEM_RESULTADO_ACADEMICO_REGISTADO") {
+      add("Resultado registado", "status", fields("resultado_final"), formatCode);
+      add("Estado da matrícula", "status", fields("matricula_status"), formatCode);
+      add("Referência documental", "document", fields("referencia_documental"));
     }
     status();
     reason();

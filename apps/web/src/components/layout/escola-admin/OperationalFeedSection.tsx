@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, ArrowRight, AlertTriangle, CheckCircle2, Eye, ExternalLink } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { familyBadgeClasses, familyLabel, toFeedSubline, type ActivityFeedItem } from "@/lib/admin/activityFeed";
-import { buildActivityDetails } from "@/lib/admin/activityFeedDetails";
+import { activityDetailTitle, buildActivityDetails } from "@/lib/admin/activityFeedDetails";
 import { useAdminActivityFeed } from "./useAdminActivityFeed";
 import { useOperationalActivityFeed } from "./useOperationalActivityFeed";
 import { buildPortalHref } from "@/lib/navigation";
@@ -37,6 +37,11 @@ function getActivityAction(item: ActivityFeedItem, escolaParam: string, portalBa
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.avaliacao_id) ? payload.avaliacao_id : null;
   const trimestre = typeof payload.trimestre === "string" || typeof payload.trimestre === "number"
     ? String(payload.trimestre) : null;
+
+  if (portalBase === "operacoes" && item.event_family === "financeiro" &&
+    ["COMPROVATIVO_RECEBIDO", "COMPROVATIVO_PENDENTE_RECONCILIACAO"].includes(item.event_type)) {
+    return { href: buildPortalHref(escolaParam, "/operacoes/recebimentos"), label: "Ver recebimentos" };
+  }
 
   if ((item.event_type === "NOTA_LANCADA_BATCH" || item.event_type === "PAUTA_FECHADA") && turmaId) {
     const params = new URLSearchParams({ turma_id: turmaId });
@@ -179,7 +184,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
             <p className="text-[10px] font-black uppercase tracking-widest text-emerald">
               Nova actividade{newCount > 1 ? ` · ${newCount} novidades` : ""}
             </p>
-            <p className="truncate text-sm font-bold text-foreground">{newItem.headline}</p>
+            <p className="truncate text-sm font-bold text-foreground">{isOperacoes ? activityDetailTitle(newItem) : newItem.headline}</p>
             <p className="truncate text-xs text-muted-foreground">{toFeedSubline(newItem) || "Acção registada no sistema."}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -266,7 +271,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
                       >
                         {familyLabel(item.event_family)}
                       </span>
-                      <p className="truncate text-sm font-bold text-foreground group-hover:text-emerald transition-colors">{item.headline}</p>
+                      <p className="truncate text-sm font-bold text-foreground group-hover:text-emerald transition-colors">{isOperacoes ? activityDetailTitle(item) : item.headline}</p>
                       {/* A prioridade continua a ser dita — só deixa de ser um segundo selo com anel. */}
                       <span
                         className={
@@ -360,7 +365,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
               {viewType === "validate" ? "Validação Expressa" : "Detalhes do Evento"}
             </SheetTitle>
             <SheetDescription>
-              {selectedItem?.headline}
+              {selectedItem && (isOperacoes ? activityDetailTitle(selectedItem) : selectedItem.headline)}
             </SheetDescription>
           </SheetHeader>
 
