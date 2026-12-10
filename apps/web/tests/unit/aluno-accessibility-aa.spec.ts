@@ -53,7 +53,11 @@ test("mobile interactive targets have at least 44px, theme-aware foregrounds and
     source("components/aluno/disciplinas/DisciplinasList.tsx"),
     source("components/shared/AcaoRapidaCard.tsx"),
   ]);
-  assert.match(notes, /inline-flex min-h-11 items-center gap-1\.5 px-1 text-sm/);
+  const bulletinAction = notes.match(/<button type="button" data-testid="boletim-context-action"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(bulletinAction, "contextual bulletin action must exist");
+  assert.match(bulletinAction, /inline-flex min-h-11 items-center gap-1\.5/);
+  assert.match(bulletinAction, /\$\{focus\}/);
+  assert.match(bulletinAction, /disabled=\{actionDisabled\}/);
   assert.match(dash, /<AcaoRapidaCard key=\{item.kind \+ item.href\} dashboardCompact mobileCompact[\s\S]*?href: go\(item.href\)/);
   assert.match(card, /min-h-16[^"]*bg-card p-3/);
   assert.match(card, /if \(href\) return <Link href=\{href\}/);
