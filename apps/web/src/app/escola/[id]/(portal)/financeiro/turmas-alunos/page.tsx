@@ -621,14 +621,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                               </td>
                               <td className="px-6 py-4 pr-8 text-right">
                                 <div className="flex items-center justify-end gap-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                                  {/* Botão Pagar: Dourado (Ação) */}
-                                  <button 
-                                    title="Ver Extrato"
-                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
-                                    className="p-1.5 text-klasse-gold-700 dark:text-klasse-gold-300 bg-klasse-gold/10 hover:bg-klasse-gold hover:text-klasse-gold-900 rounded-lg transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                  </button>
                                   {/* Botão Cobrar WhatsApp: Verde (Sucesso) */}
                                   <button 
                                     title="Cobrar por WhatsApp"

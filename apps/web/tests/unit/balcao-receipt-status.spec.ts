@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { resolveBalcaoReceipt } from "../../src/lib/financeiro/balcao-receipt-status";
+import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt } from "../../src/lib/financeiro/balcao-receipt-status";
 
 const printUrl = "/secretaria/documentos/9a1b71ea-c4c4-4c36-a9c7-fe39d0dafabc/recibo/print";
 
@@ -29,4 +29,20 @@ test("Balcão separates the receipt from verified settlement and preserves the p
   assert.match(source, /receiptNotice\?\.scope === receiptScope/);
   assert.match(source, /if \(!impressao\.ok\) \{\s*setPrintQueue/);
   assert.match(source, /Recibo indisponível\. Consulte o histórico financeiro sem voltar a cobrar/);
+});
+
+test("receipt recovery uses only a committed payment UUID", () => {
+  const id = "9a1b71ea-c4c4-4c36-a9c7-fe39d0dafabc";
+  assert.equal(getBalcaoReceiptPaymentId({ data: { id } }), id);
+  for (const payload of [null, {}, { data: null }, { data: { id: "invalid" } }, { aluno_id: id }]) {
+    assert.equal(getBalcaoReceiptPaymentId(payload), null);
+  }
+});
+test("receipt lookup is read-only, scoped and cancellable", () => {
+  const source = readFileSync(new URL("../../src/components/secretaria/BalcaoAtendimento.tsx", import.meta.url), "utf8");
+  const recovery = source.slice(source.indexOf("const recoverReceipt ="), source.indexOf("const saveBillingWindow ="));
+  assert.match(recovery, /findIssuedOperationalReceiptByPayment\(notice.paymentId/);
+  assert.match(recovery, /escolaId, signal: controller.signal, attempts: 3/);
+  assert.match(recovery, /current === notice/);
+  assert.doesNotMatch(recovery, /method: "POST"|pagamentos\/processar/);
 });

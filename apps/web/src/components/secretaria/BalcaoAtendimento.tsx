@@ -44,7 +44,8 @@ import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
-import { resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
+import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
+import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
 import type { BalcaoActionId, BalcaoFocusAction } from "@/lib/balcao/action-registry";
 import Link from "next/link";
 
@@ -672,9 +673,15 @@ function useCheckout({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [billingWindowIssue, setBillingWindowIssue] = useState<BillingWindowIssue | null>(null);
   const [printQueue, setPrintQueue] = useState<Array<{ label: string; url: string }>>([]);
-  const [receiptNotice, setReceiptNotice] = useState<{ scope: string; receipt: BalcaoReceiptStatus } | null>(null);
+  const [receiptNotice, setReceiptNotice] = useState<{ scope: string; receipt: BalcaoReceiptStatus; paymentId: string | null } | null>(null);
   const receiptScope = JSON.stringify([escolaId, aluno?.id, academicYearId]);
   const confirmedReceipt = receiptNotice?.scope === receiptScope ? receiptNotice.receipt : null;
+  const receiptRecovery = useRef<AbortController | null>(null);
+  const [recoveringReceipt, setRecoveringReceipt] = useState(false);
+  useEffect(() => {
+    setRecoveringReceipt(false);
+    return () => { receiptRecovery.current?.abort(); receiptRecovery.current = null; };
+  }, [receiptNotice, receiptScope]);
   const checkoutRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
   // Serviços que emitem documento e acabaram de ser pagos. O carrinho é limpo no
   // sucesso, e sem isto o item pago desaparecia do ecrã sem forma de emitir o
@@ -694,6 +701,7 @@ function useCheckout({
       error("Documentos são cobrados e emitidos na Central de Documentos. Remova-os do carrinho para continuar com os demais pagamentos.");
       return false;
     }
+    receiptRecovery.current?.abort();
     setReceiptNotice(null);
     setIsSubmitting(true);
 
@@ -744,18 +752,6 @@ function useCheckout({
       }
 
       const receipt = resolveBalcaoReceipt(json.recibo);
-      if (receipt.state === "available") {
-        // Antes isto era um `window.open` sem verificação nenhuma: com popups
-        // bloqueados o comprovativo de um pagamento já recebido desaparecia sem
-        // qualquer aviso. Agora, se não abrir, fica na fila de impressão.
-        const impressao = abrirParaImpressao(receipt.url);
-        if (!impressao.ok) {
-          setPrintQueue((prev) => [
-            { label: `Recibo — ${aluno.nome}`, url: impressao.url },
-            ...prev,
-          ]);
-        }
-      }
       const documentosDoCheckout = carrinho.itens.filter(
         (item): item is Servico => item.tipo === "servico" && getDocTipo(item) !== null,
       );
@@ -774,7 +770,20 @@ function useCheckout({
         return true;
       }
       if (settlement.state === "settled") {
-        setReceiptNotice({ scope: receiptScope, receipt });
+        setReceiptNotice({ scope: receiptScope, receipt, paymentId: getBalcaoReceiptPaymentId(json) });
+        if (receipt.state === "available") {
+          // Antes isto era um `window.open` sem verificação nenhuma: com popups
+          // bloqueados o comprovativo de um pagamento já recebido desaparecia sem
+          // qualquer aviso. Agora, se não abrir, fica na fila de impressão.
+          const impressao = abrirParaImpressao(receipt.url);
+          if (!impressao.ok) {
+            setPrintQueue((prev) => [
+              { label: `Recibo — ${aluno.nome}`, url: impressao.url },
+              ...prev,
+            ]);
+          }
+        }
+
         setPagos(documentosDoCheckout);
         setPendentes([]);
         success("Pagamento confirmado com sucesso.");
@@ -801,6 +810,34 @@ function useCheckout({
     }
   }, [aluno, carrinho, escolaId, academicYearId, receiptScope, onSuccess, success, error]);
 
+  const recoverReceipt = async () => {
+    const notice = receiptNotice;
+    if (!notice || notice.scope !== receiptScope || !notice.paymentId ||
+        notice.receipt.state !== "unavailable" || receiptRecovery.current) return;
+    const controller = new AbortController();
+    receiptRecovery.current = controller;
+    setRecoveringReceipt(true);
+    try {
+      const url = await findIssuedOperationalReceiptByPayment(notice.paymentId, {
+        escolaId, signal: controller.signal, attempts: 3,
+      });
+      if (controller.signal.aborted) return;
+      const receipt = resolveBalcaoReceipt({ ok: true, print_url: url });
+      if (receipt.state === "available") {
+        setReceiptNotice(current => current === notice ? { ...current, receipt } : current);
+      } else {
+        error("O recibo ainda está indisponível. Não repita o pagamento.");
+      }
+    } catch {
+      if (!controller.signal.aborted) error("Não foi possível consultar o recibo. Não repita o pagamento.");
+    } finally {
+      if (receiptRecovery.current === controller) {
+        receiptRecovery.current = null;
+        setRecoveringReceipt(false);
+      }
+    }
+  };
+
   const saveBillingWindow = useCallback(async (dataFim: string) => {
     if (!billingWindowIssue) return false;
     try {
@@ -826,6 +863,9 @@ function useCheckout({
     printQueue,
     setPrintQueue,
     confirmedReceipt,
+    canRecoverReceipt: receiptNotice?.scope === receiptScope && Boolean(receiptNotice.paymentId),
+    recoveringReceipt,
+    recoverReceipt,
     setReceiptNotice,
     pagos,
     setPagos,
@@ -2241,6 +2281,13 @@ function CarrinhoPanel({
                   : "Recibo indisponível. Consulte o histórico financeiro sem voltar a cobrar."}
               </p>
             </div>
+            {checkout.confirmedReceipt.state === "unavailable" && checkout.canRecoverReceipt && (
+              <button type="button" disabled={checkout.recoveringReceipt || checkout.isSubmitting}
+                onClick={() => void checkout.recoverReceipt()}
+                className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50">
+                {checkout.recoveringReceipt ? "A consultar recibo…" : "Consultar recibo"}
+              </button>
+            )}
             {checkout.confirmedReceipt.state === "available" &&
               !checkout.printQueue.some((item) => item.url === checkout.confirmedReceipt?.url) && (
               <a

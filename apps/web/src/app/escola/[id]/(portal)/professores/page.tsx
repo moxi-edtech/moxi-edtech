@@ -592,9 +592,15 @@ function ProfCard({ prof, onView, onEdit, onResend, onReset }: {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function ProfessoresPage() {
-  const router   = useRouter()
-  const p        = useParams() as Record<string, string | string[] | undefined>
-  const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id])
+  const p = useParams() as Record<string, string | string[] | undefined>
+  const escolaId = Array.isArray(p.id) ? p.id[0] : (p.id ?? "")
+  return <ProfessoresWorkspace key={escolaId} escolaId={escolaId} />
+}
+
+function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
+  const router = useRouter()
+  const bootstrapEpoch = useRef(0)
+  useEffect(() => () => { ++bootstrapEpoch.current }, [])
 
   // ── Core state ──────────────────────────────────────────────────────────────
   const [tab,       setTab]       = useState<Tab>("adicionar")
@@ -755,6 +761,7 @@ export default function ProfessoresPage() {
 
   const loadBootstrapData = useCallback(async () => {
     if (!escolaId) return
+    const epoch = ++bootstrapEpoch.current
     const [profRes, turmasRes, cursosRes] = await Promise.all([
       fetch(`/api/secretaria/professores?cargo=professor&days=36500&pageSize=200&escola_id=${escolaId}`, { cache: "no-store" }),
       fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
@@ -765,6 +772,7 @@ export default function ProfessoresPage() {
     const turmasJson = await turmasRes.json().catch(() => null)
     const cursosJson = await cursosRes.json().catch(() => null)
 
+    if (epoch !== bootstrapEpoch.current) return
     if (!profRes.ok || !profJson?.ok) throw new Error(profJson?.error || "Falha ao carregar professores")
 
     const profs: Professor[] = (profJson?.items || []).map((pp: any) => ({

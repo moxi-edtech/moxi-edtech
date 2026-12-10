@@ -230,3 +230,12 @@ test("finance dashboard takes users directly to the authorised daily cash view",
  assert.match(ui,/data\.cash\?\.status==="declared"&&data\.canApprove/);
  assert.match(ui,/mutate\(\{action:"close",date\}\)\}>Confirmar encerramento do expediente/);
 });
+
+test("both cash decisions require a nonblank reason at the UI and HTTP boundary",()=>{
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ const route=src("app/api/financeiro/fecho/aprovar/route.ts");
+ assert.match(ui,/!data\.canApprove\|\|!cashNote\.trim\(\)\)return/);
+ assert.equal((ui.match(/disabled=\{dayBlocked\|\|!cashNote\.trim\(\)\}/g)??[]).length,2);
+ assert.match(route,/justificativa: z\.string\(\)\.trim\(\)\.min\(1\)\.max\(255\),/);
+ assert.match(route,/p_justificativa: parsed\.data\.justificativa,/);
+});

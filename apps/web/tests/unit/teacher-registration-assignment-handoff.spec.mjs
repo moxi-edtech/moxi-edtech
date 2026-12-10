@@ -33,3 +33,9 @@ test("temporary credentials remain available during the handoff only within the 
   assert.match(page, /if \(!lastCredentials \|\| lastCredentials\.escolaId !== escolaId\) return/)
   assert.match(page, /setTimeout\(\(\) => setLastCredentials\(null\), 15000\)/)
 })
+
+test("teacher workspace state is remounted on school change and ignores obsolete bootstrap reads", () => {
+  assert.match(page, /<ProfessoresWorkspace key=\{escolaId\} escolaId=\{escolaId\}/)
+  assert.match(page, /const epoch = \+\+bootstrapEpoch.current/)
+  assert.match(page, /if \(epoch !== bootstrapEpoch.current\) return[\s\S]*?setProfessores\(profs\)/)
+})

@@ -26,8 +26,6 @@ const expected = {
     ["Operações", "Pagamentos"],
     ["Gestão financeira", "Tabelas", "Relatórios", "Fiscal & Compliance"],
     ["Gestão escolar", "Turmas & Alunos"],
-    ["Académico", "Calendário escolar", "Reclassificação de Finalistas", "Pendências pós-virada"],
-    ["Comunicação", "WhatsApp KLASSE"],
   ],
 } as const;
 
@@ -79,4 +77,10 @@ test("first academic year hides post-rollover tools without hiding historical re
   const wizard = sidebarConfig.admin!.find(item => item.whenAcademicYearRollover)!;
   assert.equal(isAcademicSidebarItemVisible(wizard, false, true), false);
   assert.equal(isAcademicSidebarItemVisible(wizard, true, false), true);
+});
+
+test("finance retains reconciliation and only intentional cross-portal access", () => {
+  const entries = sidebarConfig.financeiro!.flatMap(item => [item, ...(item.children ?? [])]);
+  const external = entries.filter(item => !item.href.startsWith("/escola/[escolaId]/financeiro"));
+  assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
 });
