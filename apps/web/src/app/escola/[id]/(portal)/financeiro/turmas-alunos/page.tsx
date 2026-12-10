@@ -6,11 +6,11 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, Eye, AlertCircle, 
   CheckCircle, Clock, ChevronDown, ChevronUp, Mail, 
-  Download, ArrowUpRight, Ban, Wallet, MessageCircle, X, Loader2
+  Download, Ban, Wallet, MessageCircle, X, Loader2
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
-import { buildContextualPortalHref, buildFinancialWorkspaceHref } from '@/lib/navigation';
+import { buildFinancialWorkspaceHref } from '@/lib/navigation';
 import { formatTurmaDisplayName } from '@/utils/formatters';
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
@@ -117,9 +117,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   // Hooks
   const { success, error, warning } = useToast();
   const confirm = useConfirm();
-  const contextualPortalHref = (path: string) =>
-    buildContextualPortalHref(escolaParam, path, pathname);
-
   // --- Data Fetching ---
   useEffect(() => {
     if (!escolaParam) return;
@@ -598,13 +595,14 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                                     {aluno.nome.charAt(0)}
                                   </div>
                                   <div>
-                                    <Link
-                                      href={contextualPortalHref(`/secretaria/alunos/${aluno.id}`)}
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="font-bold text-foreground hover:text-primary hover:underline"
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
+                                      className="text-left font-bold text-foreground hover:text-primary hover:underline"
+                                      aria-label={`Ver extrato financeiro de ${aluno.nome}`}
                                     >
                                       {aluno.nome}
-                                    </Link>
+                                    </button>
                                     <div className="text-[10px] text-muted-foreground font-mono">
                                       ID: {aluno.numeroEstudante || 'N/A'}
                                     </div>
@@ -623,14 +621,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                               </td>
                               <td className="px-6 py-4 pr-8 text-right">
                                 <div className="flex items-center justify-end gap-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                                  {/* Botão Pagar: Dourado (Ação) */}
-                                  <button 
-                                    title="Ver Extrato"
-                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
-                                    className="p-1.5 text-klasse-gold-700 dark:text-klasse-gold-300 bg-klasse-gold/10 hover:bg-klasse-gold hover:text-klasse-gold-900 rounded-lg transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                  </button>
                                   {/* Botão Cobrar WhatsApp: Verde (Sucesso) */}
                                   <button 
                                     title="Cobrar por WhatsApp"
@@ -646,15 +636,15 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                                   >
                                     <Mail className="w-4 h-4" />
                                   </button>
-                                  {/* Botão Perfil: Slate (Neutro) */}
-                                  <Link
-                                    href={contextualPortalHref(`/secretaria/alunos/${aluno.id}`)}
-                                    title="Ver perfil completo"
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
+                                    title="Ver extrato financeiro"
                                     className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1.5 text-xs font-bold text-foreground/80 hover:bg-border hover:text-foreground transition-colors"
                                   >
-                                    <ArrowUpRight className="w-4 h-4" />
-                                    <span className="hidden lg:inline">Perfil</span>
-                                  </Link>
+                                    <Eye className="w-4 h-4" />
+                                    <span className="hidden lg:inline">Extrato</span>
+                                  </button>
                                 </div>
                               </td>
                             </tr>

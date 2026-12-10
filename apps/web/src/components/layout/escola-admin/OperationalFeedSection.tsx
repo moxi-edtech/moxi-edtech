@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, ArrowRight, AlertTriangle, CheckCircle2, Eye, ExternalLink } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { familyBadgeClasses, familyLabel, toFeedSubline, type ActivityFeedItem } from "@/lib/admin/activityFeed";
-import { buildActivityDetails, type ActivityDetailKind } from "@/lib/admin/activityFeedDetails";
+import { activityDetailTitle, buildActivityDetails } from "@/lib/admin/activityFeedDetails";
 import { useAdminActivityFeed } from "./useAdminActivityFeed";
 import { useOperationalActivityFeed } from "./useOperationalActivityFeed";
 import { buildPortalHref } from "@/lib/navigation";
@@ -17,20 +17,7 @@ import {
   SheetDescription 
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/Button";
-import { 
-  User, 
-  Users, 
-  Calendar, 
-  CreditCard, 
-  FileCheck, 
-  ChevronDown, 
-  ChevronUp,
-  FileText as FileIcon,
-  Banknote,
-  ListChecks,
-  MessageSquareText,
-  Tags
-} from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 
 type Props = {
   escolaId: string;
@@ -40,27 +27,30 @@ type Props = {
 function formatTime(iso: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return "--:--";
-  return dt.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+  return dt.toLocaleTimeString("pt-PT", { timeZone: "Africa/Luanda", hour: "2-digit", minute: "2-digit" });
 }
 
-function getActivityAction(item: ActivityFeedItem, escolaParam: string) {
+function getActivityAction(item: ActivityFeedItem, escolaParam: string, portalBase: NonNullable<Props["portalBase"]>) {
   const payload = (item.payload || {}) as Record<string, unknown>;
   const turmaId = typeof payload.turma_id === "string" ? payload.turma_id : null;
-  const avaliacaoId = typeof payload.avaliacao_id === "string" ? payload.avaliacao_id : null;
+  const avaliacaoId = typeof payload.avaliacao_id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.avaliacao_id) ? payload.avaliacao_id : null;
+  const trimestre = typeof payload.trimestre === "string" || typeof payload.trimestre === "number"
+    ? String(payload.trimestre) : null;
 
-  if (item.event_type === "NOTA_LANCADA_BATCH" && turmaId) {
-    const params = new URLSearchParams({ turma_id: turmaId });
-    if (avaliacaoId) params.set("avaliacao_id", avaliacaoId);
-    return {
-      href: buildPortalHref(escolaParam, `/admin/notas?${params.toString()}`),
-      label: "Ver pauta",
-    };
+  if (portalBase === "operacoes" && item.event_family === "financeiro" &&
+    ["COMPROVATIVO_RECEBIDO", "COMPROVATIVO_PENDENTE_RECONCILIACAO"].includes(item.event_type)) {
+    return { href: buildPortalHref(escolaParam, "/operacoes/recebimentos"), label: "Ver recebimentos" };
   }
 
-  if (item.event_type === "PAUTA_FECHADA" && turmaId) {
+  if ((item.event_type === "NOTA_LANCADA_BATCH" || item.event_type === "PAUTA_FECHADA") && turmaId) {
+    const params = new URLSearchParams({ turma_id: turmaId });
+    if (avaliacaoId) params.set("avaliacao_id", avaliacaoId);
+    if (trimestre && /^[123]$/.test(trimestre)) params.set("trimestre", trimestre);
+    const path = portalBase === "operacoes" ? "/operacoes/notas" : "/admin/notas";
     return {
-      href: buildPortalHref(escolaParam, `/admin/notas?turma_id=${encodeURIComponent(turmaId)}`),
-      label: "Ver pauta fechada",
+      href: buildPortalHref(escolaParam, `${path}?${params.toString()}`),
+      label: item.event_type === "PAUTA_FECHADA" ? "Ver pauta fechada" : "Ver pauta",
     };
   }
 
@@ -84,54 +74,17 @@ const priorityStyles = {
   informativa: "bg-muted text-muted-foreground ring-ring",
 } as const;
 
-const detailIcons: Record<ActivityDetailKind, React.ElementType> = {
-  person: User,
-  group: Users,
-  money: Banknote,
-  date: Calendar,
-  document: FileIcon,
-  payment: CreditCard,
-  subject: FileCheck,
-  status: Tags,
-  description: MessageSquareText,
-  operation: ListChecks,
-};
-
-function ActivityPayloadDetails({
-  item,
-  variant = "default",
-}: {
-  item: ActivityFeedItem;
-  variant?: "default" | "discreet";
-}) {
+function ActivityPayloadDetails({ item }: { item: ActivityFeedItem }) {
   const details = buildActivityDetails(item);
-  const discreet = variant === "discreet";
 
   return (
-    <dl className={discreet ? "grid gap-2 sm:grid-cols-2" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
-      {details.map((detail) => {
-        const Icon = detailIcons[detail.kind];
-        return (
-          <div
-            key={`${detail.label}:${detail.value}`}
-            className={
-              discreet
-                ? "rounded-lg border border-border bg-muted/70 px-3 py-2.5"
-                : "flex items-start gap-3 rounded-xl border border-border bg-card p-3 shadow-sm"
-            }
-          >
-            {!discreet && (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Icon className="h-4 w-4" />
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{detail.label}</dt>
-              <dd className="mt-0.5 break-words text-sm font-semibold leading-5 text-foreground">{detail.value}</dd>
-            </div>
-          </div>
-        );
-      })}
+    <dl className="divide-y divide-border rounded-lg border border-border bg-muted/30 px-3">
+      {details.map((detail) => (
+        <div key={detail.label} className="grid gap-0.5 py-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:gap-3">
+          <dt className="text-xs text-muted-foreground">{detail.label}</dt>
+          <dd className="break-words text-sm font-medium text-foreground">{detail.value}</dd>
+        </div>
+      ))}
     </dl>
   );
 }
@@ -176,6 +129,8 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
     setExpandedId((current) => (current === id ? null : id));
 
   const isOperacoes = portalBase === "operacoes";
+  const newItemAction = newItem ? getActivityAction(newItem, escolaParam, portalBase) : null;
+  const selectedItemAction = selectedItem ? getActivityAction(selectedItem, escolaParam, portalBase) : null;
 
   return (
     <section className={`rounded-xl border border-border bg-card shadow-sm transition hover:shadow-md ${isOperacoes ? "p-4 min-[1700px]:p-5" : "p-5"}`}>
@@ -229,17 +184,17 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
             <p className="text-[10px] font-black uppercase tracking-widest text-emerald">
               Nova actividade{newCount > 1 ? ` · ${newCount} novidades` : ""}
             </p>
-            <p className="truncate text-sm font-bold text-foreground">{newItem.headline}</p>
+            <p className="truncate text-sm font-bold text-foreground">{isOperacoes ? activityDetailTitle(newItem) : newItem.headline}</p>
             <p className="truncate text-xs text-muted-foreground">{toFeedSubline(newItem) || "Acção registada no sistema."}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {getActivityAction(newItem, escolaParam) && (
+            {newItemAction && (
               <Link
-                href={getActivityAction(newItem, escolaParam)!.href}
+                href={newItemAction.href}
                 onClick={() => { setNewItem(null); setNewCount(0); }}
                 className="rounded-lg bg-emerald px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white hover:bg-emerald/90"
               >
-                {getActivityAction(newItem, escolaParam)!.label}
+                {newItemAction.label}
               </Link>
             )}
             <button
@@ -279,7 +234,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
           {items.slice(0, 8).map((item) => {
             const isDocument = item.event_family === "documentos";
             const canValidate = isDocument && item.event_type?.includes("enviado");
-            const activityAction = getActivityAction(item, escolaParam);
+            const activityAction = getActivityAction(item, escolaParam, portalBase);
             const priority = getActivityPriority(item);
 
             return (
@@ -316,7 +271,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
                       >
                         {familyLabel(item.event_family)}
                       </span>
-                      <p className="truncate text-sm font-bold text-foreground group-hover:text-emerald transition-colors">{item.headline}</p>
+                      <p className="truncate text-sm font-bold text-foreground group-hover:text-emerald transition-colors">{isOperacoes ? activityDetailTitle(item) : item.headline}</p>
                       {/* A prioridade continua a ser dita — só deixa de ser um segundo selo com anel. */}
                       <span
                         className={
@@ -393,7 +348,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
                   // Alinha com a coluna do texto (hora w-10 + gap-3 = 52px) em ecrã
                   // largo; em telemóvel ocupa a largura toda.
                   <div className="mt-3 border-t border-border pt-3 sm:pl-[52px]">
-                    <ActivityPayloadDetails item={item} variant="discreet" />
+                    <ActivityPayloadDetails item={item} />
                   </div>
                 )}
               </li>
@@ -410,7 +365,7 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
               {viewType === "validate" ? "Validação Expressa" : "Detalhes do Evento"}
             </SheetTitle>
             <SheetDescription>
-              {selectedItem?.headline}
+              {selectedItem && (isOperacoes ? activityDetailTitle(selectedItem) : selectedItem.headline)}
             </SheetDescription>
           </SheetHeader>
 
@@ -453,10 +408,15 @@ export default function OperationalFeedSection({ escolaId, portalBase = "admin" 
               ) : (
                 <div className="space-y-4">
                   <ActivityPayloadDetails item={selectedItem} />
-                  
-                  <Button variant="outline" className="w-full h-11 border-border text-foreground font-bold uppercase tracking-widest gap-2">
-                    Ver Contexto Completo <ExternalLink className="h-4 w-4" />
-                  </Button>
+
+                  {selectedItemAction && (
+                    <Link
+                      href={selectedItemAction.href}
+                      className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold text-emerald hover:bg-emerald/10"
+                    >
+                      {selectedItemAction.label} <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

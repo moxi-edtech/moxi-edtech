@@ -419,10 +419,6 @@ export const sidebarConfig: SidebarConfig = {
     },
     { section: "Gestão financeira", href: "/escola/[escolaId]/financeiro/fiscal", label: "Fiscal & Compliance", icon: "BadgeDollarSign" },
     { section: "Gestão escolar", href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },
-    { section: "Académico", href: "/escola/[escolaId]/operacoes/calendario", label: "Calendário escolar", icon: "CalendarDays" },
-    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", whenPreviousAcademicYear: true, icon: "GraduationCap", badge: "Académico" },
-    { section: "Académico", href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, icon: "AlertTriangle", badge: "Resolver" },
-    { section: "Comunicação", href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
   ],
   aluno: [
     { href: "/escola/[escolaId]/aluno/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
