@@ -223,7 +223,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
               {!progressUnavailable && <Link href={pageHref(page)} className={actionClass}>Tentar novamente</Link>}
             </div>
           ))}
-          {selected && <Link className={actionClass} href={`${base}?${new URLSearchParams({ turma_id: selectedTurma.id, avaliacao_id: selected.id })}`}>Ver pauta</Link>}
+          {selected && <Link className={actionClass} href={`${base}?${new URLSearchParams({ pauta: 'oficial', turma_id: selectedTurma.id, trimestre: String(selected.trimestre) })}`}>Ver pauta oficial</Link>}
         </section>
       )}
 
