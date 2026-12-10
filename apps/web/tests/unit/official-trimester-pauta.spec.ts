@@ -53,3 +53,11 @@ test('official view is read-only and uses the exact school, class, year and peri
     assert.ok(route.indexOf('return <OfficialTrimesterPauta') < route.indexOf('return <ActivityPautaPreview'));
   }
 });
+
+test('return from the official PDF loads a clean consultation URL with class and trimester', () => {
+  const view = source('components/academico/OfficialTrimesterPauta.tsx');
+  assert.match(view, /new URLSearchParams\(\{ turma: context.turma \}\)/);
+  assert.match(view, /params.set\('periodo', String\(context.term\)\)/);
+  assert.match(view, /<a href=\{back\} className=\{action\}>Voltar à Gestão de Notas<\/a>/);
+  assert.doesNotMatch(view, /params.set\('pauta'/);
+});
