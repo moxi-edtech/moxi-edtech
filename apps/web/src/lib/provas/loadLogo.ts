@@ -45,7 +45,10 @@ export async function loadProvaLogo(value:unknown,escolaId:string,fetcher:typeof
  const url=schoolLogoSource(value,escolaId,origins);
  if(!url)return fail(value?"invalid_storage_source":"not_configured");
  try{
-  const response=await fetcher(url,{cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(6000)});
+  // Workers may reject redirect:"error" without a compatibility flag.
+  // Never follow a redirect (including to another Storage project or tenant).
+  const response=await fetcher(url,{cache:"no-store",redirect:"manual",credentials:"omit",signal:AbortSignal.timeout(6000)});
+  if(response.type==="opaqueredirect"||(response.status>=300&&response.status<400)||response.redirected){await response.body?.cancel();return fail("storage_redirect");}
   if(!response.ok||!response.body||Number(response.headers.get("content-length")??0)>MAX_LOGO_BYTES){await response.body?.cancel();return fail(!response.ok?"storage_http_"+response.status:!response.body?"empty_response":"size_limit");}
   const reader=response.body.getReader();
   const chunks:Uint8Array[]=[];let size=0;
