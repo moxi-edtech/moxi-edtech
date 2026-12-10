@@ -1,7 +1,7 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
 
-import { cookies, headers } from "next/headers";
+import { dashboardLocalDayKey, optionalDashboardRead, readEstadoHoje, readInadimplenciaTop, readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
@@ -16,8 +16,6 @@ import type {
   Aviso,
   CurriculoPendencias,
   DashboardCharts,
-  InadimplenciaTopRow,
-  PagamentoRecenteRow,
   EstadoVital,
 } from "./dashboard.types";
 
@@ -55,7 +53,6 @@ type FinanceiroPropinasMensalRow =
   };
 type DisciplinaIdRow = { disciplina_id: string | null };
 type TurmaHorarioRow = { id: string; ano_letivo: number | null; nome: string | null; turma_codigo: string | null };
-type EstadoVitalResponse = { ok: boolean; estado: unknown };
 
 function isEstadoVital(value: unknown): value is EstadoVital {
   if (!value || typeof value !== "object") return false;
@@ -93,15 +90,6 @@ function deriveAnoLetivo(anoAtivo?: number | null): string {
   return `${base}/${base + 1}`;
 }
 
-function getLocalDayKey(date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Luanda",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 type Props = {
   escolaId: string;
   escolaNome?: string;
@@ -118,10 +106,6 @@ export default async function EscolaAdminDashboardData({
   const s            = await supabaseServerTyped<LocalDatabase>();
   const { data: userRes, error: authError } = await s.auth.getUser();
   const user = authError ? null : userRes?.user ?? null;
-  const cookieHeader = (await cookies()).toString();
-  const host         = (await headers()).get("host");
-  const protocol     = process.env.NODE_ENV === "development" ? "http" : "https";
-  const baseUrl      = host ? `${protocol}://${host}` : "";
   const metaEscolaId = (user?.app_metadata as { escola_id?: string | null } | null)?.escola_id ?? null;
   const resolvedEscolaId = user
     ? await resolveEscolaIdForUser(
@@ -133,27 +117,6 @@ export default async function EscolaAdminDashboardData({
     : null;
   const scopedEscolaId = resolvedEscolaId;
   const isValidId = Boolean(scopedEscolaId && scopedEscolaId !== "null");
-
-  const fetchJson = async <T,>(
-    path: string,
-    fallback: T,
-    options?: { cache?: RequestCache; revalidate?: number }
-  ): Promise<T> => {
-    if (!baseUrl || !isValidId) return fallback;
-    try {
-      const cacheMode = options?.cache ?? "no-store";
-      const res  = await fetch(`${baseUrl}${path}`, {
-        cache: cacheMode,
-        next: options?.revalidate != null ? { revalidate: options.revalidate } : undefined,
-        headers: cookieHeader ? { cookie: cookieHeader } : undefined,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) return fallback;
-      return json as T;
-    } catch {
-      return fallback;
-    }
-  };
 
   // ─── Empty setup status used in error fallback ───────────────────────────
   const emptySetupStatus: SetupStatus = {
@@ -175,7 +138,7 @@ export default async function EscolaAdminDashboardData({
     if (!isValidId) throw new Error("ID de escola inválido ou ausente.");
     const validId = scopedEscolaId as string;
 
-    const todayKey = getLocalDayKey();
+    const todayKey = dashboardLocalDayKey();
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
@@ -304,21 +267,9 @@ export default async function EscolaAdminDashboardData({
         .eq("escola_id", validId)
         .order("competencia_mes", { ascending: true }),
 
-      fetchJson<{ ok: boolean; data: InadimplenciaTopRow[] }>(
-        `/api/escolas/${escolaId}/admin/financeiro/inadimplencia-top?limit=5`,
-        { ok: false, data: [] }
-      ),
-
-      fetchJson<{ ok: boolean; data: PagamentoRecenteRow[] }>(
-        `/api/escolas/${escolaId}/admin/financeiro/pagamentos-recentes?limit=10&day_key=${todayKey}`,
-        { ok: false, data: [] },
-        { cache: "no-store" }
-      ),
-
-      fetchJson<EstadoVitalResponse>(
-        `/api/escola/${escolaId}/admin/estado-hoje`,
-        { ok: false, estado: null }
-      ),
+      mode === "admin" ? optionalDashboardRead(() => readInadimplenciaTop(s, validId, null, 5)) : Promise.resolve(null),
+      mode === "admin" ? optionalDashboardRead(() => readPagamentosRecentes(s, validId, todayKey, 10)) : Promise.resolve(null),
+      optionalDashboardRead(() => readEstadoHoje(s, validId)),
 
       s.from("avisos")
         .select("id, titulo, resumo, origem, created_at")
@@ -580,9 +531,9 @@ export default async function EscolaAdminDashboardData({
         inadimplente: totalInadimplenteValor,
       },
     };
-    const inadimplenciaTop = inadimplenciaTopRes.data ?? [];
-    const pagamentosRecentes = pagamentosRecentesRes.data ?? [];
-    const estadoVital = isEstadoVital(estadoVitalRes.estado) ? estadoVitalRes.estado : null;
+    const inadimplenciaTop = inadimplenciaTopRes?.data ?? [];
+    const pagamentosRecentes = pagamentosRecentesRes ?? [];
+    const estadoVital = isEstadoVital(estadoVitalRes) ? estadoVitalRes : null;
     const avisos = (avisosRes.data ?? []) as AvisoRow[];
     const notices: Aviso[] = avisos.map((aviso) => ({
       id: aviso.id,
@@ -611,6 +562,8 @@ export default async function EscolaAdminDashboardData({
         financeiroHref={financeiroHref}
         inadimplenciaTop={inadimplenciaTop}
         pagamentosRecentes={pagamentosRecentes}
+        pagamentosRecentesDisponivel={pagamentosRecentesRes !== null}
+        inadimplenciaDisponivel={inadimplenciaTopRes !== null}
         receitaResumo={{
           previsto,
           realizado: Number(caixaAtual?.recebido_total ?? realizado),
