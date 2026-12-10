@@ -9,6 +9,7 @@ import { activityDetailTitle, buildActivityDetails } from "@/lib/admin/activityF
 import { useAdminActivityFeed } from "./useAdminActivityFeed";
 import { useOperationalActivityFeed } from "./useOperationalActivityFeed";
 import { buildPortalHref } from "@/lib/navigation";
+import { officialPautaQuery } from "@/lib/academico/official-trimester-pauta";
 import { 
   Sheet, 
   SheetContent, 
@@ -32,25 +33,17 @@ function formatTime(iso: string): string {
 
 function getActivityAction(item: ActivityFeedItem, escolaParam: string, portalBase: NonNullable<Props["portalBase"]>) {
   const payload = (item.payload || {}) as Record<string, unknown>;
-  const turmaId = typeof payload.turma_id === "string" ? payload.turma_id : null;
-  const avaliacaoId = typeof payload.avaliacao_id === "string" &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.avaliacao_id) ? payload.avaliacao_id : null;
-  const trimestre = typeof payload.trimestre === "string" || typeof payload.trimestre === "number"
-    ? String(payload.trimestre) : null;
-
   if (portalBase === "operacoes" && item.event_family === "financeiro" &&
     ["COMPROVATIVO_RECEBIDO", "COMPROVATIVO_PENDENTE_RECONCILIACAO"].includes(item.event_type)) {
     return { href: buildPortalHref(escolaParam, "/operacoes/recebimentos"), label: "Ver recebimentos" };
   }
 
-  if ((item.event_type === "NOTA_LANCADA_BATCH" || item.event_type === "PAUTA_FECHADA") && turmaId) {
-    const params = new URLSearchParams({ turma_id: turmaId });
-    if (avaliacaoId) params.set("avaliacao_id", avaliacaoId);
-    if (trimestre && /^[123]$/.test(trimestre)) params.set("trimestre", trimestre);
-    const path = portalBase === "operacoes" ? "/operacoes/notas" : "/admin/notas";
+  if (item.event_type === "NOTA_LANCADA_BATCH" || item.event_type === "PAUTA_FECHADA") {
+    const params = officialPautaQuery(payload);
+    if (!params) return null;
     return {
-      href: buildPortalHref(escolaParam, `${path}?${params.toString()}`),
-      label: item.event_type === "PAUTA_FECHADA" ? "Ver pauta fechada" : "Ver pauta",
+      href: buildPortalHref(escolaParam, `/${portalBase}/notas?${params}`),
+      label: "Ver pauta oficial",
     };
   }
 
