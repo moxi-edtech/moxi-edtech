@@ -380,7 +380,7 @@ export default function Page() {
 
   return (
     <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) loadAgain(); }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-4">
+      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-5">
         
         <PortalWelcomeCard
           role="professor"
@@ -453,7 +453,7 @@ export default function Page() {
               { label: "Aulas hoje", value: loadError ? null : aulasHoje },
               { label: "Turmas", value: loadError ? null : turmasAtivas },
             ].map(item => (
-              <div key={item.label} className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4 max-md:p-2.5">
+              <div key={item.label} className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4 max-md:px-2.5 max-md:py-1.5">
                 {loading ? <ProfessorSkeletonBone className="h-7 w-10 motion-safe:animate-pulse" /> : (
                   <p className="text-2xl font-semibold tabular-nums text-klasse-green max-md:text-xl">{item.value ?? "—"}</p>
                 )}
@@ -475,7 +475,7 @@ export default function Page() {
         </PortalSection>
 
         <PortalSection id="professor-attention" title="A acompanhar">
-          <div aria-busy={loading} className="grid gap-3 md:grid-cols-3">
+          <div aria-busy={loading} className="grid gap-3 md:grid-cols-3 max-md:gap-2">
             <AcaoRapidaCard dashboardCompact mobileCompact portalClean label="Avaliações pendentes"
               icon={<Pencil className="h-4 w-4" />}
               unavailable={!loading && (loadError !== null || avaliacoesPendentes === null)}
@@ -498,7 +498,7 @@ export default function Page() {
         <div className="grid gap-5 sm:gap-8 lg:grid-cols-[1.5fr_1fr]">
           
           {/* TURMAS */}
-          <section className="space-y-3 sm:space-y-4">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-2">
             <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Minhas turmas</h2>
               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("attendance")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Registar presença</button>
@@ -553,7 +553,7 @@ export default function Page() {
           </section>
 
           {/* AGENDA COMPACTA */}
-          <section className="space-y-3 sm:space-y-4">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-2">
             <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Agenda de {dayLabel(todayKey)}</h2>
               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("calendar")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Ver calendário</button>

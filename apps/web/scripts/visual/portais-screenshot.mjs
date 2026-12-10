@@ -158,7 +158,7 @@ try {
           if (targets.some(target => target.width < 44 || target.height < 44)) {
             errors.push(`${name} ${width}x${height} zoom ${zoom}: summary card below 44px touch target`);
           }
-          if (width < 768 && zoom === 1 && targets.some(target => target.minHeight !== "72px" || target.padding !== "8px" || target.gap !== "6px")) {
+          if (width < 768 && zoom === 1 && targets.some(target => target.minHeight !== "64px" || target.padding !== "6px" || target.gap !== "4px")) {
             errors.push(`${name} ${width}x${height}: mobile summary density regression ${JSON.stringify(targets)}`);
           }
           if (name === "dashboard-clean") {
@@ -173,6 +173,26 @@ try {
             if (!focusVisible) errors.push(`${name} ${width}x${height} zoom ${zoom}: card keyboard focus not visible`);
             await buttons.nth(1).evaluate(el => el.blur());
           }
+        }
+        if ((name.startsWith("dashboard-") || name === "professor-com-turmas") && width < 768 && zoom === 1) {
+          const isStudent = name.startsWith("dashboard-");
+          const tileSection = isStudent ? '[aria-labelledby="aluno-summary"]' : '[aria-labelledby="professor-shortcuts"]';
+          const rowSections = isStudent ? ['[aria-labelledby="next-class"]', '[aria-labelledby="attention-title"]'] : ['[aria-labelledby="professor-attention"]'];
+          const geometry = await page.evaluate(({tileSection,rowSections}) => {
+            const cards = selector => Array.from(document.querySelectorAll(selector+' .klasse-portal-operational-card')).map(el => {
+              const css = getComputedStyle(el);
+              return {minHeight:css.minHeight, paddingTop:css.paddingTop, paddingBottom:css.paddingBottom, gap:css.gap, width:el.offsetWidth, height:el.offsetHeight};
+            });
+            const section = document.querySelector(tileSection);
+            const previous = section?.previousElementSibling;
+            const next = section?.nextElementSibling;
+            const gaps = [section && previous && previous.getBoundingClientRect().height > 0 ? section.getBoundingClientRect().top-previous.getBoundingClientRect().bottom : null, section && next && next.getBoundingClientRect().height > 0 ? next.getBoundingClientRect().top-section.getBoundingClientRect().bottom : null].filter(value=>value!==null);
+            const rows = rowSections.flatMap(cards);
+            return {tiles:cards(tileSection), rows, gaps, headerGap:section?getComputedStyle(section).gap:null};
+          },{tileSection,rowSections});
+          if (!geometry.tiles.length || geometry.tiles.some(card=>card.minHeight!=="64px"||card.paddingTop!=="6px"||card.paddingBottom!=="6px"||card.gap!=="4px"||card.height<44||card.width<44)) errors.push(name+": compact tile geometry "+JSON.stringify(geometry));
+          if (!geometry.rows.length || geometry.rows.some(card=>card.minHeight!=="56px"||card.paddingTop!=="8px"||card.paddingBottom!=="8px"||card.height<44||card.width<44)) errors.push(name+": compact row geometry "+JSON.stringify(geometry));
+          if (geometry.headerGap!=="8px" || !geometry.gaps.length || geometry.gaps.some(gap=>Math.abs(gap-20)>1)) errors.push(name+": inconsistent section rhythm "+JSON.stringify(geometry));
         }
         if ((name.startsWith("dashboard-") || name === "professor-com-turmas") && width === 390 && zoom === 1) {
           const welcome = page.getByTestId("portal-welcome-card");
