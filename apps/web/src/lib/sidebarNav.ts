@@ -10,6 +10,7 @@ export type SubNavItem = {
   whenAcademicYearRollover?: boolean;
   whenPreviousAcademicYear?: boolean;
   requiresClassPlanning?: boolean;
+  requiresDirectionScope?: boolean;
 };
 
 export type NavItem = {
@@ -105,6 +106,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
       children: [
         { href: "/escola/[escolaId]/operacoes/academico", label: "Visão geral" },
+        { href: "/escola/[escolaId]/operacoes/notas", label: "Gestão de Notas", requiresDirectionScope: true },
         { href: "/escola/[escolaId]/operacoes/academico/arquivo", label: "Arquivo Académico" },
         { href: "/escola/[escolaId]/operacoes/academico/calendario-avaliacoes", label: "Calendário de avaliações" },
         { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
@@ -251,6 +253,7 @@ export const sidebarConfig: SidebarConfig = {
       section: "Académico",
       children: [
         { href: "/escola/[escolaId]/admin/operacoes-academicas", label: "Visão geral" },
+        { href: "/escola/[escolaId]/admin/notas", label: "Gestão de Notas" },
         { href: "/escola/[escolaId]/admin/operacoes-academicas/calendario-avaliacoes", label: "Calendário de avaliações" },
         { href: "/escola/[escolaId]/admin/operacoes-academicas/reconciliacao-historica", label: "Reconciliação histórica" },
       ],
