@@ -19,7 +19,6 @@ const convertPayloadSchema = z.object({
   escola_id: z.string().uuid().optional(),
   confirm_receiving: z.boolean().optional().default(false),
   receiving_revision: z.string().datetime({offset:true}).optional(),
-  motivo_decisao: z.string().trim().min(5).max(500).optional(),
   turma_id: z.string().uuid(),
   opcoes_curriculares_turma: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), z.string().uuid()).refine(value => parseCohortChoices(value) !== null).optional(),
   metodo_pagamento: z.enum(['TPA', 'CASH', 'TRANSFERENCIA']),
@@ -211,7 +210,6 @@ export async function POST(request: Request) {
     escola_id: requestedSchool,
     confirm_receiving,
     receiving_revision,
-    motivo_decisao,
     turma_id,
     opcoes_curriculares_turma,
     metodo_pagamento,
@@ -225,7 +223,6 @@ export async function POST(request: Request) {
     servicos_ids,
     mensalidades_competencias,
   } = validation.data
-  if (confirm_receiving && !motivo_decisao) return NextResponse.json({ok:false,error:"Informe o motivo da aprovação do recebimento.",code:"SCHOOL_APPROVAL_REASON_REQUIRED"},{status:400});
   const overrideMotivo = override_motivo?.trim() || null
   if (override_capacidade && (!overrideMotivo || overrideMotivo.length < 10)) {
     return NextResponse.json(
@@ -477,7 +474,7 @@ export async function POST(request: Request) {
         referencia,
       },
       p_idempotency_key: idempotencyKey,
-      p_observacao: confirm_receiving ? motivo_decisao : 'Finalização via Nova Admissão',
+      p_observacao: 'Finalização via Nova Admissão',
       p_override_capacidade: override_capacidade,
       p_override_motivo: overrideMotivo,
       p_servicos_ids: servicos_ids,

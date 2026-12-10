@@ -128,7 +128,7 @@ export async function POST(req:Request,{params}:Context){
      if(singlePageForSchoolSlug(school.data.slug,process.env.KLASSE_PROVAS_SINGLE_PAGE_SCHOOLS)&&singlePageEstimatedPages(blocks.data,current.data.tipo_prova==="trimestral")>1)return json({error:SINGLE_PAGE_MESSAGE},422);
    }
  }
- const result=await access.db.rpc("provas_mutar",{p_escola:access.escolaId,p_id:"id" in data?data.id:null,p_versao:"versao" in data?data.versao:null,p_acao:data.acao,p_dados:"dados" in data?data.dados:"motivo_decisao" in data?{decision_reason:data.motivo_decisao}:null});
+ const result=await access.db.rpc("provas_mutar",{p_escola:access.escolaId,p_id:"id" in data?data.id:null,p_versao:"versao" in data?data.versao:null,p_acao:data.acao,p_dados:"dados" in data?data.dados:null});
  if(result.error){
    const status=result.error.code==="40001"?409:result.error.code==="42501"?403:result.error.code?.startsWith("22")||result.error.code?.startsWith("23")?400:500;
    if(result.error.code==="22023"&&result.error.message==="invalid_exam_cotacao")return json({error:"A cotação deve corresponder à escala da classe, com valores positivos em todas as perguntas numéricas."},400);

@@ -106,12 +106,11 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
     }
   }, [openRematriculaAfterApproval, rematriculaTarget, rematricula, toastError]);
 
-  async function handleAction(pagamentoId: string, aprovado: boolean, approvalReason?:string) {
+  async function handleAction(pagamentoId: string, aprovado: boolean) {
     if(!aprovado&&(rejectionLock.current||reviewLock.current))return;
     if(!aprovado){rejectionLock.current=true;setRejectionBusy(true);}
     try {
-    let mensagemSecretaria: string | null = aprovado ? approvalReason?.trim() ?? null : null;
-    if(aprovado&&(!mensagemSecretaria||mensagemSecretaria.length<5)){toastError("Informe o motivo da aprovação.");return;}
+    let mensagemSecretaria: string | null = null;
     if (!aprovado) {
       const motivo = await rejection.ask();
 
@@ -163,14 +162,14 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
     } finally {if(!aprovado){rejectionLock.current=false;setRejectionBusy(false);}}
   }
 
-  async function confirmApproval(advance=false,motivo="") {
-    if (!approvalRow || reviewLock.current || rejectionLock.current || motivo.trim().length<5) return;
+  async function confirmApproval(advance=false) {
+    if (!approvalRow || reviewLock.current || rejectionLock.current) return;
     const pagamentoId = approvalRow.pagamento_id;
     const rematriculaReview=approvalRow.servico_codigo==="SERV_REMATRICULA";
     reviewLock.current=true;setReviewBusy(true);
     if(rematriculaReview)setApprovalRow(null);
     try {
-      const fresh=await handleAction(pagamentoId, true,motivo.trim());
+      const fresh=await handleAction(pagamentoId, true);
       setApprovalRow(advance&&!rematriculaReview&&fresh?nextReceiving(fresh,escolaId,pagamentoId):null);
     } finally {reviewLock.current=false;setReviewBusy(false);}
   }
@@ -234,7 +233,7 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
             <p className="text-xs">{actionError.message} O comprovativo continua na fila; pode tentar novamente ou actualizar o estado.</p>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => {if(actionError.aprovado){const row=rows.find(item=>item.pagamento_id===actionError.pagamentoId);if(row)setApprovalRow(row);else void reload();}else void handleAction(actionError.pagamentoId,false);}} className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800">Tentar novamente</button>
+            <button type="button" onClick={() => void handleAction(actionError.pagamentoId, actionError.aprovado)} className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800">Tentar novamente</button>
             <button type="button" onClick={() => { setActionError(null); void reload(); }} className="rounded-lg border border-rose-300 bg-card px-3 py-1.5 text-xs font-bold hover:bg-rose-100">Actualizar fila</button>
           </div>
         </div>
@@ -460,12 +459,11 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
       )}
       {rejection.dialog}
       <RecebimentoApprovalModal
-        key={approvalRow?.pagamento_id ?? "closed"}
         row={approvalRow}
         onClose={() => {if(!reviewLock.current)setApprovalRow(null)}}
         onRestoreFocus={restoreReviewFocus}
-        onConfirm={(motivo) => void confirmApproval(false,motivo)}
-        onConfirmNext={(motivo) => void confirmApproval(true,motivo)}
+        onConfirm={() => void confirmApproval()}
+        onConfirmNext={() => void confirmApproval(true)}
         confirming={reviewBusy || Boolean(approvalRow && actioningById[approvalRow.pagamento_id])}
       />
     </section>
@@ -483,11 +481,10 @@ function RecebimentoApprovalModal({
   row: PagamentoPendenteRow | null;
   onClose: () => void;
   onRestoreFocus: () => void;
-  onConfirm: (motivo:string) => void;
-  onConfirmNext: (motivo:string) => void;
+  onConfirm: () => void;
+  onConfirmNext: () => void;
   confirming: boolean;
 }) {
-  const [motivo,setMotivo]=useState("");
   if (!row) return null;
 
   const isServico = row.tipo_entidade === "servico";
@@ -525,8 +522,8 @@ function RecebimentoApprovalModal({
           <button type="button" onClick={onClose} disabled={confirming} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">
             Cancelar
           </button>
-          {!isRematricula && row.comprovante_url && <button type="button" onClick={()=>onConfirmNext(motivo.trim())} disabled={confirming||motivo.trim().length<5} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
-          <button type="button" onClick={()=>onConfirm(motivo.trim())} disabled={confirming||motivo.trim().length<5} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
+          {!isRematricula && row.comprovante_url && <button type="button" onClick={onConfirmNext} disabled={confirming} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
+          <button type="button" onClick={onConfirm} disabled={confirming} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
             {confirming ? "A processar..." : actionLabel}
           </button>
         </div>
@@ -538,7 +535,6 @@ function RecebimentoApprovalModal({
           <p className="mt-1 font-bold text-foreground">{row.aluno_nome}</p>
           <p className="mt-1 text-xs text-muted-foreground">Turma: {row.turma_codigo || "Não indicada"}</p>
         </div>
-        <label className="block space-y-1 text-sm font-medium">Motivo da aprovação<textarea required minLength={5} maxLength={500} rows={3} value={motivo} disabled={confirming} onChange={e=>setMotivo(e.target.value)} className="w-full rounded-xl border border-border bg-background p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <Detail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? row.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <Detail label="Valor esperado" value={kwanza.format(Number(row.valor_esperado || 0))} />

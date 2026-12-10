@@ -55,8 +55,6 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  useLayoutEffect(()=>{formRef.current=form;},[form]);
  const [figureBusy,setFigureBusy]=useState<{index:number;position?:number}|null>(null);
  const [confirm,setConfirm]=useState<ConfirmAction|null>(null);
- const [decisionReason,setDecisionReason]=useState("");
- useEffect(()=>setDecisionReason(""),[confirm]);
  const [uncertainCreate,setUncertainCreate]=useState(false);
  const composing=useRef(false);
  const [richIndex,setRichIndex]=useState<number|null>(null);
@@ -282,13 +280,12 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   catch(e){if(!c.signal.aborted)setListError(e instanceof Error?e.message:"Erro ao abrir a prova.");}
   finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
- async function mutateRowStatus(prova:ProvaResumo,action:EstadoAction,motivo?:string){
-  if(action!=="submeter"&&(!motivo||motivo.trim().length<5))throw new Error("Informe o motivo da decisão.");
+ async function mutateRowStatus(prova:ProvaResumo,action:EstadoAction){
   if(printOnly||!permissions?.admin||locked.current||loading||form)throw new Error("Aguarde ou reabra a listagem.");
   locked.current=true;setBusy(true);setNotice("");
   const c=new AbortController();request.current=c;
   try{
-   const b=await response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:action,id:prova.id,versao:prova.versao,...(action==="submeter"?{}:{motivo_decisao:motivo?.trim()})}),cache:"no-store",signal:c.signal}));
+   const b=await response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:action,id:prova.id,versao:prova.versao}),cache:"no-store",signal:c.signal}));
    if(c.signal.aborted)return;
    const saved=b.prova as Prova;
    setNotice("Estado atualizado: "+estados[saved.estado]+".");
@@ -321,9 +318,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   if((action==="submeter"||action==="aprovar"||finalizing)&&singlePage&&singlePageEstimatedPages(form.conteudo,form.tipo_prova==="trimestral")>1){setError(SINGLE_PAGE_MESSAGE);setConfirm(null);return;}
   if((action==="submeter"||action==="aprovar")&&emptyGroups.length){setError("Adicione perguntas a "+emptyGroups.map(g=>g.label).join(", ")+" antes de continuar.");setConfirm(null);return;}
   if((action==="submeter"||action==="aprovar")&&(!cotacao.ready||contextLoading)){setError(cotacao.message);setConfirm(null);return;}
-  const requiresReason=write==="aprovar"||write==="devolver"||write==="arquivar";
-  if(requiresReason&&decisionReason.trim().length<5){setError("Informe o motivo da decisão.");return;}
-  const payload={acao:write,...(write==="criar"?{}:{id:selected?.id,versao:selected?.versao}),...(dados?{dados}:{}),...(requiresReason?{motivo_decisao:decisionReason.trim()}:{})};
+  const payload={acao:write,...(write==="criar"?{}:{id:selected?.id,versao:selected?.versao}),...(dados?{dados}:{})};
   locked.current=true;setBusy(true);setError("");setConfirm(null);
   const c=new AbortController();request.current=c;
   let createUnconfirmed=write==="criar",draftSaved=false;
@@ -452,7 +447,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
      </>:undefined} onRestoreFocus={onDismiss?undefined:restoreFocus} closeLabel={inlineFormula?"Voltar à pergunta":contextPanel?"Voltar à edição":undefined} onClose={()=>{if(contextPanel){closeContext(true);return;}if(inlineFormula){if(window.confirm("Sair da expressão sem aplicar as alterações?"))formulaCancel.current?.();return;}if(form)close();else onDismiss?.();}}
     footer={distribution||richIndex!==null&&!discard&&!confirm?undefined:form?<div className="min-w-0 space-y-1 text-foreground [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
      {uncertainCreate&&<p role="alert" className="text-sm text-destructive">Criação por confirmar. Confira a lista de provas antes de tentar novamente. As alterações continuam neste ecrã.</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-foreground">{notice}</p>}
-     {discard?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Descartar as alterações não guardadas?</p><Button variant="outline" onClick={()=>setDiscard(false)}>Continuar edição</Button><Button variant="destructive" onClick={()=>close(true)}>Descartar</Button></div>:confirm?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Confirmar: {actionLabels[confirm]}?</p>{["aprovar","devolver","arquivar"].includes(confirm)&&<label className="w-full text-sm font-medium">Motivo da decisão<textarea value={decisionReason} onChange={e=>setDecisionReason(e.target.value)} className={input} required minLength={5} maxLength={1000} rows={2}/></label>}<Button variant="outline" onClick={()=>setConfirm(null)}>Cancelar</Button><Button tone="gold" disabled={busy||(["aprovar","devolver","arquivar"].includes(confirm)&&decisionReason.trim().length<5)} onClick={()=>mutate(confirm)}>Confirmar</Button></div>:<div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+     {discard?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Descartar as alterações não guardadas?</p><Button variant="outline" onClick={()=>setDiscard(false)}>Continuar edição</Button><Button variant="destructive" onClick={()=>close(true)}>Descartar</Button></div>:confirm?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Confirmar: {actionLabels[confirm]}?</p><Button variant="outline" onClick={()=>setConfirm(null)}>Cancelar</Button><Button tone="gold" disabled={busy} onClick={()=>mutate(confirm)}>Confirmar</Button></div>:<div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
        {mobileBlockNavigation&&<div role="group" aria-label="Avançar na elaboração" className="col-span-2 grid grid-cols-2 gap-2 sm:hidden [&_button]:shadow-none">
       <Button type="button" variant="outline" disabled={busy||richIndex!==null||currentBlock===0} onClick={()=>navigateBlock(currentBlock-1)}><ArrowLeft/> Anterior</Button>
       {currentBlock<form.conteudo.length-1?<Button type="button" tone="gold" disabled={busy||richIndex!==null} onClick={()=>navigateBlock(currentBlock+1)}>{currentKind==="question"?(mixed?"Seguinte":"Próxima"):"Continuar"} <ArrowRight/></Button>:<Button type="button" tone="gold" disabled={busy||richIndex!==null||form.conteudo.length>=80} onClick={()=>appendBlock("discursiva",true)}><Plus/><span aria-hidden="true">Pergunta</span><span className="sr-only">Adicionar pergunta</span></Button>}

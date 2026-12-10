@@ -64,8 +64,7 @@ export const provaWriteSchema=provaSchema.extend({tipo_prova:z.enum(TIPOS_PROVA)
 export const mutationSchema=z.discriminatedUnion("acao",[
  z.object({acao:z.literal("criar"),dados:provaWriteSchema.refine(v=>!v.hora_inicio||Boolean(v.data_realizacao),"Seleccione a data")}).strict(),
  z.object({acao:z.literal("guardar"),id:z.string().uuid(),versao:z.number().int().positive(),dados:provaWriteSchema.refine(v=>!v.hora_inicio||Boolean(v.data_realizacao),"Seleccione a data")}).strict(),
- z.object({acao:z.enum(["submeter","duplicar"]),id:z.string().uuid(),versao:z.number().int().positive()}).strict(),
- z.object({acao:z.enum(["aprovar","devolver","arquivar"]),id:z.string().uuid(),versao:z.number().int().positive(),motivo_decisao:z.string().trim().min(5).max(1000)}).strict()
+ z.object({acao:z.enum(["submeter","aprovar","devolver","arquivar","duplicar"]),id:z.string().uuid(),versao:z.number().int().positive()}).strict()
 ]);
 export type ProvaPrintInput=z.infer<typeof provaSchema>;
 export type ProvaInput=z.infer<typeof provaWriteSchema>;

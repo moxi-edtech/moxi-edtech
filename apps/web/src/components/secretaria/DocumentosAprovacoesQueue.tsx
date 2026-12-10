@@ -86,7 +86,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange, escolaId, use
   };
 
   const submitDecision = async () => {
-    if (!selected || submitting || reason.trim().length < 5) return;
+    if (!selected || submitting || (decision === "reject" && !reason.trim())) return;
     setSubmitting(true);
     setActionError(null);
     const selectedId = selected.id;
@@ -94,7 +94,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange, escolaId, use
       const response = await fetch(`/api/secretaria/documentos/aprovacoes${scopeQuery ? `?${scopeQuery}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pedidoId: selectedId, decision, motivo: reason.trim() }),
+        body: JSON.stringify({ pedidoId: selectedId, decision, ...(decision === "reject" ? { motivo: reason.trim() } : {}) }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível concluir a decisão.");
@@ -201,19 +201,19 @@ export default function DocumentosAprovacoesQueue({ onCountChange, escolaId, use
           <p className="break-words text-sm font-semibold">
             {selected?.servico_nome} · {selected?.aluno?.nome_completo || selected?.aluno?.nome || "Aluno"}
           </p>
-          <>
+          {decision === "reject" && (
             <label className="block space-y-2 text-sm font-medium" htmlFor="documento-reject-reason">
-              <span>Motivo da decisão (obrigatório)</span>
-              <textarea id="documento-reject-reason" rows={3} minLength={5} maxLength={500} required disabled={submitting}
+              <span>Motivo da rejeição (obrigatório)</span>
+              <textarea id="documento-reject-reason" rows={3} maxLength={500} disabled={submitting}
                 value={reason} onChange={(event) => setReason(event.target.value)}
                 className="w-full rounded-xl border border-input bg-background p-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20" />
             </label>
-          </>
+          )}
           {actionError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{actionError}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={submitting} onClick={() => setSelected(null)}
               className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted">Cancelar</button>
-            <button type="button" disabled={submitting || reason.trim().length < 5}
+            <button type="button" disabled={submitting || (decision === "reject" && !reason.trim())}
               onClick={() => void submitDecision()}
               className={`min-h-11 rounded-xl px-4 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50 ${decision === "reject" ? "bg-destructive hover:opacity-90" : "bg-klasse-gold hover:brightness-95"}`}>
               {submitting ? "A guardar…" : decision === "approve" ? "Confirmar aprovação" : "Confirmar rejeição"}

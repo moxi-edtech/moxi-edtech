@@ -147,13 +147,13 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
     setApprovalTarget(pagamento);
   };
 
-  const confirmApprove = async (advance=false, motivo="") => {
+  const confirmApprove = async (advance=false) => {
     const pagamento = approvalTarget;
-    if (!pagamento || decisionLock.current || motivo.trim().length<5) return;
+    if (!pagamento || decisionLock.current) return;
     decisionLock.current = true;
     setProcessingId(pagamento.pagamento_id);
     try {
-      const res = pagamento.tipo_entidade==="matricula" ? await decideCandidature(pagamento,true,motivo.trim()) : await validarPagamentoAction(pagamento.pagamento_id, true,motivo.trim());
+      const res = pagamento.tipo_entidade==="matricula" ? await decideCandidature(pagamento,true) : await validarPagamentoAction(pagamento.pagamento_id, true);
       if (res.success) {
         success("Sucesso", pagamento.tipo_entidade === "matricula" ? "Matrícula processada. Consulte o histórico financeiro." : pagamento.tipo_entidade === "servico"
           ? `Pagamento validado e serviço (${pagamento.servico_nome}) deferido.`
@@ -421,12 +421,11 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
 
       {rejection.dialog}
       <RecebimentoApprovalModal
-        key={approvalTarget?.pagamento_id ?? "closed"}
         pagamento={approvalTarget}
         onClose={() => {if(!decisionLock.current)setApprovalTarget(null)}}
         onRestoreFocus={restoreReviewFocus}
-        onConfirm={(motivo) => void confirmApprove(false,motivo)}
-        onConfirmNext={(motivo) => void confirmApprove(true,motivo)}
+        onConfirm={() => void confirmApprove()}
+        onConfirmNext={() => void confirmApprove(true)}
         processing={Boolean(approvalTarget && processingId === approvalTarget.pagamento_id)}
       />
     </div>
@@ -444,11 +443,10 @@ function RecebimentoApprovalModal({
   pagamento: UnifiedReceivingRow | null;
   onClose: () => void;
   onRestoreFocus: () => void;
-  onConfirm: (motivo:string) => void;
-  onConfirmNext: (motivo:string) => void;
+  onConfirm: () => void;
+  onConfirmNext: () => void;
   processing: boolean;
 }) {
-  const [motivo,setMotivo]=useState("");
   if (!pagamento) return null;
   const isServico = pagamento.tipo_entidade === "servico";
   const isRematricula = isServico && pagamento.servico_codigo === "SERV_REMATRICULA";
@@ -468,8 +466,8 @@ function RecebimentoApprovalModal({
     <ModalShell open title="Validar recebimento" size="wide" onClose={onClose} onRestoreFocus={onRestoreFocus} footer={
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={processing} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">Cancelar</button>
-        {!isMatricula && !isRematricula && pagamento.comprovante_url && <button type="button" onClick={()=>onConfirmNext(motivo.trim())} disabled={processing||motivo.trim().length<5} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
-        <button type="button" onClick={()=>onConfirm(motivo.trim())} disabled={processing||motivo.trim().length<5} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">{processing ? "A processar..." : label}</button>
+        {!isMatricula && !isRematricula && pagamento.comprovante_url && <button type="button" onClick={onConfirmNext} disabled={processing} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
+        <button type="button" onClick={onConfirm} disabled={processing} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">{processing ? "A processar..." : label}</button>
       </div>
     }>
       <div className="space-y-4">
@@ -485,7 +483,6 @@ function RecebimentoApprovalModal({
           <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Enviado em (Angola)</p><ReceivingDate value={pagamento.comprovativo_enviado_em}/></div>
         </div>
         {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
-        <label className="block space-y-1 text-sm font-medium">Motivo da aprovação<textarea required minLength={5} maxLength={500} rows={3} value={motivo} disabled={processing} onChange={e=>setMotivo(e.target.value)} className="w-full rounded-xl border border-border bg-background p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
         {isMatricula && <p className="text-sm text-muted-foreground">Confirme o valor no extrato bancário. A decisão utiliza a conversão de matrícula existente.</p>}
         <details className="rounded-xl border border-border px-3 text-sm">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
@@ -515,8 +512,8 @@ function ContextDetail({ label, value }: { label: string; value: string }) {
 async function decideCandidature(row: Extract<UnifiedReceivingRow,{tipo_entidade:"matricula"}>, approve: boolean, reason?: string) {
   if(!navigator.onLine) throw Error("É necessária ligação para confirmar uma matrícula.");
   if(!row.receiving_revision) throw Error("Actualize a fila antes de decidir.");
-  if(!reason || reason.trim().length<5) throw Error("Indique o motivo da decisão.");
-  const body=approve?{...candidateConversionPayload(row),motivo_decisao:reason.trim()}:{id:row.candidatura_id,escola_id:row.escola_id,receiving_revision:row.receiving_revision,motivo:reason};
+  if(!approve && !reason?.trim()) throw Error("Indique o motivo de rejeição.");
+  const body=approve?candidateConversionPayload(row):{id:row.candidatura_id,escola_id:row.escola_id,receiving_revision:row.receiving_revision,motivo:reason};
   const response=await fetch(approve?"/api/secretaria/admissoes/convert":"/api/financeiro/candidaturas/rejeitar",{
     method:"POST",headers:{"Content-Type":"application/json",...(approve?{"idempotency-key":"convert-"+row.candidatura_id}:{})},
     body:JSON.stringify(body),
