@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     // The protected RPC reserves and completes the request in the SAME
     // transaction as the canonical writer. A failed write leaves no reservation.
     // Candidate RPC is deployed before this caller; no fallback to old writes.
-    const { data, error } = await supabase.rpc('klasse_professor_grade_save_v1' as any, {
+    const { data, error } = await supabase.rpc('klasse_professor_grade_save_v1', {
       p_escola_id: escolaId,
       p_ano_letivo_id: academicContext.anoLetivoId,
       p_turma_id: body.turma_id,
@@ -79,7 +79,7 @@ export async function POST(req: Request) {
       p_tipo_avaliacao: body.tipo_avaliacao || 'MAC',
       p_notas: body.notas,
       p_request_key: requestedKey,
-    } as any);
+    });
 
     if (error) {
       console.error('[professor-notas] save failed', { code: error.code });
@@ -94,7 +94,7 @@ export async function POST(req: Request) {
             : /ACADEMIC_YEAR_READ_ONLY|fechad|trav|reabert|bloquead/i.test(message)
               ? 409
               : 500
-      return NextResponse.json({ ok: false, error: message, code: error.code ?? null }, { status });
+      return NextResponse.json({ ok: false, error: status === 500 ? 'Não foi possível confirmar a gravação. Actualize a pauta antes de repetir.' : message, code: error.code ?? null }, { status, headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     const { data: turmaRow } = await supabase

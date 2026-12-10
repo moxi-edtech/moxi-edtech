@@ -18,6 +18,8 @@ const reviewedOperationalSettings = Object.freeze({
   "20280201000000_academic_support_http_conflict.sql": "354f34ff9996e6860c25bd622320a82a9ca019361a44f658f4a91b1c1c4b4f4d",
   "20280202000000_school_operational_governance.sql": "3738a244a79f27182326b5c14ebee199b55f1dee5b2253d58794f3adc993b630",
   "20280203000000_operational_governance_authority.sql": "49a6047e5d17d614eeb70332f2f056bbb669899f5d5b9c123b939f378736989d",
+  // PR #641: exact catalog-guarded grade transaction and read projections; no direct grade/finance data rewrite.
+  "20280204064100_professor_grade_save_transaction.sql": "9988066d1c4ca11b80759f9e2d9f57032d1da5baa2bd63673ef17a92fe88545e",
 });
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
   ...Object.keys(reviewedOperationalSettings),

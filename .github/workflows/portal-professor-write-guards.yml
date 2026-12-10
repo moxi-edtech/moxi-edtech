@@ -4,7 +4,8 @@ on:
     paths:
       - 'supabase/migrations/20271204033000_portal_professor_write_guards.sql'
       - 'supabase/ops/tests/portal_professor_write_guards*'
-      - 'supabase/migration_candidates/professor_grade_save_transaction_v1.sql'
+      - 'supabase/migrations/20280204064100_professor_grade_save_transaction.sql'
+      - 'types/supabase.ts'
       - 'apps/web/src/app/api/professor/notas/route.ts'
       - 'apps/web/src/app/api/professor/aulas/**'
       - '.github/workflows/portal-professor-write-guards.yml'
@@ -64,4 +65,7 @@ jobs:
       - name: Test atomic grade request, replay and nullable grade in disposable PG17
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/portal_professor_write_guards_transaction_fixture.sql
-          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/migration_candidates/professor_grade_save_transaction_v1.sql -f supabase/ops/tests/portal_professor_write_guards_transaction_assert.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/portal_professor_write_guards_catalog_fixture.sql
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/migrations/20280204064100_professor_grade_save_transaction.sql -f supabase/ops/tests/portal_professor_write_guards_transaction_assert.sql
+      - name: Authenticated concurrent same-key replay (independent PostgreSQL sessions)
+        run: bash supabase/ops/tests/portal_professor_write_guards_transaction_concurrency.sh

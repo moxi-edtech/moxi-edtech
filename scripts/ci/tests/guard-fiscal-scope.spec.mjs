@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 101 main approvals plus six exact PR #633 migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 107);
+  // 107 prior approvals plus one exact grade transaction migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 108);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -778,4 +778,12 @@ test("Operational settings and academic support are byte-pinned without fiscal e
     }
   }
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280130000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
+
+test("grade transaction is a single byte-pinned migration without fiscal or historical data rewrites", () => {
+  const file = "supabase/migrations/20280204064100_professor_grade_save_transaction.sql";
+  assert.deepEqual(checkFiscalAndSchemaScope([file]), []);
+  assert.match(checkFiscalAndSchemaScope([file], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
+  assert.match(checkFiscalAndSchemaScope([file], () => "UPDATE public.notas SET valor=20;")[0] ?? "", /differs from reviewed SQL/);
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280204064101_unreviewed.sql"])[0] ?? "", /Unapproved database migration/);
 });
