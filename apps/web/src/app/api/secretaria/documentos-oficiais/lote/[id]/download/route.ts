@@ -1,5 +1,6 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server"
+import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
@@ -27,7 +28,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const { id: jobId } = await ctx.params
     const { data: job, error } = await supabase
       .from("pautas_lote_jobs")
-      .select("zip_path, manifest_path, zip_checksum_sha256, status, documento_tipo, idempotency_key")
+      .select("zip_path, manifest_path, zip_checksum_sha256, status, documento_tipo, idempotency_key, tipo, periodo_letivo_id, cancel_requested_at")
       .eq("id", jobId)
       .eq("escola_id", escolaId)
       .maybeSingle()
@@ -36,7 +37,38 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: error?.message || "Lote não encontrado" }, { status: 404 })
     }
 
-    if (!job.zip_path || job.status !== "SUCCESS") {
+    const turmaParam = new URL(req.url).searchParams.get("turma_id")
+    if (turmaParam !== null) {
+      // Reprint only an existing canonical publication; never run a writer here.
+      const turma = z.string().uuid().safeParse(turmaParam)
+      if (!turma.success) return NextResponse.json({ ok: false, error: "Turma inválida" }, { status: 400 })
+      if (job.status !== "SUCCESS" || job.cancel_requested_at || !job.periodo_letivo_id ||
+          !["trimestral", "anual"].includes(job.tipo)) {
+        return NextResponse.json({ ok: false, error: "Pauta indisponível para impressão" }, { status: 409 })
+      }
+      const { data: item, error: itemError } = await supabase.from("pautas_lote_itens")
+        .select("pdf_path,checksum_sha256,status").eq("job_id", jobId).eq("turma_id", turma.data).maybeSingle()
+      if (itemError) return NextResponse.json({ ok: false, error: "Não foi possível consultar o documento" }, { status: 500 })
+      if (!item?.pdf_path || !item.checksum_sha256 || item.status !== "SUCCESS" ||
+          !item.pdf_path.startsWith(escolaId + "/")) {
+        return NextResponse.json({ ok: false, error: "Documento não disponível" }, { status: 404 })
+      }
+      const { data: official, error: officialError } = await supabase.from("pautas_oficiais")
+        .select("id,pdf_path").eq("escola_id", escolaId).eq("turma_id", turma.data)
+        .eq("periodo_letivo_id", job.periodo_letivo_id).eq("tipo", job.tipo)
+        .eq("status", "SUCCESS").eq("pdf_path", item.pdf_path).maybeSingle()
+      if (officialError) return NextResponse.json({ ok: false, error: "Não foi possível consultar a pauta" }, { status: 500 })
+      if (!official?.id) return NextResponse.json({ ok: false, error: "Pauta oficial não disponível" }, { status: 404 })
+      const { data: pdf, error: pdfError } = await supabase.storage
+        .from("pautas_oficiais_fechadas").createSignedUrl(official.pdf_path, 60 * 5)
+      if (pdfError || !pdf?.signedUrl) return NextResponse.json({ ok: false, error: "Não foi possível abrir o PDF" }, { status: 503 })
+      const response = NextResponse.redirect(pdf.signedUrl, 307)
+      response.headers.set("Cache-Control", "no-store")
+      response.headers.set("Referrer-Policy", "no-referrer")
+      return response
+    }
+
+    if (!job.zip_path || job.status !== "SUCCESS" || job.cancel_requested_at) {
       return NextResponse.json({ ok: false, error: "ZIP ainda não disponível" }, { status: 409 })
     }
 

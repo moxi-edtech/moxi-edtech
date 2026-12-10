@@ -9,7 +9,7 @@ const periodo = '00000000-0000-4000-8000-000000000003';
 const escola = '00000000-0000-4000-8000-000000000004';
 const source = (name: string) => readFileSync(new URL('../../src/' + name, import.meta.url), 'utf8');
 
-test('grade notification opens the official trimester instead of the assessment preview', () => {
+test('closed-pauta notification opens the official trimester, separate from launched grades', () => {
   const params = officialPautaQuery({ turma_id: turma, avaliacao_id: avaliacao, trimestre: 1 });
   assert.ok(params);
   const query = Object.fromEntries(params);
@@ -52,4 +52,12 @@ test('official view is read-only and uses the exact school, class, year and peri
     assert.match(route, /search\.pauta === 'oficial'\) return <OfficialTrimesterPauta/);
     assert.ok(route.indexOf('return <OfficialTrimesterPauta') < route.indexOf('return <ActivityPautaPreview'));
   }
+});
+
+test('return from the official PDF loads a clean consultation URL with class and trimester', () => {
+  const view = source('components/academico/OfficialTrimesterPauta.tsx');
+  assert.match(view, /new URLSearchParams\(\{ turma: context.turma \}\)/);
+  assert.match(view, /params.set\('periodo', String\(context.term\)\)/);
+  assert.match(view, /<a href=\{back\} className=\{action\}>Voltar à Gestão de Notas<\/a>/);
+  assert.doesNotMatch(view, /params.set\('pauta'/);
 });

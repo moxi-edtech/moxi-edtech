@@ -15203,7 +15203,7 @@ export type Database = {
           metadata: Json | null
           updated_at: string
           updated_by: string | null
-          valor: number
+          valor: number | null
         }
         Insert: {
           avaliacao_id: string
@@ -15215,7 +15215,7 @@ export type Database = {
           metadata?: Json | null
           updated_at?: string
           updated_by?: string | null
-          valor: number
+          valor?: number | null
         }
         Update: {
           avaliacao_id?: string
@@ -15227,7 +15227,7 @@ export type Database = {
           metadata?: Json | null
           updated_at?: string
           updated_by?: string | null
-          valor?: number
+          valor?: number | null
         }
         Relationships: [
           {
@@ -28161,6 +28161,20 @@ export type Database = {
       is_super_admin: { Args: never; Returns: boolean }
       is_super_or_global_admin: { Args: never; Returns: boolean }
       is_turma_classe_exame: { Args: { p_turma_id: string }; Returns: boolean }
+      klasse_professor_grade_save_v1: {
+        Args: {
+          p_escola_id: string
+          p_ano_letivo_id: string
+          p_turma_id: string
+          p_disciplina_id: string
+          p_turma_disciplina_id: string
+          p_trimestre: number
+          p_tipo_avaliacao: string
+          p_notas: Json
+          p_request_key: string
+        }
+        Returns: Json
+      }
       lancar_notas_batch: {
         Args: {
           p_disciplina_id: string

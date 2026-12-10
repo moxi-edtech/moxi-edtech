@@ -11,7 +11,14 @@ const migration = readFileSync(
 
 test("Saving professor grades never directly dispatches student notifications", () => {
   const api = web("app/api/professor/notas/route.ts");
-  assert.match(api, /lancar_notas_batch/);
+  const atomicSave = readFileSync(
+    resolve(process.cwd(), "../../supabase/migrations/20280204064100_professor_grade_save_transaction.sql"),
+    "utf8",
+  );
+  assert.match(api, /rpc\(['"]klasse_professor_grade_save_v1['"]/);
+  assert.doesNotMatch(api, /rpc\(['"]lancar_notas_batch['"]/);
+  assert.match(atomicSave, /public\.lancar_notas_batch\(/);
+  assert.doesNotMatch(atomicSave, /dispatchAlunoNotificacao|NOTA_BAIXA|NOTA_LANCADA/);
   assert.doesNotMatch(api, /dispatchAlunoNotificacao/);
   assert.doesNotMatch(api, /NOTA_BAIXA/);
   assert.doesNotMatch(api, /NOTA_LANCADA/);
