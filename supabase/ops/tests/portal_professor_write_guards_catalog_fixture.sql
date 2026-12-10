@@ -18,7 +18,7 @@ INSERT INTO public.profiles VALUES('00000000-0000-4000-8000-000000000002','Profe
 CREATE TABLE public.frequencias(id uuid DEFAULT gen_random_uuid(),escola_id uuid,matricula_id uuid,data date,status text);
 CREATE TABLE public.outbox_events(escola_id uuid,event_type text,dedupe_key text,idempotency_key text,payload jsonb,tenant_scope text,PRIMARY KEY(escola_id,dedupe_key));
 CREATE TABLE public.aggregates_pedagogico(escola_id uuid,periodo_letivo_id uuid,turma_id uuid,disciplina_id uuid,media_geral numeric,maior_nota numeric,menor_nota numeric,total_lancamentos integer,sync_status text,sync_updated_at timestamptz,updated_at timestamptz,PRIMARY KEY(escola_id,periodo_letivo_id,turma_id,disciplina_id));
-CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claims',true)::jsonb->>'role' $$;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claims',true)::jsonb->>'role' $$;
 CREATE FUNCTION internal.klasse_grade_trusted() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE FUNCTION internal.klasse_grade_staff(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE FUNCTION public.klasse_integration_escola_id(text[]) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT public.current_tenant_escola_id() $$;
