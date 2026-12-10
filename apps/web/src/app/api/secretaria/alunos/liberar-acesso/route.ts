@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { callAuthAdminJob } from "@/lib/auth-admin-job";
+import { provisionStudentAccessForOperator, studentAccessFailureReason } from "@/lib/student-integrity/operator-access";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import type { Database } from "~types/supabase";
 
@@ -130,14 +130,8 @@ export async function POST(req: Request) {
       if (gerarCredenciais && canal === "print") {
         {
           try {
-            const result = await callAuthAdminJob(req, "activateStudentAccess", {
-              actorId: user.id,
-              escolaId,
-              alunoId: row.aluno_id,
-              // A liberação é idempotente: retries não devem invalidar uma senha
-              // temporária que já tenha sido entregue ao aluno.
-              resetExistingPassword: false,
-            });
+            // No Worker self-fetch. Do not reset a previously delivered password.
+            const result = await provisionStudentAccessForOperator(s, user.id, escolaId, row.aluno_id, false);
             login = (result as any)?.login ?? null;
             senha = (result as any)?.senha ?? null;
             status = (result as any)?.created ? "activated" : "already_activated";
@@ -149,7 +143,7 @@ export async function POST(req: Request) {
             status = "activation_failed";
             activationFailed = true;
             deliveryStatus = "not_delivered";
-            console.error("[student-access] activation failed", { canal });
+            console.error("[student-access] activation failed", { canal, reason: studentAccessFailureReason(activationError) });
             error = "Não foi possível concluir a liberação deste aluno.";
           }
         }
@@ -171,7 +165,7 @@ export async function POST(req: Request) {
 
     const returned = new Set(detalhes.map(d => d.id));
     for (const id of alunoIds) {
-      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: "Aluno indisponível, já liberado ou sem BI/contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
+      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: canal === "print" ? "Aluno indisponível, bloqueado ou com acesso já liberado. Verifique o cadastro; para uma conta existente, use Redefinir senha se necessário." : "Aluno indisponível, já liberado ou sem BI/contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
     }
     const liberados = detalhes.filter((detalhe) => detalhe.status === "activated" || detalhe.status === "already_activated").length;
     const partial = channelErrors.length > 0 || activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));

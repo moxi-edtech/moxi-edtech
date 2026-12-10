@@ -1,5 +1,6 @@
 import { verifyActivationToken } from "@/lib/activationLink";
 import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
+import { assertStudentAccessOperator } from "@/lib/student-integrity/operator-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
@@ -72,15 +73,6 @@ function buildLoginIdentifierCandidates(value: string) {
   return Array.from(new Set(candidates.filter(Boolean)));
 }
 
-async function assertStudentAccessOperator(admin:NonNullable<ReturnType<typeof getAdminClient>>,actorId:string,escolaId:string) {
-  const [member,profile]=await Promise.all([
-    admin.from("escola_users").select("papel,tenant_type").eq("escola_id",escolaId).eq("user_id",actorId).maybeSingle(),
-    admin.from("profiles").select("deleted_at").eq("user_id",actorId).maybeSingle(),
-  ]);
-  if(member.error||profile.error||!profile.data||profile.data.deleted_at||member.data?.tenant_type!=="k12"||
-    !["admin","admin_escola","staff_admin","secretaria","secretaria_financeiro","admin_financeiro"].includes(member.data?.papel??""))
-    throw new Error("STUDENT_ACCESS_FORBIDDEN");
-}
 
 export async function POST(req: Request) {
   const token = normalizeToken(resolveJobToken(req));

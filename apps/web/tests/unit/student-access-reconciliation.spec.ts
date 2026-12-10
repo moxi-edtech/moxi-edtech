@@ -28,3 +28,24 @@ test("student activation only adopts trusted markers and scoped resets",()=>{
  assert.match(activation,/provisionStudentAccess\(admin,aluno.escola_id,aluno.id,false\)/);
  assert.doesNotMatch(activation,/\.upsert\(|listUsers/);
 });
+
+test("staff print and reset use direct server-only student provisioning without a public self-fetch",()=>{
+ const route=read("../../src/app/api/secretaria/alunos/liberar-acesso/route.ts");
+ const reset=read("../../src/app/api/secretaria/alunos/[id]/reset-senha/route.ts");
+ const helper=read("../../src/lib/student-integrity/operator-access.ts");
+ assert.match(route,/request_liberar_acesso/);
+ assert.match(route,/provisionStudentAccessForOperator\(s, user.id, escolaId, row.aluno_id, false\)/);
+ assert.match(reset,/provisionStudentAccessForOperator\(s,user.id,alunoEscolaId,alunoId,true,userId\)/);
+ for(const source of [route,reset,helper]) assert.doesNotMatch(source,/callAuthAdminJob|fetch\(/);
+ assert.match(helper,/import "server-only"/);
+ assert.match(helper,/session.rpc\("klasse_auth_session_live"\)/);
+ assert.match(helper,/live !== true/);
+ assert.match(helper,/await assertStudentAccessOperator\(admin, actorId, escolaId\)/);
+ assert.match(helper,/provisionStudentAccess\(admin, escolaId, alunoId, resetExistingPassword, expectedUserId\)/);
+ assert.match(helper,/member.data\?\.tenant_type!==\"k12\"/);
+ assert.match(helper,/profile.data.deleted_at/);
+ assert.match(helper,/"admin_financeiro"/);
+ assert.match(route,/canal === "print" \? "Aluno indisponível/);
+ const ui=read("../../src/components/secretaria/AcessoPortalManager.tsx");
+ assert.match(ui,/selectedChannel === "print" \? "Não foi possível preparar todas as credenciais/);
+});
