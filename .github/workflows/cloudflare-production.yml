@@ -45,6 +45,10 @@ jobs:
           pnpm -C apps/formacao test:integration
           cd apps/web
           node --test --import tsx tests/unit/auth-cookie-session-contract.spec.ts tests/unit/auth-idle-session-policy.spec.ts tests/unit/auth-refresh-recovery.spec.ts tests/unit/auth-revoked-session-integration.spec.ts tests/unit/security-legacy-tenant-routes-20261121.spec.ts tests/unit/fiscal-engine-deterministico.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/saas-billing-bank-details.spec.ts tests/unit/document-qr-ssr.spec.ts tests/unit/document-print-security.spec.ts tests/unit/native-cost-policy.spec.ts
+      - name: Incident resilience regression contracts
+        working-directory: apps/web
+        run: |
+          node --test --import tsx tests/unit/auth-refresh-polling-load.spec.ts tests/unit/dashboard-internal-reads.spec.ts tests/unit/school-billing-status-boundary.spec.ts
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
       - run: python3 scripts/ci/check_capacity_envelope.py
       - run: python3 -m unittest discover -s scripts/ci -p 'test_capacity_envelope.py'

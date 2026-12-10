@@ -4,6 +4,12 @@ on:
     paths:
       - 'supabase/migrations/20280127000600_dashboard_scoped_reads.sql'
       - 'supabase/ops/tests/dashboard_scoped_reads_pg17.sql'
+      - 'apps/web/src/lib/server/dashboard-reads.ts'
+      - 'apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx'
+      - 'apps/web/src/app/api/escola/*/admin/estado-hoje/route.ts'
+      - 'apps/web/src/app/api/escolas/*/admin/financeiro/inadimplencia-top/route.ts'
+      - 'apps/web/src/app/api/escolas/*/admin/financeiro/pagamentos-recentes/route.ts'
+      - 'apps/web/tests/unit/dashboard-internal-reads.spec.ts'
       - '.github/workflows/dashboard-scoped-reads-pg17.yml'
   workflow_dispatch:
 permissions:
