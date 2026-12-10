@@ -118,3 +118,71 @@ test("P0 secondary financial reads and dossier distinguish unavailability withou
   assert.match(route, /status: 503/);
   assert.match(read("hooks/useGlobalSearch.ts"), /error\?\.code === "57014"/);
 });
+
+test("request deadline cancels direct upstream fetch and last shared refresh waiter", async () => {
+  const controller = new AbortController();
+  let seen: AbortSignal | null = null;
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const base: typeof fetch = async (_input, init) => {
+    const signal = init?.signal;
+    assert.ok(signal);
+    seen = signal;
+    started();
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  const wrapped = createAuthRefreshFetch(origin, base, controller.signal);
+  const result = wrapped(url, request("cancel-last"));
+  const rejection = assert.rejects(result);
+  await ready;
+  controller.abort();
+  await rejection;
+  assert.equal((seen as AbortSignal | null)?.aborted, true);
+});
+
+test("cancelling one shared refresh waiter does not cancel the remaining waiter", async () => {
+  const first = new AbortController();
+  const second = new AbortController();
+  let calls = 0;
+  let upstream: AbortSignal | null = null;
+  const base: typeof fetch = async (_input, init) => {
+    calls++;
+    upstream = init?.signal ?? null;
+    await delay(100);
+    return Response.json({ ok: true });
+  };
+  const a = createAuthRefreshFetch(origin, base, first.signal)(url, request("cancel-one"));
+  const b = createAuthRefreshFetch(origin, base, second.signal)(url, request("cancel-one"));
+  const rejected = assert.rejects(a);
+  await delay(40);
+  first.abort();
+  await rejected;
+  assert.equal((await b).ok, true);
+  assert.equal(calls, 1);
+  assert.equal((upstream as AbortSignal | null)?.aborted, false);
+});
+
+test("request deadline is applied to direct non-refresh fetch", async () => {
+  const controller = new AbortController();
+  const wrapped = createAuthRefreshFetch(origin, async (_input, init) => {
+    assert.equal(init?.signal, controller.signal);
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
+  }, controller.signal);
+  const p = wrapped(origin + "/rest/v1/profiles");
+  const rejected = assert.rejects(p);
+  controller.abort();
+  await rejected;
+});
+
+test("middleware recovery is a no-store 503 and does not replay POST", () => {
+  const middleware = readFileSync(new URL("../../src/middleware.ts", import.meta.url), "utf8");
+  assert.match(middleware, /scope\.controller\.abort\(\)/);
+  assert.match(middleware, /requestFetch: scope\.fetch/);
+  assert.match(middleware, /middleware_request_timing/);
+  assert.match(middleware, /request\.method === 'GET'/);
+  assert.match(middleware, /text\/html; charset=utf-8/);
+  assert.match(middleware, /private, no-store/);
+  assert.match(middleware, /AUTHORIZATION_UNAVAILABLE/);
+});

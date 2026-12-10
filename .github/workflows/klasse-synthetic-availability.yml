@@ -1,0 +1,32 @@
+name: KLASSE synthetic availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: klasse-synthetic-availability
+  cancel-in-progress: false
+jobs:
+  probe:
+    # Explicit opt-in only after verifying included runner minutes and a dedicated fixture.
+    if: github.ref == 'refs/heads/main' && vars.KLASSE_AVAILABILITY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated pinned browser probe
+        run: |
+          npm install --prefix "$RUNNER_TEMP/klasse-probe" --no-save --no-package-lock playwright@1.56.1
+          "$RUNNER_TEMP/klasse-probe/node_modules/.bin/playwright" install --with-deps chromium
+          cp apps/web/scripts/availability-probe.mjs "$RUNNER_TEMP/klasse-probe/probe.mjs"
+      - name: Read-only synthetic login and API
+        env:
+          KLASSE_PROBE_SCHOOL: escola-klasse
+          KLASSE_PROBE_IDENTIFIER: ${{ secrets.KLASSE_PROBE_IDENTIFIER }}
+          KLASSE_PROBE_PASSWORD: ${{ secrets.KLASSE_PROBE_PASSWORD }}
+        run: node "$RUNNER_TEMP/klasse-probe/probe.mjs"
