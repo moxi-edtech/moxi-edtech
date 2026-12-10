@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { PORTAL_PAGE_INSET } from '@/lib/layout/portal-page';
 import { buildPortalHref } from '@/lib/navigation';
@@ -33,7 +32,8 @@ export default async function OfficialTrimesterPauta({ escolaParam, search, port
     const back = params ? `${base}?${params}` : base;
     return (
       <section className={`${PORTAL_PAGE_INSET} space-y-4`}>
-        <Link href={back} className={action}>Voltar à Gestão de Notas</Link>
+        {/* Full navigation discards the official view's request state. */}
+        <a href={back} className={action}>Voltar à Gestão de Notas</a>
         <header>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Pauta oficial do trimestre</h1>
           {context && <p className="mt-1 text-sm text-muted-foreground">{[
