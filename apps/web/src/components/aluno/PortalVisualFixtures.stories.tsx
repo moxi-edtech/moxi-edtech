@@ -18,7 +18,7 @@ import { RematriculaBanner } from "@/components/aluno/home/RematriculaBanner";
 const SCHOOL = "00000000-0000-4000-8000-000000000401";
 const STUDENT = "00000000-0000-4000-8000-000000000402";
 const INTENT = "00000000-0000-4000-8000-000000000403";
-type FixtureMode = "academic-tabs" | "pending" | "rejected" | "paid" | "professor" | "dashboard-clean" | "dashboard-pending" | "dashboard-rejected" | "dashboard-rematricula" | "dashboard-overdue" | "dashboard-empty" | "dashboard-approved" | "grade-paid" | "grade-unpaid" | "grade-pending" | "grade-rejected" | "grade-empty" | "notice-info" | "notice-attention" | "notice-critical" | "notice-success" | "notice-rematricula" | "notice-finance";
+type FixtureMode = "academic-tabs" | "pending" | "rejected" | "paid" | "professor" | "dashboard-clean" | "dashboard-pending" | "dashboard-rejected" | "dashboard-rematricula" | "dashboard-overdue" | "dashboard-empty" | "dashboard-approved" | "grade-paid" | "grade-unpaid" | "grade-pending" | "grade-rejected" | "grade-empty" | "grade-no-fee" | "grade-awaiting-proof" | "notice-info" | "notice-attention" | "notice-critical" | "notice-success" | "notice-rematricula" | "notice-finance";
 declare global {
   interface Window { __klasseVisualFixture?: FixtureMode; __klasseVisualFetchInstalled?: boolean }
 }
@@ -43,10 +43,10 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
     const doc = {
       id: "fixture-service", codigo: "DOC_BOLETIM_TRIMESTRAL",
       nome: "Boletim de notas trimestral", descricao: "Notas efetivamente lançadas.",
-      valor: 1500, status: ["paid", "grade-paid", "grade-empty"].includes(mode) ? "granted" : ["rejected", "grade-rejected"].includes(mode) ? "rejected" : mode === "grade-unpaid" ? "available" : "pending",
-      pagamento_estado: ["paid","grade-paid","grade-empty"].includes(mode) ? "confirmed" : mode==="grade-unpaid" ? "none" : ["rejected","grade-rejected"].includes(mode)?"rejected":"proof_review",
+      valor: mode === "grade-no-fee" ? 0 : 1500, status: ["paid", "grade-paid", "grade-empty"].includes(mode) ? "granted" : ["rejected", "grade-rejected"].includes(mode) ? "rejected" : ["grade-unpaid","grade-no-fee"].includes(mode) ? "available" : mode === "grade-awaiting-proof" ? "pending_payment" : "pending",
+      pagamento_estado: ["paid","grade-paid","grade-empty"].includes(mode) ? "confirmed" : ["grade-unpaid","grade-no-fee","grade-awaiting-proof"].includes(mode) ? "none" : ["rejected","grade-rejected"].includes(mode)?"rejected":"proof_review",
       pedido_id: "fixture-order", pagamento_intent_id: INTENT,
-      exige_pagamento_antes_de_liberar: true, pagamento_configurado: true,
+      exige_pagamento_antes_de_liberar: true, pagamento_configurado: mode !== "grade-no-fee",
       reject_reason: ["rejected", "grade-rejected"].includes(mode) ? "O ficheiro enviado não estava legível." : null,
     };
     const dashboardMode = mode.startsWith("dashboard-");
@@ -160,6 +160,8 @@ export const GradeUnpaid: Story = { render: () => <Surface mode="grade-unpaid"><
 export const GradePending: Story = { render: () => <Surface mode="grade-pending"><TabNotas /></Surface> };
 export const GradeRejected: Story = { render: () => <Surface mode="grade-rejected"><TabNotas /></Surface> };
 export const GradeEmpty: Story = { render: () => <Surface mode="grade-empty"><TabNotas /></Surface> };
+export const GradeNoFee: Story = { render: () => <Surface mode="grade-no-fee"><TabNotas /></Surface> };
+export const GradeAwaitingProof: Story = { render: () => <Surface mode="grade-awaiting-proof"><TabNotas /></Surface> };
 
 // All examples are synthetic. The same component powers the live portal consumers.
 export const NoticeInformativo: Story = { render: () => <Surface mode="notice-info"><Notice title="Informação escolar" eyebrow="Secretaria" description="Comunicado fictício para validação visual." tone="neutral" action={<button type="button" className="rounded-xl bg-[#2B6044] px-4 py-3 text-white">Consultar</button>} /></Surface> };

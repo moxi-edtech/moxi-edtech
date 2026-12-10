@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { ChevronRight, Download, Eye, EyeOff, FileText, Loader2, LockKeyhole } from "lucide-react";
@@ -20,6 +20,9 @@ type Props = {
   locked: boolean;
   mode?: "grades" | "document";
   canDownloadOfficial?: boolean;
+  officialAction?: ReactNode;
+  officialStatus?: string | null;
+  actionError?: string | null;
   scope: string;
   yearLabel?: string | null;
   loadingSubjects?: boolean;
@@ -53,7 +56,7 @@ function TermValue({ subject, term, locked, showGrades }: {
 export function BoletimGradeGrid({
   subjects, locked, scope, mode = "document", canDownloadOfficial = true, yearLabel, loadingSubjects = false, subjectsError = null,
   historicalRead = false, downloading = false, downloadError = null,
-  onDownload, onReapreciacao, onMelhoria,
+  onDownload, onReapreciacao, onMelhoria, officialAction, officialStatus, actionError,
 }: Props) {
   const navigation = usePortalDrawerNavigation();
   const prefix = useId().replace(/:/g, "");
@@ -134,18 +137,19 @@ export function BoletimGradeGrid({
           {valuesVisible ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
           <span>{valuesVisible ? "Ocultar" : "Exibir"}</span>
         </button>
-        <button type="button" disabled={locked || downloading || !canDownloadOfficial} onClick={onDownload}
+        {officialAction ?? <button type="button" disabled={locked || downloading || !canDownloadOfficial} onClick={onDownload}
           aria-label={locked ? "Imprimir boletim indisponível até à liberação" : !canDownloadOfficial ? "Boletim oficial requer autorização de pagamento" : "Descarregar boletim em PDF para imprimir"}
           className={`inline-flex min-h-11 items-center gap-1.5 klasse-portal-cta rounded-xl px-2.5 text-xs font-semibold sm:px-3 sm:text-sm disabled:cursor-not-allowed disabled:opacity-60 ${focus}`}>
           {downloading ? <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
           {downloading ? "A preparar…" : "PDF"}
-        </button>
+        </button>}
       </div>
     </div>
 
-    {locked && <p className="flex items-center gap-2 text-sm text-muted-foreground">
+    {officialStatus ? <p role="status" className="text-xs text-muted-foreground">{officialStatus}</p> : locked && <p className="flex items-center gap-2 text-sm text-muted-foreground">
       <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0" /> Notas protegidas. Consulta o estado do boletim.
     </p>}
+    {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
     {!locked && !hasPublishedAssessments && !hasFinals && <p className="text-sm text-muted-foreground">
       Ainda não há avaliações publicadas neste período.
     </p>}

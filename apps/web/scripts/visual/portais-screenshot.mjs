@@ -28,6 +28,8 @@ const stories = [
   ["grade-pending", "synthetic-grade-pending", /As tuas notas/i],
   ["grade-rejected", "synthetic-grade-rejected", /As tuas notas/i],
   ["grade-empty", "synthetic-grade-empty", /As tuas notas/i],
+  ["grade-no-fee", "synthetic-grade-no-fee", /As tuas notas/i],
+  ["grade-awaiting-proof", "synthetic-grade-awaiting-proof", /As tuas notas/i],
   ["notice-info", "synthetic-notice-info", /Informação escolar/i],
   ["notice-attention", "synthetic-notice-attention", /Atenção ao prazo/i],
   ["notice-critical", "synthetic-notice-critical", /Pedido rejeitado/i],
@@ -100,6 +102,8 @@ try {
           "grade-unpaid": "Solicitar boletim",
           "grade-pending": "Comprovativo recebido",
           "grade-rejected": "Reenviar comprovativo",
+          "grade-no-fee": "Boletim indisponível",
+          "grade-awaiting-proof": "Enviar comprovativo",
         }[name];
         if (expectedState) await page.getByText(expectedState, { exact: false }).first().waitFor({ timeout: 8000 }).catch(() => {});
         await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
@@ -238,9 +242,11 @@ try {
           if (name === "grade-pending" && !metrics.bodyText.includes("Comprovativo recebido")) errors.push(`${name}: pending state missing`);
           if (name === "grade-unpaid" && !metrics.bodyText.includes("Solicitar boletim")) errors.push(`${name}: payment CTA missing`);
           if (name === "grade-rejected" && !metrics.bodyText.includes("Reenviar comprovativo")) errors.push(`${name}: resubmit action missing`);
+          if (name === "grade-no-fee" && (!metrics.bodyText.includes("Boletim indisponível") || !metrics.bodyText.includes("A escola ainda não definiu a taxa deste serviço."))) errors.push(`${name}: missing fee presentation`);
+          if (name === "grade-awaiting-proof" && !metrics.bodyText.includes("Enviar comprovativo")) errors.push(`${name}: proof action missing`);
           if (name === "grade-empty" && !metrics.bodyText.includes("Ainda não há avaliações publicadas")) errors.push(`${name}: empty state missing`);
           if (!metrics.bodyText.includes("Minhas notas")) errors.push(`${name}: grade grid missing`);
-          if (["grade-unpaid","grade-pending","grade-rejected"].includes(name) && (!metrics.bodyText.includes("Notas protegidas") || metrics.bodyText.includes("Prova trimestral"))) errors.push(`${name}: unpaid grades not protected`);
+          if (["grade-unpaid","grade-pending","grade-rejected","grade-no-fee","grade-awaiting-proof"].includes(name) && (!metrics.bodyText.includes("Notas protegidas") || metrics.bodyText.includes("Prova trimestral"))) errors.push(`${name}: unpaid grades not protected`);
         }
         if ((name.startsWith("grade-") || name.startsWith("notice-")) && metrics.nestedScrolls) errors.push(`${name}: unnecessary nested scroll`);
         report.push({ name, width, height, zoom, horizontalOverflow: metrics.horizontalOverflow, nestedScrolls: metrics.nestedScrolls, fixtureRendered: visible, output });
@@ -358,9 +364,10 @@ try {
       if (!(await grid.getByRole("button", { name: /Exibir notas indisponível até à liberação/ }).isDisabled())) {
         errors.push("grade-unpaid: published grades unexpectedly available");
       }
-      if (!(await grid.getByRole("button", { name: /Imprimir boletim indisponível até à liberação/ }).isDisabled())) {
-        errors.push("grade-unpaid: official PDF unexpectedly enabled");
-      }
+      const action = grid.getByTestId("boletim-context-action");
+      await action.getByText("Solicitar boletim", {exact:true}).waitFor();
+      if (await action.isDisabled() || await grid.getByRole("button", {name:/Descarregar boletim em PDF|Imprimir boletim indisponível/}).count()) errors.push("grade-unpaid: contextual action or PDF gate incorrect");
+      if (await page.locator("#boletim-locked").count()) errors.push("grade-unpaid: redundant bulletin card still rendered");
       await grid.getByRole("button",{name:"Ver detalhes de Matemática"}).click();
       const assessment=page.getByRole("dialog",{name:"Matemática",exact:true});
       await assessment.getByText("Consulta o estado do boletim para aceder às notas.",{exact:true}).waitFor();
