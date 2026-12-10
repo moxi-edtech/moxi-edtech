@@ -50,7 +50,7 @@ test('both actual page entry points read through role, tenant, class and assessm
 
 test('the school consultation uses a compact reading layout without misleading grade results or write CTAs', () => {
   const read = (path: string) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8');
-  const list = read('app/escola/[id]/(portal)/admin/notas/page.tsx');
+  const list = read('components/academico/GradeOverview.tsx');
   const preview = read('components/academico/ActivityPautaPreview.tsx');
   assert.match(list, /formatActivityPautaMark\(.+assessment\?\.nota_max/);
   assert.match(list, /new URLSearchParams\(\{ turma_id: nota\.turma_id, avaliacao_id: assessment\.id \}\)/);
