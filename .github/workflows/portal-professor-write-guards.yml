@@ -92,11 +92,10 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/grade-http"
           db="$(supabase status -o json | python3 -c 'import sys,json,urllib.parse; d=json.load(sys.stdin)["DB_URL"]; assert urllib.parse.urlparse(d).hostname in ("localhost","127.0.0.1","::1"); print(d)')"
-          psql "$db" -XAt -v ON_ERROR_STOP=1 -c "SELECT pg_get_functiondef('auth.uid()'::regprocedure)||';' UNION ALL SELECT pg_get_functiondef('auth.role()'::regprocedure)||';'" > "$RUNNER_TEMP/grade-original-auth.sql"
           cd "$GITHUB_WORKSPACE"
-          psql "$db" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_notas_writer_minimal.sql -f supabase/ops/tests/bootstrap_grade_period_guard.sql -f supabase/ops/tests/portal_professor_write_guards_bootstrap.sql -f supabase/migrations/20271204033000_portal_professor_write_guards.sql -f supabase/ops/tests/portal_professor_write_guards_regression.sql -f supabase/ops/tests/portal_professor_write_guards_transaction_fixture.sql -f supabase/ops/tests/portal_professor_write_guards_catalog_fixture.sql
+          psql "$db" -X -v ON_ERROR_STOP=1 -v use_real_auth=1 -f supabase/ops/tests/bootstrap_notas_writer_minimal.sql -f supabase/ops/tests/bootstrap_grade_period_guard.sql -f supabase/ops/tests/portal_professor_write_guards_bootstrap.sql -f supabase/migrations/20271204033000_portal_professor_write_guards.sql -f supabase/ops/tests/portal_professor_write_guards_regression.sql -f supabase/ops/tests/portal_professor_write_guards_transaction_fixture.sql -f supabase/ops/tests/portal_professor_write_guards_catalog_fixture.sql
           psql "$db" -X -v ON_ERROR_STOP=1 --single-transaction -f supabase/migrations/20280204064100_professor_grade_save_transaction.sql
-          psql "$db" -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/grade-original-auth.sql" -f supabase/ops/tests/portal_professor_write_guards_http_identity_fixture.sql
+          psql "$db" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/portal_professor_write_guards_http_identity_fixture.sql
       - name: Signed JWT and revocation over actual HTTP
         run: |
           cd "$RUNNER_TEMP/grade-http"
