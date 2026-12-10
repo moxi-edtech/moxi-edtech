@@ -1,0 +1,8 @@
+# Incident: subscription status leaks into school status
+2026-12-10 11:45 UTC: four Postgres STUDENT_ACCESS_UNAVAILABLE errors, correlated with 42501 in the student-access route. Installed request_liberar_acesso and student_access_identity_v1 require school status 'ativa', K12, portal enabled. Production catalog confirms one K12 school (Curtume) with status 'activa', portal enabled, and an active subscription. The Super Admin subscription PATCH handler contains two direct writes of subscription status to escolas.status. This is a concrete source of the vocabulary mismatch; historical write provenance still needs confirmation.
+
+Candidate: correct active status translation in both existing writers, validate incoming status, report the controlled RPC denial reason without printing sensitive payload. Preserve existing guards and other status mappings. No new writer or SQL migration. Do not widen school or student permissions. No fiscal changes.
+
+Existing-data recovery is a separate, authorized, audited state reconciliation: verify active institutional entitlement, correct precisely the affected school with expected current status and active subscription, preserve suspension/deletion and audit records, then retest print/WhatsApp/email with authorized roles. Do not rerun or alter historical migrations. No production writes performed.
+
+Gates: CI, authenticated Super Admin legacy receipt and reactivation transitions in staging, concurrent updates and inactive/deleted-school negatives, actual student-access HTTP with secretary/admin_financeiro. Existing legacy billing writes are not transactionally consolidated by this patch. Review remaining writers and canonical billing transitions before rollout.
