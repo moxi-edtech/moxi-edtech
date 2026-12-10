@@ -276,6 +276,8 @@ export async function validarPagamentoAction(
   aprovado: boolean, 
   mensagemSecretaria?: string
 ) {
+  const motivo=mensagemSecretaria?.trim() ?? "";
+  if(motivo.length<5 || motivo.length>500) return {success:false,error:"Informe o motivo da decisão (5 a 500 caracteres)."};
   const supabase = await createClient();
 
   try {
@@ -285,7 +287,7 @@ export async function validarPagamentoAction(
     const { data, error } = await (supabase as any).rpc("validar_lote_pagamentos", {
       p_pagamento_id: pagamentoId,
       p_aprovado: aprovado,
-      p_mensagem_secretaria: mensagemSecretaria || undefined,
+      p_mensagem_secretaria: motivo,
     });
 
     if (error) {
