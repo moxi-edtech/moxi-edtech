@@ -7,7 +7,7 @@ import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 
 const payloadSchema = z.object({
   candidatura_id: z.string().uuid(),
-  motivo: z.string().trim().max(500).optional(),
+  motivo: z.string().trim().min(5).max(500),
 })
 
 export async function POST(request: Request) {
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     const { data, error } = await supabase.rpc('admissao_revisar_documentos_reenviados', {
       p_escola_id: head.escola_id,
       p_candidatura_id: candidatura_id,
-      p_motivo: motivo ?? undefined,
+      p_motivo: motivo,
     })
 
     if (error) throw error
