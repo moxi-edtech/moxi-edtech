@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview } from '../../src/lib/academico/grade-overview';
+
+const turma = '00000000-0000-4000-a000-000000000003';
+const disciplina = '00000000-0000-4000-a000-000000000004';
+const avaliacao = '00000000-0000-4000-a000-000000000005';
+
+test('search and all filter selections round trip through next/previous page URLs', () => {
+  const scope = parseGradeOverview({ q: '  Ana da Conceição  ', turma, disciplina, periodo: '2', avaliacao, page: '2' });
+  const next = Object.fromEntries(gradeOverviewParams(scope, 3));
+  assert.deepEqual(next, { q: 'Ana da Conceição', turma, disciplina, periodo: '2', avaliacao, page: '3' });
+  assert.equal(parseGradeOverview(next).page, 3);
+  assert.equal(gradeOverviewParams(scope, 1).has('page'), false);
+});
+
+test('query validation drops malformed scope and ambiguous arrays; assessment requires a class', () => {
+  const scope = parseGradeOverview({ q: ['Ana','Bruno'], turma: 'bad', disciplina: [disciplina], periodo: '4', avaliacao, page: '-10', pageSize: '400' });
+  assert.deepEqual(scope, { q: '', turma: undefined, disciplina: undefined, periodo: undefined,
+    avaliacao: undefined, orderBy: 'recentes', dir: 'desc', page: 1, pageSize: 100 });
+  assert.equal(parseGradeOverview({q: ' *  * '}).q, '');
+  assert.equal(gradeNamePattern('Ana_%*'), String.raw`%Ana\_\%%`);
+});
+
+test('counts zero as launched, separate from exempt, null or absent grades', () => {
+  const notes = (valor: number | null, is_isento = false) => ({ notas: [{ valor, is_isento }] });
+  assert.deepEqual(gradeLaunchProgress([notes(0), notes(10), notes(null, true), notes(null), { notas: [] }]), {
+    recorded: 2, exempt: 1, pending: 2,
+  });
+  assert.deepEqual(gradeLaunchProgress([]), {recorded: 0, exempt: 0, pending: 0});
+});
+
+test('consultation uses school-scoped relations and applies filters before database pagination', () => {
+  const source = readFileSync(new URL('../../src/components/academico/GradeOverview.tsx', import.meta.url), 'utf8');
+  const pageQuery = source.slice(source.indexOf("let notes = db.from('notas')"), source.indexOf('const loadError'));
+  assert.match(pageQuery, /\.eq\('escola_id', escola\)\.eq\('matriculas\.escola_id', escola\)/);
+  assert.match(pageQuery, /\.eq\('avaliacoes\.escola_id', escola\)/);
+  assert.match(pageQuery, /if \(q\) notes = notes\.ilike\('matriculas\.alunos\.nome', gradeNamePattern\(q\)\)/);
+  assert.match(pageQuery, /if \(disciplina\) notes = notes\.eq\('avaliacoes\.turma_disciplinas\.curso_matriz\.disciplina_id', disciplina\)/);
+  assert.match(pageQuery, /if \(periodo\) notes = notes\.eq\('avaliacoes\.trimestre', periodo\)/);
+  assert.match(pageQuery, /\.range\(\(page - 1\) \* pageSize, page \* pageSize\)/);
+  assert.doesNotMatch(source, /\.insert\(|\.update\(|\.upsert\(|\.delete\(/);
+});
+
+test('both portals keep scoped notification URLs on the existing report', () => {
+  for (const portal of ['admin', 'operacoes']) {
+    const source = readFileSync(new URL(`../../src/app/escola/[id]/(portal)/${portal}/notas/page.tsx`, import.meta.url), 'utf8');
+    assert.match(source, /search\.turma_id !== undefined \|\| search\.avaliacao_id !== undefined \|\| search\.trimestre !== undefined/);
+    assert.ok(source.includes(`<ActivityPautaPreview escolaParam={id} search={search} portalBase="${portal}" />`));
+    assert.ok(source.includes(`<GradeOverview escolaParam={id} search={search} portalBase="${portal}" />`));
+  }
+});
+
+test('Direction menu exposes consultation in Académico only inside its verified school context', () => {
+  const nav = readFileSync(new URL('../../src/lib/sidebarNav.ts', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../../src/components/layout/klasse/AppShell.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /operacoes\/notas", label: "Gestão de Notas", requiresDirectionScope: true/);
+  assert.match(shell, /showDirectionLinks = preservesDirectionContext\(safePathname, directionScope, presentationActor\)/);
+  assert.match(shell, /!child.requiresDirectionScope \|\| showDirectionLinks/);
+});
