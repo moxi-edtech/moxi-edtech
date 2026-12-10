@@ -88,7 +88,7 @@ function formatCode(value: unknown): string | null {
   const text = formatValue(value);
   if (!text) return null;
   const key = text.toLowerCase();
-  if (Object.hasOwn(namedCodeLabels, key)) return namedCodeLabels[key];
+  if (Object.prototype.hasOwnProperty.call(namedCodeLabels, key)) return namedCodeLabels[key];
   const normalized = text.replace(/_/g, " ").replace(/\s+/g, " ").trim();
   return /^[A-Z\d _-]+$/.test(text) && !text.includes("_")
     ? normalized

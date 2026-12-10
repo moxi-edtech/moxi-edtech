@@ -140,7 +140,8 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
       .eq('escola_id', escolaId).eq('avaliacao_id', selected.id).in('matricula_id', visible.map(row => row.id))
       : { data: [], error: null };
     if (notes.error) return unavailable('Não foi possível carregar as notas desta avaliação.');
-    const byMatricula = new Map((notes.data ?? []).map((row: Mark) => [row.matricula_id, row]));
+    const byMatricula = new Map<string, Mark>();
+    for (const row of notes.data ?? []) byMatricula.set(row.matricula_id, row);
     tableRows = visible.map(row => ({
       key: row.id, aluno: row.aluno, assessment: selected,
       grade: byMatricula.get(row.id) ?? { matricula_id: row.id, avaliacao_id: selected.id, valor: null },
