@@ -13,12 +13,13 @@ export const dynamic = "force-dynamic";
 const Body = z.object({
   from_session_id: z.string().uuid(),
   to_session_id: z.string().uuid(),
+  expected_plan_rev: z.number().int().nonnegative(),
   readjust_percent: z.number().min(0).max(500).default(0),
 });
 
 type LooseRpcResult = {
   data: unknown;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 };
 
 export async function POST(request: Request) {
@@ -90,18 +91,22 @@ export async function POST(request: Request) {
     const before = await countSessionRecords(parsed.data.to_session_id, null);
     const expected = await countSessionRecords(parsed.data.from_session_id, sourceSession?.ano ?? null);
 
-    const { data, error } = await rpcLoose("clone_academic_structure_v2", {
+    const { data, error } = await rpcLoose("klasse_clone_academic_structure_v3", {
       p_escola_id: escolaId,
       p_from_session_id: parsed.data.from_session_id,
       p_to_session_id: parsed.data.to_session_id,
-      p_readjust_percent: parsed.data.readjust_percent
+      p_readjust_percent: parsed.data.readjust_percent,
+      p_expected_plan_rev: parsed.data.expected_plan_rev
     });
 
     if (error) {
       console.error("[CLONE-STRUCTURE] Erro na RPC:", error.message);
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: false, code: error.message, error: error.code === "PT409"
+        ? "Confirme o rascunho, o calendário e os currículos publicados do próximo ano; actualize a preparação."
+        : "Não foi possível preparar o próximo ano." }, { status: error.code === "PT409" ? 409 : error.code === "42501" ? 403 : 400 });
     }
 
+    if (!(data as { ok?: boolean } | null)?.ok) return NextResponse.json({ ok: false, error: "Preparação não confirmada." }, { status: 409 });
     const after = await countSessionRecords(parsed.data.to_session_id, null);
     const created = {
       turmas: Math.max(0, after.turmas - before.turmas),
@@ -116,7 +121,7 @@ export async function POST(request: Request) {
       disciplinas: Math.min(before.disciplinas, after.disciplinas),
     };
     const divergent = {
-      turmas: Math.max(0, expected.turmas - after.turmas),
+      turmas: parsed.data.expected_plan_rev > 0 ? 0 : Math.max(0, expected.turmas - after.turmas),
       precos: Math.max(0, expected.precos - after.precos),
       periodos: Math.max(0, expected.periodos - after.periodos),
       disciplinas: Math.max(0, expected.disciplinas - after.disciplinas),

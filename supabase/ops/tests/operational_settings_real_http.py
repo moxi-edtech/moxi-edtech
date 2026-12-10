@@ -31,7 +31,7 @@ def actor(role, school):
     ok(http("/auth/v1/signup",anon,{"email":email,"password":password}))
     session=ok(http("/auth/v1/token?grant_type=password",anon,{"email":email,"password":password}))
     uid=str(uuid.UUID(session["user"]["id"]))
-    sql(f"INSERT INTO public.escola_users VALUES('{school}','{uid}','{role}')")
+    sql(f"INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('{school}','{uid}','{role}'); INSERT INTO public.profiles(user_id) VALUES('{uid}')")
     return uid,session["access_token"]
 def rpc(name, token, body):
     return http("/rest/v1/rpc/"+name,token,body)
@@ -86,21 +86,32 @@ opened=ok(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
 assert opened["janela_agendada"] and not opened["rematriculas_abertas"],opened
 assert sql(f"SELECT config_portal_admissao->>'ano_letivo_formais_aberto' FROM public.escolas WHERE id='{school}'")=="2027"
 print("PASS: signed intake and scheduled window")
+baseline=json.loads(sql(f"SELECT config_portal_admissao FROM public.escolas WHERE id='{school}'"))
+next_config={**baseline,"public_admission_cutover":{"year":2027,"starts_on":(now+timedelta(days=30)).date().isoformat()}}
+write={"p_escola_id":school,"p_action":"config","p_payload":next_config,"p_expected":baseline}
+assert ok(rpc("klasse_governance_write_v1",director,write))["config"]==next_config
+assert rpc("klasse_governance_write_v1",director,write)[0]==409
+deny(http(f"/rest/v1/escolas?id=eq.{school}",director,{"config_portal_admissao":baseline},method="PATCH"))
+assert ok(rpc("klasse_abrir_ingresso_proximo_ano_v1",director,intake))["candidaturas_agendadas"]
+assert json.loads(sql(f"SELECT config_portal_admissao FROM public.escolas WHERE id='{school}'"))==next_config
+print("PASS: signed canonical writer, stale CAS, direct write denial and schedule preservation")
+
 
 class_id,course,classe,subject,curriculum,matrix,link,professor_id,assessment=map(ident,range(201,210))
 sql(f"""INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id) VALUES('{class_id}','{school}','{course}','{classe}','{year}',2026,'{year}');
 INSERT INTO public.disciplinas_catalogo VALUES('{subject}','{school}','Matematica');
-INSERT INTO public.curso_curriculos VALUES('{curriculum}','{school}','{year}','published');
+INSERT INTO public.curso_curriculos(id,escola_id,ano_letivo_id,status) VALUES('{curriculum}','{school}','{year}','published');
 INSERT INTO public.curso_matriz VALUES('{matrix}','{school}','{curriculum}','{subject}','{subject}',true,'{course}','{classe}');
 INSERT INTO public.professores VALUES('{professor_id}','{school}','{teacher_id}');
 INSERT INTO public.turma_disciplinas VALUES('{link}','{school}','{class_id}','{matrix}','{subject}','{professor_id}');
 INSERT INTO public.avaliacoes VALUES('{assessment}','{school}','{link}',1);
-INSERT INTO public.periodos_letivos VALUES('{school}','{year}','TRIMESTRE',1,current_date-60,current_date-1,now()-interval '1 day');""")
+INSERT INTO public.periodos_letivos(escola_id,ano_letivo_id,tipo,numero,data_inicio,data_fim,trava_notas_em) VALUES('{school}','{year}','TRIMESTRE',1,current_date-60,current_date-1,now()-interval '1 day');""")
 now=datetime.now(timezone.utc)
 grant={"escola_id":school,"turma_id":class_id,"disciplina_id":subject,"disciplina_catalogo_id":subject,"trimestre":1,"user_id":teacher_id,"motivo":"Rectificacao autorizada","expira_em":(now+timedelta(hours=4)).isoformat(),"criado_por":director_id,"solicitado_por":None,"aprovado_por":director_id,"decidido_em":now.isoformat(),"ano_letivo_id":year,"status":"APROVADO","decisao_motivo":"Rectificacao autorizada"}
 path="/rest/v1/excecoes_pauta"
 deny(http(path,teacher,{**grant,"criado_por":teacher_id,"aprovado_por":teacher_id}))
 deny(http(path,director,{**grant,"user_id":foreign_id}))
+deny(http(path,director,{**grant,"decisao_motivo":None}))
 row=ok(http(path,director,grant))[0]
 items=ok(http(path+"?id=eq."+row["id"],teacher,method="GET"))
 assert len(items)==1 and items[0]["user_id"]==teacher_id

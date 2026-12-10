@@ -59,6 +59,20 @@ test('public scheduling writes the existing school settings, not the school year
   assert.doesNotMatch(config, /rematricula_janelas|\.update\(\{\s*ativo:/);
   assert.match(legacy, /klasse_abrir_ingresso_proximo_ano_v1/);
   assert.doesNotMatch(legacy, /db\.from\("escolas"\)\.update|windowMutation/);
-  assert.match(config, /filter\('config_portal_admissao', 'eq', JSON\.stringify\(expected\)\)/);
-  assert.match(config, /ano_letivo_admissoes: newCutover\?\.year/);
+  assert.match(config, /rpc\('klasse_governance_write_v1'/);
+  assert.match(config, /p_expected: escola.config_portal_admissao/);
+  assert.doesNotMatch(config, /ano_letivo_admissoes: newCutover\?\.year/);
+});
+
+test('scheduled policy preserves pre-candidature and explicitly closed intake before midnight', () => {
+  const pre = { ...planned, modo_portal_admissoes: 'pre_candidatura_proximo_ano' };
+  assert.equal(resolvePublicAdmissionCycle(pre, 2026, 2026, justBefore).pre, true);
+  assert.equal(resolvePublicAdmissionCycle(pre, 2026, 2026, justBefore).open, false);
+  assert.equal(resolvePublicAdmissionCycle(pre, 2026, 2026, startsAt).open, true);
+  const closed = { ...planned, ano_letivo_admissoes: 2027 };
+  assert.equal(resolvePublicAdmissionCycle(closed, 2026, 2026, justBefore).open, false);
+  assert.equal(resolvePublicAdmissionCycle(closed, 2026, 2026, startsAt).open, true);
+  const stale = { ...pre, ano_letivo_admissoes: 2029 };
+  assert.equal(resolvePublicAdmissionCycle(stale, 2028, 2028, startsAt).pre, true);
+  assert.equal(resolvePublicAdmissionCycle(stale, 2028, 2028, startsAt).cutover, null);
 });

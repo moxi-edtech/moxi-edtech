@@ -77,7 +77,7 @@ export async function GET(request: Request) {
       : {};
     const publicCycle = resolvePublicAdmissionCycle(config, Number.isInteger(currentYear) && currentYear >= 2000 && currentYear <= 2100 ? currentYear : null, undefined, now);
     const mode = publicCycle.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
-    const formalAdmissionsOpen = nextYear !== null && publicCycle.open && publicCycle.year === nextYear;
+    const formalAdmissionsOpen = nextYear !== null && publicCycle.open && publicCycle.year === nextYear && (!publicCycle.cutover || Boolean(readinessResult?.data?.ok && readinessResult?.data?.badges?.curriculo_published_ok && readinessResult?.data?.badges?.turmas_ok && readinessResult?.data?.badges?.precos_ok));
     const publicAdmissionScheduled = nextYear !== null && publicCycle.cutover?.year === nextYear && !formalAdmissionsOpen;
     const readiness = readinessResult?.data ?? null;
     const readinessOk = Boolean(readiness?.ok && readiness?.badges?.curriculo_published_ok && readiness?.badges?.turmas_ok && readiness?.badges?.precos_ok);
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
     if (error || !data?.ok) {
       console.error("[proximo-ano] atomic intake failed", error);
       if (error?.code === "PGRST202" || error?.code === "42883") return NextResponse.json({ok:false,error:"A abertura conjunta está temporariamente indisponível. Nenhuma alteração foi guardada."},{status:503});
-      const status = error?.code === "42501" ? 403 : error?.code === "22023" ? 400 : ["23514","23505","40001"].includes(error?.code ?? "") ? 409 : 500;
+      const status = error?.code === "42501" ? 403 : error?.code === "22023" ? 400 : ["23514","23505","40001","PT409"].includes(error?.code ?? "") ? 409 : 500;
       return NextResponse.json({ok:false,error:status === 403 ? "Não tem autorização para abrir esta janela." : status === 400 ? "Confirme o ano e as datas da janela." : status === 409 ? "Os requisitos ou a janela mudaram. Actualize o estado e tente novamente." : "Não foi possível confirmar a abertura. Consulte o estado antes de repetir."},{status});
     }
     return NextResponse.json(data);

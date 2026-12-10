@@ -256,3 +256,12 @@ CREATE FUNCTION public.remediate_cutover_gaps(uuid,text,boolean) RETURNS jsonb L
 GRANT EXECUTE ON FUNCTION public.fix_academic_session_ids(uuid),public.remediate_cutover_gaps(uuid,text,boolean) TO authenticated;
 \ir ../../migrations/20280130000000_academic_support_authority.sql
 NOTIFY pgrst,'reload schema';
+
+-- Dependencies for the fifth and sixth incremental migrations.
+ALTER TABLE public.escola_users ADD COLUMN role text, ADD COLUMN tenant_type text DEFAULT 'k12';
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz);
+CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid);
+CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,ano_letivo_id uuid);
+ALTER TABLE public.escolas ADD COLUMN status text DEFAULT 'ativa';
+ALTER TABLE public.rematricula_janelas ADD COLUMN observacao text, ADD COLUMN created_at timestamptz DEFAULT now();
+\ir operational_governance_class_fixture.sql

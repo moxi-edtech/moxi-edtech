@@ -110,7 +110,7 @@ export default function FluxosConfiguracaoPage() {
       }
       payload = {
         ...payload,
-        modo_portal_admissoes: draft.modo_portal_admissoes,
+        ...(!scheduled && !receivingNext ? { modo_portal_admissoes: draft.modo_portal_admissoes } : {}),
         reserva_expiracao_horas: draft.reserva_expiracao_horas,
         pendencia_sla_horas: draft.pendencia_sla_horas,
         documentos_admissao_catalogo: catalog,

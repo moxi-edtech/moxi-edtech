@@ -1,3 +1,4 @@
+import { enforceScheduledAdmissionReadiness } from "@/lib/admissoes/public-cycle-server";
 // apps/web/src/app/api/public/admissoes/[escolaSlug]/candidatar/route.ts
 import { initialAdmissionState } from "@/lib/admissoes/admission-state";
 import { NextRequest, NextResponse } from "next/server";
@@ -249,7 +250,7 @@ export async function POST(
       .order("ativo", { ascending: false }).order("ano", { ascending: false }).limit(1).maybeSingle();
     if (activeYearError) throw activeYearError;
     const actualYear = activeYearRow?.ativo ? activeYearRow.ano : null;
-    const intake = resolvePublicAdmissionCycle(escolaConfig.config_portal_admissao, actualYear, activeYearRow?.ano ?? null);
+    const intake = await enforceScheduledAdmissionReadiness(supabase, escolaId, resolvePublicAdmissionCycle(escolaConfig.config_portal_admissao, actualYear, activeYearRow?.ano ?? null));
     const isPreCandidatura = intake.pre;
     const modoPortalAdmissoes = isPreCandidatura ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
     const anoLetivo = isPreCandidatura ? null : intake.year;

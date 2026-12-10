@@ -185,15 +185,19 @@ export function resolvePublicAdmissionCycle(
   now: number = Date.now(),
 ) {
   const cutover = readPublicAdmissionCutover(config);
-  if (cutover) {
-    const startsAt = admissionCutoverTimestamp(cutover.starts_on);
-    const switched = activeYear !== null && cutover.year === activeYear + 1 &&
-      startsAt !== null && now >= startsAt;
-    const year = switched ? cutover.year : activeYear;
-    return { year, open: year !== null, pre: false, cutover };
-  }
-  const year = getAnoLetivoAdmissoesFromConfig(config, fallbackYear);
+  const configuredYear = getAnoLetivoAdmissoesFromConfig(config, fallbackYear);
   const pre = getModoPortalAdmissoesFromConfig(config) === "pre_candidatura_proximo_ano";
-  const open = !pre && isFormalAdmissionYearOpen(year, getAnoLetivoFormaisAbertasFromConfig(config), activeYear);
-  return { year, open, pre, cutover: null };
+  const explicitlyOpen = getAnoLetivoFormaisAbertasFromConfig(config);
+  const open = !pre && isFormalAdmissionYearOpen(configuredYear, explicitlyOpen, activeYear);
+  // A future schedule overlays the saved policy only when its date arrives.
+  // It cannot silently reopen admissions or discard pre-candidature beforehand.
+  if (cutover && activeYear !== null && cutover.year >= activeYear && cutover.year <= activeYear + 1) {
+    const startsAt = admissionCutoverTimestamp(cutover.starts_on);
+    if (startsAt !== null && now >= startsAt) {
+      return { year: cutover.year, open: true, pre: false, cutover };
+    }
+    return { year: configuredYear, open, pre, cutover };
+  }
+  // A completed schedule from an older year cannot become a permanent override.
+  return { year: configuredYear, open, pre, cutover: null };
 }

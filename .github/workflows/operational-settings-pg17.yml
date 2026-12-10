@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'supabase/ops/candidates/operational_settings_*.sql'
+      - 'supabase/ops/candidates/operational_governance_*.sql'
+      - 'supabase/ops/tests/operational_governance_*'
+      - 'supabase/migrations/*_operational_governance_authority.sql'
       - 'supabase/ops/candidates/operational_intake_public_cutover.sql'
       - 'supabase/ops/candidates/operational_next_year_class_plan.sql'
       - 'supabase/ops/tests/operational_class_plan_concurrency.py'
@@ -41,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract: [family_lookup, family_batch, intake, intake_public_cutover, admin_exception]
+        contract: [family_lookup, family_batch, intake, intake_public_cutover, admin_exception, governance_writer]
     services:
       postgres:
         image: postgres:17
@@ -65,7 +68,36 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
-          psql -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/operational_settings_${CONTRACT}_pg17.sql"
+          if [ "$CONTRACT" = governance_writer ]; then
+            psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_governance_writer_pg17.sql
+          else
+            psql -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/operational_settings_${CONTRACT}_pg17.sql"
+          fi
           if [ "$CONTRACT" = "intake_public_cutover" ]; then
             python3 supabase/ops/tests/operational_class_plan_concurrency.py
           fi
+
+  ordered-incremental-sequence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_bootstrap
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: operational_sequence_fixture
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U fixture_bootstrap -d operational_sequence_fixture" --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: fixture_bootstrap
+      PGPASSWORD: fixture-only
+      PGDATABASE: operational_sequence_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install six increments with restricted auth privileges and verify behavior
+        run: bash supabase/ops/tests/operational_governance_sequence_pg17.sh

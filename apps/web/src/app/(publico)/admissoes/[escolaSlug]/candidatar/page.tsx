@@ -1,3 +1,4 @@
+import { enforceScheduledAdmissionReadiness } from "@/lib/admissoes/public-cycle-server";
 // apps/web/src/app/(publico)/admissoes/[escolaSlug]/page.tsx
 import { notFound } from "next/navigation";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -149,7 +150,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
 
   const anosLetivos = Array.isArray(anosRes.data) ? anosRes.data : [];
   const actualYear = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
-  const intake = resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, actualYear, actualYear ?? anosLetivos[0]?.ano ?? null);
+  const intake = await enforceScheduledAdmissionReadiness(supabase, escolaRes.data.id, resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, actualYear, actualYear ?? anosLetivos[0]?.ano ?? null));
   const activeAno = intake.year;
   const selectedAnoLetivo = anosLetivos.find((ano) => ano.ano === activeAno) ?? null;
   const isPreCandidatura = intake.pre;

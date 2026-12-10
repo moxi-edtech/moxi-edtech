@@ -220,6 +220,10 @@ export async function PATCH(request: Request) {
       }
     }
 
+    if (agendar_proximo_ano !== undefined && (abrir_admissoes_formais !== undefined || ano_letivo_admissoes !== undefined || modo_portal_admissoes !== undefined)) {
+      return NextResponse.json({ error: 'Guarde o agendamento e as regras em operações separadas.' }, { status: 400 })
+    }
+
     const currentConfig = isJsonObject(escola.config_portal_admissao) ? escola.config_portal_admissao : {}
     const activeScope = await resolveAnoLetivoScope(supabase, escolaId)
     const operationalYear = activeScope?.ano ?? null
@@ -303,8 +307,8 @@ export async function PATCH(request: Request) {
       ...(abrir_admissoes_formais !== undefined
         ? { ano_letivo_formais_aberto: confirmedOpenYear }
         : {}),
-      ...((agendar_proximo_ano != null || (agendar_proximo_ano === null && existingCutover))
-        ? { public_admission_cutover: newCutover, ano_letivo_admissoes: newCutover?.year ?? null, ano_letivo_formais_aberto: null, modo_portal_admissoes: 'ingresso_imediato' }
+      ...(agendar_proximo_ano !== undefined
+        ? { public_admission_cutover: newCutover }
         : {}),
     }
 
@@ -312,17 +316,18 @@ export async function PATCH(request: Request) {
       nextConfig.documentos_admissao_catalogo = [...DEFAULT_DOCUMENTOS_ADMISSAO] as unknown as Json
     }
 
-    const update = supabase
-      .from('escolas')
-      .update({ config_portal_admissao: nextConfig })
-      .eq('id', escolaId)
-    const expected = escola.config_portal_admissao
-    const { data: savedSchool, error: updateError } = await (expected === null
-      ? update.is('config_portal_admissao', null)
-      : update.filter('config_portal_admissao', 'eq', JSON.stringify(expected)))
-      .select('id').maybeSingle()
-    if (updateError) throw updateError
-    if (!savedSchool) return NextResponse.json({ error: 'A configuração mudou. Actualize a página antes de repetir.' }, { status: 409 })
+    const { data: saved, error: updateError } = await (supabase as any).rpc('klasse_governance_write_v1', {
+      p_escola_id: escolaId, p_action: 'config', p_payload: nextConfig,
+      p_expected: escola.config_portal_admissao,
+    })
+    if (updateError || !saved?.ok) {
+      const status = updateError?.code === '42501' ? 403 :
+        ['PT409','40001','23505'].includes(updateError?.code ?? '') ? 409 :
+        ['22023','22P02','22007','22008'].includes(updateError?.code ?? '') ? 400 : 503
+      return NextResponse.json({ error: status === 403 ? 'Sem autorização para alterar a configuração.' :
+        status === 409 ? 'A configuração ou os requisitos mudaram. Actualize a página antes de repetir.' :
+        status === 400 ? 'Confirme as regras e as datas indicadas.' : 'Não foi possível guardar as regras.' }, { status })
+    }
 
     const fallbackAnoLetivo = activeScope
 

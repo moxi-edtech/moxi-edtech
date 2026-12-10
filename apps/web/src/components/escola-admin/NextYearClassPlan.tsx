@@ -8,6 +8,7 @@ import { CLASS_PLAN_SHIFTS, classPlanKey, type ClassPlanClass, type ClassPlanRow
 type Plan = {
   ano: number;
   rev: number;
+  applied_rev?: number | null;
   turmas: ClassPlanRow[];
   opcoes: ClassPlanClass[];
   modelos: ClassPlanRow[];
@@ -84,7 +85,7 @@ export default function NextYearClassPlan({ escolaParam }: { escolaParam: string
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!plan || saving) return;
+    if (!plan || saving || plan.applied_rev) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -109,7 +110,7 @@ export default function NextYearClassPlan({ escolaParam }: { escolaParam: string
     <section className="mx-auto w-full max-w-6xl space-y-5">
       <header>
         <h1 className="text-2xl font-bold text-foreground">Preparar turmas</h1>
-        {plan && <p className="mt-1 text-sm text-muted-foreground">{plan.ano}/{plan.ano + 1} · Rascunho</p>}
+        {plan && <p className="mt-1 text-sm text-muted-foreground">{plan.ano}/{plan.ano + 1} · {plan.applied_rev ? "Aplicado" : "Rascunho"}</p>}
       </header>
       {loading && <p role="status" className="text-sm text-muted-foreground">A carregar…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -118,11 +119,11 @@ export default function NextYearClassPlan({ escolaParam }: { escolaParam: string
         <form onSubmit={save} className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {plan.modelos.length > 0 && (
-              <Button type="button" variant="outline" disabled={saving} onClick={copyCurrent}>
+              <Button type="button" variant="outline" disabled={saving || Boolean(plan.applied_rev)} onClick={copyCurrent}>
                 <Copy size={16} aria-hidden /> Copiar do ano actual
               </Button>
             )}
-            <Button type="button" variant="outline" disabled={saving || !plan.opcoes.length || entries.length >= 300}
+            <Button type="button" variant="outline" disabled={saving || Boolean(plan.applied_rev) || !plan.opcoes.length || entries.length >= 300}
               onClick={() => change([...entries, makeEntry({ classe_id: "", nome: "", turno: "Manhã", sala: "", vagas: 0 })])}>
               <Plus size={16} aria-hidden /> Adicionar turma
             </Button>
@@ -133,7 +134,7 @@ export default function NextYearClassPlan({ escolaParam }: { escolaParam: string
             </p>
           )}
           {entries.map(({ key, row }, index) => (
-            <fieldset key={key} disabled={saving} className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-card p-3 lg:grid-cols-[2fr_1fr_1fr_1fr_0.7fr_auto]">
+            <fieldset key={key} disabled={saving || Boolean(plan.applied_rev)} className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-card p-3 lg:grid-cols-[2fr_1fr_1fr_1fr_0.7fr_auto]">
               <legend className="sr-only">Turma {index + 1}</legend>
               <label className="col-span-2 text-sm lg:col-span-1">Curso e classe
                 <select className={inputStyle} required value={row.classe_id} onChange={(e) => update(key, { classe_id: e.target.value })}>
@@ -163,7 +164,7 @@ export default function NextYearClassPlan({ escolaParam }: { escolaParam: string
             </fieldset>
           ))}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={!dirty || saving}>{saving ? "A guardar…" : "Guardar rascunho"}</Button>
+            <Button type="submit" disabled={!dirty || saving || Boolean(plan.applied_rev)}>{saving ? "A guardar…" : "Guardar rascunho"}</Button>
             {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
           </div>
         </form>

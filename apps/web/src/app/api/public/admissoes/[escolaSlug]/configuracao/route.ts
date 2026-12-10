@@ -1,3 +1,4 @@
+import { enforceScheduledAdmissionReadiness } from "@/lib/admissoes/public-cycle-server";
 // apps/web/src/app/api/public/admissoes/[escolaSlug]/configuracao/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -59,7 +60,7 @@ export async function GET(
     if (anosRes.error || cursosRes.error || classesRes.error) throw new Error("Oferta académica indisponível");
     const anosLetivos = Array.isArray(anosRes.data) ? anosRes.data : [];
     const active = anosLetivos.find(ano => ano.ativo)?.ano ?? null;
-    const intake = resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, active, active ?? anosLetivos[0]?.ano ?? null);
+    const intake = await enforceScheduledAdmissionReadiness(supabase, escolaId, resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, active, active ?? anosLetivos[0]?.ano ?? null));
     const selectedAnoLetivo = anosLetivos.find(ano => ano.ano === intake.year) ?? null;
     const modoPortalAdmissoes = intake.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
     const formalAberto = intake.pre || (intake.open && selectedAnoLetivo !== null);

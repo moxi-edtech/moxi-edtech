@@ -15,10 +15,11 @@ test("family lookups remain scoped and distinguish search and suggestion errors"
 
 test("window updates preserve false and check effective dates and versions", () => {
   const route = source("app/api/secretaria/rematricula/janelas/route.ts");
-  assert.match(route, /patch\[key\] = parsed\.data\[key\] === "" \? null : parsed\.data\[key\]/);
+  assert.match(route, /klasse_governance_write_v1/);
   assert.match(route, /assertWindowDates\(parsed\.data\.data_inicio \?\? existingWindow\.data_inicio, parsed\.data\.data_fim \?\? existingWindow\.data_fim\)/);
-  assert.match(route, /\.eq\("updated_at", parsed\.data\.expected_updated_at\)/);
-  assert.match(route, /\.eq\("updated_at", existingWindow\.updated_at\)/);
+  assert.match(route, /parsed\.data\.expected_updated_at \?\? existingWindow\.updated_at/);
+  assert.doesNotMatch(route, /\.from\("rematricula_janelas"\)\s*\.(insert|update|delete)\(/);
+
 });
 
 test("intake distinguishes scheduled and partial openings", () => {

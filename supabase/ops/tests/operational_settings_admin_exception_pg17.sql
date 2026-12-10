@@ -11,9 +11,18 @@ CREATE SCHEMA cc_security;
 CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT true$$;
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT current_setting('request.jwt.claim.live',true)='yes'$$;
 \ir ../candidates/operational_settings_admin_exception.sql
+DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF; END $$;
+\ir ../candidates/operational_governance_decision_reason.sql
 SELECT set_config('request.jwt.claim.live','yes',false);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000101',false);
 SET ROLE authenticated;
+DO $$ BEGIN
+ BEGIN
+ INSERT INTO public.excecoes_pauta(escola_id,turma_id,disciplina_id,disciplina_catalogo_id,trimestre,user_id,motivo,expira_em,criado_por,solicitado_por,aprovado_por,decidido_em,ano_letivo_id,status,decisao_motivo)
+ VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000001501','00000000-0000-4000-8000-000000001401','00000000-0000-4000-8000-000000001401',1,'00000000-0000-4000-8000-000000000102','Rectificação autorizada',now()+interval '4 hours',auth.uid(),NULL,auth.uid(),now(),'00000000-0000-4000-8000-000000001201','APROVADO',NULL);
+ RAISE EXCEPTION 'FAIL: missing approval reason accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
 INSERT INTO public.excecoes_pauta(escola_id,turma_id,disciplina_id,disciplina_catalogo_id,trimestre,user_id,motivo,expira_em,criado_por,solicitado_por,aprovado_por,decidido_em,ano_letivo_id,status,decisao_motivo)
 VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000001501','00000000-0000-4000-8000-000000001401','00000000-0000-4000-8000-000000001401',1,'00000000-0000-4000-8000-000000000102','Rectificação autorizada',now()+interval '4 hours',auth.uid(),NULL,auth.uid(),now(),'00000000-0000-4000-8000-000000001201','APROVADO','Rectificação autorizada');
 DO $$ BEGIN
