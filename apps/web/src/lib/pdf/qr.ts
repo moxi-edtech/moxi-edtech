@@ -1,20 +1,32 @@
-import { PDFDocument } from "pdf-lib";
+import { rgb, type PDFPage } from "pdf-lib";
+import qrCode from "qr.js";
 
 type SignatureLineOptions = {
   signerName?: string | null;
   signerRole?: string | null;
 };
 
-export async function createQrImage(pdfDoc: PDFDocument, url: string) {
-  const qrUrl = `https://quickchart.io/qr?text=${encodeURIComponent(url)}&margin=1&size=240`;
-  const response = await fetch(qrUrl);
-  if (!response.ok) {
-    throw new Error(`Falha ao gerar QR code: ${response.status}`);
+/** Render a vector QR locally. Four-module quiet zone; no network or raster decoder. */
+export function drawValidationQr(page: PDFPage, url: string, x: number, y: number, size: number) {
+  const matrix = qrCode(url).modules;
+  const count = matrix.length;
+  const quiet = 4;
+  const unit = size / (count + 2 * quiet);
+  const white = rgb(1, 1, 1), black = rgb(0, 0, 0);
+  page.drawRectangle({ x, y, width: size, height: size, color: white });
+  for (let row = 0; row < count; row++) {
+    // Draw contiguous runs to reduce PDF operators.
+    for (let col = 0; col < count;) {
+      if (!matrix[row][col]) { col++; continue; }
+      const start = col++;
+      while (col < count && matrix[row][col]) col++;
+      page.drawRectangle({
+        x: x + (quiet + start) * unit,
+        y: y + (quiet + count - row - 1) * unit,
+        width: (col - start) * unit, height: unit, color: black,
+      });
+    }
   }
-
-  const buffer = await response.arrayBuffer();
-  const imageBytes = new Uint8Array(buffer);
-  return pdfDoc.embedPng(imageBytes);
 }
 
 export function buildSignatureLine({ signerName, signerRole }: SignatureLineOptions) {

@@ -38,7 +38,7 @@ function StepIndicator({ step, labels }: { step: number; labels: string[] }) {
 
 
 export type CreatedTeacherCredentials={email:string;senha:string};
-export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,onCreated}:{escolaId:string;disciplinasCatalogo:{id:string;nome:string}[];onCreated:(creds:CreatedTeacherCredentials|null,delivered:boolean)=>void|Promise<void>}){
+export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,onCreated}:{escolaId:string;disciplinasCatalogo:{id:string;nome:string}[];onCreated:(creds:CreatedTeacherCredentials|null,delivered:boolean,userId:string|null)=>void|Promise<void>}){
  const [notice,setNotice]=useState<{message:string;type:"success"|"error"}|null>(null);
  const submitting=useRef(false);
  const showToast=(message:string,type:"success"|"error")=>setNotice({message,type});
@@ -99,7 +99,7 @@ export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,on
       setTeacherForm(TEACHER_FORM_DEFAULT)
       setTeacherWorkload(DEFAULT_TEACHER_WORKLOAD)
       setTeacherStep(0)
-      await onCreated(creds, json?.emailStatus?.ok === true)
+      await onCreated(creds, json?.emailStatus?.ok === true, typeof json.userId === "string" ? json.userId : null)
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao criar professor", "error") }
     finally { submitting.current=false;setTeacherSubmitting(false) }
   }

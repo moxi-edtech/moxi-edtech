@@ -1,8 +1,36 @@
 # KLASSE — Engineering Agents Contract
 > Versão: 2.0.0
-> Hash de versão: verificar com `sha256sum agents/ENGINEERING_AGENTS_CONTRACT.md`
+> Hash de versão: verificar com `sha256sum AGENTS.md`
 > Precedência: este ficheiro tem autoridade sobre qualquer opinião de agente, dev, ou atalho técnico.
 > Última revisão: 2026-02-24
+
+---
+
+## Doutrina de produto e arquitectura — obrigatória antes de codar
+
+**KLASSE é uma plataforma institucional única: modular na engenharia, unificada na experiência.** A escola não deve sentir que opera quinze sistemas. Construir com disciplina enterprise e operar com eficiência de startup. Esta doutrina complementa, nunca substitui, os controlos, gates, excepções e regras de evidência abaixo. Precedência interna: as restrições de segurança, fiscais, operacionais e autorizações explícitas permanecem vinculantes; em conflito, parar e explicar.
+
+### Protocolo de entrada (qualquer agente, sessão, issue, PR, handoff ou revisão)
+1. Ler este contrato completo e `docs/product/graciosidade.md`; identificar regras mais específicas do domínio e restrições do utilizador.
+2. Verificar branch, HEAD, base, PRs relacionadas, escopo e estado real. Em branch antiga, consultar também o AGENTS.md da main actual; não fazer merge/rebase nem sobrescrever trabalho alheio sem necessidade/autorização. Não tratar handoff antigo como estado actual.
+3. Inventariar o fluxo canónico: UI, leitor, escritor, RPC/RLS, modelo de dados, componentes, jobs, testes e dependências. Antes de criar, demonstrar a lacuna com caminhos e contratos; preferir evolução incremental e reutilização.
+4. Definir critérios verificáveis para segurança, UX, concorrência, desempenho e custos proporcionais ao escopo. Se evidência faltar, declarar pendência, não PASS.
+5. Implementar apenas o delta necessário; testar, rever efeitos transversais e registar resultados e limitações no PR/handoff. Não abrir refactorizações paralelas por estética ou reorganização de pastas.
+
+### Princípios de implementação
+- **Fronteiras modulares:** domínio proprietário dos invariantes; dependências explícitas, contratos estáveis, serviços e componentes transversais partilhados. Não confundir modularidade com microserviços, múltiplas bases ou deploys separados. Preservar monólito modular enquanto fizer sentido económico.
+- **Canonical-first / Single Writer:** um contrato efectivo por operação de negócio, com leitores e interfaces reutilizáveis. Não duplicar filas, fontes de verdade, tabelas espelhadas, regras, formulários ou canais de eventos sem necessidade demonstrada. Migração de autoridade exige compatibilidade e cutover verificável, nunca duas autoridades concorrentes.
+- **Identity-first:** identidade, vínculo, papel, capacidade, escopo e delegação são conceitos distintos. Director-Geral com autoridade transversal na própria escola, preservando invariantes e segregação de funções; Super Admin separado. Não antecipar a activação do KLASSE ID: preservar autoridade instalada até cutover homologado. APIs, RPCs, RLS, Storage e Realtime aplicam o isolamento efectivo; menus e JWT metadata manipulável não são autorização. Actor derivado de sessão válida, mínimo privilégio, revogação comprovada.
+- **Decisões e auditoria:** fila transversal de aprovações reutiliza escritores dos domínios; motivo obrigatório em aprovação, rejeição e revogação; evento append-only na mesma transacção, actor, cargo, escola, motivo, antes/depois. Preservar regras específicas, idempotência e concorrência; nenhum bypass administrativo genérico. Não afirmar imutabilidade sem testar ACL/RLS/escritores.
+- **Experiência unificada:** composição por rotina e capacidade, não pela arquitectura interna. Reutilizar design tokens, shell, componentes e padrão de Graciosidade. Preservar contexto de escola/ano/actor e trabalho; mostrar estados reais, próxima acção e recuperação. Diagnóstico e reparação técnica no Super Admin. Atalhos contextuais para áreas canónicas; eliminar redundância só após paridade comprovada.
+- **Eficiência e disponibilidade:** medir antes de optimizar; evitar N+1, polling, Realtime e round trips redundantes. Cache com escopo seguro e política existente, sem prolongar autoridade revogada. Limites de execução, cancelamento quando suportado, paginação e observabilidade existentes. Não repetir escritas financeiras para recuperar leitura/documento. Diferenciar zero de indisponível.
+- **Custos:** sem novo serviço pago, aumento de plano, activação externa ou consumo não autorizado. Reutilizar infraestrutura existente, dimensionar com carga representativa (objectivo inicial de até 5.000 utilizadores, não pressupor simultaneidade), medir quotas e limites. Não alterar migrações históricas, executar replay remoto, remover gates ou desbloquear fiscal sem autorização específica.
+- **Evidência:** testes negativos entre tenants e papéis, revogação, concorrência/idempotência, fluxos autenticados e mobile/desktop quando aplicável. CI verde não equivale a homologação nem autorização de deploy. Indicar o que não foi testado; não enfraquecer controlos para passar CI.
+
+### Registo mínimo por intervenção
+No PR/handoff, indicar (i) fluxo canónico e ficheiros reutilizados ou lacuna demonstrada; (ii) fronteira de domínio e autoridade efectiva; (iii) simplificação de UX ou N/A fundamentado; (iv) impacto em consultas, latência, quotas e custos ou N/A; (v) testes executados, resultado, bloqueios e decisão de rollout. Não inventar evidência. As regras formais de findings abaixo mantêm-se intactas.
+
+Referências de inspiração (não dependências): [LibreChat](https://github.com/LibreChat-AI/LibreChat) e [LobeHub](https://github.com/lobehub/lobehub). Estudar padrões, não copiar código sem verificar licença nem importar arquitectura alheia automaticamente.
 
 ---
 

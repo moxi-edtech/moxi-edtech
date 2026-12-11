@@ -93,8 +93,14 @@ export async function GET() {
       : { data: [] as Array<{ id: string; nome: string }> };
     const courseNameById = new Map((courses ?? []).map((course: { id: string; nome: string }) => [course.id, course.nome]));
 
+    const plan = anoAtivo ? await (supabase as any).rpc("school_next_year_class_plan", {
+      p_escola_id: escolaId, p_ano_letivo: anoAtivo.ano + 1,
+    }) : null;
+    if (plan?.error) throw plan.error;
     return NextResponse.json({
       ok: true,
+      escola_id: escolaId,
+      class_plan: plan?.data ? { rev: plan.data.rev, count: plan.data.turmas.length, applied_rev: plan.data.applied_rev } : null,
       current_session: anoAtivo,
       target_sessions: (futuros || []).map(s => ({
         ...s,

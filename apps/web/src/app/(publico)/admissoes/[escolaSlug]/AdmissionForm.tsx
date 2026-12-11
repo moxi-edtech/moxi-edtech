@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAnoLetivoDisplay } from "@/utils/formatters";
 import { useCallback, useEffect, useState } from "react";
 import {
   User,
@@ -56,7 +57,10 @@ export type AdmissionConfig = {
   ano_letivo: {
     id: string;
     ano: number;
+    data_inicio?: string | null;
+    data_fim?: string | null;
   } | null;
+  cycle_scheduled?: boolean;
   candidaturas_formais_abertas?: boolean;
   cursos: Array<{ id: string; nome: string }>;
   classes: Array<{ id: string; nome: string; curso_id: string }>;
@@ -104,23 +108,33 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
   type DraftPayload = {
     draftId?: string;
+    scope?: string;
     formData?: typeof formData;
   };
 
-  const draftStorageKey = `klasse_admission_draft_${config.escola.id}`;
+  const draftBase = `klasse_admission_draft_${config.escola.id}`;
+  const draftScope = config.escola.config_portal?.modo_portal_admissoes === "pre_candidatura_proximo_ano" ? "pre" : String(config.ano_letivo?.ano ?? "");
+  const draftStorageKey = config.cycle_scheduled ? `${draftBase}_${draftScope}` : draftBase;
 
   const parseDraftPayload = useCallback((saved: string): DraftPayload | null => {
     const parsed = JSON.parse(saved) as DraftPayload | typeof formData;
     if (parsed && typeof parsed === "object" && "formData" in parsed) return parsed as DraftPayload;
     return { formData: parsed as typeof formData };
-  }, []);
+  }, [draftScope]);
+  const readDraft = useCallback(() => {
+    const saved = localStorage.getItem(draftStorageKey);
+    if (saved) return parseDraftPayload(saved);
+    // Recover a draft from before scheduling only when its saved year agrees.
+    const legacy = config.cycle_scheduled ? localStorage.getItem(draftBase) : null;
+    const recovered = legacy ? parseDraftPayload(legacy) : null;
+    return recovered?.scope === draftScope ? recovered : null;
+  }, [config.cycle_scheduled, draftBase, draftScope, draftStorageKey, parseDraftPayload]);
 
   // Draft Load
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(draftStorageKey);
-      if (saved) {
-        const parsed = parseDraftPayload(saved);
+      const parsed = readDraft();
+      if (parsed) {
         const savedFormData = parsed?.formData;
         if (savedFormData?.nome_completo || savedFormData?.responsavel_nome || savedFormData?.curso_id) {
           setHasDraft(true);
@@ -129,21 +143,20 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     } catch {
       // ignore
     }
-  }, [draftStorageKey, parseDraftPayload]);
+  }, [readDraft]);
 
   // Draft Save: storage may be unavailable in private browsing.
   useEffect(() => {
     if (success || hasDraft) return;
     try {
-      if (formData.nome_completo || formData.responsavel_nome || formData.curso_id) localStorage.setItem(draftStorageKey, JSON.stringify({ draftId, formData }));
+      if (formData.nome_completo || formData.responsavel_nome || formData.curso_id) localStorage.setItem(draftStorageKey, JSON.stringify({ draftId, formData, scope: draftScope }));
     } catch {}
-  }, [draftId, draftStorageKey, formData, success, hasDraft]);
+  }, [draftId, draftScope, draftStorageKey, formData, success, hasDraft]);
 
   const handleRestoreDraft = () => {
     try {
-      const saved = localStorage.getItem(draftStorageKey);
-      if (saved) {
-        const parsed = parseDraftPayload(saved);
+      const parsed = readDraft();
+      if (parsed) {
         if (parsed?.draftId) setDraftId(parsed.draftId);
         if (parsed?.formData) setFormData(prev => ({ ...prev, ...parsed.formData, turma_preferencial_id: "", turno: normalizeAdmissionShift(parsed.formData?.turno) ?? "" }));
         setHasDraft(false);
@@ -324,7 +337,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           ...formData,
           turma_preferencial_id: null,
           draftId,
-          ano_letivo: isPreCandidatura ? null : config.ano_letivo?.ano || new Date().getFullYear(),
+          ano_letivo: isPreCandidatura ? null : config.ano_letivo?.ano ?? null,
         }),
       });
 
@@ -425,7 +438,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
       <div id="admissao-formulario" className="mx-auto max-w-2xl overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="bg-[var(--school-primary)] px-5 py-4 text-[var(--school-primary-fg)] sm:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">{isPreCandidatura ? "Pré-inscrição" : "Pedido de matrícula"} · {config.ano_letivo?.ano || "Ano lectivo"}</p>
+            <p className="text-sm font-semibold">{isPreCandidatura ? "Pré-inscrição" : "Pedido de matrícula"}{!isPreCandidatura && config.ano_letivo ? ` · ${formatAnoLetivoDisplay(config.ano_letivo)}` : ""}</p>
             <p className="text-xs font-medium">Etapa {step} de {TOTAL_STEPS}</p>
           </div>
           <ol aria-label="Progresso do pedido de matrícula" className="mt-3 flex gap-1.5">

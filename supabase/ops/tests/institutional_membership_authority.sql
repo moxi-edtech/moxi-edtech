@@ -7,32 +7,32 @@ INSERT INTO public.escolas(id,nome,status,tenant_type) VALUES
  ('31000000-0000-4000-8000-000000000004','Inactive','suspensa','k12');
 INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES
  ('32000000-0000-4000-8000-000000000001','boss@example.invalid','{}','{}'),
- ('32000000-0000-4000-8000-000000000002','director@example.invalid','{"school_staff_pending_actor_id":"32000000-0000-4000-8000-000000000001","school_staff_pending_school_id":"31000000-0000-4000-8000-000000000001","school_staff_pending_papel":"diretor_geral"}','{}'),
+ ('32000000-0000-4000-8000-000000000002','director@example.invalid','{"school_staff_pending_actor_id":"32000000-0000-4000-8000-000000000001","school_staff_pending_school_id":"31000000-0000-4000-8000-000000000001","school_staff_pending_papel":"diretor"}','{}'),
  ('32000000-0000-4000-8000-000000000003','legacy@example.invalid','{}','{}');
 UPDATE public.profiles SET role='admin',escola_id='31000000-0000-4000-8000-000000000001',current_escola_id='31000000-0000-4000-8000-000000000001' WHERE user_id IN ('32000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000003');
 INSERT INTO public.escola_users(user_id,escola_id,papel,role,tenant_type) VALUES
  ('32000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001','admin_escola','staff','k12'),
- ('32000000-0000-4000-8000-000000000003','31000000-0000-4000-8000-000000000001','diretor','staff','k12');
+ ('32000000-0000-4000-8000-000000000003','31000000-0000-4000-8000-000000000001','admin_financeiro','staff','k12');
 DO $$ BEGIN
- IF klasse_presence_private.school_staff_authorized_v1('32000000-0000-4000-8000-000000000003','31000000-0000-4000-8000-000000000001','diretor_geral','create') THEN RAISE EXCEPTION 'legacy alias grants new role'; END IF;
+ IF klasse_presence_private.school_staff_authorized_v1('32000000-0000-4000-8000-000000000003','31000000-0000-4000-8000-000000000001','diretor','create') THEN RAISE EXCEPTION 'legacy alias grants new role'; END IF;
  IF NOT klasse_presence_private.school_staff_authorized_v1('32000000-0000-4000-8000-000000000003','31000000-0000-4000-8000-000000000001','secretaria','create') THEN RAISE EXCEPTION 'legacy actor regressed'; END IF;
  BEGIN
-  PERFORM public.complete_school_staff_provision_v1('32000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000002','diretor_geral','Director','director@example.invalid',NULL);
+  PERFORM public.complete_school_staff_provision_v1('32000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000002','diretor','Director','director@example.invalid',NULL);
   RAISE EXCEPTION 'provisioned with closed rollout';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES ('31000000-0000-4000-8000-000000000001',true);
 SET ROLE service_role;
-SELECT public.complete_school_staff_provision_v1('32000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000002','diretor_geral','Director','director@example.invalid',NULL);
+SELECT public.complete_school_staff_provision_v1('32000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000002','diretor','Director','director@example.invalid',NULL);
 RESET ROLE;
 INSERT INTO auth.sessions(id,user_id) VALUES ('33000000-0000-4000-8000-000000000001','32000000-0000-4000-8000-000000000002');
 SELECT set_config('request.jwt.claims','{"sub":"32000000-0000-4000-8000-000000000002","session_id":"33000000-0000-4000-8000-000000000001","role":"authenticated","app_metadata":{"role":"admin","escola_id":"31000000-0000-4000-8000-000000000002"}}',false);
 SET ROLE authenticated;
 DO $$ DECLARE a jsonb; BEGIN
  a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001');
- IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['admin'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'director inherits admin'; END IF;
- IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['diretor_geral'])->>'role_allowed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'exact role denied'; END IF;
- IF a->>'membership_role' IS DISTINCT FROM 'diretor_geral' OR a->'capabilities' ? 'curriculum.manage' OR NOT (a->'capabilities' ? 'curriculum.read') OR a->'approved_route_templates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'general director boundary'; END IF;
+ IF public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000001',true,ARRAY['admin'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'director inherits admin'; END IF;
+ IF public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000001',true,ARRAY['diretor'])->>'role_allowed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'exact role denied'; END IF;
+ IF a->>'membership_role' IS DISTINCT FROM 'diretor' OR NOT (a->'capabilities' ? 'curriculum.manage') OR NOT (a->'capabilities' ? 'curriculum.read') OR a->'approved_route_templates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'general director boundary'; END IF;
  IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002') IS NOT NULL OR public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000003') IS NOT NULL THEN RAISE EXCEPTION 'tenant boundary'; END IF;
 END $$;
 RESET ROLE;
@@ -60,21 +60,21 @@ SET ROLE authenticated;
 DO $$ BEGIN IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001') IS NOT NULL THEN RAISE EXCEPTION 'pending password'; END IF; END $$;
 RESET ROLE;
 DO $$ BEGIN
- IF has_function_privilege('anon','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
- OR has_function_privilege('service_role','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
+ IF has_function_privilege('anon','public.klasse_institutional_membership_context(uuid,boolean,text[])','EXECUTE')
+ OR has_function_privilege('service_role','public.klasse_institutional_membership_context(uuid,boolean,text[])','EXECUTE')
  OR has_function_privilege('authenticated','public.complete_school_staff_provision_v1(uuid,uuid,uuid,text,text,text,text)','EXECUTE')
- OR NOT has_function_privilege('authenticated','public.klasse_institutional_membership_authority(uuid,boolean,text[])','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.klasse_institutional_membership_context(uuid,boolean,text[])','EXECUTE')
  THEN RAISE EXCEPTION 'RPC ACL'; END IF;
 END $$;
 -- A stale profile or a legacy title cannot become institutional authority.
 INSERT INTO auth.sessions(id,user_id) VALUES ('33000000-0000-4000-8000-000000000003','32000000-0000-4000-8000-000000000003');
 UPDATE public.profiles SET current_escola_id='31000000-0000-4000-8000-000000000002' WHERE user_id='32000000-0000-4000-8000-000000000003';
-SELECT set_config('request.jwt.claims','{"sub":"32000000-0000-4000-8000-000000000003","session_id":"33000000-0000-4000-8000-000000000003","role":"authenticated","user_metadata":{"role":"diretor_geral"}}',false);
+SELECT set_config('request.jwt.claims','{"sub":"32000000-0000-4000-8000-000000000003","session_id":"33000000-0000-4000-8000-000000000003","role":"authenticated","user_metadata":{"role":"diretor"}}',false);
 SET ROLE authenticated;
 DO $$ BEGIN
- IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001') IS NOT NULL OR public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002') IS NOT NULL THEN RAISE EXCEPTION 'legacy/profile hint elevates institutional authority'; END IF;
+ IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001')->>'membership_role' IS DISTINCT FROM 'admin_financeiro' OR public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002') IS NOT NULL THEN RAISE EXCEPTION 'legacy/profile hint elevates institutional authority'; END IF;
  BEGIN
-  UPDATE public.escola_users SET papel='diretor_geral' WHERE user_id='32000000-0000-4000-8000-000000000003';
+  UPDATE public.escola_users SET papel='diretor' WHERE user_id='32000000-0000-4000-8000-000000000003';
   IF FOUND THEN RAISE EXCEPTION 'self promotion'; END IF;
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
@@ -91,17 +91,17 @@ END $$;
 UPDATE public.escola_users SET papel='admin_financeiro' WHERE user_id='32000000-0000-4000-8000-000000000003';
 SET ROLE authenticated;
 DO $$ DECLARE a jsonb; BEGIN
- a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['admin']);
+ a:=public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000001',true,ARRAY['admin']);
  IF a->>'role_allowed' IS DISTINCT FROM 'true' OR a->>'membership_role' IS DISTINCT FROM 'admin_financeiro' OR a->>'profile_role' IS NOT NULL THEN RAISE EXCEPTION 'deployed inheritance divergence'; END IF;
- IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000001',true,ARRAY['professor'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'unexpected inheritance'; END IF;
+ IF public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000001',true,ARRAY['professor'])->>'role_allowed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'unexpected inheritance'; END IF;
 END $$;
 RESET ROLE;
 UPDATE public.profiles SET role='super_admin' WHERE user_id='32000000-0000-4000-8000-000000000003';
 SET ROLE authenticated;
 DO $$ DECLARE a jsonb; BEGIN
- a:=public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000002',true,ARRAY['admin']);
+ a:=public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000002',true,ARRAY['admin']);
  IF a->>'global_actor' IS DISTINCT FROM 'true' OR a->>'profile_role' IS DISTINCT FROM 'super_admin' THEN RAISE EXCEPTION 'verified global actor denied'; END IF;
- IF public.klasse_institutional_membership_authority('31000000-0000-4000-8000-000000000003',true,ARRAY['admin']) IS NOT NULL THEN RAISE EXCEPTION 'global actor escaped K12 boundary'; END IF;
+ IF public.klasse_institutional_membership_context('31000000-0000-4000-8000-000000000003',true,ARRAY['admin']) IS NOT NULL THEN RAISE EXCEPTION 'global actor escaped K12 boundary'; END IF;
 END $$;
 RESET ROLE;
 SELECT 'PASS incremental institutional membership, rollout, role distinction, tenant, revoked session, password and grants' AS result;

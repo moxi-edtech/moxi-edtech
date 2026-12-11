@@ -1,18 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allowedPapeisSet } from "../../src/lib/roles";
 import { canAssignInstitutionalStaff, isInstitutionalStaffRole, schoolStaffPapelSchema, INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS } from "../../src/lib/auth/institutional-staff";
 
 test("director roles are distinct exact staff roles and have clear labels", () => {
   for (const role of INSTITUTIONAL_STAFF_ROLES) {
     assert.equal(schoolStaffPapelSchema.parse(role), role);
     assert.ok(isInstitutionalStaffRole(role));
-    assert.equal(allowedPapeisSet.has(role), false, "legacy writer allowlist must stay closed");
     assert.ok(INSTITUTIONAL_STAFF_LABELS[role].startsWith("Director"));
   }
   assert.equal(isInstitutionalStaffRole("admin_escola"), false);
-  assert.equal(isInstitutionalStaffRole("diretor"), false);
   assert.equal(schoolStaffPapelSchema.safeParse("coordenador").success, false);
   assert.equal(schoolStaffPapelSchema.parse("secretaria"), "secretaria");
 });
@@ -21,7 +18,7 @@ test("only existing exact administrators or a verified global actor may assign d
   for (const role of ["admin", "admin_escola", "staff_admin"]) {
     assert.ok(canAssignInstitutionalStaff(role,false));
   }
-  for (const role of ["diretor_geral","diretor_pedagogico","admin_financeiro","admin_secretaria","secretaria","professor","aluno",null]) {
+  for (const role of ["diretor","diretor_pedagogico","admin_financeiro","admin_secretaria","secretaria","professor","aluno",null]) {
     assert.equal(canAssignInstitutionalStaff(role,false),false);
   }
   assert.ok(canAssignInstitutionalStaff(null,true));
@@ -42,4 +39,15 @@ test("staff routes preserve canonical lifecycle and gated exact profile", () => 
   const form=readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx","utf8");
   assert.match(form,/institutionalStaffEnabled\(\) && INSTITUTIONAL_STAFF_ROLES.map/);
   assert.match(form,/papel: secretaryOnly \? "secretaria" : form.papel/);
+});
+
+import {papelEscolaSchema,K12_ADMIN_ROLE_GROUP,K12_FINANCEIRO_ROLE_GROUP} from "../../src/lib/roles";
+import {deriveSuperAdminSchoolRoleAssignment} from "../../src/lib/superAdminRoleAssignment";
+test("catalog recognizes pedagogical director without legacy admin or finance inheritance",()=>{
+ assert.equal(papelEscolaSchema.parse("diretor_pedagogico"),"diretor_pedagogico");
+ assert.ok(!(K12_ADMIN_ROLE_GROUP as readonly string[]).includes("diretor_pedagogico"));
+ assert.ok(!(K12_FINANCEIRO_ROLE_GROUP as readonly string[]).includes("diretor_pedagogico"));
+ assert.deepEqual(deriveSuperAdminSchoolRoleAssignment({papelEscola:"diretor_pedagogico"}),{papel:null,profileRole:null});
+ const bootstrap=readFileSync("src/lib/escolas/create-school.ts","utf8");
+ assert.match(bootstrap,/p => p !== "diretor_pedagogico"/);
 });

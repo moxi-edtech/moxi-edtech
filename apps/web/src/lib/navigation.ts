@@ -25,7 +25,7 @@ export function buildPortalHref(escolaSlug: string | null | undefined, path: str
 }
 
 export function isOperacoesContext(pathname: string | null | undefined) {
-  return Boolean(pathname?.includes("/operacoes"));
+  return /^\/(?:escola\/[^/]+\/)?operacoes(?:\/|$)/.test(pathname ?? "");
 }
 
 export function toContextualPortalPath(path: string, pathname: string | null | undefined) {

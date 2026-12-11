@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSharedAcademicActions } from "../klasse/useAcademicActionSummary";
 
 type AulaResponse = { ok: boolean; items?: Array<{ status: string | null }>; summary?: Record<string, number> };
 type CountResponse = { ok: boolean; items?: unknown[]; total?: number };
@@ -36,7 +37,11 @@ export function todayInLuanda() {
  * Contadores operacionais partilhados pela faixa de pendências e pelos modais.
  * Uma só fonte de polling: quem consome o hook não repete os pedidos.
  */
-export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: boolean } = {}) {
+export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyReopen?: boolean; escolaId?: string } = {}) {
+  const shared = useSharedAcademicActions();
+  const managed = Boolean(shared?.managed);
+  const matchesSchool = Boolean(escolaId && (shared?.school === escolaId || shared?.counts?.escolaId === escolaId));
+  const academic = matchesSchool ? shared?.counts : null;
   const [summary, setSummary] = useState<OperacoesPendencias>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -49,6 +54,7 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
   const retryAfter = useRef(0);
 
   const load = useCallback(async (silent = false, manual = false) => {
+    if (managed && onlyReopen) return;
     const now = Date.now();
     if (inFlight.current || document.visibilityState !== "visible" || !navigator.onLine || (manual ? now < manualAfter.current : now < retryAfter.current)) return;
     manualAfter.current = now + 15_000;
@@ -89,6 +95,18 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
         if (!payload.ok) throw new Error("UPSTREAM_UNAVAILABLE");
         return payload;
       };
+      if (managed) {
+        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}`);
+        if (inFlight.current !== controller || controller.signal.aborted) return;
+        const counts = aulas.summary ?? {};
+        setSummary({ ...EMPTY, aulasAguardando: counts.aguardando_confirmacao ?? 0,
+          aulasAndamento: counts.em_andamento ?? 0, relatoriosRecebidos: counts.finalizada ?? 0 });
+        setAvailable(["aulas"]);
+        failures.current = 0;
+        retryAfter.current = 0;
+        setError(null);
+        return;
+      }
       const [aulas, planos, reaberturas] = await Promise.allSettled([
         read<AulaResponse>(`/api/secretaria/aulas?data=${date}`),
         read<CountResponse>("/api/secretaria/planos-aula"),
@@ -141,7 +159,7 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
         setRefreshing(false);
       }
     }
-  }, [onlyReopen]);
+  }, [onlyReopen, managed]);
 
   useEffect(() => {
     failures.current = 0;
@@ -152,6 +170,7 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
     setError(null);
     setLoading(true);
     setAuthorized(true);
+    if (managed && onlyReopen) return;
     const onVisible = () => { if (document.visibilityState === "visible") void load(true); };
     document.addEventListener("visibilitychange", onVisible);
     void load();
@@ -166,7 +185,25 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
       inFlight.current = null;
       current?.abort();
     };
-  }, [load]);
+  }, [load, managed, onlyReopen]);
+
+  if (managed) {
+    const visible = [...(onlyReopen ? [] : available)];
+    if (academic?.reabertura != null) visible.push("reabertura");
+    if (!onlyReopen && academic?.planos != null) visible.push("planos");
+    const sharedError = !shared?.loading && !shared?.denied &&
+      (academic?.reabertura == null || (!onlyReopen && academic?.planos == null))
+      ? "Não foi possível atualizar os pedidos académicos." : null;
+    return {
+      summary: { ...(onlyReopen ? EMPTY : summary), reaberturasNotas: academic?.reabertura ?? 0, planosRevisao: academic?.planos ?? 0 },
+      available: visible,
+      authorized: !shared?.denied,
+      loading: Boolean(shared?.loading) || (!onlyReopen && loading),
+      refreshing: !onlyReopen && refreshing,
+      error: sharedError ?? (onlyReopen ? null : error),
+      refresh: () => { shared?.refresh(); if (!onlyReopen) void load(false, true); },
+    };
+  }
 
   return {
     summary,

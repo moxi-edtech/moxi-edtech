@@ -16,7 +16,6 @@ export type Role =
   | "secretaria_financeiro"
   | "admin_escola"
   | "staff_admin"
-  | "diretor_geral"
   | "diretor_pedagogico"
   | "diretor"
   | "professor"

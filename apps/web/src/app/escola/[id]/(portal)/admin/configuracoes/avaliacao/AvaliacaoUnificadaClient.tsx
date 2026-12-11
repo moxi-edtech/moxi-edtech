@@ -272,10 +272,10 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
   return (
     <ConfigSystemShell
       escolaId={escolaId}
-      title="Avaliação & Frequência"
-      subtitle="Defina as regras do jogo: como os alunos são aprovados."
+      title="Avaliação e frequência"
+      subtitle=""
       menuItems={buildConfigMenuItems(base)}
-      showInternalMenu={false}
+      showInternalMenu={false} compact
       embedded
       backHref={base}
       prevHref={contextual ? undefined : `${base}/calendario`}

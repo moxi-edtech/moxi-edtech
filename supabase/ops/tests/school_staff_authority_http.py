@@ -85,18 +85,18 @@ code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school
 assert code==200 and res is None,(code,res)
 # Same RPC, explicit backend context. No client-provided subject or role claim.
 for jwt, roles, expected in ((target_token,["admin"],False),(target_token,["secretaria"],True),(token,["admin"],True),(token,["financeiro"],True)):
-    code,res=rpc("klasse_institutional_membership_authority",jwt,{"p_school":a,"p_context_only":True,"p_roles":roles})
+    code,res=rpc("klasse_institutional_membership_context",jwt,{"p_school":a,"p_context_only":True,"p_roles":roles})
     assert code==200 and res["role_allowed"] is expected and res["global_actor"] is False and res["profile_role"] is None,(code,res)
-code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b,"p_context_only":True,"p_roles":["secretaria"]})
+code,res=rpc("klasse_institutional_membership_context",target_token,{"p_school":b,"p_context_only":True,"p_roles":["secretaria"]})
 assert code==200 and res is None,(code,res)
-code,res=rpc("klasse_institutional_membership_authority",super_token,{"p_school":a,"p_context_only":True,"p_roles":["admin"]})
+code,res=rpc("klasse_institutional_membership_context",super_token,{"p_school":a,"p_context_only":True,"p_roles":["admin"]})
 assert code==200 and res["global_actor"] is True and res["profile_role"]=="super_admin",(code,res)
-deny(*rpc("klasse_institutional_membership_authority",anon,{"p_school":a,"p_context_only":True,"p_roles":["admin"]}))
+deny(*rpc("klasse_institutional_membership_context",anon,{"p_school":a,"p_context_only":True,"p_roles":["admin"]}))
 print("PASS institutional authority with a signed JWT and exact school membership")
 
 # Both director roles use the existing provisioner and retain the exact
 # identity during role changes and suspension/reactivation.
-director_roles = ("diretor_geral", "diretor_pedagogico")
+director_roles = ("diretor", "diretor_pedagogico")
 for index, director_role in enumerate(director_roles):
     email = f"director-{uuid.uuid4().hex[:12]}@example.invalid"
     director_id, director_pw = create(email, pending={
@@ -116,11 +116,37 @@ for index, director_role in enumerate(director_roles):
     director_token=login(email,director_pw)
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
     assert code==200 and res["membership_role"]==director_role,(code,res)
-    expected_caps={"dashboard.read","academic.summary","curriculum.read"}
+    expected_caps={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
     if director_role=="diretor_pedagogico": expected_caps.add("curriculum.manage")
-    assert res["portal"]==("operacoes" if director_role=="diretor_geral" else "admin"),(code,res)
+    assert res["portal"]==("admin" if director_role=="diretor" else "operacoes"),(code,res)
     assert set(res["capabilities"])==expected_caps
     assert res["approved_route_templates"]==[]
+    if director_role=="diretor_pedagogico":
+        # Exact JWT, real GoTrue and PostgREST. The fixture intentionally has
+        # tenant-only permissive finance policies; the fence must intersect.
+        for table in ("pagamentos","mensalidades","pagamento_intents","financeiro_ledger"):
+            row=uid()
+            sql(f"insert into public.{table}(id,escola_id,payload) values('{row}','{a}','unchanged')")
+            code,rows=http(f"/rest/v1/{table}?id=eq.{row}",director_token,method="GET")
+            assert code==200 and rows==[],(table,code,rows)
+            deny(*http(f"/rest/v1/{table}",director_token,{"escola_id":a,"payload":"forbidden"}))
+            deny(*http(f"/rest/v1/{table}?id=eq.{row}",director_token,{"payload":"forbidden"},method="PATCH"))
+            deny(*http(f"/rest/v1/{table}?id=eq.{row}",director_token,method="DELETE"))
+            assert sql(f"select payload from public.{table} where id='{row}'")=="unchanged"
+            code,rows=http(f"/rest/v1/{table}?id=eq.{row}",token,method="GET")
+            assert code==200 and len(rows)==1,(table,code,rows)
+        row=uid()
+        sql(f"insert into public.matriculas(id,escola_id,payload) values('{row}','{a}','unchanged')")
+        deny(*http("/rest/v1/matriculas",director_token,{"escola_id":a,"payload":"forbidden"}))
+        deny(*http(f"/rest/v1/matriculas?id=eq.{row}",director_token,{"payload":"forbidden"},method="PATCH"))
+        deny(*http(f"/rest/v1/matriculas?id=eq.{row}",director_token,method="DELETE"))
+        assert sql(f"select payload from public.matriculas where id='{row}'")=="unchanged"
+        deny(*http(f"/rest/v1/profiles?user_id=eq.{v}",director_token,{"email_auth":"forbidden@example.invalid"},method="PATCH"))
+        deny(*http(f"/rest/v1/escola_users?user_id=eq.{director_id}",director_token,{"papel":"admin"},method="PATCH"))
+        deny(*rpc("school_staff_lifecycle_v1",director_token,{"p_actor_id":director_id,"p_escola_id":a,"p_email":emails["target"],"p_action":"update","p_papel":"admin"}))
+        assert sql(f"select papel from public.escola_users where user_id='{director_id}'")=="diretor_pedagogico"
+        assert sql(f"select count(*) from public.profiles where user_id='{v}' and email_auth='forbidden@example.invalid'")=="0"
+        print("PASS signed DP JWT finance reads/writes, enrolment writes, credential aliases and staff authority denied")
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
     assert code==200 and res is None,(code,res)
     life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
@@ -313,7 +339,7 @@ assert rpc("klasse_identity_lifecycle",at,recover)==(code,res)
 assert sql(f"select state='active' and legacy_blocked from klasse_identity.membership_state where membership_id='{target_mem}'")=="t"
 assert sql(f"select count(*) from klasse_identity.assignments where membership_id='{target_mem}' and revoked_at is null and superseded_at is null")=="0"
 assert sql(f"select count(*) from klasse_identity.delegations where membership_id='{target_mem}' and revoked_at is null")=="0"
-code,res=rpc("klasse_institutional_membership_authority",bt,{"p_school":ia,"p_context_only":True})
+code,res=rpc("klasse_institutional_membership_context",bt,{"p_school":ia,"p_context_only":True,"p_roles":None})
 assert code==200 and res is None,(code,res)
 fresh_identity_token=login(target_email,tpw)
 legacy_access(fresh_identity_token,False)

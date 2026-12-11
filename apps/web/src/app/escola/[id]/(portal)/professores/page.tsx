@@ -592,9 +592,15 @@ function ProfCard({ prof, onView, onEdit, onResend, onReset }: {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function ProfessoresPage() {
-  const router   = useRouter()
-  const p        = useParams() as Record<string, string | string[] | undefined>
-  const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id])
+  const p = useParams() as Record<string, string | string[] | undefined>
+  const escolaId = Array.isArray(p.id) ? p.id[0] : (p.id ?? "")
+  return <ProfessoresWorkspace key={escolaId} escolaId={escolaId} />
+}
+
+function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
+  const router = useRouter()
+  const bootstrapEpoch = useRef(0)
+  useEffect(() => () => { ++bootstrapEpoch.current }, [])
 
   // ── Core state ──────────────────────────────────────────────────────────────
   const [tab,       setTab]       = useState<Tab>("adicionar")
@@ -612,7 +618,10 @@ export default function ProfessoresPage() {
     professorEmail?: string | null;
   }[]>([])
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
-  const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string } | null>(null)
+  const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
+  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string } | null>(null)
+  const courseSelectRef = useRef<HTMLSelectElement>(null)
+  const focusAssignmentRef = useRef(false)
 
   // ── Atribuir state ──────────────────────────────────────────────────────────
   const [atribTurmaId,       setAtribTurmaId]       = useState("")
@@ -738,6 +747,13 @@ export default function ProfessoresPage() {
     return () => clearTimeout(t)
   }, [lastCredentials])
 
+  useEffect(() => {
+    if (tab === "atribuir" && focusAssignmentRef.current) {
+      focusAssignmentRef.current = false
+      courseSelectRef.current?.focus()
+    }
+  }, [tab])
+
   // ── Toast helper ─────────────────────────────────────────────────────────────
   const showToast = useCallback((message: string, type: "success" | "error") => {
     setToast({ type, message })
@@ -745,6 +761,7 @@ export default function ProfessoresPage() {
 
   const loadBootstrapData = useCallback(async () => {
     if (!escolaId) return
+    const epoch = ++bootstrapEpoch.current
     const [profRes, turmasRes, cursosRes] = await Promise.all([
       fetch(`/api/secretaria/professores?cargo=professor&days=36500&pageSize=200&escola_id=${escolaId}`, { cache: "no-store" }),
       fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
@@ -755,6 +772,7 @@ export default function ProfessoresPage() {
     const turmasJson = await turmasRes.json().catch(() => null)
     const cursosJson = await cursosRes.json().catch(() => null)
 
+    if (epoch !== bootstrapEpoch.current) return
     if (!profRes.ok || !profJson?.ok) throw new Error(profJson?.error || "Falha ao carregar professores")
 
     const profs: Professor[] = (profJson?.items || []).map((pp: any) => ({
@@ -1036,7 +1054,7 @@ export default function ProfessoresPage() {
   }
 
   const handleCopyCredentials = async () => {
-    if (!lastCredentials) return
+    if (!lastCredentials || lastCredentials.escolaId !== escolaId) return
     try {
       await navigator.clipboard.writeText(`Email: ${lastCredentials.email}\nSenha temporária: ${lastCredentials.senha}`)
       showToast("Credenciais copiadas.", "success")
@@ -1121,7 +1139,7 @@ export default function ProfessoresPage() {
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao gerar senha")
       const senhaTemp = json?.senha_temp as string | null
       if (senhaTemp) {
-        const creds = { email: prof.email, senha: senhaTemp }
+        const creds = { email: prof.email, senha: senhaTemp, escolaId }
         setLastCredentials(creds)
       }
       showToast("Senha temporária gerada.", "success")
@@ -1149,6 +1167,38 @@ export default function ProfessoresPage() {
   const openDetail = (prof: Professor) => {
     setDetailTarget(prof)
     loadPendencias(prof.user_id)
+  }
+
+  const createdTeacher = lastCreatedTeacher?.escolaId === escolaId
+    ? professores.find((professor) => professor.user_id === lastCreatedTeacher.userId)
+    : undefined
+
+  const handleTeacherCreated = async (credentials: { email: string; senha: string } | null, delivered: boolean, userId: string | null) => {
+    setLastCredentials(credentials ? { ...credentials, escolaId } : null)
+    setLastCreatedTeacher(userId ? { escolaId, userId } : null)
+    showToast(delivered ? "Professor registado." : "Professor registado. Confirme a entrega do acesso.", "success")
+    setTab("gerenciar")
+    try {
+      await loadBootstrapData()
+    } catch {
+      showToast("Professor registado. Não foi possível actualizar a lista.", "error")
+    }
+  }
+
+  const startNewTeacherAssignment = () => {
+    if (!createdTeacher) return
+    setAtribProfessorUserId(createdTeacher.user_id)
+    setAtribCursoId("")
+    setAtribTurmaId("")
+    setAtribDisciplinaId("")
+    setReplaceAssignment(null)
+    setBulkDisciplinaId("")
+    setBulkSearch("")
+    setQuickAssignSelection("")
+    ++assignmentRequestEpoch.current
+    setTurmaAssignments(null)
+    focusAssignmentRef.current = true
+    setTab("atribuir")
   }
 
   const activeFilterCount = [
@@ -1213,9 +1263,24 @@ export default function ProfessoresPage() {
       {/* ── Pill tabs ───────────────────────────────────────────────────────── */}
       <PillTabs active={tab} onChange={setTab} />
 
+      {(tab === "gerenciar" || tab === "atribuir") && lastCredentials?.escolaId === escolaId && (
+        <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials}
+          onDismiss={() => { setLastCredentials(null); localStorage.removeItem("lastTeacherCredentials") }} />
+      )}
+
+      {tab === "gerenciar" && createdTeacher && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+          <p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+          <button type="button" onClick={startNewTeacherAssignment}
+            className="inline-flex min-h-11 items-center rounded-xl bg-klasse-green px-4 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Atribuir turma
+          </button>
+        </div>
+      )}
+
       {/* ── Tab: Adicionar ─────────────────────────────────────────────────── */}
       {tab === "adicionar" && <TeacherRegistrationForm escolaId={escolaId} disciplinasCatalogo={disciplinasCatalogo}
-        onCreated={async (creds,delivered)=>{setLastCredentials(creds);showToast(delivered?"Professor registado.":"Professor registado. Confirme a entrega do acesso.","success");await loadBootstrapData();setTab("gerenciar");}}/>}
+        onCreated={handleTeacherCreated}/>}
 
       {/* ── Tab: Atribuir ──────────────────────────────────────────────────── */}
       {tab === "atribuir" && (
@@ -1357,7 +1422,7 @@ export default function ProfessoresPage() {
                 <option key={p.user_id} value={p.user_id}>{p.nome || p.email}</option>
               ))}
             </select>
-            <select className={selectCls} required value={atribCursoId}
+            <select ref={courseSelectRef} aria-label="Curso" className={selectCls} required value={atribCursoId}
               onChange={(e) => { setAtribCursoId(e.target.value); setReplaceAssignment(null) }}>
               <option value="">Selecione um curso</option>
               {cursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -1553,13 +1618,6 @@ export default function ProfessoresPage() {
           </div>
 
           <div className="p-5">
-            {lastCredentials && (
-              <div className="mb-5">
-                <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials}
-                  onDismiss={() => { setLastCredentials(null); localStorage.removeItem("lastTeacherCredentials") }} />
-              </div>
-            )}
-
             {viewMode === "grid" ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredProfessores.map((p) => (

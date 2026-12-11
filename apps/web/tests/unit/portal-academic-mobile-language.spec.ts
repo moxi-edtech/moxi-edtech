@@ -15,6 +15,19 @@ test("mobile academic visual layer is scoped to student and teacher layouts", ()
   assert.match(read("components/portal/ui/PortalTabs.tsx"), /aria-selected=\{value === tab.id\}/);
 });
 
+test("academic homes share mobile rhythm without widening other portal layouts", () => {
+  const student = read("app/(portal-aluno)/aluno/AlunoLayoutClient.tsx");
+  const shell = read("components/layout/klasse/AppShell.tsx");
+  const css = read("app/globals.css");
+  assert.match(student, /max-w-\[1200px\] px-4 pt-3[^"]*md:px-6/);
+  assert.match(shell, /<main className=\{mobileNav \? "p-4 md:p-6/);
+  for (const path of ["components/aluno/dashboard/DashboardLoader.tsx", "app/professor/page.tsx"]) {
+    assert.match(read(path), /klasse-academic-home[^"]*max-md:space-y-6/);
+  }
+  assert.match(css, /\.klasse-academic-mobile \.klasse-academic-home \.klasse-portal-section \{\s*gap: 0\.75rem;/);
+  assert.match(read("components/portal/ui/PortalAction.tsx"), /min-h-11/);
+});
+
 test("internal academic areas retain routes and semantic state while dropping decorative colors", () => {
   const schedule = read("components/aluno/tabs/TabHorario.tsx");
   const calendar = read("components/professor/ProfessorCalendarWorkspace.tsx");

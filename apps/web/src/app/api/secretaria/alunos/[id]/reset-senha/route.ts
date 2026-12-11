@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import { callAuthAdminJob } from "@/lib/auth-admin-job";
+import { provisionStudentAccessForOperator, studentAccessFailureReason } from "@/lib/student-integrity/operator-access";
 import { recordAuditServer } from "@/lib/audit";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { buildCredentialsEmail, sendMail } from "@/lib/mailer";
@@ -56,11 +56,11 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const userId = (aluno as any).usuario_auth_id || (aluno as any).profile_id || null;
 
     if (!userId) {
-      const data = await callAuthAdminJob(req, "activateStudentAccess", { actorId:user.id,escolaId:alunoEscolaId,alunoId,resetExistingPassword:true });
-      return NextResponse.json({ ok: true, login: data?.login, senha: data?.senha, created: Boolean(data?.created) });
+      const data = await provisionStudentAccessForOperator(s,user.id,alunoEscolaId,alunoId,true);
+      return NextResponse.json({ ok: true, login: data?.login, senha: data?.senha, created: Boolean(data?.created) }, {headers:{"Cache-Control":"private, no-store"}});
     }
 
-    const data = await callAuthAdminJob(req, "resetStudentPassword", { actorId:user.id,escolaId:alunoEscolaId,alunoId,userId });
+    const data = await provisionStudentAccessForOperator(s,user.id,alunoEscolaId,alunoId,true,userId);
     const response = { ok: true, login: data?.login, senha: data?.senha };
 
     try {
@@ -105,9 +105,10 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       });
     } catch {}
 
-    return NextResponse.json(response);
+    return NextResponse.json(response, {headers:{"Cache-Control":"private, no-store"}});
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const reason = studentAccessFailureReason(e);
+    console.error("[student-access] reset failed", {reason});
+    return NextResponse.json({ ok: false, error: "Não foi possível redefinir a senha.", reason }, { status: reason === "STUDENT_ACCESS_FORBIDDEN" || reason === "STUDENT_ACCESS_SESSION_INVALID" ? 403 : 500, headers:{"Cache-Control":"private, no-store"} });
   }
 }

@@ -199,7 +199,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
   const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextual.code === "FINANCE_START_PENDING" ? readiness?.metrics?.matriculas_inicio_financeiro_pendente : contextual.code === "FINANCE_ZERO_PRICE_REVIEW" ? readiness?.metrics?.ofertas_preco_zero_revisao : readiness?.metrics?.ofertas_sem_preco} snapshot={readiness?.resolution} closeGuardRef={closeGuardRef} onSaved={refresh} onComplete={completeContextual} /> : null;
   const contextualBody = contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : null;
   if (embedded) return contextualBody ?? body;
-  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Veja o que está pronto e o que ainda precisa de atenção." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
+  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="" menuItems={buildConfigMenuItems(base)} showInternalMenu={false} compact saveDisabled>
     {contextualBody ?? body}
   </ConfigSystemShell>;
 }

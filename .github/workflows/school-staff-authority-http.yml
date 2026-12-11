@@ -4,14 +4,18 @@ on:
     paths:
       - 'supabase/migrations/2028012600*school_staff*.sql'
       - 'supabase/ops/tests/school_staff_authority_*'
+      - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
       - 'supabase/ops/candidates/institutional_membership_authority.sql'
       - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/candidates/identity_staff_lifecycle_fence.sql'
       - 'supabase/ops/candidates/identity_legacy_revocation.sql'
       - 'supabase/ops/candidates/identity_admin_read.sql'
       - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
       - 'supabase/ops/tests/identity_core_http_fixture.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'apps/web/src/lib/auth/institutional-staff.ts'
       - 'apps/web/tests/unit/institutional-staff-provision.spec.ts'
       - 'apps/web/src/app/escola/**/funcionarios/**'
@@ -20,6 +24,20 @@ on:
       - 'supabase/migrations/20280126000500_student_registration_pending_conflict.sql'
       - 'apps/web/src/lib/student-integrity/provision-access.ts'
       - 'apps/web/tests/unit/student-access-reconciliation.spec.ts'
+      - 'apps/web/tests/unit/student-access-delivery-contract.spec.ts'
+      - 'apps/web/tests/unit/student-access-delivery-runtime.spec.ts'
+      - 'apps/web/tests/unit/student-access-recovery-ux.spec.ts'
+      - 'apps/web/src/lib/student-integrity/access-state.ts'
+      - 'apps/web/src/components/secretaria/AcessoPortalManager.tsx'
+      - 'apps/web/src/hooks/useGestaoAcessos.ts'
+      - 'apps/web/src/lib/student-integrity/deliver-access-invitation.ts'
+      - 'apps/web/src/lib/client/student-access-print.ts'
+      - 'apps/web/src/lib/activationLink.ts'
+      - 'apps/web/src/app/api/alunos/ativar-acesso/**'
+      - 'supabase/migrations/20280129063500_student_access_delivery_contract.sql'
+      - 'supabase/migrations/20280204064500_student_access_invitation_without_bi.sql'
+      - 'apps/web/src/lib/student-integrity/operator-access.ts'
+      - 'supabase/ops/tests/student_access_delivery_*'
       - 'apps/web/src/app/api/jobs/auth-admin/route.ts'
       - 'apps/web/src/app/api/jobs/outbox/route.ts'
       - 'apps/web/src/app/api/escolas/**/alunos/invite/**'
@@ -50,7 +68,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify student access route wiring
-        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts apps/web/tests/unit/student-access-recovery-ux.spec.ts
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail
@@ -71,10 +89,14 @@ jobs:
           for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql 20280126000400_student_access_identity_reconciliation.sql 20280126000500_student_registration_pending_conflict.sql; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$migration"
           done
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_core_http_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_staff_lifecycle_fence.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
@@ -82,6 +104,19 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/school-staff-http"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_http.py"
+      - name: Install exact student access incremental migration
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/school-staff-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/student_access_delivery_http_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280129063500_student_access_delivery_contract.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280204064500_student_access_invitation_without_bi.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
+      - name: Three delivery channels with signed JWT, GoTrue and concurrent sessions
+        run: |
+          cd "$RUNNER_TEMP/school-staff-http"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/student_access_delivery_http.py"
       - name: Stop disposable services
         if: always()
         run: |

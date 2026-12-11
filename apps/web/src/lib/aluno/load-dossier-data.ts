@@ -4,8 +4,9 @@ import type { supabaseServer } from "@/lib/supabaseServer";
 import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
 import { studentIntakeProjectionSchema, readIntakeContext } from "@/lib/student-records/intake-context";
 import { normalizeDossier } from "@/lib/aluno/normalize";
-import type { RawDossier, RawDossierMensalidade } from "@/lib/aluno/types";
+import type { RawDossier, RawDossierMensalidade, AlunoNormalizado } from "@/lib/aluno/types";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
+import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
 import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib/financeiro/servicosPagamento";
 
 /**
@@ -20,17 +21,87 @@ export class DossierReadError extends Error {
   }
 }
 
+export type AcademicDossierYear = {ano:number; media:number|null; resultado:string|null; matriculaId:string|null; frequencia:number|null};
+export function isPedagogicalDossierRole(papel: unknown, tenant: unknown): boolean {
+  return tenant === "k12" && K12_ADMIN_ROLE_GROUP.some(role=>role===papel);
+}
+
+// A restricted projection of the SAME canonical records. No financial RPC,
+// no service client, no financial enrichment and no arbitrary profile JSON.
+async function readAcademicDossier(supabase:Awaited<ReturnType<typeof supabaseServer>>,school:string,student:string,selectedYear?:number|null) {
+  const [profile,enrollments,history]=await Promise.all([
+    supabase.from("alunos").select("id,escola_id,nome,nome_completo,status,numero_processo,data_nascimento,encarregado_nome,encarregado_telefone,responsavel,telefone_responsavel").eq("escola_id",school).eq("id",student).maybeSingle(),
+    supabase.from("matriculas").select("id,ano_letivo,status,numero_matricula,turma_id,percentagem_presencas").eq("escola_id",school).eq("aluno_id",student).order("ano_letivo",{ascending:false}).order("data_matricula",{ascending:false,nullsFirst:false}).order("id",{ascending:false}).limit(201),
+    supabase.from("historico_anos").select("ano_letivo,matricula_id,media_geral,resultado_final").eq("escola_id",school).eq("aluno_id",student).order("ano_letivo",{ascending:false}).order("data_fechamento",{ascending:false}).order("id",{ascending:false}).limit(201),
+  ]);
+  if(profile.error||enrollments.error||history.error||(enrollments.data?.length??0)>200||(history.data?.length??0)>200)throw new DossierReadError(503);
+  if(!profile.data)return null;
+  const rows=enrollments.data??[];
+  const ids=[...new Set(rows.flatMap(m=>m.turma_id?[m.turma_id]:[]))];
+  const turmas=ids.length?await supabase.from("turmas").select("id,nome,turma_codigo,turno,classe_id,curso_id").eq("escola_id",school).in("id",ids):null;
+  if(turmas?.error)throw new DossierReadError(503);
+  const byTurma=new Map((turmas?.data??[]).map(t=>[t.id,t]));
+  const classIds=[...new Set((turmas?.data??[]).flatMap(t=>t.classe_id?[t.classe_id]:[]))];
+  const courseIds=[...new Set((turmas?.data??[]).flatMap(t=>t.curso_id?[t.curso_id]:[]))];
+  const [classes,courses]=await Promise.all([
+    classIds.length?supabase.from("classes").select("id,nome").eq("escola_id",school).in("id",classIds):null,
+    courseIds.length?supabase.from("cursos").select("id,nome,codigo,course_code").eq("escola_id",school).in("id",courseIds):null,
+  ]);
+  if(classes?.error||courses?.error)throw new DossierReadError(503);
+  const classMap=new Map((classes?.data??[]).map(c=>[c.id,c]));
+  const courseMap=new Map((courses?.data??[]).map(c=>[c.id,c]));
+  const rawHistory=rows.map(m=>{
+    const t=m.turma_id?byTurma.get(m.turma_id):undefined;
+    const c=t?.classe_id?classMap.get(t.classe_id):undefined;
+    const course=t?.curso_id?courseMap.get(t.curso_id):undefined;
+    return {matricula_id:m.id,ano_letivo:m.ano_letivo,status:m.status,numero_matricula:m.numero_matricula,turma:t?.nome,turma_codigo:t?.turma_codigo,turno:t?.turno,classe:c?.nome,curso:course?.nome,curso_codigo:course?.codigo??course?.course_code};
+  });
+  const aluno=normalizeDossier(student,{perfil:profile.data,historico:rawHistory,financeiro:{}},selectedYear);
+  if(!aluno)return null;
+  // The normalized legacy shape contains empty financial defaults for
+  // compatibility; no financial facts or administrative pending flags.
+  aluno.pendencias=aluno.pendencias.filter(p=>p.tipo==="sem_historico_matricula"||p.tipo==="responsavel_em_falta"||p.tipo==="contacto_em_falta");
+  const years=new Map<number,AcademicDossierYear>();
+  for(const m of rows)if(m.ano_letivo!=null&&!years.has(m.ano_letivo))years.set(m.ano_letivo,{ano:m.ano_letivo,matriculaId:m.id,media:null,resultado:null,frequencia:m.percentagem_presencas});
+  const official=new Set<number>();
+  for(const h of history.data??[])if(!official.has(h.ano_letivo)){
+    official.add(h.ano_letivo);
+    const prior=years.get(h.ano_letivo);
+    years.set(h.ano_letivo,{ano:h.ano_letivo,matriculaId:h.matricula_id,media:h.media_geral,resultado:h.resultado_final,frequencia:prior?.matriculaId===h.matricula_id?prior.frequencia:null});
+  }
+  return {aluno,years:[...years.values()].filter(y=>selectedYear==null||y.ano===selectedYear).sort((a,b)=>b.ano-a.ano)};
+}
+
 export async function loadAlunoDossierData({
   supabase,
   escolaId: resolvedEscolaId,
   alunoId,
   selectedYear,
+  pedagogical = false,
 }: {
   supabase: Awaited<ReturnType<typeof supabaseServer>>;
   escolaId: string;
   alunoId: string;
   selectedYear?: number | null;
+  pedagogical?: boolean;
 }) {
+  if(pedagogical){
+    const {data:{user},error}=await supabase.auth.getUser();
+    if(error||!user)throw new DossierReadError(403);
+    const [membership,session]=await Promise.all([
+      supabase.from("escola_users").select("papel,tenant_type").eq("escola_id",resolvedEscolaId).eq("user_id",user.id).maybeSingle(),
+      (supabase as any).rpc("klasse_auth_session_live"),
+    ]);
+    if(membership.error||!isPedagogicalDossierRole(membership.data?.papel,membership.data?.tenant_type)||session.error||session.data!==true)throw new DossierReadError(403);
+    const academic=await readAcademicDossier(supabase,resolvedEscolaId,alunoId,selectedYear);
+    if(!academic)return null;
+    const aluno:AlunoNormalizado=academic.aluno;
+    if(aluno.matricula_atual?.matricula_id && aluno.matricula_atual.is_atual){
+      const selection=await loadCurricularSelection(supabase,resolvedEscolaId,aluno.matricula_atual.matricula_id);
+      if(selection)aluno.curriculo_matricula=selection;
+    }
+    return {aluno,servicos:[],academicYears:academic.years};
+  }
   const { data: raw, error } = await (supabase as any).rpc(selectedYear != null ? "get_aluno_dossier_contextual" : "get_aluno_dossier", {
     p_escola_id: resolvedEscolaId,
     p_aluno_id: alunoId,

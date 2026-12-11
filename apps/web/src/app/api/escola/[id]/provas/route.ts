@@ -26,7 +26,7 @@ export async function GET(req:Request,{params}:Context){
    return json({logo,institution,singlePage:singlePageForSchoolSlug(school.data.slug,process.env.KLASSE_PROVAS_SINGLE_PAGE_SCHOOLS)});
  }
  if(query.get("contexto")==="1"){
-   if(!access.author)return json({error:"Sem autorização para elaborar provas."},403);
+   if(!access.author&&!access.reviewOnly)return json({error:"Sem autorização para elaborar provas."},403);
    const ano=query.get("ano");
    if(ano!==null&&!z.string().uuid().safeParse(ano).success)return json({error:"Ano lectivo inválido."},400);
    const result=await db.rpc("provas_contexto",{p_escola:escolaId,p_ano:ano});
@@ -65,6 +65,12 @@ export async function GET(req:Request,{params}:Context){
  }
  if(f.professor&&!access.admin)return json({error:"Sem autorização para filtro docente."},403);
  let list=(f.professor?db.rpc("provas_por_professor",{p_escola:escolaId,p_professor:f.professor}).select(summaryColumns):db.from("provas_pedagogicas").select(summaryColumns)).eq("escola_id",escolaId);
+ const requestId=query.get("requestId");
+ if(requestId!==null){
+   if(!access.admin||printOnly)return json({error:"Sem autorização."},403);
+   if(!z.string().uuid().safeParse(requestId).success)return json({error:"Pedido inválido."},400);
+   list=list.eq("id",requestId).eq("estado","em_revisao");
+ }
  const yearId=query.get("ano_letivo_id");
  if(yearId!==null){
    if(!z.string().uuid().safeParse(yearId).success)return json({error:"Ano lectivo inválido."},400);
@@ -88,12 +94,12 @@ export async function GET(req:Request,{params}:Context){
    db.from("escolas").select("nome").eq("id",escolaId).maybeSingle()
  ]);
  if(result.error||school.error||!school.data)return json({error:"Não foi possível consultar as provas."},500);
- return json({provas:result.data??[],escola:school.data.nome,permissions:{author:!printOnly&&access.author,admin:!printOnly&&access.admin,distribute:access.distribute,userId:access.userId}});
+ return json({provas:result.data??[],escola:school.data.nome,permissions:{author:!printOnly&&access.author,admin:!printOnly&&access.admin,distribute:access.distribute,reviewOnly:access.reviewOnly,userId:access.userId}});
 }
 export async function POST(req:Request,{params}:Context){
  const access=await provaAccess((await params).id);
  if(!access.ok)return json({error:"Acesso não autorizado."},access.status);
- if(!access.author)return json({error:"Sem autorização para editar provas."},403);
+ if(!access.author&&!access.reviewOnly)return json({error:"Sem autorização para editar provas."},403);
  // Only same-origin browser writes; content is never included in error logs.
  const origin=req.headers.get("origin");
  if(origin&&origin!==new URL(req.url).origin)return json({error:"Origem inválida."},403);
@@ -107,6 +113,7 @@ export async function POST(req:Request,{params}:Context){
  const parsed=mutationSchema.safeParse(raw);
  if(!parsed.success)return json({error:"Verifique os campos e as perguntas da prova."},400);
  const data=parsed.data;
+ if(access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver")return json({error:"Apenas revisão de provas submetidas."},403);
  // Check the persisted, tenant-scoped version, never client-provided group totals.
  // The RPC still validates permissions, state and expected version atomically.
  if(data.acao==="submeter"||data.acao==="aprovar"){

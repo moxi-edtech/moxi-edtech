@@ -57,6 +57,8 @@ type Props = {
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
+  pagamentosRecentesDisponivel?: boolean;
+  inadimplenciaDisponivel?: boolean;
   receitaResumo?: {
     previsto: number;
     realizado: number;
@@ -212,6 +214,8 @@ export default function EscolaAdminDashboardContent({
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
+  pagamentosRecentesDisponivel = true,
+  inadimplenciaDisponivel = true,
   receitaResumo,
   caixaResumo,
   estadoVital,
@@ -451,7 +455,7 @@ export default function EscolaAdminDashboardContent({
       <motion.div variants={itemVariants} className="flex items-start justify-between gap-4">
         <div>
           <h1 className={isOperacoes ? "text-2xl font-semibold tracking-tight text-foreground" : "text-2xl font-black leading-none tracking-tight text-foreground min-[1700px]:text-3xl"}>
-            {isOperacoes ? "Operações" : dashboardTitle}
+            {isOperacoes ? "Direção" : dashboardTitle}
           </h1>
           {isOperacoes ? (
             <p className="mt-1 text-sm text-muted-foreground">{escolaNome || "Visão geral da escola"}</p>
@@ -606,7 +610,9 @@ export default function EscolaAdminDashboardContent({
           linkLabel="Ver histórico"
         >
           <AnimatePresence mode="popLayout">
-            {pagamentosRecentes.length === 0 ? (
+            {!pagamentosRecentesDisponivel ? (
+              <p role="status" className="py-8 text-center text-sm text-muted-foreground">Não foi possível consultar os pagamentos. Abra o histórico ou actualize a página.</p>
+            ) : pagamentosRecentes.length === 0 ? (
               <div className="py-8">
                 <EstadoVazio tipo="notificacoes.nenhuma" />
               </div>
@@ -645,6 +651,7 @@ export default function EscolaAdminDashboardContent({
 
         <RadarFinanceiroCard
           items={inadimplenciaTop}
+          available={inadimplenciaDisponivel}
           linkHref={radarFinanceiroHref}
           isOperacoes={isOperacoes}
         />

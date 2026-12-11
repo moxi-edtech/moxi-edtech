@@ -21,11 +21,12 @@ export async function GET(req: Request) {
 
     let query = s
       .from("alunos")
-      .select("id, nome, codigo_ativacao, created_at, responsavel_contato, telefone_responsavel, encarregado_telefone")
+      .select("id, nome, codigo_ativacao, created_at, acesso_liberado, responsavel_contato, telefone_responsavel, encarregado_telefone")
       .eq("escola_id", escolaId)
       .is("deleted_at", null)
-      .eq("acesso_liberado", false)
-      .not("status", "eq", "inativo")
+      .or("acesso_liberado.eq.false,usuario_auth_id.is.null,profile_id.is.null")
+      .eq("acesso_bloqueado", false)
+      .not("status", "in", "(inativo,suspenso,transferido,desistente)")
       .order("created_at", { ascending: false });
 
     query = applyKf2ListInvariants(query, { defaultLimit: 50 });
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
         id: row.id,
         nome: row.nome,
         codigo_ativacao: row.codigo_ativacao ?? null,
+        acesso_liberado: row.acesso_liberado === true,
         criado_em: row.created_at ?? null,
         telefone,
       };

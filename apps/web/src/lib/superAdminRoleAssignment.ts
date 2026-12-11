@@ -46,7 +46,7 @@ export function deriveSuperAdminSchoolRoleAssignment(input: {
     return { papel: null, profileRole: null };
   }
 
-  if (!allowedPapeisSet.has(papel)) {
+  if (!allowedPapeisSet.has(papel) || papel === "diretor_pedagogico" || papel === "diretor") {
     return { papel: null, profileRole: null };
   }
 

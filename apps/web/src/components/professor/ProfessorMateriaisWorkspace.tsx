@@ -193,7 +193,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
 
   return (
     <PortalPullToRefresh onRefresh={() => loadData(true)} busy={loading || saving || updatingId !== null} disabled={embedded || dirty || showModal} className={embedded ? "min-w-0 text-foreground" : "min-h-screen bg-background pb-24 text-foreground"}>
-      <div className={embedded ? "space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6`}>
+      <div className={embedded ? "space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6 max-md:space-y-4`}>
         {/* HEADER DA PÁGINA */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           {!embedded && <DashboardHeader
@@ -251,14 +251,14 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
             onAction={materiais.length === 0 ? () => setShowModal(true) : () => setSearchTerm("")}
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-md:gap-3">
             {filteredMateriais.map((m) => {
               const isPublicado = m.status === "publicado";
 
               return (
                 <div
                   key={m.id}
-                  className="rounded-xl border border-border bg-card p-4 hover:border-primary/30 transition-colors flex flex-col justify-between"
+                  className="rounded-xl border border-border bg-card p-4 max-md:p-3 hover:border-primary/30 transition-colors flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">

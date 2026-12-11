@@ -103,7 +103,7 @@ export default function ProfessorPerfilPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 md:p-6">
+      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 md:p-6 max-md:space-y-4">
         <div>
           <DashboardHeader
             title="Perfil do Professor"
@@ -123,8 +123,8 @@ export default function ProfessorPerfilPage() {
             <div className="h-3 w-5/6 rounded-md bg-muted" />
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-            <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+          <div className="grid gap-6 lg:grid-cols-[1fr_1fr] max-md:gap-3">
+            <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3">
               <div className="text-sm font-semibold text-foreground">Dados pessoais</div>
               <div className="grid gap-3 md:grid-cols-2 text-sm">
                 <div>
@@ -176,7 +176,7 @@ export default function ProfessorPerfilPage() {
               </div>
             </section>
 
-            <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+            <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3">
               <div className="text-sm font-semibold text-foreground">Disponibilidade</div>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
@@ -217,7 +217,7 @@ export default function ProfessorPerfilPage() {
               </div>
             </section>
 
-            <section className="rounded-xl border border-border bg-card p-5 space-y-4 lg:col-span-2">
+            <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3 lg:col-span-2">
               <div className="text-sm font-semibold text-foreground">Disciplinas habilitadas</div>
               <div className="flex flex-wrap gap-2 text-sm">
                 {form.disciplinas_habilitadas.length > 0 ? (

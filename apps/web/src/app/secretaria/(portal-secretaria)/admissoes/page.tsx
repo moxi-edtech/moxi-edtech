@@ -98,12 +98,12 @@ export default async function Page({ params }: PageProps = {}) {
     <div className={`${PORTAL_PAGE_INSET} flex flex-col gap-4`}>
       <div>
         <DashboardHeader
-          title="Gestão de Admissões"
+          title="Matrículas"
           description="Acompanhe e processe novas matrículas online com foco em produtividade."
           breadcrumbs={[
             { label: "Início", href: "/" },
             { label: "Secretaria", href: "/secretaria" },
-            { label: "Admissões" },
+            { label: "Matrículas" },
           ]}
         />
       </div>

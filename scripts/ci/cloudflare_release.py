@@ -1,6 +1,7 @@
 """Release the existing production Workers only, preserving server-side secrets."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -24,10 +25,21 @@ ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
+# Code-only releases are allowed; infrastructure expansion requires a separate,
+# explicitly approved change. Do not allow new bindings or provisioning.
+def check_cost_policy(cfg):
+    allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
+               "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}
+    if set(cfg) - allowed or set(cfg.get("env", {})) - {"ASSETS"}:
+        raise RuntimeError("Unapproved Cloudflare infrastructure configuration")
+    if cfg.get("limits", {}).get("cpuMs", 1000) > 1000 or cfg.get("limits", {}).get("subrequests", 100) > 100:
+        raise RuntimeError("Unapproved Worker resource limit increase")
+
 def check(app):
     worker, domains = BUILD_TARGETS[app]
     output = ROOT / "apps" / app / ".cloudflare/output/v1/workers/default"
     cfg = json.loads((output / "worker.config.json").read_text())
+    check_cost_policy(cfg)
     if (cfg["name"] != worker or sorted(cfg.get("domains", [])) != sorted(domains)
         or cfg.get("workersDev") is not False or cfg.get("previewUrls") is not False
         or "nodejs_compat" not in cfg.get("compatibilityFlags", [])):
@@ -47,12 +59,59 @@ def api(path, body=None):
         raise RuntimeError("Cloudflare rejected " + path)
     return result["result"]
 
-def get_versions(worker):
+def get_deployment(worker):
     data = api("/workers/scripts/" + worker + "/deployments")
-    versions = data["deployments"][0]["versions"]
+    deployment = data["deployments"][0]
+    versions = deployment["versions"]
     if len(versions) != 1 or versions[0]["percentage"] != 100:
         raise RuntimeError("Refusing to overwrite split traffic for " + worker)
-    return versions
+    return deployment
+
+def get_versions(worker):
+    return get_deployment(worker)["versions"]
+
+ACTIVATION_ATTEMPTS = 12
+ACTIVATION_DELAY = 5
+
+def wait_for_deployment(worker, expected, previous, deployment_id=None):
+    """Wait for the exact version (and rollback deployment ID), never a third version."""
+    for attempt in range(ACTIVATION_ATTEMPTS):
+        deployment = get_deployment(worker)
+        versions = deployment["versions"]
+        if versions == expected and (deployment_id is None or deployment["id"] == deployment_id):
+            return
+        if versions != previous and versions != expected:
+            raise RuntimeError("Unexpected active version; refusing to overwrite: " + worker)
+        if attempt + 1 < ACTIVATION_ATTEMPTS:
+            time.sleep(ACTIVATION_DELAY)
+    raise RuntimeError("Timed out verifying exact deployment: " + worker)
+
+def deployed_version(output):
+    # The pinned cf CLI emits the exact version it activated.
+    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+    matches = re.findall(r"Current Version ID:\s*([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\b", plain)
+    if len(set(matches)) != 1:
+        return None
+    return [{"version_id": matches[0].lower(), "percentage": 100}]
+
+def rollback_worker(worker, previous, attempted, sha):
+    active = get_deployment(worker)
+    versions = active["versions"]
+    release_message = active.get("annotations", {}).get("workers/message")
+    if versions != previous and versions != attempted and release_message != "GitHub main " + sha:
+        raise RuntimeError("Unrelated deployment; refusing rollback: " + worker)
+    # Always explicitly restore the known baseline for a touched worker.
+    # A read of the old version immediately after a deploy can be stale.
+    # Verify the ID of this restoration, not merely the previous version ID.
+    rollback = api("/workers/scripts/"+worker+"/deployments", {
+        "strategy":"percentage", "versions":previous,
+        "annotations":{"workers/message":"Rollback failed GitHub release "+sha},
+    })
+    rollback_id = rollback.get("id")
+    if not rollback_id:
+        raise RuntimeError("Rollback deployment ID not returned: " + worker)
+    wait_for_deployment(worker, previous, attempted or versions, deployment_id=rollback_id)
+
 
 def verify_bindings(app):
     worker, _ = APPS[app]
@@ -144,15 +203,22 @@ def deploy():
         previous[worker] = get_versions(worker)
         previous_bindings[app] = verify_bindings(app)
     touched = []
+    attempted = {}
     try:
         for app, (worker, _) in APPS.items():
-            touched.append(worker)
             # Pinned cf CLI retains secret_text bindings on code-only upload.
-            subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","deploy","--prebuilt","--no-provision","--message","GitHub main "+sha], cwd=ROOT, check=True)
+            if get_versions(worker) != previous[worker]:
+                raise RuntimeError("Active version changed before deploy: "+worker)
+            touched.append(worker)
+            result = subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","deploy","--prebuilt","--no-provision","--message","GitHub main "+sha], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+            print(result.stdout, flush=True)
+            attempted[worker] = deployed_version(result.stdout)
+            result.check_returncode()
+            if not attempted[worker] or attempted[worker] == previous[worker]:
+                raise RuntimeError("No distinct CLI version ID: "+worker)
+            wait_for_deployment(worker, attempted[worker], previous[worker])
             if not previous_bindings[app] <= verify_bindings(app):
                 raise RuntimeError("Encrypted bindings lost: "+worker)
-            if get_versions(worker) == previous[worker]:
-                raise RuntimeError("No new version activated: "+worker)
             for attempt in range(4):
                 try:
                     smoke(app)
@@ -166,13 +232,10 @@ def deploy():
     except Exception:
         for worker in reversed(touched):
             try:
-                if get_versions(worker) != previous[worker]:
-                    api("/workers/scripts/"+worker+"/deployments",{"strategy":"percentage","versions":previous[worker],"annotations":{"workers/message":"Rollback failed GitHub release "+sha}})
-                    if get_versions(worker) != previous[worker]:
-                        raise RuntimeError("Rollback verification failed")
+                rollback_worker(worker, previous[worker], attempted.get(worker), sha)
                 print("Previous release restored:",worker,flush=True)
-            except Exception:
-                print("ROLLBACK FAILED:",worker,file=sys.stderr,flush=True)
+            except Exception as rollback_error:
+                print("ROLLBACK FAILED:",worker,type(rollback_error).__name__,str(rollback_error),file=sys.stderr,flush=True)
         raise
 
 if __name__ == "__main__":

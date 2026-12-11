@@ -158,13 +158,12 @@ export const CONFIG_MODULES: ReadonlyArray<ConfigModule> = [
   },
   {
     id: "fluxos",
-    label: "Fluxos de aprovação",
-    description: "Quem aprova o quê.",
+    label: "Matrículas e notas",
+    description: "Regras de matrícula e operações académicas.",
     slug: "fluxos",
     area: "operacao",
     icon: "workflow",
     menu: true,
-    statusGrid: true,
   },
   {
     id: "excecoes",

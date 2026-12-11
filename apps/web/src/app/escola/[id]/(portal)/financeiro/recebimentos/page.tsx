@@ -1,6 +1,6 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
-import { ArrowRight, Clock3, History, Plus } from "lucide-react";
+import { ArrowRight, Clock3, History, Wallet } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { FilaValidacaoPagamentos } from "@/components/financeiro/FilaValidacaoPagamentos";
 import { PagamentosListClient } from "@/components/financeiro/PagamentosListClient";
@@ -14,7 +14,10 @@ export const revalidate = 0;
 type SearchParams = {
   vista?: "validar" | "historico";
   q?: string;
+  tipo?: string;
+  candidatura?: string;
   days?: string;
+  ano_letivo_id?: string;
 };
 
 export default async function RecebimentosPage({
@@ -29,6 +32,7 @@ export default async function RecebimentosPage({
   const vista = filters.vista === "historico" ? "historico" : "validar";
   const q = filters.q || "";
   const days = filters.days || "30";
+  const yearQuery = filters.ano_letivo_id ? `&ano_letivo_id=${encodeURIComponent(filters.ano_letivo_id)}` : "";
   const supabase = await supabaseServer();
   const {
     data: { user },
@@ -59,10 +63,10 @@ export default async function RecebimentosPage({
           ariaLabel="Vistas de recebimentos"
           actions={
             <Link
-              href={`/escola/${escolaParam}/operacoes/financeiro/cobrancas`}
+              href={`/escola/${encodeURIComponent(escolaParam)}/financeiro/cobrancas${filters.ano_letivo_id ? `?ano_letivo_id=${encodeURIComponent(filters.ano_letivo_id)}` : ""}`}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
             >
-              <Plus className="h-4 w-4" /> Registar recebimento
+              <Wallet className="h-4 w-4" /> Abrir carteira de cobranças
             </Link>
           }
           tabs={[
@@ -70,7 +74,7 @@ export default async function RecebimentosPage({
               id: "validar",
               label: "Por validar",
               icon: <Clock3 className="h-4 w-4" />,
-              content: <FilaValidacaoPagamentos escolaId={escolaId} />,
+              content: <FilaValidacaoPagamentos escolaId={escolaId} initialEntity={filters.tipo==="matricula"?"matricula":undefined} initialCandidaturaId={filters.candidatura} />,
             },
             {
               id: "historico",
@@ -87,7 +91,7 @@ export default async function RecebimentosPage({
                         {["1", "7", "30", "90"].map((period) => (
                           <Link
                             key={period}
-                            href={`?vista=historico&days=${period}&q=${encodeURIComponent(q)}`}
+                            href={`?vista=historico&days=${period}&q=${encodeURIComponent(q)}${yearQuery}`}
                             className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
                               days === period
                                 ? "border-emerald-600 bg-emerald-600 text-white"
@@ -102,6 +106,7 @@ export default async function RecebimentosPage({
                     <form action="" className="flex w-full gap-2 lg:max-w-xl">
                       <input type="hidden" name="vista" value="historico" />
                       <input type="hidden" name="days" value={days} />
+                      {filters.ano_letivo_id && <input type="hidden" name="ano_letivo_id" value={filters.ano_letivo_id} />}
                       <input
                         type="search"
                         name="q"

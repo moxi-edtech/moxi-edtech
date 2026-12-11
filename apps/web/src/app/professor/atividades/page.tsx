@@ -347,7 +347,7 @@ export default function ProfessorAtividadesPage() {
 
   return (
     <div className="min-h-screen bg-background pb-24 text-foreground">
-      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6`}>
+      <div className={`${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6 max-md:space-y-4`}>
         
         {/* HEADER DA PÁGINA */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -433,7 +433,7 @@ export default function ProfessorAtividadesPage() {
               : () => { setSearchTerm(""); setFilterStatus("todos"); }}
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-md:gap-3">
             {filteredAtividades.map((act) => {
               const numQuestoes = act.atividade_questoes?.length ?? 0;
               const isRascunho = act.status === "rascunho";
@@ -446,7 +446,7 @@ export default function ProfessorAtividadesPage() {
               return (
                 <div
                   key={act.id}
-                  className="group rounded-xl border border-border bg-card p-5   hover:border-emerald-500/40 transition-all flex flex-col justify-between"
+                  className="group rounded-xl border border-border bg-card p-5 max-md:p-3 hover:border-emerald-500/40 transition-all flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -518,7 +518,7 @@ export default function ProfessorAtividadesPage() {
         {/* MODAL CONSTRUTOR DE ACTIVIDADES */}
         {showModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-            <div className="w-full max-w-3xl rounded-xl bg-card p-6 shadow-xl space-y-5 border border-border my-8">
+            <div className="w-full max-w-3xl rounded-xl bg-card p-6 shadow-xl space-y-5 border border-border my-8 max-md:p-3 max-md:space-y-3 max-md:my-4">
               
               <div className="flex items-center justify-between border-b border-border pb-4">
                 <div>

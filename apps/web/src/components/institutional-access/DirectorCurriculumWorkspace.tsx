@@ -12,10 +12,11 @@ type Props = {
   subjects: { id: string; nome: string }[];
   search: string;
   truncated: boolean;
+  pedagogical?: boolean;
 };
 const field = "w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
-export default function DirectorCurriculumWorkspace({schoolId,years,subjects,search,truncated}:Props){
+export default function DirectorCurriculumWorkspace({schoolId,years,subjects,search,truncated,pedagogical}:Props){
   const [year,setYear]=useState(years[0]?.id ?? "");
   const [sourceId,setSourceId]=useState("");
   const [open,setOpen]=useState(false);
@@ -34,6 +35,7 @@ export default function DirectorCurriculumWorkspace({schoolId,years,subjects,sea
     {!years.length ? <p className="text-sm text-muted-foreground">Nenhum ano lectivo activo disponível.</p> : <>
       <label className="block space-y-1 text-sm font-medium"><span>Ano lectivo</span><select className={field} value={year} disabled={open} onChange={e=>setYear(e.target.value)}>{years.map(y=><option key={y.id} value={y.id}>{y.ano}</option>)}</select></label>
       <form method="GET" className="flex flex-wrap items-end gap-2">
+        {pedagogical&&<input type="hidden" name="area" value="curriculo"/>}
         <label className="flex-1 min-w-0 space-y-1 text-sm font-medium"><span>Pesquisar disciplina existente</span><input className={field} name="disciplina" defaultValue={search} maxLength={80} placeholder="Nome da disciplina" disabled={open}/></label>
         <Button type="submit" variant="outline" tone="gray" disabled={open}>Pesquisar</Button>
       </form>

@@ -136,10 +136,10 @@ test("Secretary teachers debounce queries, ignore aborted results and preserve e
 test("financial validation paginates grouped receipts at the server and preserves complete totals", () => {
   const body = source("components/financeiro/FilaValidacaoPagamentos.tsx");
   assert.match(body, /const stats = summary\.reduce/);
-  assert.match(body, /getPagamentosPendentes\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period\}\)/);
+  assert.match(body, /getUnifiedReceivingQueue\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId,paymentId:initialPaymentId\}\)/);
   assert.match(body, /setFilteredCount\(result\.total\)/);
   assert.match(body, /setSummary\(result\.summary\)/);
-  assert.match(body, /\[escolaId,page,debouncedQuery,entityFilter,period\]/);
+  assert.match(body, /\[escolaId,page,debouncedQuery,entityFilter,period,candidaturaId,initialPaymentId\]/);
   const actions = source("features/financeiro/actions.ts");
   const queue = actions.slice(actions.indexOf("export async function getPagamentosPendentes("), actions.indexOf("export async function getManualReceivingCount("));
   assert.match(queue, /requireFinanceiroAccess\(supabase, escolaId\)/);
@@ -153,6 +153,14 @@ test("financial validation paginates grouped receipts at the server and preserve
   assert.match(summaryQuery, /select\("tipo_entidade,quantidade,total"\)\.eq\("escola_id",resolvedEscolaId\)/);
   assert.doesNotMatch(summaryQuery, /\.range\(|\.limit\(|\.gte\(|\.lt\(|\.ilike\(/);
   assert.match(queue, /rows:list\.data\?\?\[\],total:list\.count\?\?0,summary:\(summary\.data\?\?\[\]\)/);
+  const unified = actions.slice(actions.indexOf("export async function getUnifiedReceivingQueue("));
+  assert.match(unified, /requireFinanceiroAccess\(supabase, escolaId\)/);
+  assert.match(unified, /from\("vw_recebimentos_manuais_datas"\)[^\n]*eq\("escola_id",school\)/);
+  assert.match(unified, /from\("candidaturas"\)[\s\S]*?eq\("escola_id",school\)/);
+  assert.match(unified, /receivingPageWindow\(counts,\(page-1\)\*size,size\)/);
+  assert.match(unified, /manual\(false\)[^\n]*\.range\(/);
+  assert.match(unified, /candidates\(false,true\)[^\n]*\.range\(/);
+  assert.match(unified, /from\("vw_recebimentos_manuais_resumo"\)\.select\("tipo_entidade,quantidade,total"\)\.eq\("escola_id",school\)/);
   assert.match(body, /pageItems\.map\(\(p\)/);
   assert.match(body, /<OperationalTablePagination/);
   assert.match(body, /<OperationalTableEmptyState/);

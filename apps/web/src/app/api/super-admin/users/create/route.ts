@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       return mapped as EscolaUserPapel;
     };
 
-    if (["diretor_geral", "diretor_pedagogico"].includes(String(papel ?? "").trim().toLowerCase()) || ["diretor_geral", "diretor_pedagogico"].includes(String(roleEnum ?? "").trim().toLowerCase())) {
+    if (["diretor", "diretor_pedagogico"].includes(String(papel ?? "").trim().toLowerCase()) || ["diretor", "diretor_pedagogico"].includes(String(roleEnum ?? "").trim().toLowerCase())) {
       return NextResponse.json({ok:false,error:"Crie este perfil na gestão de funcionários da escola."},{status:409});
     }
     const allowedPapeis = allowedPapeisSet;

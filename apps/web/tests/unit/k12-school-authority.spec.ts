@@ -13,7 +13,7 @@ function client(result:unknown,error:unknown=null){
   const c={
     auth:{getUser:async()=>{authCalls++;return {data:{user:{id:U}},error:null};}},
     rpc:async (name:string,args?:Record<string,unknown>)=>{
-      assert.equal(name,"klasse_institutional_membership_authority");
+      assert.equal(name,"klasse_institutional_membership_context");
       assert.equal(args?.p_context_only,true);
       calls++;
       return {data:result,error};
@@ -44,15 +44,19 @@ test("setup and portal guards authorize only the returned school and operation",
   assert.equal((await assertPortalAccess(client(context("secretaria",true)).c,U,"secretaria",B)).ok,false);
   assert.equal((await assertPortalAccess(client(context("professor",false)).c,U,"secretaria",A)).ok,false);
 });
-test("staff grants are never cached and legacy grants cannot admit the new directors",async()=>{
+test("staff grants are never cached and exact pedagogical director cannot inherit legacy grants",async()=>{
   const c=client(context("admin_escola"));
   assert.equal((await authorizeEscolaAction(c.c,A,U,["configurar_escola"])).allowed,true);
   assert.equal((await authorizeEscolaAction(c.c,A,U,["configurar_escola"])).allowed,true);
   assert.equal(c.calls,2);
-  for(const role of ["diretor_geral","diretor_pedagogico","aluno","professor"]){
+  for(const role of ["diretor_pedagogico","aluno","professor"]){
     assert.equal((await authorizeEscolaAction(client(context(role)).c,A,U,[])).allowed,false);
     assert.equal((await authorizePedagogicalManage(client(context(role)).c,A,U)).allowed,false);
   }
+  // The installed main grants the exact diretor role pedagogical management.
+  // No permission-map inheritance for explicit financial or admin mutations.
+  assert.equal((await authorizePedagogicalManage(client(context("diretor")).c,A,U)).allowed,true);
+  assert.equal((await authorizeEscolaAction(client(context("diretor")).c,A,U,["visualizar_financeiro"])).allowed,false);
   assert.equal((await authorizeTeacherManage(client(context("secretaria")).c,A,U)).allowed,true);
   assert.equal((await authorizePedagogicalManage(client(context("secretaria")).c,A,U)).allowed,false);
 });

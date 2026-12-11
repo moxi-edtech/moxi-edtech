@@ -123,6 +123,14 @@ export function getAnoLetivoFormaisAbertasFromConfig(config: unknown) {
   );
 }
 
+export function isFormalAdmissionYearOpen(
+  targetYear: number | null,
+  explicitlyOpenYear: number | null,
+  activeYear: number | null,
+) {
+  return targetYear !== null && Number.isInteger(targetYear) && targetYear === (explicitlyOpenYear ?? activeYear);
+}
+
 export function getDocumentosAdmissaoCatalogoFromConfig(config: unknown) {
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     return [...DEFAULT_DOCUMENTOS_ADMISSAO];
@@ -143,4 +151,53 @@ export function getDocumentosAdmissaoCatalogoFromConfig(config: unknown) {
     .filter((item): item is { id: string; label: string } => Boolean(item));
 
   return catalog.length > 0 ? catalog : [...DEFAULT_DOCUMENTOS_ADMISSAO];
+}
+
+export type PublicAdmissionCutover = { year: number; starts_on: string };
+
+export function admissionCutoverTimestamp(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const midnightUtc = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(midnightUtc) || new Date(midnightUtc).toISOString().slice(0, 10) !== day) return null;
+  // Angola civil time is UTC+01:00.
+  return midnightUtc - 60 * 60 * 1000;
+}
+
+export function admissionLocalDay(now: number = Date.now()) {
+  return new Date(now + 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export function readPublicAdmissionCutover(config: unknown): PublicAdmissionCutover | null {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return null;
+  const raw = (config as Record<string, unknown>).public_admission_cutover;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const entry = raw as Record<string, unknown>;
+  if (typeof entry.year !== "number" || normalizeAnoLetivoAdmissoes(entry.year) !== entry.year ||
+      typeof entry.starts_on !== "string" || admissionCutoverTimestamp(entry.starts_on) === null) return null;
+  return { year: entry.year, starts_on: entry.starts_on };
+}
+
+/** Chooses the intake year, not the school's operational academic year. */
+export function resolvePublicAdmissionCycle(
+  config: unknown,
+  activeYear: number | null,
+  fallbackYear: number | null = activeYear,
+  now: number = Date.now(),
+) {
+  const cutover = readPublicAdmissionCutover(config);
+  const configuredYear = getAnoLetivoAdmissoesFromConfig(config, fallbackYear);
+  const pre = getModoPortalAdmissoesFromConfig(config) === "pre_candidatura_proximo_ano";
+  const explicitlyOpen = getAnoLetivoFormaisAbertasFromConfig(config);
+  const open = !pre && isFormalAdmissionYearOpen(configuredYear, explicitlyOpen, activeYear);
+  // A future schedule overlays the saved policy only when its date arrives.
+  // It cannot silently reopen admissions or discard pre-candidature beforehand.
+  if (cutover && activeYear !== null && cutover.year >= activeYear && cutover.year <= activeYear + 1) {
+    const startsAt = admissionCutoverTimestamp(cutover.starts_on);
+    if (startsAt !== null && now >= startsAt) {
+      return { year: cutover.year, open: true, pre: false, cutover };
+    }
+    return { year: configuredYear, open, pre, cutover };
+  }
+  // A completed schedule from an older year cannot become a permanent override.
+  return { year: configuredYear, open, pre, cutover: null };
 }

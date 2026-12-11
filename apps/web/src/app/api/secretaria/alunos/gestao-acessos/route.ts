@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import type { Database } from "~types/supabase";
+import type { DBWithRPC } from "@/types/supabase-augment";
+import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { studentAccessState } from "@/lib/student-integrity/access-state";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
@@ -8,7 +10,7 @@ import { canUseFinancialSuspension } from "@/lib/school-profile/finance-capabili
 
 export async function GET(req: Request) {
   try {
-    const s = await supabaseServerTyped<Database>();
+    const s = await supabaseServerTyped<DBWithRPC>();
     const { data: userRes } = await s.auth.getUser();
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
@@ -20,10 +22,14 @@ export async function GET(req: Request) {
     const turmaId = url.searchParams.get("turmaId") || null;
 
     const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdParam);
-    if (!portalCheck.ok) {
-      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
-    }
+    if (!portalCheck.ok) return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
     const escolaId = portalCheck.escolaId;
+
+    const authz = await authorizeEscolaAction(s as any, escolaId, user.id, []);
+    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
+
+    const { data: live, error: liveError } = await s.rpc("klasse_auth_session_live");
+    if (liveError || live !== true) return NextResponse.json({ ok: false, error: "Sessão inválida." }, { status: 403 });
 
     let selectFields = `
       id, 
@@ -32,16 +38,14 @@ export async function GET(req: Request) {
       acesso_liberado, 
       acesso_bloqueado, 
       status, 
-      codigo_ativacao, 
+      usuario_auth_id,
+      profile_id,
       created_at, 
       data_ativacao,
       ultimo_reset_senha,
       motivo_bloqueio,
       bloqueado_em,
       bloqueado_por,
-      profile:profiles!alunos_profile_id_fkey (
-        updated_at
-      ),
       actor:profiles!alunos_bloqueado_por_fkey (
         nome
       )
@@ -63,9 +67,9 @@ export async function GET(req: Request) {
 
     // Filtros de Tab
     if (tab === "pendentes") {
-      query = query.eq("acesso_liberado", false).not("status", "eq", "inativo");
+      query = query.or("acesso_liberado.eq.false,usuario_auth_id.is.null,profile_id.is.null").eq("acesso_bloqueado", false).not("status", "in", "(inativo,suspenso,transferido,desistente)");
     } else if (tab === "ativos") {
-      query = query.eq("acesso_liberado", true).eq("acesso_bloqueado", false).not("status", "eq", "suspenso");
+      query = query.eq("acesso_liberado", true).not("usuario_auth_id", "is", null).not("profile_id", "is", null).eq("acesso_bloqueado", false).not("status", "in", "(inativo,suspenso,transferido,desistente)");
     } else if (tab === "bloqueados") {
       query = query.or("acesso_bloqueado.eq.true,status.eq.suspenso");
     }
@@ -82,9 +86,7 @@ export async function GET(req: Request) {
 
     let items = (data || []).map((row: any) => ({
       ...row,
-      last_login: row.profile?.updated_at || null,
       bloqueado_por_nome: row.actor?.nome || null,
-      profile: undefined,
       actor: undefined
     }));
 
@@ -121,13 +123,14 @@ export async function GET(req: Request) {
              .from("alunos")
              .select(selectFields)
              .in("id", inadIdsMissing)
+             .eq("escola_id", escolaId)
              .is("deleted_at", null);
            
            if (extraAlunos) {
              const extraItems = extraAlunos.map((row: any) => ({
                ...row,
-               last_login: row.profile?.updated_at || null,
-               profile: undefined,
+               bloqueado_por_nome: row.actor?.nome || null,
+               actor: undefined,
                inadimplente: true,
                dias_atraso: inadMap.get(row.id) || 0
              }));
@@ -137,7 +140,24 @@ export async function GET(req: Request) {
       }
     }
 
-    return NextResponse.json({ ok: true, items });
+    // One tenant-scoped batch per 100 visible identities. Never infer login
+    // from a mutable profile timestamp or expose identity IDs to the client.
+    const ids = [...new Set<string>(items.filter((row: any) =>
+      row.acesso_liberado && row.usuario_auth_id && row.usuario_auth_id === row.profile_id
+    ).map((row: any) => row.usuario_auth_id))];
+    const loginByUser = new Map<string, { last_login: string | null }>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const result = await s.rpc("tenant_profiles_by_ids", { p_user_ids: ids.slice(i, i + 100) });
+      if (result.error) continue; // Unknown is not "never signed in".
+      for (const profile of result.data ?? []) {
+        loginByUser.set(profile.user_id, { last_login: profile.last_login });
+      }
+    }
+    const safeItems = items.map(({ usuario_auth_id, profile_id, ...row }: any) => ({
+      ...row,
+      ...studentAccessState({ ...row, usuario_auth_id, profile_id }, loginByUser.get(usuario_auth_id)),
+    }));
+    return NextResponse.json({ ok: true, items: safeItems }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

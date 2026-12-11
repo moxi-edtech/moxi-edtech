@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const escolaId = access.escolaId
     const papelReq = access.papel
     const secretaryOnly = canManageSchoolSecretaries(papelReq)
-    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
       return NextResponse.json({ ok:false,error:'Perfil indisponível para criação.' }, {status:403})
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))

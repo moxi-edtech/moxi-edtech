@@ -11,7 +11,7 @@ async function proof(access:Extract<Awaited<ReturnType<typeof provaAccess>>,{ok:
 }
 export async function GET(req:Request,{params}:Context){
  const access=await provaAccess((await params).id);
- if(!access.ok||!access.admin)return json({error:"Sem autorização."},403);
+ if(!access.ok||!access.admin||access.reviewOnly)return json({error:"Sem autorização."},403);
  const id=new URL(req.url).searchParams.get("prova");
  if(!uuid.safeParse(id).success)return json({error:"Prova inválida."},400);
  const p=await proof(access,id!);
@@ -29,7 +29,7 @@ export async function GET(req:Request,{params}:Context){
 }
 export async function POST(req:Request,{params}:Context){
  const access=await provaAccess((await params).id);
- if(!access.ok||!access.admin)return json({error:"Sem autorização."},403);
+ if(!access.ok||!access.admin||access.reviewOnly)return json({error:"Sem autorização."},403);
  const origin=req.headers.get("origin");
  if(origin&&origin!==new URL(req.url).origin)return json({error:"Origem inválida."},403);
  if(!req.headers.get("content-type")?.includes("application/json"))return json({error:"Formato inválido."},415);

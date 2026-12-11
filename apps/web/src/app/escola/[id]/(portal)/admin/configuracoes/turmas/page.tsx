@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   RefreshCw,
   Plus,
-  School,
+  Search,
+  Pencil,
   Trash2,
   UserRound,
   Wand2,
 } from "lucide-react";
+import { ModalShell as SharedModalShell } from "@/components/ui/ModalShell";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
@@ -29,7 +31,7 @@ import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
 import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
-import { buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
+import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -83,6 +85,8 @@ type DisciplinaItem = {
   entra_no_horario?: boolean | null;
   avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
   avaliacao_disciplina_id?: string | null;
+  avaliacao_modelo_id?: string | null;
+  modelo_excecao_id?: string | null;
   status_completude?: string | null;
   curriculo_status?: string | null;
   matrix_ids: string[];
@@ -120,38 +124,16 @@ const getDefaultTurno = (turno?: string | null): "M" | "T" | "N" => {
   return "M";
 };
 
-const ModalShell = ({
-  title,
-  subtitle,
-  children,
-  footer,
-  onClose,
-}: {
+const ModalShell = ({title, subtitle, children, footer, onClose}: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   onClose: () => void;
 }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/60 backdrop-blur-sm p-4">
-    <div className="w-full max-w-3xl rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-      <div className="flex items-start justify-between gap-4 border-b border-border bg-muted px-6 py-4">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-        >
-          Fechar
-        </button>
-      </div>
-      <div className="p-6 space-y-5">{children}</div>
-      {footer && <div className="border-t border-border bg-muted px-6 py-4">{footer}</div>}
-    </div>
-  </div>
+  <SharedModalShell open title={title} description={subtitle} onClose={onClose} footer={footer} mobileFullscreen>
+    <div className="space-y-4">{children}</div>
+  </SharedModalShell>
 );
 
 export default function TurmasConfiguracoesPage() {
@@ -173,6 +155,8 @@ export default function TurmasConfiguracoesPage() {
   const [setupReadiness, setSetupReadiness] = useState<SetupReadiness | null>(null);
   const [assigningTeachers, setAssigningTeachers] = useState(false);
   const [cursos, setCursos] = useState<Curso[]>([]);
+  const [courseSearch, setCourseSearch] = useState("");
+  const [disciplineSearch, setDisciplineSearch] = useState("");
   const [classes, setClasses] = useState<Classe[]>([]);
   const [curriculos, setCurriculos] = useState<CurriculoStatus[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; ano: number } | null>(null);
@@ -190,6 +174,7 @@ export default function TurmasConfiguracoesPage() {
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
   const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
+  const atomicEditEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT === "true";
   const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null; draftOnly?:boolean } | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [publicationFollowUp, setPublicationFollowUp] = useState<CurriculumFollowUp | null>(null);
@@ -198,6 +183,8 @@ export default function TurmasConfiguracoesPage() {
   const modalRequest = useRef(0);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
+  const [evaluationModels,setEvaluationModels]=useState<{id:string;nome:string;curso_id:string|null}[]>([]);
+  useEffect(()=>{if(!disciplinaModalOpen||!escolaId)return;const controller=new AbortController();setEvaluationModels([]);void fetch(`/api/escolas/${escolaId}/modelos-avaliacao?tipo=trimestral&limit=100`,{cache:"no-store",signal:controller.signal}).then(async res=>{const j=await res.json();if(!controller.signal.aborted&&res.ok&&j.ok===true&&Array.isArray(j.data))setEvaluationModels(j.data);}).catch(()=>undefined);return()=>controller.abort();},[disciplinaModalOpen,escolaId]);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
   const [disciplinaEditing, setDisciplinaEditing] = useState<DisciplinaForm | null>(null);
   const [disciplinaEditingMatrixIds, setDisciplinaEditingMatrixIds] = useState<string[]>([]);
@@ -326,6 +313,8 @@ export default function TurmasConfiguracoesPage() {
           entra_no_horario: item.entra_no_horario ?? null,
           avaliacao_mode_key: item.avaliacao_mode ?? null,
           avaliacao_disciplina_id: item.avaliacao_disciplina_id ?? null,
+          avaliacao_modelo_id: item.avaliacao_modelo_id ?? null,
+          modelo_excecao_id: item.modelo_excecao_id ?? null,
           status_completude: item.status_completude ?? null,
           curriculo_status: incomingStatus,
           matrix_ids: [] as string[], // Explicitly cast to string[]
@@ -466,6 +455,11 @@ export default function TurmasConfiguracoesPage() {
     if (rows.length === 0) return null;
     return rows.reduce((latest, row) => (row.version > latest.version ? row : latest), rows[0]);
   }, [curriculos, selectedCursoId]);
+  const selectedClassDraft = useMemo(() => {
+    if (!selectedCursoId || !disciplineClassId || !anoLetivo?.id) return null;
+    return curriculos.find(c => c.curso_id === selectedCursoId && c.classe_id === disciplineClassId && c.ano_letivo_id === anoLetivo.id && c.status === "draft") ?? null;
+  }, [curriculos, selectedCursoId, disciplineClassId, anoLetivo?.id]);
+  const classApplyLock = useRef(false);
   const selectedCurriculoAllPublished = useMemo(() => {
     const rows = curriculos.filter((c) => c.curso_id === selectedCursoId);
     if (rows.length === 0) return false;
@@ -554,6 +548,39 @@ export default function TurmasConfiguracoesPage() {
       }
       error(e?.message || "Erro ao publicar currículo.");
     } finally {
+      setModalActionLoading(false);
+    }
+  };
+
+  const handleApplySelectedClass = async () => {
+    if (!escolaId || !selectedCursoId || !selectedClassDraft || !disciplineClassId || modalActionLoading || modalLoading || classApplyLock.current) return;
+    classApplyLock.current = true;
+    setModalActionLoading(true);
+    const courseId = selectedCursoId;
+    try {
+      const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
+        cursoId: courseId,
+        classeId: disciplineClassId,
+        anoLetivoId: selectedClassDraft.ano_letivo_id,
+        version: selectedClassDraft.version,
+      }), crypto.randomUUID());
+      if (!res.ok || json?.ok === false) throw new Error(json?.error || "Não foi possível aplicar as alterações.");
+      success("Alterações aplicadas.", buildPublishSyncMessage(json));
+      // Refresh separately: a read failure after a committed publication must
+      // not be presented as a failed write or trigger a duplicate publication.
+      try {
+        const disciplinas = await fetchCourseDisciplinas(courseId);
+        setCtx(prev => prev?.cursoId === courseId ? {...prev, disciplinas} : prev);
+        await fetchCurriculoStatus();
+      } catch {
+        error("Actualize a página para consultar o currículo actualizado.");
+      }
+    } catch (e) {
+      const networkIssue = resolvePublishNetworkIssue(e);
+      if (networkIssue) error(networkIssue.title, networkIssue.detail);
+      else error(e instanceof Error ? e.message : "Não foi possível aplicar as alterações.");
+    } finally {
+      classApplyLock.current = false;
       setModalActionLoading(false);
     }
   };
@@ -708,6 +735,7 @@ export default function TurmasConfiguracoesPage() {
         mode: disciplina.avaliacao_mode_key ?? (disciplina.avaliacao_mode === "personalizada" ? "custom" : "inherit_school"),
         base_id: disciplina.avaliacao_disciplina_id ?? null,
       },
+      modelo_excecao_id: disciplina.modelo_excecao_id ?? disciplina.avaliacao_modelo_id ?? null,
       area: disciplina.area ?? null,
       programa_texto: null,
       class_ids: disciplina.class_ids ?? [],
@@ -717,21 +745,60 @@ export default function TurmasConfiguracoesPage() {
     setDisciplinaModalOpen(true);
   };
 
+  // The atomic writer is deliberately restricted to an existing official
+  // ordinary subject. Never silently fall back to a two-request mutation
+  // after an atomic request fails or its result cannot be confirmed.
+  const officialClass = ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId??"")&&d.curriculo_status==="published");
+  const atomicEditSelected = atomicEditEnabled && Boolean(officialClass) && (disciplinaModalMode==="create" ||
+    Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d=>d.id===disciplinaEditing.id&&d.curriculo_status==="published")));
+  const mutationLock=useRef(false);
+  const performAtomicMutation=async (body:Record<string,unknown>)=>{
+    if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!officialClass)throw new Error("Actualize o currículo e seleccione a classe.");
+    if(mutationLock.current)throw new Error("Uma alteração está em curso.");
+    const courseId=selectedCursoId;mutationLock.current=true;setModalActionLoading(true);
+    try{
+      const res=await fetch(`/api/escolas/${escolaId}/disciplinas/atomic-edit`,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,...body})});
+      const json=await res.json().catch(()=>null);
+      if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
+      invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
+      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
+      catch{error("Actualize a página para consultar o currículo actualizado.");}
+    }finally{mutationLock.current=false;setModalActionLoading(false);}
+  };
+  const handleAtomicEdit=async(payload:DisciplinaForm)=>{
+    if(!disciplineClassId)throw new Error("Seleccione a classe.");
+    if(payload.class_ids&&(payload.class_ids.length!==1||payload.class_ids[0]!==disciplineClassId))throw new Error("Seleccione apenas a classe actual.");
+    const source=ctx?.disciplinas?.find(d=>d.id===disciplinaEditing?.id&&d.class_ids?.includes(disciplineClassId));
+    const current=ctx?.disciplinas?.find(d=>d.class_ids?.includes(disciplineClassId)&&d.curriculo_status==="published");
+    const curriculumId=disciplinaModalMode==="create"?current?.curriculoId:source?.curriculoId;
+    if(!curriculumId)throw new Error("Actualize o currículo antes de aplicar.");
+    const evaluation={mode:payload.avaliacao.mode,modelId:payload.avaliacao.mode==="custom"?payload.modelo_excecao_id??null:null,baseId:payload.avaliacao.mode==="inherit_disciplina"?payload.avaliacao.base_id??null:null};
+    const fields={curriculumId,carga:payload.carga_horaria_semanal,periodos:payload.periodos_ativos,horario:payload.entra_no_horario,media:payload.conta_para_media_med,classificacao:payload.classificacao,evaluation};
+    if(payload.grupo_opcao_turma!==undefined)throw new Error("Para alterar as alternativas, utilize Escolhas da turma.");
+    if(disciplinaModalMode==="create"){
+      await performAtomicMutation({action:"create",...fields,nome:payload.nome,sigla:payload.codigo,area:payload.area??null,isAvaliavel:payload.is_avaliavel});return;
+    }
+    if(!source||!disciplinaEditing||source.curriculo_status!=="published"||payload.nome!==disciplinaEditing.nome||payload.codigo!==disciplinaEditing.codigo||
+      (payload.area??null)!==(disciplinaEditing.area??null)||payload.is_avaliavel!==disciplinaEditing.is_avaliavel)throw new Error("A identidade partilhada da disciplina não pode ser alterada nesta classe.");
+    await performAtomicMutation({action:"edit",...fields,matrixId:source.id});
+  };
+
   const handleSaveDisciplina = async (payload: DisciplinaForm) => {
-    if (!escolaId || !selectedCursoId || !ctx?.classesBase) return;
+    if (!escolaId || !selectedCursoId || !ctx?.classesBase) throw new Error("Seleccione o curso e a classe.");
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       if (disciplinaModalMode === "create") {
         if (!ctx.classesBase.length) {
-          error("Cadastre classes base antes.");
-          return;
+          throw new Error("Cadastre classes antes.");
         }
         const targetClassIds = payload.class_ids?.length
           ? payload.class_ids
           : ctx.classesBase.map((classe) => classe.id);
         const targetClasses = ctx.classesBase.filter((classe) => targetClassIds.includes(classe.id));
         if (!targetClasses.length) {
-          error("Selecione ao menos uma classe.");
-          return;
+          throw new Error("Seleccione ao menos uma classe.");
         }
         await Promise.all(
           targetClasses.map(async (classe) => {
@@ -753,7 +820,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -776,8 +844,7 @@ export default function TurmasConfiguracoesPage() {
         }
 
         if (!matrixIds.length) {
-          error("Nenhuma classe selecionada para aplicar alterações.");
-          return;
+          throw new Error("Seleccione uma classe para aplicar as alterações.");
         }
 
         await Promise.all(
@@ -795,7 +862,8 @@ export default function TurmasConfiguracoesPage() {
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
-                avaliacao_modelo_id: null,
+                avaliacao_modelo_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
+                modelo_excecao_id: payload.avaliacao.mode === "custom" ? payload.modelo_excecao_id ?? null : null,
                 avaliacao_disciplina_id:
                   payload.avaliacao.mode === "inherit_disciplina"
                     ? payload.avaliacao.base_id ?? null
@@ -814,7 +882,7 @@ export default function TurmasConfiguracoesPage() {
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
       invalidateSetupStateCache(escolaId);
-      success("Disciplina guardada.");
+      success("Disciplina guardada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
       throw e;
@@ -822,8 +890,7 @@ export default function TurmasConfiguracoesPage() {
   };
 
   const handleQuickSaveDisciplina = async (payload: DisciplinaForm) => {
-    if (!escolaId || !selectedCursoId || !ctx?.classesBase) return;
-    if (disciplinaModalMode !== "edit" || disciplinaEditingMatrixIds.length === 0) return;
+    if (!escolaId || !selectedCursoId || !ctx?.classesBase || disciplinaModalMode !== "edit" || disciplinaEditingMatrixIds.length === 0) throw new Error("Seleccione uma disciplina da classe.");
 
     let matrixIds = disciplinaEditingMatrixIds;
     if (payload.apply_scope === "selected" && payload.class_ids?.length) {
@@ -833,11 +900,11 @@ export default function TurmasConfiguracoesPage() {
     }
 
     if (!matrixIds.length) {
-      error("Nenhuma classe selecionada para aplicar alterações.");
-      return;
+      throw new Error("Seleccione uma classe para aplicar as alterações.");
     }
 
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -861,7 +928,7 @@ export default function TurmasConfiguracoesPage() {
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
-      success("Carga da disciplina guardada.");
+      success("Alteração guardada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao guardar carga da disciplina.");
       throw e;
@@ -874,6 +941,10 @@ export default function TurmasConfiguracoesPage() {
     const matrixIds = disciplina?.matrix_ids ?? [];
     if (!matrixIds.length) return;
     try {
+      if(atomicEditEnabled&&disciplina?.curriculo_status==="published"){
+        if(matrixIds.length!==1||!disciplina.class_ids?.includes(disciplineClassId??""))throw new Error("Seleccione a classe.");
+        await performAtomicMutation({action:"remove",matrixId:disciplina.id,curriculumId:disciplina.curriculoId});return;
+      }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -888,7 +959,7 @@ export default function TurmasConfiguracoesPage() {
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
       await fetchCurriculoStatus();
-      success("Disciplina removida do rascunho.");
+      success("Remoção preparada.", "Aplique as alterações da classe para as tornar efectivas.");
     } catch (e: any) {
       error(e?.message || "Falha ao remover disciplina.");
       throw e;
@@ -955,12 +1026,9 @@ export default function TurmasConfiguracoesPage() {
     .filter((row) => row.enabled)
     .reduce((acc, row) => acc + row.quantidade, 0);
   const contextYear = anoLetivo?.ano ?? setupReadiness?.ano_letivo ?? null;
-  const contextStage = modal ? "A rever curso" : "Preparação académica";
-  const contextStatus = setupReadiness?.operational_readiness?.summary?.operational_ok
-    ? "Pronta para revisão"
-    : setupReadiness
-      ? "Existem pendências"
-      : "A consultar estado";
+  const filteredCourses = cursos.filter(c => c.nome.toLocaleLowerCase("pt").includes(courseSearch.trim().toLocaleLowerCase("pt")));
+  const filteredDisciplines = visibleDisciplines.filter(d => d.nome.toLocaleLowerCase("pt").includes(disciplineSearch.trim().toLocaleLowerCase("pt")));
+
   const readinessBlockers = (setupReadiness?.operational_readiness?.blockers ?? []).filter(b=>!isAcademicFollowup(b));
 
 
@@ -968,11 +1036,13 @@ export default function TurmasConfiguracoesPage() {
     return (
       <ConfigSystemShell
         escolaId={escolaId ?? ""}
-        title="Gestão de Turmas & Currículo"
-        subtitle="Controle central: publique currículos, ajuste classes e gere turmas com segurança."
+        title="Turmas e currículo"
+        subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
         menuItems={menuItems}
         showInternalMenu={false}
         embedded
+        compact
+        compactSaveInOptions
         backHref={base}
         prevHref={portalHref(`${baseRaw}/avaliacao`)}
         nextHref={portalHref(`${baseRaw}/financeiro`)}
@@ -992,11 +1062,13 @@ export default function TurmasConfiguracoesPage() {
   return (
     <ConfigSystemShell
       escolaId={escolaId ?? ""}
-      title="Gestão de Turmas & Currículo"
-      subtitle="Controle central: publique currículos, ajuste classes e gere turmas com segurança."
+      title="Turmas e currículo"
+      subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
       menuItems={menuItems}
       showInternalMenu={false}
       embedded
+      compact
+      compactSaveInOptions
       backHref={base}
       prevHref={portalHref(`${baseRaw}/avaliacao`)}
       nextHref={portalHref(`${baseRaw}/financeiro`)}
@@ -1005,38 +1077,14 @@ export default function TurmasConfiguracoesPage() {
       onSave={handleConfirmSetup}
       saveDisabled={modalActionLoading}
     >
-      <div className="space-y-6">
-        <div className="rounded-xl bg-muted border border-border p-5 text-sm text-muted-foreground flex gap-4">
-          <div className="rounded-full bg-muted p-2 text-muted-foreground h-fit">
-            <School className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="font-semibold text-foreground">Command Center de Turmas</p>
-            <p className="mt-1">
-              Publique currículos, ajuste classes base e gere turmas sem navegar. Todas as ações são
-              seguras por padrão.
-            </p>
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-muted-foreground">{cursos.length} {cursos.length === 1 ? "curso" : "cursos"}</p>
+          <label className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <input aria-label="Pesquisar cursos" value={courseSearch} onChange={e=>setCourseSearch(e.target.value)} placeholder="Pesquisar curso" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
+          </label>
         </div>
-        <nav
-          aria-label="Contexto da preparação académica"
-          className="rounded-xl border border-border bg-card px-4 py-3 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-            <span className="font-semibold text-foreground">Contexto atual</span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Escola: <strong className="text-foreground">{escolaParam ?? "não identificada"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Ano: <strong className="text-foreground">{contextYear ?? "não definido"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Curso: <strong className="text-foreground">{selectedCurso?.nome ?? "todos"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Etapa: <strong className="text-foreground">{contextStage}</strong></span>
-            <span className={`ml-auto rounded-full px-2.5 py-1 font-semibold ${contextStatus === "Pronta para revisão" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-              {contextStatus}
-            </span>
-          </div>
-        </nav>
         {selectedCursoId && pendingPublishedClasses.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <p className="font-semibold">Classes sem currículo publicado</p>
@@ -1091,9 +1139,116 @@ export default function TurmasConfiguracoesPage() {
             </button>
           </div>
         )}
+        {loading ? (
+          <CoursesSettingsSkeleton />
+        ) : cursos.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
+            Nenhum curso cadastrado na escola.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2">
+            {filteredCourses.length === 0 && <p className="py-6 text-sm text-muted-foreground">Nenhum curso corresponde à pesquisa.</p>}
+            {filteredCourses.map((curso) => {
+              const courseCurriculos = curriculos.filter((c) => c.curso_id === curso.id);
+              const latestByClass = new Map<string, CurriculoStatus>();
+              for (const row of courseCurriculos) {
+                const key = row.classe_id ?? "default";
+                const current = latestByClass.get(key);
+                if (!current || row.version > current.version) {
+                  latestByClass.set(key, row);
+                }
+              }
+              const latestList = Array.from(latestByClass.values());
+              const status =
+                latestList.length === 0
+                  ? "none"
+                  : latestList.every((row) => row.status === "published")
+                    ? "published"
+                    : latestList.some((row) => row.status === "draft")
+                      ? "draft"
+                      : latestList[0]?.status ?? "none";
+              const isPublished = status === "published";
+              const classesDoCurso = classes.filter((c) => c.curso_id === curso.id).length;
+
+
+              return (
+                <div
+                  key={curso.id}
+                  className="rounded-xl border border-border bg-card p-3 sm:p-4 flex flex-col gap-2"
+                >
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`mt-1 rounded-full p-1.5 ${
+                          isPublished
+                            ? "bg-emerald-100 text-emerald-600"
+                            : "bg-amber-100 text-amber-600"
+                        }`}
+                      >
+                        {isPublished ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-foreground">{curso.nome}</h4>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                          <span className={`font-medium ${isPublished ? "text-emerald-700" : "text-amber-700"}`}>
+                            {isPublished ? "Currículo actualizado" : status === "draft" ? "Alterações por aplicar" : "Por configurar"}
+                          </span>
+                          <span>•</span>
+                          <span>{classesDoCurso} classes</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setDisciplineSearch(""); void openModal(curso.id, "disciplinas"); }}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
+                      >
+                        <Pencil className="h-4 w-4" /> Personalizar disciplinas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openModal(curso.id, "classes")}
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                      >
+                        Classes
+                      </button>
+                      {!isPublished ? (
+                        <button
+                          type="button"
+                          onClick={() => openModal(curso.id, "publish")}
+                          className="inline-flex items-center gap-2 rounded-xl bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95"
+                        >
+                          <BookOpenCheck className="h-4 w-4" />
+                          Aplicar currículo
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openModal(curso.id, "generate")}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+                        >
+                          <Wand2 className="h-4 w-4" />
+                          Gerar turmas
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {setupReadiness && (
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <details className="rounded-xl border border-border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">Estado da configuração académica e pendências</summary>
+            <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-foreground">Prontidão académica</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -1158,116 +1313,7 @@ export default function TurmasConfiguracoesPage() {
                 {assigningTeachers ? "Atribuindo..." : "Atribuir automaticamente"}
               </button>
             </div>
-          </div>
-        )}
-
-        {loading ? (
-          <CoursesSettingsSkeleton />
-        ) : cursos.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
-            Nenhum curso cadastrado na escola.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4">
-            {cursos.map((curso) => {
-              const courseCurriculos = curriculos.filter((c) => c.curso_id === curso.id);
-              const latestByClass = new Map<string, CurriculoStatus>();
-              for (const row of courseCurriculos) {
-                const key = row.classe_id ?? "default";
-                const current = latestByClass.get(key);
-                if (!current || row.version > current.version) {
-                  latestByClass.set(key, row);
-                }
-              }
-              const latestList = Array.from(latestByClass.values());
-              const status =
-                latestList.length === 0
-                  ? "none"
-                  : latestList.every((row) => row.status === "published")
-                    ? "published"
-                    : latestList.some((row) => row.status === "draft")
-                      ? "draft"
-                      : latestList[0]?.status ?? "none";
-              const isPublished = status === "published";
-              const classesDoCurso = classes.filter((c) => c.curso_id === curso.id).length;
-              const latestCurriculo = courseCurriculos
-                .slice()
-                .sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
-
-              return (
-                <div
-                  key={curso.id}
-                  className="rounded-xl border border-border bg-card p-5 shadow-sm flex flex-col gap-4"
-                >
-                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={`mt-1 rounded-full p-1.5 ${
-                          isPublished
-                            ? "bg-emerald-100 text-emerald-600"
-                            : "bg-amber-100 text-amber-600"
-                        }`}
-                      >
-                        {isPublished ? (
-                          <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                          <AlertCircle className="h-4 w-4" />
-                        )}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-foreground">{curso.nome}</h4>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                          <span className={`font-medium ${isPublished ? "text-emerald-700" : "text-amber-700"}`}>
-                            {isPublished ? "Currículo Publicado" : "Rascunho"}
-                          </span>
-                          <span>•</span>
-                          <span>v.{latestCurriculo?.version ?? 1}</span>
-                          <span>•</span>
-                          <span>{classesDoCurso} classes base</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openModal(curso.id, "disciplinas")}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                      >
-                        Disciplinas
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openModal(curso.id, "classes")}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                      >
-                        Classes base
-                      </button>
-                      {!isPublished ? (
-                        <button
-                          type="button"
-                          onClick={() => openModal(curso.id, "publish")}
-                          className="inline-flex items-center gap-2 rounded-xl bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95"
-                        >
-                          <BookOpenCheck className="h-4 w-4" />
-                          Aplicar currículo
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openModal(curso.id, "generate")}
-                          className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
-                        >
-                          <Wand2 className="h-4 w-4" />
-                          Gerar turmas
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          </details>
         )}
 
         <Link
@@ -1564,32 +1610,54 @@ export default function TurmasConfiguracoesPage() {
         </ModalShell>
       )}
 
-      {modal === "disciplinas" && !disciplinaModalOpen && (
-        <ModalShell
-          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Personalizar currículo"}
-          subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
-          onClose={closeModal}
-          footer={batch ? undefined : (
+      {modal === "disciplinas" && (
+        <SharedModalShell open presentation="drawer" mobileFullscreen
+          title="Gerir currículo"
+          description={selectedCurso?.nome ?? "Disciplinas do curso"}
+          closeDisabled={disciplinaModalOpen || batchBusy || modalActionLoading}
+          onClose={() => { if (!classApplyLock.current && !mutationLock.current && !disciplinaModalOpen) closeModal(); }}
+          footer={batch || disciplinaModalOpen ? undefined : (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
-              {curriculos.some(c=>c.curso_id===selectedCursoId && c.status==="draft") && <button type="button" disabled={modalActionLoading || modalLoading} onClick={()=>{if(selectedCursoId) void openModal(selectedCursoId,"publish");}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900"><BookOpenCheck size={16}/> Rever e aplicar</button>}
+              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading || modalActionLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
+              
               <button
                 type="button"
                 onClick={openCreateDisciplina}
-                disabled={!disciplineClassId}
-                className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900"
+                disabled={!disciplineClassId || modalActionLoading || modalLoading}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${selectedClassDraft ? "border border-border bg-card text-foreground" : "bg-klasse-gold text-klasse-gold-900"}`}
               >
                 <Plus className="h-4 w-4" /> Nova disciplina
               </button>
+              {selectedClassDraft && <button type="button" disabled={modalActionLoading || modalLoading} onClick={handleApplySelectedClass} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-60"><BookOpenCheck size={16}/>{modalActionLoading ? "A aplicar…" : "Aplicar alterações"}</button>}
             </div>
           )}
         >
-          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          {disciplinaModalOpen ? (
+            <DisciplinaModal escolaId={escolaId ?? undefined}
+        open={disciplinaModalOpen}
+        embedded
+        submitLabel={atomicEditSelected ? "Aplicar alterações" : "Guardar alterações"}
+        groupManagedSeparately={atomicEditSelected}
+        catalogIdentityLocked={atomicEditSelected && disciplinaModalMode==="edit"}
+        mode={disciplinaModalMode}
+        initial={disciplinaEditing}
+        avaliacaoModelos={evaluationModels.filter(m=>!m.curso_id||m.curso_id===selectedCursoId)}
+        existingCodes={visibleDisciplines.map((d) => d.codigo)}
+        existingNames={visibleDisciplines.map((d) => d.nome)}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        classOptions={disciplineClassOptions}
+        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
+        onClose={() => setDisciplinaModalOpen(false)}
+        onSave={handleSaveDisciplina}
+        onQuickSave={handleQuickSaveDisciplina}
+      />
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <div className="space-y-3">
+            <fieldset disabled={modalActionLoading} className="min-w-0 space-y-3">
+              {selectedClassDraft && <p role="status" className="text-sm text-muted-foreground">Há alterações por aplicar na classe seleccionada. A aplicação não recria turmas; se houver incompatibilidades, o KLASSE bloqueia a operação.</p>}
               {publicationFollowUp && <section className="rounded-xl border border-border p-3 space-y-2" aria-label="Após publicação">
                 <p className="font-semibold text-sm text-klasse-green">Currículo actualizado</p>
                 {publicationFollowUp.notificationPending && <p className="text-xs text-muted-foreground">O envio do aviso aos professores não foi confirmado.</p>}
@@ -1599,46 +1667,37 @@ export default function TurmasConfiguracoesPage() {
                 <button type="button" onClick={()=>setPublicationFollowUp(null)} className="block text-xs text-muted-foreground">Fechar resumo</button>
               </section>}
               <div className="flex flex-wrap gap-2" aria-label="Classes">
-                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
+                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineSearch("");setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
               </div>
+              <label className="relative block"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><input aria-label="Pesquisar disciplinas" value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} placeholder="Pesquisar disciplina" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"/></label>
+              <p className="text-sm text-muted-foreground">{filteredDisciplines.length} disciplina(s) {disciplineSearch.trim() ? "encontrada(s)" : "nesta classe"}</p>
               {[
-                {title:"Disciplinas obrigatórias e complementares",rows:visibleDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
-                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:visibleDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
-                {title:"Disciplinas facultativas",rows:visibleDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
-              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="space-y-2">
-                <h3 className="text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
-                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
+                {title:"Disciplinas obrigatórias e complementares",rows:filteredDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
+                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:filteredDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
+                {title:"Disciplinas facultativas",rows:filteredDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
+              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="divide-y divide-border rounded-xl border border-border bg-card">
+                <h3 className="px-3 py-2 text-sm font-semibold text-foreground">{group.title}</h3>
+                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                   <div className="min-w-0">
                     <div className="font-semibold text-sm text-foreground">{disc.nome}</div>
                     <div className="text-xs text-muted-foreground">{disc.carga_horaria_semanal} aulas por semana</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
+                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm font-medium hover:bg-muted"><Pencil size={16}/> Editar</button>
                     {batchEnabled && anoLetivo && ["published","draft"].includes(disc.curriculo_status??"") && !disc.grupo_opcao_turma && <button type="button" onClick={()=>setBatch({source:{id:disc.catalogId,nome:disc.nome},draftOnly:disc.curriculo_status==="draft"})} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Substituir</button>}
                     <button type="button" onClick={async()=>{const accepted=await confirm({title:"Remover disciplina?",message:`Remover ${disc.nome} do currículo desta classe?`,confirmLabel:"Remover disciplina"});if(accepted) await handleDeleteDisciplina(disc.id).catch(()=>undefined);}} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
                 </div>)}
               </section>)}
-              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
-              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
+              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Escolhas da turma</button>}
+              {choiceEditorOpen && <CurricularChoiceEditor allowRemoval={atomicEditEnabled&&Boolean(officialClass)&&!selectedClassDraft} submitLabel={atomicEditEnabled&&officialClass?"Aplicar alterações":"Guardar escolha"} key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids,exits)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); if(atomicEditEnabled&&officialClass){await performAtomicMutation({action:"group",curriculumId:visibleDisciplines[0].curriculoId,group,disciplineIds:ids,exits});return;} const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
+              {visibleDisciplines.length > 0 && filteredDisciplines.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina corresponde à pesquisa.</p>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
-            </div>
+            </fieldset>
           )}
-        </ModalShell>
+        </SharedModalShell>
       )}
 
-      <DisciplinaModal escolaId={escolaId ?? undefined}
-        open={disciplinaModalOpen}
-        mode={disciplinaModalMode}
-        initial={disciplinaEditing}
-        existingCodes={visibleDisciplines.map((d) => d.codigo)}
-        existingNames={visibleDisciplines.map((d) => d.nome)}
-        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
-        classOptions={disciplineClassOptions}
-        onClose={() => setDisciplinaModalOpen(false)}
-        onSave={handleSaveDisciplina}
-        onQuickSave={handleQuickSaveDisciplina}
-      />
     </ConfigSystemShell>
   );
 }

@@ -61,7 +61,8 @@ test("principal operational pages use the same inset", () => {
     "app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx",
     "app/escola/[id]/(portal)/financeiro/cobrancas/page.tsx",
     "app/escola/[id]/(portal)/financeiro/radar/page.tsx",
-    "app/escola/[id]/(portal)/admin/notas/page.tsx",
+    "components/academico/GradeOverview.tsx",
+    "components/academico/ActivityPautaPreview.tsx",
     "app/escola/[id]/(portal)/admin/relatorios/page.tsx",
     "app/secretaria/(portal-secretaria)/Dashboard.tsx",
     "app/secretaria/(portal-secretaria)/admissoes/page.tsx",
@@ -78,12 +79,21 @@ test("principal operational pages use the same inset", () => {
     "app/escola/[id]/(portal)/admin/avisos/novo/page.tsx",
   ]) assert.match(source(file), /PORTAL_PAGE_INSET/, file);
 
+  // The routes delegate the actual page gutter to the two rendered branches.
+  for (const portal of ["admin", "operacoes"]) {
+    const entry = source(`app/escola/[id]/(portal)/${portal}/notas/page.tsx`);
+    assert.match(entry, /return <GradeOverview /);
+    assert.match(entry, /return <ActivityPautaPreview /);
+    assert.doesNotMatch(entry, /PORTAL_PAGE_INSET/, "do not apply a second inset at the route");
+  }
+
   const turma = source("components/secretaria/TurmaDetailClient.tsx");
   assert.equal((turma.match(/PORTAL_PAGE_HORIZONTAL_INSET/g) ?? []).length, 4);
   assert.doesNotMatch(turma, /max-w-7xl mx-auto px-6/);
 
   const configShell = source("components/escola/settings/ConfigSystemShell.tsx");
   assert.match(configShell, /embedded \? "h-full w-full min-w-0 space-y-6"/);
+  assert.match(configShell, /embedded \? "w-full min-w-0 space-y-3" : `\$\{PORTAL_PAGE_INSET\} space-y-3`/);
   assert.match(configShell, /\: `\$\{PORTAL_PAGE_INSET\} space-y-6`/);
 
   const auditReport = source("app/escola/[id]/(portal)/financeiro/relatorios/detalhados/page.tsx");

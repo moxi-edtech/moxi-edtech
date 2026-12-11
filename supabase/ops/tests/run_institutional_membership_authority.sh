@@ -36,6 +36,7 @@ grep -q 'INSTITUTIONAL_AUTHORITY_REQUIRES_SECURITY_HARDENING' "$tmp/preflight.lo
 for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql; do
   "${psql[@]}" -f "$root/supabase/migrations/$migration"
 done
+"${psql[@]}" -f "$root/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
 "${psql[@]}" -f "$root/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
 "${psql[@]}" -f "$root/supabase/ops/candidates/institutional_membership_authority.sql"
 "${psql[@]}" -f "$root/supabase/ops/tests/institutional_membership_authority.sql"

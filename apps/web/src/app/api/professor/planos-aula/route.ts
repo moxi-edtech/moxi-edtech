@@ -1,33 +1,11 @@
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import { PlanSchema } from "@/lib/professor/lesson-plan-schema";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const PlanSchema = z.object({
-  id: z.string().uuid().optional(),
-  turma_id: z.string().uuid(),
-  disciplina_id: z.string().uuid(),
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  aula_id: z.string().uuid().nullable().optional(),
-  status: z.enum(["rascunho", "enviado"]).default("rascunho"),
-  tema: z.string().trim().min(2).max(300),
-  subtema: z.string().trim().max(500).nullable().optional(),
-  objetivos: z.string().trim().max(5000).nullable().optional(),
-  competencias: z.string().trim().max(5000).nullable().optional(),
-  conteudos: z.string().trim().max(5000).nullable().optional(),
-  metodologia: z.string().trim().max(5000).nullable().optional(),
-  recursos: z.string().trim().max(5000).nullable().optional(),
-  atividades: z.string().trim().max(5000).nullable().optional(),
-  avaliacao: z.string().trim().max(5000).nullable().optional(),
-  tarefa_casa: z.string().trim().max(5000).nullable().optional(),
-  anotacoes_alunos_avaliados: z.string().trim().max(10000).nullable().optional(),
-  observacoes: z.string().trim().max(5000).nullable().optional(),
-  arquivo_url: z.string().url().max(2000).nullable().optional(),
-});
 
 async function getContext(supabase: any, userId: string, turmaId: string, disciplinaId: string) {
   const escolaId = await resolveEscolaIdForUser(supabase, userId);
@@ -68,7 +46,7 @@ export async function POST(req: Request) {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   const parsed = PlanSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ ok: false, error: "Preencha o tema e os campos válidos do plano." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ ok: false, error: "Verifique os campos assinalados no plano.", fieldErrors: parsed.error.flatten().fieldErrors }, { status: 400 });
   const context = await getContext(supabase, auth.user.id, parsed.data.turma_id, parsed.data.disciplina_id);
   if (context.error) return context.error;
   const { escolaId, professorId, turmaDisciplinaId } = context;

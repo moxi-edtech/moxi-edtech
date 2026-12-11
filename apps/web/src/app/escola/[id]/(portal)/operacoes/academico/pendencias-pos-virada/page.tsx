@@ -10,7 +10,7 @@ export default async function PendenciasPosViradaPage({ params }: { params: Prom
   const { id } = await params;
   return <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
     <AuditPageView portal="admin_escola" acao="PAGE_VIEW" entity="pendencias_pos_virada" entityId={null} />
-    <DashboardHeader title="Pendências pós-virada" description="Resolva dívidas, finalistas e casos que ficaram no ano anterior, sem repetir a virada." breadcrumbs={[{ label: "Início", href: buildPortalHref(id, "/") }, { label: "Operações", href: buildPortalHref(id, "/operacoes/dashboard") }, { label: "Operações Académicas", href: buildPortalHref(id, "/operacoes/academico") }, { label: "Pendências pós-virada" }]} />
+    <DashboardHeader title="Pendências pós-virada" description="Resolva dívidas, finalistas e casos que ficaram no ano anterior, sem repetir a virada." breadcrumbs={[{ label: "Início", href: buildPortalHref(id, "/") }, { label: "Direção", href: buildPortalHref(id, "/operacoes/dashboard") }, { label: "Operações Académicas", href: buildPortalHref(id, "/operacoes/academico") }, { label: "Pendências pós-virada" }]} />
     <CentroPendenciasPosViradaClient />
   </div>;
 }

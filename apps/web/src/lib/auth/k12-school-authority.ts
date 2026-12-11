@@ -27,7 +27,7 @@ export async function readK12SchoolAuthority(
     if (!escolaId) return null;
     type RpcResult = { data: unknown; error: unknown };
     const rpc = client as unknown as { rpc(name: string, args: Record<string, unknown>): PromiseLike<RpcResult> };
-    const { data, error } = await rpc.rpc("klasse_institutional_membership_authority", {
+    const { data, error } = await rpc.rpc("klasse_institutional_membership_context", {
       p_school: escolaId, p_context_only: true, p_roles: roles ? [...roles] : null,
     });
     if (error || !data || typeof data !== "object" || Array.isArray(data)) return null;

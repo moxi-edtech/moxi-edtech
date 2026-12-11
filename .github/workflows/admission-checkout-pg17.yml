@@ -1,0 +1,53 @@
+name: Admission checkout — incremental PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20280128000500_admission_receiving_history.sql'
+      - 'supabase/ops/tests/admission_checkout_incremental_*'
+      - '.github/workflows/admission-checkout-pg17.yml'
+      - 'scripts/ci/guard-fiscal-scope.mjs'
+      - 'scripts/ci/tests/guard-fiscal-scope.spec.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  incremental-checkout-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: checkout_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: checkout_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce exact incremental scope for consolidated PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 627
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)"
+          test "$actual" = "$(printf 'A\t%s' supabase/migrations/20280128000500_admission_receiving_history.sql)"
+      - name: Verify migration bytes and fiscal boundary
+        run: node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+      - name: Install isolated PostgreSQL 17 contract fixture and incremental migration
+        run: |
+          set -euo pipefail
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/admission_checkout_incremental_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000500_admission_receiving_history.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/admission_checkout_incremental_cases.sql

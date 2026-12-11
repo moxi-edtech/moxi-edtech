@@ -22,10 +22,23 @@ try {
         await sidebar.waitFor();
         await page.evaluate(() => document.fonts.ready);
         const nav = sidebar.getByRole("navigation", { name: "Menus do portal" });
-        if (role === "operacoes" || role === "superadmin" || role === "admin") {
-          const connect = nav.getByRole("link", { name: "KLASSE Connect", exact: true });
+        const connect = nav.getByRole("link", { name: "KLASSE Connect", exact: true });
+        if (role === "operacoes" || role === "superadmin") {
           await connect.waitFor();
           assert.match(await connect.getAttribute("href"), role === "superadmin" ? /\/super-admin\/klasse-connect$/ : /\/comunicacao\/sms$/);
+        } else if (role === "admin") {
+          // Pedagógico intentionally excludes institutional communications.
+          // Verify actual academic navigation before checking absence.
+          for (const [label, destination] of [
+            ["Currículos", /\/admin\/configuracoes\/turmas$/],
+            ["Central de provas", /\/admin\/provas$/],
+            ["Mapa de aproveitamento", /\/admin\/relatorios\/mapa-aproveitamento$/],
+          ]) {
+            const item = nav.getByRole("link", { name: label, exact: true });
+            await item.waitFor();
+            assert.match(await item.getAttribute("href"), destination);
+          }
+          assert.equal(await connect.count(), 0, "Pedagógico must not expose KLASSE Connect");
         }
         // The brand sidebar must stay dark and legible when the surrounding portal changes theme.
         const stressRow = nav.getByRole("button", { name: "Menu de teste com um título excepcionalmente longo" });
@@ -50,8 +63,15 @@ try {
         const dark = await colors();
         assert.deepEqual(dark, light, "Sidebar brand must not follow the surrounding theme");
         await page.evaluate(() => document.documentElement.classList.remove("dark"));
-        const groups = nav.locator("button[aria-expanded=false]");
-        while (await groups.count()) await groups.first().click();
+        const groups = nav.locator("button[aria-expanded]");
+        for (const name of await groups.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")))) {
+          const group = nav.getByRole("button", { name, exact: true });
+          if (await group.getAttribute("aria-expanded") === "false") {
+            await group.click();
+            await nav.getByRole("button", { name, exact: true, expanded: true }).waitFor();
+          }
+        }
+        assert.equal(await nav.locator("button[aria-expanded=false]").count(), 0, JSON.stringify({ role, width }));
         await page.waitForFunction(() => {
           const el = document.querySelector('[data-sidebar="klasse"]');
           return el && el.getAttribute("data-collapsed") === "false";
@@ -84,7 +104,8 @@ try {
         await sidebar.getByRole("button", { name: "Expandir sidebar" }).click();
         await page.waitForFunction(expected => Math.abs(document.querySelector('[data-sidebar="klasse"]').getBoundingClientRect().width - expected) <= 1, width < 768 ? Math.min(256, width * 0.65) : 256);
         await check(width < 768 ? Math.min(256, width * 0.65) : 256);
-        assert.deepEqual(errors, []);
+        assert.deepEqual(errors, [], JSON.stringify({ role, width }));
+        console.log(`Sidebar verified: ${role} · ${width}px`);
         if (role === "operacoes" && width === 1280) await page.screenshot({ path: out + "/sidebar-operacoes.png" });
       } finally {
         await page.close();

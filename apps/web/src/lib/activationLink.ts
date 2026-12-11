@@ -5,6 +5,9 @@ export type ActivationTokenPayload = {
   escola_nome: string;
   exp: number;
   v?: string;
+  delivery_id?: string;
+  aluno_id?: string;
+  purpose?: 'student_invitation';
 };
 
 const TOKEN_VERSION = "v1";
@@ -33,10 +36,11 @@ function resolveActivationSecret() {
   ).trim();
 }
 
-export function createActivationToken(payload: ActivationTokenPayload) {
+export function createActivationToken(payload: ActivationTokenPayload, recipient?: string) {
   const secret = resolveActivationSecret();
   if (!secret) return null;
-  const body = { ...payload, v: TOKEN_VERSION };
+  const recipient_binding = recipient === undefined ? undefined : crypto.createHmac("sha256", secret).update(JSON.stringify(["student-recipient",payload.delivery_id,recipient])).digest("hex");
+  const body = { ...payload, v: TOKEN_VERSION, ...(recipient_binding ? {recipient_binding} : {}) };
   const encoded = base64UrlEncode(JSON.stringify(body));
   const signature = base64UrlEncode(crypto.createHmac("sha256", secret).update(encoded).digest());
   return `${encoded}.${signature}`;
@@ -45,14 +49,17 @@ export function createActivationToken(payload: ActivationTokenPayload) {
 export function verifyActivationToken(token: string): ActivationTokenPayload | null {
   const secret = resolveActivationSecret();
   if (!secret) return null;
-  const [encoded, signature] = token.split(".");
-  if (!encoded || !signature) return null;
+  if (token.length > 4096) return null;
+  const [encoded, signature, extra] = token.split(".");
+  if (!encoded || !signature || extra !== undefined) return null;
   const expected = base64UrlEncode(crypto.createHmac("sha256", secret).update(encoded).digest());
-  if (expected !== signature) return null;
+  const expectedBytes = Buffer.from(expected);
+  const actualBytes = Buffer.from(signature);
+  if (expectedBytes.length !== actualBytes.length || !crypto.timingSafeEqual(expectedBytes, actualBytes)) return null;
   try {
     const payload = JSON.parse(base64UrlDecode(encoded)) as ActivationTokenPayload;
     if (payload.v && payload.v !== TOKEN_VERSION) return null;
-    if (!payload.escola_nome || !payload.escola_id || !payload.exp) return null;
+    if (!payload.escola_nome || !payload.escola_id || !Number.isFinite(payload.exp)) return null;
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
     return payload;
   } catch {

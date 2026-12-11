@@ -14,7 +14,7 @@ test("Operações promotes daily workflows before management indicators without 
   assert.match(hub, /\{afterCounters\}/);
   assert.match(hub, /Aulas por confirmar/);
   assert.match(dashboard, /\{!isOperacoes && <motion.div variants=\{itemVariants\}>\s*<OperacoesPainelHub/);
-  assert.equal((hub.match(/useOperacoesPendencias\(\{ onlyReopen \}\)/g) ?? []).length, 1);
+  assert.equal((hub.match(/useOperacoesPendencias\(\{ onlyReopen, escolaId \}\)/g) ?? []).length, 1);
 });
 
 test("academic context retains blocking and event details and finance does not invent a target", () => {
@@ -84,7 +84,8 @@ test("Operações preserves branded green icon containers and exactly five daily
   assert.doesNotMatch(list[1], /Nova Matrícula|Nova Admissão|Importar Alunos/);
   assert.match(quick, /<ExpedienteDashboardCard escolaId=\{escolaId\} portal=\{portalBase\}/);
   assert.match(quick, /Novo Funcionário/);
-  assert.match(quick, /Lançar Nota/);
+  assert.match(quick, /key: "nota",\s*label: "Gestão de Notas",\s*icon: FileText,\s*href: buildPortalHref\(escolaParam, "\/admin\/notas"\)/);
+  assert.doesNotMatch(quick, /label:\s*"Lançar Nota"/);
   assert.match(action, /operationalCardTone\(\{ unavailable: disabled \|\| unavailable, needsAttention \}\)/);
   assert.match(action, /operationalCardIconClasses\[tone\]/);
   assert.match(kpi, /needsAttention=\{variant === "warning"\}/);

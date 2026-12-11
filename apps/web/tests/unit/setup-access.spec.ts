@@ -22,7 +22,7 @@ function authClient(result: { data?: { user: { id: string } | null }; error?: { 
 function accessClient({ allowed, userId = allowed ? "user-allowed" : "user-denied" }: { allowed: boolean; userId?: string }) {
   return {
     rpc: async (name: string, args: Record<string, unknown>) => {
-      assert.equal(name, "klasse_institutional_membership_authority");
+      assert.equal(name, "klasse_institutional_membership_context");
       assert.equal(args.p_school, ESCOLA_ID);
       assert.equal(args.p_context_only, true);
       return { data: allowed ? { user_id:userId, school_id:ESCOLA_ID, membership_role:"admin_escola",global_actor:false,profile_role:null,role_allowed:null } : null, error:null };

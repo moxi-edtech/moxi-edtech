@@ -65,7 +65,7 @@ test("sidebar de Operações simplifica o Financeiro sem expor rotas legadas", (
   );
 
   const admissions = sidebarConfig.operacoes?.find(
-    (item) => item.href === "/escola/[escolaId]/operacoes/matriculas"
+    (item) => item.href === "/escola/[escolaId]/operacoes/admissoes"
   );
   assert.equal(
     admissions?.children?.some(
@@ -73,8 +73,8 @@ test("sidebar de Operações simplifica o Financeiro sem expor rotas legadas", (
         child.href === "/escola/[escolaId]/operacoes/financeiro/candidaturas" &&
         child.label === "Candidaturas com pagamento"
     ),
-    true,
-    "candidaturas com validação financeira devem permanecer em Matrículas & Admissões"
+    false,
+    "candidaturas com validação financeira usam a fila de Recebimentos"
   );
 });
 
@@ -119,13 +119,13 @@ test("middleware classifica Operações como contexto K12", () => {
   assert.match(functionSource, /pathname\.startsWith\('\/operacoes'\)/);
 });
 
-test("legado Admin redireciona para Operações, Secretaria preserva o portal próprio", () => {
+test("Admin pedagógico tem dashboard próprio; aliases operacionais preservados", () => {
   const testDir = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(resolve(testDir, "../../next.config.ts"), "utf8");
 
   assert.match(
     source,
-    /source: "\/escola\/:id\/admin\/dashboard"[\s\S]*destination: "\/escola\/:id\/operacoes\/dashboard"/
+    /source: "\/escola\/:id\/admin"[\s\S]*destination: "\/escola\/:id\/admin\/dashboard"/
   );
   assert.doesNotMatch(source, /source: "\/escola\/:id\/secretaria"[\s\S]*destination: "\/escola\/:id\/operacoes/);
   assert.doesNotMatch(source, /permanent: true/);
@@ -133,9 +133,9 @@ test("legado Admin redireciona para Operações, Secretaria preserva o portal pr
 
 test("Reconciliação Histórica permanece acessível nos grupos académicos dos três sidebars", () => {
   const contracts = {
-    operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: undefined, childLabel: "Reconciliação Histórica" },
+    operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: "Académico", childLabel: "Reconciliação Histórica" },
     admin: { group: "/escola/[escolaId]/admin/operacoes-academicas", label: "Académico", section: "Académico", childLabel: "Reconciliação histórica" },
-    secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: undefined, childLabel: "Reconciliação Histórica" },
+    secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: "Académico", childLabel: "Reconciliação Histórica" },
   } as const;
   for (const [role, contract] of Object.entries(contracts)) {
     const menu = sidebarConfig[role as keyof typeof contracts] ?? [];
@@ -191,7 +191,7 @@ test("rotas da Secretaria não assumem indevidamente o sidebar de Operações", 
   assert.equal(isOperationsPortalPath("/escola/demo/admin/operacoes-academicas"), false);
   assert.equal(isOperationsPortalPath("/escola/demo/operacoes-malformadas"), false);
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /if \(isOperationsPortalPath\(safePathname\)\) return "operacoes"/);
+  assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, presentationActor\)/);
   assert.doesNotMatch(shell, /safePathname\.includes\("\/operacoes"\)/);
 });
 

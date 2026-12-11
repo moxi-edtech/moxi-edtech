@@ -7,7 +7,7 @@ import { parseCohortChoices, validEffectiveCohort, type CohortGroup, type Cohort
 
 import { requireRoleInSchool } from '@/lib/authz';
 import { applyKf2ListInvariants } from '@/lib/kf2';
-import { getAnoLetivoAdmissoesFromConfig } from '@/lib/admissoes/reserva';
+import { resolvePublicAdmissionCycle } from '@/lib/admissoes/reserva';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,10 +53,10 @@ export async function GET(request: Request) {
     ]);
 
     const activeAnoNumber = Number(activeAno?.ano);
-    const configuredAno = getAnoLetivoAdmissoesFromConfig(
+    const configuredAno = resolvePublicAdmissionCycle(
       escola?.config_portal_admissao,
-      Number.isFinite(activeAnoNumber) ? activeAnoNumber : null,
-    );
+      Number.isInteger(activeAnoNumber) && activeAnoNumber > 0 ? activeAnoNumber : null,
+    ).year;
     // Sem ano explícito, respeitar o ano configurado para admissões; o ano ativo
     // fica apenas como fallback para escolas em modo automático.
     const effectiveAno = ano ?? configuredAno;

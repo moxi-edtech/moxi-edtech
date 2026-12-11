@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const PAPEIS_ESCOLA_VALIDOS = [
   'diretor',
+  'diretor_pedagogico',
   'admin_escola',
   'admin',
   'staff_admin',
@@ -25,9 +26,8 @@ export const papelEscolaSchema = z.enum(PAPEIS_ESCOLA_VALIDOS)
 
 export const allowedPapeisSet = new Set<string>(PAPEIS_ESCOLA_VALIDOS)
 
-// Known K12 institutional identities. Intentionally outside the legacy writer
-// allowlist above; only the canonical staff lifecycle may provision them.
-export const K12_INSTITUTIONAL_ROLES = ['diretor_geral', 'diretor_pedagogico'] as const
+// Institutional staff roles use the existing canonical staff lifecycle.
+export const K12_INSTITUTIONAL_ROLES = ['diretor', 'diretor_pedagogico'] as const
 export type K12InstitutionalRole = (typeof K12_INSTITUTIONAL_ROLES)[number]
 
 export const K12_ADMIN_ROLE_GROUP = [

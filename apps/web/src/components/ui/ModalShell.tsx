@@ -18,6 +18,8 @@ type ModalShellProps = {
   children: ReactNode;
   footer?: ReactNode;
   size?: "default" | "wide";
+  presentation?: "modal" | "drawer";
+  closeDisabled?: boolean;
   mobileFullscreen?: boolean;
   /** Opt in to a compact writing layout while the mobile software keyboard is visible. */
   keyboardAware?: boolean;
@@ -36,6 +38,8 @@ export function ModalShell({
   children,
   footer,
   size = "default",
+  presentation = "modal",
+  closeDisabled = false,
   mobileFullscreen = false,
   keyboardAware = false,
   keyboardActions,
@@ -134,7 +138,7 @@ export function ModalShell({
   // The focus scope spans the viewport. The base DialogContent animations use transforms,
   // which create a containing block even with zero translation, so disable them here.
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !closeDisabled) onClose(); }}>
       <DialogContent
         layout="viewport"
         data-keyboard-open={keyboardOpen?"true":"false"}
@@ -142,6 +146,7 @@ export function ModalShell({
         overlayClassName="bg-black/40"
         onPointerDownOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => {
+          if (closeDisabled) { event.preventDefault(); return; }
           // Escape from the nested Balcão must be handled by its draft-aware close guard.
           if ((event.target as HTMLElement | null)?.closest?.("[data-balcao-workspace-modal]")) {
             event.preventDefault();
@@ -149,13 +154,14 @@ export function ModalShell({
         }}
         onCloseAutoFocus={onRestoreFocus?event=>{event.preventDefault();onRestoreFocus();}:undefined}
         style={mobileFullscreen&&viewport?{height:viewport.height,top:viewport.top,bottom:"auto","--modal-writing-height":Math.max(80,viewport.height-100)+"px"} as CSSProperties:undefined}
-        className={(keyboardAware?"group/modal ":"")+(mobileFullscreen?"gap-0 border-0 bg-transparent p-0 shadow-none sm:p-6":"gap-0 border-0 bg-transparent p-4 shadow-none sm:p-6")}
+        className={(keyboardAware?"group/modal ":"")+(presentation === "drawer" ? "justify-end gap-0 border-0 bg-transparent p-0 shadow-none" : mobileFullscreen?"gap-0 border-0 bg-transparent p-0 shadow-none sm:p-6":"gap-0 border-0 bg-transparent p-4 shadow-none sm:p-6")}
       >
         <section
           className={[
             "flex w-full max-h-full min-h-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl",
             mobileFullscreen ? "max-sm:h-full max-sm:rounded-none max-sm:border-0" : "",
             size === "wide" ? "max-w-7xl" : "max-w-3xl",
+            presentation === "drawer" ? "h-full rounded-none border-y-0 border-r-0" : "",
             surfaceClassName ?? "",
           ].join(" ")}
         >
@@ -169,9 +175,10 @@ export function ModalShell({
             {keyboardOpen&&keyboardActions&&<div role="group" aria-label="Acções durante a escrita" className="flex min-w-0 flex-1 items-center gap-1">{keyboardActions}</div>}
             <button
               type="button"
+              disabled={closeDisabled && !keyboardOpen}
               onPointerDown={keyboardOpen?event=>event.preventDefault():undefined}
               onClick={keyboardOpen?()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();}:onClose}
-              className="min-h-11 shrink-0 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
+              className="min-h-11 shrink-0 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 disabled:opacity-50"
             >
               {keyboardOpen?"Concluir escrita":closeLabel}
             </button>

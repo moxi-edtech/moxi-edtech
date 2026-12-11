@@ -67,7 +67,7 @@ test("Director has one confirmation and may see only the real exceptions", () =>
   assert.match(route, /\.eq\("ano_letivo", 2025\)/);
   assert.match(route, /\.eq\("snapshot_status", "aberto"\)/);
   assert.match(route, /\.eq\("escola_id", CURTUME\)/);
-  assert.match(page, /<CurtumeFechoHistoricoLote balcaoHref=\{buildPortalHref\(escolaParam, "\/secretaria\/balcao"\)\} \/>/);
+  assert.doesNotMatch(page, /<CurtumeFechoHistoricoLote/); // Only the canonical historical screen owns the writer UI.
   assert.match(historicPage, /<CurtumeFechoHistoricoLote/);
   assert.match(historicPage, /isCurtume && ano === 2025 && tipo === "historicos"/);
   assert.match(historicPage, /onComplete=\{\(\) => setReload\(/);

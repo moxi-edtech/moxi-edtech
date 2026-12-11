@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { reconcileMissingTeachers, type AcademicOwner, type ScheduleTeacherRow } from '@/lib/horarios/reconcile-missing-teachers'
 import { resourceConflicts, slotsOverlap, type LessonSlot } from '@/lib/horarios/temporal-conflicts'
@@ -28,6 +29,7 @@ const BodySchema = z.object({
   mode: z.enum(['draft', 'publish', 'validate']).optional(),
   sync_missing_teachers: z.literal(true).optional(),
   only_unpublished: z.literal(true).optional(),
+  expected_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 })
 
 type PublishWarning = {
@@ -70,9 +72,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    if (!authz.allowed && !(escolaIdResolved===escolaId && await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.read'))) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const { searchParams } = new URL(req.url)
+    if (searchParams.get('editor') === '1') {
+      if (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage')) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      const parsed=z.object({turma:z.string().uuid(),year:z.string().uuid()}).safeParse({turma:searchParams.get('turma_id'),year:searchParams.get('ano_letivo_id')})
+      if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
+      const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
+      if(error||!data)return NextResponse.json({ok:false,error:error?.code==='42501'?'Sem permissão.':'Não foi possível abrir o quadro. Verifique o contexto académico.'},{status:error?.code==='42501'?403:error?.code==='PT409'?409:503})
+      return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
+    }
     const versaoId = searchParams.get('versao_id')
     const turmaId = searchParams.get('turma_id')
     if (!turmaId) {
@@ -137,11 +147,37 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    const pedagogical = !authz.allowed && escolaIdResolved === escolaId &&
+      await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.publish_initial')
+    if (!authz.allowed && !pedagogical) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = BodySchema.safeParse(await req.json().catch(() => ({})))
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
+    }
+
+    // The DP editor submits one complete revision to the same canonical writer,
+    // under the PostgreSQL CAS and global locks. No split ensure/upsert requests.
+    if(parsed.data.expected_revision!==undefined){
+      if(escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage')) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if(!['draft','publish'].includes(parsed.data.mode??'')||parsed.data.versao_id||parsed.data.sync_missing_teachers||parsed.data.only_unpublished)
+        return NextResponse.json({ok:false,error:'Contexto de edição inválido.'},{status:400})
+      const {data,error}=await supabase.rpc('upsert_quadro_horarios_versao_atomic',{
+        p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma_id,p_ano_letivo_id:parsed.data.ano_letivo_id,
+        p_expected_revision:parsed.data.expected_revision,p_items:parsed.data.items.map(i=>({...i,professor_id:i.professor_id??null,sala_id:i.sala_id??null})),p_publish:parsed.data.mode==='publish',
+      })
+      if(error||!data){
+        const status=error?.code==='42501'?403:['PT409','40001','23514','23505'].includes(error?.code??'')?409:503
+        const stale=error?.code==='PT409'||error?.code==='40001'||/HORARIO_STALE|HORARIO_RETRY/.test(error?.message??'')
+        return NextResponse.json({ok:false,code:stale?'STALE_REVISION':status===409?'INVALID_SCHEDULE':undefined,error:status===403?'Sem permissão.':stale?'O quadro foi alterado. Actualize a revisão antes de guardar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro.'},{status})
+      }
+      return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
+    }
+    // This delegation does not include draft overwrite, school-wide setup,
+    // synchronization, or a preview that might omit conflicts in other polos.
+    // The canonical PostgreSQL publication checks the entire school under lock.
+    if (pedagogical && (parsed.data.mode !== 'publish' || parsed.data.only_unpublished !== true || parsed.data.sync_missing_teachers)) {
+      return NextResponse.json({ ok:false,error:'O Pedagógico pode apenas efectuar a primeira publicação validada.' },{status:403})
     }
 
     const academicContext = await resolveAcademicYearContext(supabase, {
@@ -199,9 +235,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           turma_id: parsed.data.turma_id,
           items_count: parsed.data.items.length,
           ...details,
+          ...(pedagogical ? { institutional_role: 'diretor_pedagogico' } : {}),
         },
         actor_id: user.id,
-        actor_role: 'admin',
+        actor_role: pedagogical ? 'director' : 'admin',
         entidade_tipo: 'quadro_horario',
         entidade_id: parsed.data.turma_id,
       }).catch(() => null)
@@ -447,7 +484,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     if (ensureVersionError || !versionIdFromDb) {
-      if (ensureVersionError?.code === '40001' || /HORARIO_STALE|HORARIO_RETRY/.test(ensureVersionError?.message || '')) return NextResponse.json({ ok: false, error: 'Versão desactualizada. Recarregue o horário.' }, { status: 409 })
+      if (ensureVersionError?.code === '42501') return NextResponse.json({ok:false,error:'Sem autorização para publicar esta turma.'},{status:403})
+      if (ensureVersionError?.code === 'PT409' || ensureVersionError?.code === '40001' || /HORARIO_STALE|HORARIO_RETRY/.test(ensureVersionError?.message || '')) return NextResponse.json({ ok: false, error: 'Versão desactualizada. Recarregue o horário.' }, { status: 409 })
       emitObs('error', 400, { error_code: 'ENSURE_VERSION_FAILED' })
       return NextResponse.json({ ok: false, error: ensureVersionError?.message || 'Falha ao garantir versão' }, { status: 400 })
     }
@@ -464,7 +502,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     if (upsertError) {
-      const conflict = upsertError.code === '40001' || /conflito|HORARIO_CONFLICT|HORARIO_STALE|HORARIO_RETRY/i.test(upsertError.message || '')
+      if (upsertError.code === '42501') return NextResponse.json({ok:false,error:'Sem autorização para publicar esta turma.'},{status:403})
+      const conflict = upsertError.code === 'PT409' || upsertError.code === '23514' || upsertError.code === '40001' || /conflito|HORARIO_CONFLICT|HORARIO_STALE|HORARIO_RETRY/i.test(upsertError.message || '')
       if (conflict) return NextResponse.json({ ok: false, error: upsertError.message }, { status: 409 })
       emitObs('error', 400, { error_code: 'UPSERT_QUADRO_FAILED' })
       return NextResponse.json({ ok: false, error: upsertError.message }, { status: 400 })

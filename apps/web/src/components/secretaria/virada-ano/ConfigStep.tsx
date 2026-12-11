@@ -84,6 +84,8 @@ type CloneSummary = {
 type SessionsTargetResponse = {
   ok?: boolean;
   current_session?: Session | null;
+  escola_id?: string;
+  class_plan?: { rev: number; count: number; applied_rev?: number | null } | null;
   target_sessions?: Session[];
   official_calendars?: OfficialCalendar[];
   official_templates?: OfficialTemplate[];
@@ -117,6 +119,8 @@ export function ConfigStep({
   onComplete: () => void;
   saveProgress: (step: number, payload?: Record<string, unknown>) => Promise<void>;
 }) {
+  const [classPlan, setClassPlan] = useState<SessionsTargetResponse["class_plan"]>(null);
+  const [escolaId, setEscolaId] = useState("");
   const [currentSession, setCurrentSession] = useState<Session | null>(null);
   const [targets, setTargets] = useState<Session[]>([]);
   const [templates, setTemplates] = useState<OfficialTemplate[]>([]);
@@ -142,6 +146,8 @@ export function ConfigStep({
       .then((json: SessionsTargetResponse) => {
         if (json.ok) {
           setCurrentSession(json.current_session ?? null);
+          setClassPlan(json.class_plan ?? null);
+          setEscolaId(json.escola_id ?? "");
           setTargets(json.target_sessions ?? []);
           setTemplates(json.official_templates ?? []);
           setOfficialCalendars(json.official_calendars ?? []);
@@ -225,7 +231,7 @@ export function ConfigStep({
   };
 
   const handleClone = async () => {
-    if (!selectedTarget || !pricingPreview?.ok) return;
+    if (!selectedTarget || !pricingPreview?.ok || !classPlan?.count) return;
     setCloning(true);
     try {
       const res = await fetch("/api/secretaria/operacoes-academicas/virada/clone-structure", {
@@ -233,7 +239,8 @@ export function ConfigStep({
         body: JSON.stringify({
           from_session_id: currentSession?.id,
           to_session_id: selectedTarget,
-          readjust_percent: reajuste
+          readjust_percent: reajuste,
+          expected_plan_rev: classPlan.rev
         }),
       });
       const json = (await res.json()) as CloneResponse;
@@ -526,13 +533,18 @@ export function ConfigStep({
           </p>
       </div>
 
+      <div className="rounded-xl border border-border p-4 text-sm">
+        <p className="font-semibold">Plano de turmas do próximo ano</p>
+        <p className="text-muted-foreground">{classPlan?.count ? `${classPlan.count} turmas · revisão ${classPlan.rev}${classPlan.applied_rev ? " · aplicado" : ""}` : "Guarde o rascunho de turmas antes de preparar o ano."}</p>
+        {escolaId && <a className="mt-2 inline-block underline" href={`/escola/${encodeURIComponent(escolaId)}/admin/turmas/preparar`}>Rever plano de turmas</a>}
+      </div>
       <div className="pt-4 flex justify-center">
           <Button 
             tone="gold" 
             className="h-12 px-10 gap-2 font-bold shadow-md hover:shadow-lg transition-all" 
             onClick={handleClone}
             loading={cloning}
-            disabled={!selectedTarget || !pricingPreview?.ok}
+            disabled={!selectedTarget || !pricingPreview?.ok || !classPlan?.count}
           >
             <Wand2 className="h-4 w-4" /> Preparar próximo ano
           </Button>

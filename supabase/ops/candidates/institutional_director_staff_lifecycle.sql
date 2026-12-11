@@ -9,7 +9,7 @@ BEGIN
  OR to_regprocedure('klasse_presence_private.school_staff_authorized_v1(uuid,uuid,text,text)') IS NULL
  THEN RAISE EXCEPTION 'INSTITUTIONAL_STAFF_REQUIRES_CANONICAL_LIFECYCLE'; END IF;
 END $$;
-ALTER TYPE public.user_role ADD VALUE IF NOT EXISTS 'diretor_geral';
+ALTER TYPE public.user_role ADD VALUE IF NOT EXISTS 'diretor';
 ALTER TYPE public.user_role ADD VALUE IF NOT EXISTS 'diretor_pedagogico';
 
 BEGIN;
@@ -17,7 +17,7 @@ SET LOCAL lock_timeout='5s';
 -- Preserve all previously accepted roles. The existing constraint is replaced
 -- only after its superset is validated; no memberships are changed.
 ALTER TABLE public.escola_users ADD CONSTRAINT escola_users_papel_institutional_check
- CHECK (papel IN ('admin','staff_admin','financeiro','secretaria','aluno','professor','admin_escola','admin_financeiro','secretaria_financeiro','diretor','diretor_geral','formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando','admin_secretaria','admin_secretario','diretor_pedagogico')) NOT VALID;
+ CHECK (papel IN ('admin','staff_admin','financeiro','secretaria','aluno','professor','admin_escola','admin_financeiro','secretaria_financeiro','diretor','formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando','admin_secretaria','admin_secretario','diretor_pedagogico')) NOT VALID;
 ALTER TABLE public.escola_users VALIDATE CONSTRAINT escola_users_papel_institutional_check;
 ALTER TABLE public.escola_users DROP CONSTRAINT escola_users_papel_check;
 ALTER TABLE public.escola_users RENAME CONSTRAINT escola_users_papel_institutional_check TO escola_users_papel_check;
@@ -35,10 +35,9 @@ CREATE OR REPLACE FUNCTION klasse_presence_private.require_institutional_staff_r
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $rollout$
 DECLARE allowed boolean;
 BEGIN
- IF p_role NOT IN ('diretor_geral','diretor_pedagogico') OR p_role IS NULL THEN RETURN; END IF;
+ IF p_role NOT IN ('diretor','diretor_pedagogico') OR p_role IS NULL THEN RETURN; END IF;
  SELECT g.enabled INTO allowed FROM klasse_presence_private.institutional_staff_rollout g
- JOIN public.escolas e ON e.id=g.school_id AND e.tenant_type='k12' AND e.status='ativa'
- WHERE g.school_id=p_school FOR SHARE OF g,e;
+ WHERE g.school_id=p_school FOR SHARE;
  IF allowed IS DISTINCT FROM true THEN
   RAISE EXCEPTION 'INSTITUTIONAL_STAFF_ROLLOUT_CLOSED' USING ERRCODE='42501';
  END IF;
@@ -57,7 +56,7 @@ BEGIN
  WHERE s.id=p_escola_id AND s.status NOT IN ('suspensa','excluida') FOR SHARE;
  IF NOT FOUND OR school_type NOT IN ('k12','formacao') THEN RETURN false; END IF;
  IF p_papel IS NULL OR NOT (
-  (school_type='k12' AND p_papel IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','secretaria','financeiro','secretaria_financeiro','aluno','professor','diretor_geral','diretor_pedagogico'))
+  (school_type='k12' AND p_papel IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','secretaria','financeiro','secretaria_financeiro','aluno','professor','diretor','diretor_pedagogico'))
   OR (school_type='formacao' AND p_papel IN ('formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando'))
  ) THEN RETURN false; END IF;
  IF global_actor THEN RETURN true; END IF;
@@ -65,7 +64,6 @@ BEGIN
  IF NOT FOUND THEN RETURN false; END IF;
  RETURN COALESCE(
     (school_type='k12' AND actual_role IN ('admin','admin_escola','staff_admin'))
-    OR (school_type='k12' AND actual_role='diretor' AND p_papel NOT IN ('diretor_geral','diretor_pedagogico'))
     OR (school_type='formacao' AND actual_role='formacao_admin')
     OR (school_type='k12' AND actual_role IN ('admin_secretaria','admin_secretario') AND p_papel='secretaria')
     OR (school_type='k12' AND actual_role='admin_financeiro' AND p_action='create' AND p_papel='secretaria'),false);
@@ -79,10 +77,6 @@ CREATE OR REPLACE FUNCTION public.complete_school_staff_provision_v1(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE target_auth jsonb; target_role text;
 BEGIN
- IF to_regclass('klasse_identity.membership_state') IS NOT NULL
- AND EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=p_escola_id AND e.tenant_type='k12') THEN
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_escola_id::text,0));
- END IF;
  IF p_actor_id=p_user_id OR NOT klasse_presence_private.school_staff_authorized_v1(p_actor_id,p_escola_id,p_papel,'create') THEN
    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  PERFORM klasse_presence_private.require_institutional_staff_rollout_v1(p_escola_id,p_papel);
@@ -122,14 +116,10 @@ DECLARE
  saved klasse_presence_private.school_staff_suspensions%ROWTYPE;
  current_ban timestamptz; destination text; mapped text;
  suspension_ban CONSTANT timestamptz := '9999-12-31 00:00:00+00';
- staff_roles CONSTANT text[] := ARRAY['admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','secretaria','financeiro','secretaria_financeiro','diretor_geral','diretor_pedagogico','formacao_admin','formacao_secretaria','formacao_financeiro'];
+ staff_roles CONSTANT text[] := ARRAY['admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','secretaria','financeiro','secretaria_financeiro','diretor','diretor_pedagogico','formacao_admin','formacao_secretaria','formacao_financeiro'];
 BEGIN
  IF p_action IS NULL OR p_action NOT IN ('update','activate','deactivate') OR p_actor_id IS NULL THEN
   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
- IF to_regclass('klasse_identity.membership_state') IS NOT NULL
- AND EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=p_escola_id AND e.tenant_type='k12') THEN
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_escola_id::text,0));
- END IF;
  -- Lock the actor in the same order as creation to fence concurrent role revocation.
  IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_actor_id AND p.deleted_at IS NULL) THEN
   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -137,14 +127,6 @@ BEGIN
  PERFORM 1 FROM public.escola_users e WHERE e.user_id=p_actor_id AND e.escola_id=p_escola_id FOR UPDATE;
  SELECT u.id,u.banned_until INTO uid,current_ban FROM auth.users u WHERE lower(u.email)=lower(trim(p_email)) FOR UPDATE;
  IF NOT FOUND OR uid=p_actor_id THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
- -- No dual authority: managed memberships cannot be rewritten by the
- -- old lifecycle while the stable-membership transition is incomplete.
- IF to_regclass('klasse_identity.membership_state') IS NOT NULL THEN
-  IF EXISTS(SELECT 1 FROM public.escola_users eu JOIN klasse_identity.membership_state st ON st.membership_id=eu.id
-    WHERE eu.user_id=uid AND eu.escola_id=p_escola_id AND eu.tenant_type='k12') THEN
-   RAISE EXCEPTION 'IDENTITY_LIFECYCLE_TRANSITION_REQUIRED' USING ERRCODE='42501';
-  END IF;
- END IF;
  SELECT * INTO target FROM public.profiles p WHERE p.user_id=uid AND p.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND OR target.role::text IN ('super_admin','global_admin')
    OR coalesce(target.global_role,'guest') NOT IN ('','guest')

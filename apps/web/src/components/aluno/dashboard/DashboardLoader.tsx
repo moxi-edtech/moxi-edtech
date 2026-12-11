@@ -44,7 +44,7 @@ async function fetchJson<T>(path: string, signal: AbortSignal, scopedQuery = "")
 }
 function LoadingDashboard() {
   return <div role="status" aria-live="polite" className="w-full motion-safe:animate-pulse space-y-5 py-2" aria-label="A carregar a tua página"><span className="sr-only">A carregar a tua página</span><div aria-hidden="true">
-    <div className="h-36 rounded-xl bg-muted"/>
+    <div className="h-36 rounded-xl bg-muted max-md:h-28"/>
     <div className="grid gap-2 md:grid-cols-3"><div className="h-16 rounded-xl bg-muted"/><div className="h-16 rounded-xl bg-muted"/><div className="h-16 rounded-xl bg-muted"/></div>
     <div className="h-48 rounded-xl bg-muted"/><div className="h-32 rounded-xl bg-muted"/>
     </div>
@@ -134,10 +134,10 @@ export default function DashboardLoader() {
   const lesson = nextLessonLabel(screen.dashboard.proxima_aula);
   const firstName = screen.boletim?.nome_aluno?.trim().split(/\s+/)[0] || "aluno";
   const today = new Date();
-  return <PortalPullToRefresh onRefresh={refresh} busy={loading || refreshing} disabled={activeDrawer !== null} className="w-full min-w-0 space-y-6 text-foreground sm:space-y-8" data-testid="aluno-dashboard-editorial">
+  return <PortalPullToRefresh onRefresh={refresh} busy={loading || refreshing} disabled={activeDrawer !== null} className="klasse-academic-home w-full min-w-0 space-y-6 text-foreground sm:space-y-8 max-md:space-y-6" data-testid="aluno-dashboard-editorial">
     <PortalWelcomeCard role="aluno" name={firstName} context={screen.dashboard.ano_letivo ? `Ano lectivo ${screen.dashboard.ano_letivo}` : null} date={today} />
     <PortalSection id="aluno-summary" title="Em resumo">
-      <div className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-3" data-testid="aluno-summary-cards">
+      <div className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-3 max-md:gap-2" data-testid="aluno-summary-cards">
         <AcaoRapidaCard dashboardCompact mobileCompact label="Avisos" portalTile portalClean
           icon={<Bell className="h-4 w-4" />} sublabel={`${(screen.dashboard.avisos_recentes ?? []).length} recentes`}
           onClick={() => openDrawer("notices")} dialogOpen={activeDrawer === "notices"} />
@@ -162,7 +162,7 @@ export default function DashboardLoader() {
           onClick={() => openDrawer("daily")} dialogOpen={lessonOpen} />
       </PortalSection>
       {attentions.length > 0 && <PortalSection id="attention-title" title="A acompanhar" className="lg:col-span-2" testId="attention">
-        <div className="grid gap-3">
+        <div className="grid gap-3 max-md:gap-2">
           {attentions.slice(0,3).map(item => {
             const Icon = item.kind === "mensalidade" ? Wallet : item.kind === "rejected" ? AlertCircle : item.kind === "rematricula" ? CalendarCheck : FileText;
             const needsAttention = item.kind === "rejected" || item.kind === "mensalidade" || item.kind === "rematricula" || item.kind === "academico";

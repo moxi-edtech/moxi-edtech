@@ -24,7 +24,7 @@ test("CC-003 auth switch invalidates student modal and stale lookup requests", (
 });
 
 test("professor has no global search triggers or mounted command palette", () => {
-  assert.match(topbar, /const showCommandCenter = portal !== "professor";/);
+  assert.match(topbar, /const showCommandCenter = portal !== "professor" && portal !== "admin";/);
   const start = topbar.indexOf("{showCommandCenter && (");
   const end = topbar.indexOf('<div className={cn("ml-auto flex shrink-0', start);
   assert.ok(start >= 0 && end > start);

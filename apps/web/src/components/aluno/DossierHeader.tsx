@@ -23,10 +23,12 @@ export function DossierHeader({
   aluno,
   role,
   escolaId,
+  pedagogical = false,
 }: {
   aluno: AlunoNormalizado;
   role: DossierRole;
   escolaId: string;
+  pedagogical?: boolean;
 }) {
   const { perfil, matricula_atual } = aluno;
   const { escolaSlug } = useEscolaId();
@@ -35,8 +37,8 @@ export function DossierHeader({
   const isOperacoes = isOperacoesContext(pathname);
   const breadcrumbPath =
     role === "admin" ? "/admin/alunos" : "/secretaria/alunos";
-  const breadcrumbLabel = isOperacoes
-    ? "Operações"
+  const breadcrumbLabel = pedagogical ? "Pedagógico" : isOperacoes
+    ? "Direção"
     : role === "admin"
       ? "Admin"
       : "Secretaria";
@@ -50,7 +52,7 @@ export function DossierHeader({
       ? "bg-muted text-muted-foreground"
       : "bg-klasse-gold/10 text-klasse-gold-900 dark:text-klasse-gold-300";
 
-  const isInadimplente = ["inadimplente", "em_atraso", "atrasado"].includes(
+  const isInadimplente = !pedagogical && ["inadimplente", "em_atraso", "atrasado"].includes(
     (aluno.financeiro.situacao ?? "").toLowerCase()
   );
   const valorEmDivida = aluno.financeiro.total_em_atraso ?? 0;
@@ -136,7 +138,7 @@ export function DossierHeader({
             <div className="space-y-1.5">
               {/* Grupo 1: identificação */}
               <div className="flex flex-wrap gap-4">
-                {metaIdentificacao.map(({ icon, label, value }) => (
+                {metaIdentificacao.filter(item=>!pedagogical||item.label!=="BI").map(({ icon, label, value }) => (
                   <span key={label} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span className="text-muted-foreground">{icon}</span>
                     <span className="text-muted-foreground">{label}:</span>
@@ -159,7 +161,7 @@ export function DossierHeader({
 
             {/* Acções */}
             <div className="lg:flex lg:justify-end">
-              <DossierAcoes role={role} aluno={aluno} escolaId={escolaId} />
+              {!pedagogical && <DossierAcoes role={role} aluno={aluno} escolaId={escolaId} />}
             </div>
           </div>
         </div>

@@ -596,6 +596,28 @@ stage_september_hotfix("20260924000000_fix_registrar_pagamento_ledger_pago.sql",
 stage_september_hotfix("20260924010000_fix_gerar_mensalidades_preco_zero.sql",
                       "73fa338127b46a0682583b6e1178be9e7cf217bb20e69920561a7dcb9d38788a", "zero-price")
 
+# October's original SQL uses a two-character ESCAPE string with standard
+# conforming strings. Match the intended literal prefix/suffix directly in
+# disposable replay; no historical migration, audit predicate or trigger is skipped.
+audit_name = "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+audit_path = root / audit_name
+audit_original = audit_path.read_bytes()
+audit_sha = "76ef094ef96360d5235c0327a2dff0c275128419f3669c783787e4824ac9753b"
+assert hashlib.sha256(audit_original).hexdigest() == audit_sha, audit_name
+audit_sql = audit_original.decode("utf-8")
+for old, new in (
+    (r"c.relname not like '\\_bk\\_%' escape '\\'", "left(c.relname, 4) <> '_bk_'"),
+    (r"c.relname not like '%\\_archive' escape '\\'", "right(c.relname, 8) <> '_archive'"),
+    (r"c.relname not like '%\\_audit' escape '\\'", "right(c.relname, 6) <> '_audit'"),
+):
+    assert audit_sql.count(old) == 1, (audit_name, old)
+    audit_sql = audit_sql.replace(old, new, 1)
+audit_path.write_text(audit_sql)
+manifest.append({"original": audit_name, "staged": audit_name,
+                 "reason": "literal audit table prefix/suffix matching; disposable PG replay only",
+                 "sha256": audit_sha, "staged_sha256": hashlib.sha256(audit_path.read_bytes()).hexdigest()})
+print("STAGED-COMPAT exact audit exclusion predicate", audit_name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 

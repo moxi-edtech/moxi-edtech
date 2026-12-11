@@ -278,7 +278,15 @@ export default async function FinanceiroDashboardPage({
         ]}
         actions={
           escolaId ? (
-            <GerarMensalidadesDialog />
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/escola/${encodeURIComponent(escolaParam)}/financeiro/fecho-diario`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ClipboardCheck aria-hidden="true" className="h-4 w-4" /> Conferir caixa
+              </Link>
+              <GerarMensalidadesDialog />
+            </div>
           ) : (
             <div className="text-xs text-muted-foreground">Associe-se a uma escola para gerar cobranças.</div>
           )

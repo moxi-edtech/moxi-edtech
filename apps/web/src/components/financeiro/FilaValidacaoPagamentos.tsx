@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type MutableRefObject } from "react";
-import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
+import { getUnifiedReceivingQueue, validarPagamentoAction } from "@/features/financeiro/actions";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
 import { ReceivingWorkspaceTabs, ReceivingDate } from "@/components/financeiro/ReceivingWorkspaceTabs";
 import { ReceivingPeriodControl } from "@/components/financeiro/ReceivingPeriodControl";
@@ -9,6 +9,7 @@ import { nextReceiving, type ReceivingPeriodFilter } from "@/lib/financeiro/rece
 import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
+import { candidateConversionPayload, type UnifiedReceivingRow, type ReceivingEntity } from "@/lib/financeiro/receiving-candidature";
 import { useReceivingRejection } from "@/components/financeiro/ReceivingRejectionFields";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -18,21 +19,24 @@ import { Loader2, CheckCircle, XCircle, Clock } from "lucide-react";
 
 const PAGE_SIZE = 10;
 
-type EntityFilter = "todos" | "mensalidade" | "servico";
+type EntityFilter = ReceivingEntity;
 
 interface FilaValidacaoPagamentosProps {
   escolaId: string;
   closeGuardRef?: MutableRefObject<(() => boolean) | null>;
+  initialCandidaturaId?: string;
+  initialEntity?: EntityFilter;
+  initialPaymentId?: string;
 }
 
-export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidacaoPagamentosProps) {
+export function FilaValidacaoPagamentos({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity, initialPaymentId }: FilaValidacaoPagamentosProps) {
   const localGuard=useRef<(() => boolean)|null>(null);
   const guard=closeGuardRef??localGuard;
-  return <div id="recebimentos"><ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<FilaValidacaoScope key={escolaId} escolaId={escolaId} closeGuardRef={guard}/>}/></div>;
+  return <div id="recebimentos"><ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<FilaValidacaoScope key={escolaId+":"+(initialCandidaturaId??"")+":"+(initialPaymentId??"")} escolaId={escolaId} closeGuardRef={guard} initialCandidaturaId={initialCandidaturaId} initialEntity={initialEntity} initialPaymentId={initialPaymentId}/>}/></div>;
 }
 
-function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentosProps) {
-  const [pagamentos, setPagamentos] = useState<PagamentoPendenteRow[]>([]);
+function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, initialEntity, initialPaymentId }: FilaValidacaoPagamentosProps) {
+  const [pagamentos, setPagamentos] = useState<UnifiedReceivingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -41,14 +45,15 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   const [refreshing,setRefreshing]=useState(false);
   const hasLoaded=useRef(false);
   useEffect(()=>{const timer=window.setTimeout(()=>setDebouncedQuery(query),250);return()=>window.clearTimeout(timer);},[query]);
-  const [entityFilter, setEntityFilter] = useState<EntityFilter>("todos");
+  const [entityFilter, setEntityFilter] = useState<EntityFilter>(initialEntity??"todos");
+  const [candidaturaId,setCandidaturaId]=useState(initialCandidaturaId);
   const [period,setPeriod]=useState<ReceivingPeriodFilter>({period:"all"});
   const [page, setPage] = useState(1);
   const [filteredCount,setFilteredCount]=useState(0);
-  const [summary,setSummary]=useState<{tipo_entidade:string;quantidade:number;total:number}[]>([]);
+  const [summary,setSummary]=useState<{tipo_entidade:string;quantidade:number;total:number|null}[]>([]);
   const requestSequence = useRef(0);
   const activeSchool = useRef(escolaId);
-  const [approvalTarget, setApprovalTarget] = useState<PagamentoPendenteRow | null>(null);
+  const [approvalTarget, setApprovalTarget] = useState<UnifiedReceivingRow | null>(null);
   const decisionLock = useRef(false);
   const reviewOpener = useRef<HTMLButtonElement | null>(null);
   const queueTitle = useRef<HTMLHeadingElement | null>(null);
@@ -80,9 +85,10 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
       setPagamentos([]);
     }
     try {
-      const result = await getPagamentosPendentes(escolaId,{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period});
+      const result = await getUnifiedReceivingQueue(escolaId,{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId,paymentId:initialPaymentId});
       const data = result.rows;
-      const normalized = (Array.isArray(data) ? data : []).map((row: unknown) => {
+      const normalized = (Array.isArray(data) ? data : []).map((row): UnifiedReceivingRow => {
+        if(row.tipo_entidade==="matricula") return row;
         // Preserve the operational model at the server-action boundary.
         const source = row as unknown as Partial<PagamentoPendenteRow>;
         return {
@@ -119,7 +125,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     } finally {
       if (requestId === requestSequence.current && activeSchool.current === escolaId) {setLoading(false);setRefreshing(false);}
     }
-  }, [escolaId,page,debouncedQuery,entityFilter,period]);
+  }, [escolaId,page,debouncedQuery,entityFilter,period,candidaturaId,initialPaymentId]);
 
   useEffect(() => {
     setApprovalTarget(null);
@@ -135,7 +141,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     if(!loading&&!fetchError&&page>Math.max(1,Math.ceil(filteredCount/PAGE_SIZE))) setPage(Math.max(1,Math.ceil(filteredCount/PAGE_SIZE)));
   },[page,filteredCount,loading,fetchError]);
 
-  const handleApprove = (pagamento: PagamentoPendenteRow, opener: HTMLButtonElement) => {
+  const handleApprove = (pagamento: UnifiedReceivingRow, opener: HTMLButtonElement) => {
     if (decisionLock.current) return;
     reviewOpener.current = opener;
     setApprovalTarget(pagamento);
@@ -147,18 +153,18 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     decisionLock.current = true;
     setProcessingId(pagamento.pagamento_id);
     try {
-      const res = await validarPagamentoAction(pagamento.pagamento_id, true);
+      const res = pagamento.tipo_entidade==="matricula" ? await decideCandidature(pagamento,true) : await validarPagamentoAction(pagamento.pagamento_id, true);
       if (res.success) {
-        success("Sucesso", pagamento.tipo_entidade === "servico"
+        success("Sucesso", pagamento.tipo_entidade === "matricula" ? "Matrícula processada. Consulte o histórico financeiro." : pagamento.tipo_entidade === "servico"
           ? `Pagamento validado e serviço (${pagamento.servico_nome}) deferido.`
           : "Pagamento validado e propinas actualizadas.");
         window.dispatchEvent(new CustomEvent("klasse:manual-receivings", { detail: escolaId }));
         const fresh=await loadPagamentos(true);
-        setApprovalTarget(advance && pagamento.servico_codigo!=="SERV_REMATRICULA" && fresh ? nextReceiving(fresh,escolaId,pagamento.pagamento_id) : null);
+        setApprovalTarget(advance && pagamento.tipo_entidade!=="matricula" && pagamento.servico_codigo!=="SERV_REMATRICULA" && fresh ? nextReceiving(fresh.filter(row=>row.tipo_entidade!=="matricula"),escolaId,pagamento.pagamento_id) : null);
       } else { setApprovalTarget(null); error("Erro", res.error || "Não foi possível validar o pagamento."); await loadPagamentos(true); }
-    } catch {
+    } catch (cause) {
       setApprovalTarget(null);
-      error("Erro", "Não foi possível confirmar o resultado da validação. Consulte a fila antes de repetir.");
+      error("Erro", pagamento.tipo_entidade==="matricula" && cause instanceof Error ? cause.message : "Não foi possível confirmar o resultado da validação. Consulte a fila antes de repetir.");
       await loadPagamentos(true);
     } finally {
       decisionLock.current = false;
@@ -166,7 +172,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     }
   };
 
-  const handleReject = async (pagamento: PagamentoPendenteRow) => {
+  const handleReject = async (pagamento: UnifiedReceivingRow) => {
     if (decisionLock.current) return;
     decisionLock.current = true;
     setProcessingId(pagamento.pagamento_id);
@@ -177,7 +183,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
         warning("Aviso", "O motivo de rejeição é obrigatório.");
         return;
       }
-      const res = await validarPagamentoAction(pagamento.pagamento_id, false, motivo.trim());
+      const res = pagamento.tipo_entidade==="matricula" ? await decideCandidature(pagamento,false,motivo.trim()) : await validarPagamentoAction(pagamento.pagamento_id, false, motivo.trim());
       if (res.success) {
         success("Sucesso", "Pagamento rejeitado com sucesso.");
         window.dispatchEvent(new CustomEvent("klasse:manual-receivings", { detail: escolaId }));
@@ -193,12 +199,13 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   };
 
   const stats = summary.reduce((acc,p)=>{
+    if(p.tipo_entidade==="matricula"){acc.matriculasCount+=Number(p.quantidade);return acc;}
     acc.total+=Number(p.total);
     if(p.tipo_entidade==="servico"){acc.servicos+=Number(p.total);acc.servicosCount+=Number(p.quantidade);}
     else {acc.mensalidades+=Number(p.total);acc.mensalidadesCount+=Number(p.quantidade);}
     return acc;
-  },{total:0,mensalidades:0,servicos:0,mensalidadesCount:0,servicosCount:0});
-  const allCount=stats.mensalidadesCount+stats.servicosCount;
+  },{total:0,mensalidades:0,servicos:0,mensalidadesCount:0,servicosCount:0,matriculasCount:0});
+  const allCount=stats.mensalidadesCount+stats.servicosCount+stats.matriculasCount;
 
   if (loading) return <OperationalTableSkeleton label="A carregar pagamentos para validação" columns={7} rows={4} />;
   if (fetchError) return <OperationalTableErrorState title="Não foi possível carregar os pagamentos" description={fetchError} onRetry={() => void loadPagamentos()} />;
@@ -210,10 +217,10 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
         <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
       </header>
       {/* Cards de Resumo de Receita Unificada */}
-      <div className="hidden gap-4 lg:grid lg:grid-cols-3">
+      <div className="hidden gap-4 lg:grid lg:grid-cols-4">
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Valor por confirmar</p>
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Propinas e serviços por confirmar</p>
             <p className="mt-1.5 text-2xl font-black text-foreground leading-none">
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.total)}
             </p>
@@ -222,7 +229,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
 
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Mensalidades & Matrículas</p>
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Propinas</p>
             <p className="mt-1.5 text-2xl font-black leading-none text-emerald">
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.mensalidades)}
             </p>
@@ -239,27 +246,30 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
           </div>
           <p className="text-[10px] text-muted-foreground font-semibold mt-2">{stats.servicosCount} solicitações aguardando</p>
         </div>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm"><p className="text-xs font-semibold text-muted-foreground">Matrículas por rever</p><p className="mt-2 text-2xl font-bold text-foreground">{stats.matriculasCount}</p><p className="mt-2 text-xs text-muted-foreground">Valor consultado em cada pedido</p></div>
       </div>
+      {candidaturaId && <div className="flex items-center gap-3 text-sm"><span>Candidatura seleccionada</span><button type="button" className="text-primary underline" onClick={()=>{setCandidaturaId(undefined);setPage(1)}}>Mostrar todas as matrículas</button></div>}
 
       {(allCount > 0 || query || entityFilter!=="todos" || period.period!=="all") && (
         <OperationalTableFilterBar
           query={query}
           onQueryChange={(next) => { setQuery(next); setPage(1); }}
           label="Pesquisar recebimentos"
-          placeholder="Pesquisar aluno, turma, referência ou serviço…"
+          placeholder="Pesquisar aluno ou candidato…"
           activeFilters={Number(Boolean(query.trim())) + Number(entityFilter !== "todos") + Number(period.period !== "all")}
-          onClearFilters={() => { setQuery(""); setEntityFilter("todos"); setPeriod({period:"all"}); setPage(1); }}
+          onClearFilters={() => { setQuery(""); setEntityFilter("todos"); setCandidaturaId(undefined); setPeriod({period:"all"}); setPage(1); }}
         >
           <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
             Tipo de recebimento
             <select
               value={entityFilter}
-              onChange={(event) => { setEntityFilter(event.target.value as EntityFilter); setPage(1); }}
+              onChange={(event) => { setEntityFilter(event.target.value as EntityFilter); setCandidaturaId(undefined); setPage(1); }}
               className="min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
             >
               <option value="todos">Todos os tipos</option>
-              <option value="mensalidade">Mensalidades</option>
+              <option value="mensalidade">Propinas</option>
               <option value="servico">Serviços</option>
+              <option value="matricula">Matrículas</option>
             </select>
           </label>
           <ReceivingPeriodControl key={period.period==="all"?"all":"filtered"} value={period} onChange={value=>{setPeriod(value);setPage(1)}}/>
@@ -272,7 +282,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
         <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted py-20">
           <CheckCircle className="w-12 h-12 text-muted-foreground mb-4" />
           <h3 className="text-lg font-semibold text-foreground">Tudo em dia!</h3>
-          <p className="text-sm text-muted-foreground max-w-xs text-center">Nenhum lançamento de mensalidade ou serviço aguarda validação no momento.</p>
+          <p className="text-sm text-muted-foreground max-w-xs text-center">Nenhuma propina, serviço ou matrícula aguarda validação no momento.</p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -340,13 +350,13 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                             ? "bg-amber-50 text-amber-700 border-amber-200/50"
                             : "bg-emerald-50 text-emerald-700 border-emerald-200/50"
                         }`}>
-                          {p.tipo_entidade === "servico" ? "Serviço" : "Mensalidade"}
+                          {p.tipo_entidade === "matricula" ? "Matrícula" : p.tipo_entidade === "servico" ? "Serviço" : "Propina"}
                         </span>
                         <div className="font-semibold text-foreground">{p.tipo_entidade==="mensalidade" && (p.quantidade_itens??1)>1 ? `${p.quantidade_itens} propinas · comprovativo conjunto` : p.servico_nome || "Propina"}</div>
                       </div>
                     </td>
                     <td className="px-6 py-4 font-mono font-bold text-foreground">
-                      {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA' }).format(p.valor_enviado)}
+                      {formatKwanza(p.valor_enviado)}
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col gap-1">
@@ -430,7 +440,7 @@ function RecebimentoApprovalModal({
   onConfirmNext,
   processing,
 }: {
-  pagamento: PagamentoPendenteRow | null;
+  pagamento: UnifiedReceivingRow | null;
   onClose: () => void;
   onRestoreFocus: () => void;
   onConfirm: () => void;
@@ -440,9 +450,10 @@ function RecebimentoApprovalModal({
   if (!pagamento) return null;
   const isServico = pagamento.tipo_entidade === "servico";
   const isRematricula = isServico && pagamento.servico_codigo === "SERV_REMATRICULA";
-  const isLote = !isServico && Number(pagamento.quantidade_itens || 1) > 1;
-  const isGratuito = Number(pagamento.valor_esperado || 0) === 0 && Number(pagamento.valor_enviado || 0) === 0;
-  const label = isRematricula
+  const isMatricula = pagamento.tipo_entidade === "matricula";
+  const isLote = !isMatricula && !isServico && Number(pagamento.quantidade_itens || 1) > 1;
+  const isGratuito = !isMatricula && Number(pagamento.valor_esperado || 0) === 0 && Number(pagamento.valor_enviado || 0) === 0;
+  const label = isMatricula ? "Confirmar e matricular" : isRematricula
     ? "Validar e rever rematrícula"
     : isGratuito
       ? "Aprovar pedido gratuito"
@@ -455,23 +466,24 @@ function RecebimentoApprovalModal({
     <ModalShell open title="Validar recebimento" size="wide" onClose={onClose} onRestoreFocus={onRestoreFocus} footer={
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={processing} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">Cancelar</button>
-        {!isRematricula && pagamento.comprovante_url && <button type="button" onClick={onConfirmNext} disabled={processing} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
+        {!isMatricula && !isRematricula && pagamento.comprovante_url && <button type="button" onClick={onConfirmNext} disabled={processing} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
         <button type="button" onClick={onConfirm} disabled={processing} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">{processing ? "A processar..." : label}</button>
       </div>
     }>
       <div className="space-y-4">
         <div className="rounded-xl border border-border bg-muted p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Aluno</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMatricula ? "Candidato" : "Aluno"}</p>
           <p className="mt-1 font-bold text-foreground">{pagamento.aluno_nome}</p>
           <p className="mt-1 text-xs text-foreground/80">Turma: {pagamento.turma_codigo || "Não indicada"}</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <ContextDetail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
+          <ContextDetail label="Recebimento" value={isMatricula ? "Matrícula" : isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <ContextDetail label="Valor esperado" value={formatKwanza(pagamento.valor_esperado)} />
           <ContextDetail label="Valor declarado" value={formatKwanza(pagamento.valor_enviado)} />
           <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Enviado em (Angola)</p><ReceivingDate value={pagamento.comprovativo_enviado_em}/></div>
         </div>
         {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
+        {isMatricula && <p className="text-sm text-muted-foreground">Confirme o valor no extrato bancário. A decisão utiliza a conversão de matrícula existente.</p>}
         <details className="rounded-xl border border-border px-3 text-sm">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
           <div className="grid gap-2 pb-3 sm:grid-cols-3">
@@ -489,9 +501,24 @@ function RecebimentoApprovalModal({
 }
 
 function formatKwanza(value: unknown) {
+  if(value===null||value===undefined)return "Não registado";
   return new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 }).format(Number(value || 0));
 }
 
 function ContextDetail({ label, value }: { label: string; value: string }) {
   return <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 break-words text-sm font-bold text-foreground">{value}</p></div>;
+}
+
+async function decideCandidature(row: Extract<UnifiedReceivingRow,{tipo_entidade:"matricula"}>, approve: boolean, reason?: string) {
+  if(!navigator.onLine) throw Error("É necessária ligação para confirmar uma matrícula.");
+  if(!row.receiving_revision) throw Error("Actualize a fila antes de decidir.");
+  if(!approve && !reason?.trim()) throw Error("Indique o motivo de rejeição.");
+  const body=approve?candidateConversionPayload(row):{id:row.candidatura_id,escola_id:row.escola_id,receiving_revision:row.receiving_revision,motivo:reason};
+  const response=await fetch(approve?"/api/secretaria/admissoes/convert":"/api/financeiro/candidaturas/rejeitar",{
+    method:"POST",headers:{"Content-Type":"application/json",...(approve?{"idempotency-key":"convert-"+row.candidatura_id}:{})},
+    body:JSON.stringify(body),
+  });
+  const result=await response.json().catch(()=>null);
+  if(approve&&response.ok&&result?.ok===true&&result.payment_status!=="settled")return {success:false,error:"Matrícula registada, mas a liquidação não está confirmada. Consulte o histórico financeiro."};
+  return {success:response.ok&&result?.ok===true,error:typeof result?.error==="string"?result.error:"Não foi possível concluir a decisão."};
 }

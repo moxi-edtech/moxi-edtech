@@ -132,7 +132,7 @@ test("portal entry points share the server-authorized central and retain tenant 
  assert.match(operacoes,/ProvasPortalPage.*portal="operacoes"/s);
  assert.match(professor,/provaAccess/);
  assert.match(professor,/teacherWizard/);
- assert.match(central,/!access\.ok\|\|!access\.distribute/);
+ assert.match(central,/!access\.ok\|\|\(!access\.distribute&&!access\.reviewOnly\)/);
  assert.match(central,/const printOnly=!access\.admin/);
  assert.match(nav,/operacoes\/provas/);
  assert.match(quick,/<ProvasModal/);
@@ -163,7 +163,7 @@ test("institutional branding uses only the school storage path and a bounded ima
  const url=origin+"/storage/v1/object/public/school-branding/escolas/"+id+"/logo/123.png";
  const png="iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
  let calls=0;
- const fetcher=async(input,options)=>{calls++;assert.equal(String(input),url);assert.equal(options.redirect,"error");assert.equal(options.credentials,"omit");assert.equal(options.cache,"no-store");return new Response(Buffer.from(png,"base64"),{headers:{"content-type":"image/png"}});};
+ const fetcher=async(input,options)=>{calls++;assert.equal(String(input),url);assert.equal(options.redirect,"manual");assert.equal(options.credentials,"omit");assert.equal(options.cache,"no-store");return new Response(Buffer.from(png,"base64"),{headers:{"content-type":"image/png"}});};
  const logo=await loadProvaLogo(url,id,fetcher,[origin]);
  assert.equal(logo,"data:image/png;base64,"+png);
  for(const invalid of [null,"https://evil.test/logo.png",url.replace(id,"00000000-0000-4000-8000-000000000002"),url+"?token=abc",url.replace(".png",".svg"),url.replace("https:","http:")]){
@@ -171,6 +171,15 @@ test("institutional branding uses only the school storage path and a bounded ima
   assert.equal(await loadProvaLogo(invalid,id,fetcher,[origin]),null);
  }
  assert.equal(calls,1);
+ // Workers-compatible redirect rejection. No second request may be issued.
+ for(const status of [301,302,303,307,308]){
+  let redirects=0;const reports=[];
+  const redirected=await loadProvaLogo(url,id,async(input,options)=>{
+   redirects++;assert.equal(String(input),url);assert.equal(options.redirect,"manual");
+   return new Response(null,{status,headers:{location:"https://evil.test/logo.png"}});
+  },[origin],reason=>reports.push(reason));
+  assert.equal(redirected,null);assert.equal(redirects,1);assert.deepEqual(reports,["storage_redirect"]);
+ }
  assert.equal(await loadProvaLogo(url,id,async()=>new Response(Buffer.from(png,"base64"),{headers:{"content-type":"application/octet-stream"}}),[origin]),logo);
  // Curtume regression: recognized raster with a stale/wrong raster Content-Type.
  for(const mime of ["image/jpeg","image/webp","image/jpg","image/x-png","binary/octet-stream",null]){

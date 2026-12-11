@@ -11,7 +11,7 @@ import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access
 const BodySchema = z.object({
   email: z.string().email(),
   papel: schoolStaffPapelSchema.optional(),
-  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest','diretor_geral','diretor_pedagogico']).optional(),
+  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest','diretor','diretor_pedagogico']).optional(),
 })
 
 
@@ -35,7 +35,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
-    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
       return NextResponse.json({ok:false,error:'Perfil indisponível para alteração.'},{status:403})
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
