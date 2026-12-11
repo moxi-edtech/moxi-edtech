@@ -45,6 +45,7 @@ jobs:
         run: |
           cd apps/web
           node --import tsx --test \
+            tests/unit/aluno-boletim-acompanhamento.spec.mjs \
             tests/unit/aluno-boletim-flow.spec.mjs \
             tests/unit/aluno-boletim-payment-gate.spec.mjs \
             tests/unit/aluno-boletim-navigation-cleanup.spec.mjs \

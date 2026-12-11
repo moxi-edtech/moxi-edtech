@@ -20,7 +20,7 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 
 test("allows only audited enrollment and historical evidence migrations", () => {
   // 101 main approvals plus six exact PR #633 migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 108);
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 109);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -778,4 +778,11 @@ test("Operational settings and academic support are byte-pinned without fiscal e
     }
   }
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280130000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
+
+test("paid progress bulletin migration is byte-pinned; tampering remains prohibited", () => {
+  const path = "supabase/migrations/20280205000000_aluno_boletim_acompanhamento.sql";
+  const sql = readFileSync(path, "utf8");
+  assert.deepEqual(checkFiscalAndSchemaScope([path], () => sql), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => sql + "\n-- modified").length > 0);
 });

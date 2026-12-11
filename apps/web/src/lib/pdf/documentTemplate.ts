@@ -14,6 +14,7 @@ export type InstitutionalPdfOptions = {
     validationBaseUrl?: string | null;
   };
   verificationToken?: string;
+  footerText?: string;
   content: (ctx: {
     page: ReturnType<PDFDocument["addPage"]>;
     pdfDoc: PDFDocument;
@@ -114,6 +115,7 @@ export async function createInstitutionalPdf({
   subtitle,
   school,
   verificationToken,
+  footerText: customFooterText,
   orientation = "portrait",
   content,
 }: InstitutionalPdfOptions) {
@@ -197,7 +199,7 @@ export async function createInstitutionalPdf({
 
     const footerText = verificationUrl
       ? `Autenticidade verificável via QR Code ou em: ${verificationUrl}`
-      : "Documento oficial gerado pelo sistema de gestão académica.";
+      : customFooterText ?? "Documento oficial gerado pelo sistema de gestão académica.";
 
     p.drawText(footerText, {
       x: margin,

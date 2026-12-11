@@ -66,6 +66,43 @@ export async function loadNotasLancadas(
   );
 }
 
+/** Paid progress bulletin only. Never use this projection for official results. */
+export async function loadBoletimAcompanhamento(
+  supabase: SupabaseClient<Database>,
+  scope: { escolaId: string; alunoId: string; matriculaId: string; turmaId: string },
+): Promise<DisciplinaBoletim[]> {
+  // Narrow contract for the incremental, authenticated RPC; no fallback
+  // to a privileged client or to the publication-gated direct read.
+  const client = supabase as unknown as {
+    rpc(name: "aluno_boletim_acompanhamento", args: {
+      p_escola_id: string; p_aluno_id: string; p_matricula_id: string; p_turma_id: string;
+    }): PromiseLike<{ data: unknown; error: unknown }>;
+  };
+  const { data, error } = await client.rpc("aluno_boletim_acompanhamento", {
+    p_escola_id: scope.escolaId, p_aluno_id: scope.alunoId,
+    p_matricula_id: scope.matriculaId, p_turma_id: scope.turmaId,
+  });
+  if (error || !Array.isArray(data)) throw new Error("Não foi possível consultar o boletim de acompanhamento.");
+  const byDisciplina = new Map<string, DisciplinaBoletim>();
+  for (const row of data) {
+    if (!row || typeof row.disciplina_id !== "string" || typeof row.nota !== "number"
+      || !Number.isFinite(row.nota) || !Number.isInteger(row.trimestre)
+      || row.trimestre < 1 || row.trimestre > 3) {
+      throw new Error("Resposta inválida do boletim de acompanhamento.");
+    }
+    const disciplina = byDisciplina.get(row.disciplina_id) ?? {
+      id: row.disciplina_id, nome: row.disciplina_nome || "Disciplina", avaliacoes: [],
+    };
+    disciplina.avaliacoes.push({
+      nome: row.avaliacao_nome || row.avaliacao_tipo || "Avaliação",
+      tipo: row.avaliacao_tipo || row.avaliacao_nome || "Avaliação",
+      nota: row.nota, trimestre: row.trimestre,
+    });
+    byDisciplina.set(disciplina.id, disciplina);
+  }
+  return [...byDisciplina.values()];
+}
+
 /** Classification produced by the school's configured assessment engine.
  * This materialized view may lag recent launches; never invent a final value
  * from partial MAC/NPT/other evaluation entries in the student portal.
