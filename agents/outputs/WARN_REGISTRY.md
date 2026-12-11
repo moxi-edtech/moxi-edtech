@@ -1,15 +1,18 @@
 # WARNs operacionais activos — AppyPay
 
-## Reconciliação de operações #662 — aprovação pendente
+## Reconciliação de operações #662 — execução aprovada
 
 | WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |
 |---|---|---|---|---|---|
-| DP662-OPERATIONS-RLS | Agent 3: RLS e contrato SQL | agents/outputs/PENDING_APPROVAL.md | #662 | Engenharia / proprietário | Antes de qualquer apply deste diff |
+| DP662-WRITERS | Contrato de PASS: paridade backend integral | docs/security/pedagogical-operations-reconciliation-662.md | #662 | Engenharia | Antes da promoção |
 
-DP662-OPERATIONS-RLS: run d6620000-0000-4000-8000-000000000001 proposto; dez
-domínios inventariados, nenhuma operação declarada reconciliada/homologada neste run.
-RLS/trigger/writers do calendário, revisão de planos e scope de leitura exigem
-aprovação exacta. Contenção e gates anteriores continuam sem instalação remota.
+DP662-OPERATIONS-RLS resolvido para preparação local: aprovação d6620000-0000-4000-8000-000000000001
+registada no commit 11534d902; SQL exacto testado em PG17. Sem instalação remota.
+DP662-WRITERS: fecho transaccional, autoria/distribuição de provas e emissão/Storage
+oficial continuam pendentes; percursos completos de regimes/misto/trocas não foram
+homologados com todos os triggers/propostas. 165 testes Node e PG17 dirigidos não
+equivalem a paridade integral ou autorização de rollout. Lint: seis avisos any já
+existentes em alunos.service.ts, nenhum erro dirigido.
 
 ## Autoridade e contratos #662 — 11/12/2026
 

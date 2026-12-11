@@ -87,6 +87,7 @@ export async function POST(request: Request) {
         escola_id: escolaId,
         created_by: user.id,
         tipo: "anual",
+        ano_letivo_id: academicContext.anoLetivoId,
         documento_tipo: documentoTipo,
         periodo_letivo_id: periodoFinal.id,
         status: "PROCESSING",

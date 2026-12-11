@@ -223,3 +223,172 @@ test('client metadata and candidate presets never grant domain capabilities', as
     assert.equal(await check(c,school,['students.read'],actor),false);
   } finally {if(before===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=before;}
 });
+
+function operationClient(extras, responses) {
+  const c=client('diretor_pedagogico',[...oldPedagogicalCaps,...extras]);
+  c.from=table=>{
+    const state={table,steps:[],action:'read'};
+    c.calls.push(['from',table,state]);
+    const b={then(resolve,reject){const r=typeof responses==='function'?responses(state):responses[table];if(!r)throw Error('Unexpected query '+table);return Promise.resolve(r).then(resolve,reject)}};
+    for(const method of ['select','eq','is','in','or','order','range','limit','maybeSingle','single','update','insert','abortSignal']) b[method]=(...args)=>{state.steps.push([method,...args]);if(['update','insert'].includes(method))state.action=method;return b};
+    return b;
+  };
+  return c;
+}
+const jsonResponse={NextResponse:{json:(body,init)=>({body,status:init?.status??200,headers:init?.headers})}};
+function api(c,file,extra={}) {
+  return loader({
+    'next/server':jsonResponse,
+    '@/lib/supabaseServer':{supabaseServerTyped:async()=>c},
+    '@/lib/supabase/route-client':{createRouteClient:async()=>c},
+    '@/lib/tenant/resolveEscolaIdForUser':{resolveEscolaIdForUser:async()=>school},
+    '@/lib/tenant/resolveEscolaParam':{resolveEscolaParam:async()=>({escolaId:school})},
+    ...extra,
+  })(file);
+}
+async function portalEnabled(run) {
+  const before=process.env.KLASSE_INSTITUTIONAL_PORTAL;
+  try{process.env.KLASSE_INSTITUTIONAL_PORTAL='true';return await run()}
+  finally{if(before===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=before}
+}
+test('operation bridge revalidates exact actor, preserves legacy inheritance and never falls back from a revoked DP',()=>portalEnabled(async()=>{
+  const {authorizePedagogicalOperation:check}=loader()('lib/escola/disciplinas.ts');
+  const c=client('diretor_pedagogico',[...oldPedagogicalCaps,'lessons.review']);
+  assert.equal((await check(c,school,actor,'lessons.review',['admin'])).allowed,true);
+  assert.equal((await check(c,school,actor,'calendar.manage',['diretor_pedagogico'])).allowed,false);
+  assert.equal((await check(c,school,'forged','lessons.review',['admin'])).allowed,false);
+  c.state.revoked=true;assert.equal((await check(c,school,actor,'lessons.review',['admin'])).allowed,false);
+  const legacy=client('admin_secretaria');
+  assert.equal((await check(legacy,school,actor,'lessons.review',['secretaria'])).allowed,true);
+}));
+test('plan review API always uses pending CAS for DP and reports stale decisions',()=>portalEnabled(async()=>{
+  const c=operationClient(['lessons.review'],()=>({data:null,error:null}));
+  const route=api(c,'app/api/secretaria/planos-aula/route.ts');
+  const response=await route.PATCH(new Request('https://example.invalid/api/secretaria/planos-aula?id=20000000-0000-4000-8000-000000000001',{method:'PATCH',body:JSON.stringify({status:'aprovado'})}));
+  assert.equal(response.status,409);
+  const update=c.calls.find(([name])=>name==='from')[2];
+  assert.ok(update.steps.some(([name,key,value])=>name==='eq'&&key==='status'&&value==='enviado'));
+  assert.ok(update.steps.some(([name,key,value])=>name==='eq'&&key==='escola_id'&&value===school));
+  c.state.revoked=true;c.calls.length=0;
+  assert.equal((await route.GET(new Request('https://example.invalid/api/secretaria/planos-aula'))).status,403);
+  assert.ok(!c.calls.some(([name])=>name==='from'));
+}));
+test('student academic list selects minimal fields, keeps academic filters, pagination and errors before mixed enrichment',async()=>{
+  const calls=[];
+  const c=operationClient([],state=>{
+    calls.push(state);
+    if(state.table==='anos_letivos')return{data:{id:'year',ano:2026},error:null};
+    if(state.table==='alunos')return{data:[{id:'student',nome:'Aluno',numero_processo:'42',created_at:'2026-01-01T00:00:00Z',email:'SECRET',codigo_ativacao:'SECRET',matriculas:[{status:'ativo',turma:{id:'class',nome:'Turma A',turno:'M'}}]}],error:null};
+    throw Error('Mixed query '+state.table);
+  });
+  c.rpc=()=>{throw Error('Mixed student RPC must not run')};
+  const service=loader()('lib/services/alunos.service.ts');
+  const result=await service.listAlunos(c,school,{q:'A%,_"',turmaId:'class',classeId:'grade',turno:'manha',limit:1,page:2},{academicOnly:true,academicYearId:'year',includeFinanceiro:true,includeResumo:true,includeDocumento:true});
+  assert.equal(result.items[0].turma_nome,'Turma A');
+  assert.equal(result.page.offset,1);assert.equal(result.page.hasMore,true);
+  assert.doesNotMatch(JSON.stringify(result),/SECRET|email|responsavel|bolsa|financeira|codigo_ativacao/);
+  const fields=calls.find(s=>s.table==='alunos').steps.find(([m])=>m==='select')[1];
+  assert.doesNotMatch(fields,/email|responsavel|bolsa|numero_processo_login|bi_numero|financeir/);
+  assert.ok(calls.find(s=>s.table==='alunos').steps.some(([m,k,v])=>m==='eq'&&k==='matriculas.turma_id'&&v==='class'));
+  calls.length=0;
+  for(const filters of [{bolsa:'sim'},{documento:'sem'},{situacaoFinanceira:'devedor'},{cursorCreatedAt:'2026-01-01),status.eq.ativo',cursorId:actor}]) {
+    await assert.rejects(service.listAlunos(c,school,filters,{academicOnly:true}),service.InvalidAlunoFiltersError);
+  }
+  assert.equal(calls.length,0,'forbidden filters do not fetch mixed data');
+});
+test('shared student API chooses academic projection before legacy sorting and enrichment',()=>portalEnabled(async()=>{
+  const c=operationClient(['students.read'],{});
+  const selected=[];
+  const service={InvalidAlunoFiltersError:class extends Error{},parseAlunoListFilters:()=>({orderBy:'nome_asc'}),listAlunos:async(_c,_s,_f,options)=>{selected.push(options);return{items:[{id:'student',nome:'Aluno'}],page:{limit:20}}},listAllAlunos:()=>{throw Error('Full mixed export must not run')}};
+  const route=api(c,'app/api/secretaria/alunos/route.ts',{
+    '@/lib/services/alunos.service':service,
+    '@/lib/academic-year/context':{resolveAcademicYearContext:async()=>({anoLetivoId:'year'}),AcademicYearContextError:class extends Error{}},
+  });
+  const response=await route.GET(new Request('https://example.invalid/api/secretaria/alunos?order_by=nome_asc'));
+  assert.equal(response.status,200);assert.equal(selected[0].academicOnly,true);assert.equal(selected[0].academicYearId,'year');
+  assert.ok(!c.calls.some(([name])=>name==='from'));
+}));
+test('attendance API reads stored evidence and summaries, validates period/year and bounds pages',()=>portalEnabled(async()=>{
+  const c=operationClient(['attendance.read'],{
+    matriculas:{data:{id:actor,turma_id:'class',session_id:'year'},error:null},
+    periodos_letivos:{data:null,error:null},
+    frequencias:{data:[{id:'entry',status:'presente'}],error:null},
+    frequencia_status_periodo:{data:[{percentual_presenca:80}],error:null},
+  });
+  const route=api(c,'app/api/secretaria/matriculas/[matriculaId]/frequencia/route.ts');
+  const ctx={params:Promise.resolve({matriculaId:actor})};
+  assert.equal((await route.GET(new Request('https://example.invalid/frequencia?limit=51'),ctx)).status,400);
+  assert.ok(!c.calls.some(([name])=>name==='from'));
+  const response=await route.GET(new Request('https://example.invalid/frequencia?limit=20&page=2'),ctx);
+  assert.equal(response.status,200);assert.equal(response.body.resumos[0].percentual_presenca,80);
+  const entries=c.calls.find(([,table])=>table==='frequencias')[2];
+  assert.ok(entries.steps.some(([m,a,b])=>m==='range'&&a===20&&b===39));
+  c.calls.length=0;
+  assert.equal((await route.GET(new Request('https://example.invalid/frequencia?periodo_letivo_id='+actor),ctx)).status,404);
+  assert.ok(!c.calls.some(([,table])=>table==='frequencias'));
+}));
+test('calendar read capability never authorizes the assessment writer',()=>portalEnabled(async()=>{
+  const c=operationClient(['calendar.read'],{});
+  const route=api(c,'app/api/escola/[id]/calendario-avaliacoes/route.ts',{
+    '@/lib/academico/assessment-calendar-print-server':{},
+  });
+  const response=await route.POST(new Request('https://example.invalid/calendar',{method:'POST',body:JSON.stringify({action:'publish',ids:[actor]})}),{params:Promise.resolve({id:school})});
+  assert.equal(response.status,403);assert.ok(!c.calls.some(([name])=>name==='from'));
+  assert.ok(!c.calls.some(([name])=>name==='publicar_calendario_avaliacoes'));
+}));
+
+test('lesson-only approval summary never queries grade, document, exam or cash approval data',()=>portalEnabled(async()=>{
+  const c=operationClient(['lessons.review'],state=>{
+    if(state.table==='escola_users')return{data:[{papel:'diretor_pedagogico'}],error:null};
+    if(state.table==='planos_aula')return{count:7,data:null,error:null};
+    throw Error('Unrelated approval query '+state.table);
+  });
+  c.rpc=client('diretor_pedagogico',['classes.read','teachers.read','teachers.assign','lessons.review']).rpc;
+  const route=api(c,'app/api/portal-actions/academic/route.ts',{
+    '@/lib/authz':{createSchoolRoleGuard:async()=>({user:{id:actor},requireRoleInSchool:async()=>({error:{status:403}})})},
+  });
+  const response=await route.GET(new Request('https://example.invalid/actions?school='+school+'&actor='+actor+'&portal=admin'));
+  assert.equal(response.status,200);assert.equal(response.body.planos,7);
+  assert.equal(response.body.academicAuthorized,true);assert.equal(response.body.reabertura,null);
+  assert.deepEqual(c.calls.filter(([m])=>m==='from').map(([,t])=>t).sort(),['escola_users','planos_aula']);
+}));
+test('calendar academic overview never fetches mixed general events for DP',()=>portalEnabled(async()=>{
+  const c=operationClient(['calendar.read'],{
+    anos_letivos:{data:[{id:'year',ano:2026,ativo:true,data_inicio:'2026-01-01',data_fim:'2026-12-31'}],error:null},
+    school_education_offerings:{data:[],error:null},
+  });
+  const route=api(c,'app/api/secretaria/calendario/route.ts',{
+    '@/lib/academic-year/context':{resolveAcademicYearContext:async()=>({anoLetivoId:'year'}),AcademicYearContextError:class extends Error{}},
+    '@/lib/academico/calendar-events-read':{readScopedAcademicCalendarEvents:async()=>[],CalendarEventScopeError:class extends Error{}},
+  });
+  assert.equal((await route.GET(new Request('https://example.invalid/calendar'))).status,200);
+  assert.ok(!c.calls.some(([,table])=>table==='events'));
+}));
+test('workload API projects academic limits, rejects contractual changes and uses the existing writer',()=>portalEnabled(async()=>{
+  const c=operationClient(['teachers.workload.manage'],{professores:{data:{id:actor},error:null}});
+  const baseRpc=c.rpc;
+  c.rpc=(name,args)=>{
+    c.calls.push(['writer',name,args]);
+    if(name==='get_teacher_workload_config')return Promise.resolve({data:[{unidade:'tempos',limite:20,tempos_atribuidos:10,minutos_atribuidos:450,contratual_minutos:2400}],error:null});
+    if(name==='configure_teacher_workload_atomic')return Promise.resolve({data:null,error:null});
+    return baseRpc(name,args);
+  };
+  const route=api(c,'app/api/escolas/[id]/professores/[profileId]/carga-lectiva/route.ts'),ctx={params:Promise.resolve({id:school,profileId:actor})};
+  const response=await route.GET(new Request('https://example.invalid/workload'),ctx);
+  assert.equal(response.status,200);assert.equal(response.body.item.limite,20);assert.ok(!Object.hasOwn(response.body.item,'contratual_minutos'));
+  c.calls.length=0;
+  const post=body=>route.POST(new Request('https://example.invalid/workload',{method:'POST',body:JSON.stringify(body)}),ctx);
+  assert.equal((await post({unidade:'tempos',limite:25,contratual_minutos:null})).status,403);
+  assert.ok(!c.calls.some(([,name])=>name==='configure_teacher_workload_atomic'));
+  assert.equal((await post({unidade:'tempos',limite:25})).status,200);
+  assert.ok(c.calls.some(([m,n,a])=>m==='writer'&&n==='configure_teacher_workload_atomic'&&a.p_contratual_minutos===null&&a.p_limite===25));
+}));
+test('regime capability alone cannot invoke a replacement writer',()=>portalEnabled(async()=>{
+  const c=operationClient(['teachers.regime.manage'],{});
+  c.rpc=client('diretor_pedagogico',['classes.read','teachers.read','teachers.assign','teachers.regime.manage']).rpc;
+  const route=api(c,'app/api/escolas/[id]/professores/docencia-turma/route.ts');
+  const response=await route.POST(new Request('https://example.invalid/docencia',{method:'POST',body:JSON.stringify({
+    turma_id:actor,regime:'trocar_titular',professor_anterior_id:actor,professor_novo_id:school,
+  })}),{params:Promise.resolve({id:school})});
+  assert.equal(response.status,403);assert.ok(!c.calls.some(([m])=>m==='from'));
+}));

@@ -1,5 +1,73 @@
 # #662 — Contratos das operações pedagógicas existentes
 
+## Execução aprovada — 11/12/2026
+
+Aprovação `d6620000-0000-4000-8000-000000000001` recebida e registada no commit
+`11534d902`, antes do apply. Código na branch existente da PR #662, sem nova PR.
+O candidato de 343 linhas corresponde ao diff aprovado; SHA-256:
+`c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2`.
+
+| Superfície | Resultado local | Limite actual |
+|---|---|---|
+| Autoridade | Bridge por operação com um snapshot fresco, actor/escola verificados; DP por competência, legado por vínculo verificado | Nenhum alias administrativo ou cache de permissões |
+| Alunos | Duas listagens existentes usam a projecção académica no mesmo serviço, antes de RPC/enriquecimento misto; pesquisa, turma, classe, turno, ano e paginação <=50 | Sem novas concessões de exportação, documentos de identidade, contactos, credenciais ou financeiro |
+| Planos | API e filas existentes com lessons.review; CAS obrigatório para DP, transição enviado→decisão e trigger que preserva conteúdo/identidade | Auditoria de produção completa ainda não exercida com JWT real |
+| Frequência | GET antes 501 agora consulta evidência e resumos persistidos; valida matrícula/período/ano, ordenação determinística, páginas <=50 | Escrita de evidência e resumo de fecho continua fechada |
+| Calendário | Leitura académica sem consultar events mistos para DP; avaliação por read/manage distintos; mesmos triggers e RPC de publicação, invoker e locks | Escrita MED/genérica e histórico auditado completo do DP não abertos |
+| Relatório | gerar_mapa_aproveitamento_turma mantém o mesmo corpo de cálculo e assinatura; cap reports.academic, turma/polo e período no mesmo ano | Fixture usa projecção de notas e classificação reduzidas; outros relatórios não homologados |
+| Carga lectiva | Mesmos get/configure e apply_teacher_workload_internal; NULL não apaga contrato para DP; todas as atribuições actuais têm de caber no seu âmbito | Não permite alterar ou devolver a carga contratual; exige docente com atribuição actual verificável |
+| Regimes | Três RPCs existentes mantêm CAS, locks e escritores internos; regime.manage e âmbito activo antes da alteração | Percursos completos de monodocência/misto/trocas com todos os triggers e propostas ainda requerem homologação |
+| Documentos | Leitura de cabeçalhos/status de quatro tipos académicos, escopo por ano persistido e todos os itens; ano gravado nos novos jobs e verificado pelo worker | Sem backfill; jobs sem ano/mistos/sem itens ocultos; emissão, download, cancelamento e reprocessamento do DP continuam fechados |
+| Fechos e provas | Não ampliados por esta implementação | Fecho, autoria/distribuição/impressão e emissão oficial são pendências explícitas, não conclusão |
+
+O segundo candidato `pedagogical_remaining_domain_writers.sql` reconcilia seis
+funções já existentes, mantendo assinaturas públicas, owners, ACLs, definer/invoker
+e volatilidade. Não altera RLS. Preflight fixa os hashes dos seis escritores e
+dos quatro escritores internos efectivamente lidos em produção; não presume a #655.
+Os helpers novos são privados, sem EXECUTE para clientes. A carga contratual é
+consultada só dentro do escritor para preservação/validação, nunca devolvida ao DP.
+
+### Verificação
+
+- 23 testes de execução de guards, serviços e APIs; 80 regressões anteriores; 62
+  testes de calendário/listagem: 165 testes Node aprovados.
+- PG17 descartável: autoridade real, helpers de polo e corpos nativos de calendário,
+  relatório/carga/regimes; gates false, tenant/ano/polo, acesso directo, transições,
+  publicação atómica, imutabilidade contratual, owner/ACL/volatilidade e RLS inalterados
+  no segundo candidato; preflight/replay rejeitados.
+- Duas sessões PostgreSQL no papel authenticated, sobre o mesmo plano enviado:
+  exactamente uma decisão gravada; a segunda actualização afecta zero linhas.
+- As fixtures são reduzidas: auth.uid e sessão são sintéticos, sem GoTrue/JWT assinado.
+  Não reproduzem todos os triggers, Storage, MED, regras de promoção, propostas
+  docentes ou o worker completo. Não são prova de exploração nem homologação hospedada.
+- Typecheck continua bloqueado apenas pelos seis imports já ausentes: mathlive,
+  @tiptap/react, @tiptap/starter-kit, @tiptap/pm/state, @tiptap/pm/view e katex.
+  Nenhum erro restante nos ficheiros alterados; lint dirigido sem erros, com seis
+  avisos any anteriores no serviço de alunos.
+- Um teste estático ainda exigia requireRoleInSchool no calendário: actualizado
+  para o bridge canónico. Correcções de tipagem e de testes foram repetidas antes
+  da publicação; não houve alteração remota a reverter.
+
+### Publicação e pendências
+
+Nenhum candidato foi instalado remotamente; nenhum gate foi activado. A leitura
+actual do catálogo de produção ainda encontrou 11 colunas de rollout, zero das
+15 fences de escrita directa desta sequência e a autoridade antiga
+`0d02524144fef548de6987d36c6181c8`. SQL remoto foi exclusivamente SELECT.
+
+Os candidatos continuam fora de `supabase/migrations`. A promoção futura deve
+homologar a sequência incremental, aplicar o schema/ano do job **antes** de
+publicar consumidores que o seleccionam, e só então habilitar competências por
+escola. Não se autoriza deploy com schema antigo nem activação geral dos gates.
+
+Não há PASS global: `can_merge: false`. Permanecem #662/DP662-WRITERS,
+DP662-HOSTED, DP662-TYPES e DP662-SCAN. Antes da promoção: reconciliar fecho
+transaccional sem escrita livre de resumos, provas e emissão/Storage; completar
+os percursos docentes; provar JWT real, isolamento, auditoria e regressões dos
+perfis existentes; CI integral e p95. Não houve merge, deploy ou dados reais alterados.
+
+## Inventário original da proposta — histórico
+
 Base inspeccionada: 61f8ff84a3780358bd63cd4f7637e70247a33da9. Consulta de catálogo
 de produção apenas de leitura: políticas, colunas, triggers, signatures e hashes.
 Nenhuma alteração de aplicação, função, RLS, dado ou gate foi executada neste run.

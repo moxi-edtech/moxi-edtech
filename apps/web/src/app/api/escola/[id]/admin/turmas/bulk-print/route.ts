@@ -99,6 +99,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         escola_id: effectiveEscolaId,
         created_by: user.id,
         tipo: "lista_nominal",
+        ano_letivo_id: selectedTurmas[0].session_id,
         documento_tipo: "lista_nominal",
         status: "PROCESSING",
         total_turmas: parsed.data.turma_ids.length,

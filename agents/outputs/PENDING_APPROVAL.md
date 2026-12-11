@@ -1,9 +1,13 @@
-# Aprovação necessária — Agent 3
+# Aprovação recebida e executada localmente — Agent 3
 run_id: d6620000-0000-4000-8000-000000000001
 timestamp: 2026-12-11T21:24:23.251Z
 base: 61f8ff84a3780358bd63cd4f7637e70247a33da9
 PR: https://github.com/moxi-edtech/moxi-edtech/pull/662
-estado: PROPOSTO; nenhum apply executado
+estado: APROVADO; candidato exacto aplicado apenas em PG17 descartável
+approval_commit: 11534d902
+approved_sql_sha256: c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2
+remote_apply: false
+evidence: docs/security/pedagogical-operations-reconciliation-662.md
 
 ## Acção proposta
 

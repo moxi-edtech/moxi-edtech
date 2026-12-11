@@ -52,7 +52,7 @@ export const pautasLote = inngest.createFunction(
     try {
       const { data: currentJob } = await supabase
         .from("pautas_lote_jobs")
-        .select("id, status, cancel_requested_at, escola_id, tipo, created_by")
+        .select("id, status, cancel_requested_at, escola_id, tipo, created_by, ano_letivo_id")
         .eq("id", job_id)
         .maybeSingle()
 
@@ -69,9 +69,14 @@ export const pautasLote = inngest.createFunction(
         throw new Error("Turmas não autorizadas neste lote")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
-        .from("turmas").select("id,nome,ano_letivo").eq("escola_id", escola_id).in("id", turma_ids)
+        .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
+      }
+      // New jobs carry immutable academic scope; legacy null-year jobs retain their worker path.
+      if (currentJob.ano_letivo_id && schoolTurmas.some(turma =>
+        turma.session_id !== currentJob.ano_letivo_id || turma.ano_letivo_id !== currentJob.ano_letivo_id)) {
+        throw new Error("Turmas fora do ano lectivo do lote")
       }
       if (currentJob.cancel_requested_at) {
         await supabase.from("pautas_lote_jobs").update({ status: "FAILED", error_message: "Cancelado pelo usuário" }).eq("id", job_id)
@@ -359,11 +364,15 @@ export const pautasLote = inngest.createFunction(
         if (missingTurmaIds.length > 0) {
           const { data: previousTurmas, error: namesError } = await supabase
             .from("turmas")
-            .select("id,nome,ano_letivo")
+            .select("id,nome,ano_letivo,session_id,ano_letivo_id")
             .eq("escola_id", escola_id)
             .in("id", missingTurmaIds)
           if (namesError || previousTurmas?.length !== missingTurmaIds.length) {
             throw new Error("Não foi possível identificar todas as turmas do lote nominal")
+          }
+          if (currentJob.ano_letivo_id && previousTurmas.some(turma =>
+            turma.session_id !== currentJob.ano_letivo_id || turma.ano_letivo_id !== currentJob.ano_letivo_id)) {
+            throw new Error("Turmas anteriores fora do ano lectivo do lote")
           }
           for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
         }

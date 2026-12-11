@@ -1,8 +1,8 @@
 {
   "contrato_versao": "2.0.0",
-  "run_id": "c6620000-0000-4000-8000-000000000001",
-  "run_timestamp": "2026-12-11T21:05:13.049Z",
-  "commit": "a94c22838",
+  "run_id": "d6620000-0000-4000-8000-000000000001",
+  "run_timestamp": "2026-12-11T21:59:38.793Z",
+  "commit": "23635995588b51ab9cb017b03aa05f3bfe464ed5",
   "veredito": "WARN",
   "can_merge": false,
   "summary": {
@@ -14,24 +14,34 @@
   },
   "findings": [],
   "exceptions_applied": [],
-  "scope": "Incremento aprovado de doze gates de domínio na autoridade canónica, parser, catálogo e guard composto; teste PG17 local; não é auditoria global.",
+  "source_working_tree": false,
+  "scope": "Reconciliação local aprovada: planos, frequência e calendários; projecções académicas de alunos/lotes; seis escritores existentes de relatórios/carga/regimes. Não é auditoria global nem paridade integral.",
   "warnings": [
+    "DP662-WRITERS",
     "DP662-HOSTED",
     "DP662-SCAN",
     "DP662-TYPES"
   ],
-  "regression_baseline": "REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão reportada.",
-  "evidence": "docs/security/pedagogical-domain-capabilities-662.md",
+  "evidence": "docs/security/pedagogical-operations-reconciliation-662.md",
+  "regression_baseline": "REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão formal reportada.",
+  "approval_commit": "11534d902",
+  "approved_sql_sha256": "c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2",
   "tests": {
-    "execution": 13,
-    "targeted_regression": 80,
-    "sql_ts_payloads": 19,
-    "pg17": "PASS reduced session fixture; real predecessor/authority/containment",
-    "preflight": "missing containment, client ACL and replay rejected",
-    "lint": "zero errors and warnings in 3 application files",
-    "typecheck": "6 unchanged missing-dependency imports outside modified files"
+    "execution": 23,
+    "previous_regressions": 80,
+    "calendar_and_student_regressions": 62,
+    "total_node": 165,
+    "pg17": "PASS: schema reduzido, autoridade/helper polo e corpos dos escritores reais; sessões sintéticas",
+    "concurrency": "Duas sessões authenticated, uma decisão gravada por plano enviado",
+    "metadata": "owners/ACLs/volatilidade e políticas preservados no candidato dos seis escritores",
+    "lint": "Zero erros dirigidos; seis avisos any anteriores no serviço de alunos",
+    "typecheck": "Seis dependências ausentes fora dos ficheiros alterados; sem PASS integral"
   },
-  "approval_commit": "a94c22838",
-  "approved_sql_sha256": "d4ae88a6c6bbff4467bfe65c226d7ba94b9b4c3ee5b11e98ad89a5e422fae0a8",
-  "remote_changes": false
+  "contract_hash": null,
+  "contract_hash_note": "agents/ENGINEERING_AGENTS_CONTRACT.md ausente no checkout; contrato 2.0.0 fornecido pelo utilizador nesta sessão.",
+  "remote_changes": false,
+  "sql_remote": "SELECT de catálogo apenas",
+  "merge": false,
+  "deploy": false,
+  "rollout": false
 }

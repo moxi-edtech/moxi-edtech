@@ -44,13 +44,13 @@ export async function GET(req: Request) {
   const roles: string[] = membership && !membership.error ? (membership.data ?? []).map((row: { papel: string }) => row.papel) : [];
   const exactPedagogical = roles.includes("diretor_pedagogico");
   const pedagogical = academicPortal && exactPedagogical
-    ? await readPedagogicalApprovalAuthority(db, escolaId, actor) : { reopen: false, exams: false };
+    ? await readPedagogicalApprovalAuthority(db, escolaId, actor) : { reopen: false, exams: false, lessons: false };
   const pedagogicalReopen = pedagogical.reopen;
   const pedagogicalExams = pedagogical.exams;
 
   const allowed: Record<ApprovalKind, boolean> = {
     reabertura: exactPedagogical ? pedagogicalReopen : Boolean(academic && !academic.error),
-    planos: !exactPedagogical && Boolean(academic && !academic.error),
+    planos: (exactPedagogical && pedagogical.lessons) || (!exactPedagogical && Boolean(academic && !academic.error)),
     documentos: !exactPedagogical && Boolean(documents && !documents.error),
     recebimentos: !exactPedagogical && Boolean(receipts && !receipts.error),
     provas: academicPortal && (exactPedagogical ? pedagogicalExams : roles.some(role => PROVA_REVIEW_ROLES.includes(role))),

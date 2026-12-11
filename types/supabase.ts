@@ -17650,6 +17650,7 @@ export type Database = {
       }
       pautas_lote_jobs: {
         Row: {
+          ano_letivo_id: string | null
           cancel_requested_at: string | null
           created_at: string
           created_by: string | null
@@ -17673,6 +17674,7 @@ export type Database = {
           zip_path: string | null
         }
         Insert: {
+          ano_letivo_id?: string | null
           cancel_requested_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -17696,6 +17698,7 @@ export type Database = {
           zip_path?: string | null
         }
         Update: {
+          ano_letivo_id?: string | null
           cancel_requested_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -17719,6 +17722,13 @@ export type Database = {
           zip_path?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "pautas_lote_jobs_ano_letivo_id_fkey"
+            columns: ["ano_letivo_id"]
+            isOneToOne: false
+            referencedRelation: "anos_letivos"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "pautas_lote_jobs_escola_id_fkey"
             columns: ["escola_id"]

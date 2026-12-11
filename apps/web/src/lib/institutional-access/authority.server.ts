@@ -96,5 +96,6 @@ export async function readPedagogicalApprovalAuthority(client: SupabaseClient<Da
   return {
     reopen: Boolean(verified && authority.capabilities.includes("grades.reopen")),
     exams: Boolean(verified && authority.capabilities.includes("exams.review") && authority.capabilities.includes("exams.approve")),
+    lessons: Boolean(verified && authority.capabilities.includes("lessons.review")),
   };
 }

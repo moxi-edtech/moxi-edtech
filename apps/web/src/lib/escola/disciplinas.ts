@@ -1,11 +1,25 @@
-import { hasPermission, type Permission } from "@/lib/permissions";
-import { canUseCurriculumWriter, hasLiveGlobalSchoolAccess, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { hasPermission, roleMatchesAllowedRoles, type Permission } from "@/lib/permissions";
+import { canUseCurriculumWriter, hasLiveGlobalSchoolAccess, readInstitutionalAuthority, type PedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
 type Client = SupabaseClient<Database>;
 type Decision = { allowed: boolean; reason?: string };
 const denied = (): Decision => ({ allowed: false, reason: "Sem permissão" });
+
+/** Operation-specific bridge: one fresh KLASSE ID snapshot, no generic DP role alias.
+ * Writers must additionally enforce object scope inside their transaction. */
+export async function authorizePedagogicalOperation(
+  s: Client, escolaId: string, userId: string, capability: PedagogicalCapability, legacyRoles: readonly string[],
+): Promise<Decision & { pedagogical: boolean }> {
+  const authority = await readInstitutionalAuthority(s, escolaId, userId);
+  if (!authority) return { allowed: await hasLiveGlobalSchoolAccess(s, escolaId, userId), pedagogical: false };
+  const pedagogical = authority.membershipRole === "diretor_pedagogico";
+  const allowed = pedagogical
+    ? process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && authority.capabilities.includes(capability)
+    : roleMatchesAllowedRoles(authority.membershipRole, legacyRoles, "k12");
+  return { allowed, pedagogical, ...(allowed ? {} : { reason: "Sem permissão" }) };
+}
 
 /** Every decision comes from the current KLASSE ID actor and school membership.
  * No process cache, profile-role fallback or caller-provided capability snapshot. */

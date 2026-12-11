@@ -1,8 +1,10 @@
 # KLASSE — Codex Scan Report
 contrato_versao: 2.0.0
-run_timestamp: 2026-12-11T21:05:13.049Z
-run_id: c6620000-0000-4000-8000-000000000001
-commit: a94c22838
+run_timestamp: 2026-12-11T21:59:38.793Z
+run_id: d6620000-0000-4000-8000-000000000001
+commit: 23635995588b51ab9cb017b03aa05f3bfe464ed5
+source_working_tree: false
+escopo: implementação e validação dirigidas; não é scan global.
 
 ## Sumário
 | Severidade | Total | Bloqueantes |
@@ -13,43 +15,34 @@ commit: a94c22838
 | LOW | 0 | 0 |
 | REGRESSION | 0 | 0 |
 
+Contagens referem-se apenas a findings formais deste run; não certificam ausência
+de falhas no repositório. Contrato 2.0.0 fornecido pelo utilizador; ficheiro
+agents/ENGINEERING_AGENTS_CONTRACT.md ausente neste checkout, hash não verificado.
+
 ## Veredito
 WARN
-
-can_merge: false. Revisão dirigida do candidato aprovado e da sua paridade com
-parser/guards; não é auditoria global ou homologação do backend completo.
+can_merge: false
 
 ## Blockers activos
-Sem novo finding de violação com evidência completa neste incremento.
-DP662-HOSTED, DP662-SCAN e DP662-TYPES mantêm a aceitação global pendente;
-tickets e responsáveis em WARN_REGISTRY.md. DP662-AUTHORITY resolvido para
-preparação local com a aprovação a94c22838.
+Sem findings formais novos. Pendências #662 registadas em WARN_REGISTRY.md:
+DP662-WRITERS, DP662-HOSTED, DP662-SCAN e DP662-TYPES. Não há PASS parcial.
 
 ## Findings
-Nenhum finding formal emitido. Não reavaliados os writers, RLS de cada domínio,
-storage, matrizes de MVs ou todas as queries legadas. Não inferir segurança
-integral da ausência de findings neste escopo.
+Nenhum finding de violação emitido sem evidência obrigatória completa. Não houve
+scanner global nem certificação da matriz MV. Typecheck não aprovado integralmente.
 
 ## Regressões
-REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão formal a reportar.
-Oitenta testes dirigidos existentes passaram; não são regressão integral.
+REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão formal reportada.
+165 testes Node dirigidos aprovados. PG17 e duas sessões concorrentes aprovados,
+com as limitações explícitas das fixtures sintéticas.
 
 ## Excepções activas
-Nenhuma nova excepção. Aprovação exacta c6620000 permite o candidato e a
-reconciliação local do parser/guards; não permite SQL em produção ou activar gates.
+Nenhuma excepção nova; sem waiver de segurança, RLS, dados reais, CI ou deploy.
 
-## Evidências
-SQL idêntico ao diff aprovado, SHA256 d4ae88a6c6bbff4467bfe65c226d7ba94b9b4c3ee5b11e98ad89a5e422fae0a8.
-Doze colunas boolean NOT NULL DEFAULT false; defaults preservam snapshots antigos.
-Treze testes de execução Node e oitenta regressões dirigidas passaram.
-PG17 verifica cada gate, quatro dependências, owner/ACL/assinatura, RLS, sessão,
-rotação, suspensão, escola, vínculo, papéis legados e negação de escrita cliente.
-Dezanove snapshots produzidos pelo SQL da fixture aceites pelo parser TS real;
-bateria repetida após replay recusado. Preflight rejeita ausência de contenção
-e ACL com escrita authenticated. Nenhum dado/SQL remoto alterado.
-Fixture com sessão reduzida e auth.uid simulado: não é JWT assinado nem writer E2E.
-ESLint dos três ficheiros de aplicação sem erros/avisos; typecheck integral ainda
-limitado por seis imports locais ausentes de Provas, fora dos ficheiros alterados.
-Produção mantém hash predecessor, onze colunas e zero policies de contenção deste
-candidato; o preflight impede a instalação actual. Não houve merge ou deploy.
-Detalhes: docs/security/pedagogical-domain-capabilities-662.md.
+## Evidência e limites
+[Relatório técnico](../../docs/security/pedagogical-operations-reconciliation-662.md).
+Aprovação registada em 11534d902 antes de aplicar o candidato exacto.
+SQL de produção exclusivamente SELECT. Nenhum gate, merge, deploy ou dado alterado.
+Fecho transaccional, autoria/distribuição de provas e emissão/Storage ainda pendentes.
+Seis escritores locais mantêm contratos e não alteram políticas. Validação hospedada,
+auditoria completa, propostas docentes, Storage e p95 não foram exercidos.
