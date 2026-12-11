@@ -28,7 +28,8 @@ test("curriculum uses compact shell and both portals retain direct contextual ac
  assert.match(page,/embedded\s+compact/);
  assert.match(shell,/compactWorkspace \? \(embedded \? "w-full min-w-0 space-y-3"/);
  assert.match(shell,/Opções de configuração/);
- for(const portal of ["admin","operacoes"]) assert.ok(navigation.includes('/'+portal+'/configuracoes/turmas", label: "Turmas e currículo"'));
+ assert.match(navigation, /href: "\/escola\/\[escolaId\]\/admin\/configuracoes\/turmas",[^\n]*label: "Currículos"/);
+ assert.match(navigation, /href: "\/escola\/\[escolaId\]\/operacoes\/configuracoes\/turmas",\s*label: "Turmas e currículo"/);
  assert.match(page,/ctx\?\.classesBase\?\.find/);
 });
 
