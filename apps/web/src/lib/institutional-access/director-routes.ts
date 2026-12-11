@@ -8,13 +8,13 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "horarios" | "curriculo" | "reaberturas";
+export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
-  ["/admin/turmas", "docencia"], ["/operacoes/turmas", "docencia"],
-  ["/admin/professores", "docencia"], ["/operacoes/professores", "docencia"], ["/professores", "docencia"],
+  ["/admin/turmas", "turmas"], ["/operacoes/turmas", "turmas"],
+  ["/admin/professores", "professores"], ["/operacoes/professores", "professores"], ["/professores", "professores"],
   ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
@@ -22,6 +22,8 @@ const areaCapabilities = {
   dashboard: ["dashboard.read"], notas: ["grades.read"],
   provas: ["exams.review", "exams.approve"],
   docencia: ["classes.read", "teachers.read", "teachers.assign"],
+  turmas: ["classes.read", "teachers.read", "teachers.assign"],
+  professores: ["classes.read", "teachers.read", "teachers.assign"],
   horarios: ["teachers.assign", "schedules.read"],
   curriculo: ["curriculum.read", "curriculum.manage"],
   reaberturas: ["grades.read", "grades.reopen"],

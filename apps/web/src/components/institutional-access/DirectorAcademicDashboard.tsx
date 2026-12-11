@@ -1,6 +1,6 @@
 import "server-only";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {Library,CalendarClock,ClipboardCheck,FileText,UserCheck} from "lucide-react";
+import {Library,CalendarClock,ClipboardCheck,FileText,UserCheck,UsersRound} from "lucide-react";
 import PedagogicalDashboardPresentation,{type AcademicQuickLink} from "@/components/layout/escola-admin/PedagogicalDashboardPresentation";
 import DirectorAcademicMetrics,{type DirectorCounts} from "./DirectorAcademicMetrics";
 import type {InstitutionalAuthority} from "@/lib/institutional-access/authority-contract";
@@ -27,7 +27,10 @@ export default async function DirectorAcademicDashboard({db,schoolId,authority,c
  const canGrades=authority.capabilities.includes("grades.read");
  const links:AcademicQuickLink[]=[];
  if(canManage)links.push({label:"Currículos",description:"Cursos, classes e disciplinas",href:base+"?area=curriculo",icon:Library});
- if(canAssign)links.push({label:"Turmas e docência",description:"Organização e atribuições",href:base+"?area=docencia",icon:UserCheck});
+ if(canAssign){
+  links.push({label:"Turmas",description:"Organização das turmas",href:base+"?area=turmas",icon:UsersRound});
+  links.push({label:"Professores",description:"Atribuições docentes por turma",href:base+"?area=professores",icon:UserCheck});
+ }
  if(canAssign&&authority.capabilities.includes("schedules.read"))links.push({label:"Horários",description:"Organização das aulas",href:base+"?area=horarios",icon:CalendarClock});
  if(canGrades)links.push({label:"Gestão de notas",description:"Registos e acompanhamento",href:`/escola/${schoolId}/admin/notas`,icon:ClipboardCheck});
  if(authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve"))links.push({label:"Central de provas",description:"Revisão e aprovação",href:base+"?area=provas",icon:FileText});

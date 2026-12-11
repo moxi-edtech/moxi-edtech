@@ -216,9 +216,9 @@ test("class creation and editing are delegated as exact academic capabilities",(
 test("pedagogical compatibility aliases only use already authorized workspaces",()=>{
  const pairs = [
   ["/admin/dashboard","dashboard"],["/admin/notas","notas"],["/operacoes/notas","notas"],
-  ["/admin/provas","provas"],["/operacoes/provas","provas"],["/admin/turmas","docencia"],
-  ["/operacoes/turmas","docencia"],["/admin/professores","docencia"],["/operacoes/professores","docencia"],
-  ["/professores","docencia"],["/horarios/quadro","horarios"],["/operacoes/horarios/quadro","horarios"],
+  ["/admin/provas","provas"],["/operacoes/provas","provas"],["/admin/turmas","turmas"],
+  ["/operacoes/turmas","turmas"],["/admin/professores","professores"],["/operacoes/professores","professores"],
+  ["/professores","professores"],["/horarios/quadro","horarios"],["/operacoes/horarios/quadro","horarios"],
   ["/admin/configuracoes/turmas","curriculo"],["/operacoes/configuracoes/turmas","curriculo"],
  ] as const;
  for(const [path,area] of pairs){
@@ -237,12 +237,12 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
  const minimal=parseInstitutionalAuthority(base,"u","s");
  assert.equal(canAccessDirectorArea(minimal,undefined),true);
  assert.equal(canAccessDirectorArea(minimal,"curriculo"),true);
- for(const area of ["notas","provas","docencia","horarios","reaberturas","financeiro","__proto__","constructor",["notas"],null,"dashboard"]) {
+ for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas","financeiro","__proto__","constructor",["notas"],null,"dashboard"]) {
   // Explicit dashboard is permitted by the registry, not by an arbitrary role.
   if(area==="dashboard")assert.equal(canAccessDirectorArea(minimal,area),true);
   else assert.equal(canAccessDirectorArea(minimal,area),false);
  }
  const full=parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read","grades.reopen","exams.read","exams.review","exams.approve","classes.read","teachers.read","teachers.assign","schedules.read","schedules.publish_initial"]},"u","s");
- for(const area of ["notas","provas","docencia","horarios","reaberturas"])assert.equal(canAccessDirectorArea(full,area),true);
+ for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas"])assert.equal(canAccessDirectorArea(full,area),true);
  assert.equal(canAccessDirectorArea(null,"notas"),false);
 });

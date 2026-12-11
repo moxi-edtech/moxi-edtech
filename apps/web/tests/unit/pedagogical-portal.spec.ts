@@ -74,3 +74,22 @@ test("pedagogical approval summary and queue use live capabilities, never legacy
  assert.match(shell,/navRole !== "admin" && !directorPresentation/);
  assert.match(src("components/layout/klasse/Topbar.tsx"),/onOpenNavigation && <button/);
 });
+
+test("pedagogical class and teacher entries reuse one workspace and the existing authority",()=>{
+ const route=src("app/escola/[id]/direccao/page.tsx");
+ const workspace=src("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ const dashboard=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+ assert.match(route,/const showClasses=query.area==="turmas"/);
+ assert.match(route,/const showTeachers=query.area==="professores"/);
+ assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
+ assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
+ assert.match(route,/if\(canAssign\)\{\s*items.push\(\{href:.*\?area=turmas.*label:"Turmas"/);
+ assert.match(route,/items.push\(\{href:.*\?area=professores.*label:"Professores"/);
+ assert.match(route,/const canManageClasses=\(showClasses\|\|query.area==="docencia"\)&&canAssign&&authority.capabilities.includes\("classes.create"\)&&authority.capabilities.includes\("classes.edit"\)/);
+ assert.match(workspace,/\(area==="docencia"\|\|area==="turmas"\)&&classManagement&&<DirectorClassManagement/);
+ assert.match(workspace,/\(area==="docencia"\|\|area==="professores"\)&&turma&&<TeacherAssignmentProposals/);
+ assert.match(workspace,/area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor/);
+ assert.match(dashboard,/if\(canAssign\)\{\s*links.push\(\{label:"Turmas"/);
+ assert.match(dashboard,/links.push\(\{label:"Professores"/);
+ assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<DashboardHeader title="Visão académica"/);
+});
