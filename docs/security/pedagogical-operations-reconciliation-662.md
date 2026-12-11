@@ -29,8 +29,8 @@ consultada só dentro do escritor para preservação/validação, nunca devolvid
 
 ### Verificação
 
-- 23 testes de execução de guards, serviços e APIs; 80 regressões anteriores; 62
-  testes de calendário/listagem: 165 testes Node aprovados.
+- 24 testes de execução de guards, serviços e APIs; 80 regressões anteriores; 62
+  testes de calendário/listagem e 22 de regressão CI: 188 testes Node aprovados.
 - PG17 descartável: autoridade real, helpers de polo e corpos nativos de calendário,
   relatório/carga/regimes; gates false, tenant/ano/polo, acesso directo, transições,
   publicação atómica, imutabilidade contratual, owner/ACL/volatilidade e RLS inalterados
@@ -42,8 +42,8 @@ consultada só dentro do escritor para preservação/validação, nunca devolvid
   docentes ou o worker completo. Não são prova de exploração nem homologação hospedada.
 - Typecheck continua bloqueado apenas pelos seis imports já ausentes: mathlive,
   @tiptap/react, @tiptap/starter-kit, @tiptap/pm/state, @tiptap/pm/view e katex.
-  Nenhum erro restante nos ficheiros alterados; lint dirigido sem erros, com seis
-  avisos any anteriores no serviço de alunos.
+  Nenhum erro restante nos ficheiros alterados; lint dirigido sem erros, com sete
+  avisos any anteriores nos serviços de alunos e lista nominal.
 - Um teste estático ainda exigia requireRoleInSchool no calendário: actualizado
   para o bridge canónico. Correcções de tipagem e de testes foram repetidas antes
   da publicação; não houve alteração remota a reverter.
@@ -52,7 +52,12 @@ consultada só dentro do escritor para preservação/validação, nunca devolvid
 
 A suite geral do workflow KLASSE Portal Consolidation passa a incluir os testes
 *.spec.cjs; um job PG17 descartável executa a nova bateria SQL como utilizador
-postgres num container, sem chaves ou bases remotas. Execução CI ainda por confirmar.
+postgres num container, sem chaves ou bases remotas. [Job PG17 aprovado](https://github.com/moxi-edtech/moxi-edtech/actions/runs/48887920002/job/150346568613)
+no commit 673086668; os candidatos SQL não mudaram depois desse run.
+As sete falhas da suite global anterior foram corrigidas: import antecipado de
+guard em helpers puros e expectativas antigas de guard/paginação/títulos. Nenhum
+guard foi removido: a exportação autenticada continua a chamá-lo em cada pedido,
+com teste de execução positivo/negativo. Suite global do novo HEAD por confirmar.
 
 O falso positivo do pré-push incidiu numa asserção negativa já existente. Foi
 dividida em duas verificações equivalentes, com sete testes do contrato novamente

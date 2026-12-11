@@ -10,9 +10,9 @@ DP662-OPERATIONS-RLS resolvido para preparação local: aprovação d6620000-000
 registada no commit 11534d902; SQL exacto testado em PG17. Sem instalação remota.
 DP662-WRITERS: fecho transaccional, autoria/distribuição de provas e emissão/Storage
 oficial continuam pendentes; percursos completos de regimes/misto/trocas não foram
-homologados com todos os triggers/propostas. 165 testes Node e PG17 dirigidos não
-equivalem a paridade integral ou autorização de rollout. Lint: seis avisos any já
-existentes em alunos.service.ts, nenhum erro dirigido.
+homologados com todos os triggers/propostas. 188 testes Node e PG17 local/CI dirigidos não
+equivalem a paridade integral ou autorização de rollout. Lint: sete avisos any já
+existentes nos serviços de alunos e lista nominal, nenhum erro dirigido.
 
 ## Autoridade e contratos #662 — 11/12/2026
 

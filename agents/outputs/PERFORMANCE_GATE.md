@@ -11,7 +11,8 @@ financeiro/radar e financeiro/pagamentos permanecem sujeitos à verificação in
 de MV, índice, refresh, wrapper e cron. Não se declaram artefactos ausentes sem
 evidência; não há findings MV-001/MV-002 novos neste run.
 
-165 testes Node e o PG17 local dirigido passaram. Não foram medidos p95 nem workload
+188 testes Node e o PG17 local dirigido passaram; o novo job PG17 também passou no CI.
+Não foram medidos p95 nem workload
 real, e as queries/catálogos e funções nativas não constituem certificação de escala.
 Sem rollout ou deploy. Pendências #662: DP662-HOSTED, DP662-SCAN, DP662-WRITERS e
 DP662-TYPES. Preserva-se o histórico abaixo, sem o promover a evidência actual.

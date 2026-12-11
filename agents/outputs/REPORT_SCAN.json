@@ -2,7 +2,7 @@
   "contrato_versao": "2.0.0",
   "run_id": "d6620000-0000-4000-8000-000000000001",
   "run_timestamp": "2026-12-11T21:59:38.793Z",
-  "commit": "4d7ac00e696b19ca28c93261b3a26a94469333ba",
+  "commit": "b38b04f37f16fa50db85e723e657104f3576b3f9",
   "veredito": "WARN",
   "can_merge": false,
   "summary": {
@@ -27,15 +27,16 @@
   "approval_commit": "11534d902",
   "approved_sql_sha256": "c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2",
   "tests": {
-    "execution": 23,
+    "execution": 24,
     "previous_regressions": 80,
     "calendar_and_student_regressions": 62,
-    "total_node": 165,
+    "total_node": 188,
     "pg17": "PASS: schema reduzido, autoridade/helper polo e corpos dos escritores reais; sessões sintéticas",
     "concurrency": "Duas sessões authenticated, uma decisão gravada por plano enviado",
     "metadata": "owners/ACLs/volatilidade e políticas preservados no candidato dos seis escritores",
-    "lint": "Zero erros dirigidos; seis avisos any anteriores no serviço de alunos",
-    "typecheck": "Seis dependências ausentes fora dos ficheiros alterados; sem PASS integral"
+    "lint": "Zero erros dirigidos; sete avisos any anteriores nos serviços de alunos e lista nominal",
+    "typecheck": "Seis dependências ausentes fora dos ficheiros alterados; sem PASS integral",
+    "ci_regression_fixes": 22
   },
   "contract_hash": null,
   "contract_hash_note": "agents/ENGINEERING_AGENTS_CONTRACT.md ausente no checkout; contrato 2.0.0 fornecido pelo utilizador nesta sessão.",
@@ -44,5 +45,12 @@
   "merge": false,
   "deploy": false,
   "rollout": false,
-  "push_guard": "Falso positivo de asserção negativa resolvido por duas asserções equivalentes; verificador inalterado."
+  "push_guard": "Falso positivo de asserção negativa resolvido por duas asserções equivalentes; verificador inalterado.",
+  "ci_sql": {
+    "result": "SUCCESS",
+    "head": "6730866682d52bd9967104e89c1f994d7c467769",
+    "job": "https://github.com/moxi-edtech/moxi-edtech/actions/runs/48887920002/job/150346568613",
+    "candidate_sources_unchanged": true
+  },
+  "ci_global": "Sete falhas identificadas no CI anterior corrigidas; nova suite global ainda por confirmar."
 }
