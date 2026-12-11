@@ -31,3 +31,15 @@ export async function hasPedagogicalCapability(client: SupabaseClient<Database>,
   const authority=await readInstitutionalAuthority(client,schoolId);
   return authority?.membershipRole==="diretor_pedagogico" && authority.capabilities.includes(capability);
 }
+
+// Used by shared read-only approval surfaces; no role aliases or broad grants.
+export async function readPedagogicalApprovalAuthority(client: SupabaseClient<Database>, schoolId: string, actor: string) {
+  const authority = process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
+    ? await readInstitutionalAuthority(client, schoolId) : null;
+  const verified = authority?.membershipRole === "diretor_pedagogico" &&
+    authority.userId === actor && authority.schoolId === schoolId;
+  return {
+    reopen: Boolean(verified && authority.capabilities.includes("grades.reopen")),
+    exams: Boolean(verified && authority.capabilities.includes("exams.review") && authority.capabilities.includes("exams.approve")),
+  };
+}

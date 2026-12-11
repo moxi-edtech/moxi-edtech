@@ -5,12 +5,49 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
   return role === "diretor" || role === "diretor_pedagogico";
 }
 
-// Exact routes, not a prefix grant. Additional domain routes are introduced
-// only with their own server/RPC/RLS authorization.
+// Exact aliases point only to an already-authorized academic workspace.
+// Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
+export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "horarios" | "curriculo" | "reaberturas";
+const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
+  ["/admin/dashboard", "dashboard"],
+  ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
+  ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
+  ["/admin/turmas", "docencia"], ["/operacoes/turmas", "docencia"],
+  ["/admin/professores", "docencia"], ["/operacoes/professores", "docencia"], ["/professores", "docencia"],
+  ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
+  ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
+]);
+const areaCapabilities = {
+  dashboard: ["dashboard.read"], notas: ["grades.read"],
+  provas: ["exams.review", "exams.approve"],
+  docencia: ["classes.read", "teachers.read", "teachers.assign"],
+  horarios: ["teachers.assign", "schedules.read"],
+  curriculo: ["curriculum.read", "curriculum.manage"],
+  reaberturas: ["grades.read", "grades.reopen"],
+} as const;
+
+export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {
+  if (role !== "diretor_pedagogico") return null;
+  return pedagogicalAliases.get(suffix.replace(/\/$/, "")) ?? null;
+}
+
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
-  if(role==="diretor_pedagogico" && (suffix==="/admin/dashboard" || suffix==="/admin/dashboard/" || suffix==="/admin/notas" || suffix==="/admin/notas/")) return true;
-  return suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
+  return directorRouteAlias(suffix, role) !== null ||
+    suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
+}
+
+// Dashboard historically accepts ?area for existing bookmarks. All other aliases
+// fix the destination area, regardless of the caller's query string.
+export function rewriteDirectorQuery(query: URLSearchParams, area: DirectorArea) {
+  if (area !== "dashboard") query.set("area", area);
+}
+
+export function canAccessDirectorArea(authority: InstitutionalAuthority | null, area: unknown): boolean {
+  if (!authority || authority.membershipRole !== "diretor_pedagogico") return false;
+  const selected = area === undefined ? "dashboard" : area;
+  if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(areaCapabilities, selected)) return false;
+  return areaCapabilities[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
 }
 
 export function directorNavigation(authority: InstitutionalAuthority | null, schoolId: string, userId: string): NavItem[] {

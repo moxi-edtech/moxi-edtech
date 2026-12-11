@@ -22,7 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
-import { isDirectorRole, isDirectorSchoolPath } from '@/lib/institutional-access/director-routes';
+import { isDirectorRole, isDirectorSchoolPath, directorRouteAlias, rewriteDirectorQuery } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -1197,12 +1197,13 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
               (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
             return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
           }
-          if (fresh.role==="diretor_pedagogico" && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/"||suffix==="/admin/notas"||suffix==="/admin/notas/")) {
-            // Keep the verified institutional server guard and curriculum
-            // writer. Never enter the generic administrator layout.
+          const directorArea = directorRouteAlias(suffix, fresh.role);
+          if (fresh.role==="diretor_pedagogico" && directorArea !== null) {
+            // Every alias enters the same live institutional guard. Never enter
+            // a legacy administrator layout or elevate its role.
             const target=request.nextUrl.clone();
             target.pathname=`/escola/${resolved.id}/direccao`;
-            if(suffix==="/admin/notas"||suffix==="/admin/notas/")target.searchParams.set("area","notas");
+            rewriteDirectorQuery(target.searchParams, directorArea);
             const rewrite=NextResponse.rewrite(target);
             applyResponseCookies(response,rewrite);
             return finalizeResponse(request,rewrite,allowedOrigin);

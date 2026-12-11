@@ -15,7 +15,7 @@ import AppShell from "@/components/layout/klasse/AppShell";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
-import { directorNavigation, isDirectorRole } from "@/lib/institutional-access/director-routes";
+import { directorNavigation, isDirectorRole, canAccessDirectorArea } from "@/lib/institutional-access/director-routes";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +37,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
   if (canManage) items.push({href:exactPedagogical?`${items[0].href}?area=curriculo`:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
+  if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
   if(showExams&&!canReview)notFound();
@@ -53,9 +54,9 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showTimetables=query.area==="horarios";
   if(showTimetables&&!canReadTimetables)notFound();
   const showAssignments=query.area==="docencia"||showTimetables;
-  const showDashboard=exactPedagogical&&query.area===undefined;
+  const showDashboard=exactPedagogical&&(query.area===undefined||query.area==="dashboard");
   if(exactPedagogical&&query.area==="curriculo"&&!canManage)notFound();
-  if(exactPedagogical&&query.area!==undefined&&!["curriculo","provas","notas","reaberturas","docencia","horarios"].includes(typeof query.area==="string"?query.area:""))notFound();
+
   if(showAssignments&&!canAssign)notFound();
   if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Turmas e docência",icon:"UserCheck",section:"Gestão escolar"});
   // Same canonical active-year order as the assignment writer. RLS scopes
@@ -103,7 +104,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const school = await db.from("escolas").select("nome").eq("id",escolaId).maybeSingle();
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Pedagógico";
 
-  const activeHref=showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+query.area:items[0].href;
+  const activeHref=showDashboard?items[0].href:showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+query.area:items[0].href;
   const orderedItems = [...items].sort((a,b) => {
     const sections = ["", "Gestão escolar", "Académico", "Acompanhamento"];
     return sections.indexOf(a.section ?? "") - sections.indexOf(b.section ?? "");

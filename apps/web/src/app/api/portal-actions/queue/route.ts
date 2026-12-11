@@ -1,4 +1,4 @@
-import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { readPedagogicalApprovalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -43,10 +43,10 @@ export async function GET(req: Request) {
   ]);
   const roles: string[] = membership && !membership.error ? (membership.data ?? []).map((row: { papel: string }) => row.papel) : [];
   const exactPedagogical = roles.includes("diretor_pedagogico");
-  const pedagogical = academicPortal && exactPedagogical && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
-    ? await readInstitutionalAuthority(db, escolaId) : null;
-  const pedagogicalReopen = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("grades.reopen");
-  const pedagogicalExams = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("exams.review") && pedagogical.capabilities.includes("exams.approve");
+  const pedagogical = academicPortal && exactPedagogical
+    ? await readPedagogicalApprovalAuthority(db, escolaId, actor) : { reopen: false, exams: false };
+  const pedagogicalReopen = pedagogical.reopen;
+  const pedagogicalExams = pedagogical.exams;
 
   const allowed: Record<ApprovalKind, boolean> = {
     reabertura: exactPedagogical ? pedagogicalReopen : Boolean(academic && !academic.error),

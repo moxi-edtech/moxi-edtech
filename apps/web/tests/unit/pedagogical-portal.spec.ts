@@ -40,7 +40,7 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
  const route=src("app/escola/[id]/direccao/page.tsx");
  const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
  const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
- assert.match(route,/exactPedagogical&&query.area===undefined/);
+ assert.match(route,/exactPedagogical&&\(query.area===undefined/);
  assert.match(route,/<DirectorAcademicDashboard/);
  assert.match(route,/<AppShell[^>]*directorPresentation=\{\{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId/);
  assert.doesNotMatch(route,/<Sidebar|<SignOutButton|<header/);
@@ -61,13 +61,14 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
 test("pedagogical approval summary and queue use live capabilities, never legacy role grants",()=>{
  for(const path of ["app/api/portal-actions/academic/route.ts","app/api/portal-actions/queue/route.ts"]){
   const route=src(path);
-  assert.match(route,/readInstitutionalAuthority\([^,]+, escolaId\)/);
-  assert.match(route,/pedagogical\?\.membershipRole === "diretor_pedagogico"/);
-  assert.match(route,/capabilities.includes\("grades.reopen"\)/);
-  assert.match(route,/capabilities.includes\("exams.review"\).*capabilities.includes\("exams.approve"\)/);
+  assert.match(route,/readPedagogicalApprovalAuthority\([^,]+, escolaId, actor\)/);
   assert.match(route,/!exactPedagogical && Boolean\(academic/);
   assert.match(route,/!exactPedagogical && /);
  }
+ const authority=src("lib/institutional-access/authority.server.ts");
+ assert.match(authority,/authority.userId === actor && authority.schoolId === schoolId/);
+ assert.match(authority,/capabilities.includes\("grades.reopen"\)/);
+ assert.match(authority,/capabilities.includes\("exams.review"\).*capabilities.includes\("exams.approve"\)/);
  const shell=src("components/layout/klasse/AppShell.tsx");
  assert.match(shell,/directorPresentation && kind !== "reabertura" && kind !== "provas"/);
  assert.match(shell,/navRole !== "admin" && !directorPresentation/);
