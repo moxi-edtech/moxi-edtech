@@ -178,7 +178,7 @@ export default async function EscolaAdminDashboardData({
             description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
             largeDesktopTitle
           />
-          {isEstadoVital(estado) && <EstadoVitalBanner estado={estado} compact showSignature={false} calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`} />}
+          {isEstadoVital(estado) && <EstadoVitalBanner estado={estado} compact showSignature calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`} />}
           <section aria-labelledby="pedagogical-indicators" className="space-y-3">
             <h2 id="pedagogical-indicators" className="text-sm font-semibold text-foreground">Visão académica</h2>
             <KpiSection escolaId={escolaId} mode="admin" stats={stats} setupStatus={emptySetupStatus} error={available ? null : "Indicadores indisponíveis"} academicYearId={activeYear.data?.id ?? null} />
