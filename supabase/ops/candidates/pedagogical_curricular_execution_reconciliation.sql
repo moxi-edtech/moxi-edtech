@@ -162,7 +162,7 @@ END $patch$;
 
 CREATE OR REPLACE FUNCTION internal.guard_curriculum_director_execution_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $guard$
-DECLARE ctx internal.pedagogical_curricular_execution_context%ROWTYPE; a jsonb;
+DECLARE ctx record; a jsonb;
 BEGIN
  -- No exception for clients, legacy directors, other curricular relations,
  -- deletes, or operations outside a private canonical writer context.
