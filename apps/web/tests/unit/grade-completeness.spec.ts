@@ -1,0 +1,37 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { gradeCompleteness, requiredGradeComponents, missingGradeComponents } from "../../src/lib/academico/grade-completeness.ts"
+
+const complete = { mac1: 16, npp1: 12, npt1: 16 }
+const partial = { ...complete, npp1: null }
+test("incident: 11 students, 9 missing NPP; no invented zero", () => {
+  const rows = [complete, complete, ...Array.from({ length: 9 }, () => partial)]
+  const result = gradeCompleteness(rows, ["MAC", "NPP", "PT"])
+  assert.equal(result.missing, 9)
+  assert.equal(result.incomplete, 9)
+  assert.deepEqual(result.byComponent, { NPP: 9 })
+  assert.deepEqual(result.indices, [2,3,4,5,6,7,8,9,10])
+  assert.equal(gradeCompleteness(rows.map(() => complete), ["MAC","NPP","PT"]).missing, 0)
+})
+test("zero is a persisted numeric grade; optional NPP does not count; aliases deduplicate", () => {
+  assert.deepEqual(requiredGradeComponents([" mac ", "PT", "NPT"]), ["MAC","NPT"])
+  assert.equal(gradeCompleteness([{mac1:0,npp1:null,npt1:0}], ["MAC","PT","NPT"]).missing, 0)
+  assert.deepEqual(missingGradeComponents({mac1:0,npp1:null,npt1:NaN}, ["MAC","NPP","NPT"]), ["NPP","NPT"])
+})
+test("missing or unsupported model is unknown, never assumed complete", () => {
+  for (const model of [undefined, [], ["MAC","EXAME"]]) {
+    assert.equal(gradeCompleteness([partial], model).known, false)
+  }
+})
+test("pending navigation preserves roster order and backend remains final authority", () => {
+  const grid = readFileSync(new URL("../../src/components/professor/GradeEntryGrid.tsx",import.meta.url),"utf8")
+  const workspace = readFileSync(new URL("../../src/components/professor/ProfessorGradesWorkspace.tsx",import.meta.url),"utf8")
+  assert.match(grid,/data-grade-row=\{row.index\}/)
+  assert.match(grid,/Próxima pendência/)
+  assert.match(grid,/Provisória/)
+  assert.match(grid,/Nota obrigatória em falta/)
+  assert.match(workspace,/gradeCompleteness\(pauta, gradeComponentes\)/)
+  assert.match(workspace,/completionPreview.missing > 0/)
+  assert.match(workspace,/fetch\("\/api\/professor\/notas\/concluir"/)
+})
