@@ -50,6 +50,10 @@ consultada só dentro do escritor para preservação/validação, nunca devolvid
 
 ### Publicação e pendências
 
+A suite geral do workflow KLASSE Portal Consolidation passa a incluir os testes
+*.spec.cjs; um job PG17 descartável executa a nova bateria SQL como utilizador
+postgres num container, sem chaves ou bases remotas. Execução CI ainda por confirmar.
+
 O falso positivo do pré-push incidiu numa asserção negativa já existente. Foi
 dividida em duas verificações equivalentes, com sete testes do contrato novamente
 aprovados. Verificador e allowlist permanecem inalterados; nenhum segredo foi
