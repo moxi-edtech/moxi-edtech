@@ -11,6 +11,7 @@ type TabItem = { id: DossierTab; label: string; icon: React.ReactNode; badge?: n
 export function DossierTabs({
   aluno,
   workspace = false,
+  pedagogical = false,
   slotPerfil,
   slotMatricula,
   slotFinanceiro,
@@ -20,6 +21,7 @@ export function DossierTabs({
 }: {
   aluno: AlunoNormalizado;
   workspace?: boolean;
+  pedagogical?: boolean;
   slotPerfil: React.ReactNode;
   slotMatricula: React.ReactNode;
   slotFinanceiro: React.ReactNode;
@@ -29,7 +31,7 @@ export function DossierTabs({
 }) {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get("tab");
-  const initialTab: DossierTab = requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos"
+  const initialTab: DossierTab = (!pedagogical || requestedTab === "historico" || requestedTab === "historico_transitado") && (requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos")
     ? requestedTab
     : "perfil";
   const [active, setActive] = useState<DossierTab>(initialTab);
@@ -50,12 +52,15 @@ export function DossierTabs({
     { id: "documentos", label: "Documentos", icon: <FileText size={13} /> },
   ] as const;
 
+  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado"].includes(tab.id));
+  const visibleActive=visibleTabs.some(tab=>tab.id===active)?active:"perfil";
+
   return (
     <div className={workspace ? "min-w-0 overflow-hidden rounded-xl border border-border bg-card" : "bg-card rounded-2xl border border-border shadow-sm overflow-hidden"}>
       <div className="overflow-x-auto border-b border-border bg-muted/50 px-3 pt-2 sm:px-5 sm:pt-4 -mb-px">
         <div className="flex min-w-max gap-1">
-        {tabs.map((tab) => {
-          const isActive = active === tab.id;
+        {visibleTabs.map((tab) => {
+          const isActive = visibleActive === tab.id;
           return (
             <button
               key={tab.id}
@@ -78,7 +83,7 @@ export function DossierTabs({
         })}
         </div>
       </div>
-      <div className={workspace ? "min-w-0 p-3 sm:p-5" : "p-6"}>{slots[active]}</div>
+      <div className={workspace ? "min-w-0 p-3 sm:p-5" : "p-6"}>{slots[visibleActive]}</div>
     </div>
   );
 }

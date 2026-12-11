@@ -36,7 +36,7 @@ export function AlunoDossierRouteModal({ children }: AlunoDossierRouteModalProps
             <h2 id="aluno-dossier-modal-title" className="text-base font-bold text-foreground">
               Ficha do aluno
             </h2>
-            <p className="text-xs text-muted-foreground">Perfil, histórico, financeiro e documentos</p>
+            <p className="text-xs text-muted-foreground">Perfil e percurso escolar</p>
           </div>
           <button
             type="button"

@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import type { Database } from "~types/supabase";
 import { NextYearFlowCard } from "@/components/secretaria/operacoes/NextYearFlowCard";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
 import { academicActivityLabel, academicActivityState } from "@/lib/operacoes-academicas/presentation";
 
 type SearchParams = { periodo?: string; status?: string; tipo?: string };
@@ -29,10 +30,13 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   const {data:auth}=await s.auth.getUser();
   const escolaId=auth.user?await resolveEscolaIdForUser(s,auth.user.id,resolvedParams?.id??null):null;
   if (!escolaId) return <div className={PORTAL_PAGE_INSET}><p role="alert" className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não foi possível aceder à escola. Confirme a sua sessão e tente novamente.</p></div>;
+  const membership=await s.from("escola_users").select("papel,tenant_type").eq("escola_id",escolaId).eq("user_id",auth.user!.id).maybeSingle();
+  if(membership.error)return <p role="alert" className="text-sm text-muted-foreground">Não foi possível confirmar o vínculo escolar.</p>;
+  const pedagogical=membership.data?.tenant_type==="k12"&&K12_ADMIN_ROLE_GROUP.some(role=>role===membership.data?.papel);
   const escolaParam=resolvedParams?.id??escolaId;
   const period=PERIOD_OPTIONS.find(p=>p.value===filters?.periodo)??PERIOD_OPTIONS[1];
   const selectedStatus=["all","success","failed","processing"].includes(filters?.status??"")?filters!.status!:"all";
-  const selectedTipo=["all","fechamento","documentos"].includes(filters?.tipo??"")?filters!.tipo!:"all";
+  const selectedTipo=pedagogical?"fechamento":["all","fechamento","documentos"].includes(filters?.tipo??"")?filters!.tipo!:"all";
   const monitorQuery=new URLSearchParams({periodo:period.value,status:selectedStatus,tipo:selectedTipo}).toString();
   const minDate=await activityCutoff(period.hours);
   const base=buildPortalHref(escolaParam,"/operacoes/academico");
@@ -46,7 +50,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   if(selectedStatus==="processing"){closings=closings.in("estado",["PENDING_VALIDATION","CLOSING_PERIOD","FINALIZING_ENROLLMENTS","GENERATING_HISTORY","OPENING_NEXT_PERIOD"]);documents=documents.in("status",["PENDING","RUNNING","PROCESSING","QUEUED"]);}
   const [closureResult,documentResult]=await Promise.all([
     selectedTipo==="documentos"?Promise.resolve(null):closings.order("created_at",{ascending:false}).limit(5),
-    selectedTipo==="fechamento"?Promise.resolve(null):documents.order("created_at",{ascending:false}).limit(5),
+    pedagogical||selectedTipo==="fechamento"?Promise.resolve(null):documents.order("created_at",{ascending:false}).limit(5),
   ]);
   if(closureResult?.error||documentResult?.error)console.error("[academic overview] activity unavailable",closureResult?.error,documentResult?.error);
   const activity=[
@@ -61,12 +65,12 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
     {icon:GraduationCap,title:"Alunos finalistas",description:"Confirme o percurso dos alunos que terminam um ciclo.",href:buildPortalHref(escolaParam,"/operacoes/academico/reclassificacao-finalistas")},
     {icon:History,title:"Histórico escolar",description:"Reveja e corrija os registos de anos anteriores.",href:historicHref},
     {icon:FileText,title:"Documentos oficiais",description:"Emita e acompanhe pautas e outros documentos.",href:docsHref},
-  ];
+  ].filter(action=>!pedagogical||action.href!==docsHref);
   return <>
-    <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="operacoes_academicas"/>
+    <AuditPageView portal={pedagogical?"admin_escola":"secretaria"} acao="PAGE_VIEW" entity="operacoes_academicas"/>
     <main className={`${PORTAL_PAGE_INSET} space-y-6`}>
-      <DashboardHeader title="Académico" description="Organize as avaliações, o fecho de notas e a preparação do próximo ano lectivo." breadcrumbs={[{label:"Início",href:buildPortalHref(escolaParam,"/operacoes/dashboard")},{label:"Académico"}]}/>
-      <NextYearFlowCard escolaParam={escolaParam} />
+      <DashboardHeader title="Académico" description="Organize as avaliações, o fecho de notas e a preparação do próximo ano lectivo." breadcrumbs={[{label:"Início",href:buildPortalHref(escolaParam,pedagogical?"/admin/dashboard":"/operacoes/dashboard")},{label:"Académico"}]}/>
+      {!pedagogical && <NextYearFlowCard escolaParam={escolaParam} />}
       <section aria-labelledby="academic-actions" className="space-y-3">
         <h2 id="academic-actions" className="text-base font-semibold text-foreground">Gestão académica</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -90,11 +94,11 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
         </div>
       </section>
       <section className={`${card} space-y-4`} aria-labelledby="academic-activity">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="academic-activity" className="text-base font-semibold text-foreground">Actividade recente</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe o fecho de notas e a emissão de documentos.</p></div><Link href={`${closingHref}?${monitorQuery}`} className={linkClass}>Ver fechos</Link></div>
-        <form method="get" className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="academic-activity" className="text-base font-semibold text-foreground">Actividade recente</h2><p className="mt-1 text-sm text-muted-foreground">{pedagogical?"Acompanhe o fecho de notas e períodos lectivos.":"Acompanhe o fecho de notas e a emissão de documentos."}</p></div><Link href={`${closingHref}?${monitorQuery}`} className={linkClass}>Ver fechos</Link></div>
+        <form method="get" className={pedagogical?"grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end":"grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end"}>
           <label className="text-sm text-muted-foreground">Período<select name="periodo" defaultValue={period.value} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">{PERIOD_OPTIONS.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
           <label className="text-sm text-muted-foreground">Estado<select name="status" defaultValue={selectedStatus} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"><option value="all">Todos</option><option value="success">Concluídos</option><option value="failed">Por rever</option><option value="processing">Em curso</option></select></label>
-          <label className="text-sm text-muted-foreground">Actividade<select name="tipo" defaultValue={selectedTipo} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"><option value="all">Todas</option><option value="fechamento">Fecho de notas</option><option value="documentos">Documentos</option></select></label>
+          {!pedagogical && <label className="text-sm text-muted-foreground">Actividade<select name="tipo" defaultValue={selectedTipo} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"><option value="all">Todas</option><option value="fechamento">Fecho de notas</option><option value="documentos">Documentos</option></select></label>}
           <button type="submit" className={linkClass}>Filtrar</button>
         </form>
         {failedRead&&<p role="alert" className="flex items-center gap-2 text-sm text-destructive"><AlertTriangle className="h-4 w-4 shrink-0"/>Não foi possível carregar toda a actividade. Actualize a página.</p>}
@@ -102,8 +106,8 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
           <div className="min-w-0"><p className="text-sm font-medium text-foreground">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{dateLabel(item.date)}{item.progress?` · ${item.progress}`:""}</p></div>
           <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.state.tone==="success"?"bg-emerald/10 text-emerald":item.state.tone==="warning"?"bg-amber/10 text-amber":"bg-muted text-muted-foreground"}`}>{item.state.label}</span>
         </Link>)}</div>:!failedRead?<p className="py-4 text-sm text-muted-foreground">Não há actividades neste período.</p>:null}
-        {!failedRead&&total>activity.length&&<p className="text-xs text-muted-foreground">A mostrar {activity.length} de {total} actividades. Consulte os fechos ou os documentos para ver mais.</p>}
-        <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Link href={`${docsHref}?${monitorQuery}`} className={linkClass}>Ver documentos</Link><Link href={base} className={linkClass}><Clock className="h-4 w-4" aria-hidden/>Limpar filtros</Link></div>
+        {!failedRead&&total>activity.length&&<p className="text-xs text-muted-foreground">A mostrar {activity.length} de {total} actividades. Consulte {pedagogical?"os fechos":"os fechos ou os documentos"} para ver mais.</p>}
+        <div className="flex flex-wrap gap-2 border-t border-border pt-3">{!pedagogical && <Link href={`${docsHref}?${monitorQuery}`} className={linkClass}>Ver documentos</Link>}<Link href={base} className={linkClass}><Clock className="h-4 w-4" aria-hidden/>Limpar filtros</Link></div>
       </section>
     </main>
   </>;
