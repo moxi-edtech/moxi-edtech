@@ -74,6 +74,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/school-staff-http"
           cd "$RUNNER_TEMP/school-staff-http"
+          if test -f supabase/config.toml; then supabase stop --no-backup; fi
           supabase init
           sed -i -E 's/^major_version = [0-9]+/major_version = 17/; s/5432([0-9])/5532\1/g' supabase/config.toml
           supabase start
