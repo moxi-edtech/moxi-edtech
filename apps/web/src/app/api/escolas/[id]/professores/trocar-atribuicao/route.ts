@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -27,6 +28,9 @@ const errorMessages: Array<[RegExp, number, string]> = [
     'Reveja a duração dos tempos da turma.'],
   [/TEACHER_REPLACE_SCHEDULE_CONFLICT|Conflito global de professor para slot publicado/, 409,
     'O novo professor já leciona noutra turma neste horário.'],
+  [/TEACHER_REPLACE_INELIGIBLE/, 409, 'O docente não tem competência ou disponibilidade confirmada para esta disciplina.'],
+  [/HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/, 409, 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.'],
+  [/PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED/, 409, 'Esta disciplina já tem um horário. Utilize o fluxo autorizado de sincronização.'],
   [/TEACHER_REPLACE_NEW_TEACHER_NOT_FOUND/, 404,
     'O novo professor não pertence à escola ou não tem cadastro completo.'],
   [/TEACHER_REPLACE_INVALID_INPUT/, 400, 'Selecione dois professores diferentes.'],
@@ -53,7 +57,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return NextResponse.json({ ok: false, error: 'Sem acesso a esta escola' }, { status: 403 })
     }
     const permission = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-    if (!permission.allowed) {
+    const pedagogical = !permission.allowed && await hasPedagogicalCapability(supabase, escolaId, "teachers.replace")
+    if (!permission.allowed && !pedagogical) {
       return NextResponse.json({ ok: false, error: 'Sem permissão para gerir professores' }, { status: 403 })
     }
 
@@ -82,7 +87,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // An explicitly confirmed last-subject swap must not force staff to ask
     // support to change the titular. The first RPC failed without writes;
     // the atomic multi-subject engine verifies the same expected owner again.
-    if (error?.message?.includes('TEACHER_REGIME_TITULAR_LAST_SUBJECT')) {
+    if (!pedagogical && error?.message?.includes('TEACHER_REGIME_TITULAR_LAST_SUBJECT')) {
       const replacement = await supabase.rpc('replace_teacher_subjects_atomic', {
         p_escola_id: escolaId, p_turma_id: parsed.data.turma_id,
         p_professor_novo_id: newTeacher.id, p_scope: 'some',
@@ -92,6 +97,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       data = null
     }
     if (error) {
+      if (error.code === '42501') return NextResponse.json({ok:false,error:'Sem autorização para esta atribuição.'},{status:403})
       const known = errorMessages.find(([pattern]) => pattern.test(error.message || ''))
       return NextResponse.json({
         ok: false,
@@ -106,7 +112,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       params: { actionUrl: `/professor/turmas/${parsed.data.turma_id}` },
       recipientIds: [parsed.data.professor_novo_user_id],
       actorId: user.id,
-      actorRole: 'secretaria',
+      actorRole: pedagogical ? 'diretor_pedagogico' : 'secretaria',
       agrupamentoTTLHoras: 12,
     }).catch(() => null)
 

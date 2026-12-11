@@ -109,10 +109,18 @@ test("horários: Excel rejeita disciplina desconhecida, intervalo e células dup
 
 test("horários: validação é anterior à criação da versão e nunca chama a RPC de escrita",()=>{
   const route=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
+  const cas=route.indexOf("if(parsed.data.expected_revision!==undefined){");
   const validation=route.indexOf("if (mode === 'validate') {");
   const create=route.indexOf("supabase.rpc('ensure_horario_versao'");
-  const write=route.indexOf(".rpc('upsert_quadro_horarios_versao_atomic'");
-  assert.ok(validation>=0&&create>validation&&write>create);
+  assert.ok(cas>=0&&validation>cas&&create>validation);
+  const casBranch=route.slice(cas,route.indexOf("// This delegation does not include draft overwrite",cas));
+  const modeGuard=casBranch.indexOf("if(!['draft','publish'].includes(parsed.data.mode??'')");
+  const casWrite=casBranch.indexOf("supabase.rpc('upsert_quadro_horarios_versao_atomic'");
+  assert.ok(modeGuard>=0&&casWrite>modeGuard);
+  assert.match(casBranch.slice(modeGuard,casWrite),/return NextResponse\.json\(\{ok:false,error:'Contexto de edição inválido.'/);
+  const legacy=route.slice(validation);
+  const legacyWrite=legacy.indexOf(".rpc('upsert_quadro_horarios_versao_atomic'");
+  assert.ok(legacyWrite>create-validation);
   assert.match(route.slice(validation,create),/return NextResponse\.json\(\{ ok: true, validated: true/);
 });
 

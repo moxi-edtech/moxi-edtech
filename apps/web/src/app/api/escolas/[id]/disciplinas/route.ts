@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -75,7 +76,11 @@ export async function GET(
       return NextResponse.json({ok:true,data:page,next_cursor:data.length>200?page[199].id:null},{headers:{"Cache-Control":"no-store"}});
     }
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
-    if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    // A delegated class creator reads only the published curriculum projection
+    // needed by the canonical cohort selector, never drafts or the catalogue writer.
+    const pedagogical = !allowed && userEscolaId===escolaId && !!publishedYear && !!cursoId &&
+      z.string().uuid().safeParse(cursoId).success && await hasPedagogicalCapability(supabase as any,userEscolaId,"classes.create");
+    if (!allowed && !pedagogical) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const rows = await (async () => {
       let query = (supabase as any)

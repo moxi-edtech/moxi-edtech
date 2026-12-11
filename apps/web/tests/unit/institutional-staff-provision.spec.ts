@@ -40,3 +40,14 @@ test("staff routes preserve canonical lifecycle and gated exact profile", () => 
   assert.match(form,/institutionalStaffEnabled\(\) && INSTITUTIONAL_STAFF_ROLES.map/);
   assert.match(form,/papel: secretaryOnly \? "secretaria" : form.papel/);
 });
+
+import {papelEscolaSchema,K12_ADMIN_ROLE_GROUP,K12_FINANCEIRO_ROLE_GROUP} from "../../src/lib/roles";
+import {deriveSuperAdminSchoolRoleAssignment} from "../../src/lib/superAdminRoleAssignment";
+test("catalog recognizes pedagogical director without legacy admin or finance inheritance",()=>{
+ assert.equal(papelEscolaSchema.parse("diretor_pedagogico"),"diretor_pedagogico");
+ assert.ok(!(K12_ADMIN_ROLE_GROUP as readonly string[]).includes("diretor_pedagogico"));
+ assert.ok(!(K12_FINANCEIRO_ROLE_GROUP as readonly string[]).includes("diretor_pedagogico"));
+ assert.deepEqual(deriveSuperAdminSchoolRoleAssignment({papelEscola:"diretor_pedagogico"}),{papel:null,profileRole:null});
+ const bootstrap=readFileSync("src/lib/escolas/create-school.ts","utf8");
+ assert.match(bootstrap,/p => p !== "diretor_pedagogico"/);
+});

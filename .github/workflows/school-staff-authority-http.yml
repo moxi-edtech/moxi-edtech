@@ -6,6 +6,8 @@ on:
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'apps/web/src/lib/auth/institutional-staff.ts'
       - 'apps/web/tests/unit/institutional-staff-provision.spec.ts'
       - 'apps/web/src/app/escola/**/funcionarios/**'
@@ -74,6 +76,8 @@ jobs:
           done
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

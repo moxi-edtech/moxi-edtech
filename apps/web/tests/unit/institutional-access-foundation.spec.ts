@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { institutionalPresets, recognizedCapabilities, type InstitutionalPreset } from "../../src/lib/institutional-access/catalog";
@@ -116,7 +117,7 @@ test("director identities do not inherit the legacy administration permission ma
   assert.equal(hasPermission(role,"criar_usuario"),false);
   assert.equal(hasPermission(role,"visualizar_financeiro"),false);
   assert.equal(roleMatchesAllowedRoles(role,["admin","admin_escola","financeiro"]),false);
-  assert.equal(getDefaultK12PortalPathForRole(role,"zinga"),"/escola/zinga/direccao");
+  assert.equal(getDefaultK12PortalPathForRole(role,"zinga"),role==="diretor_pedagogico"?"/escola/zinga/admin/dashboard":"/escola/zinga/direccao");
  }
 });
 test("director navigation is exact, scoped, and does not use generic admin items",()=>{
@@ -128,4 +129,86 @@ test("director navigation is exact, scoped, and does not use generic admin items
  assert.deepEqual(directorNavigation(null,"s","u"),[]);
  assert.equal(isDirectorSchoolPath("/direccao"),true);
  for(const path of ["/admin/dashboard","/operacoes/financeiro","/financeiro","/direccao-extra","/direccao/unknown"]) assert.equal(isDirectorSchoolPath(path),false);
+});
+
+test("only the exact pedagogical director landing aliases the guarded workspace",()=>{
+ assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor_pedagogico"),true);
+ for(const path of ["/admin/dashboard/extra","/admin/notas/extra","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
+ assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),false);
+});
+
+test("pedagogical exam capabilities are explicit and cannot introduce finance or credential authority",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage","exams.read","exams.review","exams.approve"]};
+ assert.ok(parseInstitutionalAuthority(base,"u","s"));
+ for(const extra of ["finance.read","access.manage","staff.manage","payments.receive"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,extra]},"u","s"),null);
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:base.capabilities.slice(0,6)},"u","s"),null);
+ assert.equal(parseInstitutionalAuthority({...base,membership_role:"diretor",portal:"admin"},"u","s"),null);
+});
+
+test("exam authority uses the existing review writer without inheriting distribution or scheduling",()=>{
+ const root="src/";
+ const source=(file:string)=>readFileSync(root+file,"utf8");
+ const a=source("lib/provas/access.ts");
+ assert.match(a,/readInstitutionalAuthority\(db,escolaId\)/);
+ assert.match(a,/admin:true,author:false,distribute:false,reviewOnly:true/);
+ assert.match(source("app/api/escola/[id]/provas/route.ts"),/access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver"/);
+ assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
+ assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);
+ assert.match(source("app/escola/[id]/direccao/page.tsx"),/showExams&&!canReview/);
+});
+
+test("grade supervision and reopening are separate gated capabilities and exact paths",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read"]},"u","s"));
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read","grades.reopen"]},"u","s"));
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.reopen"]},"u","s"),null);
+ assert.equal(isDirectorSchoolPath("/admin/notas","diretor_pedagogico"),true);
+ assert.equal(isDirectorSchoolPath("/admin/notas","diretor"),false);
+ assert.equal(isDirectorSchoolPath("/admin/notas/extra","diretor_pedagogico"),false);
+});
+
+test("teacher assignment capabilities are one exact group, without staff, schedule or finance grants",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const group=["classes.read","teachers.read","teachers.assign"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...group]},"u","s"));
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"teachers.assign"]},"u","s"),null);
+ for(const extra of ["staff.manage","access.manage","schedules.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...group,extra]},"u","s"),null);
+});
+
+test("timetable publication is a narrow capability bound to the assignment group",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assign=["classes.read","teachers.read","teachers.assign"];
+ const schedules=["schedules.read","schedules.publish_initial"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...assign,...schedules]},"u","s"));
+ for(const extras of [schedules,[...assign,"schedules.read"],[...assign,"schedules.publish_initial"],[...assign,...schedules,"schedules.manage"],[...assign,...schedules,"staff.manage"]]){
+  assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
+ }
+});
+
+test("assignment changes require both exact capabilities and the existing assignment group",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assignment=["classes.read","teachers.read","teachers.assign"];
+ const changes=["teachers.replace","teachers.remove"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...assignment,...changes]},"u","s"));
+ for(const extras of [changes,[...assignment,"teachers.replace"],[...assignment,"teachers.remove"],[...assignment,...changes,"staff.manage"],[...assignment,...changes,"finance.read"]])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
+});
+
+test("official teacher synchronization and editor require every exact academic capability",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const prerequisites=["classes.read","teachers.read","teachers.assign","teachers.replace","teachers.remove","schedules.read","schedules.publish_initial"];
+ const enabled=[...base.capabilities,...prerequisites,"schedules.sync_assignments"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
+ for(const missing of prerequisites)assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage"]},"u","s"));
+ for(const missing of [...prerequisites,"schedules.sync_assignments"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage"].filter(c=>c!==missing)},"u","s"),null);
+ for(const forbidden of ["staff.manage","access.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage",forbidden]},"u","s"),null);
+});
+
+test("class creation and editing are delegated as exact academic capabilities",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assignments=["classes.read","teachers.read","teachers.assign"];
+ const enabled=[...base.capabilities,...assignments,"classes.create","classes.edit"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
+ for(const missing of [...assignments,"classes.create","classes.edit"])assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
+ for(const forbidden of ["staff.manage","finance.read","access.manage"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
 });

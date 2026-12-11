@@ -462,8 +462,9 @@ export function getDefaultK12PortalPathForRole(
 
   switch (normalized) {
     case 'diretor':
-    case 'diretor_pedagogico':
       return escolaSegment ? `${escolaSegment}/direccao` : '/redirect'
+    case 'diretor_pedagogico':
+      return escolaSegment ? `${escolaSegment}/admin/dashboard` : '/redirect'
     case 'super_admin':
       return '/super-admin'
     case 'admin':

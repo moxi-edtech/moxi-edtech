@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { formatActivityPautaMark } from "@/lib/academico/activity-pauta-preview";
 import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview, type GradeOverviewSearch } from "@/lib/academico/grade-overview";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
@@ -84,8 +85,9 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
       : [...K12_ADMIN_GESTAO_ROLE_GROUP, 'diretor'],
     productContext: 'k12',
   });
-  if (roleError) notFound();
+  if (roleError && !await hasPedagogicalCapability(db, escola, "grades.read")) notFound();
 
+  const institutionalRead=Boolean(roleError);
   const filters = parseGradeOverview(search);
   const { q, turma, disciplina, periodo, avaliacao, orderBy, dir, page, pageSize } = filters;
   const base = buildPortalHref(idParam, `/${portalBase}/notas`);
@@ -223,7 +225,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
               {!progressUnavailable && <Link href={pageHref(page)} className={actionClass}>Tentar novamente</Link>}
             </div>
           ))}
-          {selected && <Link className={actionClass} href={`${base}?${new URLSearchParams({ pauta: 'oficial', turma_id: selectedTurma.id, trimestre: String(selected.trimestre) })}`}>Ver pauta oficial</Link>}
+          {selected && !institutionalRead && <Link className={actionClass} href={`${base}?${new URLSearchParams({ pauta: 'oficial', turma_id: selectedTurma.id, trimestre: String(selected.trimestre) })}`}>Ver pauta oficial</Link>}
         </section>
       )}
 

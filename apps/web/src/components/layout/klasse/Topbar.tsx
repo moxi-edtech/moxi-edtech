@@ -62,7 +62,7 @@ function ScopedTopbar({
   // The student and teacher portals do not yet support theme selection.
   const showThemeControls = portal !== "aluno" && portal !== "professor";
   // Professor searches are contextual; do not mount the global keyboard listener.
-  const showCommandCenter = portal !== "professor";
+  const showCommandCenter = portal !== "professor" && portal !== "admin";
   const academicPortal = portal === "aluno" || portal === "professor";
 
   const userInitial =
@@ -198,7 +198,7 @@ function ScopedTopbar({
         </div>
       </header>
 
-      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (portal === "operacoes" || portal === "secretaria" || portal === "admin") ? createPortal(
+      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (portal === "operacoes" || portal === "secretaria") ? createPortal(
         <BalcaoWorkspace
           key={`${userScope}:${escolaId}:${poloScope}:${selectedSearchStudent.id}`}
           userScope={userScope}

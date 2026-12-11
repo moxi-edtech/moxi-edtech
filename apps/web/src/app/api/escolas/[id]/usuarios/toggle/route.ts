@@ -33,7 +33,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
-    if (isInstitutionalStaffRole(papel) && (!canAssignInstitutionalStaff(papelReq, access.globalActor) || (ativo && !institutionalStaffEnabled())))
+    if (isInstitutionalStaffRole(papel) && (!canAssignInstitutionalStaff(papelReq, access.globalActor) || (ativo && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true")))))
       return NextResponse.json({ok:false,error:'Perfil indisponível para esta operação.'},{status:403})
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})

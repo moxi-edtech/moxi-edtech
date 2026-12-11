@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { papelEscolaSchema } from "@/lib/roles";
 
 export const INSTITUTIONAL_STAFF_ROLES = ["diretor", "diretor_pedagogico"] as const;
@@ -9,7 +8,7 @@ export const INSTITUTIONAL_STAFF_LABELS: Record<InstitutionalStaffRole, string> 
   diretor_pedagogico: "Director pedagógico",
 };
 
-export const schoolStaffPapelSchema = papelEscolaSchema.or(z.enum(INSTITUTIONAL_STAFF_ROLES));
+export const schoolStaffPapelSchema = papelEscolaSchema;
 
 export function isInstitutionalStaffRole(role: unknown): role is InstitutionalStaffRole {
   return role === "diretor" || role === "diretor_pedagogico";

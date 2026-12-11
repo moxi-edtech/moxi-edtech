@@ -172,7 +172,7 @@ export default function AppShell({
   );
 
   const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
-  const showReceivingBadge = !staleDirectionScope && (moduleRole === "secretaria" || moduleRole === "financeiro" || moduleRole === "operacoes");
+  const showReceivingBadge = !staleDirectionScope && (moduleRole === "secretaria" || moduleRole === "financeiro" || moduleRole === "operacoes") && navRole !== "admin";
   const receivingBadge = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
   const receivingCount = receivingBadge?.count ?? null;
   const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,moduleRole]) : null;
@@ -479,7 +479,7 @@ export default function AppShell({
   // profile can be normalized differently from the school membership role;
   // never use it to hide the launcher. /api/admin/ai/access remains the
   // authoritative server-side permission and school-feature gate.
-  const aiAccessRole = staleDirectionScope ? null : moduleRole === "operacoes" ? "admin" : moduleRole;
+  const aiAccessRole = staleDirectionScope ? null : navRole === "admin" ? null : moduleRole === "operacoes" ? "admin" : moduleRole;
   const shouldRenderAiWidget = Boolean(
     navEscolaId &&
     aiAccessRole &&

@@ -1,0 +1,53 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+test("academic dossier is scoped and returns before full financial RPC and enrichment",()=>{
+ const loader=src("lib/aluno/load-dossier-data.ts");
+ const branch=loader.slice(loader.indexOf("async function readAcademicDossier"),loader.indexOf("const { data: raw, error }"));
+ assert.match(branch,/klasse_auth_session_live/);
+ assert.match(branch,/isPedagogicalDossierRole\(membership.data/);
+ assert.match(branch,/\.eq\("escola_id",school\)\.eq\("id",student\)/);
+ assert.match(branch,/\.eq\("escola_id",school\)\.eq\("aluno_id",student\)/);
+ assert.match(branch,/historico_anos/);
+ assert.doesNotMatch(branch,/\.from\("(mensalidades|pagamentos|servico_pedidos)"\)|rpc\("get_aluno_dossier|loadIssuedMonthlyReceipts\(/);
+ assert.match(loader,/get_aluno_dossier_contextual/);
+ assert.match(loader,/loadIssuedMonthlyReceipts\(/);
+});
+test("legacy admin academic projection derives from verified K12 membership, not route alone",()=>{
+ const page=src("components/aluno/AlunoPerfilPage.tsx");
+ assert.ok(page.indexOf('.from("escola_users")')<page.indexOf("const loaded ="));
+ assert.match(page,/role==="admin" && isPedagogicalDossierRole\(member\?\.papel,member\?\.tenant_type\)/);
+ assert.match(page,/if\(!pedagogical\)\{[\s\S]*?requireRoleInSchool/);
+ assert.match(page,/slotFinanceiro=\{pedagogical\?null:/);
+ assert.match(page,/slotMatricula=\{pedagogical\?null:/);
+ assert.match(page,/slotDocumentos=\{pedagogical\?null:/);
+ assert.match(page,/!pedagogical&&smsFeature/);
+ assert.match(page,/!pedagogical && canManageBolsa/);
+});
+test("direct query-tab cannot re-open administrative slots",()=>{
+ const tabs=src("components/aluno/DossierTabs.tsx");
+ assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado"\]/);
+ assert.match(tabs,/slots\[visibleActive\]/);
+ assert.match(src("components/aluno/DossierHeader.tsx"),/!pedagogical && <DossierAcoes/);
+ assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);
+ assert.match(src("components/aluno/DossierSeccoes.tsx"),/open&&<HistoricalDisciplineResultsPanel/);
+});
+test("shared academic overview does not mount operational preparation or query document jobs in pedagogical context",()=>{
+ const page=src("app/secretaria/(portal-secretaria)/operacoes-academicas/page.tsx");
+ assert.match(page,/K12_ADMIN_ROLE_GROUP.some/);
+ assert.match(page,/selectedTipo=pedagogical\?"fechamento"/);
+ assert.match(page,/pedagogical\|\|selectedTipo==="fechamento"\?Promise.resolve\(null\):documents/);
+ assert.match(page,/!pedagogical && <NextYearFlowCard/);
+ assert.match(page,/filter\(action=>!pedagogical\|\|action.href!==docsHref\)/);
+});
+test("administrative global explorer is not mounted in pedagogical shell",()=>{
+ const bar=src("components/layout/klasse/Topbar.tsx");
+ assert.match(bar,/showCommandCenter = portal !== "professor" && portal !== "admin"/);
+ assert.match(bar,/\(portal === "operacoes" \|\| portal === "secretaria"\) \? createPortal/);
+});
+test("historical read retains explicitly scoped school",()=>{
+ assert.match(src("components/aluno/DossierHistoricoTransitadoSection.tsx"),/escola_id="\+encodeURIComponent\(escolaId\)/);
+ assert.match(src("app/api/secretaria/alunos/[id]/historico-transitado/route.ts"),/resolveRouteContext\(params.data.id,parsedQuery.data.escola_id\)/);
+ assert.match(src("app/api/secretaria/alunos/[id]/historico-transitado/route.ts"),/resolveRouteContext\(params.data.id,parsedBody.data.escola_id\)/);
+});

@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
-  if (authz.error) return authz.error;
+  if (authz.error && !(school && actor===auth.user.id && escolaId===school && await hasPedagogicalCapability(supabase,escolaId,"grades.reopen"))) return authz.error;
   const requestedStatus = new URL(req.url).searchParams.get("status") ?? "PENDENTE";
   if (!["PENDENTE", "APROVADO", "HISTORICO"].includes(requestedStatus)) {
     return NextResponse.json({ ok: false, error: "Estado inválido." }, { status: 400 });
@@ -64,7 +65,7 @@ export async function PATCH(req: Request) {
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
-  if (authz.error) return authz.error;
+  if (authz.error && !(school && actor===auth.user.id && escolaId===school && await hasPedagogicalCapability(supabase,escolaId,"grades.reopen"))) return authz.error;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Dados inválidos" }, { status: 400 });
   if (parsed.data.motivo_decisao.trim().length < 5) {

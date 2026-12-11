@@ -37,6 +37,10 @@ import {
   ShieldCheck,
   Landmark,
   ClipboardList,
+  ClipboardCheck,
+  UserCheck,
+  Library,
+  Settings,
   MessageSquare,
   RadioTower,
   type LucideIcon,
@@ -74,6 +78,10 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ShieldCheck,
   Landmark,
   ClipboardList,
+  ClipboardCheck,
+  UserCheck,
+  Library,
+  Settings,
   MessageSquare,
   RadioTower,
 };
@@ -88,19 +96,21 @@ export default function Sidebar({
   planoNome,
   portalTitle,
   directionContext = false,
+  activeHref,
 }: {
   items: NavItem[];
   escolaNome?: string | null;
   planoNome?: string | null;
   portalTitle?: string;
   directionContext?: boolean;
+  activeHref?: string;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
-  const activePath = directionContext && pathname
+  const activePath = activeHref ?? (directionContext && pathname
     ? buildContextualPortalHref(getEscolaParamFromPath(pathname), pathname, "/operacoes")
-    : pathname;
+    : pathname);
   const sidebarItems = useMemo(() => {
     return items.map((it) => {
       const children = it.children ?? [];
@@ -249,6 +259,7 @@ export default function Sidebar({
                       )}
                       title={it.label}
                       aria-label={it.label}
+                      aria-current={it.active ? "page" : undefined}
                     >
                       <Icon
                         className={cn(

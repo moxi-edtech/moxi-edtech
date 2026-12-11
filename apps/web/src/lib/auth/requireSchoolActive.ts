@@ -53,7 +53,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
   let canManageSecretaries = false;
   let showAcademicYearRollover = false;
   let showPreviousAcademicYear = false;
-  let directionScope: { userId: string; schoolParam: string } | null = null;
+  let directionScope: { userId: string; schoolParam: string; portal?: "admin" } | null = null;
   let canPrepareClasses = false;
   if (includeConnectAccess && user) {
     const { data: membership, error: membershipError } = await supabase
@@ -66,6 +66,8 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     canManageSecretaries = !membershipError && canManageSchoolSecretaries(membershipRole);
     if (!membershipError && membership?.tenant_type === "k12" && membershipRole === "admin_financeiro") {
       directionScope = { userId: user.id, schoolParam: escolaId };
+    } else if (!membershipError && membership?.tenant_type === "k12" && ["admin","admin_escola","staff_admin"].includes(String(membershipRole))) {
+      directionScope = { userId: user.id, schoolParam: escolaId, portal: "admin" };
     }
     if (!membershipError && membershipRole) {
       const calendar = await getAcademicYearSidebarState(supabase, resolvedId, membershipRole);

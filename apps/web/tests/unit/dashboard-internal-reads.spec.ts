@@ -6,8 +6,8 @@ test("dashboard reads do not forward session cookies or self-fetch; API routes r
   const dashboard = src("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
   assert.doesNotMatch(dashboard, /fetchJson|cookieHeader|baseUrl/);
   assert.match(dashboard, /resolveEscolaIdForUser/);
-  assert.match(dashboard, /readInadimplenciaTop\(s, validId/);
-  assert.match(dashboard, /readPagamentosRecentes\(s, validId/);
+  assert.doesNotMatch(dashboard, /readInadimplenciaTop\(s, validId/);
+  assert.doesNotMatch(dashboard, /readPagamentosRecentes\(s, validId/);
   assert.match(dashboard, /readEstadoHoje\(s, validId/);
   for (const path of ["api/escola/[id]/admin/estado-hoje/route.ts","api/escolas/[id]/admin/financeiro/pagamentos-recentes/route.ts","api/escolas/[id]/admin/financeiro/inadimplencia-top/route.ts"]) {
     const route = src("app/" + path);
