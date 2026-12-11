@@ -252,7 +252,7 @@ test("full profile and Command Center share the same class correction and curren
   // there, not hidden only behind the "Matrícula" tab.
   assert.match(profile, /slotPerfil=\{\([\s\S]*?<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
   assert.match(commandCenter, /slotPerfil=\{\([\s\S]*?<CurrentYearEnrollmentPanel[\s\S]*?alunoId=\{alunoId\}/);
-  assert.match(profile, /slotMatricula=\{<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
+  assert.match(profile, /slotMatricula=\{pedagogical\?null:<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
   const action = source("components/aluno/RetificarMatriculaAction.tsx");
   assert.match(panel, /RetificarMatriculaAction/);
   assert.match(panel, /matricula-corrente\?escolaId=/);

@@ -6,11 +6,9 @@ import { sidebarConfig, isAcademicSidebarItemVisible } from "../../src/lib/sideb
 const expected = {
   admin: [
     ["", "Dashboard"],
-    ["Gestão escolar", "Alunos", "Matrículas", "Turmas", "Professores"],
-    ["Académico", "Académico", "Horários", "Virada do ano letivo", "Documentos Oficiais"],
-    ["Financeiro", "Fecho diário", "Taxas e propinas", "Políticas financeiras"],
-    ["Comunicação", "KLASSE Connect", "Avisos", "Comunicações"],
-    ["Gestão", "Relatórios", "Central IA", "Configurações"],
+    ["Gestão escolar", "Alunos", "Turmas", "Professores"],
+    ["Académico", "Currículos", "Horários", "Académico", "Virada do ano letivo", "Central de provas"],
+    ["Gestão", "Mapa de aproveitamento", "Configurações pedagógicas"],
   ],
   secretaria: [
     ["", "Dashboard"],

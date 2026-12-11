@@ -129,7 +129,7 @@ export function TabPerfil() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-md:space-y-4">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-primary">Perfil</h1>
       </header>

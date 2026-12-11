@@ -42,7 +42,7 @@ import "./fixture.css";
 import "../src/app/globals.css";
 import "../src/app/theme-print.css";
 import {
-  AcademicoAcessivel, DocumentosPendentes, DocumentosRejeitados, NotasPagas, ProfessorComTurmas, DashboardClean, DashboardPending, DashboardRejected, DashboardRematricula, DashboardOverdue, DashboardEmpty, DashboardApproved, GradePaid, GradeUnpaid, GradePending, GradeRejected, GradeEmpty, NoticeInformativo, NoticeAtencao, NoticeCritico, NoticeSucesso, NoticeRematricula, NoticeFinanceiro,
+  AcademicoAcessivel, DocumentosPendentes, DocumentosRejeitados, NotasPagas, ProfessorComTurmas, DashboardClean, DashboardPending, DashboardRejected, DashboardRematricula, DashboardOverdue, DashboardEmpty, DashboardApproved, GradePaid, GradeUnpaid, GradePending, GradeRejected, GradeEmpty, GradeNoFee, GradeAwaitingProof, NoticeInformativo, NoticeAtencao, NoticeCritico, NoticeSucesso, NoticeRematricula, NoticeFinanceiro,
 } from "../src/components/aluno/PortalVisualFixtures.stories";
 
 const stories: Record<string, { render?: (...args: unknown[]) => React.ReactNode }> = {
@@ -63,6 +63,8 @@ const stories: Record<string, { render?: (...args: unknown[]) => React.ReactNode
   "grade-pending": GradePending,
   "grade-rejected": GradeRejected,
   "grade-empty": GradeEmpty,
+  "grade-no-fee": GradeNoFee,
+  "grade-awaiting-proof": GradeAwaitingProof,
   "notice-info": NoticeInformativo,
   "notice-attention": NoticeAtencao,
   "notice-critical": NoticeCritico,
@@ -85,6 +87,8 @@ const fixtureModes: Record<string, NonNullable<Window["__klasseVisualFixture"]>>
   "grade-pending": "grade-pending",
   "grade-rejected": "grade-rejected",
   "grade-empty": "grade-empty",
+  "grade-no-fee": "grade-no-fee",
+  "grade-awaiting-proof": "grade-awaiting-proof",
   "notice-info": "notice-info",
   "notice-attention": "notice-attention",
   "notice-critical": "notice-critical",

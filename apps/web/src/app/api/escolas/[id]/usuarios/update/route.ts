@@ -1,7 +1,8 @@
+import { hasLiveDirectorGeneralStaffSession } from "@/lib/auth/director-general-staff.server";
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
-import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { recordAuditServer } from '@/lib/audit'
@@ -35,10 +36,13 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
-    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") || !canAssignInstitutionalStaff(papelReq, access.globalActor, papel)))
       return NextResponse.json({ok:false,error:'Perfil indisponível para alteração.'},{status:403})
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
-    if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
+    if (!access.globalActor && papelReq === "admin_financeiro" &&
+        (!access.directorGeneral || (papel != null && !canDirectorGeneralManageRole(papel)) || !await hasLiveDirectorGeneralStaffSession(supabase)))
+      return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
+    if (!access.globalActor && !hasPermission(papelReq,'editar_usuario')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
     const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {
       actorId: requesterId, escolaId: userEscolaId, email: sanitizeEmail(email),

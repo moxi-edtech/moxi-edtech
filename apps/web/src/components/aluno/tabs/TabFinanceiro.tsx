@@ -267,7 +267,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       {fetchError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-foreground">{fetchError} <button type="button" onClick={() => void refresh()} className="font-semibold underline">Tentar novamente</button></p>}
       {!ready ? <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{loading ? "A carregar o período seleccionado…" : "Dados do período indisponíveis."}</p> : <>
       {nextPayment && (
-        <section aria-label="Próxima propina" className="min-w-0 space-y-3 rounded-xl bg-klasse-green p-4 text-white">
+        <section aria-label="Próxima propina" className="min-w-0 space-y-3 rounded-xl bg-klasse-green p-4 text-white max-md:space-y-2 max-md:p-3">
           <p className="text-xs font-medium text-white/80">{overdue.length ? "Pagar primeiro · propina mais antiga em atraso" : "Próxima propina a pagar"}</p>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="min-w-0 break-words text-base font-semibold">{competenceLabel(nextPayment.competencia)}</p>

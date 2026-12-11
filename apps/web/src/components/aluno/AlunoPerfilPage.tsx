@@ -17,9 +17,11 @@ import {
   DossierPerfilSection,
 } from "@/components/aluno/DossierSeccoes";
 import { toMensalidadeAcoes } from "@/lib/aluno";
-import { DossierReadError, loadAlunoDossierData } from "@/lib/aluno/load-dossier-data";
+import { DossierReadError, loadAlunoDossierData, isPedagogicalDossierRole } from "@/lib/aluno/load-dossier-data";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
 
 export default async function AlunoPerfilPage({ escolaId, alunoId, role, selectedYear, embedded = false, workspace = false }: { escolaId?: string | null; alunoId: string; role: DossierRole; selectedYear?: number | null; embedded?: boolean; workspace?: boolean }) {
@@ -30,67 +32,75 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
   const resolvedEscolaId = await resolveEscolaIdForUser(supabase, user.id, escolaId);
   if (!resolvedEscolaId) return notFound();
 
-  const loaded = await loadAlunoDossierData({
-    supabase,
-    escolaId: resolvedEscolaId,
-    alunoId,
-    selectedYear,
-  }).catch((error: unknown) => {
-    if (error instanceof DossierReadError && error.status === 403) return notFound();
-    return null;
-  });
-  if (!loaded) return <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">Ficha integral temporariamente indisponível. Actualize a página para tentar novamente.</div>;
-  const { aluno, servicos } = loaded;
-  const canEditHistoricoTransitado = role === "admin" || role === "secretaria";
-  const { data: member } = await supabase
+  const { data: member,error:memberError } = await supabase
     .from("escola_users")
     .select("papel,role,tenant_type")
     .eq("escola_id", resolvedEscolaId)
     .eq("user_id", user.id)
     .maybeSingle();
-  const canEditNome = canCorrigirNomeAluno(member?.papel) && aluno.perfil.escola_id === resolvedEscolaId;
-  const canManageDesistencia = canConfirmarDesistencia(member?.papel)
+  if(memberError)return notFound();
+  const pedagogical = role==="admin" && isPedagogicalDossierRole(member?.papel,member?.tenant_type);
+  if(!pedagogical){
+    const access=await requireRoleInSchool({supabase,escolaId:resolvedEscolaId,roles:[...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP,"admin_secretaria","admin_secretario","diretor"]});
+    if(access.error||!access.user)return notFound();
+  }
+  const loaded = await loadAlunoDossierData({
+    supabase,
+    escolaId: resolvedEscolaId,
+    alunoId,
+    selectedYear,
+    pedagogical,
+  }).catch((error: unknown) => {
+    if (error instanceof DossierReadError && error.status === 403) return notFound();
+    return null;
+  });
+  if (!loaded) return <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">Ficha temporariamente indisponível. Actualize a página para tentar novamente.</div>;
+  const { aluno, servicos } = loaded;
+  const canEditHistoricoTransitado = role === "admin" || role === "secretaria";
+  const canEditNome = !pedagogical && canCorrigirNomeAluno(member?.papel) && aluno.perfil.escola_id === resolvedEscolaId;
+  const canManageDesistencia = !pedagogical && canConfirmarDesistencia(member?.papel)
     && aluno.perfil.escola_id === resolvedEscolaId;
-  const canManageBolsaForStudent = canManageBolsa(member?.papel)
+  const canManageBolsaForStudent = !pedagogical && canManageBolsa(member?.papel)
     && aluno.perfil.escola_id === resolvedEscolaId;
 
   const smsFeature=process.env.KLASSE_CONNECT_ENABLED==="true"&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true";
-  const smsStatus=smsFeature&&canComposeSms(member?.papel??member?.role,member?.tenant_type)&&aluno.perfil.escola_id===resolvedEscolaId
+  const smsStatus=!pedagogical&&smsFeature&&canComposeSms(member?.papel??member?.role,member?.tenant_type)&&aluno.perfil.escola_id===resolvedEscolaId
     ? await supabase.rpc("klasse_sms_manual" as never,{p_school:resolvedEscolaId,p_action:"status",p_kind:"student"} as never):null;
   const canSendSms=!smsStatus?.error&&manualSmsEnabled(smsStatus?.data);
 
   return (
     <div className={workspace ? "min-w-0" : embedded ? "bg-muted" : "min-h-screen bg-muted"}>
       <div className={workspace ? "min-w-0 space-y-4" : `max-w-6xl mx-auto space-y-5 ${embedded ? "p-4 sm:p-6" : "px-6 py-8"}`}>
-        {!workspace && <DossierHeader aluno={aluno} role={role} escolaId={resolvedEscolaId} />}
+        {!workspace && <DossierHeader aluno={aluno} role={role} escolaId={resolvedEscolaId} pedagogical={pedagogical} />}
         {canSendSms && (
           <StudentSmsDialog key={resolvedEscolaId + ":" + alunoId} school={resolvedEscolaId}
             student={{ id: alunoId, label: aluno.perfil.nome ?? "Aluno" }} />
         )}
         <DossierTabs
           workspace={workspace}
+          pedagogical={pedagogical}
           aluno={aluno}
           slotPerfil={(
             <div className="space-y-5">
-              <DossierPerfilSection aluno={aluno} canEditNome={canEditNome} canEditCurricular={canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
+              <DossierPerfilSection aluno={aluno} pedagogical={pedagogical} canEditNome={canEditNome} canEditCurricular={!pedagogical && canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
               {canManageBolsaForStudent && <BolsaIntegralCard alunoId={alunoId} escolaId={resolvedEscolaId}
                 anoLetivo={selectedYear ?? undefined} />}
-              <CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
-                alunoNome={aluno.perfil.nome} canManageDesistencia={canManageDesistencia} />
+              {!pedagogical && <CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
+                alunoNome={aluno.perfil.nome} canManageDesistencia={canManageDesistencia} />}
             </div>
           )}
-          slotMatricula={<CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
+          slotMatricula={pedagogical?null:<CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
             alunoNome={aluno.perfil.nome} canManageDesistencia={canManageDesistencia} />}
-          slotFinanceiro={(
+          slotFinanceiro={pedagogical?null:(
             <div className="space-y-5">
               {canManageBolsaForStudent && <BolsaIntegralCard alunoId={alunoId} escolaId={resolvedEscolaId}
                 anoLetivo={selectedYear ?? undefined} />}
               <DossierFinanceiroSection aluno={aluno} role={role} escolaId={resolvedEscolaId} servicos={servicos} />
             </div>
           )}
-          slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role={role} escolaId={resolvedEscolaId} />}
-          slotHistoricoTransitado={<DossierHistoricoTransitadoSection alunoId={alunoId} canEdit={canEditHistoricoTransitado} />}
-          slotDocumentos={<DossierDocumentosSection alunoId={alunoId} />}
+          slotHistorico={<DossierHistoricoSection academicYears={"academicYears" in loaded ? loaded.academicYears : undefined} aluno={aluno} alunoId={alunoId} role={role} escolaId={resolvedEscolaId} />}
+          slotHistoricoTransitado={<DossierHistoricoTransitadoSection alunoId={alunoId} escolaId={pedagogical?resolvedEscolaId:undefined} canEdit={canEditHistoricoTransitado} />}
+          slotDocumentos={pedagogical?null:<DossierDocumentosSection alunoId={alunoId} />}
         />
         {role === "secretaria" && !workspace && (
           <div className="bg-card rounded-2xl border border-border shadow-sm p-6">

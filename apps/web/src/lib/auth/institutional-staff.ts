@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { papelEscolaSchema } from "@/lib/roles";
 
 export const INSTITUTIONAL_STAFF_ROLES = ["diretor", "diretor_pedagogico"] as const;
@@ -6,10 +5,18 @@ export type InstitutionalStaffRole = typeof INSTITUTIONAL_STAFF_ROLES[number];
 
 export const INSTITUTIONAL_STAFF_LABELS: Record<InstitutionalStaffRole, string> = {
   diretor: "Director da escola",
-  diretor_pedagogico: "Director pedagógico",
+  diretor_pedagogico: "Director Pedagógico",
 };
 
-export const schoolStaffPapelSchema = papelEscolaSchema.or(z.enum(INSTITUTIONAL_STAFF_ROLES));
+export const SCHOOL_STAFF_DISPLAY_LABELS = {
+  ...INSTITUTIONAL_STAFF_LABELS,
+  admin_financeiro: "Director-Geral",
+  admin: "Administrador",
+  admin_escola: "Administrador da escola",
+  secretaria: "Secretaria",
+} as const;
+
+export const schoolStaffPapelSchema = papelEscolaSchema;
 
 export function isInstitutionalStaffRole(role: unknown): role is InstitutionalStaffRole {
   return role === "diretor" || role === "diretor_pedagogico";
@@ -21,6 +28,13 @@ export function institutionalStaffEnabled(): boolean {
   return process.env.NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF === "true";
 }
 
-export function canAssignInstitutionalStaff(papel: string | null, globalActor: boolean): boolean {
-  return globalActor || papel === "admin" || papel === "admin_escola" || papel === "staff_admin";
+export const DIRECTOR_GENERAL_STAFF_ROLES = ["secretaria", "financeiro", "diretor_pedagogico"] as const;
+
+export function canDirectorGeneralManageRole(role: unknown): boolean {
+  return DIRECTOR_GENERAL_STAFF_ROLES.some(candidate => candidate === role);
+}
+
+export function canAssignInstitutionalStaff(papel: string | null, globalActor: boolean, target?: unknown): boolean {
+  return globalActor || papel === "admin" || papel === "admin_escola" || papel === "staff_admin" ||
+    (papel === "admin_financeiro" && target === "diretor_pedagogico");
 }

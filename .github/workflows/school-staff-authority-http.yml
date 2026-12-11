@@ -6,6 +6,10 @@ on:
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
+      - 'supabase/ops/candidates/director_general_staff_authority.sql'
+      - 'supabase/ops/candidates/institutional_staff_global_rollout.sql'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'apps/web/src/lib/auth/institutional-staff.ts'
       - 'apps/web/tests/unit/institutional-staff-provision.spec.ts'
       - 'apps/web/src/app/escola/**/funcionarios/**'
@@ -16,6 +20,10 @@ on:
       - 'apps/web/tests/unit/student-access-reconciliation.spec.ts'
       - 'apps/web/tests/unit/student-access-delivery-contract.spec.ts'
       - 'apps/web/tests/unit/student-access-delivery-runtime.spec.ts'
+      - 'apps/web/tests/unit/student-access-recovery-ux.spec.ts'
+      - 'apps/web/src/lib/student-integrity/access-state.ts'
+      - 'apps/web/src/components/secretaria/AcessoPortalManager.tsx'
+      - 'apps/web/src/hooks/useGestaoAcessos.ts'
       - 'apps/web/src/lib/student-integrity/deliver-access-invitation.ts'
       - 'apps/web/src/lib/client/student-access-print.ts'
       - 'apps/web/src/lib/activationLink.ts'
@@ -49,7 +57,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify student access route wiring
-        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts apps/web/tests/unit/student-access-recovery-ux.spec.ts
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail
@@ -70,6 +78,8 @@ jobs:
           done
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

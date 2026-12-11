@@ -35,6 +35,7 @@ export async function GET(request: Request) {
 
     const context = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: searchParams.get("escolaId"),
       requestedAcademicYearId: parsed.data.ano_letivo_id ?? null,
       operation: "READ",
     });

@@ -2,13 +2,13 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Plus, Users, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Users, ChevronLeft, ChevronRight, Pencil, ShieldCheck, ShieldOff, UserCheck } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import NovoFuncionarioPage from "./novo/page";
 import { Button } from "@/components/ui/Button";
-import { INSTITUTIONAL_STAFF_LABELS } from "@/lib/auth/institutional-staff";
+import { SCHOOL_STAFF_DISPLAY_LABELS, DIRECTOR_GENERAL_STAFF_ROLES, canDirectorGeneralManageRole } from "@/lib/auth/institutional-staff";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import {
@@ -28,17 +28,22 @@ type Funcionario = {
   papel: string | null;
   created_at: string | null;
   last_login: string | null;
+  active?: boolean;
+  manageable?: boolean;
 };
 
 const papelLabels: Record<string, string> = {
-  ...INSTITUTIONAL_STAFF_LABELS,
+  ...SCHOOL_STAFF_DISPLAY_LABELS,
   admin: "Administrador",
   staff_admin: "Staff Admin",
   secretaria: "Secretaria",
   financeiro: "Financeiro",
+  professor: "Professor",
+  secretaria_financeiro: "Secretaria + Financeiro",
+  admin_secretaria: "Administrador + Secretaria",
 };
 
-export default function FuncionariosPage({ embedded = false, secretaryOnly = false }: { embedded?: boolean; secretaryOnly?: boolean } = {}) {
+export default function FuncionariosPage({ embedded = false, secretaryOnly = false, directorGeneral = false }: { embedded?: boolean; secretaryOnly?: boolean; directorGeneral?: boolean } = {}) {
   const p = useParams() as Record<string, string | string[] | undefined>;
   const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id]);
   const { escolaSlug } = useEscolaId();
@@ -46,6 +51,40 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<{ item: Funcionario; kind: "update" | "toggle"; role: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const actionRef = useRef(false);
+  const confirmAction = async () => {
+    if (!action || !action.item.email || !action.item.manageable || actionRef.current) return;
+    if (action.kind === "update" && !canDirectorGeneralManageRole(action.role)) return;
+    actionRef.current = true;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/${action.kind === "update" ? "update" : "toggle"}`, {
+        method: action.kind === "update" ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action.kind === "update"
+          ? { email: action.item.email, papel: action.role }
+          : { email: action.item.email, papel: action.item.papel, ativo: action.item.active === false }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) throw new Error(data?.error || "Não foi possível alterar o acesso.");
+      setAction(null);
+      setPage(1);
+      setRevision(value => value + 1);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Não foi possível alterar o acesso.");
+    } finally {
+      actionRef.current = false;
+      setActionBusy(false);
+    }
+  };
+  const startAction = (item: Funcionario, kind: "update" | "toggle") => {
+    setActionError(null);
+    setAction({ item, kind, role: item.papel ?? "secretaria" });
+  };
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -62,7 +101,10 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
         setError(null);
         const params = new URLSearchParams();
         if (secretaryOnly) { params.set("papel", "secretaria"); params.set("page", String(page)); }
-        else if (search.trim()) params.set("q", search.trim());
+        else {
+          if (directorGeneral) params.set("page", String(page));
+          if (search.trim()) params.set("q", search.trim());
+        }
         const res = await fetch(`/api/escolas/${escolaId}/funcionarios?${params.toString()}`, {
           cache: "no-store",
         });
@@ -80,7 +122,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
       active = false;
       clearTimeout(timer);
     };
-  }, [escolaId, search, secretaryOnly, page, revision]);
+  }, [escolaId, search, secretaryOnly, directorGeneral, page, revision]);
 
   if (secretaryOnly) return (
     <div className={`${PORTAL_PAGE_INSET} space-y-5`}>
@@ -107,13 +149,18 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
   );
 
   return (
-    <div className={embedded ? "" : `${PORTAL_PAGE_INSET} space-y-6`}>
+    <div className={embedded && !directorGeneral ? "" : `${PORTAL_PAGE_INSET} space-y-6`}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <UserGroupIcon className="w-7 h-7 text-emerald" />
           <h1 className="text-3xl font-bold text-emerald">Funcionários</h1>
         </div>
-        {!embedded && (
+        {directorGeneral ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={buildPortalHref(escolaParam, "/operacoes/professores")}><Button tone="gray" variant="outline"><UserCheck className="h-4 w-4" /> Professores</Button></Link>
+            <Button tone="gold" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Novo funcionário</Button>
+          </div>
+        ) : !embedded && (
           <Link href={buildPortalHref(escolaParam, "/funcionarios/novo")}>
             <Button tone="gold">
               <PlusIcon className="w-5 h-5" />
@@ -156,7 +203,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               placeholder="Buscar funcionário"
               className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
             />
@@ -183,7 +230,8 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
                   <th className="p-3 text-left">Nome</th>
                   <th className="p-3 text-left">Contato</th>
                   <th className="p-3 text-left">Papel</th>
-                  <th className="p-3 text-left">Status</th>
+                  <th className="p-3 text-left">Estado</th>
+                  {directorGeneral && <th className="p-3 text-left">Acções</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -205,7 +253,9 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
                     <td className="p-3">
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
-                          item.last_login
+                          item.active === false
+                            ? "bg-muted text-muted-foreground"
+                            : item.last_login
                             ? "bg-emerald/10 text-emerald"
                             : "bg-amber/10 text-amber"
                         }`}
@@ -215,16 +265,53 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
                         ) : (
                           <ExclamationCircleIcon className="h-3.5 w-3.5" />
                         )}
-                        {item.last_login ? "Ativo" : "Pendente"}
+                        {item.active === false ? "Suspenso" : item.last_login ? "Já acedeu" : "Primeiro acesso pendente"}
                       </span>
                     </td>
+                    {directorGeneral && <td className="p-3">
+                      {item.papel === "professor" ? (
+                        <Link href={buildPortalHref(escolaParam, "/operacoes/professores")} className="inline-flex items-center gap-1 text-sm underline">Gerir professores</Link>
+                      ) : item.manageable === true ? (
+                        <div className="flex flex-wrap gap-2">
+                          {item.active !== false && <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "update")}><Pencil className="h-4 w-4" /> Alterar cargo</Button>}
+                          <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "toggle")}>
+                            {item.active === false ? <ShieldCheck className="h-4 w-4" /> : <ShieldOff className="h-4 w-4" />}
+                            {item.active === false ? "Reactivar" : "Suspender"}
+                          </Button>
+                        </div>
+                      ) : <span className="text-xs text-muted-foreground">Gestão reservada</span>}
+                    </td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {directorGeneral && total > 20 && <div className="flex items-center justify-between gap-2 pt-4 text-sm">
+          <Button tone="gray" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(n => n - 1)}><ChevronLeft className="h-4 w-4" /> Anterior</Button>
+          <span>Página {page} de {Math.ceil(total / 20)}</span>
+          <Button tone="gray" variant="outline" disabled={page * 20 >= total || loading} onClick={() => setPage(n => n + 1)}>Seguinte <ChevronRight className="h-4 w-4" /></Button>
+        </div>}
       </div>
+      {directorGeneral && <>
+        <ModalShell open={open} title="Novo funcionário" onClose={() => { if (!busy) setOpen(false); }} surfaceClassName="max-w-2xl">
+          {open && <NovoFuncionarioPage embedded directorGeneral onBusyChange={setBusy} onClose={() => setOpen(false)}
+            onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
+        </ModalShell>
+        <ModalShell open={!!action} title={action?.kind === "update" ? "Alterar cargo" : action?.item.active === false ? "Reactivar acesso" : "Suspender acesso"} onClose={() => { if (!actionBusy) setAction(null); }} surfaceClassName="max-w-lg">
+          {action && <div className="space-y-4 text-sm">
+            <p>{action.item.nome || action.item.email}</p>
+            {action.kind === "update" ? <label className="block space-y-1"><span>Cargo</span><select value={action.role} onChange={event => setAction({ ...action, role: event.target.value })} disabled={actionBusy} className="w-full rounded-xl border border-border bg-background p-3">
+              {DIRECTOR_GENERAL_STAFF_ROLES.map(role => <option key={role} value={role}>{papelLabels[role]}</option>)}
+            </select></label> : <p>{action.item.active === false ? "Reactivar o vínculo institucional existente." : "Suspender o acesso e revogar as sessões deste funcionário."}</p>}
+            {actionError && <p role="alert" className="text-red-600">{actionError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" tone="gray" disabled={actionBusy} onClick={() => setAction(null)}>Cancelar</Button>
+              <Button type="button" tone="gold" disabled={actionBusy || (action.kind === "update" && action.role === action.item.papel)} onClick={confirmAction}>{actionBusy ? "A guardar…" : "Confirmar"}</Button>
+            </div>
+          </div>}
+        </ModalShell>
+      </>}
     </div>
   );
 }

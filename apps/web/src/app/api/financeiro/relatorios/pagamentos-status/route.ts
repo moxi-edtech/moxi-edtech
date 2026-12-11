@@ -30,12 +30,12 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const { searchParams } = new URL(req.url);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, searchParams.get("escolaId"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Perfil sem escola vinculada" }, { status: 400 });
     }
 
-    const { searchParams } = new URL(req.url);
     const anoScope = await resolveAnoLetivoScope(supabase, escolaId, {
       anoLetivoId: searchParams.get("ano_letivo_id") || searchParams.get("session_id"),
       ano: searchParams.get("ano") ? Number(searchParams.get("ano")) : null,

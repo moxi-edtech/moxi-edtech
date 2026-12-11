@@ -45,8 +45,8 @@ type EditorPayload = {
   disciplinas: SavedNota[];
 };
 
-async function fetchHistoricoTransitadoSummary(alunoId: string) {
-  const res = await fetch(`/api/secretaria/alunos/${alunoId}/historico-transitado`, { cache: "no-store" });
+async function fetchHistoricoTransitadoSummary(alunoId: string, escolaId?: string) {
+  const res = await fetch(`/api/secretaria/alunos/${alunoId}/historico-transitado${escolaId?"?escola_id="+encodeURIComponent(escolaId):""}`, { cache: "no-store" });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json?.ok) {
     throw new Error(json?.error ?? "Falha ao carregar histórico transitado.");
@@ -59,12 +59,13 @@ async function fetchHistoricoTransitadoSummary(alunoId: string) {
   };
 }
 
-async function fetchHistoricoTransitadoEditor(alunoId: string, classeId: string, anoLetivoId: string) {
+async function fetchHistoricoTransitadoEditor(alunoId: string, classeId: string, anoLetivoId: string, escolaId?:string) {
   const params = new URLSearchParams({
     classe_id: classeId,
     ano_letivo_id: anoLetivoId,
   });
 
+  if(escolaId)params.set("escola_id",escolaId);
   const res = await fetch(`/api/secretaria/alunos/${alunoId}/historico-transitado?${params.toString()}`, {
     cache: "no-store",
   });
@@ -91,9 +92,11 @@ function formatTimestamp(value: string | null | undefined) {
 
 export function DossierHistoricoTransitadoSection({
   alunoId,
+  escolaId,
   canEdit = true,
 }: {
   alunoId: string;
+  escolaId?: string;
   canEdit?: boolean;
 }) {
   const { error, success } = useToast();
@@ -119,7 +122,7 @@ export function DossierHistoricoTransitadoSection({
       setLoading(true);
       setFeedback(null);
       try {
-        const summary = await fetchHistoricoTransitadoSummary(alunoId);
+        const summary = await fetchHistoricoTransitadoSummary(alunoId,escolaId);
         if (!active) return;
         setClasses(summary.classes);
         setAcademicYears(summary.academicYears);
@@ -141,7 +144,7 @@ export function DossierHistoricoTransitadoSection({
     return () => {
       active = false;
     };
-  }, [alunoId]);
+  }, [alunoId,escolaId]);
 
   useEffect(() => {
     if (!editorOpen) return;
@@ -157,7 +160,7 @@ export function DossierHistoricoTransitadoSection({
       setGridLoading(true);
       setFeedback(null);
       try {
-        const editor = await fetchHistoricoTransitadoEditor(alunoId, classeId, anoLetivoId);
+        const editor = await fetchHistoricoTransitadoEditor(alunoId, classeId, anoLetivoId,escolaId);
         if (!active) return;
         if (!editor) {
           setClasseNome("");
@@ -194,6 +197,7 @@ export function DossierHistoricoTransitadoSection({
     missingIndex === -1;
 
   async function handleSave() {
+    if(!canEdit)return;
     if (!classeId || !anoLetivoId) {
       error("Dados incompletos", "Selecione a classe e o ano letivo antes de salvar.");
       return;
@@ -212,6 +216,7 @@ export function DossierHistoricoTransitadoSection({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(escolaId?{escola_id:escolaId}:{}),
           classe_id: classeId,
           ano_letivo_id: anoLetivoId,
           notas: disciplinas.map((disciplina) => ({
@@ -229,12 +234,12 @@ export function DossierHistoricoTransitadoSection({
       }
 
       success("Histórico salvo", "As notas transitadas ficaram guardadas no perfil do aluno.");
-      const summary = await fetchHistoricoTransitadoSummary(alunoId);
+      const summary = await fetchHistoricoTransitadoSummary(alunoId,escolaId);
       setClasses(summary.classes);
       setAcademicYears(summary.academicYears);
       setRecords(summary.records);
 
-      const editor = await fetchHistoricoTransitadoEditor(alunoId, classeId, anoLetivoId);
+      const editor = await fetchHistoricoTransitadoEditor(alunoId, classeId, anoLetivoId,escolaId);
       setClasseNome(editor?.classe_nome ?? "");
       setDisciplinas(Array.isArray(editor?.disciplinas) ? editor.disciplinas : []);
     } catch (err) {
@@ -294,7 +299,7 @@ export function DossierHistoricoTransitadoSection({
               <h3 className="text-sm font-semibold text-foreground">Notas de anos anteriores lançadas manualmente</h3>
               {!canEdit ? (
                 <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-700">
-                  Documento transitado e bloqueado
+                  Consulta académica
                 </span>
               ) : null}
             </div>

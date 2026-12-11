@@ -4,6 +4,18 @@ on:
     paths:
       - 'supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql'
       - 'supabase/ops/tests/*school_setup_resolution_pg17*'
+      - 'supabase/ops/candidates/pedagogical_assignment_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_assignment*'
+      - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_sync_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_editor_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_class_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_dashboard_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_dashboard*'
+      - 'supabase/ops/tests/*pedagogical_classes*'
+      - 'supabase/ops/tests/*pedagogical_timetable*'
+      - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -45,3 +57,10 @@ jobs:
           set -euo pipefail
           psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
           bash supabase/ops/tests/run_school_setup_resolution_pg17.sh
+          bash supabase/ops/tests/run_pedagogical_assignment.sh
+          bash supabase/ops/tests/run_pedagogical_timetable.sh
+          bash supabase/ops/tests/run_pedagogical_assignment_changes.sh
+          bash supabase/ops/tests/run_pedagogical_timetable_sync.sh
+          bash supabase/ops/tests/run_pedagogical_classes.sh
+          bash supabase/ops/tests/run_pedagogical_timetable_editor.sh
+          bash supabase/ops/tests/run_pedagogical_dashboard.sh

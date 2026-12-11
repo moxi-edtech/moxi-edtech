@@ -1,11 +1,18 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
 
-import { dashboardLocalDayKey, optionalDashboardRead, readEstadoHoje, readInadimplenciaTop, readPagamentosRecentes } from "@/lib/server/dashboard-reads";
+import { CalendarClock, ClipboardCheck, FileText, Library } from "lucide-react";
+
+import { requireRoleInSchool } from "@/lib/authz";
+import KpiSection from "./KpiSection";
+import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
+
+import { optionalDashboardRead, readEstadoHoje, type readInadimplenciaTop, type readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import PedagogicalDashboardPresentation from "./PedagogicalDashboardPresentation";
 import EscolaAdminDashboardContent from "./EscolaAdminDashboardContent";
 import type { DBWithRPC } from "@/types/supabase-augment";
 
@@ -138,7 +145,40 @@ export default async function EscolaAdminDashboardData({
     if (!isValidId) throw new Error("ID de escola inválido ou ausente.");
     const validId = scopedEscolaId as string;
 
-    const todayKey = dashboardLocalDayKey();
+    // A pedagogical dashboard is a distinct read projection, not CSS hiding.
+    // The current director role retains its separately guarded workspace.
+    if (mode === "admin") {
+      const access=await requireRoleInSchool({supabase:s,escolaId:validId,roles:[...K12_ADMIN_ROLE_GROUP,"admin_financeiro"],productContext:"k12"});
+      if(access.error||!access.user) return <p role="alert" className="text-sm text-muted-foreground">Sem acesso ao painel pedagógico.</p>;
+      const session=await s.rpc("klasse_auth_session_live" as any);
+      if(session.error||session.data!==true) return <p role="alert" className="text-sm text-muted-foreground">Sessão indisponível. Volte a iniciar sessão.</p>;
+      const [counts,activeYear,estado,pending]=await Promise.all([
+        s.from("vw_admin_dashboard_counts").select("alunos_ativos,turmas_total,professores_total,avaliacoes_total").eq("escola_id",validId).maybeSingle(),
+        s.from("anos_letivos").select("id,ano").eq("escola_id",validId).eq("ativo",true).maybeSingle(),
+        optionalDashboardRead(()=>readEstadoHoje(s,validId)),
+        s.from("vw_admin_pending_turmas_count").select("pendentes_total").eq("escola_id",validId).maybeSingle(),
+      ]);
+      const raw=counts.data;
+      const available=!counts.error&&!activeYear.error&&!!activeYear.data&&!!raw&&[raw.alunos_ativos,raw.turmas_total,raw.professores_total,raw.avaliacoes_total].every(n=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
+      const stats:KpiStats=available&&raw?{alunos:raw.alunos_ativos!,turmas:raw.turmas_total!,professores:raw.professores_total!,avaliacoes:raw.avaliacoes_total!}:emptyKpis;
+      const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number"
+        ? null : pending.data.pendentes_total;
+      const academicLinks = [
+        { label: "Currículos", description: "Cursos, classes e disciplinas", href: "/admin/configuracoes/turmas", icon: Library },
+        { label: "Horários", description: "Organização das aulas", href: "/horarios/quadro", icon: CalendarClock },
+        { label: "Gestão de notas", description: "Registos e acompanhamento", href: "/admin/notas", icon: ClipboardCheck },
+        { label: "Central de provas", description: "Consultar e preparar provas", href: "/admin/provas", icon: FileText },
+      ];
+      return <PedagogicalDashboardPresentation
+        description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
+        estado={isEstadoVital(estado)?estado:null}
+        calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
+        metrics={<KpiSection escolaId={escolaId} mode="admin" stats={stats} setupStatus={emptySetupStatus} error={available ? null : "Indicadores indisponíveis"} academicYearId={activeYear.data?.id ?? null}/>}
+        links={academicLinks.map(link=>({...link,href:`/escola/${escolaId}${link.href}`}))}
+        pending={pendingCount!==null?{count:pendingCount,href:`/escola/${escolaId}/admin/turmas?status=pendente`}:null}/>;
+    }
+
+
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
@@ -267,8 +307,8 @@ export default async function EscolaAdminDashboardData({
         .eq("escola_id", validId)
         .order("competencia_mes", { ascending: true }),
 
-      mode === "admin" ? optionalDashboardRead(() => readInadimplenciaTop(s, validId, null, 5)) : Promise.resolve(null),
-      mode === "admin" ? optionalDashboardRead(() => readPagamentosRecentes(s, validId, todayKey, 10)) : Promise.resolve(null),
+      Promise.resolve(null as Awaited<ReturnType<typeof readInadimplenciaTop>> | null),
+      Promise.resolve(null as Awaited<ReturnType<typeof readPagamentosRecentes>> | null),
       optionalDashboardRead(() => readEstadoHoje(s, validId)),
 
       s.from("avisos")
@@ -581,6 +621,7 @@ export default async function EscolaAdminDashboardData({
     );
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "Falha ao carregar dashboard";
+    if (mode === "admin") return <p role="alert" className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não foi possível carregar o painel pedagógico.</p>;
     return (
       <EscolaAdminDashboardContent
         escolaId={escolaId}

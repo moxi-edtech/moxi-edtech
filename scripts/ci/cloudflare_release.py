@@ -1,6 +1,7 @@
 """Release the existing production Workers only, preserving server-side secrets."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -20,17 +21,29 @@ REQUIRED_BINDINGS = {
     "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
     "landing": {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
 }
+INSTITUTIONAL_FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "KLASSE_INSTITUTIONAL_PORTAL"}
 ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
 # Code-only releases are allowed; infrastructure expansion requires a separate,
-# explicitly approved change. Do not allow new bindings or provisioning.
+# explicitly approved change. Only the two approved non-resource flags on Web are allowed.
 def check_cost_policy(cfg):
     allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
                "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}
-    if set(cfg) - allowed or set(cfg.get("env", {})) - {"ASSETS"}:
+    permitted = {"ASSETS"} | (INSTITUTIONAL_FLAGS if cfg.get("name") == "klasse-app" else set())
+    if set(cfg) - allowed or set(cfg.get("env", {})) - permitted:
         raise RuntimeError("Unapproved Cloudflare infrastructure configuration")
+    if cfg.get("name") == "klasse-app":
+        for name in INSTITUTIONAL_FLAGS:
+            binding = cfg.get("env", {}).get(name)
+            # cf prebuilt metadata may encode a literal or a text binding;
+            # neither resource bindings nor arbitrary values are allowed.
+            if binding != "true" and binding not in (
+                {"type":"text","value":"true"}, {"type":"text","text":"true"},
+                {"type":"plain_text","text":"true"}, {"type":"plain_text","value":"true"},
+            ):
+                raise RuntimeError("Invalid institutional runtime flag: " + name)
     if cfg.get("limits", {}).get("cpuMs", 1000) > 1000 or cfg.get("limits", {}).get("subrequests", 100) > 100:
         raise RuntimeError("Unapproved Worker resource limit increase")
 
@@ -58,22 +71,82 @@ def api(path, body=None):
         raise RuntimeError("Cloudflare rejected " + path)
     return result["result"]
 
-def get_versions(worker):
+def get_deployment(worker):
     data = api("/workers/scripts/" + worker + "/deployments")
-    versions = data["deployments"][0]["versions"]
+    deployment = data["deployments"][0]
+    versions = deployment["versions"]
     if len(versions) != 1 or versions[0]["percentage"] != 100:
         raise RuntimeError("Refusing to overwrite split traffic for " + worker)
-    return versions
+    return deployment
 
-def verify_bindings(app):
+def get_versions(worker):
+    return get_deployment(worker)["versions"]
+
+ACTIVATION_ATTEMPTS = 12
+ACTIVATION_DELAY = 5
+
+def wait_for_deployment(worker, expected, previous, deployment_id=None):
+    """Wait for the exact version (and rollback deployment ID), never a third version."""
+    for attempt in range(ACTIVATION_ATTEMPTS):
+        deployment = get_deployment(worker)
+        versions = deployment["versions"]
+        if versions == expected and (deployment_id is None or deployment["id"] == deployment_id):
+            return
+        if versions != previous and versions != expected:
+            raise RuntimeError("Unexpected active version; refusing to overwrite: " + worker)
+        if attempt + 1 < ACTIVATION_ATTEMPTS:
+            time.sleep(ACTIVATION_DELAY)
+    raise RuntimeError("Timed out verifying exact deployment: " + worker)
+
+def deployed_version(output):
+    # The pinned cf CLI emits the exact version it activated.
+    plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+    matches = re.findall(r"Current Version ID:\s*([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})\b", plain)
+    if len(set(matches)) != 1:
+        return None
+    return [{"version_id": matches[0].lower(), "percentage": 100}]
+
+def rollback_worker(worker, previous, attempted, sha):
+    active = get_deployment(worker)
+    versions = active["versions"]
+    release_message = active.get("annotations", {}).get("workers/message")
+    if versions != previous and versions != attempted and release_message != "GitHub main " + sha:
+        raise RuntimeError("Unrelated deployment; refusing rollback: " + worker)
+    # Always explicitly restore the known baseline for a touched worker.
+    # A read of the old version immediately after a deploy can be stale.
+    # Verify the ID of this restoration, not merely the previous version ID.
+    rollback = api("/workers/scripts/"+worker+"/deployments", {
+        "strategy":"percentage", "versions":previous,
+        "annotations":{"workers/message":"Rollback failed GitHub release "+sha},
+    })
+    rollback_id = rollback.get("id")
+    if not rollback_id:
+        raise RuntimeError("Rollback deployment ID not returned: " + worker)
+    wait_for_deployment(worker, previous, attempted or versions, deployment_id=rollback_id)
+
+
+def verify_bindings(app, version, previous=None, require_flags=False):
+    """Read exact immutable version metadata, not eventually consistent script settings."""
     worker, _ = APPS[app]
-    bindings = api("/workers/scripts/" + worker + "/settings")["bindings"]
-    actual = {b["name"] for b in bindings if b.get("type") == "secret_text"}
-    if not REQUIRED_BINDINGS[app] <= actual:
-        raise RuntimeError("Required encrypted bindings missing on " + worker)
-    if app == "auth" and "SUPABASE_SERVICE_ROLE_KEY" in {b["name"] for b in bindings}:
-        raise RuntimeError("Privileged key must not be present on Auth")
-    return actual
+    required = REQUIRED_BINDINGS[app] | (previous or set())
+    for attempt in range(ACTIVATION_ATTEMPTS):
+        result = api("/workers/scripts/" + worker + "/versions/" + version)
+        if result.get("id") != version:
+            raise RuntimeError("Unexpected Worker version metadata: " + worker)
+        bindings = result.get("resources", {}).get("bindings", [])
+        actual = {b["name"] for b in bindings if b.get("type") == "secret_text"}
+        if app == "auth" and "SUPABASE_SERVICE_ROLE_KEY" in {b["name"] for b in bindings}:
+            raise RuntimeError("Privileged key must not be present on Auth")
+        flags_ok = not require_flags or all(
+            any(b.get("name") == name and b.get("type") == "plain_text" and b.get("text") == "true"
+                for b in bindings) for name in INSTITUTIONAL_FLAGS
+        )
+        if required <= actual and flags_ok:
+            return actual
+        if attempt + 1 < ACTIVATION_ATTEMPTS:
+            time.sleep(ACTIVATION_DELAY)
+    raise RuntimeError("Required encrypted bindings or approved flags missing on " + worker)
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -153,17 +226,25 @@ def deploy():
             if not any(d.get("hostname")==hostname and d.get("service")==worker and d.get("enabled") and not d.get("previews_enabled") for d in domains):
                 raise RuntimeError("Domain ownership changed: "+hostname)
         previous[worker] = get_versions(worker)
-        previous_bindings[app] = verify_bindings(app)
+        previous_bindings[app] = verify_bindings(app, previous[worker][0]["version_id"])
     touched = []
+    attempted = {}
     try:
         for app, (worker, _) in APPS.items():
-            touched.append(worker)
             # Pinned cf CLI retains secret_text bindings on code-only upload.
-            subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","deploy","--prebuilt","--no-provision","--message","GitHub main "+sha], cwd=ROOT, check=True)
-            if not previous_bindings[app] <= verify_bindings(app):
-                raise RuntimeError("Encrypted bindings lost: "+worker)
-            if get_versions(worker) == previous[worker]:
-                raise RuntimeError("No new version activated: "+worker)
+            if get_versions(worker) != previous[worker]:
+                raise RuntimeError("Active version changed before deploy: "+worker)
+            touched.append(worker)
+            result = subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","deploy","--prebuilt","--no-provision","--message","GitHub main "+sha], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+            print(result.stdout, flush=True)
+            attempted[worker] = deployed_version(result.stdout)
+            result.check_returncode()
+            if not attempted[worker] or attempted[worker] == previous[worker]:
+                raise RuntimeError("No distinct CLI version ID: "+worker)
+            wait_for_deployment(worker, attempted[worker], previous[worker])
+            verify_bindings(app, attempted[worker][0]["version_id"], previous_bindings[app], require_flags=(app == "web"))
+            if get_versions(worker) != attempted[worker]:
+                raise RuntimeError("Active version changed after binding verification: "+worker)
             for attempt in range(4):
                 try:
                     smoke(app)
@@ -172,18 +253,17 @@ def deploy():
                     if attempt == 3:
                         raise
                     time.sleep(5)
-        for app in APPS:
+        for app, (worker, _) in APPS.items():
+            if get_versions(worker) != attempted[worker]:
+                raise RuntimeError("Active version changed before final smoke: "+worker)
             smoke(app)
     except Exception:
         for worker in reversed(touched):
             try:
-                if get_versions(worker) != previous[worker]:
-                    api("/workers/scripts/"+worker+"/deployments",{"strategy":"percentage","versions":previous[worker],"annotations":{"workers/message":"Rollback failed GitHub release "+sha}})
-                    if get_versions(worker) != previous[worker]:
-                        raise RuntimeError("Rollback verification failed")
+                rollback_worker(worker, previous[worker], attempted.get(worker), sha)
                 print("Previous release restored:",worker,flush=True)
-            except Exception:
-                print("ROLLBACK FAILED:",worker,file=sys.stderr,flush=True)
+            except Exception as rollback_error:
+                print("ROLLBACK FAILED:",worker,type(rollback_error).__name__,str(rollback_error),file=sys.stderr,flush=True)
         raise
 
 if __name__ == "__main__":

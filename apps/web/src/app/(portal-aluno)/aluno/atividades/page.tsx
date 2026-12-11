@@ -79,7 +79,7 @@ export default function AlunoAtividadesPage() {
   }, []);
 
   return (
-    <div className="min-w-0 space-y-5 pb-4">
+    <div className="min-w-0 space-y-5 pb-4 max-md:space-y-3">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight text-primary">Actividades</h1>
       </header>
@@ -115,7 +115,7 @@ export default function AlunoAtividadesPage() {
             return (
               <div
                 key={act.id}
-                className="group relative min-w-0 space-y-3 rounded-xl border border-border bg-card p-4  sm:p-4 transition-colors hover:border-primary/30"
+                className="group relative min-w-0 space-y-3 rounded-xl border border-border bg-card p-4  sm:p-4 max-md:p-3 transition-colors hover:border-primary/30"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">

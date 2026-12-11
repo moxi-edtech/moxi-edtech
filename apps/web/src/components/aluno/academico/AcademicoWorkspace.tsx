@@ -66,7 +66,7 @@ export function AcademicoWorkspace({ embedded = false, initialTab, initialServic
   }, [embedded]);
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 pb-3">
+    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 pb-3 max-md:space-y-3">
       {!embedded && <h1 className="text-xl font-semibold tracking-tight text-klasse-green sm:text-2xl">Académico</h1>}
       {guarded && <p role="status" className="text-xs text-muted-foreground">Conclui ou cancela a operação antes de mudar de separador.</p>}
       <PortalTabs items={sections} value={activeTab} onChange={navigateTab}

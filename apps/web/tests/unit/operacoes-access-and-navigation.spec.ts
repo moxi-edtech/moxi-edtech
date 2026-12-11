@@ -119,13 +119,13 @@ test("middleware classifica Operações como contexto K12", () => {
   assert.match(functionSource, /pathname\.startsWith\('\/operacoes'\)/);
 });
 
-test("legado Admin redireciona para Operações, Secretaria preserva o portal próprio", () => {
+test("Admin pedagógico tem dashboard próprio; aliases operacionais preservados", () => {
   const testDir = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(resolve(testDir, "../../next.config.ts"), "utf8");
 
   assert.match(
     source,
-    /source: "\/escola\/:id\/admin\/dashboard"[\s\S]*destination: "\/escola\/:id\/operacoes\/dashboard"/
+    /source: "\/escola\/:id\/admin"[\s\S]*destination: "\/escola\/:id\/admin\/dashboard"/
   );
   assert.doesNotMatch(source, /source: "\/escola\/:id\/secretaria"[\s\S]*destination: "\/escola\/:id\/operacoes/);
   assert.doesNotMatch(source, /permanent: true/);

@@ -24,3 +24,10 @@ export async function readInstitutionalAuthority(client: SupabaseClient<Database
     return error ? null : parseInstitutionalAuthority(data,auth.user.id,schoolId.toLowerCase());
   } catch { return null; }
 }
+
+/** Narrow academic bridge. It never grants legacy roles or accepts caller-provided capabilities. */
+export async function hasPedagogicalCapability(client: SupabaseClient<Database>, schoolId: string, capability: "classes.create" | "classes.edit" | "grades.read" | "grades.reopen" | "teachers.assign" | "teachers.replace" | "teachers.remove" | "schedules.read" | "schedules.publish_initial" | "schedules.manage"): Promise<boolean> {
+  if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") return false;
+  const authority=await readInstitutionalAuthority(client,schoolId);
+  return authority?.membershipRole==="diretor_pedagogico" && authority.capabilities.includes(capability);
+}

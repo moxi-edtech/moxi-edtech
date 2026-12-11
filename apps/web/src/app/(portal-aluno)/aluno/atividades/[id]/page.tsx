@@ -180,7 +180,7 @@ export default function AlunoAtividadeRunnerPage({
   const isExpirado = prazoDate ? prazoDate.getTime() < Date.now() : false;
 
   return (
-    <div className="min-w-0 space-y-5 pb-4">
+    <div className="min-w-0 space-y-5 pb-4 max-md:space-y-3">
       
       {/* BARRA SUPERIOR DE NAVEGAÇÃO */}
       <div className="flex items-center gap-3">
@@ -195,7 +195,7 @@ export default function AlunoAtividadeRunnerPage({
 
       {/* MODAL DE ALERTA DE PRAZO / NEXT_ACTION */}
       {nextActionError && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-5 space-y-3 ">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-5 space-y-3 max-md:p-3 ">
           <div className="flex items-center gap-2 text-amber-950 font-semibold text-sm">
             <AlertCircle className="text-amber-600 shrink-0" size={20} />
             <span>{nextActionError.error}</span>
@@ -216,7 +216,7 @@ export default function AlunoAtividadeRunnerPage({
       )}
 
       {/* HEADER DA ACTIVIDADE */}
-      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+      <div className="rounded-xl border border-border bg-card p-4 space-y-3 max-md:p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold  bg-muted text-foreground font-mono">
             {activity.tipo}
@@ -283,7 +283,7 @@ export default function AlunoAtividadeRunnerPage({
           return (
             <div
               key={q.id || idx}
-              className="rounded-xl border border-border bg-card p-4 space-y-3"
+              className="rounded-xl border border-border bg-card p-4 space-y-3 max-md:p-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-primary font-mono">
