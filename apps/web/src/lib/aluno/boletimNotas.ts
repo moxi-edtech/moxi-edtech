@@ -84,18 +84,23 @@ export async function loadBoletimAcompanhamento(
   });
   if (error || !Array.isArray(data)) throw new Error("Não foi possível consultar o boletim de acompanhamento.");
   const byDisciplina = new Map<string, DisciplinaBoletim>();
-  for (const row of data) {
-    if (!row || typeof row.disciplina_id !== "string" || typeof row.nota !== "number"
-      || !Number.isFinite(row.nota) || !Number.isInteger(row.trimestre)
+  for (const item of data as unknown[]) {
+    if (!item || typeof item !== "object") {
+      throw new Error("Resposta inválida do boletim de acompanhamento.");
+    }
+    const row = item as Record<string, unknown>;
+    if (typeof row.disciplina_id !== "string" || typeof row.nota !== "number"
+      || !Number.isFinite(row.nota) || typeof row.trimestre !== "number" || !Number.isInteger(row.trimestre)
       || row.trimestre < 1 || row.trimestre > 3) {
       throw new Error("Resposta inválida do boletim de acompanhamento.");
     }
-    const disciplina = byDisciplina.get(row.disciplina_id) ?? {
-      id: row.disciplina_id, nome: row.disciplina_nome || "Disciplina", avaliacoes: [],
+    const label = (value: unknown) => typeof value === "string" ? value.trim() : "";
+    const disciplina: DisciplinaBoletim = byDisciplina.get(row.disciplina_id) ?? {
+      id: row.disciplina_id, nome: label(row.disciplina_nome) || "Disciplina", avaliacoes: [],
     };
     disciplina.avaliacoes.push({
-      nome: row.avaliacao_nome || row.avaliacao_tipo || "Avaliação",
-      tipo: row.avaliacao_tipo || row.avaliacao_nome || "Avaliação",
+      nome: label(row.avaliacao_nome) || label(row.avaliacao_tipo) || "Avaliação",
+      tipo: label(row.avaliacao_tipo) || label(row.avaliacao_nome) || "Avaliação",
       nota: row.nota, trimestre: row.trimestre,
     });
     byDisciplina.set(disciplina.id, disciplina);

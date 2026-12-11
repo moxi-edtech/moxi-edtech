@@ -1,5 +1,6 @@
 name: Academic Grade RLS P0
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'supabase/migrations/20271204031000_academic_grade_rls_p0.sql'

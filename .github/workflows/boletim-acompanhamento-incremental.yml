@@ -1,0 +1,26 @@
+name: Paid progress bulletin — reviewed incremental scope
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  exact-scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact PR, migration hash and fiscal guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_boletim_incremental_scope.py
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+          node scripts/ci/guard-fiscal-scope.mjs "$BASE_SHA"
+  academic-boundaries:
+    needs: exact-scope
+    # Existing isolated PG17 academic fixture, not a full Supabase ledger replay.
+    uses: ./.github/workflows/academic-grade-rls-p0.yml
