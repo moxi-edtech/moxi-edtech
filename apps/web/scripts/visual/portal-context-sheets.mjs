@@ -316,14 +316,19 @@ try {
       await page.waitForFunction(el=>document.activeElement===el,await nextLesson.elementHandle());
 
       // Both consultation and the official PDF require payment.
-      for(const mode of ["grade-paid","grade-unpaid","grade-pending","grade-rejected","grade-empty"]){
+      for(const mode of ["grade-paid","grade-unpaid","grade-pending","grade-rejected","grade-empty","grade-no-fee","grade-awaiting-proof"]){
         await page.goto(base+"/?story="+mode);
         const grid=page.getByTestId("aluno-boletim-grid");
         const trigger=grid.getByRole("button",{name:"Ver detalhes de Matemática"});
         await trigger.waitFor();
-        const locked=["grade-unpaid","grade-pending","grade-rejected"].includes(mode);
+        const locked=["grade-unpaid","grade-pending","grade-rejected","grade-no-fee","grade-awaiting-proof"].includes(mode);
         if(locked){
-          assert.ok(await grid.getByRole("button",{name:"Imprimir boletim indisponível até à liberação"}).isDisabled(),"unpaid official PDF became available");
+          assert.equal(await grid.getByRole("button",{name:/Descarregar boletim em PDF|Imprimir boletim indisponível/}).count(),0,"unpaid PDF control still rendered");
+          assert.equal(await page.locator("#boletim-locked").count(),0,"redundant bulletin card still rendered");
+          const expectedAction={"grade-unpaid":"Solicitar boletim","grade-pending":"Acompanhar solicitação","grade-rejected":"Reenviar comprovativo","grade-no-fee":"Boletim indisponível","grade-awaiting-proof":"Enviar comprovativo"}[mode];
+          const action=grid.getByRole("button",{name:expectedAction,exact:true});
+          await action.waitFor();
+          assert.equal(await action.isDisabled(),mode==="grade-no-fee","incorrect contextual bulletin action availability");
           assert.ok(await grid.getByRole("button",{name:"Exibir notas indisponível até à liberação do boletim"}).isDisabled(),"unpaid grades became available");
         }
         await trigger.click();

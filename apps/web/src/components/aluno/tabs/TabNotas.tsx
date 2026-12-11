@@ -3,9 +3,9 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
-import { Lock as LockIcon, ArrowRight } from "lucide-react";
+import { ArrowRight, FileText, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
@@ -15,6 +15,7 @@ import { ServicePaymentDrawer } from "@/components/aluno/layout/ServicePaymentDr
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
 import { accessPresentation } from "@/lib/aluno/gradesPresentation";
+import type { DocumentPaymentState } from "@/lib/aluno/document-lifecycle";
 
 type Disciplina = {
   id: string;
@@ -34,7 +35,7 @@ type BoletimResponse = {
   context?: { anoLetivoLabel?: string | null; mode?: "CURRENT" | "HISTORICAL_READ" } | null;
 };
 
-type BoletimServico = { codigo: string; nome?: string; valor: number; status: string; pagamento_configurado?: boolean; reject_reason?: string | null; pedido_id?: string | null; pagamento_intent_id?: string | null };
+type BoletimServico = { codigo: string; nome?: string; valor: number; status: string; pagamento_estado?: DocumentPaymentState; pagamento_configurado?: boolean; reject_reason?: string | null; pedido_id?: string | null; pagamento_intent_id?: string | null };
 
 type MelhoriaSessao = { id: string; data_inicio: string; data_fim: string; estado: string; observacoes?: string | null };
 
@@ -52,6 +53,7 @@ function AcademicRequestPanel({ inline, title, description, busy, onClose, onRes
 
 export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boolean; onOpenDocuments?: (serviceCode?: string | null) => void } = {}) {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const escolaSlug = getEscolaParamFromPath(usePathname());
   const studentId = useMemo(() => searchParams?.get("aluno") ?? null, [searchParams]);
   const academicYearId = searchParams?.get("ano_letivo_id") ?? null;
@@ -62,7 +64,10 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   const [academicStatusScope, setAcademicStatusScope] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLiberado, setIsLiberado] = useState(false);
-  const [boletimPago, setBoletimPago] = useState(false);
+  const [catalogPaid, setBoletimPago] = useState(false);
+  const [catalogScope, setCatalogScope] = useState<string | null>(null);
+  const paymentRequest = useRef<AbortController | null>(null);
+  const boletimPago = catalogScope === bulletinQuery && catalogPaid;
   const [matriculaEncontrada, setMatriculaEncontrada] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [boletimServico, setBoletimServico] = useState<BoletimServico | null>(null);
@@ -172,7 +177,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   };
 
   const descarregarBoletim = async () => {
-    if (!boletimPago) return;
+    if (!boletimPago || !safeIsLiberado || downloading) return;
     setDownloading(true);
     setDownloadError(null);
     try {
@@ -202,6 +207,8 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
     setLoading(true);
     setIsLiberado(false);
     setBoletimPago(false);
+    setCatalogScope(null);
+    setPaymentBusy(false);
     setDisciplinas([]);
     setAcademicYear(null);
     setLoadedScope(null);
@@ -214,6 +221,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
     setPaymentOpen(false);
     setPaymentError(null);
     setAccessError(null);
+    return () => { paymentRequest.current?.abort(); paymentRequest.current = null; };
   }, [studentId, bulletinQuery]);
 
   // Pausa a aba oculta e limita consultas; após desbloqueio reduz o ritmo.
@@ -271,7 +279,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
         setAcademicYear(label);
         if (json.matricula_encontrada !== false) {
           try {
-          const catalogResponse = await (read ? read(`/api/aluno/documentos/catalogo${bulletinQuery}`, { signal: ctrl.signal }) : fetch(`/api/aluno/documentos/catalogo${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal }));
+          const catalogResponse = await (read ? read(`/api/aluno/documentos/catalogo${bulletinQuery}`, { signal: ctrl.signal, fresh: refreshVersion > 0 }) : fetch(`/api/aluno/documentos/catalogo${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal }));
           const catalog = await catalogResponse.json() as { ok?: boolean; error?: string; boletim_pago?: boolean; documentos?: BoletimServico[]; dados_pagamento?: { iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } };
           if (!catalogResponse.ok || !catalog.ok) throw new Error(catalog.error || "Não foi possível consultar a taxa do boletim.");
           if (!active) return;
@@ -282,13 +290,17 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
           setBoletimServico(servico ?? null);
           setPaymentDetails(catalog.dados_pagamento ?? null);
           setPaymentIntentId(servico?.pagamento_intent_id ?? null);
-          setBoletimPago(Boolean(catalog.boletim_pago));
+          setBoletimPago(catalog.boletim_pago === true);
+          setCatalogScope(bulletinQuery);
           } catch {
             if (!active) return;
             // A autorização de consulta vem do servidor, não do catálogo.
             // Sem confirmação do catálogo, manter o PDF indisponível.
             setBoletimPago(false);
-            setPaymentError("Não foi possível consultar o serviço do boletim oficial.");
+            setCatalogScope(null);
+            setBoletimServico(null);
+            setPaymentIntentId(null);
+            setPaymentDetails(null);
           }
         }
       } catch (error: unknown) {
@@ -370,29 +382,28 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       ...safeDisciplinas.filter((disc) => !curriculumIds.has(disc.id))]
     : safeCurriculum;
   const gridYearLabel = academicYear ?? (curriculumScope === bulletinQuery ? curriculumYear : null);
-  const moneyStatus = boletimServico?.status === "pending_payment" ? "pending_payment" : boletimServico?.status === "pending" || boletimServico?.status === "rejected" || boletimServico?.status === "granted" ? boletimServico.status : "available";
-  // Não anunciar um pagamento impossível: a escola pode ter o serviço ativo,
-  // mas ainda sem uma taxa positiva configurada para boletins.
-  const paymentConfigured = boletimServico?.pagamento_configurado !== false && Number(boletimServico?.valor) > 0;
-  const serviceUnconfigured = (moneyStatus === "available" || moneyStatus === "pending_payment") && !paymentConfigured;
-  const access = paymentError && !boletimServico ? accessPresentation("unknown") : serviceUnconfigured
-    ? {
-        title: "Boletim ainda indisponível",
-        message: "A escola ainda não definiu a taxa deste serviço.",
-        action: "Ver documentos",
-      }
-    : accessPresentation(moneyStatus, boletimServico?.reject_reason);
-  const docsParams = new URLSearchParams();
-  if (!serviceUnconfigured) docsParams.set("servico", BOLETIM_SERVICE_CODE);
+  const catalogReady = catalogScope === bulletinQuery;
+  const rawStatus = catalogReady ? boletimServico?.status : undefined;
+  const paymentState = catalogReady ? boletimServico?.pagamento_estado : undefined;
+  const moneyStatus = rawStatus === "blocked" ? "pending"
+    : rawStatus === "available" || rawStatus === "pending_payment" || rawStatus === "pending" || rawStatus === "rejected" || rawStatus === "granted" ? rawStatus : "unknown";
+  const paymentConfigured = catalogReady && boletimServico?.pagamento_configurado !== false && Number.isFinite(Number(boletimServico?.valor)) && Number(boletimServico?.valor) > 0;
+  const serviceUnconfigured = catalogReady && (!boletimServico || (moneyStatus === "available" && !paymentConfigured));
+  const access = accessPresentation(moneyStatus, boletimServico?.reject_reason);
+  const docsParams = new URLSearchParams({ servico: BOLETIM_SERVICE_CODE });
   if (studentId) docsParams.set("aluno", studentId);
   if (academicYearId) docsParams.set("ano_letivo_id", academicYearId);
-  const docsUrl = buildPortalHref(escolaSlug, `/aluno/documentos${docsParams.size ? `?${docsParams.toString()}` : ""}`);
+  const docsUrl = buildPortalHref(escolaSlug, `/aluno/documentos?${docsParams.toString()}`);
+  const openDocuments = () => {
+    if (onOpenDocuments) onOpenDocuments(BOLETIM_SERVICE_CODE);
+    else router.push(docsUrl);
+  };
   const navParams = new URLSearchParams();
   if (studentId) navParams.set("aluno", studentId);
   if (academicYearId) navParams.set("ano_letivo_id", academicYearId);
   const navQuery = navParams.size ? `?${navParams.toString()}` : "";
   const startBoletimPayment = async () => {
-    if (!boletimServico || boletimPago || !paymentConfigured || paymentBusy || historicalRead || (navigation && (paymentOpen || reapreciacaoDisc || melhoriaDisc))) return;
+    if (!boletimServico || !catalogReady || boletimPago || !paymentConfigured || paymentRequest.current || paymentBusy || historicalRead || paymentOpen || reapreciacaoDisc || melhoriaDisc) return;
     setPaymentError(null);
     if (moneyStatus === "pending_payment" || moneyStatus === "rejected") {
       if (!paymentIntentId) {
@@ -403,26 +414,67 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       return;
     }
     if (moneyStatus !== "available") return;
+    const controller = new AbortController();
+    paymentRequest.current = controller;
     setPaymentBusy(true);
     try {
       const response = await fetch(`/api/aluno/documentos/solicitar${bulletinQuery}`, {
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ codigo: BOLETIM_SERVICE_CODE, ...(studentId ? { studentId } : {}), ...(academicYearId ? { ano_letivo_id: academicYearId } : {}) }),
       });
       const json = await response.json().catch(() => null);
-      if (!response.ok || !json?.pagamento_id) throw new Error(json?.error || "Não foi possível iniciar o pagamento.");
+      if (controller.signal.aborted) return;
+      if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível iniciar o pagamento.");
+      if (json.status !== "pending_payment" || !json.pagamento_id) {
+        setCatalogScope(null);
+        setRefreshVersion(v => v + 1);
+        openDocuments();
+        return;
+      }
       navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro");
       setPaymentIntentId(json.pagamento_id);
+      setBoletimServico(current => current ? { ...current, status: "pending_payment", pagamento_intent_id: json.pagamento_id } : current);
       setPaymentOpen(true);
       setRefreshVersion(v => v + 1);
     } catch (error) {
-      setPaymentError(error instanceof Error ? error.message : "Falha ao iniciar o pagamento.");
+      if (!controller.signal.aborted) {
+        setPaymentError(error instanceof Error ? error.message : "Falha ao iniciar o pagamento.");
+        setCatalogScope(null);
+        setRefreshVersion(v => v + 1);
+      }
     } finally {
-      setPaymentBusy(false);
+      if (paymentRequest.current === controller) { paymentRequest.current = null; setPaymentBusy(false); }
     }
   };
   const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  const canDownload = boletimPago && safeIsLiberado;
+  const missingIntent = (moneyStatus === "pending_payment" || moneyStatus === "rejected") && (!paymentIntentId || !paymentConfigured);
+  const canPay = !historicalRead && paymentConfigured && (moneyStatus === "available" || ((moneyStatus === "pending_payment" || moneyStatus === "rejected") && !missingIntent));
+  const actionLabel = !catalogReady || boletimPago || (moneyStatus === "unknown" && !serviceUnconfigured) ? "Actualizar estado"
+    : serviceUnconfigured ? "Boletim indisponível"
+    : historicalRead ? "Boletim indisponível"
+    : missingIntent ? "Contacta a secretaria"
+    : access.action;
+  const actionDisabled = paymentBusy || paymentOpen || Boolean(reapreciacaoDisc || melhoriaDisc)
+    || (catalogReady && !boletimPago && (serviceUnconfigured || historicalRead || missingIntent));
+  const actionMessage = !catalogReady ? "Estado do boletim por confirmar."
+    : boletimPago ? "Pagamento confirmado. A aguardar disponibilização das notas."
+    : serviceUnconfigured ? boletimServico ? "A escola ainda não definiu a taxa deste serviço." : "A escola ainda não disponibilizou este serviço."
+    : historicalRead ? "Não é possível solicitar um boletim neste ano lectivo."
+    : missingIntent ? "Pagamento original por confirmar. Não voltes a pagar."
+    : moneyStatus === "available" ? `Taxa: ${new Intl.NumberFormat("pt-AO",{style:"currency",currency:"AOA"}).format(Number(boletimServico?.valor))}`
+    : moneyStatus === "pending" ? (paymentState === "proof_review" ? "Comprovativo recebido. Em análise." : paymentState === "confirmed" ? "Pagamento confirmado. Pedido em análise." : paymentState === "processing" ? "Pagamento em processamento." : "Pedido em análise.")
+    : moneyStatus === "rejected" ? (paymentState === "rejected" ? "Comprovativo rejeitado. Não voltes a pagar." : "Pagamento não concluído. Não voltes a pagar sem confirmar o estado.")
+    : moneyStatus === "pending_payment" ? "A aguardar comprovativo de pagamento."
+    : access.title;
+  const handleBoletimAction = () => {
+    if (actionDisabled || paymentRequest.current) return;
+    if (!catalogReady || boletimPago || moneyStatus === "unknown") { setPaymentError(null); setRefreshVersion(v => v + 1); return; }
+    if (canPay && !boletimPago) { void startBoletimPayment(); return; }
+    openDocuments();
+  };
   return (
     <PortalPullToRefresh onRefresh={() => { setRefreshing(true); setCurriculumLoading(true); setRefreshVersion(value => value + 1); setCurriculumRefresh(value => value + 1); }} busy={loading || refreshing || curriculumLoading} disabled={paymentOpen || paymentBusy || downloading || Boolean(reapreciacaoDisc || melhoriaDisc) || reapreciacaoSaving || melhoriaSaving} className={embedded ? "mx-auto min-w-0 max-w-4xl space-y-5 pb-3 text-foreground" : "mx-auto min-w-0 max-w-4xl space-y-6 pb-6 text-foreground"} data-testid="aluno-pauta-editorial">
       {!embedded && <header className="space-y-3">
@@ -446,42 +498,21 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
         <h2 className="font-semibold">Sem matrícula neste ano letivo</h2>
         <p className="mt-1 text-sm leading-5 text-muted-foreground">Contacta a secretaria para confirmar a tua matrícula.</p>
       </section> : <div className="space-y-4">
-        {!boletimPago ? <section aria-labelledby="boletim-locked" className="rounded-xl border border-border bg-card p-4 sm:p-5 border-l-4 border-l-klasse-gold">
-          <div className="flex min-w-0 items-start gap-3">
-            <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-klasse-gold-50 text-klasse-gold-700">
-              <LockIcon className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1 space-y-2">
-              <h2 id="boletim-locked" className="text-base font-semibold leading-6 text-foreground">{access.title}</h2>
-              <p className="text-sm leading-5 text-muted-foreground">{access.message}</p>
-              {paymentConfigured && moneyStatus === "available" && (
-                <p className="text-sm font-semibold text-foreground">Taxa: {new Intl.NumberFormat("pt-AO",{style:"currency",currency:"AOA"}).format(Number(boletimServico?.valor))}</p>
-              )}
-              {(moneyStatus === "available" || moneyStatus === "pending_payment" || moneyStatus === "rejected") && !serviceUnconfigured && !historicalRead ? (
-                <button type="button" disabled={paymentBusy} onClick={() => void startBoletimPayment()}
-                  className={focus + " klasse-portal-cta inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50"}>
-                  {paymentBusy ? "A preparar pagamento…" : access.action}<ArrowRight aria-hidden="true" className="h-4 w-4"/>
-                </button>
-              ) : onOpenDocuments ? (
-                <button type="button" onClick={() => onOpenDocuments(serviceUnconfigured ? null : BOLETIM_SERVICE_CODE)}
-                  className={focus + " inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-primary hover:underline"}>
-                  {access.action}<ArrowRight aria-hidden="true" className="h-4 w-4"/>
-                </button>
-              ) : (
-                <Link href={docsUrl} className={focus + " inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-primary hover:underline"}>
-                  {access.action}<ArrowRight aria-hidden="true" className="h-4 w-4"/>
-                </Link>
-              )}
-              {paymentError && <p role="alert" className="text-sm text-destructive">{paymentError}</p>}
-            </div>
-          </div>
-        </section> : null}
         <BoletimGradeGrid
           scope={bulletinQuery}
           subjects={gridSubjects}
           locked={!safeIsLiberado}
           mode="grades"
           canDownloadOfficial={boletimPago}
+          officialAction={!canDownload ? (
+            <button type="button" data-testid="boletim-context-action" disabled={actionDisabled} onClick={handleBoletimAction}
+              className={`inline-flex min-h-11 items-center gap-1.5 klasse-portal-cta rounded-xl px-2.5 text-xs font-semibold sm:px-3 sm:text-sm disabled:cursor-not-allowed disabled:opacity-60 ${focus}`}>
+              {paymentBusy ? <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 motion-safe:animate-spin" /> : <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />}
+              {paymentBusy ? "A preparar…" : actionLabel}
+            </button>
+          ) : null}
+          officialStatus={!canDownload ? actionMessage : null}
+          actionError={paymentError}
           yearLabel={gridYearLabel}
           loadingSubjects={!safeIsLiberado && curriculumLoading}
           subjectsError={!safeIsLiberado ? curriculumError : null}
@@ -504,7 +535,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
 
       </div>}
       <ServicePaymentDrawer
-        open={paymentOpen && !boletimPago && !historicalRead}
+        open={paymentOpen && catalogReady && !boletimPago && !historicalRead}
         onClose={() => setPaymentOpen(false)}
         onSuccess={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); setPaymentOpen(false); if (!navigation) setRefreshVersion(v => v + 1); }}
         studentId={studentId}
@@ -515,6 +546,8 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
           nome: boletimServico.nome || "Boletim de notas",
           valor: Number(boletimServico.valor),
           intentId: paymentIntentId,
+          retry: moneyStatus === "rejected",
+          rejectReason: boletimServico.reject_reason,
         } : null}
       />
       {safeIsLiberado && refreshing && <p role="status" className="text-xs text-muted-foreground">A verificar novas avaliações…</p>}

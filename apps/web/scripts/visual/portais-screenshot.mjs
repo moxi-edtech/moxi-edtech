@@ -28,6 +28,8 @@ const stories = [
   ["grade-pending", "synthetic-grade-pending", /As tuas notas/i],
   ["grade-rejected", "synthetic-grade-rejected", /As tuas notas/i],
   ["grade-empty", "synthetic-grade-empty", /As tuas notas/i],
+  ["grade-no-fee", "synthetic-grade-no-fee", /As tuas notas/i],
+  ["grade-awaiting-proof", "synthetic-grade-awaiting-proof", /As tuas notas/i],
   ["notice-info", "synthetic-notice-info", /Informação escolar/i],
   ["notice-attention", "synthetic-notice-attention", /Atenção ao prazo/i],
   ["notice-critical", "synthetic-notice-critical", /Pedido rejeitado/i],
@@ -100,6 +102,8 @@ try {
           "grade-unpaid": "Solicitar boletim",
           "grade-pending": "Comprovativo recebido",
           "grade-rejected": "Reenviar comprovativo",
+          "grade-no-fee": "Boletim indisponível",
+          "grade-awaiting-proof": "Enviar comprovativo",
         }[name];
         if (expectedState) await page.getByText(expectedState, { exact: false }).first().waitFor({ timeout: 8000 }).catch(() => {});
         await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
@@ -154,7 +158,7 @@ try {
           if (targets.some(target => target.width < 44 || target.height < 44)) {
             errors.push(`${name} ${width}x${height} zoom ${zoom}: summary card below 44px touch target`);
           }
-          if (width < 768 && zoom === 1 && targets.some(target => target.minHeight !== "72px" || target.padding !== "8px" || target.gap !== "6px")) {
+          if (width < 768 && zoom === 1 && targets.some(target => target.minHeight !== "64px" || target.padding !== "6px" || target.gap !== "4px")) {
             errors.push(`${name} ${width}x${height}: mobile summary density regression ${JSON.stringify(targets)}`);
           }
           if (name === "dashboard-clean") {
@@ -169,6 +173,26 @@ try {
             if (!focusVisible) errors.push(`${name} ${width}x${height} zoom ${zoom}: card keyboard focus not visible`);
             await buttons.nth(1).evaluate(el => el.blur());
           }
+        }
+        if ((name.startsWith("dashboard-") || name === "professor-com-turmas") && width < 768 && zoom === 1) {
+          const isStudent = name.startsWith("dashboard-");
+          const tileSection = isStudent ? '[aria-labelledby="aluno-summary"]' : '[aria-labelledby="professor-shortcuts"]';
+          const rowSections = isStudent ? ['[aria-labelledby="next-class"]', '[aria-labelledby="attention-title"]'] : ['[aria-labelledby="professor-attention"]'];
+          const geometry = await page.evaluate(({tileSection,rowSections}) => {
+            const cards = selector => Array.from(document.querySelectorAll(selector+' .klasse-portal-operational-card')).map(el => {
+              const css = getComputedStyle(el);
+              return {minHeight:css.minHeight, paddingTop:css.paddingTop, paddingBottom:css.paddingBottom, gap:css.gap, width:el.offsetWidth, height:el.offsetHeight};
+            });
+            const section = document.querySelector(tileSection);
+            const previous = section?.previousElementSibling;
+            const next = section?.nextElementSibling;
+            const gaps = [section && previous && previous.getBoundingClientRect().height > 0 ? section.getBoundingClientRect().top-previous.getBoundingClientRect().bottom : null, section && next && next.getBoundingClientRect().height > 0 ? next.getBoundingClientRect().top-section.getBoundingClientRect().bottom : null].filter(value=>value!==null);
+            const rows = rowSections.flatMap(cards);
+            return {tiles:cards(tileSection), rows, gaps, headerGap:section?getComputedStyle(section).gap:null};
+          },{tileSection,rowSections});
+          if (!geometry.tiles.length || geometry.tiles.some(card=>card.minHeight!=="64px"||card.paddingTop!=="6px"||card.paddingBottom!=="6px"||card.gap!=="4px"||card.height<44||card.width<44)) errors.push(name+": compact tile geometry "+JSON.stringify(geometry));
+          if (!geometry.rows.length || geometry.rows.some(card=>card.minHeight!=="56px"||card.paddingTop!=="8px"||card.paddingBottom!=="8px"||card.height<44||card.width<44)) errors.push(name+": compact row geometry "+JSON.stringify(geometry));
+          if (geometry.headerGap!=="8px" || !geometry.gaps.length || geometry.gaps.some(gap=>Math.abs(gap-20)>1)) errors.push(name+": inconsistent section rhythm "+JSON.stringify(geometry));
         }
         if ((name.startsWith("dashboard-") || name === "professor-com-turmas") && width === 390 && zoom === 1) {
           const welcome = page.getByTestId("portal-welcome-card");
@@ -238,9 +262,11 @@ try {
           if (name === "grade-pending" && !metrics.bodyText.includes("Comprovativo recebido")) errors.push(`${name}: pending state missing`);
           if (name === "grade-unpaid" && !metrics.bodyText.includes("Solicitar boletim")) errors.push(`${name}: payment CTA missing`);
           if (name === "grade-rejected" && !metrics.bodyText.includes("Reenviar comprovativo")) errors.push(`${name}: resubmit action missing`);
+          if (name === "grade-no-fee" && (!metrics.bodyText.includes("Boletim indisponível") || !metrics.bodyText.includes("A escola ainda não definiu a taxa deste serviço."))) errors.push(`${name}: missing fee presentation`);
+          if (name === "grade-awaiting-proof" && !metrics.bodyText.includes("Enviar comprovativo")) errors.push(`${name}: proof action missing`);
           if (name === "grade-empty" && !metrics.bodyText.includes("Ainda não há avaliações publicadas")) errors.push(`${name}: empty state missing`);
           if (!metrics.bodyText.includes("Minhas notas")) errors.push(`${name}: grade grid missing`);
-          if (["grade-unpaid","grade-pending","grade-rejected"].includes(name) && (!metrics.bodyText.includes("Notas protegidas") || metrics.bodyText.includes("Prova trimestral"))) errors.push(`${name}: unpaid grades not protected`);
+          if (["grade-unpaid","grade-pending","grade-rejected","grade-no-fee","grade-awaiting-proof"].includes(name) && (!metrics.bodyText.includes("Notas protegidas") || metrics.bodyText.includes("Prova trimestral"))) errors.push(`${name}: unpaid grades not protected`);
         }
         if ((name.startsWith("grade-") || name.startsWith("notice-")) && metrics.nestedScrolls) errors.push(`${name}: unnecessary nested scroll`);
         report.push({ name, width, height, zoom, horizontalOverflow: metrics.horizontalOverflow, nestedScrolls: metrics.nestedScrolls, fixtureRendered: visible, output });
@@ -358,9 +384,10 @@ try {
       if (!(await grid.getByRole("button", { name: /Exibir notas indisponível até à liberação/ }).isDisabled())) {
         errors.push("grade-unpaid: published grades unexpectedly available");
       }
-      if (!(await grid.getByRole("button", { name: /Imprimir boletim indisponível até à liberação/ }).isDisabled())) {
-        errors.push("grade-unpaid: official PDF unexpectedly enabled");
-      }
+      const action = grid.getByRole("button", {name:"Solicitar boletim",exact:true});
+      await action.waitFor();
+      if (await action.isDisabled() || await grid.getByRole("button", {name:/Descarregar boletim em PDF|Imprimir boletim indisponível/}).count()) errors.push("grade-unpaid: contextual action or PDF gate incorrect");
+      if (await page.locator("#boletim-locked").count()) errors.push("grade-unpaid: redundant bulletin card still rendered");
       await grid.getByRole("button",{name:"Ver detalhes de Matemática"}).click();
       const assessment=page.getByRole("dialog",{name:"Matemática",exact:true});
       await assessment.getByText("Consulta o estado do boletim para aceder às notas.",{exact:true}).waitFor();
