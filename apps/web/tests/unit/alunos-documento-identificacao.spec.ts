@@ -23,6 +23,8 @@ test("Direção e Secretaria mostram o mesmo documento desde a primeira página,
   const ui = read("components/escola-admin/AlunosListClient.tsx");
   assert.match(direction, /export \{ default \} from ".+secretaria\/\(portal-secretaria\)\/alunos\/page"/);
   assert.match(shared, /guard\.requireRoleInSchool\(\{\s*escolaId: resolvedEscolaId,\s*roles: \[\.\.\.K12_ADMIN_SECRETARIA_ROLE_GROUP\],[\s\S]+listAlunos\([\s\S]+includeDocumento: !documentoRoleError/);
-  assert.match(search, /roles: \[\.\.\.K12_ADMIN_SECRETARIA_ROLE_GROUP\][\s\S]+includeDocumento: true/);
+  assert.match(search, /authorizePedagogicalOperation\(s, resolvedEscolaId, user.id, "students.read", K12_ADMIN_SECRETARIA_ROLE_GROUP\)/);
+  assert.match(search, /if \(operation.pedagogical\)[\s\S]+academicOnly: true[\s\S]+return NextResponse.json/);
+  assert.match(search, /includeDocumento: true/);
   assert.match(ui, /aluno\.documento_identificacao === null[\s\S]+Sem documento[\s\S]+Documento indisponível/);
 });

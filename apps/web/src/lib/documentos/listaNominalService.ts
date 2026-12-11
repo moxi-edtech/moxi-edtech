@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import {
   compareNominalSortableRows, modoPadraoDaSessao, selectMatriculasDaLista,
@@ -123,6 +122,9 @@ export async function authorizeNominalExport(
   }
   const escolaId = await resolveEscolaIdForUser(supabase, userId, row.escola_id);
   if (!escolaId || escolaId !== row.escola_id) throw new NominalRosterError("Sem acesso à escola", 403);
+  // Pure selection/sorting exports also run outside Next.js. Load the existing
+  // server-only authority only when this authenticated operation is invoked.
+  const { authorizeTurmasManage } = await import("@/lib/escola/disciplinas");
   const authz = await authorizeTurmasManage(supabase, escolaId, userId);
   if (!authz.allowed) throw new NominalRosterError("Sem permissão para emitir listas", 403);
   return escolaId;

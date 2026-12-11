@@ -23,6 +23,7 @@ test("both entrypoints share explicit confirmation and CAS; no grade or schedule
  assert.match(agenda,/<AssessmentRealizationAction/);
  assert.match(action,/expected:row.updated_at/);
  assert.match(api,/\.eq\("updated_at",input.expected\)/);
- assert.match(api,/\.order\("id"\)\.limit\(51\)/);
+ assert.match(api,/\.order\("id"\)\.limit\(50\)/);
+ assert.match(api,/next_cursor:rows.length===50\?items\[49\].id:null/);
  assert.doesNotMatch(api,/\.from\("(?:notas|avaliacoes)"\)|service_role/);
 });

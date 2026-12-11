@@ -40,16 +40,18 @@ test("admin retains the existing conditional academic rollover menu", () => {
   assert.equal(wizard?.whenAcademicYearRollover, true);
 });
 
-test("admin shell displays the Pedagógico label without changing its internal role", () => {
+test("admin shell displays Direcção Pedagógica without changing its internal role", () => {
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /admin: \{ title: "Pedagógico", subtitle: "Portal pedagógico" \}/);
+  assert.match(shell, /admin: \{ title: "Direcção Pedagógica", subtitle: "Portal pedagógico" \}/);
   assert.ok(sidebarConfig.admin?.length);
   assert.match(shell, /portalTitle=\{topbarLabels\?\.title\}/);
 });
 
 test("direction dashboard and shell use the same visible institutional title", () => {
   const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
-  assert.match(read("components/layout/klasse/AppShell.tsx"), /operacoes: \{ title: "Direção"/);
+  const shell = read("components/layout/klasse/AppShell.tsx");
+  assert.match(shell, /operacoes: \{ title: "Direcção-Geral"/);
+  assert.match(shell, /directorPresentation \? \{ title: directorPresentation.title/);
   assert.match(read("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"), /isOperacoes \? "Direção" : dashboardTitle/);
   assert.match(read("components/aluno/DossierHeader.tsx"), /\? "Direção"/);
 });

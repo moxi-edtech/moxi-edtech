@@ -392,3 +392,17 @@ test('regime capability alone cannot invoke a replacement writer',()=>portalEnab
   })}),{params:Promise.resolve({id:school})});
   assert.equal(response.status,403);assert.ok(!c.calls.some(([m])=>m==='from'));
 }));
+
+test('nominal pure helpers defer the server boundary but authenticated exports still require the canonical guard',async()=>{
+ const c=operationClient([],{turmas:{data:{escola_id:school},error:null}});
+ let allowed=false;const seen=[];
+ const service=loader({
+  '@/lib/escola/disciplinas':{authorizeTurmasManage:async(...args)=>{seen.push(args);return{allowed}}},
+  '@/lib/tenant/resolveEscolaIdForUser':{resolveEscolaIdForUser:async()=>school},
+ })('lib/documentos/listaNominalService.ts');
+ await assert.rejects(service.authorizeNominalExport(c,actor,{turmaId:actor}),error=>error.status===403);
+ assert.equal(seen.length,1);assert.equal(seen[0][0],c);assert.equal(seen[0][1],school);assert.equal(seen[0][2],actor);
+ allowed=true;
+ assert.equal(await service.authorizeNominalExport(c,actor,{turmaId:actor}),school);
+ assert.equal(seen.length,2,'the guard executes for every real export request');
+});
