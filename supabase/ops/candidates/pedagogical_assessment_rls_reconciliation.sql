@@ -16,7 +16,7 @@ DECLARE
    AND EXISTS (
      SELECT 1 FROM public.klasse_institutional_membership_authority(avaliacoes.escola_id) a
      WHERE a->>'membership_role'='diretor_pedagogico'
-       AND a->>'user_id'=auth.uid()::text
+       AND a->>'user_id'=public.safe_auth_uid()::text
        AND a->>'school_id'=avaliacoes.escola_id::text
        AND (a->'capabilities' ? 'classes.create')
    )
@@ -44,8 +44,8 @@ BEGIN
  OR pg_has_role('service_role','klasse_curriculum_writer','MEMBER')
  OR NOT has_function_privilege('klasse_curriculum_writer','public.klasse_institutional_membership_authority(uuid)','EXECUTE')
  OR NOT has_function_privilege('klasse_curriculum_writer','cc_security.allowed_turma(uuid,uuid,integer)','EXECUTE')
- OR NOT has_function_privilege('klasse_curriculum_writer','auth.uid()','EXECUTE')
- OR NOT has_function_privilege('authenticated','auth.uid()','EXECUTE')
+ OR NOT has_function_privilege('klasse_curriculum_writer','public.safe_auth_uid()','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.safe_auth_uid()','EXECUTE')
  THEN RAISE EXCEPTION 'PEDAGOGICAL_ASSESSMENT_WRITER_BASELINE_CHANGED'; END IF;
  -- Check every relevant predecessor before changing either policy.
  FOR p IN SELECT * FROM (VALUES
