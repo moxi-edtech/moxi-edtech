@@ -172,7 +172,7 @@ function CriarUsuarioForm() {
     if (!formData.email.trim()) return "Informe o email";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) return "Email inválido";
     if (!formData.escolaId) return "Selecione uma escola";
-    if (!Object.hasOwn(ROLE_DISPLAY_NAMES, formData.papel)) return "Seleccione um cargo";
+    if (!Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel)) return "Seleccione um cargo";
     if (isInstitutionalStaffRole(formData.papel) && !institutionalAvailable) return "Perfil institucional indisponível nesta escola";
     
     if (formData.tempPassword) {
@@ -274,7 +274,7 @@ function CriarUsuarioForm() {
         return formData.nome.trim().length >= 2 && 
                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email);
       case 2:
-        return !!formData.escolaId && Object.hasOwn(ROLE_DISPLAY_NAMES, formData.papel) && (!isInstitutionalStaffRole(formData.papel) || institutionalAvailable);
+        return !!formData.escolaId && Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel) && (!isInstitutionalStaffRole(formData.papel) || institutionalAvailable);
       default:
         return true;
     }
