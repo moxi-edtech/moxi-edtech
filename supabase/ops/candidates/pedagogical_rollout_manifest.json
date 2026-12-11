@@ -1,7 +1,7 @@
 {
   "scope": "PR #655; candidate-only; no historical replay; no bulk execution",
   "release_status": "NO_GO",
-  "note": "Verify installed predecessor and hashes; no historical replay or bulk execution. Installation is not authenticated acceptance. All rollout gates remain off. Hosted curriculum writer RLS/trigger interaction still requires positive and negative authentication tests before activation. Class metadata RLS reconciliation is a separate pending candidate; Assessment INSERT policy reconciliation is also a pending candidate; canonical offering hydration/assignment trigger reconciliation is a third pending candidate. Do not promote or activate.",
+  "note": "Verify installed predecessors and hashes; no historical replay or bulk execution. 17 increments installed individually in homologation, rollout gates off. Four identified execution conflicts reconciled. Exact signed JWT acceptance in the full hosted schema, UI and final CI remain mandatory before production; no activation or production changes.",
   "steps": [
     {
       "order": 1,
@@ -157,10 +157,46 @@
         "migration_version": "20261211143832",
         "verified": "2026-12-11"
       }
+    },
+    {
+      "path": "supabase/ops/candidates/pedagogical_class_metadata_rls_reconciliation.sql",
+      "sha256": "cfa109d0ff74770cd3034a774d2e11c14dfb474636becc2925dc991a826ec20d",
+      "status": "applied_homologation_only",
+      "evidence": "Focused reduced PG17.7 fixture: old RLS conflict reproduced; 6 authenticated and 2 restricted-writer assertions PASS. Synthetic actor; not hosted JWT or full preflight acceptance.",
+      "order": 15,
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211152320",
+        "verified": "2026-12-11"
+      }
+    },
+    {
+      "path": "supabase/ops/candidates/pedagogical_assessment_rls_reconciliation.sql",
+      "sha256": "7a36e750f8f2ffc78333ed9b77e03bb8be49867e492e09d0e27195abf327aac3",
+      "status": "applied_homologation_only",
+      "evidence": "PG17 reduced fixture 12 focused assertions PASS; exact new predicate and policy rewrite, simulated actor and simplified legacy shape. Five hosted predecessor policy hashes match; canonical actor EXECUTE verified. Full candidate execution and signed JWT acceptance pending.",
+      "order": 16,
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211152334",
+        "verified": "2026-12-11"
+      }
+    },
+    {
+      "path": "supabase/ops/candidates/pedagogical_curricular_execution_reconciliation.sql",
+      "sha256": "c91ca78e0234a3ca19f8f70f76bc4dadb6586cf54c90b42936a40bae58754609",
+      "status": "applied_homologation_only",
+      "evidence": "Exact candidate installed in disposable PG17 with all 7 real predecessor definitions; 9 single-match anchors verified against hosted; tested real hydration trigger plus context-bound assign/replace/remove DML, no-context/direct client/forged context/structural mutation/gate/session/polo rejection, legacy and curriculum writer compatibility. Simulated auth, reduced schema, not complete RPC or JWT acceptance.",
+      "order": 17,
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211152349",
+        "verified": "2026-12-11"
+      }
     }
   ],
   "homologation_installation": {
-    "status": "14_of_14_installed",
+    "status": "17_of_17_installed",
     "rollout_rows": 0,
     "pedagogical_memberships": 0,
     "policy_count": 94,
@@ -169,26 +205,11 @@
     "curriculum_writer_permanent_schema_create": false,
     "curriculum_writer_bypassrls": false,
     "authenticated_acceptance": "pending",
-    "production": "unchanged"
+    "production": "unchanged",
+    "reconciliation_context_rows": 0,
+    "reconciliation_context_rls": true,
+    "reconciliation_context_client_acl": false,
+    "negative_sql_probes": "6/6 PASS (no session, simulated SQL context)"
   },
-  "reconciliation_pending": [
-    {
-      "path": "supabase/ops/candidates/pedagogical_class_metadata_rls_reconciliation.sql",
-      "sha256": "cfa109d0ff74770cd3034a774d2e11c14dfb474636becc2925dc991a826ec20d",
-      "status": "candidate_not_installed",
-      "evidence": "Focused reduced PG17.7 fixture: old RLS conflict reproduced; 6 authenticated and 2 restricted-writer assertions PASS. Synthetic actor; not hosted JWT or full preflight acceptance."
-    },
-    {
-      "path": "supabase/ops/candidates/pedagogical_assessment_rls_reconciliation.sql",
-      "sha256": "7a36e750f8f2ffc78333ed9b77e03bb8be49867e492e09d0e27195abf327aac3",
-      "status": "candidate_not_installed",
-      "evidence": "PG17 reduced fixture 12 focused assertions PASS; exact new predicate and policy rewrite, simulated actor and simplified legacy shape. Five hosted predecessor policy hashes match; canonical actor EXECUTE verified. Full candidate execution and signed JWT acceptance pending."
-    },
-    {
-      "path": "supabase/ops/candidates/pedagogical_curricular_execution_reconciliation.sql",
-      "sha256": "c91ca78e0234a3ca19f8f70f76bc4dadb6586cf54c90b42936a40bae58754609",
-      "status": "candidate_not_installed",
-      "evidence": "Exact candidate installed in disposable PG17 with all 7 real predecessor definitions; 9 single-match anchors verified against hosted; tested real hydration trigger plus context-bound assign/replace/remove DML, no-context/direct client/forged context/structural mutation/gate/session/polo rejection, legacy and curriculum writer compatibility. Simulated auth, reduced schema, not complete RPC or JWT acceptance."
-    }
-  ]
+  "reconciliation_pending": []
 }
