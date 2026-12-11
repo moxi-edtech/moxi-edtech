@@ -42,8 +42,14 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
  const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
  assert.match(route,/exactPedagogical&&query.area===undefined/);
  assert.match(route,/<DirectorAcademicDashboard/);
- assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
- assert.match(route,/aria-label="Navegação académica"/);
+ assert.match(route,/<AppShell[^>]*directorPresentation=\{\{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId/);
+ assert.doesNotMatch(route,/<Sidebar|<SignOutButton|<header/);
+ const shell=src("components/layout/klasse/AppShell.tsx");
+ assert.match(shell,/if \(directorPresentation\) return directorPresentation.items/);
+ assert.match(shell,/<Topbar/);
+ assert.match(shell,/activeHref=\{directorPresentation\?\.activeHref\}/);
+ assert.match(shell,/onOpenNavigation=\{directorPresentation/);
+ assert.match(shell,/directorPresentation \? null : pathname/);
  assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
  assert.match(data,/<PedagogicalDashboardPresentation/);
  assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
@@ -52,18 +58,18 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
 });
 
-test("exact pedagogical director uses the shared dashboard presentation and scoped metrics",()=>{
- const route=src("app/escola/[id]/direccao/page.tsx");
- const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
- const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
- assert.match(route,/exactPedagogical&&query.area===undefined/);
- assert.match(route,/<DirectorAcademicDashboard/);
- assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
- assert.match(route,/aria-label="Navegação académica"/);
- assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
- assert.match(data,/<PedagogicalDashboardPresentation/);
- assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
- assert.match(presentation,/<PortalCulturalSignature/);
- assert.match(presentation,/<EstadoVitalBanner/);
- assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
+test("pedagogical approval summary and queue use live capabilities, never legacy role grants",()=>{
+ for(const path of ["app/api/portal-actions/academic/route.ts","app/api/portal-actions/queue/route.ts"]){
+  const route=src(path);
+  assert.match(route,/readInstitutionalAuthority\([^,]+, escolaId\)/);
+  assert.match(route,/pedagogical\?\.membershipRole === "diretor_pedagogico"/);
+  assert.match(route,/capabilities.includes\("grades.reopen"\)/);
+  assert.match(route,/capabilities.includes\("exams.review"\).*capabilities.includes\("exams.approve"\)/);
+  assert.match(route,/!exactPedagogical && Boolean\(academic/);
+  assert.match(route,/!exactPedagogical && /);
+ }
+ const shell=src("components/layout/klasse/AppShell.tsx");
+ assert.match(shell,/directorPresentation && kind !== "reabertura" && kind !== "provas"/);
+ assert.match(shell,/navRole !== "admin" && !directorPresentation/);
+ assert.match(src("components/layout/klasse/Topbar.tsx"),/onOpenNavigation && <button/);
 });

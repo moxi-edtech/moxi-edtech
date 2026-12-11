@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { ChevronDown, Search, Settings } from "lucide-react";
+import { ChevronDown, Menu, Search, Settings } from "lucide-react";
 import SignOutButton from "@/components/auth/SignOutButton";
 import { CommandPalette } from "@/components/CommandPalette";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
@@ -30,6 +30,7 @@ type TopbarProps = {
   escolaId?: string | null;
   escolaParam?: string | null;
   onOpenReceivings?: () => boolean;
+  onOpenNavigation?: () => void;
   portal?: "secretaria" | "financeiro" | "admin" | "operacoes" | "professor" | "aluno" | "gestor" | "superadmin";
 };
 
@@ -45,6 +46,7 @@ function ScopedTopbar({
   escolaId,
   portal,
   onOpenReceivings,
+  onOpenNavigation,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -76,6 +78,10 @@ function ScopedTopbar({
 
       <header className={cn("sticky top-0 z-30 border-b border-border", academicPortal ? "klasse-academic-topbar bg-card" : "bg-background/80 backdrop-blur")}>
         <div className={cn("flex min-h-16 items-center px-3 sm:px-4", academicPortal ? "gap-1.5 sm:gap-4" : "gap-3 sm:gap-4")}>
+          {onOpenNavigation && <button type="button" onClick={onOpenNavigation}
+            aria-label="Abrir menu" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card md:hidden">
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>}
           {academicPortal && (
             <div className="flex min-w-0 items-center gap-2 md:hidden">
               <Image src="/logo-klasse-ui.png" alt="KLASSE" width={32} height={32} className="h-8 w-8 shrink-0 object-contain" />

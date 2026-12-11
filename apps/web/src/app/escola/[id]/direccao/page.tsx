@@ -1,5 +1,4 @@
 import DirectorAcademicDashboard from "@/components/institutional-access/DirectorAcademicDashboard";
-import Link from "next/link";
 import { timetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 import type {ClassChoice,ClassMetadata} from "@/components/institutional-access/DirectorClassManagement";
 import DirectorTeacherAssignmentWorkspace from "@/components/institutional-access/DirectorTeacherAssignmentWorkspace";
@@ -12,8 +11,7 @@ import type { OfficialPautaSearch } from "@/lib/academico/official-trimester-pau
 import { notFound } from "next/navigation";
 import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
-import Sidebar from "@/components/layout/klasse/Sidebar";
-import SignOutButton from "@/components/auth/SignOutButton";
+import AppShell from "@/components/layout/klasse/AppShell";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
@@ -37,19 +35,19 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
-  if (canManage) items.push({href:exactPedagogical?`${items[0].href}?area=curriculo`:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen"});
+  if (canManage) items.push({href:exactPedagogical?`${items[0].href}?area=curriculo`:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
   if(showExams&&!canReview)notFound();
-  if(canReview)items.push({href:`${items[0].href}?area=provas`,label:"Central de provas",icon:"ClipboardCheck"});
+  if(canReview)items.push({href:`${items[0].href}?area=provas`,label:"Central de provas",icon:"ClipboardCheck",section:"Académico"});
   const canReadGrades=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("grades.read");
   const canReopen=canReadGrades&&authority.capabilities.includes("grades.reopen");
   const showGrades=query.area==="notas";
   const showReopening=query.area==="reaberturas";
   if((showGrades&&!canReadGrades)||(showReopening&&!canReopen)|| (showGrades&&query.pauta==="oficial"))notFound();
-  if(canReadGrades)items.push({href:`/escola/${escolaId}/admin/notas`,label:"Notas",icon:"ClipboardCheck"});
-  if(canReopen)items.push({href:`${items[0].href}?area=reaberturas`,label:"Reaberturas",icon:"ClipboardCheck"});
+  if(canReadGrades)items.push({href:`/escola/${escolaId}/admin/notas`,label:"Gestão de notas",icon:"ClipboardCheck",section:"Académico"});
+  if(canReopen)items.push({href:`${items[0].href}?area=reaberturas`,label:"Reaberturas",icon:"ClipboardCheck",section:"Acompanhamento"});
   const canAssign=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("teachers.assign");
   const canReadTimetables=canAssign&&authority.capabilities.includes("schedules.read");
   const showTimetables=query.area==="horarios";
@@ -59,7 +57,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(exactPedagogical&&query.area==="curriculo"&&!canManage)notFound();
   if(exactPedagogical&&query.area!==undefined&&!["curriculo","provas","notas","reaberturas","docencia","horarios"].includes(typeof query.area==="string"?query.area:""))notFound();
   if(showAssignments&&!canAssign)notFound();
-  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Turmas e docência",icon:"UserCheck"});
+  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Turmas e docência",icon:"UserCheck",section:"Gestão escolar"});
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
@@ -69,7 +67,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     else if(typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
     return rows;
   })():null;
-  if(canReadTimetables)items.push({href:`${items[0].href}?area=horarios`,label:"Horários",icon:"CalendarClock"});
+  if(canReadTimetables)items.push({href:`${items[0].href}?area=horarios`,label:"Horários",icon:"CalendarClock",section:"Académico"});
   const selectedClass=typeof query.turma==="string"&&assignmentClasses?.data?.some(t=>t.id===query.turma)?query.turma:null;
   const versions=canReadTimetables&&selectedClass ? await db.from("horario_versoes").select("id,status",{count:"exact"}).eq("escola_id",escolaId).eq("turma_id",selectedClass).in("status",["draft","publicada"]).order("id").limit(201):null;
   const timetableState=versions&&!versions.error&&versions.data&&versions.count===versions.data.length?timetablePublicationState(versions.data):null;
@@ -102,19 +100,17 @@ export default async function DirectorPage({ params, searchParams }: { params: P
       return query;
     })(),
   ]) : null;
+  const school = await db.from("escolas").select("nome").eq("id",escolaId).maybeSingle();
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Pedagógico";
 
   const activeHref=showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+query.area:items[0].href;
-  return <div className="min-h-screen bg-background md:flex">
-    <div className="hidden md:block"><Sidebar items={items} portalTitle={title} activeHref={exactPedagogical?activeHref:undefined}/></div>
-    <main className="min-w-0 flex-1">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-6">
-        <h1 className="text-lg font-semibold text-klasse-green">{title}</h1>
-        <SignOutButton/>
-      </header>
-      <nav aria-label="Navegação académica" className="flex flex-wrap gap-2 border-b border-border px-4 py-3 md:hidden">{items.map(item=><Link key={item.href} href={item.href} aria-current={activeHref===item.href?"page":undefined} className={`rounded-xl border px-3 py-2 text-sm ${activeHref===item.href?"border-klasse-gold text-klasse-green font-medium":"border-border"}`}>{item.label}</Link>)}</nav>
-      <div className="mx-auto max-w-6xl p-4 md:p-6 space-y-4">
-        {showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+  const orderedItems = [...items].sort((a,b) => {
+    const sections = ["", "Gestão escolar", "Académico", "Acompanhamento"];
+    return sections.indexOf(a.section ?? "") - sections.indexOf(b.section ?? "");
+  });
+  return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview)}}>
+    <div className="min-w-0 space-y-4">
+        {showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>
@@ -124,9 +120,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
           search={search} pedagogical={exactPedagogical} truncated={(data[1].data?.length??0)>50}/>
         : <section className="rounded-xl border border-border bg-card p-5">
           <h2 className="font-semibold text-klasse-green">Académico</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{canManage ? "Não foi possível carregar o currículo. Actualize a página." : "As funcionalidades disponíveis para o seu perfil aparecem neste espaço."}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{canManage ? "Não foi possível carregar o currículo. Actualize a página." : "Currículo indisponível."}</p>
         </section>}
-      </div>
-    </main>
-  </div>;
+    </div>
+  </AppShell>;
 }

@@ -1,3 +1,4 @@
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -33,10 +34,17 @@ export async function GET(req: Request) {
     academicPortal || cashPortal ? supabase.from("escola_users").select("papel").eq("escola_id", escolaId).eq("user_id", actor).eq("tenant_type", "k12").limit(20).abortSignal(req.signal) : Promise.resolve(null),
   ]);
   const roles: string[] = membership && !membership.error ? (membership.data ?? []).map((row: { papel: string }) => row.papel) : [];
-  const academicAuthorized = Boolean(academicGuard && !academicGuard.error);
-  const canDocuments = Boolean(documentGuard && !documentGuard.error);
-  const canExams = academicPortal && roles.some(role => PROVA_REVIEW_ROLES.includes(role));
-  const canCash = cashPortal && roles.some(role => APPROVE_ROLES.includes(role));
+  const exactPedagogical = roles.includes("diretor_pedagogico");
+  const pedagogical = academicPortal && exactPedagogical && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
+    ? await readInstitutionalAuthority(supabase, escolaId) : null;
+  const pedagogicalReopen = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("grades.reopen");
+  const pedagogicalExams = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("exams.review") && pedagogical.capabilities.includes("exams.approve");
+
+  const canPlans = !exactPedagogical && Boolean(academicGuard && !academicGuard.error);
+  const academicAuthorized = canPlans || pedagogicalReopen;
+  const canDocuments = !exactPedagogical && Boolean(documentGuard && !documentGuard.error);
+  const canExams = academicPortal && (exactPedagogical ? pedagogicalExams : roles.some(role => PROVA_REVIEW_ROLES.includes(role)));
+  const canCash = !exactPedagogical && cashPortal && roles.some(role => APPROVE_ROLES.includes(role));
 
   if (!academicAuthorized && !canDocuments && !canExams && !canCash) return json({ ok: false }, membership?.error ? 503 : 403);
   type CountResult = { count: number | null; error: unknown };
@@ -44,7 +52,7 @@ export async function GET(req: Request) {
   const results = await Promise.allSettled([
     academicAuthorized ? supabase.from("excecoes_pauta").select("id", { count: "exact", head: true })
       .eq("escola_id", escolaId).eq("status", "PENDENTE").abortSignal(req.signal) : skip,
-    academicAuthorized ? supabase.from("planos_aula").select("id", { count: "exact", head: true })
+    canPlans ? supabase.from("planos_aula").select("id", { count: "exact", head: true })
       .eq("escola_id", escolaId).eq("status", "enviado").abortSignal(req.signal) : skip,
     canDocuments ? Promise.resolve(supabase.rpc("documentos_aprovacoes_pagina", { p_escola_id: escolaId, p_page: 1, p_query: "" }).abortSignal(req.signal))
       .then(r => ({ count: r.data?.ok === true ? r.data.total : null, error: r.error })) : skip,

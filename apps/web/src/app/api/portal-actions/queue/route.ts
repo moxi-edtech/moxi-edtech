@@ -1,3 +1,4 @@
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -41,13 +42,19 @@ export async function GET(req: Request) {
     academicPortal || financePortal ? db.from("escola_users").select("papel").eq("escola_id", escolaId).eq("user_id", actor).eq("tenant_type", "k12").limit(20).abortSignal(req.signal) : Promise.resolve(null),
   ]);
   const roles: string[] = membership && !membership.error ? (membership.data ?? []).map((row: { papel: string }) => row.papel) : [];
+  const exactPedagogical = roles.includes("diretor_pedagogico");
+  const pedagogical = academicPortal && exactPedagogical && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
+    ? await readInstitutionalAuthority(db, escolaId) : null;
+  const pedagogicalReopen = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("grades.reopen");
+  const pedagogicalExams = pedagogical?.membershipRole === "diretor_pedagogico" && pedagogical.capabilities.includes("exams.review") && pedagogical.capabilities.includes("exams.approve");
+
   const allowed: Record<ApprovalKind, boolean> = {
-    reabertura: Boolean(academic && !academic.error),
-    planos: Boolean(academic && !academic.error),
-    documentos: Boolean(documents && !documents.error),
-    recebimentos: Boolean(receipts && !receipts.error),
-    provas: academicPortal && roles.some(role => PROVA_REVIEW_ROLES.includes(role)),
-    fechos: financePortal && roles.some(role => APPROVE_ROLES.includes(role)),
+    reabertura: exactPedagogical ? pedagogicalReopen : Boolean(academic && !academic.error),
+    planos: !exactPedagogical && Boolean(academic && !academic.error),
+    documentos: !exactPedagogical && Boolean(documents && !documents.error),
+    recebimentos: !exactPedagogical && Boolean(receipts && !receipts.error),
+    provas: academicPortal && (exactPedagogical ? pedagogicalExams : roles.some(role => PROVA_REVIEW_ROLES.includes(role))),
+    fechos: !exactPedagogical && financePortal && roles.some(role => APPROVE_ROLES.includes(role)),
   };
   const requested = APPROVAL_KINDS.filter(k => allowed[k] && (!kind || kind === k));
   if (!requested.length) return json({ ok: false }, membership?.error ? 503 : 403);

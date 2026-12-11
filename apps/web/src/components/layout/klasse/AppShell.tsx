@@ -99,6 +99,7 @@ export default function AppShell({
   showPreviousAcademicYear = false,
   directionScope = null,
   canPrepareClasses = false,
+  directorPresentation,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -109,17 +110,19 @@ export default function AppShell({
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
   canPrepareClasses?: boolean;
+  directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean };
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const [currentSearch, setCurrentSearch] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { userRole } = useUserRoleContext();
   const { escolaId: escolaIdFromSession, escolaSlug } = useEscolaId();
   const [financeBadges, setFinanceBadges] = useState<Record<string, string>>({});
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [planoNome, setPlanoNome] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
-  const serverDirectionUserId = directionScope?.userId ?? null;
+  const serverDirectionUserId = directorPresentation?.userId ?? directionScope?.userId ?? null;
   const [userScope, setUserScope] = useState<string | null>(serverDirectionUserId);
   // Remember only positive identity observations. A transient null cannot undo
   // a detected account switch or invalidate a server-authenticated layout.
@@ -160,10 +163,13 @@ export default function AppShell({
 
   // Keep the route's existing feature behaviour separate from the visual portal.
   const moduleRole = resolvePortalNavigationRole(safePathname, inferredRole, null, null);
-  const { actor: presentationActor, changed: staleDirectionScope } = resolveDirectionPresentation(directionScope, lastKnownActor);
+  const legacyPresentation = resolveDirectionPresentation(directionScope, lastKnownActor);
+  const { actor: presentationActor, changed: staleDirectionScope } = directorPresentation
+    ? resolveDirectionPresentation({ userId: directorPresentation.userId, schoolParam: directorPresentation.schoolId, portal: "admin" }, lastKnownActor)
+    : legacyPresentation;
   const navRole = useMemo(
-    () => staleDirectionScope ? null : resolvePortalNavigationRole(safePathname, inferredRole, directionScope, presentationActor),
-    [inferredRole, safePathname, directionScope, presentationActor, staleDirectionScope],
+    () => staleDirectionScope ? null : directorPresentation ? "admin" : resolvePortalNavigationRole(safePathname, inferredRole, directionScope, presentationActor),
+    [inferredRole, safePathname, directionScope, presentationActor, staleDirectionScope, directorPresentation],
   );
 
   const aiWidgetContext = useMemo<AiWidgetContext>(
@@ -171,8 +177,8 @@ export default function AppShell({
     [safePathname],
   );
 
-  const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
-  const showReceivingBadge = !staleDirectionScope && (moduleRole === "secretaria" || moduleRole === "financeiro" || moduleRole === "operacoes") && navRole !== "admin";
+  const navEscolaId = directorPresentation?.schoolId ?? (inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession);
+  const showReceivingBadge = !staleDirectionScope && (moduleRole === "secretaria" || moduleRole === "financeiro" || moduleRole === "operacoes") && navRole !== "admin" && !directorPresentation;
   const receivingBadge = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
   const receivingCount = receivingBadge?.count ?? null;
   const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,moduleRole]) : null;
@@ -192,7 +198,7 @@ export default function AppShell({
     if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
     setReceivingCloseWarning(false); setReceivingModal(null); resumeInbox();
   };
-  const actionPortal = !staleDirectionScope && !safePathname.includes("/print") &&
+  const actionPortal = (!directorPresentation || directorPresentation.approvals) && !staleDirectionScope && !safePathname.includes("/print") &&
     (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
   const academic = useAcademicActionSummary(navEscolaId ?? null, userScope, actionPortal);
   const [examScope, setExamScope] = useState<{ scope: string; escolaId: string; requestId?: string } | null>(null);
@@ -228,6 +234,7 @@ export default function AppShell({
     setInboxReturn(null);
   }
   function openApprovalDomain(kind: ApprovalKind, item?: ApprovalItem) {
+    if (directorPresentation && kind !== "reabertura" && kind !== "provas") return;
     if (!activeInbox || !actionPortal || !navEscolaId) return;
     const scope = activeInbox;
     setInbox(null);
@@ -247,8 +254,8 @@ export default function AppShell({
     }
   }
   const receivingPath = navRole === "financeiro" ? "/financeiro/recebimentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
-  const displayedEscolaNome = navEscolaId ? escolaNome : null;
-  const displayedPlanoNome = navEscolaId ? planoNome : null;
+  const displayedEscolaNome = directorPresentation ? directorPresentation.schoolName : navEscolaId ? escolaNome : null;
+  const displayedPlanoNome = navEscolaId && !directorPresentation ? planoNome : null;
 
   const handleSearchSync = useCallback((search: string) => {
     setCurrentSearch(search);
@@ -257,6 +264,7 @@ export default function AppShell({
   const showDirectionLinks = preservesDirectionContext(safePathname, directionScope, presentationActor);
   const navItems = useMemo(() => {
     if (!navRole) return [];
+    if (directorPresentation) return directorPresentation.items;
     
     let items = (sidebarConfig[navRole] || []).filter(item =>
       (navRole === "superadmin" || item.label !== "KLASSE Connect" || canManageConnect) &&
@@ -325,10 +333,10 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation]);
 
   useEffect(() => {
-    if (!navEscolaId || staleDirectionScope) return;
+    if (directorPresentation || !navEscolaId || staleDirectionScope) return;
 
     let cancelled = false;
 
@@ -365,7 +373,7 @@ export default function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [navEscolaId, navRole, userRole, pathname, router, staleDirectionScope]);
+  }, [navEscolaId, navRole, userRole, pathname, router, staleDirectionScope, directorPresentation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -472,7 +480,7 @@ export default function AppShell({
   }, [navRole]);
 
 
-  const topbarLabels = navRole ? TOPBAR_LABELS[navRole] : null;
+  const topbarLabels = directorPresentation ? { title: directorPresentation.title, subtitle: directorPresentation.title } : navRole ? TOPBAR_LABELS[navRole] : null;
   const isPrintView = safePathname.includes("/print");
   const isWidePage = isWidePortalPage(safePathname);
   // Operations is a portal, not an authorization role. The client-side
@@ -507,7 +515,7 @@ export default function AppShell({
     return (
       <div className="min-h-screen bg-white">
         <Suspense fallback={null}>
-          <AcademicContextSync pathname={pathname} onSearchSync={handleSearchSync} />
+          <AcademicContextSync pathname={directorPresentation ? null : pathname} onSearchSync={handleSearchSync} />
         </Suspense>
         {children}
       </div>
@@ -517,16 +525,17 @@ export default function AppShell({
   return (
     <div className="min-h-screen bg-background">
       <Suspense fallback={null}>
-        <AcademicContextSync pathname={pathname} onSearchSync={handleSearchSync} />
+        <AcademicContextSync pathname={directorPresentation ? null : pathname} onSearchSync={handleSearchSync} />
       </Suspense>
       <div className="flex">
-        <div className={hideSidebarOnMobile ? "hidden shrink-0 md:block" : "block shrink-0"}>
+        <div className={(hideSidebarOnMobile || directorPresentation) ? "hidden shrink-0 md:block" : "block shrink-0"}>
           <Sidebar
             items={navItems}
             escolaNome={displayedEscolaNome}
             planoNome={displayedPlanoNome}
             portalTitle={topbarLabels?.title}
             directionContext={navRole === "operacoes"}
+            activeHref={directorPresentation?.activeHref}
           />
         </div>
         <div className="flex-1 min-w-0">
@@ -539,13 +548,14 @@ export default function AppShell({
             contextLabel="Dashboard"
             escolaNome={displayedEscolaNome}
             planoNome={displayedPlanoNome}
-            escolaId={escolaIdFromSession}
+            escolaId={directorPresentation?.schoolId ?? escolaIdFromSession}
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
+            onOpenNavigation={directorPresentation ? () => setMobileMenuOpen(true) : undefined}
             onOpenReceivings={showReceivingBadge ? () => { if (activeInbox || activeAcademicModal || activeExamModal || activeDocument) return false; return openReceivingModal(); } : undefined}
           />
           <Suspense fallback={null}>
-            <AcademicContextBanner />
+            {!directorPresentation && <AcademicContextBanner />}
           </Suspense>
           <MaintenanceBanner />
           <PortalActionBanner hasActions={pendingTotal > 0 && Boolean(actionPortal)}>
@@ -561,6 +571,10 @@ export default function AppShell({
           </AcademicActionContext.Provider>
         </div>
       </div>
+      {directorPresentation && <ModalShell open={mobileMenuOpen} title="Menu" presentation="drawer" onClose={() => setMobileMenuOpen(false)}>
+        <Sidebar items={navItems} escolaNome={displayedEscolaNome} portalTitle={topbarLabels?.title}
+          activeHref={directorPresentation.activeHref} inDrawer onNavigate={() => setMobileMenuOpen(false)} />
+      </ModalShell>}
       <ModalShell open={Boolean(activeReceivingModal)} size="wide" title="Recebimentos" description="Conferência de propinas e serviços." onClose={closeReceivingModal}
         onRestoreFocus={() => inboxTrigger.current?.focus({preventScroll:true})}
         footer={receivingCloseWarning ? <p role="status" className="text-sm text-muted-foreground">Conclua ou cancele a validação aberta antes de fechar.</p> : undefined}>
