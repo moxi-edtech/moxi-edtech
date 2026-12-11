@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { 
   Users, 
   Search, 
@@ -65,6 +65,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
   const [portalEnabled, setPortalEnabled] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const actionInFlight = useRef(false);
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
   const [liberados, setLiberados] = useState<any[]>([]);
 
@@ -92,7 +93,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
     setSelecionados([]);
     setLiberados([]);
     setActionMessage(null);
-  }, [activeTab]);
+  }, [activeTab, escolaId]);
 
   useEffect(() => {
     if (activeTab !== "pendentes" || !initialAlunoId || loading) return;
@@ -124,8 +125,17 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
   const [showDistributionModal, setShowDistributionModal] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<'digital' | 'whatsapp' | 'email' | 'print'>('digital');
 
-  const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha') => {
-    if (selecionados.length === 0) return;
+  const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha', targetIds = selecionados) => {
+    if (actionInFlight.current || targetIds.length === 0) return;
+    if (action === 'reset-senha') {
+      const selected = items.filter(aluno => targetIds.includes(aluno.id) && aluno.conta_provisionada && !aluno.acesso_bloqueado && !aluno.inadimplente);
+      if (selected.length !== targetIds.length || targetIds.length > 50) {
+        setActionMessage({type: 'error', text: 'Seleccione até 50 contas liberadas e não bloqueadas.'});
+        return;
+      }
+      const target = selected.length === 1 ? selected[0].nome + ' (Proc. ' + selected[0].numero_processo + ')' : selected.length + ' alunos';
+      if (!window.confirm('Redefinir a senha de ' + target + '? A senha anterior deixará de funcionar. Serão emitidas novas credenciais temporárias para impressão.')) return;
+    }
     
     if (action === 'bloquear' && !showBlockModal) {
       setShowBlockModal(true);
@@ -137,6 +147,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
       return;
     }
 
+    actionInFlight.current = true;
     setSubmitting(true);
     setActionMessage(null);
     setLiberados([]);
@@ -154,7 +165,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ 
             escolaId, 
-            alunoIds: selecionados, 
+            alunoIds: targetIds,
             canal: selectedChannel, 
             gerarCredenciais: true 
           }),
@@ -165,7 +176,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ 
             escolaId, 
-            alunoIds: selecionados, 
+            alunoIds: targetIds,
             action,
             motivo: action === 'bloquear' ? blockReason : undefined
           }),
@@ -173,7 +184,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
       }
 
       const json = await res.json().catch(() => null);
-      const hasReleaseResults = action === 'gerar' && Array.isArray(json?.detalhes);
+      const hasReleaseResults = (action === 'gerar' && Array.isArray(json?.detalhes)) || (action === 'reset-senha' && Array.isArray(json?.resultados));
       if ((!res.ok || !json?.ok) && !hasReleaseResults) throw new Error(json?.error || 'Falha ao processar ação');
 
       if (action === 'gerar') {
@@ -199,7 +210,8 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
               }))
           : [];
         setLiberados(credenciais);
-        setActionMessage({ type: 'success', text: `${credenciais.length} senha(s) temporária(s) gerada(s).` });
+        const failed = (Array.isArray(json.resultados) ? json.resultados.length : targetIds.length) - credenciais.length;
+        setActionMessage({ type: failed ? 'error' : 'success', text: String(credenciais.length) + ' credencial(is) pronta(s) para imprimir.' + (failed ? ' ' + failed + ' conta(s) não redefinida(s).' : '') });
       } else {
         setActionMessage({ type: 'success', text: "Ação executada com sucesso." });
       }
@@ -210,6 +222,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
     } catch (e: any) {
       setActionMessage({ type: 'error', text: e.message || 'Erro ao processar' });
     } finally {
+      actionInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -265,7 +278,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
         </div>
 
         <CardContent className="p-0">
-          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)} className="w-full">
+          <Tabs value={activeTab} onValueChange={(v) => { if (!actionInFlight.current) setActiveTab(v as TabType); }} className="w-full">
             <div className="px-6 pt-4 border-b border-border">
               <TabsList className="bg-transparent h-auto p-0 gap-6 w-full justify-start border-none">
                 <TabsTrigger 
@@ -278,7 +291,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                   value="ativos" 
                   className="px-0 py-3 rounded-none border-b-2 border-transparent data-[state=active]:border-klasse-gold data-[state=active]:bg-transparent data-[state=active]:text-klasse-gold-700 dark:data-[state=active]:text-klasse-gold-300 data-[state=active]:shadow-none font-bold text-muted-foreground"
                 >
-                  Ativos
+                  Acesso liberado
                 </TabsTrigger>
                 <TabsTrigger 
                   value="bloqueados" 
@@ -298,12 +311,14 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                   placeholder="Nome ou processo..." 
                   className="pl-10 rounded-xl border-border"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  disabled={submitting}
+                  onChange={(e) => { setSelecionados([]); setSearch(e.target.value); }}
                 />
               </div>
               <Select 
                 value={turmaId}
-                onChange={(e) => setTurmaId(e.target.value)}
+                disabled={submitting}
+                onChange={(e) => { setSelecionados([]); setTurmaId(e.target.value); }}
                 className="rounded-xl border-border"
                 options={[
                   { value: "", label: "Todas as Turmas" },
@@ -353,6 +368,8 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                   <Loader2 className="w-8 h-8 animate-spin text-klasse-gold-700 dark:text-klasse-gold-300" />
                   <p className="text-sm font-medium">Carregando alunos...</p>
                 </div>
+              ) : error ? (
+                <p role="alert" className="py-8 text-sm text-rose-600">Não foi possível consultar os acessos. <button className="underline" onClick={refetch}>Tentar novamente</button></p>
               ) : items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
                   <div className="bg-muted p-4 rounded-full mb-4">
@@ -367,7 +384,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                     return (
                       <div
                         key={aluno.id}
-                        onClick={() => toggleSelecionar(aluno.id)}
+                        onClick={() => { if (!actionInFlight.current) toggleSelecionar(aluno.id); }}
                         className={`group relative flex flex-col p-4 rounded-2xl border transition-all cursor-pointer ${
                           isActive 
                             ? 'border-klasse-gold bg-card ring-2 ring-klasse-gold/10 shadow-md'
@@ -387,6 +404,9 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                         </div>
 
                         <div className="space-y-2">
+                          <Badge variant="outline" className="rounded-full text-xs">
+                            {aluno.conta_provisionada ? 'Conta provisionada' : aluno.acesso_liberado ? 'Vínculo por verificar' : 'Acesso por liberar'}
+                          </Badge>
                           {activeTab === 'pendentes' && (
                             <div className="flex items-center gap-2 text-[10px] text-muted-foreground bg-muted px-2 py-1 rounded-lg w-fit">
                               <Calendar className="w-3 h-3" />
@@ -398,13 +418,22 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                             <>
                               <div className="flex items-center gap-2 text-[10px] text-muted-foreground bg-muted px-2 py-1 rounded-lg w-fit">
                                 <Clock className="w-3 h-3" />
-                                Último Login: {aluno.last_login ? format(new Date(aluno.last_login), "dd/MM/yyyy HH:mm") : 'Nunca logou'}
+                                {aluno.first_login_state === 'signed_in' && aluno.last_login
+                                  ? 'Último login: ' + format(new Date(aluno.last_login), "dd/MM/yyyy HH:mm")
+                                  : aluno.first_login_state === 'not_signed_in' ? 'Primeiro login pendente' : 'Histórico de login por verificar'}
                               </div>
                               {aluno.data_ativacao && (
                                 <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-1 ml-1">
                                   <UserCheck className="w-3 h-3 text-emerald-500" />
                                   Ativado em: {format(new Date(aluno.data_ativacao), "dd/MM/yyyy")}
                                 </div>
+                              )}
+                              {aluno.conta_provisionada && !aluno.acesso_bloqueado && !aluno.inadimplente && (
+                                <Button variant="outline" size="sm" className="w-full rounded-xl"
+                                  disabled={submitting || portalEnabled !== true}
+                                  onClick={(event) => { event.stopPropagation(); void handleAction('reset-senha', [aluno.id]); }}>
+                                  <Key className="w-4 h-4 mr-2" /> Redefinir senha e imprimir
+                                </Button>
                               )}
                               {aluno.inadimplente && (
                                 <Badge variant="destructive" className="bg-rose-50 text-rose-700 border-rose-200 text-[10px] mt-2">
@@ -579,10 +608,10 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                     variant="ghost"
                     className="text-muted-foreground hover:text-white hover:bg-foreground/10 rounded-xl h-11"
                     onClick={() => handleAction('reset-senha')}
-                    disabled={submitting}
+                    disabled={submitting || portalEnabled !== true || selecionados.length > 50 || items.filter(a => selecionados.includes(a.id) && a.conta_provisionada && !a.acesso_bloqueado && !a.inadimplente).length !== selecionados.length}
                   >
                     <RefreshCw className={`w-4 h-4 mr-2 ${submitting ? 'animate-spin' : ''}`} />
-                    Resetar Senha
+                    Redefinir senha e imprimir
                   </Button>
                   <Button 
                     className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl h-11 px-6 shadow-lg shadow-rose-900/20 border-none transition-all active:scale-95"
@@ -614,7 +643,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
       {/* Bloco de Credenciais Geradas (Exibir quando houver) */}
       {liberados.length > 0 && (
-        <Card className="rounded-2xl border-klasse-gold/30 bg-klasse-gold/5 shadow-sm overflow-hidden animate-in zoom-in-95 duration-300">
+        <Card className="rounded-xl border-klasse-gold/30 bg-klasse-gold/5 shadow-sm overflow-hidden animate-in zoom-in-95 duration-300">
           <div className="p-5 border-b border-klasse-gold/20 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="bg-klasse-gold p-2 rounded-xl">
