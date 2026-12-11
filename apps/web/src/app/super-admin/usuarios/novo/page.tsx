@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import AuditPageView from "@/components/audit/AuditPageView";
-import { isInstitutionalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
+import { isInstitutionalStaffRole, isSuperAdminCanonicalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
 import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
 import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
 import type { StaffAvailability } from "@/lib/auth/institutional-staff-availability";
@@ -49,13 +49,14 @@ const ROLE_MAP: Record<string, Database["public"]["Enums"]["user_role"]> = {
 };
 
 const ROLE_DISPLAY_NAMES: Record<string, string> = {
-  admin_escola: SCHOOL_STAFF_DISPLAY_LABELS.admin_escola,
-  admin: "Administrador",
-  financeiro: "Financeiro",
-  secretaria: SCHOOL_STAFF_DISPLAY_LABELS.secretaria,
-  secretaria_financeiro: "Secretário + Financeiro",
   admin_financeiro: SCHOOL_STAFF_DISPLAY_LABELS.admin_financeiro,
   diretor_pedagogico: SCHOOL_STAFF_DISPLAY_LABELS.diretor_pedagogico,
+  secretaria: SCHOOL_STAFF_DISPLAY_LABELS.secretaria,
+  diretor: SCHOOL_STAFF_DISPLAY_LABELS.diretor,
+  financeiro: "Financeiro",
+  admin_escola: SCHOOL_STAFF_DISPLAY_LABELS.admin_escola,
+  admin: SCHOOL_STAFF_DISPLAY_LABELS.admin,
+  secretaria_financeiro: "Secretaria + Financeiro",
   professor: "Professor",
   aluno: "Aluno",
 };
@@ -83,7 +84,7 @@ function CriarUsuarioForm() {
     email: "",
     telefone: "",
     tempPassword: "",
-    papel: "admin_escola",
+    papel: "",
     escolaId: "",
   });
   const [escolas, setEscolas] = useState<Escola[]>([]);
@@ -155,8 +156,8 @@ function CriarUsuarioForm() {
   const handleInputChange = (field: keyof FormData, value: string) => {
     setFormData(prev => ({
       ...prev, [field]: value,
-      ...(field === "escolaId" && isInstitutionalStaffRole(prev.papel) ? { papel: "", tempPassword: "" } : {}),
-      ...(field === "papel" && isInstitutionalStaffRole(value) ? { tempPassword: "" } : {}),
+      ...(field === "escolaId" && isSuperAdminCanonicalStaffRole(prev.papel) ? { papel: "", tempPassword: "" } : {}),
+      ...(field === "papel" && isSuperAdminCanonicalStaffRole(value) ? { tempPassword: "" } : {}),
     }));
     // Clear messages when user starts typing
     if (message) setMessage(null);
@@ -194,7 +195,7 @@ function CriarUsuarioForm() {
     setLoading(true);
     
     try {
-      const institutional = isInstitutionalStaffRole(formData.papel);
+      const institutional = isSuperAdminCanonicalStaffRole(formData.papel);
       const roleEnum = ROLE_MAP[formData.papel];
       const payload = {
         nome: formData.nome.trim(),
@@ -243,7 +244,7 @@ function CriarUsuarioForm() {
         email: "",
         telefone: "",
         tempPassword: "",
-        papel: "admin_escola",
+        papel: "",
         escolaId: "",
       });
       setCurrentStep(1);
@@ -615,7 +616,7 @@ function Step3({
         </div>
       </div>
 
-      {isInstitutionalStaffRole(formData.papel) ? (
+      {isSuperAdminCanonicalStaffRole(formData.papel) ? (
         <p className="text-sm text-muted-foreground">As credenciais serão enviadas por e-mail.</p>
       ) : (
       <div className="space-y-3">

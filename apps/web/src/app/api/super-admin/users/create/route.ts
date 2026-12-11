@@ -7,6 +7,7 @@ import { recordAuditServer } from "@/lib/audit";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
 import { allowedPapeisSet } from "@/lib/roles";
+import { isSuperAdminCanonicalStaffRole } from "@/lib/auth/institutional-staff";
 import { PayloadLimitError, readJsonWithLimit } from "@/lib/http/readJsonWithLimit";
 import { deriveSuperAdminSchoolRoleAssignment } from "@/lib/superAdminRoleAssignment";
 import { buildCredentialsEmail, buildInviteEmail, sendMail } from "@/lib/mailer";
@@ -61,7 +62,6 @@ export async function POST(request: Request) {
     // Normalize and validate papel against DB constraint
     const normalizePapel = (p: string): EscolaUserPapel => {
       const legacyMap: Record<string, string> = {
-        diretor: "admin_escola",
         administrador: "admin",
         secretario: "secretaria",
       };
@@ -69,8 +69,8 @@ export async function POST(request: Request) {
       return mapped as EscolaUserPapel;
     };
 
-    if (["diretor", "diretor_pedagogico"].includes(String(papel ?? "").trim().toLowerCase()) || ["diretor", "diretor_pedagogico"].includes(String(roleEnum ?? "").trim().toLowerCase())) {
-      return NextResponse.json({ok:false,error:"Crie este perfil na gestão de funcionários da escola."},{status:409});
+    if (isSuperAdminCanonicalStaffRole(normalizePapel(String(papel ?? "").trim().toLowerCase())) || isSuperAdminCanonicalStaffRole(String(roleEnum ?? "").trim().toLowerCase())) {
+      return NextResponse.json({ok:false,error:"Crie este cargo pelo fluxo institucional do Super Admin."},{status:409});
     }
     const allowedPapeis = allowedPapeisSet;
     const papelDb = normalizePapel(String(papel || "").trim());

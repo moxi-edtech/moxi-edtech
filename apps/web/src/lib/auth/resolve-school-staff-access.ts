@@ -15,13 +15,13 @@ export async function resolveSchoolStaffAccess(client: Client, userId: string, s
   if (profile.error || school.error || !profile.data || profile.data.deleted_at ||
       !school.data?.status || ["suspensa","excluida"].includes(school.data.status)) return null;
   const globalActor = ["super_admin","global_admin"].includes(profile.data.role);
-  if (globalActor) return { escolaId, papel: null, globalActor: true, directorGeneral: false };
+  if (globalActor) return { escolaId, papel: null, globalActor: true, directorGeneral: false, tenantType: school.data.tenant_type };
   if (requireGlobal) return null;
   const membership = await client.from("escola_users").select("papel,tenant_type")
     .eq("user_id", userId).eq("escola_id", escolaId).maybeSingle();
   if (membership.error || !membership.data?.papel) return null;
   return {
-    escolaId, papel: membership.data.papel, globalActor: false,
+    escolaId, papel: membership.data.papel, globalActor: false, tenantType: school.data.tenant_type,
     directorGeneral: membership.data.papel === "admin_financeiro" &&
       membership.data.tenant_type === "k12" && school.data.tenant_type === "k12" && school.data.status === "ativa",
   };

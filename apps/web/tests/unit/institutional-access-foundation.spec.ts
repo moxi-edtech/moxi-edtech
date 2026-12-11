@@ -101,6 +101,7 @@ test("institutional director snapshots are academic-only, bound to their exact p
  for(const [membership_role,portal] of [["diretor","admin"],["diretor_pedagogico","operacoes"]]){
   const value={user_id:"u",school_id:"s",membership_role,portal,capabilities,approved_route_templates:[]};
   assert.deepEqual(parseInstitutionalAuthority(value,"u","s")?.capabilities,capabilities);
+  assert.equal(parseInstitutionalAuthority(value,"u","s")?.portal,"admin");
   for(const bad of [{...value,portal:"financeiro"},{...value,capabilities:[...capabilities,"finance.read"]},{...value,capabilities:[...capabilities,"access.manage"]},{...value,capabilities:capabilities.slice(0,3)},{...value,approved_route_templates:["/super-admin"]}]){
    assert.equal(parseInstitutionalAuthority(bad,"u","s"),null);
   }

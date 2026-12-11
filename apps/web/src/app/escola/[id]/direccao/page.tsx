@@ -106,7 +106,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     })(),
   ]) : null;
   const school = await db.from("escolas").select("nome").eq("id",escolaId).maybeSingle();
-  const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Pedagógico";
+  const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
   const activeHref=showDashboard?items[0].href:showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+(query.area==="docencia"?"professores":query.area):items[0].href;
   const orderedItems = [...items].sort((a,b) => {

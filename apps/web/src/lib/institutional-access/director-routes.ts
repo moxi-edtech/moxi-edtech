@@ -1,5 +1,6 @@
 import type { InstitutionalAuthority } from "./authority-contract";
 import type { NavItem } from "../sidebarNav";
+import { getDefaultK12PortalPathForRole } from "../permissions";
 
 export function isDirectorRole(role: unknown): role is "diretor" | "diretor_pedagogico" {
   return role === "diretor" || role === "diretor_pedagogico";
@@ -55,5 +56,5 @@ export function canAccessDirectorArea(authority: InstitutionalAuthority | null, 
 export function directorNavigation(authority: InstitutionalAuthority | null, schoolId: string, userId: string): NavItem[] {
   if (!authority || authority.schoolId !== schoolId || authority.userId !== userId ||
       !isDirectorRole(authority.membershipRole) || !authority.capabilities.includes("dashboard.read")) return [];
-  return [{href: `/escola/${schoolId}${authority.membershipRole==="diretor_pedagogico"?"/admin/dashboard":"/direccao"}`, label: "Dashboard", icon: "LayoutDashboard"}];
+  return [{href: getDefaultK12PortalPathForRole(authority.membershipRole, schoolId), label: "Dashboard", icon: "LayoutDashboard"}];
 }

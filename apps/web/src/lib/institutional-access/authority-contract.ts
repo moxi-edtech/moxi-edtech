@@ -41,6 +41,10 @@ export function parseInstitutionalAuthority(value: unknown, userId: string, scho
   }
   // No live route is approved during this foundation; route approvals must
   // originate in an audited server registry, not candidateRouteTemplates.
-  return {userId,schoolId,portal:v.portal as InstitutionalPortal,membershipRole:v.membership_role,
+  // The installed RPC still emits "operacoes" for the exact pedagogical role.
+  // Validate that legacy wire contract above, then project the canonical
+  // pedagogical portal. This changes presentation only, never capabilities.
+  const portal: InstitutionalPortal = v.membership_role === "diretor_pedagogico" ? "admin" : v.portal as InstitutionalPortal;
+  return {userId,schoolId,portal,membershipRole:v.membership_role,
     capabilities:[...caps],approvedRouteTemplates:[]};
 }

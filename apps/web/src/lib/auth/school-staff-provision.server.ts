@@ -10,7 +10,7 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { sanitizeEmail } from '@/lib/sanitize'
-import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole, isSuperAdminCanonicalStaffRole } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callSchoolStaffAdminJob } from "@/lib/auth/school-staff-admin.server";
 import { normalizeAngolanPhone } from "@/lib/phone/angola";
@@ -34,7 +34,7 @@ export async function getSchoolStaffAvailability(id: string, requireGlobal = fal
     const { data: auth } = await client.auth.getUser();
     if (!auth.user) return NextResponse.json({ ok: false }, { status: 401, headers });
     const access = await resolveSchoolStaffAccess(client, auth.user.id, id, requireGlobal);
-    if (!access) return NextResponse.json({ ok: false }, { status: 403, headers });
+    if (!access || (requireGlobal && access.tenantType !== "k12")) return NextResponse.json({ ok: false }, { status: 403, headers });
     const enabled = institutionalStaffEnabled() && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && canAssignInstitutionalStaff(access.papel, access.globalActor, "diretor_pedagogico");
     if (!enabled) return NextResponse.json({ ok: true, institutionalStaff: false }, { headers });
     const result = await client.rpc("institutional_staff_provision_available_v1", { p_school: access.escolaId });
@@ -56,6 +56,9 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
     // 1) Parse Body
     // -------------------------------
     const json = await req.json()
+    // The school invite retains its legacy default; a global selection must be explicit.
+    if (requireGlobal && !isSuperAdminCanonicalStaffRole(json?.papel))
+      return NextResponse.json({ ok: false, error: "Seleccione um cargo válido." }, { status: 400 });
     const parse = BodySchema.safeParse(json)
     if (!parse.success)
       return NextResponse.json({ ok: false, error: parse.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
@@ -68,7 +71,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
     if (telefone === undefined) return NextResponse.json({ ok: false, error: "Introduza um telefone de Angola com 9 dígitos." }, { status: 400 });
     const nome = body.nome.trim()
     const papel = body.papel
-    if (requireGlobal && !isInstitutionalStaffRole(papel))
+    if (requireGlobal && !isSuperAdminCanonicalStaffRole(papel))
       return NextResponse.json({ ok: false, error: "Seleccione um cargo válido." }, { status: 400 });
     const roleEnum = (isInstitutionalStaffRole(papel) ? papel : mapPapelToGlobalRole(papel)) as Database["public"]["Enums"]["user_role"]
 
@@ -82,7 +85,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
 
     const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaParam, requireGlobal)
     if (!access) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
-    if (requireGlobal && (!access.globalActor || !await hasLiveDirectorGeneralStaffSession(supabase)))
+    if (requireGlobal && (!access.globalActor || access.tenantType !== "k12" || !await hasLiveDirectorGeneralStaffSession(supabase)))
       return NextResponse.json({ ok: false, error: "Sessão inválida. Entre novamente." }, { status: 403 });
     const escolaId = access.escolaId
     const papelReq = access.papel

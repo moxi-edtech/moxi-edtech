@@ -219,7 +219,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 <option value="secretaria_financeiro">Secretaria + Financeiro</option>
                 <option value="admin_financeiro">Director-Geral</option>
                 <option value="staff_admin">Staff Admin</option>
-                <option value="admin">Administrador</option>
+                <option value="admin">{SCHOOL_STAFF_DISPLAY_LABELS.admin}</option>
                 {INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role} disabled={!institutionalAvailable}>{INSTITUTIONAL_STAFF_LABELS[role]}{!institutionalAvailable ? (institutionalStatus === "checking" ? " — a verificar" : " — indisponível") : ""}</option>)}
                 </>}
 

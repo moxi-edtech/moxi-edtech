@@ -80,8 +80,8 @@ function AcademicContextSync({
 
 const TOPBAR_LABELS: Record<SidebarRole, { title: string; subtitle: string }> = {
   superadmin: { title: "Super Admin", subtitle: "Painel central" },
-  admin: { title: "Pedagógico", subtitle: "Portal pedagógico" },
-  operacoes: { title: "Direção", subtitle: "Portal do Diretor Geral" },
+  admin: { title: "Direcção Pedagógica", subtitle: "Portal pedagógico" },
+  operacoes: { title: "Direcção-Geral", subtitle: "Portal da Direcção-Geral" },
   secretaria: { title: "Secretaria", subtitle: "Portal da secretaria" },
   financeiro: { title: "Financeiro", subtitle: "Portal financeiro" },
   aluno: { title: "Aluno", subtitle: "Portal do aluno" },
