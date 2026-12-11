@@ -1,7 +1,7 @@
 {
   "scope": "PR #655; candidate-only; no historical replay; no bulk execution",
   "release_status": "NO_GO",
-  "note": "Verify installed predecessor and hashes; no historical replay or bulk execution. Installation is not authenticated acceptance. All rollout gates remain off. Hosted curriculum writer RLS/trigger interaction still requires positive and negative authentication tests before activation.",
+  "note": "Verify installed predecessor and hashes; no historical replay or bulk execution. Installation is not authenticated acceptance. All rollout gates remain off. Hosted curriculum writer RLS/trigger interaction still requires positive and negative authentication tests before activation. Class metadata RLS reconciliation is a separate pending candidate; assessment INSERT policies and canonical offering hydration/assignment trigger still require reconciliation. Do not promote or activate.",
   "steps": [
     {
       "order": 1,
@@ -170,5 +170,13 @@
     "curriculum_writer_bypassrls": false,
     "authenticated_acceptance": "pending",
     "production": "unchanged"
-  }
+  },
+  "reconciliation_pending": [
+    {
+      "path": "supabase/ops/candidates/pedagogical_class_metadata_rls_reconciliation.sql",
+      "sha256": "cfa109d0ff74770cd3034a774d2e11c14dfb474636becc2925dc991a826ec20d",
+      "status": "candidate_not_installed",
+      "evidence": "Focused reduced PG17.7 fixture: old RLS conflict reproduced; 6 authenticated and 2 restricted-writer assertions PASS. Synthetic actor; not hosted JWT or full preflight acceptance."
+    }
+  ]
 }
