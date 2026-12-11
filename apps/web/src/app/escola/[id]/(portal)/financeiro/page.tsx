@@ -1,7 +1,6 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import {
   Wallet,
-  TrendingUp,
   ArrowRight,
   Radar,
   Receipt,
@@ -26,10 +25,11 @@ import { RegistrarPagamentoButton } from "@/components/financeiro/RegistrarPagam
 import { ReciboPrintButton } from "@/components/financeiro/ReciboImprimivel";
 import { ReverterPagamentoButton } from "@/components/financeiro/ReverterPagamentoButton";
 import type { Database } from "~types/supabase";
-import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import { FinanceMetricCard } from "@/components/financeiro/FinanceMetricCard";
+import { todayLuanda } from "@/lib/secretaria/expediente";
 import { FinanceiroAlerts } from "@/components/financeiro/FinanceiroAlerts";
 import { MissingPricingAlert } from "@/components/financeiro/MissingPricingAlert";
-import OperationalFeedSection from "@/components/layout/escola-admin/OperationalFeedSection";
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +61,12 @@ export default async function FinanceiroDashboardPage({
   const { id: escolaParam } = await params;
   const p = (searchParams ? await searchParams : {}) as { aluno?: string; view?: string; ano_letivo_id?: string };
   const { aluno } = p;
+  const financeHref = (path = "", extra: Record<string, string> = {}) => {
+    const query = new URLSearchParams(extra);
+    if (p.ano_letivo_id) query.set("ano_letivo_id", p.ano_letivo_id);
+    const suffix = query.toString();
+    return `/escola/${encodeURIComponent(escolaParam)}/financeiro${path}${suffix ? `?${suffix}` : ""}`;
+  };
   const view = p.view === "atrasos" || p.view === "descontos" || p.view === "fecho" ? p.view : "visao";
   const anoLetivoQuery = p.ano_letivo_id ? `&ano_letivo_id=${encodeURIComponent(p.ano_letivo_id)}` : "";
   const supabase = await supabaseServer();
@@ -78,22 +84,23 @@ export default async function FinanceiroDashboardPage({
 
   const fetchJson = async <T,>(path: string, fallback: T) => {
     if (!baseUrl) return fallback;
-    const res = await fetch(`${baseUrl}${path}`, {
-      cache: "no-store",
-      headers: cookieHeader ? { cookie: cookieHeader } : undefined,
-    });
-    const json = (await res.json().catch(() => null)) as { ok?: boolean } & T | null;
-    if (!res.ok || !json?.ok) return fallback;
-    return json;
+    try {
+      const res = await fetch(`${baseUrl}${path}`, {
+        cache: "no-store",
+        headers: cookieHeader ? { cookie: cookieHeader } : undefined,
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean } & T | null;
+      if (!res.ok || !json?.ok) return fallback;
+      return json;
+    } catch {
+      return fallback;
+    }
   };
 
-  const today = new Date();
-  const rangeStart = new Date(today.getFullYear(), today.getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
-  const rangeEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
-    .toISOString()
-    .slice(0, 10);
+  const dayKey = todayLuanda();
+  const rangeStart = `${dayKey.slice(0, 7)}-01`;
+  const [year, month] = dayKey.split("-").map(Number);
+  const rangeEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 
   const [resumoRes, inadimplenciaRes, recentesRes] = escolaId
     ? await Promise.all([
@@ -106,19 +113,21 @@ export default async function FinanceiroDashboardPage({
           { ok: false, data: [] }
         ),
         fetchJson(
-          `/api/financeiro/pagamentos/recentes?limit=20&day_key=${today.toISOString().slice(0, 10)}&escolaId=${escolaId}${anoLetivoQuery}`,
+          `/api/financeiro/pagamentos/recentes?limit=20&day_key=${dayKey}&escolaId=${escolaId}${anoLetivoQuery}`,
           { ok: false, data: [] }
         ),
       ])
     : [{ ok: false, data: null }, { ok: false, data: [] }, { ok: false, data: [] }];
 
   const pagamentosStatusRes = escolaId
-    ? await fetchJson<{ items?: PagamentoStatusRow[] }>(
+    ? await fetchJson<{ items?: PagamentoStatusRow[]; ok?: boolean; warning?: string }>(
         `/api/financeiro/relatorios/pagamentos-status?escolaId=${escolaId}${anoLetivoQuery}`,
         { items: [] },
       )
     : { items: [] };
   const pagamentosStatus = pagamentosStatusRes.items ?? [];
+  const statusAvailable = "ok" in pagamentosStatusRes && pagamentosStatusRes.ok === true && !("warning" in pagamentosStatusRes && pagamentosStatusRes.warning);
+  const summaryAvailable = resumoRes?.ok === true && resumoRes.data != null;
 
   const resumo = resumoRes?.data ?? {
     previsto: 0,
@@ -175,10 +184,11 @@ export default async function FinanceiroDashboardPage({
   } | null = null;
   let anoLetivo = new Date().getFullYear();
 
-  if (aluno) {
+  if (aluno && escolaId) {
     const { data } = await supabase
       .from("mensalidades")
       .select("*, turmas(nome)")
+      .eq("escola_id", escolaId)
       .eq("aluno_id", aluno)
       .order("ano_referencia", { ascending: false })
       .order("mes_referencia", { ascending: false });
@@ -192,6 +202,7 @@ export default async function FinanceiroDashboardPage({
       const { data: pagamentosMensalidades } = await supabase
         .from("pagamentos")
         .select("id, mensalidade_id, status, created_at")
+        .eq("escola_id", escolaId)
         .in("mensalidade_id", mensalidadesPagas)
         .in("status", ["settled", "concluido", "pago"])
         .order("created_at", { ascending: false });
@@ -206,9 +217,10 @@ export default async function FinanceiroDashboardPage({
     const { data: alunoRow } = await supabase
       .from("alunos")
       .select("nome_completo, nome")
+      .eq("escola_id", escolaId)
       .eq("id", aluno)
       .maybeSingle();
-    alunoNome = alunoRow?.nome_completo || alunoRow?.nome || "Aluno";
+    alunoNome = alunoRow ? (alunoRow.nome_completo || alunoRow.nome || "Aluno") : "";
   }
 
   if (escolaId) {
@@ -251,17 +263,17 @@ export default async function FinanceiroDashboardPage({
     financeNotifications = (notificationsRes.data as Notification[]) || [];
   }
 
-  const totalPagamentosHoje = pagamentosRecentes.reduce((acc, p) => acc + Number(p.valor_pago ?? 0), 0);
   const tabs = [
     { id: "visao", label: "Visão Geral", icon: LayoutDashboard, badge: null },
-    { id: "atrasos", label: "Em Atraso", icon: AlertTriangle, badge: radarResumo.length || null },
-    { id: "descontos", label: "Descontos", icon: BadgePercent, badge: totalPendentes > 0 ? totalPendentes : null },
-    { id: "fecho", label: "Fecho do Mês", icon: ClipboardCheck, badge: null },
+    { id: "atrasos", label: "Em Atraso", icon: AlertTriangle, badge: null },
+    { id: "descontos", label: "Descontos", icon: BadgePercent, badge: null },
+    { id: "fecho", label: "Fecho diário", icon: ClipboardCheck, badge: null },
   ] as const;
 
   const hrefForTab = (id: string) => {
     const qp = new URLSearchParams();
     if (aluno) qp.set("aluno", aluno);
+    if (p.ano_letivo_id) qp.set("ano_letivo_id", p.ano_letivo_id);
     if (id !== "visao") qp.set("view", id);
     const query = qp.toString();
     return query ? `/escola/${escolaParam}/financeiro?${query}` : `/escola/${escolaParam}/financeiro`;
@@ -271,7 +283,7 @@ export default async function FinanceiroDashboardPage({
     <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <DashboardHeader
         title="Financeiro"
-        description="Controlo total do mês em um único ecrã operacional."
+        description="Acompanhe os recebimentos, as propinas e as pendências da escola."
         breadcrumbs={[
           { label: "Início", href: `/escola/${escolaParam}` },
           { label: "Financeiro" },
@@ -280,7 +292,7 @@ export default async function FinanceiroDashboardPage({
           escolaId ? (
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/escola/${encodeURIComponent(escolaParam)}/financeiro/fecho-diario`}
+                href={financeHref("/fecho-diario")}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ClipboardCheck aria-hidden="true" className="h-4 w-4" /> Conferir caixa
@@ -295,7 +307,6 @@ export default async function FinanceiroDashboardPage({
 
       {escolaId ? <MissingPricingAlert escolaId={escolaId} anoLetivo={anoLetivo} /> : null}
       <FinanceiroAlerts notifications={financeNotifications} />
-      {escolaId ? <OperationalFeedSection escolaId={escolaId} portalBase="admin" /> : null}
 
       <section className="rounded-xl border border-border/70 bg-card p-2 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
@@ -329,37 +340,38 @@ export default async function FinanceiroDashboardPage({
         <div className="space-y-6">
           {view === "visao" && (
             <>
-              <section className="grid gap-4 md:grid-cols-4">
-                <Card title="Cobrado" value={kwanza.format(realizado)} valueClassName="text-klasse-green dark:text-klasse-green-300" helper={`+${percentPago}% do previsto`} icon={<Wallet />} />
-                <Card title="Previsto" value={kwanza.format(previsto)} valueClassName="text-foreground" helper="Meta do mês" icon={<TrendingUp />} />
-                <Card title="Em Atraso" value={kwanza.format(inadimplenciaTotal)} valueClassName="text-rose-600" helper={`${alunosInadimplentes} alunos`} icon={<AlertCircle />} />
-                <Card title="Descontos / Pendências" value={kwanza.format(totalPendentes)} valueClassName="text-amber-600" helper="Itens a regularizar" icon={<BadgePercent />} />
+              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+                <FinanceMetricCard label="Cobrado" value={summaryAvailable ? kwanza.format(realizado) : null} icon="wallet" description="Valor realizado no mês" />
+                <FinanceMetricCard label="Previsto" value={summaryAvailable ? kwanza.format(previsto) : null} icon="trend" description="Previsão do mês" />
+                <FinanceMetricCard label="Em atraso" value={summaryAvailable ? kwanza.format(inadimplenciaTotal) : null} icon="alert" needsAttention={summaryAvailable && inadimplenciaTotal > 0} />
+                <FinanceMetricCard label="Pagamentos pendentes" value={statusAvailable ? totalPendentes : null} icon="clock" needsAttention={statusAvailable && totalPendentes > 0} description="Quantidade de pagamentos no ano lectivo" />
               </section>
 
               <section className="rounded-xl border border-border/70 bg-card p-5 shadow-sm">
                 <div className="mb-3 flex items-center justify-between">
                   <div>
                     <h2 className="text-lg font-semibold text-foreground">Previsão de receita</h2>
-                    <p className="text-xs text-muted-foreground">{kwanza.format(realizado)} de {kwanza.format(previsto)}</p>
+                    <p className="text-xs text-muted-foreground">{summaryAvailable ? `${kwanza.format(realizado)} de ${kwanza.format(previsto)}` : "Dados indisponíveis"}</p>
                   </div>
-                  <span className="font-mono text-2xl font-bold text-klasse-green dark:text-klasse-green-300">{percentPago}%</span>
+                  <span className="font-mono text-2xl font-bold text-klasse-green dark:text-klasse-green-300">{summaryAvailable ? `${percentPago}%` : "—"}</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-muted">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-klasse-green to-emerald-400 shadow-[0_0_14px_rgba(34,197,94,0.35)]"
-                    style={{ width: `${Math.max(0, Math.min(100, percentPago))}%` }}
+                    style={{ width: `${Math.max(0, Math.min(100, summaryAvailable ? percentPago : 0))}%` }}
                   />
                 </div>
               </section>
 
               <section className="space-y-4">
                 <h2 className="text-lg font-semibold text-foreground">Acessos rápidos</h2>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/radar`} title="Cobranças" description="Cobranças e risco por aluno." icon={<Radar className="h-6 w-6" />} />
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/radar`} title="Histórico de Cobranças" description="Mensagens, respostas e pagamentos." icon={<Receipt className="h-6 w-6" />} />
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/conciliacao`} title="Conciliação TPA" description="Concilie Multicaixa/TPA sem ruído." icon={<Scale className="h-6 w-6" />} />
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/relatorios`} title="Relatórios Financeiros" description="Análise completa para decisão." icon={<BarChart3 className="h-6 w-6" />} />
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/fiscal`} title="Fiscal & Compliance" description="Operação fiscal, SAF-T e auditoria interna." icon={<ClipboardCheck className="h-6 w-6" />} />
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  <QuickLink href={financeHref("/recebimentos")} title="Recebimentos" description="Valide comprovativos e consulte entradas." icon={<Wallet className="h-6 w-6" />} />
+                  <QuickLink href={financeHref("/radar")} title="Radar de inadimplência" description="Campanhas e risco por aluno." icon={<Radar className="h-6 w-6" />} />
+                  <QuickLink href={financeHref("/cobrancas")} title="Carteira de cobranças" description="Consulte a situação financeira dos alunos." icon={<Receipt className="h-6 w-6" />} />
+                  <QuickLink href={financeHref("/conciliacao")} title="Conciliação TPA" description="Concilie Multicaixa/TPA sem ruído." icon={<Scale className="h-6 w-6" />} />
+                  <QuickLink href={financeHref("/relatorios")} title="Relatórios Financeiros" description="Análise completa para decisão." icon={<BarChart3 className="h-6 w-6" />} />
+                  <QuickLink href={financeHref("/fiscal")} title="Fiscal & Compliance" description="Operação fiscal, SAF-T e auditoria interna." icon={<ClipboardCheck className="h-6 w-6" />} />
                 </div>
               </section>
             </>
@@ -372,13 +384,13 @@ export default async function FinanceiroDashboardPage({
                   <h2 className="text-lg font-semibold text-foreground">Em Atraso</h2>
                   <p className="text-xs text-muted-foreground">Ação direta por linha: cobrar ou regularizar.</p>
                 </div>
-                <Link href={`/escola/${escolaParam}/financeiro/radar`} className="text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:underline">
+                <Link href={financeHref("/radar")} className="text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:underline">
                   Abrir gestão de cobranças
                 </Link>
               </div>
               <div className="space-y-3">
                 {radarResumo.length === 0 ? (
-                  <div className="text-sm text-muted-foreground">Nenhuma pendência encontrada.</div>
+                  <div className="text-sm text-muted-foreground">{inadimplenciaRes?.ok ? "Nenhuma pendência encontrada." : "Não foi possível carregar as pendências."}</div>
                 ) : (
                   radarResumo.map((row) => (
                     <div key={row.aluno_id} className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -388,10 +400,10 @@ export default async function FinanceiroDashboardPage({
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="text-sm font-bold text-rose-600">{kwanza.format(Number(row.valor_em_atraso ?? 0))}</div>
-                        <Link href={`/escola/${escolaParam}/financeiro/pagamentos?aluno=${row.aluno_id}`} className="rounded-lg bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95">
+                        <Link href={financeHref("/pagamentos", { aluno: row.aluno_id })} className="rounded-lg bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95">
                           Registar
                         </Link>
-                        <Link href={`/escola/${escolaParam}/financeiro/radar?aluno=${row.aluno_id}`} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
+                        <Link href={financeHref("/radar", { aluno: row.aluno_id })} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
                           Avisar
                         </Link>
                       </div>
@@ -407,13 +419,9 @@ export default async function FinanceiroDashboardPage({
               <h2 className="text-lg font-semibold text-foreground">Descontos e Isenções</h2>
               <p className="mt-1 text-xs text-muted-foreground">Ajuste de política e revisão sem sair do fluxo financeiro.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <Link href={`/escola/${escolaParam}/financeiro/tabelas-mensalidade`} className="rounded-xl border border-border p-4 text-sm font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
+                <Link href={financeHref("/tabelas-mensalidade")} className="rounded-xl border border-border p-4 text-sm font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
                   Tabelas de mensalidade
                   <p className="mt-1 text-xs font-normal text-muted-foreground">Configurar preço-base e regras por turma.</p>
-                </Link>
-                <Link href={`/escola/${escolaParam}/financeiro/configuracoes/precos`} className="rounded-xl border border-border p-4 text-sm font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
-                  Preços e benefícios
-                  <p className="mt-1 text-xs font-normal text-muted-foreground">Revisar descontos activos e pendências.</p>
                 </Link>
               </div>
             </section>
@@ -421,19 +429,14 @@ export default async function FinanceiroDashboardPage({
 
           {view === "fecho" && (
             <section className="rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-              <h2 className="text-lg font-semibold text-foreground">Fecho do mês</h2>
-              <p className="mt-1 text-xs text-muted-foreground">Checklist progressiva para não deixar passos críticos para trás.</p>
-              <div className="mt-4 space-y-3">
-                <ChecklistItem ok={pagamentosRecentes.length > 0} label="Pagamentos do dia sincronizados" detail={`${pagamentosRecentes.length} eventos capturados`} />
-                <ChecklistItem ok={previsto > 0} label="Meta mensal carregada" detail={kwanza.format(previsto)} />
-                <ChecklistItem ok={percentPago >= 60} label="Cobrança dentro do nível esperado" detail={`${percentPago}% do previsto`} />
-                <ChecklistItem ok={totalPendentes === 0} label="Conciliações pendentes resolvidas" detail={`${totalPendentes} pendências`} />
-              </div>
+              <h2 className="text-lg font-semibold text-foreground">Fecho diário</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Consulte a conferência diária de caixa.</p>
+              <p className="mt-4 text-sm text-muted-foreground">Consulte o expediente para verificar os movimentos e as pendências reais antes de fechar o caixa.</p>
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <Link href={`/escola/${escolaParam}/financeiro/fecho`} className="rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-white hover:brightness-95">
-                  Abrir fecho do mês
+                <Link href={financeHref("/fecho-diario")} className="rounded-lg bg-amber px-4 py-2 text-sm font-semibold text-white hover:brightness-95">
+                  Abrir fecho diário
                 </Link>
-                <Link href={`/escola/${escolaParam}/financeiro/relatorios/fluxo-caixa`} className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
+                <Link href={financeHref("/relatorios/fluxo-caixa")} className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300">
                   Relatório de fluxo
                 </Link>
               </div>
@@ -444,7 +447,7 @@ export default async function FinanceiroDashboardPage({
             <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
               <DollarSign className="h-5 w-5" /> Extrato por aluno
             </h2>
-            {!aluno ? (
+            {!aluno || !escolaId || !alunoNome ? (
               <div className="rounded-xl border border-dashed border-border/70 bg-muted py-12 text-center">
                 <Search className="mx-auto mb-3 h-12 w-12 text-muted-foreground" />
                 <h3 className="text-lg font-medium text-foreground">Nenhum aluno selecionado</h3>
@@ -457,7 +460,7 @@ export default async function FinanceiroDashboardPage({
                   <p className="text-sm text-muted-foreground">Histórico completo de cobranças</p>
                 </div>
 
-                <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
+                <div className="overflow-x-auto rounded-xl border border-border/70 bg-card shadow-sm">
                   <table className="min-w-full divide-y divide-border/70 text-sm">
                     <thead className="bg-muted">
                       <tr>
@@ -545,15 +548,15 @@ export default async function FinanceiroDashboardPage({
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">Pagamentos do dia</h2>
-                <p className="text-xs text-muted-foreground">Total acumulado: {kwanza.format(totalPagamentosHoje)}</p>
+                <p className="text-xs text-muted-foreground">{recentesRes?.ok ? "Últimos movimentos de propinas" : "Dados indisponíveis"}</p>
               </div>
-              <Link href={`/escola/${escolaParam}/financeiro/pagamentos`} className="text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:underline">
+              <Link href={financeHref("/pagamentos")} className="text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:underline">
                 Ver todos
               </Link>
             </div>
             <div className="space-y-3">
               {pagamentosRecentes.length === 0 ? (
-                <div className="text-sm text-muted-foreground">Nenhum pagamento hoje.</div>
+                <div className="text-sm text-muted-foreground">{recentesRes?.ok ? "Nenhum movimento encontrado." : "Não foi possível carregar os movimentos."}</div>
               ) : (
                 pagamentosRecentes.slice(0, 8).map((pagamento) => {
                   const status = String(pagamento.status ?? "").toLowerCase();
@@ -572,7 +575,7 @@ export default async function FinanceiroDashboardPage({
                           <div className="text-sm font-semibold text-foreground">{kwanza.format(Number(pagamento.valor_pago ?? 0))}</div>
                           <div className="text-xs text-muted-foreground">
                             {pagamento.created_at
-                              ? new Date(pagamento.created_at).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
+                              ? new Date(pagamento.created_at).toLocaleTimeString("pt-PT", { timeZone: "Africa/Luanda", hour: "2-digit", minute: "2-digit" })
                               : "—"}
                           </div>
                         </div>
@@ -592,12 +595,12 @@ export default async function FinanceiroDashboardPage({
           </section>
 
           <section className="space-y-4 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-            <h2 className="text-lg font-semibold text-foreground">Resumo do mês</h2>
+            <h2 className="text-lg font-semibold text-foreground">Resumo financeiro</h2>
             <div className="grid gap-3">
-              <MiniStat label="Alunos Inadimplentes" value={alunosInadimplentes} />
-              <MiniStat label="Alunos em Dia" value={alunosEmDia} />
-              <MiniStat label="Pagamentos Confirmados" value={totalConfirmados} />
-              <MiniStat label="Conciliações Pendentes" value={totalPendentes} />
+              <MiniStat label="Alunos em atraso" value={summaryAvailable ? alunosInadimplentes : null} />
+              <MiniStat label="Alunos em dia" value={summaryAvailable ? alunosEmDia : null} />
+              <MiniStat label="Pagamentos confirmados no ano" value={statusAvailable ? totalConfirmados : null} />
+              <MiniStat label="Pagamentos pendentes no ano" value={statusAvailable ? totalPendentes : null} />
             </div>
           </section>
         </aside>
@@ -610,47 +613,6 @@ export default async function FinanceiroDashboardPage({
 // --- COMPONENTES DE APOIO ---
 //
 
-
-function ChecklistItem({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
-  return (
-    <div className="flex items-start gap-3 rounded-lg border border-border p-3">
-      <span className={`mt-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${ok ? "bg-klasse-green text-white" : "bg-muted text-muted-foreground"}`}>
-        {ok ? "✓" : "•"}
-      </span>
-      <div className="min-w-0">
-        <p className={`text-sm font-semibold ${ok ? "text-muted-foreground line-through" : "text-foreground"}`}>{label}</p>
-        <p className="text-xs text-muted-foreground">{detail}</p>
-      </div>
-    </div>
-  );
-}
-
-function Card({
-  title,
-  value,
-  icon,
-  helper,
-  valueClassName,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ReactNode;
-  helper?: string;
-  valueClassName?: string;
-}) {
-  return (
-    <div
-      className="p-4 rounded-xl border border-border/70 bg-card shadow-sm flex flex-col gap-2"
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">{title}</span>
-        <div className="text-amber-400">{icon}</div>
-      </div>
-      <div className={`text-2xl font-bold ${valueClassName || "text-foreground"}`}>{value}</div>
-      {helper && <div className="text-xs text-muted-foreground">{helper}</div>}
-    </div>
-  );
-}
 
 function QuickLink({
   href,
@@ -690,11 +652,11 @@ function MiniStat({
   value,
 }: {
   label: string;
-  value: number;
+  value: number | null;
 }) {
   return (
     <div className="p-4 rounded-xl border border-border/70 bg-card shadow-sm">
-      <div className="text-2xl font-bold text-foreground">{value}</div>
+      <div className="text-2xl font-bold text-foreground">{value ?? "—"}</div>
       <div className="text-muted-foreground text-xs mt-1">{label}</div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 import { ArrowRight, Clock3, History, Wallet } from "lucide-react";
-import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { FilaValidacaoPagamentos } from "@/components/financeiro/FilaValidacaoPagamentos";
 import { PagamentosListClient } from "@/components/financeiro/PagamentosListClient";
 import { InstantWorkspaceTabs } from "@/components/financeiro/InstantWorkspaceTabs";
@@ -64,7 +64,7 @@ export default async function RecebimentosPage({
           actions={
             <Link
               href={`/escola/${encodeURIComponent(escolaParam)}/financeiro/cobrancas${filters.ano_letivo_id ? `?ano_letivo_id=${encodeURIComponent(filters.ano_letivo_id)}` : ""}`}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Wallet className="h-4 w-4" /> Abrir carteira de cobranças
             </Link>

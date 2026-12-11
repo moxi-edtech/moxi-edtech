@@ -349,7 +349,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/financeiro/cobrancas", label: "Cobranças" },
         { href: "/escola/[escolaId]/financeiro/fecho-diario", label: "Fecho diário" },
         { href: "/escola/[escolaId]/financeiro/conciliacao", label: "Conciliação" },
-        { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
+        { href: "/escola/[escolaId]/financeiro/radar", label: "Radar de inadimplência" },
       ],
     },
     {

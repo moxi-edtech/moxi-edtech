@@ -25,12 +25,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+    const { searchParams } = new URL(request.url);
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, searchParams.get("escolaId"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
 
-    const { searchParams } = new URL(request.url);
     const parsed = querySchema.safeParse({
       limit: searchParams.get("limit") || undefined,
       day_key: searchParams.get("day_key") || undefined,
@@ -45,6 +45,7 @@ export async function GET(request: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: parsed.data.ano_letivo_id,
       operation: "READ",
     });
