@@ -19,11 +19,37 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):release.get_versions("klasse-app")
     def test_auth_rejects_privileged_binding(self):
         bindings=[{"name":n,"type":"secret_text"} for n in release.REQUIRED_BINDINGS["auth"]|{"SUPABASE_SERVICE_ROLE_KEY"}]
-        with patch.object(release,"api",return_value={"bindings":bindings}):
-            with self.assertRaises(RuntimeError):release.verify_bindings("auth")
+        with patch.object(release,"api",return_value={"id":"v","resources":{"bindings":bindings}}):
+            with self.assertRaises(RuntimeError):release.verify_bindings("auth","v")
     def test_missing_secret_fails_closed(self):
-        with patch.object(release,"api",return_value={"bindings":[]}):
-            with self.assertRaises(RuntimeError):release.verify_bindings("web")
+        with patch.object(release,"api",return_value={"id":"v","resources":{"bindings":[]}}), patch.object(release.time,"sleep"):
+            with self.assertRaises(RuntimeError):release.verify_bindings("web","v")
+    def test_web_only_allows_two_literal_flags(self):
+        cfg = {"name":"klasse-app","env":{"ASSETS":{}, **{n:{"type":"text","value":"true"} for n in release.INSTITUTIONAL_FLAGS}}}
+        release.check_cost_policy(cfg)
+        for binding in ({"type":"kv_namespace","value":"true"}, {"type":"text","value":"false"}):
+            with self.assertRaises(RuntimeError):
+                release.check_cost_policy({**cfg, "env":{**cfg["env"],"KLASSE_INSTITUTIONAL_PORTAL":binding}})
+        with self.assertRaises(RuntimeError):
+            release.check_cost_policy({**cfg,"name":"klasse-landing"})
+
+    def test_version_binding_verification_retries_without_losing_secrets(self):
+        required = release.REQUIRED_BINDINGS["landing"] | {"EXISTING"}
+        bindings = [{"name":n,"type":"secret_text"} for n in required]
+        with patch.object(release,"api",side_effect=[{"id":"v","resources":{"bindings":[]}},{"id":"v","resources":{"bindings":bindings}}]) as api, patch.object(release.time,"sleep") as sleep:
+            self.assertEqual(release.verify_bindings("landing","v",{"EXISTING"}),required)
+            self.assertTrue(all(call.args[0] == "/workers/scripts/klasse-landing/versions/v" for call in api.call_args_list))
+            sleep.assert_called_once()
+
+    def test_runtime_flags_and_previous_secrets_required(self):
+        bindings = [{"name":n,"type":"secret_text"} for n in release.REQUIRED_BINDINGS["web"]|{"EXISTING"}]
+        flags = [{"name":n,"type":"plain_text","text":"true"} for n in release.INSTITUTIONAL_FLAGS]
+        with patch.object(release,"api",return_value={"id":"v","resources":{"bindings":bindings+flags}}):
+            release.verify_bindings("web","v",{"EXISTING"},require_flags=True)
+        with patch.object(release,"api",return_value={"id":"v","resources":{"bindings":bindings}}), patch.object(release.time,"sleep"):
+            with self.assertRaises(RuntimeError):
+                release.verify_bindings("web","v",{"EXISTING"},require_flags=True)
+
     def test_outdated_main_does_not_deploy(self):
         with patch.dict(os.environ,{"GITHUB_REF":"refs/heads/main","GITHUB_EVENT_NAME":"push","GITHUB_REPOSITORY":"moxi-edtech/moxi-edtech","CLOUDFLARE_ACCOUNT_ID":release.ACCOUNT,"CLOUDFLARE_API_TOKEN":"test","GITHUB_SHA":"old"},clear=True), patch.object(release,"check"), patch.object(release,"current_main",return_value="new"), patch.object(release,"api") as api:
             release.deploy();api.assert_not_called()
