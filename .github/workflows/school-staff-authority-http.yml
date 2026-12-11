@@ -18,6 +18,10 @@ on:
       - 'apps/web/tests/unit/student-access-reconciliation.spec.ts'
       - 'apps/web/tests/unit/student-access-delivery-contract.spec.ts'
       - 'apps/web/tests/unit/student-access-delivery-runtime.spec.ts'
+      - 'apps/web/tests/unit/student-access-recovery-ux.spec.ts'
+      - 'apps/web/src/lib/student-integrity/access-state.ts'
+      - 'apps/web/src/components/secretaria/AcessoPortalManager.tsx'
+      - 'apps/web/src/hooks/useGestaoAcessos.ts'
       - 'apps/web/src/lib/student-integrity/deliver-access-invitation.ts'
       - 'apps/web/src/lib/client/student-access-print.ts'
       - 'apps/web/src/lib/activationLink.ts'
@@ -51,7 +55,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify student access route wiring
-        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts apps/web/tests/unit/student-access-recovery-ux.spec.ts
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail
