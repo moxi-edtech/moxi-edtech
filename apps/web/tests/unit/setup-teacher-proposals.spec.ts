@@ -85,3 +85,14 @@ test("pedagogical class organization uses the existing curricular generator and 
  assert.match(ui,/expected_updated_at:selected!.updatedAt/);
  assert.match(ui,/Idempotency-Key/);
 });
+
+test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw draft writes",()=>{
+ const route=read("src/app/api/escolas/[id]/horarios/quadro/route.ts");
+ const ui=read("src/components/institutional-access/DirectorTimetableEditor.tsx");
+ assert.match(route,/pedagogical_timetable_editor_v1/);
+ assert.match(route,/p_expected_revision:parsed.data.expected_revision/);
+ assert.match(route,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.manage'\)/);
+ assert.match(ui,/expected_revision:snapshot.revision/);
+ assert.match(ui,/setStale\(true\)/);
+ assert.match(ui,/Republicar horário/);
+});

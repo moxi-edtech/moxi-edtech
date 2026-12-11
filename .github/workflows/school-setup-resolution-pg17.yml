@@ -8,6 +8,7 @@ on:
       - 'supabase/ops/tests/*pedagogical_assignment*'
       - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_sync_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_editor_authority.sql'
       - 'supabase/ops/candidates/pedagogical_class_authority.sql'
       - 'supabase/ops/tests/*pedagogical_classes*'
       - 'supabase/ops/tests/*pedagogical_timetable*'
@@ -59,3 +60,4 @@ jobs:
           bash supabase/ops/tests/run_pedagogical_assignment_changes.sh
           bash supabase/ops/tests/run_pedagogical_timetable_sync.sh
           bash supabase/ops/tests/run_pedagogical_classes.sh
+          bash supabase/ops/tests/run_pedagogical_timetable_editor.sh

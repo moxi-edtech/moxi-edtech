@@ -3,11 +3,12 @@
 import {useRouter} from "next/navigation";
 import {useRef} from "react";
 import { timetableStateLabels,type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
+import DirectorTimetableEditor from "./DirectorTimetableEditor";
 import DirectorClassManagement,{type ClassChoice,type ClassMetadata} from "./DirectorClassManagement";
 import TeacherAssignmentProposals from "@/components/professores/TeacherAssignmentProposals";
 
 /** Thin host for the existing proposal/confirmation workflow. */
-export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean;timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null}}){
+export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement,canEditTimetable}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean;canEditTimetable?:boolean;timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null}}){
  const router=useRouter();
  const closeGuardRef=useRef<(()=>boolean)|null>(null);
  const turma=classes.find(t=>t.id===selected);
@@ -38,6 +39,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     <p role="status">{timetable.state?timetableStateLabels[timetable.state]:"Não foi possível confirmar o estado do horário."}</p>
     {timetable.state==="publicado"&&<p className="text-muted-foreground">{timetable.lessonCount==null?"Tempos publicados indisponíveis.":timetable.lessonCount+" tempos registados na versão publicada."}</p>}
   </section>}
+  {turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} onSaved={()=>router.refresh()}/>}
   {turma&&<TeacherAssignmentProposals key={yearId+":"+turma.id} escolaId={schoolId} yearId={yearId} turma={turma} closeGuardRef={closeGuardRef} onSaved={()=>{if(!closeGuardRef.current?.())router.push(base+"?area=docencia");}}/>}
  </section>;
 }

@@ -193,13 +193,15 @@ test("assignment changes require both exact capabilities and the existing assign
  for(const extras of [changes,[...assignment,"teachers.replace"],[...assignment,"teachers.remove"],[...assignment,...changes,"staff.manage"],[...assignment,...changes,"finance.read"]])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
 });
 
-test("official teacher synchronization requires every exact academic capability and never schedules.manage",()=>{
+test("official teacher synchronization and editor require every exact academic capability",()=>{
  const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
  const prerequisites=["classes.read","teachers.read","teachers.assign","teachers.replace","teachers.remove","schedules.read","schedules.publish_initial"];
  const enabled=[...base.capabilities,...prerequisites,"schedules.sync_assignments"];
  assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
  for(const missing of prerequisites)assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
- for(const forbidden of ["schedules.manage","staff.manage","access.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage"]},"u","s"));
+ for(const missing of [...prerequisites,"schedules.sync_assignments"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage"].filter(c=>c!==missing)},"u","s"),null);
+ for(const forbidden of ["staff.manage","access.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,"schedules.manage",forbidden]},"u","s"),null);
 });
 
 test("class creation and editing are delegated as exact academic capabilities",()=>{
