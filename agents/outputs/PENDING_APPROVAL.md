@@ -1,9 +1,15 @@
-# Aprovação necessária — Agent 3
+# Aprovação recebida — Agent 3
 run_id: c6620000-0000-4000-8000-000000000001
 timestamp: 2026-12-11T20:51:58.832Z
 base: 788ebbee5fd944a4881faafc1035c0c647509585
 PR: https://github.com/moxi-edtech/moxi-edtech/pull/662
-estado: PROPOSTO; SQL abaixo não aplicado nem criado no ledger
+estado: APROVADO; SQL exacto aplicado apenas no PostgreSQL local de testes
+aprovacao_commit: a94c22838
+
+Autorização explícita recebida nesta conversa e registada antes de aplicar.
+O candidato corresponde byte a byte ao diff abaixo. Parser, catálogo fechado e
+guards compostos reconciliados; gates reais não habilitados; SQL remoto não aplicado.
+Evidências: docs/security/pedagogical-domain-capabilities-662.md.
 
 ## Acção proposta
 
@@ -227,7 +233,7 @@ erros de autorização; cada escritor mantém o seu contexto canónico.
 AGENTS.md, Agent 3: "Mudança de contrato SQL (nomes de colunas, tipos)" exige
 PENDING_APPROVAL.md com diff e commit APPROVE. Os doze campos novos alteram o
 contrato da tabela privada de rollout. A aprovação anterior a2f761e4 cobriu somente
-as quinze fences; não cobre este novo diff. A implementação foi pausada neste ponto.
+as quinze fences. A pausa foi levantada com APPROVE deste run, commit a94c22838.
 
 A aprovação permite preparar/testar este candidato e reconciliar o parser/guards
 no escopo já solicitado. Não autoriza aplicação em produção, habilitar gates,

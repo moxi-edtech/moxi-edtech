@@ -153,3 +153,73 @@ test('existing teacher API enters the academic projection before any identity/RH
     assert.deepEqual(seen,[]);
   }finally{if(before===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=before;}
 });
+
+const oldPedagogicalCaps = [
+  'exams.read','exams.review','exams.approve','grades.read','grades.reopen',
+  'classes.read','teachers.read','teachers.assign','classes.create','classes.edit',
+  'teachers.replace','teachers.remove','schedules.read','schedules.publish_initial',
+  'schedules.sync_assignments','schedules.manage',
+];
+function domainSnapshot(extras = []) {
+  return {user_id:actor,school_id:school,membership_role:'diretor_pedagogico',portal:'operacoes',
+    approved_route_templates:[],capabilities:['dashboard.read','academic.summary','curriculum.read','curriculum.manage',...oldPedagogicalCaps,...extras]};
+}
+test('approved domain capabilities are accepted only in valid canonical snapshots', () => {
+  const {parseInstitutionalAuthority:parse}=loader()('lib/institutional-access/authority-contract.ts');
+  for(const caps of [
+    ['students.read'],['attendance.read'],['lessons.review'],['reports.academic'],
+    ['academic.close','attendance.read'],['calendar.read'],['calendar.read','calendar.manage'],
+    ['academic.settings.manage'],['teachers.workload.manage'],['teachers.regime.manage'],
+    ['documents.academic.read','documents.academic.issue'],['exams.author','exams.distribute','exams.print'],
+  ]) assert.ok(parse(domainSnapshot(caps),actor,school),caps.join(','));
+});
+test('domain payloads cannot imply missing class, grade, calendar, document or exam authority', () => {
+  const {parseInstitutionalAuthority:parse}=loader()('lib/institutional-access/authority-contract.ts');
+  const invalid=[
+    {...domainSnapshot(['students.read']),capabilities:domainSnapshot(['students.read']).capabilities.filter(c=>c!=='classes.read')},
+    {...domainSnapshot(['academic.close','attendance.read']),capabilities:domainSnapshot(['academic.close','attendance.read']).capabilities.filter(c=>c!=='grades.read'&&c!=='grades.reopen')},
+    domainSnapshot(['academic.close']),domainSnapshot(['calendar.manage']),
+    domainSnapshot(['documents.academic.issue']),domainSnapshot(['documents.academic.read']),
+    domainSnapshot(['exams.print']),domainSnapshot(['exams.author','exams.distribute']),
+    {...domainSnapshot(['exams.author','exams.distribute','exams.print']),capabilities:domainSnapshot(['exams.author','exams.distribute','exams.print']).capabilities.filter(c=>!['exams.read','exams.review','exams.approve'].includes(c))},
+  ];
+  for(const snapshot of invalid) assert.equal(parse(snapshot,actor,school),null);
+});
+test('domain additions never accept financial, administrative, RH or generic document authority for DP', () => {
+  const {parseInstitutionalAuthority:parse}=loader()('lib/institutional-access/authority-contract.ts');
+  for(const cap of ['finance.read','finance.summary','reports.finance','payments.receive','enrollments.create','access.manage','staff.manage','staff.workload','school.settings','documents.issue','documents.read','not-a-real-capability']) {
+    assert.equal(parse(domainSnapshot(['students.read',cap]),actor,school),null,cap);
+  }
+  const duplicate=domainSnapshot(['students.read','students.read']);
+  assert.equal(parse(duplicate,actor,school),null);
+  assert.equal(parse(domainSnapshot(['students.read']),'forged',school),null);
+  assert.equal(parse(domainSnapshot(['students.read']),actor,'foreign'),null);
+});
+test('compound operations require all capabilities in one fresh authority snapshot', async () => {
+  const {hasPedagogicalCapabilities:check}=loader()('lib/institutional-access/authority.server.ts');
+  const c=client('diretor_pedagogico',[...oldPedagogicalCaps,'calendar.read']);
+  const before=process.env.KLASSE_INSTITUTIONAL_PORTAL;
+  try {
+    process.env.KLASSE_INSTITUTIONAL_PORTAL='true';
+    assert.equal(await check(c,school,['calendar.read','calendar.manage'],actor),false);
+    assert.equal(c.calls.filter(([n])=>n==='klasse_institutional_membership_authority').length,1);
+    assert.equal(await check(c,school,['calendar.read'],actor),true);
+    c.state.revoked=true;
+    assert.equal(await check(c,school,['calendar.read'],actor),false);
+    const count=c.calls.length;
+    assert.equal(await check(c,school,[],actor),false);
+    assert.equal(c.calls.length,count,'empty requirements must not issue or grant a request');
+    c.state.revoked=false;process.env.KLASSE_INSTITUTIONAL_PORTAL='false';
+    assert.equal(await check(c,school,['calendar.read'],actor),false);
+  } finally {if(before===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=before;}
+});
+test('client metadata and candidate presets never grant domain capabilities', async () => {
+  const {hasPedagogicalCapabilities:check}=loader()('lib/institutional-access/authority.server.ts');
+  const c=client('diretor_pedagogico',oldPedagogicalCaps);
+  c.auth.getUser=async()=>({data:{user:{id:actor,user_metadata:{capabilities:['students.read'],role:'admin'}}}});
+  const before=process.env.KLASSE_INSTITUTIONAL_PORTAL;
+  try {
+    process.env.KLASSE_INSTITUTIONAL_PORTAL='true';
+    assert.equal(await check(c,school,['students.read'],actor),false);
+  } finally {if(before===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=before;}
+});

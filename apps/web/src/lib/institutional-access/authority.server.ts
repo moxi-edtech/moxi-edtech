@@ -34,14 +34,27 @@ export type PedagogicalCapability = Extract<import("./catalog").Capability,
   "curriculum.read" | "curriculum.manage" | "classes.read" | "classes.create" | "classes.edit" |
   "teachers.read" | "teachers.assign" | "teachers.replace" | "teachers.remove" |
   "schedules.read" | "schedules.manage" | "schedules.publish_initial" | "schedules.sync_assignments" |
-  "grades.read" | "grades.reopen" | "exams.read" | "exams.review" | "exams.approve">;
+  "grades.read" | "grades.reopen" | "exams.read" | "exams.review" | "exams.approve" |
+  "students.read" | "attendance.read" | "lessons.review" | "academic.close" | "reports.academic" |
+  "calendar.read" | "calendar.manage" | "academic.settings.manage" | "teachers.workload.manage" |
+  "teachers.regime.manage" | "documents.academic.read" | "documents.academic.issue" |
+  "exams.author" | "exams.distribute" | "exams.print">;
 
 export async function hasPedagogicalCapability(
   client: SupabaseClient<Database>, schoolId: string, capability: PedagogicalCapability, expectedActor?: string,
 ): Promise<boolean> {
-  if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") return false;
+  return hasPedagogicalCapabilities(client, schoolId, [capability], expectedActor);
+}
+
+/** Compound operations require every capability from one current SQL snapshot.
+ * Empty requirements must never become an authorization shortcut. */
+export async function hasPedagogicalCapabilities(
+  client: SupabaseClient<Database>, schoolId: string, required: readonly PedagogicalCapability[], expectedActor?: string,
+): Promise<boolean> {
+  if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || required.length === 0) return false;
   const authority = await readInstitutionalAuthority(client, schoolId, expectedActor);
-  return authority?.membershipRole === "diretor_pedagogico" && authority.capabilities.includes(capability);
+  return authority?.membershipRole === "diretor_pedagogico" &&
+    required.every(capability => authority.capabilities.includes(capability));
 }
 
 /** Explicit legacy global exception; always revalidate identity/session/rotation.

@@ -1,8 +1,8 @@
 # KLASSE — Codex Scan Report
 contrato_versao: 2.0.0
-run_timestamp: 2026-12-11T20:52:41.125Z
-run_id: b6620000-0000-4000-8000-000000000001
-commit: 788ebbee5fd944a4881faafc1035c0c647509585
+run_timestamp: 2026-12-11T21:05:13.049Z
+run_id: c6620000-0000-4000-8000-000000000001
+commit: a94c22838
 
 ## Sumário
 | Severidade | Total | Bloqueantes |
@@ -16,34 +16,40 @@ commit: 788ebbee5fd944a4881faafc1035c0c647509585
 ## Veredito
 WARN
 
-can_merge: false. Revisão dirigida do delta, não auditoria global das rotas
-nem homologação de paridade. O scanner legado incompatível não foi reutilizado
-como autoridade para declarar PASS.
+can_merge: false. Revisão dirigida do candidato aprovado e da sua paridade com
+parser/guards; não é auditoria global ou homologação do backend completo.
 
 ## Blockers activos
-Sem novo finding de violação com evidência completa emitido neste delta.
-Pendências de aceitação: DP662-HOSTED, DP662-SCAN, DP662-TYPES, DP662-AUTHORITY,
-registadas em WARN_REGISTRY.md com ticket #662. O contrato completo continua pendente.
+Sem novo finding de violação com evidência completa neste incremento.
+DP662-HOSTED, DP662-SCAN e DP662-TYPES mantêm a aceitação global pendente;
+tickets e responsáveis em WARN_REGISTRY.md. DP662-AUTHORITY resolvido para
+preparação local com a aprovação a94c22838.
 
 ## Findings
-Nenhum finding formal de violação emitido. Não reavaliadas todas as queries e limites
-legados das rotas, matrizes de MVs, writers, RLS de domínio, exports ou storage.
-A ausência de findings neste delta não significa ausência de problemas no backend.
+Nenhum finding formal emitido. Não reavaliados os writers, RLS de cada domínio,
+storage, matrizes de MVs ou todas as queries legadas. Não inferir segurança
+integral da ausência de findings neste escopo.
 
 ## Regressões
-REPORT_SCAN_LAST_PASS.json inexistente: sem regressões formais a reportar.
-Oitenta testes dirigidos existentes aprovados; não equivalem a regressão integral.
+REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão formal a reportar.
+Oitenta testes dirigidos existentes passaram; não são regressão integral.
 
 ## Excepções activas
-Nenhuma nova excepção. Aprovação a2f761e4 cobre somente a contenção anterior.
-c6620000-0000-4000-8000-000000000001 é proposta pendente de contrato SQL.
+Nenhuma nova excepção. Aprovação exacta c6620000 permite o candidato e a
+reconciliação local do parser/guards; não permite SQL em produção ou activar gates.
 
 ## Evidências
-Oito testes novos executam guard, snapshot, projecção docente e GET existente.
-PG17 executa o candidato do leitor com baseline exacta e helpers reais de polo,
-sobre schema/autoridade reduzidos. Gates/sessão/tenant/polo/actor/zero/legado verificados.
-SQL remoto apenas SELECT de catálogo. Lint: zero erros, três avisos legados.
-Typecheck integral não aprovado por seis imports locais ausentes de Provas;
-nenhum erro reportado nos ficheiros alterados após a correcção tipada de RPC.
-Nenhuma instalação de candidato, habilitação de gate, merge ou deploy.
-Documento completo: docs/security/pedagogical-canonical-backend-662.md.
+SQL idêntico ao diff aprovado, SHA256 d4ae88a6c6bbff4467bfe65c226d7ba94b9b4c3ee5b11e98ad89a5e422fae0a8.
+Doze colunas boolean NOT NULL DEFAULT false; defaults preservam snapshots antigos.
+Treze testes de execução Node e oitenta regressões dirigidas passaram.
+PG17 verifica cada gate, quatro dependências, owner/ACL/assinatura, RLS, sessão,
+rotação, suspensão, escola, vínculo, papéis legados e negação de escrita cliente.
+Dezanove snapshots produzidos pelo SQL da fixture aceites pelo parser TS real;
+bateria repetida após replay recusado. Preflight rejeita ausência de contenção
+e ACL com escrita authenticated. Nenhum dado/SQL remoto alterado.
+Fixture com sessão reduzida e auth.uid simulado: não é JWT assinado nem writer E2E.
+ESLint dos três ficheiros de aplicação sem erros/avisos; typecheck integral ainda
+limitado por seis imports locais ausentes de Provas, fora dos ficheiros alterados.
+Produção mantém hash predecessor, onze colunas e zero policies de contenção deste
+candidato; o preflight impede a instalação actual. Não houve merge ou deploy.
+Detalhes: docs/security/pedagogical-domain-capabilities-662.md.

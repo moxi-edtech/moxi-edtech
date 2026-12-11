@@ -4,12 +4,13 @@
 
 | WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |
 |---|---|---|---|---|---|
-| DP662-AUTHORITY | Agent 3: contrato SQL | agents/outputs/PENDING_APPROVAL.md | #662 | Engenharia / proprietário | Antes de aplicar os novos gates |
 | DP662-TYPES | Contrato de PASS: validação integral | apps/web/src/components/provas/RichQuestionEditor.tsx | #662 | Engenharia | Antes do gate global |
 
-DP662-AUTHORITY: diff c6620000-0000-4000-8000-000000000001 proposto, ainda não
-aprovado: doze gates boolean false por escola na autoridade existente. Contenção
-anterior e leitor SQL novo permanecem candidatos; nenhuma instalação remota.
+DP662-AUTHORITY resolvido para preparação local: APPROVE recebido e registado no
+commit a94c22838. Candidato exacto com doze gates false executado e verificado em
+PG17; catálogo/parser/guards reconciliados; 19 payloads SQL validados pelo parser TS.
+Contenção, leitor SQL e gates continuam candidatos não instalados remotamente.
+Homologação autenticada e writers por domínio permanecem em DP662-HOSTED, ticket #662.
 DP662-TYPES: typecheck sem erros reportados nos ficheiros alterados, mas sem PASS
 integral: mathlive, @tiptap/react, @tiptap/starter-kit, @tiptap/pm/state,
 @tiptap/pm/view e katex ausentes na instalação local. Oito testes novos, oitenta

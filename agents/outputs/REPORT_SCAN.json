@@ -1,8 +1,8 @@
 {
   "contrato_versao": "2.0.0",
-  "run_id": "b6620000-0000-4000-8000-000000000001",
-  "run_timestamp": "2026-12-11T20:52:41.125Z",
-  "commit": "788ebbee5fd944a4881faafc1035c0c647509585",
+  "run_id": "c6620000-0000-4000-8000-000000000001",
+  "run_timestamp": "2026-12-11T21:05:13.049Z",
+  "commit": "a94c22838",
   "veredito": "WARN",
   "can_merge": false,
   "summary": {
@@ -14,20 +14,24 @@
   },
   "findings": [],
   "exceptions_applied": [],
-  "scope": "Revisão dirigida do delta de autoridade, projecção docente, gates HTTP de currículo/horários e leitor SQL existente; não é scan global.",
+  "scope": "Incremento aprovado de doze gates de domínio na autoridade canónica, parser, catálogo e guard composto; teste PG17 local; não é auditoria global.",
   "warnings": [
     "DP662-HOSTED",
     "DP662-SCAN",
-    "DP662-TYPES",
-    "DP662-AUTHORITY"
+    "DP662-TYPES"
   ],
   "regression_baseline": "REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão reportada.",
-  "evidence": "docs/security/pedagogical-canonical-backend-662.md",
+  "evidence": "docs/security/pedagogical-domain-capabilities-662.md",
   "tests": {
-    "new_execution": 8,
+    "execution": 13,
     "targeted_regression": 80,
-    "pg17_reader": "PASS reduced fixture, simulated identity, real polo helpers",
-    "lint": "zero errors; 3 existing warnings",
-    "typecheck": "not complete: 6 missing Provas dependency imports; no errors reported in changed files"
-  }
+    "sql_ts_payloads": 19,
+    "pg17": "PASS reduced session fixture; real predecessor/authority/containment",
+    "preflight": "missing containment, client ACL and replay rejected",
+    "lint": "zero errors and warnings in 3 application files",
+    "typecheck": "6 unchanged missing-dependency imports outside modified files"
+  },
+  "approval_commit": "a94c22838",
+  "approved_sql_sha256": "d4ae88a6c6bbff4467bfe65c226d7ba94b9b4c3ee5b11e98ad89a5e422fae0a8",
+  "remote_changes": false
 }
