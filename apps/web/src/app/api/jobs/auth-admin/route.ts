@@ -1,3 +1,4 @@
+import { executeSchoolStaffAdminAction } from "@/lib/auth/school-staff-admin.server";
 import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
 import { assertStudentAccessOperator } from "@/lib/student-integrity/operator-access";
 import { NextResponse } from "next/server";
@@ -215,9 +216,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data: { email: email ? String(email).toLowerCase() : null } });
       }
       case "createUser": {
-        const { data, error } = await admin.auth.admin.createUser(markTemporaryPassword(payload as any));
-        if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-        return NextResponse.json({ ok: true, data });
+        const result = await executeSchoolStaffAdminAction(admin, "createUser", payload);
+        return NextResponse.json(result.body, { status: result.status });
       }
       case "inviteUserByEmail": {
         const { email, options } = payload as any;
@@ -309,21 +309,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data: { email: newEmail } });
       }
       case "schoolStaffLifecycle": {
-        const { actorId, escolaId, email, action, papel } = payload as any;
-        const { data, error } = await (admin as any).rpc("school_staff_lifecycle_v1", {
-          p_actor_id: actorId, p_escola_id: escolaId, p_email: email, p_action: action, p_papel: papel ?? null,
-        });
-        if (error) return NextResponse.json({ ok: false, error: "Não foi possível alterar o acesso." }, { status: error.code === "42501" ? 403 : 500 });
-        return NextResponse.json({ ok: true, data });
+        const result = await executeSchoolStaffAdminAction(admin, "schoolStaffLifecycle", payload);
+        return NextResponse.json(result.body, { status: result.status });
       }
       case "completeSchoolStaffProvision": {
-        const { actorId, escolaId, userId, papel, nome, email, telefone } = payload as any;
-        const { error } = await (admin as any).rpc("complete_school_staff_provision_v1", {
-          p_actor_id: actorId, p_escola_id: escolaId, p_user_id: userId, p_papel: papel,
-          p_nome: nome, p_email: email, p_telefone: telefone ?? null,
-        });
-        if (error) return NextResponse.json({ ok: false, error: "School staff provisioning failed" }, { status: 403 });
-        return NextResponse.json({ ok: true, data: { userId } });
+        const result = await executeSchoolStaffAdminAction(admin, "completeSchoolStaffProvision", payload);
+        return NextResponse.json(result.body, { status: result.status });
       }
       case "upsertProfile": {
         const { profile, onConflict } = payload as {

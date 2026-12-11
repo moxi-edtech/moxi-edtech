@@ -26,7 +26,7 @@ test("only existing exact administrators or a verified global actor may assign d
 
 test("staff routes preserve canonical lifecycle and gated exact profile", () => {
   const base="src/app/api/escolas/[id]/usuarios/";
-  const invite=readFileSync(base+"invite/route.ts","utf8");
+  const invite=readFileSync("src/lib/auth/school-staff-provision.server.ts","utf8");
   const update=readFileSync(base+"update/route.ts","utf8");
   const toggle=readFileSync(base+"toggle/route.ts","utf8");
   assert.ok(invite.indexOf("!institutionalStaffEnabled()") < invite.indexOf("'createUser'"));
@@ -53,13 +53,13 @@ test("catalog recognizes pedagogical director without legacy admin or finance in
 });
 
 test("institutional availability is checked before Auth creation and both forms use the canonical route", () => {
-  const invite=readFileSync("src/app/api/escolas/[id]/usuarios/invite/route.ts","utf8");
+  const invite=readFileSync("src/lib/auth/school-staff-provision.server.ts","utf8");
   const superForm=readFileSync("src/app/super-admin/usuarios/novo/page.tsx","utf8");
   const staffForm=readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx","utf8");
   assert.ok(invite.indexOf('supabase.rpc("institutional_staff_provision_available_v1"') < invite.indexOf("'createUser'"));
-  assert.match(invite,/export async function GET/);
+  assert.match(invite,/export async function getSchoolStaffAvailability/);
   assert.match(superForm,/institutionalAvailable/);
-  assert.match(superForm,/institutional \? `\/api\/escolas\//);
+  assert.match(superForm,/institutional \? `\/api\/super-admin\/users\/institutional/);
   assert.match(superForm,/director|diretor_pedagogico/);
   assert.match(superForm,/json.senha_temp/);
   assert.match(staffForm,/institutionalAvailable/);
@@ -110,8 +110,35 @@ test("Director-General manages only exact departmental staff; teachers retain th
   const list = readFileSync("src/app/api/escolas/[id]/funcionarios/route.ts", "utf8");
   assert.match(list, /director_general_staff_directory_v1/);
   for (const route of ["invite","update","toggle"]) {
-    const source = readFileSync(`src/app/api/escolas/[id]/usuarios/${route}/route.ts`, "utf8");
+    const source = readFileSync(route === "invite" ? "src/lib/auth/school-staff-provision.server.ts" : `src/app/api/escolas/[id]/usuarios/${route}/route.ts`, "utf8");
     assert.match(source, /canDirectorGeneralManageRole\(papel\)/);
     assert.match(source, /hasLiveDirectorGeneralStaffSession/);
   }
+});
+
+test("global staff route uses live global authority without a school membership and shares canonical staff writer", () => {
+ const globalRoute=readFileSync("src/app/api/super-admin/users/institutional/route.ts","utf8");
+ const schoolRoute=readFileSync("src/app/api/escolas/[id]/usuarios/invite/route.ts","utf8");
+ const access=readFileSync("src/lib/auth/resolve-school-staff-access.ts","utf8");
+ const writer=readFileSync("src/lib/auth/school-staff-provision.server.ts","utf8");
+ const job=readFileSync("src/lib/auth/school-staff-admin.server.ts","utf8");
+ const endpoint=readFileSync("src/app/api/jobs/auth-admin/route.ts","utf8");
+ assert.match(globalRoute,/getSchoolStaffAvailability\(school.data, true\)/);
+ assert.match(globalRoute,/provisionSchoolStaff\(req, school.data, true\)/);
+ assert.match(schoolRoute,/provisionSchoolStaff\(req, \(await params\).id\)/);
+ assert.ok(access.indexOf("if (globalActor) return") < access.indexOf('client.from("escola_users")'));
+ assert.ok(access.indexOf("if (requireGlobal) return null") < access.indexOf('client.from("escola_users")'));
+ assert.match(writer,/resolveSchoolStaffAccess\(supabase, requesterId, escolaParam, requireGlobal\)/);
+ assert.match(writer,/requireGlobal && !isInstitutionalStaffRole\(papel\)/);
+ assert.match(writer,/requireGlobal && \(!access.globalActor \|\| !await hasLiveDirectorGeneralStaffSession/);
+ assert.ok(writer.indexOf("supabase.auth.getUser()") < writer.indexOf("callSchoolStaffAdminJob('createUser'"));
+ assert.ok(writer.indexOf('supabase.rpc("institutional_staff_provision_available_v1"') < writer.indexOf("callSchoolStaffAdminJob('createUser'"));
+ assert.doesNotMatch(writer,/callAuthAdminJob/);
+ assert.match(job,/import "server-only"/);
+ assert.doesNotMatch(job,/fetch\(/);
+ assert.match(job,/complete_school_staff_provision_v1/);
+ assert.match(job,/school_staff_lifecycle_v1/);
+ assert.match(job,/markTemporaryPassword/);
+ assert.match(endpoint,/if \(!expected \|\| token !== expected\)/);
+ assert.match(endpoint,/executeSchoolStaffAdminAction\(admin, "createUser", payload\)/);
 });

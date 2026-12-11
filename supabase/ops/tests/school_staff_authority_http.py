@@ -237,6 +237,11 @@ code,res=rpc("institutional_staff_provision_available_v1",token,{"p_school":a})
 assert code==200 and res is True,(code,res)
 code,res=rpc("institutional_staff_provision_available_v1",token,{"p_school":b})
 assert code==200 and res is False,(code,res)
+# Global staff authority must work without any school membership.
+assert sql(f"select count(*) from public.escola_users where user_id='{sa}'")=="0"
+code,res=rpc("institutional_staff_provision_available_v1",super_token,{"p_school":a})
+assert code==200 and res is True,(code,res)
+assert sql(f"select klasse_presence_private.school_staff_authorized_v1('{sa}','{a}','diretor_pedagogico','create')")=="t"
 directory={"p_school":a,"p_query":"","p_page":1,"p_page_size":50}
 code,res=rpc("director_general_staff_directory_v1",token,directory)
 assert code==200 and res["ok"] is True,(code,res)

@@ -38,6 +38,10 @@ on:
       - 'apps/web/src/app/api/secretaria/alunos/**'
       - 'apps/web/src/app/api/escolas/**/usuarios/**'
       - 'apps/web/src/lib/auth/resolve-school-staff-access.ts'
+      - 'apps/web/src/lib/auth/school-staff-*.server.ts'
+      - 'apps/web/src/app/api/super-admin/users/institutional/**'
+      - 'apps/web/src/lib/phone/angola.ts'
+      - 'apps/web/tests/unit/angolan-phone.spec.ts'
       - '.github/workflows/school-staff-authority-http.yml'
   workflow_dispatch:
 permissions:
