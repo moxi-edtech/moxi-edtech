@@ -29,3 +29,24 @@ O directório `UsuariosListClient` mantém-se único. Quando o read-plane candid
 - **Segurança:** presença da conta Auth, bloqueio global e contagem de sessões registadas não expiradas (não equivale a presença online). O pedido de recuperação reutiliza users/reset-password e o emissor Auth actual; exige perfil e conta Auth com o mesmo e-mail/UUID, sem fornecer senha temporária. Não activa bloqueio global/revogação de sessões nem entrega credenciais por outro caminho. O fluxo de recuperação ainda precisa de auditoria global consolidada: recordAuditServer ignora escolaId nulo, e o novo pedido não afirma ter gravado esse evento.
 - **Histórico:** authority_events por vínculo e últimos 25 eventos administrativos existentes de audit_logs, apenas metadados da operação/data, sem snapshots ou segredos. A auditoria de produção de profiles já possui trg_audit_profiles e audit_dml_trigger; o subject é profiles.user_id no before/after, não entity_id (profiles não tem id). A leitura usa índices candidatos, sem duplicar a tabela. A fixture PG17 testa a projecção e RLS reduzida; não substitui homologação do trigger real nem do writer Auth em hosted.
 - As rotas de leitura/mutação e a UI são candidatas; não instalar nem habilitar em produção. Testes locais PG17 incrementais e unitários, typecheck dirigido; workflow HTTP ampliado para confirmar edição pessoal por JWT real, isolamento, conflito de edição e preservação dos dois vínculos. CI final, auditoria de todos os escritores, homologação visual e benchmark ainda necessários.
+
+## Incremento — atribuição múltipla, 11/12/2026
+
+Candidato `identity_assignment_batch.sql` exige Core com ACL endurecida (#621).
+A RPC invoker apenas compõe o escritor canónico: 1–6 papéis distintos por
+vínculo gerido existente; uma transacção, IDs de operação individuais, motivo
+obrigatório, prazo finito, rollback integral se qualquer delegação falhar.
+Retries mantêm os IDs e payload originais; não é um novo identificador de
+idempotência de lote. Cada atribuição conserva o evento canónico de auditoria.
+Nenhuma capacidade se torna efectiva; a resposta contém authoritative=false.
+
+O endpoint PATCH existente /api/escolas/{id}/usuarios/update aceita um
+comando estrito mode=institutional_assign, userId, reason e grants
+(role, operationId, validUntil). O servidor deriva actor do JWT, não usa
+service_role nem recorre ao writer legado em falha. Flag KLASSE_IDENTITY_ASSIGNMENTS
+é gate de disponibilização da API, não substitui a autorização SQL.
+Nenhum convite novo, vínculo, delegação inicial ou mudança de papel legado
+é criado por esta operação. Interface de convite permanece desactivada.
+Bootstrap/adopção auditados de vínculos existentes e delegações iniciais
+continuam bloqueantes, seguidos pela integração com o provisionador existente
+e pelo modal. Sem instalação hosted ou activação.

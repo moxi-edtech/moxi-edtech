@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/candidates/identity_assignment_batch.sql'
+      - 'supabase/ops/tests/identity_assignment_batch.sql'
+      - 'apps/web/src/lib/institutional-access/identity-assignment.ts'
+      - 'apps/web/tests/unit/identity-assignment.spec.ts'
+      - 'apps/web/src/app/api/escolas/**/usuarios/update/**'
       - 'supabase/ops/candidates/identity_admin_read.sql'
       - 'supabase/ops/tests/identity_admin_read.sql'
       - 'apps/web/src/lib/institutional-access/identity-admin*'
@@ -69,6 +74,8 @@ jobs:
           python3 supabase/ops/tests/identity_core_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_assignment_batch.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_assignment_batch.sql
       - run: pnpm install --frozen-lockfile --filter web...
       - name: Transport and portal composition
-        run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts apps/web/tests/unit/identity-assignment.spec.ts

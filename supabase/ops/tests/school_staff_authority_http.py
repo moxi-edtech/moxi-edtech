@@ -317,6 +317,22 @@ code,res=rpc("klasse_identity_preview_batch",bt,{"p_school":ia,"p_capabilities":
 assert code==200 and [x["candidate_allowed"] for x in res]==[True,False,True] and all(x["authoritative"] is False for x in res),(code,res)
 deny(*rpc("klasse_identity_preview",anon,preview))
 deny(*rpc("klasse_identity_preview",service,preview,service))
+# Atomic grant batch over the same writer and live JWT, not a new permission source.
+sql(f"insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{actor_mem}','secretary',clock_timestamp()+interval '1 hour'),('{actor_mem}','teacher',clock_timestamp()+interval '1 hour')")
+batch_until=sql("""select to_char((clock_timestamp()+interval '20 minutes') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')""")
+batch={"p_school":ia,"p_target":itarget,"p_reason":"synthetic reviewed batch","p_grants":[{"role":"secretary","operation_id":uid(),"valid_until":batch_until},{"role":"teacher","operation_id":uid(),"valid_until":batch_until}]}
+bad={**batch,"p_grants":[batch["p_grants"][0],{**batch["p_grants"][1],"role":"finance"}]}
+deny(*rpc("klasse_identity_assign_batch",at,bad))
+assert sql(f"select count(*) from klasse_identity.assignments where operation_id='{batch['p_grants'][0]['operation_id']}'")=="0"
+deny(*rpc("klasse_identity_assign_batch",service,batch,service))
+code,res=rpc("klasse_identity_assign_batch",at,batch)
+assert code==200 and res["authoritative"] is False and len(res["grants"])==2,(code,res)
+assert rpc("klasse_identity_assign_batch",at,batch)==(code,res)
+for grant in res["grants"]:
+    revoke={**cmd,"p_action":"revoke","p_role":grant["role"],"p_assignment":grant["assignment_id"],"p_operation":uid(),"p_until":None}
+    code,result=rpc("klasse_identity_change",at,revoke)
+    assert code==200 and result==grant["assignment_id"],(code,result)
+print("PASS real JWT atomic grant batch, rollback, retry and canonical revocation")
 suspend={**cmd,"p_action":"suspend","p_role":None,"p_operation":uid(),"p_reason":"local synthetic suspension","p_until":None}
 code,res=rpc("klasse_identity_change",at,suspend)
 assert code==200 and res is None,(code,res)
