@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -24,10 +25,12 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string; 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
     if (!escolaId || (requestedEscolaId && escolaId !== requestedEscolaId)) return reply('Sem acesso à escola.', 403)
     const authz = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-    if (!authz.allowed) return reply('Sem permissão para gerir professores.', 403)
     const parsed = Body.safeParse(await req.json().catch(() => null))
     if (!parsed.success || !UUID.safeParse(turmaId).success || !UUID.safeParse(disciplinaId).success)
       return reply('Actualize a turma e seleccione o professor a remover.', 400)
+    const pedagogical = !authz.allowed && requestedEscolaId === escolaId && parsed.data.scope === 'subject' &&
+      await hasPedagogicalCapability(supabase, escolaId, "teachers.remove")
+    if (!authz.allowed && !pedagogical) return reply('Sem permissão para gerir professores.', 403)
     const { data, error } = await supabase.rpc('remove_teacher_assignment_atomic', {
       p_escola_id: escolaId, p_turma_id: turmaId, p_disciplina_id: disciplinaId,
       p_professor_anterior_id: parsed.data.professor_anterior_id,
@@ -38,6 +41,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string; 
       if (error.code === '42501') return reply('Sem permissão para remover o professor.', 403)
       if (error.code === 'PGRST202' || error.code === '42883') return reply('A remoção está temporariamente indisponível.', 503)
       if (error.message?.includes('TEACHER_REMOVE_TITULAR')) return reply('Para remover o titular, seleccione a remoção integral da turma.', 409)
+      if (error.message?.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')) return reply('Esta disciplina já tem um horário. Utilize o fluxo autorizado de sincronização.',409)
       if (error.message?.includes('TEACHER_REMOVE_TIMETABLE_PENDING')) return reply('O horário oficial não pôde ser actualizado. Nenhuma atribuição foi removida.', 409)
       if (error.message?.includes('TEACHER_REMOVE_METADATA_PROTECTED')) return reply('Esta atribuição contém planeamento que deve ser preservado.', 409)
       return reply('Não foi possível remover o professor. Actualize a turma e tente novamente.', 409)

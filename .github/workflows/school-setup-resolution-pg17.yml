@@ -8,6 +8,8 @@ on:
       - 'supabase/ops/tests/*pedagogical_assignment*'
       - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
       - 'supabase/ops/tests/*pedagogical_timetable*'
+      - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -51,3 +53,4 @@ jobs:
           bash supabase/ops/tests/run_school_setup_resolution_pg17.sh
           bash supabase/ops/tests/run_pedagogical_assignment.sh
           bash supabase/ops/tests/run_pedagogical_timetable.sh
+          bash supabase/ops/tests/run_pedagogical_assignment_changes.sh

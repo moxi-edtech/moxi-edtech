@@ -184,3 +184,11 @@ test("timetable publication is a narrow capability bound to the assignment group
   assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
  }
 });
+
+test("assignment changes require both exact capabilities and the existing assignment group",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assignment=["classes.read","teachers.read","teachers.assign"];
+ const changes=["teachers.replace","teachers.remove"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...assignment,...changes]},"u","s"));
+ for(const extras of [changes,[...assignment,"teachers.replace"],[...assignment,"teachers.remove"],[...assignment,...changes,"staff.manage"],[...assignment,...changes,"finance.read"]])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
+});

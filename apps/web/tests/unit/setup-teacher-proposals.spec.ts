@@ -48,3 +48,17 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.doesNotMatch(reader.slice(reader.indexOf("export async function DELETE")),/hasPedagogicalCapability/);
  assert.match(post,/upsertError.code === 'PT409'/);
 });
+
+test("DP specialist changes reuse the existing CAS routes, never the administrative titular fallback",()=>{
+ const swap=read("src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts");
+ const remove=read("src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts");
+ const ui=read("src/components/professores/TeacherAssignmentProposals.tsx");
+ assert.match(swap,/hasPedagogicalCapability\(supabase, escolaId, "teachers.replace"\)/);
+ assert.match(swap,/!pedagogical && error\?\.message\?\.includes\('TEACHER_REGIME_TITULAR_LAST_SUBJECT'\)/);
+ assert.match(remove,/requestedEscolaId === escolaId && parsed.data.scope === 'subject'/);
+ assert.match(remove,/hasPedagogicalCapability\(supabase, escolaId, "teachers.remove"\)/);
+ assert.match(ui,/json.assignedItems.filter\(isAssignedItem\)/);
+ assert.match(ui,/professor_anterior_id:removal.currentProfessorId,scope:"subject"/);
+ assert.match(ui,/professor_anterior_id:selected.item.currentProfessorId/);
+ assert.match(ui,/\/professores\/trocar-atribuicao/);
+});
