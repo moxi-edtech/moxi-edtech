@@ -7,7 +7,7 @@ DO $preflight$
 BEGIN
  IF current_user <> 'postgres'
  OR to_regclass('klasse_presence_private.institutional_staff_rollout') IS NULL
- OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_presence_private.institutional_membership_authority(uuid)')) IS DISTINCT FROM '0d02524144fef548de6987d36c6181c8'
+ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_private.institutional_membership_authority(uuid)')) IS DISTINCT FROM '0d02524144fef548de6987d36c6181c8'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_presence_private.require_institutional_staff_rollout_v1(uuid,text)')) IS DISTINCT FROM '43ee65529a032c04df40164cab0e6c2d'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_presence_private.school_staff_authorized_v1(uuid,uuid,text,text)')) IS DISTINCT FROM 'd00ae4f5bd26f22dc3aa64b8936866cf'
  OR to_regprocedure('public.institutional_staff_provision_available_v1(uuid)') IS NOT NULL
