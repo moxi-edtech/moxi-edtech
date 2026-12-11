@@ -33,6 +33,15 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if (!authority || !isDirectorRole(authority.membershipRole)) notFound();
   const items = directorNavigation(authority, escolaId, authority.userId);
   if (!items.length) notFound();
+  if (process.env.KLASSE_IDENTITY_ADMIN_READ === "true") {
+    const rpc = db as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>};
+    const {data,error} = await rpc.rpc("klasse_identity_admin_portals",{p_school:escolaId});
+    if (!error && Array.isArray(data)) {
+      for(const portal of ["operacoes","admin"] as const) {
+        if(data.includes(portal))items.push({href:`/escola/${escolaId}/${portal}/gestao-acessos`,label:portal==="operacoes"?"Gestão de acessos":"Acessos académicos",icon:"ShieldCheck"});
+      }
+    }
+  }
   const allowed = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;

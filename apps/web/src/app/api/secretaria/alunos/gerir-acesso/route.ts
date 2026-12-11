@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { provisionStudentAccessForOperator, studentAccessFailureReason } from "@/lib/student-integrity/operator-access";
 import { recordAuditServer } from "@/lib/audit";
@@ -15,11 +14,6 @@ export async function POST(req: Request) {
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria");
-    if (!portalCheck.ok) {
-      return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
-    }
-
     const body = await req.json().catch(() => null);
     const action = body?.action;
     const alunoIds = Array.isArray(body?.alunoIds) ? [...new Set<string>(body.alunoIds.filter((id: unknown): id is string => typeof id === "string"))] : [];
@@ -30,8 +24,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe os alunos" }, { status: 400 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdParam);
-    if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
+    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdParam);
+    if (!portalCheck.ok) return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
+    const escolaId = portalCheck.escolaId;
 
     const { error: roleError } = await requireRoleInSchool({
       supabase: s as any,

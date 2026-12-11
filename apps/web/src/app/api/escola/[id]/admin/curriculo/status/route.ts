@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { observeCurriculumStatusGuard } from "@/lib/institutional-access/identity-shadow.server";
 
 export async function GET(
   _req: NextRequest,
@@ -25,6 +26,11 @@ export async function GET(
     });
     if (roleError) {
       return NextResponse.json({ ok: false, error: "Erro ao verificar permissões" }, { status: 500 });
+    }
+    // Compare the actual legacy guard, without granting or denying access.
+    // The observer is disabled unless explicitly enabled for homologation.
+    if (typeof hasRole === "boolean") {
+      await observeCurriculumStatusGuard(supabase, user.id, userEscolaId, hasRole);
     }
     if (!hasRole) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });

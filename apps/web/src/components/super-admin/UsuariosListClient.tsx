@@ -8,9 +8,14 @@
 
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
-import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X } from "lucide-react";
+import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X, Eye, ChevronLeft, ChevronRight } from "lucide-react";
+import { AuthorityRoleSummary } from "@/components/identity-admin/AuthorityProfileModal";
+import { GlobalProfileEditor } from "@/components/identity-admin/GlobalProfileEditor";
+import {isFormationRole} from "@/lib/institutional-access/super-admin-profile";
+import { parseIdentityGrants, identityStates, type IdentityGrantRow } from "@/lib/institutional-access/identity-admin";
+import { Button } from "@/components/ui/Button";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -148,13 +153,13 @@ function formatLastAccess(value?: string | null) {
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
-export function SuperAdminUsuariosListClient() {
-  return <ListaUsuarios />;
+export function SuperAdminUsuariosListClient({identityAdminEnabled=false}:{identityAdminEnabled?:boolean}={}) {
+  return <ListaUsuarios identityAdminEnabled={identityAdminEnabled} />;
 }
 
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
-function ListaUsuarios() {
+function ListaUsuarios({identityAdminEnabled}:{identityAdminEnabled:boolean}) {
   const workspace = useSuperAdminWorkspace();
   const revision = workspace?.revision ?? 0;
   const { success, error: notifyError } = useToast();
@@ -166,6 +171,12 @@ function ListaUsuarios() {
   
   // UI States
   const [searchTerm, setSearchTerm] = useState("");
+  const [authorityPage,setAuthorityPage]=useState(1);
+  const [editor,setEditor]=useState<{user:Usuario;member?:string}|null>(null);
+  const [grants,setGrants]=useState<IdentityGrantRow[]>([]);
+  const [managedUsers,setManagedUsers]=useState<string[]>([]);
+  const [grantsFor,setGrantsFor]=useState("");
+  const [grantsError,setGrantsError]=useState(false);
   const [editingId, setEditingId]   = useState<string | null>(null);
   const [editForm,  setEditForm]    = useState<Partial<Usuario>>({});
   const [saving,    setSaving]      = useState<string | null>(null);
@@ -232,7 +243,9 @@ function ListaUsuarios() {
   const handleSave = async (uid: string) => {
     try {
       setSaving(uid);
-      const updates: Partial<Usuario> = { ...editForm };
+      const target=usuarios.find(u=>u.id===uid);
+      const separate=identityAdminEnabled&&target&&!isFormationRole(target.role)&&!isFormationRole(target.papel_escola);
+      const updates: Partial<Usuario> = separate?{role:editForm.role,escola_id:editForm.escola_id,papel_escola:editForm.papel_escola}:{...editForm};
 
       if (updates.escola_id) {
         if (!updates.papel_escola && updates.role) {
@@ -326,15 +339,30 @@ function ListaUsuarios() {
     }
   };
 
-  const filteredUsers = usuarios.filter(u => 
-    u.email.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    (u.nome && u.nome.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const filteredUsers=useMemo(()=>usuarios.filter(u=>u.email.toLowerCase().includes(searchTerm.toLowerCase())||(u.nome&&u.nome.toLowerCase().includes(searchTerm.toLowerCase()))),[usuarios,searchTerm]);
+  useEffect(()=>{if(identityAdminEnabled&&authorityPage>Math.max(1,Math.ceil(filteredUsers.length/25)))setAuthorityPage(Math.max(1,Math.ceil(filteredUsers.length/25)));},[identityAdminEnabled,authorityPage,filteredUsers.length]);
+  const visibleUsers=identityAdminEnabled?filteredUsers.slice((authorityPage-1)*25,authorityPage*25):filteredUsers;
+  const userBatch=identityAdminEnabled&&!loading?visibleUsers.map(u=>u.id).join(","):"";
+  useEffect(()=>{
+    setGrants([]);setManagedUsers([]);setGrantsFor("");setGrantsError(false);
+    if(!userBatch)return;
+    const controller=new AbortController();
+    fetch("/api/super-admin/users/list?"+new URLSearchParams({authorityUsers:userBatch}),{cache:"no-store",signal:controller.signal}).then(async res=>{
+      if(!res.ok)throw Error("unavailable");
+      const json=await res.json();
+      const parsed=parseIdentityGrants({version:1,memberships:json.memberships,managed_users:json.managed_users},userBatch.split(","));
+      if(!parsed)throw Error("invalid");
+      if(!controller.signal.aborted){setGrants(parsed.memberships);setManagedUsers(parsed.managed_users);setGrantsFor(userBatch);}
+    }).catch(()=>{if(!controller.signal.aborted){setGrantsError(true);setGrantsFor(userBatch);}});
+    return ()=>controller.abort();
+  },[userBatch,revision]);
+  const grantsByUser=useMemo(()=>{const result=new Map<string,IdentityGrantRow[]>();for(const g of grants){const rows=result.get(g.user_id)??[];rows.push(g);result.set(g.user_id,rows);}return result;},[grants]);
+  const authorityReady=grantsFor===userBatch&&!grantsError;
 
   return (
     <div className="min-h-full bg-background text-foreground font-sora selection:bg-amber/20">
 
-      <div hidden={Boolean(workspace && resetUser)}>
+      <div hidden={Boolean(workspace && (resetUser||editor))}>
       {/* ── Top Bar ── */}
       <header className="border-b border-border bg-background">
         <div className="min-w-0 flex flex-wrap items-center justify-between gap-3 py-3">
@@ -346,7 +374,7 @@ function ListaUsuarios() {
                 type="text" 
                 placeholder="Procurar utilizador..." 
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {setSearchTerm(e.target.value);setAuthorityPage(1);}}
                 className="w-full sm:w-64 pl-9 pr-4 py-2 rounded-xl text-xs font-geist bg-muted border border-border text-foreground focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/20 transition-all shadow-sm"
               />
             </div>
@@ -378,7 +406,7 @@ function ListaUsuarios() {
               <thead>
                 <tr className="bg-muted border-b border-border">
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Identidade</th>
-                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Acesso Global</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">{identityAdminEnabled?"Papel legado":"Acesso Global"}</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Tenant (Escola)</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Último acesso</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight text-right">Comandos</th>
@@ -396,16 +424,20 @@ function ListaUsuarios() {
                   </tr>
                 )}
 
-                {!loading && filteredUsers.map((u) => {
+                {!loading && visibleUsers.map((u) => {
                   const isEditing = editingId === u.id;
                   const isSaving  = saving === u.id;
+                  const memberships=authorityReady?grantsByUser.get(u.id)??[]:[];
+                  // Legacy role edits are not a writer for managed authority.
+                  const managed=authorityReady&&managedUsers.includes(u.id);
+                  const integrated=identityAdminEnabled&&!isFormationRole(u.role)&&!isFormationRole(u.papel_escola);
 
                   return (
                     <tr key={u.id} className="hover:bg-muted/80 transition-colors group">
                       
                       {/* Identidade */}
                       <td className="py-4 px-6">
-                        {isEditing ? (
+                        {isEditing && !integrated ? (
                           <div className="space-y-2">
                             <input type="text" value={editForm.nome || ""} onChange={e => setEditForm({...editForm, nome: e.target.value})} className={inputCls} placeholder="Nome" />
                             <input type="email" value={editForm.email || ""} onChange={e => setEditForm({...editForm, email: e.target.value})} className={inputCls} placeholder="Email" />
@@ -480,7 +512,9 @@ function ListaUsuarios() {
                         ) : (
                           <div>
                             <p className="text-foreground font-medium">{u.escola_nome || <span className="text-muted-foreground italic">Sem Tenant</span>}</p>
-                            <p className="text-xs text-muted-foreground uppercase tracking-wider mt-0.5">{PAPEL_LABEL[u.papel_escola ?? ""] ?? "N/A"}</p>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider mt-0.5">{PAPEL_LABEL[u.papel_escola ?? ""] ?? "N/A"}{identityAdminEnabled?" · Papel legado":""}</p>
+                            {identityAdminEnabled&&memberships.map(m=><div key={m.id} className="mt-2 rounded-xl border border-border p-2 space-y-1"><div className="text-xs font-medium">{m.school_name} · {identityStates[m.state]}</div><AuthorityRoleSummary assignments={m.assignments}/><Button variant="outline" size="sm" onClick={()=>setEditor({user:u,member:m.id})}><Eye/>Ver perfil</Button></div>)}
+                            {identityAdminEnabled&&!authorityReady&&<p className="mt-1 text-xs text-muted-foreground">{grantsError?"Autoridade indisponível":"A consultar atribuições…"}</p>}
                           </div>
                         )}
                       </td>
@@ -507,12 +541,12 @@ function ListaUsuarios() {
                             </button>
                           </div>
                         ) : (
-                          <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => handleEdit(u)} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Editar Perfil">
+                          <div className="flex justify-end gap-2 transition-opacity">
+                            <button disabled={!integrated&&identityAdminEnabled&&(!authorityReady||managed)} onClick={() => integrated?setEditor({user:u}):handleEdit(u)} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Editar Perfil">
                               <Pencil className="w-4 h-4" />
-                              <span className="hidden md:inline text-xs font-semibold">Editar</span>
+                              <span className="hidden md:inline text-xs font-semibold">{integrated?"Gerir":"Editar"}</span>
                             </button>
-                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
+                            {!integrated&&<><button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
@@ -520,10 +554,10 @@ function ListaUsuarios() {
                               <Mail className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reenviar</span>
                             </button>
-                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
+                            <button disabled={identityAdminEnabled&&(!authorityReady||managed)} onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
                               <Trash2 className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Remover</span>
-                            </button>
+                            </button></>}
                           </div>
                         )}
                       </td>
@@ -537,6 +571,8 @@ function ListaUsuarios() {
       </div>
 
       </div>
+      {!(workspace&&editor)&&identityAdminEnabled&&filteredUsers.length>25&&<div className="flex justify-between items-center gap-2 py-3 text-sm"><Button variant="outline" disabled={authorityPage<=1} onClick={()=>setAuthorityPage(p=>p-1)}><ChevronLeft/>Anterior</Button><span>Página {authorityPage} de {Math.ceil(filteredUsers.length/25)}</span><Button variant="outline" disabled={authorityPage*25>=filteredUsers.length} onClick={()=>setAuthorityPage(p=>p+1)}>Seguinte<ChevronRight/></Button></div>}
+      {editor&&<GlobalProfileEditor key={editor.user.id} userId={editor.user.id} name={editor.user.nome??"Utilizador"} initialMember={editor.member} inline={!!workspace} onClose={()=>setEditor(null)} onSaved={profile=>{setUsuarios(prev=>prev.map(u=>u.id===editor.user.id?{...u,...profile}:u));}} onLegacyEdit={authorityReady&&!managedUsers.includes(editor.user.id)?()=>{const user=usuarios.find(u=>u.id===editor.user.id)??editor.user;setEditor(null);handleEdit(user);}:undefined}/>}
       {/* ── Modal Reset Senha (Isolado e Crítico) ── */}
       {resetUser && (
         <div className={workspace ? "flex justify-center py-4" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"}>

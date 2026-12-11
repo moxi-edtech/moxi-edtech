@@ -96,6 +96,7 @@ export default function AppShell({
   canManageConnect = false,
   canManageSecretaries = false,
   showAcademicYearRollover = false,
+  identityAdminReadEnabled = false,
   showPreviousAcademicYear = false,
   directionScope = null,
   canPrepareClasses = false,
@@ -106,6 +107,7 @@ export default function AppShell({
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
   showAcademicYearRollover?: boolean;
+  identityAdminReadEnabled?: boolean;
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
   canPrepareClasses?: boolean;
@@ -264,6 +266,14 @@ export default function AppShell({
       isAcademicSidebarItemVisible(item, showAcademicYearRollover, showPreviousAcademicYear)
     );
     
+    if (navRole === "superadmin" && identityAdminReadEnabled) {
+      items = items.map(item => item.href === "/super-admin/usuarios"
+        ? {href:"/super-admin/identidades",label:"Identidades",icon:"ShieldCheck",children:[
+          {href:"/super-admin/identidades",label:"Identidades e acessos"},
+          {href:"/super-admin/usuarios",label:"Utilizadores"},
+        ]} : item);
+    }
+
     if (
       navRole === "admin" ||
       navRole === "operacoes" ||
@@ -325,7 +335,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, identityAdminReadEnabled]);
 
   useEffect(() => {
     if (!navEscolaId || staleDirectionScope) return;

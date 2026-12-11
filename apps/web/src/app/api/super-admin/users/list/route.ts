@@ -1,3 +1,5 @@
+import {parseGlobalProfileContext,parseProfileHistory} from "@/lib/institutional-access/super-admin-profile"
+import {identityUuid,parseIdentityDirectory,parseIdentityGrants} from "@/lib/institutional-access/identity-admin"
 import { NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import type { Database } from '~types/supabase'
@@ -48,6 +50,45 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
     }
 
+    const params=new URL(request.url).searchParams
+    if(params.has("authorityUsers")||params.has("authorityMember")||params.has("profileHistory")||params.has("profileContext")){
+      if(process.env.KLASSE_IDENTITY_ADMIN_READ!=="true")
+        return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
+      const rpc=s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>}
+      if(params.has("profileContext")){
+        const target=params.get("profileContext")
+        if(!identityUuid(target))return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400})
+        const {data,error}=await rpc.rpc("klasse_identity_admin_profile_context",{p_user:target})
+        const profile=error?null:parseGlobalProfileContext(data,target)
+        if(!profile)return NextResponse.json({ok:false,error:"Perfil indisponível"},{status:error?.code==="42501"?403:error||data?503:404})
+        return NextResponse.json({ok:true,profile},{headers:{"Cache-Control":"private, no-store"}})
+      }
+      if(params.has("profileHistory")){
+        const user=params.get("profileHistory")
+        if(!identityUuid(user))return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400})
+        const {data,error}=await rpc.rpc("klasse_identity_admin_profile_history",{p_user:user})
+        const history=error?null:parseProfileHistory(data,user)
+        if(!history)return NextResponse.json({ok:false,error:"Histórico indisponível"},{status:error?.code==="42501"?403:503})
+        return NextResponse.json({ok:true,history},{headers:{"Cache-Control":"private, no-store"}})
+      }
+      if(params.has("authorityMember")){
+        const member=params.get("authorityMember"),school=params.get("school")
+        if(!identityUuid(member)||!identityUuid(school))return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400})
+        const {data,error}=await rpc.rpc("klasse_identity_admin_directory",{p_school:school,p_portal:"superadmin",p_member:member})
+        const directory=error?null:parseIdentityDirectory(data,school,"superadmin",member)
+        if(!directory)return NextResponse.json({ok:false,error:"Perfil indisponível"},{status:error?.code==="42501"?403:503})
+        return NextResponse.json({ok:true,directory},{headers:{"Cache-Control":"private, no-store"}})
+      }
+      const raw=params.get("authorityUsers")??""
+      if(raw.length>925)return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400})
+      const users=Array.from(new Set(raw.split(",")))
+      if(users.length>25||!users.every(identityUuid))return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400})
+      const {data,error}=await rpc.rpc("klasse_identity_admin_user_grants",{p_users:users})
+      const grants=error?null:parseIdentityGrants(data,users)
+      if(!grants)return NextResponse.json({ok:false,error:"Atribuições indisponíveis"},{status:error?.code==="42501"?403:503})
+      return NextResponse.json({ok:true,...grants},{headers:{"Cache-Control":"private, no-store"}})
+    }
+
     // Chama a RPC SECURITY DEFINER para validar o papel sem precisar de service_role no TS
     const { data: isSuperAdmin, error: authError } = await s.rpc('check_super_admin_role')
 
@@ -69,6 +110,8 @@ export async function GET(request: Request) {
       'formacao_financeiro',
       'formador',
     ])
+
+    if(process.env.KLASSE_IDENTITY_ADMIN_READ==="true") for(const role of ["professor","diretor","diretor_geral","diretor_pedagogico","admin_escola","staff_admin","admin_secretaria"]) allowedRoles.add(role)
 
     const isMissingColumn = (err: any) => {
       const msg = err?.message as string | undefined

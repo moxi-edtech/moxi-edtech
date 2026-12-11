@@ -7,12 +7,20 @@ import { recordAuditServer } from '@/lib/audit'
 import { sanitizeEmail } from '@/lib/sanitize'
 import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
+import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { changeIdentityLifecycle } from '@/lib/institutional-access/identity-lifecycle'
 
-const BodySchema = z.object({
+export const dynamic = 'force-dynamic'
+const noStore = { 'Cache-Control': 'private, no-store' }
+const BodySchema = z.union([z.object({
   email: z.string().email(),
   ativo: z.boolean(),
   papel: schoolStaffPapelSchema.optional(),
-})
+}).strict(), z.object({
+  mode: z.literal('institutional'), userId: z.string().uuid(),
+  action: z.enum(['suspend','close','reactivate']), operationId: z.string().uuid(),
+  reason: z.string().trim().min(5).max(500),
+}).strict()])
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id: escolaId } = await context.params
@@ -21,13 +29,30 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const parse = BodySchema.safeParse(json)
     if (!parse.success) return NextResponse.json({ ok: false, error: parse.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
 
-    const { email, papel, ativo } = parse.data
-
     // permission check via papel -> permission mapping
     const supabase = await createRouteClient()
     const { data: userRes } = await supabase.auth.getUser()
     const requesterId = userRes?.user?.id
     if (!requesterId) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
+
+    if ('mode' in parse.data) {
+      if (process.env.KLASSE_IDENTITY_LIFECYCLE !== 'true')
+        return NextResponse.json({ok:false,error:'Operação indisponível.'},{status:404,headers:noStore})
+      // Context only. SQL checks live session/delegation and mutates the
+      // membership atomically. No Auth admin job or legacy writer fallback.
+      const schoolId = await resolveEscolaIdForUser(supabase,requesterId,escolaId)
+      if (!schoolId) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403,headers:noStore})
+      try {
+        const result = await changeIdentityLifecycle(supabase as unknown as Parameters<typeof changeIdentityLifecycle>[0],{
+          schoolId,targetId:parse.data.userId,action:parse.data.action,
+          operationId:parse.data.operationId,reason:parse.data.reason,
+        })
+        return NextResponse.json({ok:true,...result},{headers:noStore})
+      } catch {
+        return NextResponse.json({ok:false,error:'Não foi possível alterar o vínculo.'},{status:403,headers:noStore})
+      }
+    }
+    const { email, papel, ativo } = parse.data
 
     const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaId)
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})

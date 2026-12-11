@@ -83,6 +83,15 @@ assert code==200 and res["membership_role"]=="secretaria" and res["school_id"]==
 assert set(res["capabilities"])=={"dashboard.read","operations.summary"} and res["approved_route_templates"]==[]
 code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b})
 assert code==200 and res is None,(code,res)
+# Same RPC, explicit backend context. No client-provided subject or role claim.
+for jwt, roles, expected in ((target_token,["admin"],False),(target_token,["secretaria"],True),(token,["admin"],True),(token,["financeiro"],True)):
+    code,res=rpc("klasse_institutional_membership_context",jwt,{"p_school":a,"p_context_only":True,"p_roles":roles})
+    assert code==200 and res["role_allowed"] is expected and res["global_actor"] is False and res["profile_role"] is None,(code,res)
+code,res=rpc("klasse_institutional_membership_context",target_token,{"p_school":b,"p_context_only":True,"p_roles":["secretaria"]})
+assert code==200 and res is None,(code,res)
+code,res=rpc("klasse_institutional_membership_context",super_token,{"p_school":a,"p_context_only":True,"p_roles":["admin"]})
+assert code==200 and res["global_actor"] is True and res["profile_role"]=="super_admin",(code,res)
+deny(*rpc("klasse_institutional_membership_context",anon,{"p_school":a,"p_context_only":True,"p_roles":["admin"]}))
 print("PASS institutional authority with a signed JWT and exact school membership")
 
 # Both director roles use the existing provisioner and retain the exact
@@ -107,7 +116,10 @@ for index, director_role in enumerate(director_roles):
     director_token=login(email,director_pw)
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
     assert code==200 and res["membership_role"]==director_role,(code,res)
-    assert set(res["capabilities"])=={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
+    expected_caps={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
+    if director_role=="diretor_pedagogico": expected_caps.add("curriculum.manage")
+    assert res["portal"]==("admin" if director_role=="diretor" else "operacoes"),(code,res)
+    assert set(res["capabilities"])==expected_caps
     assert res["approved_route_templates"]==[]
     if director_role=="diretor_pedagogico":
         # Exact JWT, real GoTrue and PostgREST. The fixture intentionally has
@@ -140,6 +152,8 @@ for index, director_role in enumerate(director_roles):
     life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
     deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_actor_id":u},service))
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
+    assert code==200 and res is None,(code,res)
     deny(*rpc("school_staff_lifecycle_v1",service,life_director,service))
     assert sql(f"select papel from public.escola_users where user_id='{director_id}'")==director_role
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
@@ -259,3 +273,166 @@ assert sql(f"select numero_processo from public.alunos where id='{student}'")==p
 sql(f"update public.alunos set acesso_bloqueado=true where id='{student}'")
 deny(*rpc("student_access_identity_v1",service,access,service))
 print("PASS student access identity, scope, pending registration, no fabricated number and idempotent binding")
+
+
+# Identity Core candidate using real signed JWT, live sessions and the
+# installed incremental hardening. Academic tables remain a minimal fixture.
+ia,ib=uid(),uid()
+sql(f"insert into public.escolas(id,nome) values('{ia}','Identity A'),('{ib}','Identity B')")
+actor_email=f"identity-actor-{uuid.uuid4().hex[:12]}@example.invalid"
+target_email=f"identity-target-{uuid.uuid4().hex[:12]}@example.invalid"
+iactor,apw=create(actor_email,ia)
+itarget,tpw=create(target_email,ia)
+sql(f"update public.profiles set role='secretaria' where user_id='{iactor}'; update public.profiles set role='professor' where user_id='{itarget}'; insert into public.escola_users(escola_id,user_id,papel) values('{ia}','{iactor}','secretaria'),('{ia}','{itarget}','professor'),('{ib}','{itarget}','professor')")
+actor_mem=sql(f"select id from public.escola_users where escola_id='{ia}' and user_id='{iactor}'")
+target_mem=sql(f"select id from public.escola_users where escola_id='{ia}' and user_id='{itarget}'")
+other_mem=sql(f"select id from public.escola_users where escola_id='{ib}' and user_id='{itarget}'")
+sql(f"insert into klasse_identity.membership_state(membership_id,state) values('{actor_mem}','active'),('{target_mem}','active'),('{other_mem}','active')")
+sql(f"insert into klasse_identity.domain_transition values('{ia}','academic','shadow'),('{ib}','academic','shadow')")
+sql(f"insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{other_mem}','director_general','school','{iactor}','{uid()}')")
+at=login(actor_email,apw)
+bt=login(target_email,tpw)
+sql(f"insert into public.identity_test_legacy_records values('{ia}'),('{ib}')")
+def legacy_access(token, allowed):
+    for name,body in (("user_has_role_in_school",{"p_escola_id":ia,"p_roles":["professor"]}),
+                      ("has_access_to_escola_fast",{"p_escola_id":ia})):
+        code,res=rpc(name,token,body)
+        assert code==200 and res is allowed,(name,code,res)
+    code,res=http("/rest/v1/identity_test_legacy_records",token,method="GET")
+    assert code==200 and {r["escola_id"] for r in res}==({ia,ib} if allowed else {ib}),(code,res)
+legacy_access(bt,True)
+preview={"p_school":ia,"p_capability":"curriculum.manage"}
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False and res["authoritative"] is False,(code,res)
+until_at=sql("select (clock_timestamp()+interval '30 minutes')::text")
+cmd={"p_school":ia,"p_target":itarget,"p_action":"assign","p_role":"director_pedagogical","p_assignment":None,"p_operation":uid(),"p_reason":"synthetic delegated grant","p_until":until_at}
+deny(*rpc("klasse_identity_change",at,cmd))
+sql(f"insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{actor_mem}','director_pedagogical',clock_timestamp()+interval '1 hour'),('{target_mem}','director_pedagogical',clock_timestamp()+interval '1 hour')")
+deny(*rpc("klasse_identity_change",at,{**cmd,"p_school":ib,"p_operation":uid()}))
+deny(*rpc("klasse_identity_change",at,{**cmd,"p_target":iactor,"p_operation":uid()}))
+code,assignment=rpc("klasse_identity_change",at,cmd)
+assert code==200 and assignment,(code,assignment)
+assert rpc("klasse_identity_change",at,cmd)==(200,assignment)
+code,res=rpc("klasse_identity_preview_batch",bt,{"p_school":ia,"p_capabilities":["curriculum.manage","finance.read","curriculum.manage"]})
+assert code==200 and [x["candidate_allowed"] for x in res]==[True,False,True] and all(x["authoritative"] is False for x in res),(code,res)
+deny(*rpc("klasse_identity_preview",anon,preview))
+deny(*rpc("klasse_identity_preview",service,preview,service))
+# Atomic grant batch over the same writer and live JWT, not a new permission source.
+sql(f"insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{actor_mem}','secretary',clock_timestamp()+interval '1 hour'),('{actor_mem}','teacher',clock_timestamp()+interval '1 hour')")
+batch_until=sql("""select to_char((clock_timestamp()+interval '20 minutes') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')""")
+batch={"p_school":ia,"p_target":itarget,"p_reason":"synthetic reviewed batch","p_grants":[{"role":"secretary","operation_id":uid(),"valid_until":batch_until},{"role":"teacher","operation_id":uid(),"valid_until":batch_until}]}
+bad={**batch,"p_grants":[batch["p_grants"][0],{**batch["p_grants"][1],"role":"finance"}]}
+deny(*rpc("klasse_identity_assign_batch",at,bad))
+assert sql(f"select count(*) from klasse_identity.assignments where operation_id='{batch['p_grants'][0]['operation_id']}'")=="0"
+deny(*rpc("klasse_identity_assign_batch",service,batch,service))
+code,res=rpc("klasse_identity_assign_batch",at,batch)
+assert code==200 and res["authoritative"] is False and len(res["grants"])==2,(code,res)
+assert rpc("klasse_identity_assign_batch",at,batch)==(code,res)
+for grant in res["grants"]:
+    revoke={**cmd,"p_action":"revoke","p_role":grant["role"],"p_assignment":grant["assignment_id"],"p_operation":uid(),"p_until":None}
+    code,result=rpc("klasse_identity_change",at,revoke)
+    assert code==200 and result==grant["assignment_id"],(code,result)
+print("PASS real JWT atomic grant batch, rollback, retry and canonical revocation")
+suspend={**cmd,"p_action":"suspend","p_role":None,"p_operation":uid(),"p_reason":"local synthetic suspension","p_until":None}
+code,res=rpc("klasse_identity_change",at,suspend)
+assert code==200 and res is None,(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+assert sql(f"select revoked_at is not null from klasse_identity.delegations where membership_id='{target_mem}'")=="t"
+legacy_access(bt,False)
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+other={"p_school":ib,"p_capability":"academic.summary"}
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+# Recover only the membership using the authenticated authority writer.
+# The original JWT must remain valid in B and unusable in A, even after
+# an explicit new grant. No Auth ban, membership deletion or snapshot replay.
+recover={"p_school":ia,"p_target":itarget,"p_action":"reactivate","p_operation":uid(),"p_reason":"reviewed institutional recovery"}
+deny(*rpc("klasse_identity_lifecycle",service,recover,service))
+code,res=rpc("klasse_identity_lifecycle",at,recover)
+assert code==200 and res["authority_restored"] is False and res["reauthentication_required"] is True,(code,res)
+assert rpc("klasse_identity_lifecycle",at,recover)==(code,res)
+assert sql(f"select state='active' and legacy_blocked from klasse_identity.membership_state where membership_id='{target_mem}'")=="t"
+assert sql(f"select count(*) from klasse_identity.assignments where membership_id='{target_mem}' and revoked_at is null and superseded_at is null")=="0"
+assert sql(f"select count(*) from klasse_identity.delegations where membership_id='{target_mem}' and revoked_at is null")=="0"
+code,res=rpc("klasse_institutional_membership_context",bt,{"p_school":ia,"p_context_only":True,"p_roles":None})
+assert code==200 and res is None,(code,res)
+fresh_identity_token=login(target_email,tpw)
+legacy_access(fresh_identity_token,False)
+code,res=rpc("klasse_identity_preview",fresh_identity_token,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+new_grant={**cmd,"p_operation":uid(),"p_reason":"explicit role after recovery"}
+code,res=rpc("klasse_identity_change",at,new_grant)
+assert code==200 and res,(code,res)
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+code,res=rpc("klasse_identity_preview",fresh_identity_token,preview)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+print("PASS authenticated recovery: no restored authority, fresh session required locally, other school preserved")
+legacy_access(fresh_identity_token,False)
+print("PASS legacy revocation: signed JWT role/access helpers and dependent RLS remain denied after recovery and explicit new grant")
+sql(f"delete from auth.sessions where user_id='{itarget}'")
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==403 and res.get("message")=="SESSION_REVOKED",(code,res)
+assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="4"
+# Existing canonical service writer refuses to delete or rewrite a managed
+# membership before lifecycle cutover. No shadow grant is used as permission.
+legacy_manager_email=f"identity-legacy-{uuid.uuid4().hex[:12]}@example.invalid"
+legacy_manager,_=create(legacy_manager_email,ia)
+sql(f"update public.profiles set role='admin' where user_id='{legacy_manager}'; insert into public.escola_users(escola_id,user_id,papel) values('{ia}','{legacy_manager}','admin')")
+for action in ("update","deactivate","activate"):
+    code,res=rpc("school_staff_lifecycle_v1",service,{"p_actor_id":legacy_manager,"p_escola_id":ia,"p_email":actor_email,"p_action":action,"p_papel":"secretaria" if action=="update" else None},service)
+    assert code>=400 and res.get("message")=="IDENTITY_LIFECYCLE_TRANSITION_REQUIRED",(code,res)
+assert sql(f"select count(*) from public.escola_users where id='{actor_mem}'")=="1"
+print("PASS Identity Core real JWT delegation, batch, local suspension, revoked session and audit")
+
+# Identity Admin read-plane: distinct opt-in, not business shadow authority.
+directory={"p_school":ia,"p_portal":"operacoes"}
+deny(*rpc("klasse_identity_admin_directory",at,directory))
+sql(f"insert into klasse_identity.domain_transition values('{ia}','identity_admin','read_only')")
+deny(*rpc("klasse_identity_admin_directory",at,directory))
+sql(f"insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{actor_mem}','director_general','school','{iactor}','{uid()}'),('{actor_mem}','director_pedagogical','school','{iactor}','{uid()}'),('{target_mem}','finance','school','{iactor}','{uid()}')")
+code,res=rpc("klasse_identity_admin_directory",at,directory)
+assert code==200 and res["scope"]=="all" and res["authoritative"] is False,(code,res)
+assert target_mem in [m["id"] for m in res["members"]],(code,res)
+code,res=rpc("klasse_identity_admin_directory",at,{**directory,"p_portal":"admin","p_member":target_mem})
+assert code==200 and res["scope"]=="academic" and len(res["members"])==1,(code,res)
+assert all(a["role"]!="Financeiro" for a in res["members"][0]["assignments"]),res
+code,res=rpc("klasse_identity_admin_directory",at,{**directory,"p_member":other_mem})
+assert code==200 and res["members"]==[],(code,res)
+deny(*rpc("klasse_identity_admin_directory",at,{**directory,"p_school":ib}))
+deny(*rpc("klasse_identity_admin_directory",at,{**directory,"p_portal":"superadmin"}))
+deny(*rpc("klasse_identity_admin_overview",at,{}))
+deny(*rpc("klasse_identity_admin_directory",anon,directory))
+deny(*rpc("klasse_identity_admin_directory",service,directory,service))
+code,res=rpc("klasse_identity_admin_overview",super_token,{})
+assert code==200 and res["schools"]==1 and res["active_identities"]==2,(code,res)
+code,res=rpc("klasse_identity_admin_user_grants",super_token,{"p_users":[itarget]})
+assert code==200 and [m["school_id"] for m in res["memberships"]]==[ia],(code,res)
+# Real signed JWT + existing profile RLS: personal edit must preserve all
+# institutional links and authority. No service-role writer.
+code,ctx=rpc("klasse_identity_admin_profile_context",super_token,{"p_user":itarget})
+assert code==200 and ctx["user_id"]==itarget and len(ctx["memberships"])==2,(code,ctx)
+assert [m["school_id"] for m in ctx["memberships"] if m["authority_read"]]==[ia],ctx
+deny(*rpc("klasse_identity_admin_profile_context",at,{"p_user":itarget}))
+profile_cmd={"p_user":itarget,"p_name":"Synthetic Updated","p_phone":"923000123","p_expected_name":ctx["name"],"p_expected_phone":ctx["phone"]}
+deny(*rpc("klasse_identity_admin_update_profile",at,profile_cmd))
+deny(*rpc("klasse_identity_admin_update_profile",anon,profile_cmd))
+deny(*rpc("klasse_identity_admin_update_profile",service,profile_cmd,service))
+code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
+assert code==200 and res["nome"]=="Synthetic Updated" and res["telefone"]=="923000123",(code,res)
+code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
+assert code==409 or (code>=400 and res.get("message")=="IDENTITY_PROFILE_CONFLICT"),(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+assert sql(f"select role::text from public.profiles where user_id='{itarget}'")=="professor"
+print("PASS signed JWT personal profile update: global only, RLS, optimistic conflict and two memberships retained")
+sql(f"update klasse_identity.assignments set revoked_at=clock_timestamp() where membership_id='{actor_mem}' and role_code='director_general'")
+deny(*rpc("klasse_identity_admin_directory",at,directory))
+code,res=rpc("klasse_identity_admin_access",at,{"p_school":ia,"p_portal":"admin"})
+assert code==200 and res is True,(code,res)
+sql(f"delete from auth.sessions where user_id='{iactor}'")
+deny(*rpc("klasse_identity_admin_directory",at,{**directory,"p_portal":"admin"}))
+print("PASS signed JWT Identity Admin read-plane isolation, academic projection, opt-in, revocation")

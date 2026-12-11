@@ -9,6 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // only with their own server/RPC/RLS authorization.
 export const DIRECTOR_LANDING = "/direccao";
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
+  if ((suffix === "/operacoes/gestao-acessos" || suffix === "/admin/gestao-acessos") && isDirectorRole(role)) return true;
   if(role==="diretor_pedagogico" && (suffix==="/admin/dashboard" || suffix==="/admin/dashboard/" || suffix==="/admin/notas" || suffix==="/admin/notas/")) return true;
   return suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
 }

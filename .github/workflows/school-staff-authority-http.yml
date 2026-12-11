@@ -5,6 +5,15 @@ on:
       - 'supabase/migrations/2028012600*school_staff*.sql'
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
+      - 'supabase/ops/candidates/institutional_membership_authority.sql'
+      - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/candidates/identity_assignment_batch.sql'
+      - 'supabase/ops/candidates/identity_staff_lifecycle_fence.sql'
+      - 'supabase/ops/candidates/identity_legacy_revocation.sql'
+      - 'supabase/ops/candidates/identity_admin_read.sql'
+      - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
+      - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
+      - 'supabase/ops/tests/identity_core_http_fixture.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
       - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
       - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
@@ -36,6 +45,11 @@ on:
       - 'apps/web/src/app/api/secretaria/alunos/**'
       - 'apps/web/src/app/api/escolas/**/usuarios/**'
       - 'apps/web/src/lib/auth/resolve-school-staff-access.ts'
+      - 'apps/web/src/lib/auth/k12-school-authority.ts'
+      - 'apps/web/src/lib/authz.ts'
+      - 'apps/web/src/lib/api/assertEscolaAccessAndPermissions.ts'
+      - 'apps/web/src/lib/portalAccess.ts'
+      - 'apps/web/src/lib/escola/disciplinas.ts'
       - '.github/workflows/school-staff-authority-http.yml'
   workflow_dispatch:
 permissions:
@@ -61,8 +75,9 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/school-staff-http"
           cd "$RUNNER_TEMP/school-staff-http"
+          if test -f supabase/config.toml; then supabase stop --no-backup; fi
           supabase init
-          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/; s/5432([0-9])/5532\1/g' supabase/config.toml
           supabase start
       - name: Install fixture and exact forward candidates (no historical replay)
         run: |
@@ -70,6 +85,8 @@ jobs:
           cd "$RUNNER_TEMP/school-staff-http"
           db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_fixture.sql"
+          sed -n '/^CREATE OR REPLACE FUNCTION public.safe_auth_uid()/,/^\$\$;/p' "$GITHUB_WORKSPACE/supabase/migrations/20260310000024_update_safe_auth_uid.sql" | psql "$db" -X -v ON_ERROR_STOP=1
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280111000000_password_rotation_authority.sql"
           for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql 20280126000400_student_access_identity_reconciliation.sql 20280126000500_student_registration_pending_conflict.sql; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$migration"
@@ -78,6 +95,13 @@ jobs:
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_membership_authority.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_core_http_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_assignment_batch.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_staff_lifecycle_fence.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

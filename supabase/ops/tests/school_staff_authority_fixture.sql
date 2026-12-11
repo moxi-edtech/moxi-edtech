@@ -30,10 +30,8 @@ CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql SEC
 CREATE FUNCTION public.current_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT (auth.jwt()->'raw_app_meta_data'->>'escola_id')::uuid $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT coalesce((auth.jwt()->'app_metadata'->>'escola_id')::uuid,(SELECT p.current_escola_id FROM public.profiles p WHERE p.user_id=auth.uid())) $$;
 CREATE FUNCTION public.get_my_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT escola_id FROM public.profiles WHERE user_id=auth.uid() $$;
-CREATE FUNCTION public.user_has_role_in_school(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT public.check_super_admin_role() OR EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_escola_id AND e.user_id=auth.uid()
- AND (e.papel=ANY(p_roles) OR (e.papel='admin_financeiro' AND p_roles && ARRAY['admin','admin_escola','staff_admin','secretaria','financeiro'])))
-$$;
+-- Bootstrap dependency: replaced by the exact deployed SQL before validation.
+CREATE FUNCTION public.user_has_role_in_school(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT false $$;
 ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.escola_administradores ENABLE ROW LEVEL SECURITY;

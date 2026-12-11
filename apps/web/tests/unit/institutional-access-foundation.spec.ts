@@ -212,3 +212,11 @@ test("class creation and editing are delegated as exact academic capabilities",(
  for(const missing of [...assignments,"classes.create","classes.edit"])assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
  for(const forbidden of ["staff.manage","finance.read","access.manage"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
 });
+
+test("Identity Admin entry points require an exact director role and exact path",()=>{
+ for (const role of ["diretor","diretor_pedagogico"]) {
+  for (const path of ["/operacoes/gestao-acessos","/admin/gestao-acessos"]) assert.equal(isDirectorSchoolPath(path,role),true);
+  for (const path of ["/operacoes/gestao-acessos/extra","/admin/gestao-acessos-extra","/operacoes/dashboard","/operacoes/funcionarios"]) assert.equal(isDirectorSchoolPath(path,role),false);
+ }
+ assert.equal(isDirectorSchoolPath("/admin/gestao-acessos","secretaria"),false);
+});

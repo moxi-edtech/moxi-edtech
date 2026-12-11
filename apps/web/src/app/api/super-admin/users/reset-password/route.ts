@@ -4,6 +4,7 @@ import { recordAuditServer } from '@/lib/audit'
 import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLimit'
+import { identityUuid } from '@/lib/institutional-access/identity-admin'
 
 const SUPER_ADMIN_USERS_RESET_PASSWORD_MAX_JSON_BYTES = 64 * 1024 // 64KB
 
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
     }) as Record<string, unknown>
     const userId = String(body?.userId || '')
     const providedPassword = String(body?.tempPassword || body?.password || '').trim()
+    const identityRecovery=body.mode==='identity_recovery'
     if (!userId) return NextResponse.json({ ok: false, error: 'userId ausente' }, { status: 400 })
 
     const s = await supabaseServer()
@@ -30,6 +32,23 @@ export async function POST(request: Request) {
     const role = rows?.[0]?.role as string | undefined
     if (!isSuperAdminRole(role)) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
+    }
+
+    if(identityRecovery){
+      if(process.env.KLASSE_IDENTITY_ADMIN_READ!=="true"||!identityUuid(userId)||providedPassword)
+        return NextResponse.json({ok:false,error:"Pedido de recuperação inválido"},{status:400})
+      const rpc=s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>}
+      const result=await rpc.rpc("klasse_identity_admin_profile_context",{p_user:userId})
+      const target=result.data as {user_id?:unknown;formation_link?:unknown;email?:unknown;security?:{auth_present?:unknown}}|null
+      if(result.error||target?.user_id!==userId||target.formation_link!==false||target.security?.auth_present!==true)
+        return NextResponse.json({ok:false,error:"Recuperação indisponível para esta identidade."},{status:result.error?.code==="42501"?403:409})
+      const auth=await callAuthAdminJob(request,"getUserById",{userId}) as {user?:{id?:string;email?:string}}
+      const email=auth.user?.email?.trim().toLowerCase()
+      if(auth.user?.id!==userId||!email||typeof target.email!=="string"||target.email.trim().toLowerCase()!==email)
+        return NextResponse.json({ok:false,error:"O e-mail do perfil e a identidade de autenticação precisam de reconciliação."},{status:409})
+      const {error}=await s.auth.resetPasswordForEmail(email,{redirectTo:`${new URL(request.url).origin}/reset-password`})
+      if(error)return NextResponse.json({ok:false,error:"Não foi possível solicitar a recuperação."},{status:400})
+      return NextResponse.json({ok:true},{headers:{"Cache-Control":"private, no-store"}})
     }
 
     const { data: target } = await s
