@@ -1172,6 +1172,20 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           }
         }
 
+        // The old Admin entry remains an alias for the operational composite
+        // roles, but not for the pedagogical legacy administrators.
+        if (!isApi && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/") &&
+            (tenant.role==="admin_financeiro"||tenant.role==="admin_secretaria")) {
+          const fresh=await resolveFreshAuthContext(request,response);
+          if (!fresh || fresh.escolaId!==resolved.id || fresh.role!==tenant.role)
+            return finalizeResponse(request,createForbiddenResponse(response,false),allowedOrigin);
+          const dest=request.nextUrl.clone();
+          dest.pathname=`/escola/${resolved.slug}/operacoes/dashboard`;
+          const redirected=NextResponse.redirect(dest,307);
+          applyResponseCookies(response,redirected);
+          return finalizeResponse(request,redirected,allowedOrigin);
+        }
+
         // The cookie selects a route; the director layout still checks the
         // live institutional RPC on every server render. Do not admit a
         // director to generic admin, finance or operations pages.
@@ -1179,9 +1193,18 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           const fresh = await resolveFreshAuthContext(request, response);
           if (!fresh || fresh.escolaId !== resolved.id ||
               (isDirectorRole(tenant.role) && !isDirectorRole(fresh.role)) ||
-              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix)) ||
+              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix,fresh.role)) ||
               (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
             return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
+          }
+          if (fresh.role==="diretor_pedagogico" && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/")) {
+            // Keep the verified institutional server guard and curriculum
+            // writer. Never enter the generic administrator layout.
+            const target=request.nextUrl.clone();
+            target.pathname=`/escola/${resolved.id}/direccao`;
+            const rewrite=NextResponse.rewrite(target);
+            applyResponseCookies(response,rewrite);
+            return finalizeResponse(request,rewrite,allowedOrigin);
           }
         }
 

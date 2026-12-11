@@ -116,7 +116,7 @@ test("director identities do not inherit the legacy administration permission ma
   assert.equal(hasPermission(role,"criar_usuario"),false);
   assert.equal(hasPermission(role,"visualizar_financeiro"),false);
   assert.equal(roleMatchesAllowedRoles(role,["admin","admin_escola","financeiro"]),false);
-  assert.equal(getDefaultK12PortalPathForRole(role,"zinga"),"/escola/zinga/direccao");
+  assert.equal(getDefaultK12PortalPathForRole(role,"zinga"),role==="diretor_pedagogico"?"/escola/zinga/admin/dashboard":"/escola/zinga/direccao");
  }
 });
 test("director navigation is exact, scoped, and does not use generic admin items",()=>{
@@ -128,4 +128,10 @@ test("director navigation is exact, scoped, and does not use generic admin items
  assert.deepEqual(directorNavigation(null,"s","u"),[]);
  assert.equal(isDirectorSchoolPath("/direccao"),true);
  for(const path of ["/admin/dashboard","/operacoes/financeiro","/financeiro","/direccao-extra","/direccao/unknown"]) assert.equal(isDirectorSchoolPath(path),false);
+});
+
+test("only the exact pedagogical director landing aliases the guarded workspace",()=>{
+ assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor_pedagogico"),true);
+ for(const path of ["/admin/dashboard/extra","/admin/notas","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
+ assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),false);
 });

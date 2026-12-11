@@ -24,7 +24,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const allowed = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;
-  if (canManage) items.push({href:`/escola/${escolaId}/direccao#curriculo`,label:"Currículo",icon:"BookOpen"});
+  if (canManage) items.push({href:`${items[0].href}#curriculo`,label:"Currículo",icon:"BookOpen"});
   const searchValue = (await searchParams).disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
@@ -36,7 +36,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
       return query;
     })(),
   ]) : null;
-  const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção pedagógica";
+  const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Pedagógico";
 
   return <div className="min-h-screen bg-background md:flex">
     <div className="hidden md:block"><Sidebar items={items} portalTitle={title}/></div>

@@ -8,12 +8,13 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact routes, not a prefix grant. Additional domain routes are introduced
 // only with their own server/RPC/RLS authorization.
 export const DIRECTOR_LANDING = "/direccao";
-export function isDirectorSchoolPath(suffix: string): boolean {
+export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
+  if(role==="diretor_pedagogico" && (suffix==="/admin/dashboard" || suffix==="/admin/dashboard/")) return true;
   return suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
 }
 
 export function directorNavigation(authority: InstitutionalAuthority | null, schoolId: string, userId: string): NavItem[] {
   if (!authority || authority.schoolId !== schoolId || authority.userId !== userId ||
       !isDirectorRole(authority.membershipRole) || !authority.capabilities.includes("dashboard.read")) return [];
-  return [{href: `/escola/${schoolId}/direccao`, label: "Direcção", icon: "LayoutDashboard"}];
+  return [{href: `/escola/${schoolId}${authority.membershipRole==="diretor_pedagogico"?"/admin/dashboard":"/direccao"}`, label: "Dashboard", icon: "LayoutDashboard"}];
 }

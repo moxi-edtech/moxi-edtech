@@ -93,12 +93,12 @@ test("shared layout wires the exact authenticated school membership into the rea
   assert.match(shell, /setUserScope\(session\?\.user.id \?\? null\)/);
 });
 
-test("presentation does not change module receiving or assistant eligibility", () => {
+test("direction keeps module receiving and assistant eligibility while Pedagógico excludes them", () => {
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
   assert.match(shell, /const moduleRole = resolvePortalNavigationRole\(safePathname, inferredRole, null, null\)/);
   assert.match(shell, /showReceivingBadge = !staleDirectionScope && \(moduleRole === "secretaria"/);
   assert.match(shell, /activeReceivingModal && \(moduleRole==="secretaria"/);
-  assert.match(shell, /const aiAccessRole = staleDirectionScope \? null : moduleRole/);
+  assert.match(shell, /const aiAccessRole = staleDirectionScope \? null : navRole === "admin" \? null : moduleRole/);
 });
 test("an in-place actor change invalidates the old server scope before rendering the shell", () => {
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");

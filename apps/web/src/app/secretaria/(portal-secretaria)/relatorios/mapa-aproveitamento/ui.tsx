@@ -23,7 +23,7 @@ type ApiData = {
   report?: { colunas: Coluna[]; linhas: Linha[] } | null;
 };
 
-export default function MapaAproveitamentoClient() {
+export default function MapaAproveitamentoClient({escolaId}:{escolaId?:string}={}) {
   const [turmaId, setTurmaId] = useState("");
   const [periodoId, setPeriodoId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -49,6 +49,7 @@ export default function MapaAproveitamentoClient() {
     setError(null);
 
     const params = new URLSearchParams();
+    if(escolaId)params.set("escola_id",escolaId);
     if (incluirDados && turmaId) params.set("turma_id", turmaId);
     if (incluirDados && periodoId) params.set("periodo_letivo_id", periodoId);
 

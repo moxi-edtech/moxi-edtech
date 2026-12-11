@@ -4,7 +4,7 @@ import { provaAccess } from "@/lib/provas/access";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 /** Portal entry points share the same authorized workspace, not another document engine. */
-export default async function ProvasPortalPage({escolaParam,portal}:{escolaParam:string;portal:"secretaria"|"operacoes"}){
+export default async function ProvasPortalPage({escolaParam,portal}:{escolaParam:string;portal:"secretaria"|"operacoes"|"admin"}){
  const access=await provaAccess(escolaParam);
  if(!access.ok||!access.distribute)notFound();
  const printOnly=!access.admin;

@@ -1,7 +1,7 @@
 // apps/web/src/components/layout/escola-admin/KpiSection.tsx
 "use client";
 
-import { UsersRound, Users, UserCheck, Wallet, AlertCircle } from "lucide-react";
+import { UsersRound, Users, UserCheck, Wallet, AlertCircle, ClipboardCheck } from "lucide-react";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { useState } from "react";
 import Link from "next/link";
@@ -67,10 +67,8 @@ export default function KpiSection({
   mode = "admin",
   loading = false,
   error,
-  setupStatus,
   operationalSnapshot,
   academicYearId,
-  financeiroHref,
   portalBase = "admin",
   alunoSeries,
 }: Props) {
@@ -104,10 +102,8 @@ export default function KpiSection({
   }
 
   const s = stats ?? { turmas: 0, alunos: 0, professores: 0, avaliacoes: 0 };
-  const { turmasOk } = setupStatus;
 
   const portalHref = (path: string) => buildPortalHref(escolaParam, `/${portalBase}/${path}`);
-  const financeHref = financeiroHref ?? buildPortalHref(escolaParam, "/financeiro");
   const overdueHref = buildFinancialWorkspaceHref(escolaParam, "cobrancas", "/operacoes/dashboard", academicYearId);
   const op = operationalSnapshot ?? {
     mensalidadesPendentes: 0,
@@ -122,7 +118,7 @@ export default function KpiSection({
   };
   const propinasDisponiveis = Boolean(operationalSnapshot) && operationalSnapshot?.mensalidadesStatusDisponivel !== false;
   const alunosChartData = toChartData(alunoSeries);
-  const alunosTrend = trendFromSeries(alunoSeries) ?? { value: 0, isPositive: true };
+  const alunosTrend = trendFromSeries(alunoSeries);
   const kpis = mode === "operacoes"
     ? [
         {
@@ -173,7 +169,7 @@ export default function KpiSection({
           icon: UsersRound,
           href: portalHref("turmas"),
           variant: "default" as const,
-          trend: { value: 12, isPositive: true },
+          trend: undefined,
           description: "Em operação este ano",
         },
         {
@@ -181,7 +177,7 @@ export default function KpiSection({
           value: s.alunos,
           icon: Users,
           href: portalHref("alunos"),
-          variant: turmasOk ? ("brand" as const) : ("warning" as const),
+          variant: "brand" as const,
           trend: alunosTrend,
           chartData: alunosChartData,
           description: "Matrículas confirmadas",
@@ -192,17 +188,17 @@ export default function KpiSection({
           icon: UserCheck,
           href: portalHref("professores"),
           variant: "default" as const,
-          trend: { value: 2, isPositive: false },
+          trend: undefined,
           description: "Corpo docente ativo",
         },
         {
-          label: "Financeiro",
-          value: `${s.financeiro ?? 0}%`,
-          icon: Wallet,
-          href: financeHref,
-          variant: s.financeiro && s.financeiro > 80 ? ("success" as const) : ("brand" as const),
-          trend: { value: 5, isPositive: true },
-          description: "Cobrança da competência",
+          label: "Registos de notas",
+          value: s.avaliacoes,
+          icon: ClipboardCheck,
+          href: portalHref("notas"),
+          variant: "default" as const,
+          trend: undefined,
+          description: "Ano lectivo activo",
         },
       ];
 
