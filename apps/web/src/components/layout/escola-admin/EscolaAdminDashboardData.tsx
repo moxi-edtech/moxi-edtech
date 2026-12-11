@@ -1,6 +1,10 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
 
+import Link from "next/link";
+import { AlertCircle, CalendarClock, ChevronRight, ClipboardCheck, FileText, Library } from "lucide-react";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
+
 import { requireRoleInSchool } from "@/lib/authz";
 import { EstadoVitalBanner } from "./EstadoVitalBanner";
 import KpiSection from "./KpiSection";
@@ -159,16 +163,58 @@ export default async function EscolaAdminDashboardData({
       const raw=counts.data;
       const available=!counts.error&&!activeYear.error&&!!activeYear.data&&!!raw&&[raw.alunos_ativos,raw.turmas_total,raw.professores_total,raw.avaliacoes_total].every(n=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
       const stats:KpiStats=available&&raw?{alunos:raw.alunos_ativos!,turmas:raw.turmas_total!,professores:raw.professores_total!,avaliacoes:raw.avaliacoes_total!}:emptyKpis;
-      return <div className="min-w-0 space-y-5 pb-8">
-        <header><h1 className="text-2xl font-semibold tracking-tight text-foreground">Pedagógico</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{escolaNome||"Acompanhamento académico"}{activeYear.data?.ano?" · Ano lectivo "+activeYear.data.ano:""}</p></header>
-        {isEstadoVital(estado)&&<EstadoVitalBanner estado={estado} compact calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}/>}
-        <KpiSection escolaId={escolaId} mode="admin" stats={stats} setupStatus={emptySetupStatus} error={available?null:"Indicadores indisponíveis"} academicYearId={activeYear.data?.id??null}/>
-        {!pending.error&&typeof pending.data?.pendentes_total==="number"&&pending.data.pendentes_total>0&&<section className="rounded-xl border border-border bg-card p-4">
-          <h2 className="text-sm font-semibold text-foreground">Turmas pendentes</h2><p className="mt-1 text-sm text-muted-foreground">{pending.data.pendentes_total} turmas aguardam regularização.</p>
-          <a className="mt-3 inline-flex text-sm font-medium text-klasse-green underline-offset-4 hover:underline" href={`/escola/${escolaId}/admin/turmas?status=pendente`}>Consultar turmas</a>
-        </section>}
-      </div>;
+      const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number"
+        ? null : pending.data.pendentes_total;
+      const academicLinks = [
+        { label: "Currículos", description: "Cursos, classes e disciplinas", href: "/admin/configuracoes/turmas", icon: Library },
+        { label: "Horários", description: "Organização das aulas", href: "/horarios/quadro", icon: CalendarClock },
+        { label: "Gestão de notas", description: "Registos e acompanhamento", href: "/admin/notas", icon: ClipboardCheck },
+        { label: "Central de provas", description: "Consultar e preparar provas", href: "/admin/provas", icon: FileText },
+      ];
+      return (
+        <div className="min-w-0 space-y-6 pb-8">
+          <DashboardHeader
+            title="Pedagógico"
+            description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
+            largeDesktopTitle
+          />
+          {isEstadoVital(estado) && <EstadoVitalBanner estado={estado} compact showSignature={false} calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`} />}
+          <section aria-labelledby="pedagogical-indicators" className="space-y-3">
+            <h2 id="pedagogical-indicators" className="text-sm font-semibold text-foreground">Visão académica</h2>
+            <KpiSection escolaId={escolaId} mode="admin" stats={stats} setupStatus={emptySetupStatus} error={available ? null : "Indicadores indisponíveis"} academicYearId={activeYear.data?.id ?? null} />
+          </section>
+          <section aria-labelledby="pedagogical-workspaces" className="space-y-3">
+            <h2 id="pedagogical-workspaces" className="text-sm font-semibold text-foreground">Acesso rápido</h2>
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+              {academicLinks.map(({ label, description, href, icon: Icon }) => (
+                <Link key={href} href={`/escola/${escolaId}${href}`} className="group flex min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition hover:border-klasse-gold/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-klasse-gold/50">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-klasse-green">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-foreground">{label}</span>
+                    <span className="mt-0.5 block break-words text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-klasse-gold" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </section>
+          {pendingCount !== null && pendingCount > 0 && (
+            <section aria-labelledby="pedagogical-pending" className="space-y-3">
+              <h2 id="pedagogical-pending" className="text-sm font-semibold text-foreground">Pendências</h2>
+              <Link href={`/escola/${escolaId}/admin/turmas?status=pendente`} className="group flex min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition hover:border-klasse-gold/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-klasse-gold/50">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-amber-700 dark:text-amber-300"><AlertCircle className="h-5 w-5" aria-hidden="true" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-foreground">{pendingCount} {pendingCount === 1 ? "turma pendente" : "turmas pendentes"}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">Aguardam regularização</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-klasse-gold" aria-hidden="true" />
+              </Link>
+            </section>
+          )}
+        </div>
+      );
     }
 
 
