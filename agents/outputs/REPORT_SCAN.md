@@ -2,7 +2,7 @@
 contrato_versao: 2.0.0
 run_timestamp: 2026-12-11T21:59:38.793Z
 run_id: d6620000-0000-4000-8000-000000000001
-commit: 23635995588b51ab9cb017b03aa05f3bfe464ed5
+commit: 4d7ac00e696b19ca28c93261b3a26a94469333ba
 source_working_tree: false
 escopo: implementação e validação dirigidas; não é scan global.
 
@@ -46,3 +46,8 @@ SQL de produção exclusivamente SELECT. Nenhum gate, merge, deploy ou dado alte
 Fecho transaccional, autoria/distribuição de provas e emissão/Storage ainda pendentes.
 Seis escritores locais mantêm contratos e não alteram políticas. Validação hospedada,
 auditoria completa, propostas docentes, Storage e p95 não foram exercidos.
+
+O falso positivo de pré-push foi resolvido dividindo a asserção negativa em duas
+verificações equivalentes. O verificador/allowlist não foi alterado. Sete testes
+do contrato repetidos com sucesso; commits não publicados reconstruídos e preservados
+num backup local, sem reescrita do remoto.

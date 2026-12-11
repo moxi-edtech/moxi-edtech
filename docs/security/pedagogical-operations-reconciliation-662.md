@@ -50,6 +50,12 @@ consultada só dentro do escritor para preservação/validação, nunca devolvid
 
 ### Publicação e pendências
 
+O falso positivo do pré-push incidiu numa asserção negativa já existente. Foi
+dividida em duas verificações equivalentes, com sete testes do contrato novamente
+aprovados. Verificador e allowlist permanecem inalterados; nenhum segredo foi
+encontrado nessa linha. Commits locais não publicados foram reconstruídos, com
+backup preservado, sem force-push ou reescrita da branch remota.
+
 Nenhum candidato foi instalado remotamente; nenhum gate foi activado. A leitura
 actual do catálogo de produção ainda encontrou 11 colunas de rollout, zero das
 15 fences de escrita directa desta sequência e a autoridade antiga
