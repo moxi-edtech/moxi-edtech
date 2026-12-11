@@ -12,6 +12,7 @@ import { CheckCircle2, Loader2, Clipboard, AlertCircle, TrendingUp, Users, Check
 import { SyncIndicator } from "@/components/feedback/FeedbackSystem"
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { MotionFeedback } from "@/components/portal/motion/MotionFeedback"
+import { gradeCompleteness, missingGradeComponents, requiredGradeComponents } from "@/lib/academico/grade-completeness"
 
 export type StudentGradeRow = {
   id: string
@@ -41,6 +42,7 @@ type GradeEntryGridProps = {
   showIsento?: boolean
   studentMode?: boolean
   compact?: boolean
+  showCompleteness?: boolean
   readOnly?: boolean
   notaMaxima?: number
   notaCorte?: number
@@ -118,6 +120,7 @@ export function GradeEntryGrid({
   readOnly = false,
   notaMaxima = 20,
   notaCorte = 10,
+  showCompleteness = false,
 }: GradeEntryGridProps) {
   const [data, setData] = useState<StudentGradeRow[]>(initialData)
   const [savedRows, setSavedRows] = useState<StudentGradeRow[]>(initialData)
@@ -126,6 +129,19 @@ export function GradeEntryGrid({
   const [showPasteModal, setShowPasteModal] = useState(false)
   const [pasteColumn, setPasteColumn] = useState<typeof INPUT_COLUMNS[number]>("mac1")
   const [pasteText, setPasteText] = useState("")
+  const gridRef = useRef<HTMLDivElement>(null)
+  const lastPendingIndex = useRef(-1)
+  const required = useMemo(() => showCompleteness ? requiredGradeComponents(componentesAtivos) : null, [showCompleteness, componentesAtivos])
+  const completeness = useMemo(() => gradeCompleteness(data, showCompleteness ? componentesAtivos : undefined), [data, componentesAtivos, showCompleteness])
+  const jumpToPending = () => {
+    const next = completeness.indices.find(index => index > lastPendingIndex.current) ?? completeness.indices[0]
+    if (next === undefined) return
+    const target = Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-grade-row="' + next + '"]') ?? []).find(element => element.getClientRects().length > 0)
+    if (!target) return
+    lastPendingIndex.current = next
+    target.scrollIntoView({ block: "center" })
+    target.focus({ preventScroll: true })
+  }
   const navigation = usePortalDrawerNavigation()
   const drawerEmbedded = Boolean(navigation)
   const hasPendingGrades = data.some(row => row._status !== "synced")
@@ -191,9 +207,9 @@ export function GradeEntryGrid({
 
     for (const row of data) {
       const hasAny = row.mac1 !== null || row.npp1 !== null || row.npt1 !== null
-      if (hasAny) lancados++
+      if (showCompleteness ? required && missingGradeComponents(row, required).length === 0 : hasAny) lancados++
 
-      if (row.mt1 !== null) {
+      if (row.mt1 !== null && (!showCompleteness || (required && missingGradeComponents(row, required).length === 0))) {
         totalMT += row.mt1
         countMT++
         if (row.mt1 >= notaCorte) aprovados++
@@ -212,7 +228,7 @@ export function GradeEntryGrid({
       reprovados,
       percAprovados,
     }
-  }, [data, notaCorte])
+  }, [data, notaCorte, required, showCompleteness])
 
   const flushSave = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current
@@ -452,7 +468,8 @@ export function GradeEntryGrid({
         cell: (info) => {
           const status = info.getValue()
           const mapped = status === "pending" ? "syncing" : status === "error" ? "error" : "synced"
-          return <SyncIndicator status={mapped} compact />
+          const missing = missingGradeComponents(info.row.original, required)
+          return missing.length && status === "synced" ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{missing.length} em falta · guardado</span> : <SyncIndicator status={mapped} compact />
         },
       }),
       columnHelper.group({
@@ -472,6 +489,7 @@ export function GradeEntryGrid({
                   notaMaxima={notaMaxima}
                   notaCorte={notaCorte}
                   value={getValue()}
+                  missing={missingGradeComponents(row.original, required).some(code => code === input.tipo)}
                   onChange={(val) => updateGrade(row.index, input.key, val)}
                   onBatchPaste={(pasteText) => handleBatchPaste(row.index, input.key, pasteText)}
                   onFlush={flushNow}
@@ -492,6 +510,7 @@ export function GradeEntryGrid({
             cell: (info) => {
               const val = info.getValue()
               if (val === null) return <span className="text-muted-foreground/60 font-bold">—</span>
+              if (showCompleteness && (!required || missingGradeComponents(info.row.original, required).length)) return <span className="inline-flex flex-col text-xs font-semibold text-amber-700 dark:text-amber-300"><span>{val}</span><span>Provisória</span></span>
 
               let style = "text-foreground bg-muted"
               if (val >= notaMaxima * 0.7) style = "text-emerald-700 bg-emerald-50 border border-emerald-200/80"
@@ -509,7 +528,7 @@ export function GradeEntryGrid({
         ],
       }),
     ],
-    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento]
+    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness]
   )
 
   const table = useReactTable({
@@ -601,12 +620,12 @@ export function GradeEntryGrid({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={gridRef} className="space-y-4">
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
       {!studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Média da Turma</span>
+            <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
             <TrendingUp size={16} className="text-emerald-600" />
           </div>
           <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
@@ -637,7 +656,7 @@ export function GradeEntryGrid({
 
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Lançamentos</span>
+            <span className="text-xs font-medium">{showCompleteness ? "Alunos completos" : "Lançamentos"}</span>
             <Users size={16} className="text-muted-foreground" />
           </div>
           <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
@@ -645,6 +664,14 @@ export function GradeEntryGrid({
           </p>
         </div>
       </div> : null}
+
+      {showCompleteness && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5" aria-live="polite">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">{!completeness.known ? "Componentes por confirmar" : completeness.missing ? completeness.missing + " notas em falta · " + completeness.incomplete + " alunos" : "Todos os componentes preenchidos"}</p>
+          {completeness.known && completeness.missing > 0 && <p className="text-xs text-muted-foreground">{Object.entries(completeness.byComponent).map(([code, count]) => code + ": " + count).join(" · ")} · médias incompletas são provisórias.</p>}
+        </div>
+        {completeness.missing > 0 && <button type="button" onClick={jumpToPending} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"><AlertCircle size={16} className="text-amber-700 dark:text-amber-300" /> Próxima pendência</button>}
+      </div>}
 
       {/* CONTAINER DA GRELHA PRINCIPAL */}
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -744,6 +771,8 @@ export function GradeEntryGrid({
               return (
                 <div
                   key={row.id}
+                  data-grade-row={row.index}
+                  tabIndex={-1}
                   className={`p-4 ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -751,10 +780,10 @@ export function GradeEntryGrid({
                       <span className="font-mono text-muted-foreground text-xs font-bold">Nº {row.original.numero}</span>
                       <p className="text-sm font-bold text-foreground">{row.original.nome}</p>
                     </div>
-                    <SyncIndicator
+                    {row.original._status === "synced" && missingGradeComponents(row.original, required).length > 0 ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Incompleto · guardado</span> : <SyncIndicator
                       status={row.original._status === "pending" ? "syncing" : row.original._status}
                       compact
-                    />
+                    />}
                   </div>
 
                   {showIsento && (
@@ -782,6 +811,7 @@ export function GradeEntryGrid({
                             notaMaxima={notaMaxima}
                             notaCorte={notaCorte}
                             value={row.original[item.key]}
+                            missing={missingGradeComponents(row.original, required).some(code => code === item.tipo)}
                             onChange={(val) => updateGrade(row.index, item.key, val)}
                             onBatchPaste={(pText) => handleBatchPaste(row.index, item.key, pText)}
                             onFlush={flushNow}
@@ -795,6 +825,7 @@ export function GradeEntryGrid({
                       <div className="mt-1.5 text-base font-black text-foreground">
                         {row.original.mt1 ?? "—"}
                       </div>
+                      {showCompleteness && row.original.mt1 !== null && (!required || missingGradeComponents(row.original, required).length > 0) && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Provisória</p>}
                     </div>
                   </div>
                 </div>
@@ -826,6 +857,8 @@ export function GradeEntryGrid({
               {table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
+                  data-grade-row={row.index}
+                  tabIndex={-1}
                   className={`hover:bg-muted/80 transition-colors ${
                     highlightId && row.original.id === highlightId ? "bg-emerald-50/60" : ""
                   }`}
@@ -841,6 +874,7 @@ export function GradeEntryGrid({
           </table>
         </div>
       </div>
+      {showCompleteness && completeness.missing > 0 && <button type="button" onClick={jumpToPending} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted"><AlertCircle size={16} className="text-amber-700 dark:text-amber-300" /> Próxima pendência</button>}
     </div>
   )
 }
@@ -856,6 +890,7 @@ const GradeInput = ({
   readOnly = false,
   notaMaxima = 20,
   notaCorte = 10,
+  missing = false,
 }: {
   value: number | null
   onChange: (v: string) => void
@@ -867,6 +902,7 @@ const GradeInput = ({
   readOnly?: boolean
   notaMaxima?: number
   notaCorte?: number
+  missing?: boolean
 }) => {
   const [draft, setDraft] = useState(value === null ? "" : String(value))
   const isFocusedRef = useRef(false)
@@ -890,6 +926,8 @@ const GradeInput = ({
     gradeStyle = "bg-muted text-muted-foreground border-dashed text-[10px]"
   } else if (readOnly) {
     gradeStyle = "bg-muted text-foreground border-border"
+  } else if (missing) {
+    gradeStyle = "bg-amber-50 text-amber-800 border-amber-400 dark:bg-amber-950/30 dark:text-amber-300"
   } else if (value !== null) {
     if (value >= notaMaxima * 0.7) gradeStyle = "bg-emerald-50 text-emerald-800 border-emerald-300 font-black"
     else if (value >= notaCorte) gradeStyle = "bg-amber-50 text-amber-800 border-amber-300 font-extrabold"
@@ -948,7 +986,8 @@ const GradeInput = ({
         }
       }}
       className={`w-full h-11 md:h-8 text-center rounded-xl border text-xs font-extrabold outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all shadow-2xs ${gradeStyle}`}
-      placeholder={disabled ? "" : "-"}
+      aria-label={missing ? "Nota obrigatória em falta" : undefined}
+      placeholder={disabled ? "" : missing ? "Em falta" : "-"}
     />
   )
 }

@@ -8,6 +8,7 @@ import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
+import { gradeCompleteness } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
 import { useOfficialDocs, type MiniPautaPayload } from "@/hooks/useOfficialDocs"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
@@ -801,6 +802,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     })
   }, [gradeDraft, pauta])
 
+  // Use persisted rows for conclusion; the grid separately previews local edits.
+  const completionPreview = useMemo(() => gradeCompleteness(pauta, gradeComponentes), [pauta, gradeComponentes])
   const otherDraft = Boolean(requestReason.trim() || reapreciacaoMotivo.trim() || Object.values(examNotes).some(value => value.trim()))
   const mutationBusy = savingNow || completingGrades || savingExam || requestingReopen || submittingReapreciacao || exporting
   const contextLocked = hasUnsavedGrades || otherDraft || mutationBusy || Boolean(navigation?.busy)
@@ -813,6 +816,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
     if (loading || savingNow || hasUnsavedGrades) {
       warning("Guarde primeiro as alterações pendentes antes de concluir.")
+      return
+    }
+    if (completionPreview.known && completionPreview.missing > 0) {
+      warning("Ainda faltam " + completionPreview.missing + " notas obrigatórias. Consulte as pendências na grelha.")
       return
     }
     setCompletingGrades(true)
@@ -1361,6 +1368,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   compact={embedded}
                   initialData={data}
                   saveControl={saveControl}
+                  showCompleteness
                   onDataChange={setGradeDraft}
                   subtitle={`${disciplinaNome ?? "Disciplina"} • Trimestre ${trimestreSelecionado}`}
                   onSave={handleSaveBatch}
@@ -1376,13 +1384,13 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   <button
                     type="button"
                     onClick={() => void handleCompleteGrades()}
-                    disabled={!online || !turmaDisciplinaId || pauta.length === 0 || loading || notasBloqueadas || savingNow || completingGrades || hasUnsavedGrades || completedScopes[completionKey]}
+                    disabled={!online || !turmaDisciplinaId || pauta.length === 0 || loading || notasBloqueadas || savingNow || completingGrades || hasUnsavedGrades || completionPreview.missing > 0 || completedScopes[completionKey]}
                     className="rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {completedScopes[completionKey] ? "Lançamento concluído" : completingGrades ? "A concluir..." : "Concluir lançamento"}
                   </button>
                   <span className="text-xs text-muted-foreground">
-                    {hasUnsavedGrades ? "Há notas por guardar." : "Conclua quando todas as notas da disciplina e trimestre estiverem lançadas."}
+                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Componentes por confirmar; a conclusão será validada pelo servidor." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos. Utilize Próxima pendência na grelha." : "Todos os componentes preenchidos. A conclusão será validada pelo servidor."}
                   </span>
                 </div>
               </div>
