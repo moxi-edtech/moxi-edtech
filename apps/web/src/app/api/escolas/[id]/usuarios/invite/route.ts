@@ -24,6 +24,23 @@ const BodySchema = z.object({
   scope: z.literal('secretaria').optional(),
 })
 
+// Shared availability for both staff forms. Never trust a client role or tenant hint.
+export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  try {
+    const client = await createRouteClient();
+    const { data: auth } = await client.auth.getUser();
+    if (!auth.user) return NextResponse.json({ ok: false }, { status: 401 });
+    const access = await resolveSchoolStaffAccess(client, auth.user.id, id);
+    if (!access) return NextResponse.json({ ok: false }, { status: 403 });
+    const enabled = institutionalStaffEnabled() && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && canAssignInstitutionalStaff(access.papel, access.globalActor);
+    const result = enabled ? await client.rpc("institutional_staff_provision_available_v1", { p_school: access.escolaId }) : null;
+    return NextResponse.json({ ok: true, institutionalStaff: result?.data === true && !result.error }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 503 });
+  }
+}
+
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id: escolaParam } = await context.params
 
@@ -62,6 +79,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
       return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+
+    // Fail before creating an Auth identity if the institutional rollout is closed.
+    // The canonical completion RPC still enforces its own gate in the transaction.
+    if (isInstitutionalStaffRole(papel)) {
+      const gate = await supabase.rpc("institutional_staff_provision_available_v1", { p_school: escolaId });
+      if (gate.error || gate.data !== true)
+        return NextResponse.json({ ok: false, error: "Perfil institucional indisponível nesta escola." }, { status: 403 });
+    }
 
     // Student registration owns the academic dossier and the durable Auth event.
     if (papel === 'aluno') {
