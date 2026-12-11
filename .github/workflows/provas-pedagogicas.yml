@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*_provas_pedagogicas.sql'
+      - 'supabase/ops/candidates/pedagogical_exam_authority.sql'
+      - 'supabase/ops/tests/pedagogical_exam_authority*.sql'
       - 'supabase/tests/provas_pedagogicas_*'
       - 'apps/web/src/lib/provas/**'
       - 'apps/web/src/components/provas/**'
@@ -69,10 +71,13 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20271204029000_provas_pedagogicas.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20271204030000_provas_pedagogicas.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20271205090400_provas_pedagogicas.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_exam_authority_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_exam_authority.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_isolated_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_system_import_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_figures_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_assigned_access_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_exam_authority.sql
   print:
     runs-on: ubuntu-latest
     steps:

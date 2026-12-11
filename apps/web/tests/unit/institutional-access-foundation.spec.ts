@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { institutionalPresets, recognizedCapabilities, type InstitutionalPreset } from "../../src/lib/institutional-access/catalog";
@@ -134,4 +135,24 @@ test("only the exact pedagogical director landing aliases the guarded workspace"
  assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor_pedagogico"),true);
  for(const path of ["/admin/dashboard/extra","/admin/notas","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
  assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),false);
+});
+
+test("pedagogical exam capabilities are explicit and cannot introduce finance or credential authority",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage","exams.read","exams.review","exams.approve"]};
+ assert.ok(parseInstitutionalAuthority(base,"u","s"));
+ for(const extra of ["finance.read","access.manage","staff.manage","payments.receive"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,extra]},"u","s"),null);
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:base.capabilities.slice(0,6)},"u","s"),null);
+ assert.equal(parseInstitutionalAuthority({...base,membership_role:"diretor",portal:"admin"},"u","s"),null);
+});
+
+test("exam authority uses the existing review writer without inheriting distribution or scheduling",()=>{
+ const root="src/";
+ const source=(file:string)=>readFileSync(root+file,"utf8");
+ const a=source("lib/provas/access.ts");
+ assert.match(a,/readInstitutionalAuthority\(db,escolaId\)/);
+ assert.match(a,/admin:true,author:false,distribute:false,reviewOnly:true/);
+ assert.match(source("app/api/escola/[id]/provas/route.ts"),/access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver"/);
+ assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
+ assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);
+ assert.match(source("app/escola/[id]/direccao/page.tsx"),/showExams&&!canReview/);
 });

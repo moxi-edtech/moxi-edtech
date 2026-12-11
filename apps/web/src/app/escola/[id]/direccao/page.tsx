@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
 import Sidebar from "@/components/layout/klasse/Sidebar";
 import SignOutButton from "@/components/auth/SignOutButton";
@@ -9,7 +10,7 @@ import { directorNavigation, isDirectorRole } from "@/lib/institutional-access/d
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ disciplina?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ disciplina?: string | string[]; area?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -25,10 +26,15 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;
   if (canManage) items.push({href:`${items[0].href}#curriculo`,label:"Currículo",icon:"BookOpen"});
-  const searchValue = (await searchParams).disciplina;
+  const query=await searchParams;
+  const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
+  const showExams=query.area==="provas";
+  if(showExams&&!canReview)notFound();
+  if(canReview)items.push({href:`${items[0].href}?area=provas`,label:"Central de provas",icon:"ClipboardCheck"});
+  const searchValue = query.disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
-  const data = canManage ? await Promise.all([
+  const data = canManage && !showExams ? await Promise.all([
     db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).order("ano",{ascending:false}),
     (() => {
       let query=db.from("disciplinas_catalogo").select("id,nome").eq("escola_id",escolaId).order("nome").order("id").limit(51);
@@ -46,7 +52,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         <SignOutButton/>
       </header>
       <div className="mx-auto max-w-6xl p-4 md:p-6 space-y-4">
-        {canManage && data && !data.some(r=>r.error) ? <DirectorCurriculumWorkspace schoolId={escolaId}
+        {showExams ? <ProvasPortalPage escolaParam={escolaId} portal="admin"/> : canManage && data && !data.some(r=>r.error) ? <DirectorCurriculumWorkspace schoolId={escolaId}
           years={(data[0].data??[]).flatMap(y=>typeof y.ano==="number"?[{id:y.id,ano:y.ano}]:[])}
           subjects={(data[1].data??[]).slice(0,50).flatMap(d=>d.nome?[{id:d.id,nome:d.nome}]:[])}
           search={search} truncated={(data[1].data?.length??0)>50}/>

@@ -109,6 +109,32 @@ for index, director_role in enumerate(director_roles):
     assert code==200 and res["membership_role"]==director_role,(code,res)
     assert set(res["capabilities"])=={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
     assert res["approved_route_templates"]==[]
+    if director_role=="diretor_pedagogico":
+        # Exact JWT, real GoTrue and PostgREST. The fixture intentionally has
+        # tenant-only permissive finance policies; the fence must intersect.
+        for table in ("pagamentos","mensalidades","pagamento_intents","financeiro_ledger"):
+            row=uid()
+            sql(f"insert into public.{table}(id,escola_id,payload) values('{row}','{a}','unchanged')")
+            code,rows=http(f"/rest/v1/{table}?id=eq.{row}",director_token,method="GET")
+            assert code==200 and rows==[],(table,code,rows)
+            deny(*http(f"/rest/v1/{table}",director_token,{"escola_id":a,"payload":"forbidden"}))
+            deny(*http(f"/rest/v1/{table}?id=eq.{row}",director_token,{"payload":"forbidden"},method="PATCH"))
+            deny(*http(f"/rest/v1/{table}?id=eq.{row}",director_token,method="DELETE"))
+            assert sql(f"select payload from public.{table} where id='{row}'")=="unchanged"
+            code,rows=http(f"/rest/v1/{table}?id=eq.{row}",token,method="GET")
+            assert code==200 and len(rows)==1,(table,code,rows)
+        row=uid()
+        sql(f"insert into public.matriculas(id,escola_id,payload) values('{row}','{a}','unchanged')")
+        deny(*http("/rest/v1/matriculas",director_token,{"escola_id":a,"payload":"forbidden"}))
+        deny(*http(f"/rest/v1/matriculas?id=eq.{row}",director_token,{"payload":"forbidden"},method="PATCH"))
+        deny(*http(f"/rest/v1/matriculas?id=eq.{row}",director_token,method="DELETE"))
+        assert sql(f"select payload from public.matriculas where id='{row}'")=="unchanged"
+        deny(*http(f"/rest/v1/profiles?user_id=eq.{v}",director_token,{"email_auth":"forbidden@example.invalid"},method="PATCH"))
+        deny(*http(f"/rest/v1/escola_users?user_id=eq.{director_id}",director_token,{"papel":"admin"},method="PATCH"))
+        deny(*rpc("school_staff_lifecycle_v1",director_token,{"p_actor_id":director_id,"p_escola_id":a,"p_email":emails["target"],"p_action":"update","p_papel":"admin"}))
+        assert sql(f"select papel from public.escola_users where user_id='{director_id}'")=="diretor_pedagogico"
+        assert sql(f"select count(*) from public.profiles where user_id='{v}' and email_auth='forbidden@example.invalid'")=="0"
+        print("PASS signed DP JWT finance reads/writes, enrolment writes, credential aliases and staff authority denied")
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
     assert code==200 and res is None,(code,res)
     life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}

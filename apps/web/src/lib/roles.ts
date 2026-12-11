@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const PAPEIS_ESCOLA_VALIDOS = [
   'diretor',
+  'diretor_pedagogico',
   'admin_escola',
   'admin',
   'staff_admin',
