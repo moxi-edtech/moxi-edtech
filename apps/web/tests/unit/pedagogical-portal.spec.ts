@@ -35,3 +35,35 @@ test("the pedagogical dashboard is no longer swallowed by a global operations re
  assert.match(src("middleware.ts"),/fresh.role==="diretor_pedagogico"[\s\S]*?target.pathname=/);
  assert.match(src("app/escola/[id]/(portal)/admin/relatorios/mapa-aproveitamento/page.tsx"),/escolaId=\{escolaId\}/);
 });
+
+test("exact pedagogical director uses the shared dashboard presentation and scoped metrics",()=>{
+ const route=src("app/escola/[id]/direccao/page.tsx");
+ const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+ const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
+ assert.match(route,/exactPedagogical&&query.area===undefined/);
+ assert.match(route,/<DirectorAcademicDashboard/);
+ assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
+ assert.match(route,/aria-label="Navegação académica"/);
+ assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
+ assert.match(data,/<PedagogicalDashboardPresentation/);
+ assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
+ assert.match(presentation,/<PortalCulturalSignature/);
+ assert.match(presentation,/<EstadoVitalBanner/);
+ assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
+});
+
+test("exact pedagogical director uses the shared dashboard presentation and scoped metrics",()=>{
+ const route=src("app/escola/[id]/direccao/page.tsx");
+ const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+ const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
+ assert.match(route,/exactPedagogical&&query.area===undefined/);
+ assert.match(route,/<DirectorAcademicDashboard/);
+ assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
+ assert.match(route,/aria-label="Navegação académica"/);
+ assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
+ assert.match(data,/<PedagogicalDashboardPresentation/);
+ assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
+ assert.match(presentation,/<PortalCulturalSignature/);
+ assert.match(presentation,/<EstadoVitalBanner/);
+ assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
+});

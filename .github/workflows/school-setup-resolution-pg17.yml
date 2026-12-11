@@ -10,6 +10,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_timetable_sync_authority.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_editor_authority.sql'
       - 'supabase/ops/candidates/pedagogical_class_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_dashboard_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_dashboard*'
       - 'supabase/ops/tests/*pedagogical_classes*'
       - 'supabase/ops/tests/*pedagogical_timetable*'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
@@ -61,3 +63,4 @@ jobs:
           bash supabase/ops/tests/run_pedagogical_timetable_sync.sh
           bash supabase/ops/tests/run_pedagogical_classes.sh
           bash supabase/ops/tests/run_pedagogical_timetable_editor.sh
+          bash supabase/ops/tests/run_pedagogical_dashboard.sh

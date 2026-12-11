@@ -1,0 +1,91 @@
+{
+  "scope": "PR #655; candidate-only; no historical replay; no bulk execution",
+  "release_status": "NO_GO",
+  "note": "Verify each installed predecessor, test complete hosted schema and record actual migration versions before promotion. No rollout rows may be enabled until authenticated acceptance.",
+  "steps": [
+    {
+      "order": 1,
+      "path": "supabase/ops/candidates/institutional_staff_rollout_prerequisite.sql",
+      "sha256": "bef22e015f9f4a08d6ffe429db85d01cfd3c50755b1d0207454360df77e966f8",
+      "status": "eligible_empty_prerequisite_only"
+    },
+    {
+      "order": 2,
+      "path": "supabase/ops/candidates/20280128000000_institutional_membership_authority.sql",
+      "sha256": "45ef333ed97678a7268234264afe112eea221caaaa1149f0375c87e878ce4823",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 3,
+      "path": "supabase/ops/candidates/institutional_director_staff_lifecycle.sql",
+      "sha256": "9832cc2f9337ee8ff360372b04a16d8547471494a395ea9443515e633d524e1f",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 4,
+      "path": "supabase/ops/candidates/pedagogical_domain_fence.sql",
+      "sha256": "c2e144f0dd2153b8254cd43469524167f6cc62091e5fa8b3ba9745af1a5a73f0",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 5,
+      "path": "supabase/ops/candidates/pedagogical_exam_authority.sql",
+      "sha256": "dbb2ca57cf38e53ed1904eb9a1e7070f6b733d08f0bc329fb39bf27ffa1e9cfa",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 6,
+      "path": "supabase/ops/candidates/pedagogical_grade_authority.sql",
+      "sha256": "91e2ea89a29890120c038940ccd699fba9128028317390b53c7216cdc59ddcf1",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 7,
+      "path": "supabase/ops/candidates/pedagogical_tuition_report_fence.sql",
+      "sha256": "1fe414d81f75efab2979d5e9a24ac9c65a3870da8f08836a6392f2b19064de9d",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 8,
+      "path": "supabase/ops/candidates/pedagogical_assignment_authority.sql",
+      "sha256": "400789883a0dd7b7f95c1ae5fc6247113bbbe9b0f5e5c7ee0aa96c3e4a003981",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 9,
+      "path": "supabase/ops/candidates/pedagogical_timetable_authority.sql",
+      "sha256": "c1d9876a21af437afb91ea8a1c087d479fd3debb806843d0702b907f07e2b326",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 10,
+      "path": "supabase/ops/candidates/pedagogical_assignment_change_authority.sql",
+      "sha256": "87deaab164010fb174ac7814ad30e26dc86e35817142ab4825551b7e9f504065",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 11,
+      "path": "supabase/ops/candidates/pedagogical_timetable_sync_authority.sql",
+      "sha256": "c3eabc1f0f927f16687ed5f1c6e82e7e51ea8e56de05700ec5ca3a3afe483c03",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 12,
+      "path": "supabase/ops/candidates/pedagogical_class_authority.sql",
+      "sha256": "b70085aff40a1ea83f372ee9abf5c1e33d3e4f99553c3314688b03a6952c96ae",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 13,
+      "path": "supabase/ops/candidates/pedagogical_timetable_editor_authority.sql",
+      "sha256": "aededc922b244a6f7e018cff1cabe925f16a8ffcc5d4faa42be0c45c745cdf7a",
+      "status": "candidate_pending_hosted_homologation"
+    },
+    {
+      "order": 14,
+      "path": "supabase/ops/candidates/pedagogical_dashboard_authority.sql",
+      "sha256": "0e95750fcb1619bf9ae952247d5df16c6074f4668ea954557a71a5b12e1f779b",
+      "status": "candidate_pending_hosted_homologation"
+    }
+  ]
+}
