@@ -5,7 +5,11 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { hasPermission, normalizePapel } from '@/lib/permissions'
 import { sanitizeEmail } from '@/lib/sanitize'
-import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import 'server-only'
+import { createClient } from '@supabase/supabase-js'
+import type { Database } from '~types/supabase'
+import { markTemporaryPassword } from '@/lib/auth/temporary-password'
+import { isNewTeacherIdentity, isDuplicateTeacherEmail } from '@/lib/professores/provisioning-identity'
 import { randomInt, randomUUID } from 'node:crypto'
 import { recordAuditServer } from '@/lib/audit'
 import { buildCredentialsEmail, sendMail } from '@/lib/mailer'
@@ -100,32 +104,42 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       else console.info(log)
     }
 
-    const { data: vinc } = await supabase
-      .from('escola_users')
-      .select('papel, role')
-      .eq('user_id', requesterId)
-      .eq('escola_id', userEscolaId)
-      .eq('tenant_type', 'k12')
-      .limit(1)
-
-    const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as { role?: string | null } | undefined)?.role)
-
-    let allowed = hasPermission(papelReq, 'criar_usuario') && !String(papelReq).startsWith('formacao_')
-    let adminLink: { user_id: string | null }[] | null = null
-
-    if (!allowed) {
-      const { data } = await supabase
-        .from('escola_administradores')
-        .select('user_id')
-        .eq('escola_id', userEscolaId)
+    const { data: live, error: sessionError } = await (supabase as any).rpc('klasse_auth_session_live')
+    if (sessionError || live !== true) {
+      emitObs('error', 403, { error_code: 'SESSION_NOT_LIVE' })
+      return NextResponse.json({ ok: false, error: 'Sessão inválida. Entre novamente.' }, { status: 403 })
+    }
+    const canCreateTeacher = async () => {
+      const { data: vinc, error: membershipError } = await supabase
+        .from('escola_users')
+        .select('papel, role')
         .eq('user_id', requesterId)
+        .eq('escola_id', userEscolaId)
+        .eq('tenant_type', 'k12')
         .limit(1)
 
-      adminLink = data
-      allowed = Boolean(adminLink && adminLink.length > 0)
+      const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as { role?: string | null } | undefined)?.role)
+
+      // Preserve the existing permission and the installed writer's role boundary.
+      const writerRoles = new Set(['admin','admin_escola','staff_admin','staff','administrador','diretor','gestor','admin_financeiro','admin_secretaria','admin_secretario'])
+      const rawRole = String(vinc?.[0]?.papel ?? (vinc?.[0] as { role?: string | null } | undefined)?.role ?? '').trim().toLowerCase()
+      let allowed = !membershipError && writerRoles.has(rawRole) && hasPermission(papelReq, 'criar_usuario') && !String(papelReq).startsWith('formacao_')
+
+      if (!allowed) {
+        const { data, error } = await supabase
+          .from('escola_administradores')
+          .select('user_id')
+          .eq('escola_id', userEscolaId)
+          .eq('user_id', requesterId)
+          .limit(1)
+
+        allowed = !error && Boolean(data && data.length > 0)
+      }
+
+      return allowed
     }
 
-    if (!allowed) {
+    if (!await canCreateTeacher()) {
       emitObs('error', 403, { error_code: 'FORBIDDEN' })
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
     }
@@ -172,19 +186,51 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
     if (prof?.length) return emailConflict()
 
-    // Auth enforces global uniqueness atomically; never enumerate the first 1000 users.
+    // The service credential remains server-only. The academic writer below
+    // still executes with the authenticated operator's session.
+    const { data: liveBeforeCreate, error: liveBeforeCreateError } = await (supabase as any).rpc('klasse_auth_session_live')
+    if (liveBeforeCreateError || liveBeforeCreate !== true) {
+      emitObs('error', 403, { error_code: 'SESSION_NOT_LIVE' })
+      return NextResponse.json({ ok: false, error: 'Sessão inválida. Entre novamente.' }, { status: 403 })
+    }
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (!url || !key) {
+      emitObs('error', 503, { error_code: 'AUTH_CONFIG_UNAVAILABLE' })
+      return NextResponse.json({ ok: false, error: 'Serviço de identidade indisponível.' }, { status: 503 })
+    }
+    const admin = createClient<Database>(url, key, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    })
+    const { data: actorProfile, error: actorError } = await admin.from('profiles')
+      .select('deleted_at').eq('user_id', requesterId).maybeSingle()
+    if (actorError || !actorProfile || actorProfile.deleted_at) {
+      emitObs('error', 403, { error_code: 'ACTOR_INACTIVE' })
+      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
+    }
+
+    if (!await canCreateTeacher()) {
+      emitObs('error', 403, { error_code: 'FORBIDDEN' })
+      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
+    }
+    // Auth enforces global uniqueness atomically; never enumerate users.
     const tempPassword = generateStrongPassword(12)
     let userId: string | undefined
     try {
-      const created = await callAuthAdminJob(req, 'createUser', {
+      const { data: created, error: createError } = await admin.auth.admin.createUser(markTemporaryPassword({
         email, password: tempPassword, email_confirm: true,
         user_metadata: { nome, full_name: nome, role: 'encarregado', escola_id: userEscolaId, must_change_password: true },
         app_metadata: { role: 'encarregado', escola_id: userEscolaId, teacher_provisioning_id: requestId },
-      })
-      userId = (created as { user?: { id?: string | null } | null } | null)?.user?.id ?? undefined
+      }))
+      if (createError) {
+        if (isDuplicateTeacherEmail(createError)) return emailConflict()
+        throw createError
+      }
+      if (created.user && isNewTeacherIdentity(created.user, { requestId, escolaId: userEscolaId, email })) {
+        userId = created.user.id
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : ''
-      if (/email_exists|user_already_exists|already (been )?registered|already exists/i.test(message)) return emailConflict()
+      if (isDuplicateTeacherEmail(error)) return emailConflict()
       emitObs('error', 503, { error_code: 'AUTH_USER_CREATE_UNCONFIRMED' })
       return NextResponse.json({ ok: false, code: 'AUTH_USER_CREATE_UNCONFIRMED', requestId,
         error: 'Não foi possível confirmar a criação da conta. Solicite a verificação antes de repetir.' }, { status: 503 })
@@ -196,17 +242,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
     pendingUserId = userId
 
-    // Only compensate a confirmed SQL transaction failure. Do not delete academic rows:
-    // a transport failure can mean the transaction committed despite a lost response.
-    const rollbackAuthUserCreate = async (): Promise<boolean> => {
-      try {
-        await callAuthAdminJob(req, 'deleteUser', { userId })
-        pendingUserId = null
-        return true
-      } catch {
-        emitObs('error', 503, { error_code: 'PROF_CREATE_ROLLBACK_FAILED', user_id: userId })
-        return false
-      }
+    // Do not perform destructive compensation across an Auth/SQL boundary.
+    // Retain the request marker for explicit reconciliation if the writer fails.
+    const { data: liveBeforeCommit, error: liveBeforeCommitError } = await (supabase as any).rpc('klasse_auth_session_live')
+    if (liveBeforeCommitError || liveBeforeCommit !== true) {
+      emitObs('error', 503, { error_code: 'PROF_CREATE_RECONCILIATION_REQUIRED', user_id: userId })
+      return NextResponse.json({ ok: false, code: 'PROF_CREATE_RECONCILIATION_REQUIRED', requestId,
+        error: 'Sessão terminou durante o cadastro. Solicite a verificação antes de repetir.' }, { status: 503 })
     }
 
     const { data: rpcData, error: rpcError } = await (supabase as any).rpc(
@@ -245,21 +287,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     if (rpcError) {
       const dbCode = String(rpcError.code ?? '')
-      const biConflict = dbCode === '23505' && /teachers_escola_numero_bi_uidx/.test(rpcError.message ?? '')
-      const confirmedAbort = /^(22|23|40|42|P0)/.test(dbCode) && !/IDENTITY_ALREADY_LINKED/.test(rpcError.message ?? '')
-      const rolledBack = confirmedAbort && await rollbackAuthUserCreate()
-      if (!rolledBack) {
-        emitObs('error', 503, { error_code: 'PROF_CREATE_RECONCILIATION_REQUIRED', db_code: dbCode, user_id: userId })
-        return NextResponse.json({ ok: false, code: 'PROF_CREATE_RECONCILIATION_REQUIRED', requestId,
-          error: 'Cadastro não confirmado. É necessária uma verificação antes de repetir.' }, { status: 503 })
-      }
-      emitObs('error', biConflict ? 409 : 400, { error_code: biConflict ? 'BI_ALREADY_REGISTERED' : 'PROF_CREATE_ACADEMICO_RPC', db_code: dbCode })
-      return NextResponse.json({ ok: false, stage: 'academico',
-        code: biConflict ? 'BI_ALREADY_REGISTERED' : 'PROF_CREATE_ACADEMICO_RPC',
-        error: biConflict ? 'Já existe um professor com este BI nesta escola.' : 'Não foi possível concluir o cadastro académico.' }, { status: biConflict ? 409 : 400 })
+      emitObs('error', 503, { error_code: 'PROF_CREATE_RECONCILIATION_REQUIRED', db_code: dbCode, user_id: userId })
+      return NextResponse.json({ ok: false, code: 'PROF_CREATE_RECONCILIATION_REQUIRED', requestId,
+        error: 'Cadastro não confirmado. É necessária uma verificação antes de repetir.' }, { status: 503 })
     }
 
-    const teacherId = (rpcData as { teacher_id?: string | null } | null)?.teacher_id ?? null
+    const result = rpcData as { ok?: boolean; teacher_id?: string | null } | null
+    const teacherId = result?.ok === true ? result.teacher_id ?? null : null
     if (!teacherId) {
       emitObs('error', 503, { error_code: 'PROF_CREATE_RECONCILIATION_REQUIRED', user_id: userId })
       return NextResponse.json({ ok: false, code: 'PROF_CREATE_RECONCILIATION_REQUIRED', requestId, error: 'Cadastro não confirmado. Solicite a verificação.' }, { status: 503 })
@@ -295,10 +329,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       emitObs('error', 200, { error_code: 'CREDENTIALS_DELIVERY_FAILED', teacher_id: teacherId })
     }
 
-    await recordAuditServer({
-      escolaId: userEscolaId, portal: 'admin_escola', acao: 'PROFESSOR_CRIADO',
-      entity: 'teachers', entityId: teacherId, details: { actor_id: requesterId, request_id: requestId },
-    })
+    try {
+      await recordAuditServer({
+        escolaId: userEscolaId, portal: 'admin_escola', acao: 'PROFESSOR_CRIADO',
+        entity: 'teachers', entityId: teacherId, details: { actor_id: requesterId, request_id: requestId },
+      })
+    } catch {
+      emitObs('error', 200, { error_code: 'PROF_CREATE_AUDIT_DELIVERY_FAILED', teacher_id: teacherId })
+    }
 
     emitObs('success', 200, { teacher_id: teacherId, user_created: true })
 
@@ -308,7 +346,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       teacherId,
       senha_temp: tempPassword,
       emailStatus,
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch {
     console.error({ event: 'academico.professor_create', request_id: requestId, escola_id: obsEscolaId,
       error_code: pendingUserId ? 'PROF_CREATE_RECONCILIATION_REQUIRED' : 'UNHANDLED_EXCEPTION',
