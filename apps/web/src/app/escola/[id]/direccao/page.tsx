@@ -52,12 +52,17 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const canReadTimetables=canAssign&&authority.capabilities.includes("schedules.read");
   const showTimetables=query.area==="horarios";
   if(showTimetables&&!canReadTimetables)notFound();
-  const showAssignments=query.area==="docencia"||showTimetables;
+  const showClasses=query.area==="turmas";
+  const showTeachers=query.area==="professores";
+  const showAssignments=query.area==="docencia"||showClasses||showTeachers||showTimetables;
   const showDashboard=exactPedagogical&&query.area===undefined;
   if(exactPedagogical&&query.area==="curriculo"&&!canManage)notFound();
-  if(exactPedagogical&&query.area!==undefined&&!["curriculo","provas","notas","reaberturas","docencia","horarios"].includes(typeof query.area==="string"?query.area:""))notFound();
+  if(exactPedagogical&&query.area!==undefined&&!["curriculo","provas","notas","reaberturas","docencia","turmas","professores","horarios"].includes(typeof query.area==="string"?query.area:""))notFound();
   if(showAssignments&&!canAssign)notFound();
-  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Turmas e docência",icon:"UserCheck",section:"Gestão escolar"});
+  if(canAssign){
+    items.push({href:`${items[0].href}?area=turmas`,label:"Turmas",icon:"UsersRound",section:"Gestão escolar"});
+    items.push({href:`${items[0].href}?area=professores`,label:"Professores",icon:"UserCheck",section:"Gestão escolar"});
+  }
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
@@ -74,7 +79,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const published=versions?.data?.filter(v=>v.status==="publicada")??[];
   const lessons=canReadTimetables&&selectedClass&&published.length===1 ? await db.from("quadro_horarios").select("id",{count:"exact",head:true}).eq("escola_id",escolaId).eq("turma_id",selectedClass).eq("versao_id",published[0].id):null;
   const lessonCount=lessons&&!lessons.error&&typeof lessons.count==="number"?lessons.count:null;
-  const canManageClasses=showAssignments&&canAssign&&authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit");
+  const canManageClasses=(showClasses||query.area==="docencia")&&canAssign&&authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit");
   const classData=canManageClasses&&assignmentYear?.data ? await Promise.all([
     db.from("curso_curriculos").select("classe_id,curso_id",{count:"exact"}).eq("escola_id",escolaId).eq("ano_letivo_id",assignmentYear.data.id).eq("status","published").limit(500),
     db.from("classes").select("id,nome,curso_id,ano_letivo_id",{count:"exact"}).eq("escola_id",escolaId).limit(500),
@@ -103,14 +108,14 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const school = await db.from("escolas").select("nome").eq("id",escolaId).maybeSingle();
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Pedagógico";
 
-  const activeHref=showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+query.area:items[0].href;
+  const activeHref=showGrades?`/escola/${escolaId}/admin/notas`:typeof query.area==="string"?items[0].href+"?area="+(query.area==="docencia"?"professores":query.area):items[0].href;
   const orderedItems = [...items].sort((a,b) => {
     const sections = ["", "Gestão escolar", "Académico", "Acompanhamento"];
     return sections.indexOf(a.section ?? "") - sections.indexOf(b.section ?? "");
   });
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview)}}>
     <div className="min-w-0 space-y-4">
-        {showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+        {showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>
