@@ -188,11 +188,23 @@ try {
             const next = section?.nextElementSibling;
             const gaps = [section && previous && previous.getBoundingClientRect().height > 0 ? section.getBoundingClientRect().top-previous.getBoundingClientRect().bottom : null, section && next && next.getBoundingClientRect().height > 0 ? next.getBoundingClientRect().top-section.getBoundingClientRect().bottom : null].filter(value=>value!==null);
             const rows = rowSections.flatMap(cards);
-            return {tiles:cards(tileSection), rows, gaps, headerGap:section?getComputedStyle(section).gap:null};
+            const welcome = document.querySelector('[data-testid="portal-welcome-card"]');
+            const bounds = welcome?.getBoundingClientRect();
+            const home = section?.closest('.klasse-academic-home');
+            const headerActions = Array.from(home?.querySelectorAll('.klasse-portal-section > :first-child > .klasse-portal-press, .klasse-academic-home-heading > button') ?? []).map(action => {
+              const rect = action.getBoundingClientRect();
+              const header = action.parentElement;
+              const content = header?.nextElementSibling;
+              return {height:rect.height, contentClearance:content ? content.getBoundingClientRect().top-rect.bottom : null};
+            });
+            const sectionGaps = Array.from(home?.querySelectorAll('.klasse-portal-section') ?? []).map(el=>getComputedStyle(el).gap);
+            return {tiles:cards(tileSection), rows, gaps, sectionGaps, headerGap:section?getComputedStyle(section).gap:null, margins:bounds?[bounds.left,document.documentElement.clientWidth-bounds.right]:[], headerActions};
           },{tileSection,rowSections});
           if (!geometry.tiles.length || geometry.tiles.some(card=>card.minHeight!=="64px"||card.paddingTop!=="6px"||card.paddingBottom!=="6px"||card.gap!=="4px"||card.height<44||card.width<44)) errors.push(name+": compact tile geometry "+JSON.stringify(geometry));
           if (!geometry.rows.length || geometry.rows.some(card=>card.minHeight!=="56px"||card.paddingTop!=="8px"||card.paddingBottom!=="8px"||card.height<44||card.width<44)) errors.push(name+": compact row geometry "+JSON.stringify(geometry));
-          if (geometry.headerGap!=="8px" || !geometry.gaps.length || geometry.gaps.some(gap=>Math.abs(gap-20)>1)) errors.push(name+": inconsistent section rhythm "+JSON.stringify(geometry));
+          if (geometry.headerGap!=="12px" || geometry.sectionGaps.some(gap=>gap!=="12px") || !geometry.gaps.length || geometry.gaps.some(gap=>Math.abs(gap-24)>1)) errors.push(name+": inconsistent section rhythm "+JSON.stringify(geometry));
+          if (geometry.margins.length!==2 || geometry.margins.some(margin=>Math.abs(margin-16)>1)) errors.push(name+": mobile lateral margins "+JSON.stringify(geometry));
+          if (geometry.headerActions.some(action=>action.height<44 || (action.contentClearance!==null && action.contentClearance<0))) errors.push(name+": header touch target or content overlap "+JSON.stringify(geometry));
         }
         if ((name.startsWith("dashboard-") || name === "professor-com-turmas") && width === 390 && zoom === 1) {
           const welcome = page.getByTestId("portal-welcome-card");
