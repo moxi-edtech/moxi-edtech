@@ -1,5 +1,17 @@
 # WARNs operacionais activos — AppyPay
 
+## Incremento de contenção #662 — 11/12/2026
+
+| WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |
+|---|---|---|---|---|---|
+| DP662-HOSTED | Contrato de PASS: homologação autenticada | supabase/ops/candidates/pedagogical_direct_write_containment.sql | #662 | Engenharia | Antes da promoção |
+| DP662-SCAN | Formato de evidência obrigatório | agents/scripts/codex-scan-v2.ts | #662 | Engenharia | Antes do gate global |
+
+DP662-HOSTED: bateria PG17 reduzida aprovada; JWT real, Data API, escritores,
+auditoria, concorrência e worker completo ainda pendentes. Não há medição de p95.
+DP662-SCAN: o scanner legado produz campos/status incompatíveis com o contrato
+2.0.0 e não cobre o candidato. A ausência de entradas HIGH/CRITICAL não é PASS.
+
 Pendências de validação; não são findings de violação sem evidência de código.
 
 | WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |

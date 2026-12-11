@@ -1,9 +1,15 @@
-# Aprovação necessária — Agent 3
+# Aprovação recebida — Agent 3
 run_id:    a2f761e4-83a9-4c6d-b290-5d25e9037a81
 timestamp: 2026-12-11
 base:      cea23b2fcad1043ceae6362e51f4e24ffce03e1f
 PR:        https://github.com/moxi-edtech/moxi-edtech/pull/662
-estado:    PROPOSTO; nenhuma mudança de aplicação ou banco executada
+estado:    APROVADO; candidato testado apenas em PostgreSQL local sintético
+aprovacao_commit: 215efa170
+
+Autorização explícita recebida nesta conversa e registada antes da aplicação.
+SQL idêntico ao diff aprovado; bateria PG17 local concluída com sucesso.
+Catálogos de homologação e produção consultados; nenhuma aplicação remota.
+Evidências: docs/security/pedagogical-direct-write-containment-662.md.
 
 ## Acção proposta
 
