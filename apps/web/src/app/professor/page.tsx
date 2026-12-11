@@ -380,7 +380,7 @@ export default function Page() {
 
   return (
     <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) loadAgain(); }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-5">
+      <div className="klasse-academic-home mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-6">
         
         <PortalWelcomeCard
           role="professor"
@@ -495,11 +495,11 @@ export default function Page() {
         </PortalSection>
 
         {/* CONTEÚDO ACADÊMICO */}
-        <div className="grid gap-5 sm:gap-8 lg:grid-cols-[1.5fr_1fr]">
+        <div className="grid gap-5 sm:gap-8 max-md:gap-6 lg:grid-cols-[1.5fr_1fr]">
           
           {/* TURMAS */}
-          <section className="space-y-3 sm:space-y-4 max-md:space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-3">
+            <div className="klasse-academic-home-heading flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Minhas turmas</h2>
               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("attendance")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Registar presença</button>
             </div>
@@ -553,8 +553,8 @@ export default function Page() {
           </section>
 
           {/* AGENDA COMPACTA */}
-          <section className="space-y-3 sm:space-y-4 max-md:space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-3">
+            <div className="klasse-academic-home-heading flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Agenda de {dayLabel(todayKey)}</h2>
               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("calendar")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Ver calendário</button>
             </div>

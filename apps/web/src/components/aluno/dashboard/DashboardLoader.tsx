@@ -134,7 +134,7 @@ export default function DashboardLoader() {
   const lesson = nextLessonLabel(screen.dashboard.proxima_aula);
   const firstName = screen.boletim?.nome_aluno?.trim().split(/\s+/)[0] || "aluno";
   const today = new Date();
-  return <PortalPullToRefresh onRefresh={refresh} busy={loading || refreshing} disabled={activeDrawer !== null} className="w-full min-w-0 space-y-6 text-foreground sm:space-y-8 max-md:space-y-5" data-testid="aluno-dashboard-editorial">
+  return <PortalPullToRefresh onRefresh={refresh} busy={loading || refreshing} disabled={activeDrawer !== null} className="klasse-academic-home w-full min-w-0 space-y-6 text-foreground sm:space-y-8 max-md:space-y-6" data-testid="aluno-dashboard-editorial">
     <PortalWelcomeCard role="aluno" name={firstName} context={screen.dashboard.ano_letivo ? `Ano lectivo ${screen.dashboard.ano_letivo}` : null} date={today} />
     <PortalSection id="aluno-summary" title="Em resumo">
       <div className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-3 max-md:gap-2" data-testid="aluno-summary-cards">
@@ -154,7 +154,7 @@ export default function DashboardLoader() {
           onClick={() => openDrawer("finance")} dialogOpen={activeDrawer === "finance"} />
       </div>
     </PortalSection>
-    <div className="grid items-start gap-6 lg:grid-cols-5 max-md:gap-5">
+    <div className="grid items-start gap-6 lg:grid-cols-5">
       <PortalSection id="next-class" title="Próxima aula" className="lg:col-span-3">
         <AcaoRapidaCard dashboardCompact mobileCompact portalClean icon={<Clock3 className="h-4 w-4"/>}
           label={lesson ? lesson.subject : "Sem próxima aula publicada"}
