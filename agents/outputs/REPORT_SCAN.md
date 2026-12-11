@@ -1,8 +1,8 @@
 # KLASSE — Codex Scan Report
 contrato_versao: 2.0.0
-run_timestamp: 2026-12-11T20:17:35.177Z
-run_id: a2f761e4-83a9-4c6d-b290-5d25e9037a81
-commit: 215efa170
+run_timestamp: 2026-12-11T20:52:41.125Z
+run_id: b6620000-0000-4000-8000-000000000001
+commit: 788ebbee5fd944a4881faafc1035c0c647509585
 
 ## Sumário
 | Severidade | Total | Bloqueantes |
@@ -16,30 +16,34 @@ commit: 215efa170
 ## Veredito
 WARN
 
-Escopo: apenas incremento aprovado de contenção RLS da #662. Não é auditoria global.
-can_merge: false. A bateria PG17 passou; não há homologação autenticada remota.
+can_merge: false. Revisão dirigida do delta, não auditoria global das rotas
+nem homologação de paridade. O scanner legado incompatível não foi reutilizado
+como autoridade para declarar PASS.
 
 ## Blockers activos
-Sem finding bloqueante novo demonstrado neste escopo. DP662-HOSTED e DP662-SCAN
-impedem declarar PASS; tickets e responsáveis em WARN_REGISTRY.md.
+Sem novo finding de violação com evidência completa emitido neste delta.
+Pendências de aceitação: DP662-HOSTED, DP662-SCAN, DP662-TYPES, DP662-AUTHORITY,
+registadas em WARN_REGISTRY.md com ticket #662. O contrato completo continua pendente.
 
 ## Findings
-Nenhum finding de violação com evidência completa emitido neste incremento.
-As seis entradas LOW/VALIDATED do scanner legado são verificações de presença,
-não findings válidos segundo o contrato 2.0.0. Não são convertidas em PASS.
+Nenhum finding formal de violação emitido. Não reavaliadas todas as queries e limites
+legados das rotas, matrizes de MVs, writers, RLS de domínio, exports ou storage.
+A ausência de findings neste delta não significa ausência de problemas no backend.
 
 ## Regressões
-REPORT_SCAN_LAST_PASS.json ausente; não há regressões a reportar.
-Não se infere ausência de regressão do produto a partir das fixtures reduzidas.
+REPORT_SCAN_LAST_PASS.json inexistente: sem regressões formais a reportar.
+Oitenta testes dirigidos existentes aprovados; não equivalem a regressão integral.
 
 ## Excepções activas
-Nenhuma nova excepção aplicada. Aprovação específica: commit 215efa170.
+Nenhuma nova excepção. Aprovação a2f761e4 cobre somente a contenção anterior.
+c6620000-0000-4000-8000-000000000001 é proposta pendente de contrato SQL.
 
-## Evidências e limites
-SQL idêntico ao diff aprovado; quinze policies exercitadas no PG17 local.
-Claims simuladas, tabelas mínimas e helpers existentes: bloqueio DP, leituras,
-outro tenant, profile divergente, remoção de vínculo, legado, multi-vínculo,
-papel DB do worker, predecessor ausente e reaplicação rejeitada.
-Catálogos de produção/homologação consultados em modo leitura; não houve DDL remoto.
-CI integral, JWT real, escritores/auditoria/worker completos e p95 pendentes.
-Detalhes: docs/security/pedagogical-direct-write-containment-662.md.
+## Evidências
+Oito testes novos executam guard, snapshot, projecção docente e GET existente.
+PG17 executa o candidato do leitor com baseline exacta e helpers reais de polo,
+sobre schema/autoridade reduzidos. Gates/sessão/tenant/polo/actor/zero/legado verificados.
+SQL remoto apenas SELECT de catálogo. Lint: zero erros, três avisos legados.
+Typecheck integral não aprovado por seis imports locais ausentes de Provas;
+nenhum erro reportado nos ficheiros alterados após a correcção tipada de RPC.
+Nenhuma instalação de candidato, habilitação de gate, merge ou deploy.
+Documento completo: docs/security/pedagogical-canonical-backend-662.md.

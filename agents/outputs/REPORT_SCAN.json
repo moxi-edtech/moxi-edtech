@@ -1,8 +1,8 @@
 {
   "contrato_versao": "2.0.0",
-  "run_id": "a2f761e4-83a9-4c6d-b290-5d25e9037a81",
-  "run_timestamp": "2026-12-11T20:17:35.177Z",
-  "commit": "215efa170",
+  "run_id": "b6620000-0000-4000-8000-000000000001",
+  "run_timestamp": "2026-12-11T20:52:41.125Z",
+  "commit": "788ebbee5fd944a4881faafc1035c0c647509585",
   "veredito": "WARN",
   "can_merge": false,
   "summary": {
@@ -14,21 +14,20 @@
   },
   "findings": [],
   "exceptions_applied": [],
-  "scope": "Incremento aprovado de contenção RLS #662; não é auditoria global nem homologação autenticada.",
+  "scope": "Revisão dirigida do delta de autoridade, projecção docente, gates HTTP de currículo/horários e leitor SQL existente; não é scan global.",
   "warnings": [
     "DP662-HOSTED",
-    "DP662-SCAN"
+    "DP662-SCAN",
+    "DP662-TYPES",
+    "DP662-AUTHORITY"
   ],
   "regression_baseline": "REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão reportada.",
-  "legacy_scanner": {
-    "summary": {
-      "critical": 0,
-      "high": 0,
-      "medium": 0,
-      "low": 6,
-      "total": 6
-    },
-    "contract_compatible": false
-  },
-  "evidence": "docs/security/pedagogical-direct-write-containment-662.md"
+  "evidence": "docs/security/pedagogical-canonical-backend-662.md",
+  "tests": {
+    "new_execution": 8,
+    "targeted_regression": 80,
+    "pg17_reader": "PASS reduced fixture, simulated identity, real polo helpers",
+    "lint": "zero errors; 3 existing warnings",
+    "typecheck": "not complete: 6 missing Provas dependency imports; no errors reported in changed files"
+  }
 }

@@ -1,3 +1,4 @@
+import { authorizeCurriculumOperation } from "@/lib/escola/disciplinas";
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
@@ -71,19 +72,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Acesso negado a esta escola.' }, { status: 403 });
     }
 
-    const { data: hasRole, error: rolesError } = await supabase
-      .rpc('user_has_role_in_school', {
-        p_escola_id: resolvedEscolaId,
-        p_roles: ['admin_escola', 'secretaria', 'admin', 'staff_admin', 'admin_financeiro'],
-      });
-
-    if (rolesError) {
-      return NextResponse.json({ ok: false, error: 'Erro ao verificar permissões.' }, { status: 500 });
-    }
-
-    if (!hasRole) {
-      return NextResponse.json({ ok: false, error: 'Você não tem permissão para executar esta ação.' }, { status: 403 });
-    }
+    const authz = await authorizeCurriculumOperation(supabase as any, resolvedEscolaId, user.id, "install");
+    if (!authz.allowed) return NextResponse.json({ ok: false, error: "Sem permissão para esta operação curricular." }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(body);

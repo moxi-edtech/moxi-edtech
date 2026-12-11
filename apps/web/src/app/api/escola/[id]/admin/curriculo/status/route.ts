@@ -1,7 +1,11 @@
+import { authorizeCurriculumOperation } from "@/lib/escola/disciplinas";
 import { NextRequest, NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(
   _req: NextRequest,
@@ -19,16 +23,8 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const { data: hasRole, error: roleError } = await supabase.rpc('user_has_role_in_school', {
-      p_escola_id: userEscolaId,
-      p_roles: ['admin_escola', 'secretaria', 'admin', 'staff_admin', 'admin_financeiro'],
-    });
-    if (roleError) {
-      return NextResponse.json({ ok: false, error: "Erro ao verificar permissões" }, { status: 500 });
-    }
-    if (!hasRole) {
-      return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
-    }
+    const authz = await authorizeCurriculumOperation(supabase as any, userEscolaId, user.id, "read");
+    if (!authz.allowed) return NextResponse.json({ ok: false, error: "Sem permissão para esta operação curricular." }, { status: 403 });
 
     let anoLetivoQuery = (supabase as any)
       .from('anos_letivos')

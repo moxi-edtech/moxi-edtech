@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -15,7 +16,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!auth?.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   const { id } = await ctx.params;
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, id, id);
-  if (!escolaId || !(await authorizePedagogicalManage(supabase, escolaId, auth.user.id)).allowed)
+  if (!escolaId || (!(await authorizePedagogicalManage(supabase, escolaId, auth.user.id)).allowed &&
+      !await hasPedagogicalCapability(supabase, escolaId, "schedules.read", auth.user.id)))
     return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
   const { data: year, error: yearError } = await supabase.from("anos_letivos")
     .select("id, ano, data_inicio, data_fim").eq("escola_id", escolaId).eq("ativo", true).maybeSingle();

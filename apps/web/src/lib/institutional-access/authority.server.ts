@@ -7,29 +7,71 @@ type AuthorityDatabase = Omit<Database,"public"> & {
   public: Omit<Database["public"],"Functions"> & {
     Functions: Database["public"]["Functions"] & {
       klasse_institutional_membership_authority: {Args:{p_school:string};Returns:unknown};
+      klasse_auth_session_live: {Args: Record<string, never>; Returns: boolean};
+      klasse_password_rotation_status: {Args: Record<string, never>; Returns: {required:boolean;session_stale:boolean}};
+      curriculo_self_service_allowed_v1: {Args:{p_escola_id:string};Returns:boolean};
     };
   };
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Requires a request-scoped authenticated client, never a service client.
  * No cache, profile fallback, role hint or caller-provided subject ID.
- * Not wired to existing guards until the migration and policy coverage are homologated. */
-export async function readInstitutionalAuthority(client: SupabaseClient<Database>, schoolId: string): Promise<InstitutionalAuthority | null> {
+ * Shared guards consume this verified snapshot; each SQL writer still enforces
+ * its own operation and object scope inside the transaction. */
+export async function readInstitutionalAuthority(client: SupabaseClient<Database>, schoolId: string, expectedActor?: string): Promise<InstitutionalAuthority | null> {
   if (!uuid.test(schoolId)) return null;
   try {
     const {data:auth,error:authError}=await client.auth.getUser();
-    if (authError || !auth.user) return null;
+    if (authError || !auth.user || (expectedActor !== undefined && auth.user.id !== expectedActor)) return null;
     const db=client as unknown as SupabaseClient<AuthorityDatabase>;
     const {data,error}=await db.rpc("klasse_institutional_membership_authority",{p_school:schoolId.toLowerCase()});
     return error ? null : parseInstitutionalAuthority(data,auth.user.id,schoolId.toLowerCase());
   } catch { return null; }
 }
 
-/** Narrow academic bridge. It never grants legacy roles or accepts caller-provided capabilities. */
-export async function hasPedagogicalCapability(client: SupabaseClient<Database>, schoolId: string, capability: "classes.create" | "classes.edit" | "grades.read" | "grades.reopen" | "teachers.assign" | "teachers.replace" | "teachers.remove" | "schedules.read" | "schedules.publish_initial" | "schedules.manage"): Promise<boolean> {
+/** Capabilities already understood by the installed authority; no role aliases. */
+export type PedagogicalCapability = Extract<import("./catalog").Capability,
+  "curriculum.read" | "curriculum.manage" | "classes.read" | "classes.create" | "classes.edit" |
+  "teachers.read" | "teachers.assign" | "teachers.replace" | "teachers.remove" |
+  "schedules.read" | "schedules.manage" | "schedules.publish_initial" | "schedules.sync_assignments" |
+  "grades.read" | "grades.reopen" | "exams.read" | "exams.review" | "exams.approve">;
+
+export async function hasPedagogicalCapability(
+  client: SupabaseClient<Database>, schoolId: string, capability: PedagogicalCapability, expectedActor?: string,
+): Promise<boolean> {
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") return false;
-  const authority=await readInstitutionalAuthority(client,schoolId);
-  return authority?.membershipRole==="diretor_pedagogico" && authority.capabilities.includes(capability);
+  const authority = await readInstitutionalAuthority(client, schoolId, expectedActor);
+  return authority?.membershipRole === "diretor_pedagogico" && authority.capabilities.includes(capability);
+}
+
+/** Explicit legacy global exception; always revalidate identity/session/rotation.
+ * An invalid institutional snapshot never falls back to profiles or role metadata. */
+export async function hasLiveGlobalSchoolAccess(client: SupabaseClient<Database>, schoolId: string, expectedActor: string) {
+  if (!uuid.test(schoolId) || !expectedActor) return false;
+  try {
+    const { data: auth, error } = await client.auth.getUser();
+    if (error || auth.user?.id !== expectedActor) return false;
+    const db = client as unknown as SupabaseClient<AuthorityDatabase>;
+    const live = await db.rpc("klasse_auth_session_live", {});
+    if (live.error || live.data !== true) return false;
+    const rotation = await db.rpc("klasse_password_rotation_status", {});
+    const state = rotation.data as { required?: unknown; session_stale?: unknown } | null;
+    if (rotation.error || state?.required !== false || state.session_stale !== false) return false;
+    const global = await client.rpc("check_super_admin_role");
+    if (global.error || global.data !== true) return false;
+    const school = await client.from("escolas").select("id").eq("id", schoolId)
+      .eq("tenant_type", "k12").eq("status", "ativa").maybeSingle();
+    return !school.error && school.data?.id === schoolId;
+  } catch { return false; }
+}
+
+/** SQL writer gate, typed against the existing installed RPC contract. */
+export async function canUseCurriculumWriter(client: SupabaseClient<Database>, schoolId: string) {
+  try {
+    const db = client as unknown as SupabaseClient<AuthorityDatabase>;
+    const { data, error } = await db.rpc("curriculo_self_service_allowed_v1", { p_escola_id: schoolId });
+    return !error && data === true;
+  } catch { return false; }
 }
 
 // Used by shared read-only approval surfaces; no role aliases or broad grants.
