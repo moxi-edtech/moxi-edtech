@@ -41,6 +41,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string; 
       if (error.code === '42501') return reply('Sem permissão para remover o professor.', 403)
       if (error.code === 'PGRST202' || error.code === '42883') return reply('A remoção está temporariamente indisponível.', 503)
       if (error.message?.includes('TEACHER_REMOVE_TITULAR')) return reply('Para remover o titular, seleccione a remoção integral da turma.', 409)
+      if (/HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(error.message??'')) return reply('O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.',409)
       if (error.message?.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')) return reply('Esta disciplina já tem um horário. Utilize o fluxo autorizado de sincronização.',409)
       if (error.message?.includes('TEACHER_REMOVE_TIMETABLE_PENDING')) return reply('O horário oficial não pôde ser actualizado. Nenhuma atribuição foi removida.', 409)
       if (error.message?.includes('TEACHER_REMOVE_METADATA_PROTECTED')) return reply('Esta atribuição contém planeamento que deve ser preservado.', 409)

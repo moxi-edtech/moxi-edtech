@@ -29,6 +29,7 @@ const errorMessages: Array<[RegExp, number, string]> = [
   [/TEACHER_REPLACE_SCHEDULE_CONFLICT|Conflito global de professor para slot publicado/, 409,
     'O novo professor já leciona noutra turma neste horário.'],
   [/TEACHER_REPLACE_INELIGIBLE/, 409, 'O docente não tem competência ou disponibilidade confirmada para esta disciplina.'],
+  [/HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/, 409, 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.'],
   [/PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED/, 409, 'Esta disciplina já tem um horário. Utilize o fluxo autorizado de sincronização.'],
   [/TEACHER_REPLACE_NEW_TEACHER_NOT_FOUND/, 404,
     'O novo professor não pertence à escola ou não tem cadastro completo.'],

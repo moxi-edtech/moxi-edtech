@@ -192,3 +192,12 @@ test("assignment changes require both exact capabilities and the existing assign
  assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...assignment,...changes]},"u","s"));
  for(const extras of [changes,[...assignment,"teachers.replace"],[...assignment,"teachers.remove"],[...assignment,...changes,"staff.manage"],[...assignment,...changes,"finance.read"]])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
 });
+
+test("official teacher synchronization requires every exact academic capability and never schedules.manage",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const prerequisites=["classes.read","teachers.read","teachers.assign","teachers.replace","teachers.remove","schedules.read","schedules.publish_initial"];
+ const enabled=[...base.capabilities,...prerequisites,"schedules.sync_assignments"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
+ for(const missing of prerequisites)assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
+ for(const forbidden of ["schedules.manage","staff.manage","access.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
+});

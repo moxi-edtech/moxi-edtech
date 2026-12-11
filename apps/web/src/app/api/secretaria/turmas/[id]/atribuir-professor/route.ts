@@ -207,7 +207,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
         rpc_code: rpcErr.code,
         professor_id: professorId,
       })
-      const errorMessage = msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
+      const errorMessage = /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'
