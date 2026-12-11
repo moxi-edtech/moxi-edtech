@@ -70,3 +70,18 @@ test("official synchronization reuses the existing assignment confirmation UI an
  assert.match(ui,/preservando os tempos e salas/);
  assert.match(ui,/O horário oficial está sincronizado/);
 });
+
+test("pedagogical class organization uses the existing curricular generator and CAS metadata route",()=>{
+ const create=read("src/app/api/escola/[id]/admin/turmas/generate/route.ts");
+ const edit=read("src/app/api/escolas/[id]/turmas/[turmaId]/route.ts");
+ const ui=read("src/components/institutional-access/DirectorClassManagement.tsx");
+ const subjects=read("src/app/api/escolas/[id]/disciplinas/route.ts");
+ assert.match(create,/hasPedagogicalCapability\(supabase,userEscolaId,"classes.create"\)/);
+ assert.match(create,/rpc\('gerar_turmas_from_curriculo'/);
+ assert.match(edit,/hasPedagogicalCapability\(supabase as any,userEscolaId,"classes.edit"\)/);
+ assert.match(edit,/mutation.eq\("updated_at",parsed.data.expected_updated_at\)/);
+ assert.match(subjects,/userEscolaId===escolaId && !!publishedYear && !!cursoId/);
+ assert.match(ui,/loadPublishedCohortGroups/);
+ assert.match(ui,/expected_updated_at:selected!.updatedAt/);
+ assert.match(ui,/Idempotency-Key/);
+});

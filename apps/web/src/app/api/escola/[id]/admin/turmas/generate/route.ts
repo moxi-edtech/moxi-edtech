@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
@@ -22,6 +23,7 @@ const turmaTurnoSchema = z.object({
 
 const bodySchema = z.object({
   cursoId: z.string().uuid(),
+  poloId: z.string().uuid().optional(),
   anoLetivo: z.number().int().min(2020).max(2050),
   turnos: z.array(z.enum(['M', 'T', 'N'])).optional(),
   classes: z.array(turmaSchema).optional(),
@@ -57,7 +59,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Erro ao verificar permissões.' }, { status: 500 });
     }
 
-    if (!hasRole) {
+    const pedagogical = !hasRole && requestedEscolaId === userEscolaId && await hasPedagogicalCapability(supabase,userEscolaId,"classes.create");
+    if (!hasRole && !pedagogical) {
       return NextResponse.json({ ok: false, error: 'Você não tem permissão para executar esta ação.' }, { status: 403 });
     }
 
@@ -68,6 +71,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const { cursoId, anoLetivo, turnos, classes, turmas, capacidadeMaxima } = parsed.data;
+    if (pedagogical && (!turmas?.length || classes?.length || turnos?.length || turmas.length>26 || turmas.reduce((n,t)=>n+t.quantidade,0)>26)) {
+      return NextResponse.json({ok:false,error:"Seleccione explicitamente as turmas a criar."},{status:400});
+    }
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
 
     const { data: anoLetivoRow } = await supabase
@@ -156,11 +162,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         error: error.message || 'Erro ao gerar turmas.',
         details: (error as any)?.details ?? null,
         code: (error as any)?.code ?? null,
-      }, { status: 500 });
+      }, { status: error.code === "42501" ? 403 : ["PT409","40001","23514"].includes(error.code) ? 409 : 500 });
     }
 
     try {
-      await (supabase as any).rpc('refresh_mv_turmas_para_matricula');
+      if (!pedagogical) await (supabase as any).rpc('refresh_mv_turmas_para_matricula');
     } catch (refreshErr) {
       console.warn('Falha ao atualizar mv_turmas_para_matricula:', refreshErr);
     }

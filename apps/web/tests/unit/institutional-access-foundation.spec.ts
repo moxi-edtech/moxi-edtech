@@ -201,3 +201,12 @@ test("official teacher synchronization requires every exact academic capability 
  for(const missing of prerequisites)assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
  for(const forbidden of ["schedules.manage","staff.manage","access.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
 });
+
+test("class creation and editing are delegated as exact academic capabilities",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assignments=["classes.read","teachers.read","teachers.assign"];
+ const enabled=[...base.capabilities,...assignments,"classes.create","classes.edit"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
+ for(const missing of [...assignments,"classes.create","classes.edit"])assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
+ for(const forbidden of ["staff.manage","finance.read","access.manage"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
+});

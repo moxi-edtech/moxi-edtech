@@ -24,13 +24,15 @@ export function parseInstitutionalAuthority(value: unknown, userId: string, scho
     const extras = [...caps].filter(c => !(expected as readonly Capability[]).includes(c));
     const examCaps = ["exams.read","exams.review","exams.approve"] as const;
     const assignmentCaps = ["classes.read","teachers.read","teachers.assign"] as const;
+    const classCaps = ["classes.create","classes.edit"] as const;
     const assignmentChangeCaps = ["teachers.replace","teachers.remove"] as const;
     const timetableCaps = ["schedules.read","schedules.publish_initial"] as const;
-    const allowedExtras: readonly Capability[] = [...examCaps,...assignmentCaps,...assignmentChangeCaps,...timetableCaps,"schedules.sync_assignments","grades.read","grades.reopen"];
+    const allowedExtras: readonly Capability[] = [...examCaps,...assignmentCaps,...classCaps,...assignmentChangeCaps,...timetableCaps,"schedules.sync_assignments","grades.read","grades.reopen"];
     if (v.membership_role === "diretor" && extras.length !== 0) return null;
     if (extras.some(c => !allowedExtras.includes(c)) ||
         (examCaps.some(c => caps.has(c)) && !examCaps.every(c => caps.has(c))) ||
         (assignmentCaps.some(c => caps.has(c)) && !assignmentCaps.every(c => caps.has(c))) ||
+        (classCaps.some(c=>caps.has(c)) && (!classCaps.every(c=>caps.has(c)) || !assignmentCaps.every(c=>caps.has(c)))) ||
         (assignmentChangeCaps.some(c=>caps.has(c)) && (!assignmentChangeCaps.every(c=>caps.has(c)) || !assignmentCaps.every(c=>caps.has(c)))) ||
         (timetableCaps.some(c => caps.has(c)) && (!timetableCaps.every(c => caps.has(c)) || !assignmentCaps.every(c=>caps.has(c)))) ||
         (caps.has("schedules.sync_assignments") && (!assignmentCaps.every(c=>caps.has(c)) || !assignmentChangeCaps.every(c=>caps.has(c)) || !timetableCaps.every(c=>caps.has(c)))) ||

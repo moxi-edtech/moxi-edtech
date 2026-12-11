@@ -3,10 +3,11 @@
 import {useRouter} from "next/navigation";
 import {useRef} from "react";
 import { timetableStateLabels,type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
+import DirectorClassManagement,{type ClassChoice,type ClassMetadata} from "./DirectorClassManagement";
 import TeacherAssignmentProposals from "@/components/professores/TeacherAssignmentProposals";
 
 /** Thin host for the existing proposal/confirmation workflow. */
-export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean;timetable?:{state:TimetablePublicationState|null;lessonCount:number|null}}){
+export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean;timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null}}){
  const router=useRouter();
  const closeGuardRef=useRef<(()=>boolean)|null>(null);
  const turma=classes.find(t=>t.id===selected);
@@ -31,6 +32,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
    <button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Pesquisar</button>
   </form>
   {!classes.length&&<p className="text-sm text-muted-foreground">Sem turmas activas e abertas disponíveis.</p>}
+  {classManagement&&<DirectorClassManagement key={yearId+":"+selected} schoolId={schoolId} yearId={yearId} year={year} {...classManagement} onSaved={id=>{if(id&&id!==selected)router.push(base+"?area=docencia&turma="+encodeURIComponent(id));else router.refresh();}}/>}
   {turma&&timetable&&<section className="space-y-1 rounded-xl border border-border p-3 text-sm">
     <h3 className="font-semibold text-klasse-green">Horário da turma</h3>
     <p role="status">{timetable.state?timetableStateLabels[timetable.state]:"Não foi possível confirmar o estado do horário."}</p>
