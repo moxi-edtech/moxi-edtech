@@ -5,8 +5,16 @@ export type InstitutionalStaffRole = typeof INSTITUTIONAL_STAFF_ROLES[number];
 
 export const INSTITUTIONAL_STAFF_LABELS: Record<InstitutionalStaffRole, string> = {
   diretor: "Director da escola",
-  diretor_pedagogico: "Director pedagógico",
+  diretor_pedagogico: "Director Pedagógico",
 };
+
+export const SCHOOL_STAFF_DISPLAY_LABELS = {
+  ...INSTITUTIONAL_STAFF_LABELS,
+  admin_financeiro: "Director-Geral",
+  admin: "Administrador",
+  admin_escola: "Administrador da escola",
+  secretaria: "Secretaria",
+} as const;
 
 export const schoolStaffPapelSchema = papelEscolaSchema;
 

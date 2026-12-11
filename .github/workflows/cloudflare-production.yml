@@ -14,6 +14,8 @@ env:
   CI: "true"
   NEXT_TELEMETRY_DISABLED: "1"
   COREPACK_ENABLE_AUTO_PIN: "0"
+  NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF: "true"
+  KLASSE_INSTITUTIONAL_PORTAL: "true"
 jobs:
   validate:
     runs-on: ubuntu-latest
