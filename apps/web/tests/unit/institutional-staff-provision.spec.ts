@@ -37,7 +37,7 @@ test("staff routes preserve canonical lifecycle and gated exact profile", () => 
     assert.match(source, /canAssignInstitutionalStaff/);
   }
   const form=readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx","utf8");
-  assert.match(form,/institutionalStaffEnabled\(\) && institutionalAvailable && INSTITUTIONAL_STAFF_ROLES.map/);
+  assert.match(form,/INSTITUTIONAL_STAFF_ROLES.map\(role => <option key=\{role\} value=\{role\} disabled=\{!institutionalAvailable\}/);
   assert.match(form,/papel: secretaryOnly \? "secretaria" : form.papel/);
 });
 
@@ -63,4 +63,34 @@ test("institutional availability is checked before Auth creation and both forms 
   assert.match(superForm,/director|diretor_pedagogico/);
   assert.match(superForm,/json.senha_temp/);
   assert.match(staffForm,/institutionalAvailable/);
+});
+
+
+import { classifyStaffAvailability } from "../../src/lib/auth/institutional-staff-availability";
+
+test("availability distinguishes authorization, expired session, and failed query; only explicit success enables selection", () => {
+  assert.equal(classifyStaffAvailability(200, { ok: true, institutionalStaff: true }), "available");
+  assert.equal(classifyStaffAvailability(200, { ok: true, institutionalStaff: false }), "unavailable");
+  assert.equal(classifyStaffAvailability(401, {}), "session");
+  assert.equal(classifyStaffAvailability(403, {}), "unavailable");
+  for (const status of [200, 429, 503]) {
+    assert.equal(classifyStaffAvailability(status, null), "error");
+    assert.equal(classifyStaffAvailability(status, { institutionalStaff: true }), "error");
+  }
+});
+
+test("both forms show exact institutional roles while awaiting server authority and never skip the query on a client flag", () => {
+  const superForm = readFileSync("src/app/super-admin/usuarios/novo/page.tsx", "utf8");
+  const staffForm = readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx", "utf8");
+  const hook = readFileSync("src/hooks/useInstitutionalStaffAvailability.ts", "utf8");
+  for (const form of [superForm, staffForm]) {
+    assert.match(form, /useInstitutionalStaffAvailability/);
+    assert.match(form, /<InstitutionalStaffAvailability/);
+    assert.doesNotMatch(form, /institutionalStaffEnabled\(/);
+  }
+  assert.match(superForm, /Object.entries\(ROLE_DISPLAY_NAMES\).map/);
+  assert.match(superForm, /disabled=\{isInstitutionalStaffRole\(value\) && !institutionalAvailable\}/);
+  assert.match(hook, /result\?\.schoolId === schoolId && result.revision === revision/);
+  assert.match(hook, /controller.abort\(\)/);
+  assert.match(hook, /cache: "no-store"/);
 });

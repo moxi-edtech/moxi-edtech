@@ -6,7 +6,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import AuditPageView from "@/components/audit/AuditPageView";
-import { institutionalStaffEnabled, isInstitutionalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
+import { isInstitutionalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
+import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
+import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
+import type { StaffAvailability } from "@/lib/auth/institutional-staff-availability";
 import type { Database } from "~types/supabase";
 import { UserPlus as UserPlusIcon, TriangleAlert as ExclamationTriangleIcon, CircleCheck as CheckCircleIcon, Eye as EyeIcon, EyeOff as EyeSlashIcon, Info as InformationCircleIcon, ArrowRight as ArrowRightIcon, Building2 as BuildingLibraryIcon, Key as KeyIcon } from "lucide-react";
 
@@ -88,19 +91,8 @@ function CriarUsuarioForm() {
   const [message, setMessage] = useState<Message | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
-  const [availableSchool, setAvailableSchool] = useState<string | null>(null);
-  const institutionalAvailable = !!formData.escolaId && availableSchool === formData.escolaId;
-  useEffect(() => {
-    setAvailableSchool(null);
-    if (!formData.escolaId || !institutionalStaffEnabled()) return;
-    const schoolId = formData.escolaId;
-    const controller = new AbortController();
-    fetch(`/api/escolas/${encodeURIComponent(schoolId)}/usuarios/invite`, { cache: "no-store", signal: controller.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => { if (!controller.signal.aborted && data?.institutionalStaff === true) setAvailableSchool(schoolId); })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [formData.escolaId]);
+  const { status: institutionalStatus, retry: retryInstitutional } = useInstitutionalStaffAvailability(formData.escolaId);
+  const institutionalAvailable = institutionalStatus === "available";
   useWorkspaceGuard("new-user", loading, message?.type !== "success" && Boolean(formData.nome.trim() || formData.email.trim()));
 
   // Fetch escolas with error handling and retry
@@ -351,6 +343,8 @@ function CriarUsuarioForm() {
               escolasLoading={escolasLoading}
               escolasError={escolasError}
               institutionalAvailable={institutionalAvailable}
+              institutionalStatus={institutionalStatus}
+              onRetryInstitutional={retryInstitutional}
               onInputChange={handleInputChange}
               onRetryEscolas={fetchEscolas}
             />
@@ -485,6 +479,8 @@ function Step2({
   escolasLoading,
   escolasError,
   institutionalAvailable,
+  institutionalStatus,
+  onRetryInstitutional,
   onInputChange,
   onRetryEscolas,
 }: {
@@ -494,6 +490,8 @@ function Step2({
   escolasLoading: boolean;
   escolasError: string | null;
   institutionalAvailable: boolean;
+  institutionalStatus: StaffAvailability;
+  onRetryInstitutional: () => void;
   onInputChange: (field: keyof FormData, value: string) => void;
   onRetryEscolas: () => void;
 }) {
@@ -562,12 +560,13 @@ function Step2({
             disabled={loading}
           >
             <option value="" disabled>Seleccione um cargo</option>
-            {Object.entries(ROLE_DISPLAY_NAMES).filter(([role]) => !isInstitutionalStaffRole(role) || institutionalAvailable).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            {Object.entries(ROLE_DISPLAY_NAMES).map(([value, label]) => (
+              <option key={value} value={value} disabled={isInstitutionalStaffRole(value) && !institutionalAvailable}>
+                {label}{isInstitutionalStaffRole(value) && !institutionalAvailable ? (institutionalStatus === "checking" ? " — a verificar" : " — indisponível") : ""}
               </option>
             ))}
           </select>
+          <InstitutionalStaffAvailability status={institutionalStatus} retry={onRetryInstitutional} disabled={loading} />
         </div>
       </div>
 

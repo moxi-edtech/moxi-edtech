@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useMemo, useState, useRef, useEffect } from "react";
+import React, { useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, institutionalStaffEnabled, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
+import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, isInstitutionalStaffRole, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
+import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
+import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import {
@@ -31,18 +33,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     telefone: "",
     papel: "secretaria" as Papel,
   });
-  const [availableSchool, setAvailableSchool] = useState<string | null>(null);
-  const institutionalAvailable = !!escolaId && availableSchool === escolaId;
-  useEffect(() => {
-    setAvailableSchool(null);
-    if (secretaryOnly || !escolaId || !institutionalStaffEnabled()) return;
-    const controller = new AbortController();
-    fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/invite`, { cache: "no-store", signal: controller.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => { if (!controller.signal.aborted && data?.institutionalStaff === true) setAvailableSchool(escolaId); })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [escolaId, secretaryOnly]);
+  const { status: institutionalStatus, retry: retryInstitutional } = useInstitutionalStaffAvailability(escolaId, !secretaryOnly);
+  const institutionalAvailable = institutionalStatus === "available";
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [msg, setMsg] = useState<null | { ok: boolean; text: string }>(null);
@@ -250,8 +242,9 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 <option value="admin_financeiro">Director-Geral</option>
                 <option value="staff_admin">Staff Admin</option>
                 <option value="admin">Administrador</option>
-                {institutionalStaffEnabled() && institutionalAvailable && INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role}>{INSTITUTIONAL_STAFF_LABELS[role]}</option>)}
+                {INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role} disabled={!institutionalAvailable}>{INSTITUTIONAL_STAFF_LABELS[role]}{!institutionalAvailable ? (institutionalStatus === "checking" ? " — a verificar" : " — indisponível") : ""}</option>)}
               </select>
+              <InstitutionalStaffAvailability status={institutionalStatus} retry={retryInstitutional} disabled={submitting} />
               <p className="text-xs text-muted-foreground mt-1">Para Secretaria, será gerado um número de login automático.</p>
             </div>
           </div>
@@ -298,7 +291,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
             <Button type="button" variant="outline" tone="gray" onClick={() => router.back()}>
               Voltar
             </Button>
-            <Button type="submit" tone="gold" disabled={submitting}>
+            <Button type="submit" tone="gold" disabled={submitting || (isInstitutionalStaffRole(form.papel) && !institutionalAvailable)}>
               {submitting ? "Criando Funcionário..." : "Criar Funcionário"}
             </Button>
           </div>

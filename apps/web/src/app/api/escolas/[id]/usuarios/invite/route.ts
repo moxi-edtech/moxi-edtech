@@ -27,17 +27,24 @@ const BodySchema = z.object({
 // Shared availability for both staff forms. Never trust a client role or tenant hint.
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
+  const headers = { "Cache-Control": "private, no-store" };
   try {
     const client = await createRouteClient();
     const { data: auth } = await client.auth.getUser();
-    if (!auth.user) return NextResponse.json({ ok: false }, { status: 401 });
+    if (!auth.user) return NextResponse.json({ ok: false }, { status: 401, headers });
     const access = await resolveSchoolStaffAccess(client, auth.user.id, id);
-    if (!access) return NextResponse.json({ ok: false }, { status: 403 });
+    if (!access) return NextResponse.json({ ok: false }, { status: 403, headers });
     const enabled = institutionalStaffEnabled() && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && canAssignInstitutionalStaff(access.papel, access.globalActor);
-    const result = enabled ? await client.rpc("institutional_staff_provision_available_v1", { p_school: access.escolaId }) : null;
-    return NextResponse.json({ ok: true, institutionalStaff: result?.data === true && !result.error }, { headers: { "Cache-Control": "private, no-store" } });
+    if (!enabled) return NextResponse.json({ ok: true, institutionalStaff: false }, { headers });
+    const result = await client.rpc("institutional_staff_provision_available_v1", { p_school: access.escolaId });
+    if (result.error) {
+      console.warn("INSTITUTIONAL_STAFF_AVAILABILITY_RPC_FAILED", { code: result.error.code });
+      return NextResponse.json({ ok: false }, { status: 503, headers });
+    }
+    return NextResponse.json({ ok: true, institutionalStaff: result.data === true }, { headers });
   } catch {
-    return NextResponse.json({ ok: false }, { status: 503 });
+    console.warn("INSTITUTIONAL_STAFF_AVAILABILITY_FAILED");
+    return NextResponse.json({ ok: false }, { status: 503, headers });
   }
 }
 
