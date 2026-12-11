@@ -174,3 +174,13 @@ test("teacher assignment capabilities are one exact group, without staff, schedu
  assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"teachers.assign"]},"u","s"),null);
  for(const extra of ["staff.manage","access.manage","schedules.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...group,extra]},"u","s"),null);
 });
+
+test("timetable publication is a narrow capability bound to the assignment group",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const assign=["classes.read","teachers.read","teachers.assign"];
+ const schedules=["schedules.read","schedules.publish_initial"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...assign,...schedules]},"u","s"));
+ for(const extras of [schedules,[...assign,"schedules.read"],[...assign,"schedules.publish_initial"],[...assign,...schedules,"schedules.manage"],[...assign,...schedules,"staff.manage"]]){
+  assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...extras]},"u","s"),null);
+ }
+});

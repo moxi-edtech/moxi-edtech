@@ -1,3 +1,4 @@
+import { timetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 import DirectorTeacherAssignmentWorkspace from "@/components/institutional-access/DirectorTeacherAssignmentWorkspace";
 import GradeOverview from "@/components/academico/GradeOverview";
 import ActivityPautaPreview from "@/components/academico/ActivityPautaPreview";
@@ -48,7 +49,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const canAssign=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("teachers.assign");
   const showAssignments=query.area==="docencia";
   if(showAssignments&&!canAssign)notFound();
-  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Atribuição de docentes",icon:"UserCheck"});
+  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Turmas e docência",icon:"UserCheck"});
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
@@ -58,6 +59,13 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     else if(typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
     return rows;
   })():null;
+  const canReadTimetables=canAssign&&authority.capabilities.includes("schedules.read");
+  const selectedClass=typeof query.turma==="string"&&assignmentClasses?.data?.some(t=>t.id===query.turma)?query.turma:null;
+  const versions=canReadTimetables&&selectedClass ? await db.from("horario_versoes").select("id,status",{count:"exact"}).eq("escola_id",escolaId).eq("turma_id",selectedClass).in("status",["draft","publicada"]).order("id").limit(201):null;
+  const timetableState=versions&&!versions.error&&versions.data&&versions.count===versions.data.length?timetablePublicationState(versions.data):null;
+  const published=versions?.data?.filter(v=>v.status==="publicada")??[];
+  const lessons=canReadTimetables&&selectedClass&&published.length===1 ? await db.from("quadro_horarios").select("id",{count:"exact",head:true}).eq("escola_id",escolaId).eq("turma_id",selectedClass).eq("versao_id",published[0].id):null;
+  const lessonCount=lessons&&!lessons.error&&typeof lessons.count==="number"?lessons.count:null;
   const searchValue = query.disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
@@ -79,7 +87,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         <SignOutButton/>
       </header>
       <div className="mx-auto max-w-6xl p-4 md:p-6 space-y-4">
-        {showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} truncated={(assignmentClasses.data?.length??0)>200}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+        {showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} truncated={(assignmentClasses.data?.length??0)>200}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>

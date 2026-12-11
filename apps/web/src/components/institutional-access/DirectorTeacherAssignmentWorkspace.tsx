@@ -2,16 +2,17 @@
 
 import {useRouter} from "next/navigation";
 import {useRef} from "react";
+import { timetableStateLabels,type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 import TeacherAssignmentProposals from "@/components/professores/TeacherAssignmentProposals";
 
 /** Thin host for the existing proposal/confirmation workflow. */
-export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean}){
+export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string}[];selected:string;truncated:boolean;timetable?:{state:TimetablePublicationState|null;lessonCount:number|null}}){
  const router=useRouter();
  const closeGuardRef=useRef<(()=>boolean)|null>(null);
  const turma=classes.find(t=>t.id===selected);
  const base="/escola/"+schoolId+"/admin/dashboard";
  return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
-  <header><h2 className="font-semibold text-klasse-green">Atribuição de docentes</h2>
+  <header><h2 className="font-semibold text-klasse-green">Turmas e docência</h2>
     <p className="mt-1 text-sm text-muted-foreground">Ano lectivo {year}. Seleccione uma turma e confirme uma proposta de atribuição.</p></header>
   <form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(closeGuardRef.current?.())e.preventDefault();}}>
     <input type="hidden" name="area" value="docencia"/>
@@ -30,6 +31,11 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
    <button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Pesquisar</button>
   </form>
   {!classes.length&&<p className="text-sm text-muted-foreground">Sem turmas activas e abertas disponíveis.</p>}
+  {turma&&timetable&&<section className="space-y-1 rounded-xl border border-border p-3 text-sm">
+    <h3 className="font-semibold text-klasse-green">Horário da turma</h3>
+    <p role="status">{timetable.state?timetableStateLabels[timetable.state]:"Não foi possível confirmar o estado do horário."}</p>
+    {timetable.state==="publicado"&&<p className="text-muted-foreground">{timetable.lessonCount==null?"Tempos publicados indisponíveis.":timetable.lessonCount+" tempos registados na versão publicada."}</p>}
+  </section>}
   {turma&&<TeacherAssignmentProposals key={yearId+":"+turma.id} escolaId={schoolId} yearId={yearId} turma={turma} closeGuardRef={closeGuardRef} onSaved={()=>{if(!closeGuardRef.current?.())router.push(base+"?area=docencia");}}/>}
  </section>;
 }

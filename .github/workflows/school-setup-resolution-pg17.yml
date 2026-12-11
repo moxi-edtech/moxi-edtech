@@ -6,6 +6,8 @@ on:
       - 'supabase/ops/tests/*school_setup_resolution_pg17*'
       - 'supabase/ops/candidates/pedagogical_assignment_authority.sql'
       - 'supabase/ops/tests/*pedagogical_assignment*'
+      - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_timetable*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -48,3 +50,4 @@ jobs:
           psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
           bash supabase/ops/tests/run_school_setup_resolution_pg17.sh
           bash supabase/ops/tests/run_pedagogical_assignment.sh
+          bash supabase/ops/tests/run_pedagogical_timetable.sh

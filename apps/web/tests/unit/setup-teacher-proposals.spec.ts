@@ -30,3 +30,21 @@ test("DP proposal delegation is limited to these exact reader and confirmation r
  assert.match(host,/<TeacherAssignmentProposals/);
  assert.doesNotMatch(host,/service[_]role|staff_lifecycle|reset-password/);
 });
+
+test("selected pedagogical class shares the timetable state without mounting the administrative editor",()=>{
+ const shell=read("src/app/escola/[id]/direccao/page.tsx");
+ const host=read("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ const reader=read("src/app/api/escolas/[id]/horarios/quadro/route.ts");
+ assert.match(shell,/canAssign&&authority.capabilities.includes\("schedules.read"\)/);
+ assert.match(shell,/assignmentClasses\?\.data\?\.some\(t=>t.id===query.turma\)/);
+ assert.match(shell,/timetablePublicationState\(versions.data\)/);
+ assert.match(host,/timetableStateLabels\[timetable.state\]/);
+ assert.match(host,/<TeacherAssignmentProposals/);
+ assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
+ assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
+ const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
+ assert.match(post,/hasPedagogicalCapability\(supabase, escolaIdResolved, 'schedules.publish_initial'\)/);
+ assert.match(post,/parsed.data.mode !== 'publish' \|\| parsed.data.only_unpublished !== true \|\| parsed.data.sync_missing_teachers/);
+ assert.doesNotMatch(reader.slice(reader.indexOf("export async function DELETE")),/hasPedagogicalCapability/);
+ assert.match(post,/upsertError.code === 'PT409'/);
+});
