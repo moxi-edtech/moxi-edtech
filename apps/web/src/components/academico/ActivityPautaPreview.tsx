@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
@@ -43,7 +44,7 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
     roles: [...K12_ADMIN_GESTAO_ROLE_GROUP, 'diretor'],
     productContext: 'k12',
   });
-  if (roleError) notFound();
+  if (roleError && !await hasPedagogicalCapability(supabase, escolaId, "grades.read")) notFound();
 
   const back = buildPortalHref(escolaParam, `/${portalBase}/dashboard`);
   const heading = (title: string, subtitle?: string) => (

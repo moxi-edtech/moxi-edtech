@@ -4,6 +4,12 @@ on:
     paths:
       - 'supabase/migrations/*_provas_pedagogicas.sql'
       - 'supabase/ops/candidates/pedagogical_exam_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_grade_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_tuition_report_fence.sql'
+      - 'supabase/ops/tests/pedagogical_tuition_report*.sql'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_grade_authority*.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'supabase/ops/tests/pedagogical_exam_authority*.sql'
       - 'supabase/tests/provas_pedagogicas_*'
       - 'apps/web/src/lib/provas/**'
@@ -78,6 +84,14 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_figures_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/provas_pedagogicas_assigned_access_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_exam_authority.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_grade_authority_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_domain_fence_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_domain_fence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_grade_authority.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_grade_authority.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_tuition_report_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_tuition_report_fence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_tuition_report_fence.sql
   print:
     runs-on: ubuntu-latest
     steps:

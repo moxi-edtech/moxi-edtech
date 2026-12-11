@@ -133,7 +133,7 @@ test("director navigation is exact, scoped, and does not use generic admin items
 
 test("only the exact pedagogical director landing aliases the guarded workspace",()=>{
  assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor_pedagogico"),true);
- for(const path of ["/admin/dashboard/extra","/admin/notas","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
+ for(const path of ["/admin/dashboard/extra","/admin/notas/extra","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
  assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),false);
 });
 
@@ -155,4 +155,14 @@ test("exam authority uses the existing review writer without inheriting distribu
  assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
  assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);
  assert.match(source("app/escola/[id]/direccao/page.tsx"),/showExams&&!canReview/);
+});
+
+test("grade supervision and reopening are separate gated capabilities and exact paths",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read"]},"u","s"));
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read","grades.reopen"]},"u","s"));
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.reopen"]},"u","s"),null);
+ assert.equal(isDirectorSchoolPath("/admin/notas","diretor_pedagogico"),true);
+ assert.equal(isDirectorSchoolPath("/admin/notas","diretor"),false);
+ assert.equal(isDirectorSchoolPath("/admin/notas/extra","diretor_pedagogico"),false);
 });

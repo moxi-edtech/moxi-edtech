@@ -20,7 +20,14 @@ export function parseInstitutionalAuthority(value: unknown, userId: string, scho
   if (v.membership_role === "diretor" || v.membership_role === "diretor_pedagogico") {
     const expected = ["dashboard.read", "academic.summary", "curriculum.read", "curriculum.manage"] as const;
     if (v.portal !== (v.membership_role === "diretor" ? "admin" : "operacoes") ||
-        !expected.every(c => caps.has(c)) || !(caps.size === expected.length || (v.membership_role === "diretor_pedagogico" && caps.size === expected.length+3 && ["exams.read","exams.review","exams.approve"].every(c => caps.has(c as Capability))))) return null;
+        !expected.every(c => caps.has(c))) return null;
+    const extras = [...caps].filter(c => !(expected as readonly Capability[]).includes(c));
+    const examCaps = ["exams.read","exams.review","exams.approve"] as const;
+    const allowedExtras: readonly Capability[] = [...examCaps,"grades.read","grades.reopen"];
+    if (v.membership_role === "diretor" && extras.length !== 0) return null;
+    if (extras.some(c => !allowedExtras.includes(c)) ||
+        (examCaps.some(c => caps.has(c)) && !examCaps.every(c => caps.has(c))) ||
+        (caps.has("grades.reopen") && !caps.has("grades.read"))) return null;
   }
   // No live route is approved during this foundation; route approvals must
   // originate in an audited server registry, not candidateRouteTemplates.

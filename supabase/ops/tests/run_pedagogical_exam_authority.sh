@@ -18,3 +18,11 @@ for n in isolated system_import figures assigned_access; do
  "${sql[@]}" -f "$root/supabase/tests/provas_pedagogicas_${n}_test.sql"
 done
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_exam_authority.sql"
+
+for f in ops/tests/pedagogical_grade_authority_fixture.sql ops/tests/pedagogical_domain_fence_fixture.sql ops/candidates/pedagogical_domain_fence.sql ops/candidates/pedagogical_grade_authority.sql ops/tests/pedagogical_grade_authority.sql; do
+ "${sql[@]}" -f "$root/supabase/$f"
+done
+
+for f in ops/tests/pedagogical_tuition_report_fixture.sql ops/candidates/pedagogical_tuition_report_fence.sql ops/tests/pedagogical_tuition_report_fence.sql; do
+ "${sql[@]}" -f "$root/supabase/$f"
+done

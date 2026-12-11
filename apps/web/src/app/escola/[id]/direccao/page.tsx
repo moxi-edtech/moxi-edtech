@@ -1,3 +1,8 @@
+import GradeOverview from "@/components/academico/GradeOverview";
+import ActivityPautaPreview from "@/components/academico/ActivityPautaPreview";
+import NotasReaberturaPanel from "@/components/layout/operacoes/NotasReaberturaPanel";
+import type { GradeOverviewSearch } from "@/lib/academico/grade-overview";
+import type { OfficialPautaSearch } from "@/lib/academico/official-trimester-pauta";
 import { notFound } from "next/navigation";
 import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
@@ -10,7 +15,7 @@ import { directorNavigation, isDirectorRole } from "@/lib/institutional-access/d
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ disciplina?: string | string[]; area?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -31,10 +36,17 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showExams=query.area==="provas";
   if(showExams&&!canReview)notFound();
   if(canReview)items.push({href:`${items[0].href}?area=provas`,label:"Central de provas",icon:"ClipboardCheck"});
+  const canReadGrades=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("grades.read");
+  const canReopen=canReadGrades&&authority.capabilities.includes("grades.reopen");
+  const showGrades=query.area==="notas";
+  const showReopening=query.area==="reaberturas";
+  if((showGrades&&!canReadGrades)||(showReopening&&!canReopen)|| (showGrades&&query.pauta==="oficial"))notFound();
+  if(canReadGrades)items.push({href:`/escola/${escolaId}/admin/notas`,label:"Notas",icon:"ClipboardCheck"});
+  if(canReopen)items.push({href:`${items[0].href}?area=reaberturas`,label:"Reaberturas",icon:"ClipboardCheck"});
   const searchValue = query.disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
-  const data = canManage && !showExams ? await Promise.all([
+  const data = canManage && !showExams && !showGrades && !showReopening ? await Promise.all([
     db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).order("ano",{ascending:false}),
     (() => {
       let query=db.from("disciplinas_catalogo").select("id,nome").eq("escola_id",escolaId).order("nome").order("id").limit(51);
@@ -52,7 +64,11 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         <SignOutButton/>
       </header>
       <div className="mx-auto max-w-6xl p-4 md:p-6 space-y-4">
-        {showExams ? <ProvasPortalPage escolaParam={escolaId} portal="admin"/> : canManage && data && !data.some(r=>r.error) ? <DirectorCurriculumWorkspace schoolId={escolaId}
+        {showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+          ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
+          : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
+          : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>
+          : showExams ? <ProvasPortalPage escolaParam={escolaId} portal="admin"/> : canManage && data && !data.some(r=>r.error) ? <DirectorCurriculumWorkspace schoolId={escolaId}
           years={(data[0].data??[]).flatMap(y=>typeof y.ano==="number"?[{id:y.id,ano:y.ano}]:[])}
           subjects={(data[1].data??[]).slice(0,50).flatMap(d=>d.nome?[{id:d.id,nome:d.nome}]:[])}
           search={search} truncated={(data[1].data?.length??0)>50}/>
