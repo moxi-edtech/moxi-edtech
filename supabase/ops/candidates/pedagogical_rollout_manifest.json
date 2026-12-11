@@ -128,20 +128,47 @@
       "order": 12,
       "path": "supabase/ops/candidates/pedagogical_class_authority.sql",
       "sha256": "34ded10da87f203566ad975a85178c70e4c92cd7a2898c4c19357d342ae6e680",
-      "status": "owner_contract_corrected_pending_hosted_installation",
-      "supersedes_sha256": "b70085aff40a1ea83f372ee9abf5c1e33d3e4f99553c3314688b03a6952c96ae"
+      "status": "applied_homologation_only",
+      "supersedes_sha256": "b70085aff40a1ea83f372ee9abf5c1e33d3e4f99553c3314688b03a6952c96ae",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143811",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 13,
       "path": "supabase/ops/candidates/pedagogical_timetable_editor_authority.sql",
       "sha256": "aededc922b244a6f7e018cff1cabe925f16a8ffcc5d4faa42be0c45c745cdf7a",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143821",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 14,
       "path": "supabase/ops/candidates/pedagogical_dashboard_authority.sql",
       "sha256": "0e95750fcb1619bf9ae952247d5df16c6074f4668ea954557a71a5b12e1f779b",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143832",
+        "verified": "2026-12-11"
+      }
     }
-  ]
+  ],
+  "homologation_installation": {
+    "status": "14_of_14_installed",
+    "rollout_rows": 0,
+    "pedagogical_memberships": 0,
+    "policy_count": 94,
+    "curriculum_writer_owner_preserved": true,
+    "curriculum_writer_security_definer": true,
+    "curriculum_writer_permanent_schema_create": false,
+    "curriculum_writer_bypassrls": false,
+    "authenticated_acceptance": "pending",
+    "production": "unchanged"
+  }
 }
