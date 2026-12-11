@@ -43,22 +43,6 @@ function trendFromSeries(series?: number[]) {
   };
 }
 
-// ─── Skeleton card ────────────────────────────────────────────────────────────
-function KpiSkeleton() {
-  return (
-    <div className="flex h-28 flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex items-start justify-between">
-        <div className="space-y-2 flex-1">
-          <div className="h-2.5 w-16 bg-muted animate-pulse rounded" />
-          <div className="h-7 w-20 bg-muted animate-pulse rounded-md" />
-        </div>
-        <div className="h-10 w-10 bg-muted animate-pulse rounded-xl" />
-      </div>
-      <div className="h-8 w-full bg-muted/50 animate-pulse rounded-b-xl mt-4" />
-    </div>
-  );
-}
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function KpiSection({
@@ -82,7 +66,7 @@ export default function KpiSection({
   // Keep the loading skeleton in the same column structure as the final KPIs.
   const gridClasses = mode === "operacoes"
     ? "operations-kpi-grid grid"
-    : "grid grid-cols-1 gap-3 sm:grid-cols-2 min-[1280px]:grid-cols-4 min-[1700px]:gap-4";
+    : "grid min-w-0 grid-cols-2 gap-3 min-[1280px]:grid-cols-4 min-[1700px]:gap-4";
 
   if (error) {
     return (
@@ -96,7 +80,7 @@ export default function KpiSection({
   if (loading) {
     return (
       <div className={gridClasses}>
-        {Array.from({ length: 4 }).map((_, i) => mode === "operacoes" ? <OperationalMetricSkeleton key={i} /> : <KpiSkeleton key={i} />)}
+        {Array.from({ length: 4 }).map((_, i) => <OperationalMetricSkeleton key={i} />)}
       </div>
     );
   }
@@ -218,8 +202,7 @@ export default function KpiSection({
           trend={kpi.trend}
           chartData={kpi.chartData}
           description={kpi.description}
-          compact={mode === "operacoes"}
-          responsiveDensity={mode === "admin"}
+          compact
         />
       ))}
       {mode === "operacoes" && <PortalSheet open={detailOpen && Boolean(detail)} onClose={() => setDetailOpen(false)} title={detail?.label ?? "Indicador"} description="Visão geral da escola" size="compact">
