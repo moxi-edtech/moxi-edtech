@@ -9,10 +9,10 @@ import type { EstadoVital } from "./dashboard.types";
 export type AcademicQuickLink={label:string;description:string;href:string;icon:LucideIcon};
 export default function PedagogicalDashboardPresentation({description,estado,calendarHref,metrics,links,pending}:{description:string;estado:EstadoVital|null;calendarHref?:string;metrics:ReactNode;links:AcademicQuickLink[];pending?:{count:number;href:string}|null}){
  return <div className="min-w-0 space-y-6 pb-8" data-testid="pedagogical-dashboard">
-  <DashboardHeader title="Pedagógico" description={description} largeDesktopTitle/>
+  <DashboardHeader title="Visão académica" description={description} largeDesktopTitle/>
   {estado ? <EstadoVitalBanner estado={estado} compact showSignature calendarHref={calendarHref}/> : <section aria-label="Identidade institucional" className="klasse-welcome-card min-w-0 overflow-hidden rounded-xl"><div className="px-4 py-3 text-sm font-medium">Acompanhamento académico</div><PortalCulturalSignature/></section>}
   <section aria-labelledby="pedagogical-indicators" className="space-y-3">
-    <h2 id="pedagogical-indicators" className="text-sm font-semibold text-foreground">Visão académica</h2>
+    <h2 id="pedagogical-indicators" className="text-sm font-semibold text-foreground">Indicadores académicos</h2>
     {metrics}
   </section>
   {!!links.length&&<section aria-labelledby="pedagogical-workspaces" className="space-y-3">
