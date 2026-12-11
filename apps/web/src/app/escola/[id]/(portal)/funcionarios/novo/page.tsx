@@ -3,20 +3,16 @@
 import React, { useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Plus, Copy, Check } from "lucide-react";
+import { Plus, Copy, Check, ArrowLeft, CircleCheck, TriangleAlert } from "lucide-react";
+import { AngolanPhoneInput } from "@/components/ui/AngolanPhoneInput";
+import { normalizeAngolanPhone } from "@/lib/phone/angola";
 import { Button } from "@/components/ui/Button";
 import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, isInstitutionalStaffRole, DIRECTOR_GENERAL_STAFF_ROLES, canDirectorGeneralManageRole, SCHOOL_STAFF_DISPLAY_LABELS, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
 import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
 import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
-import {
-  ArrowLeftIcon,
-  UserPlusIcon,
-  CheckCircleIcon,
-  ExclamationTriangleIcon,
-  ClipboardDocumentCheckIcon,
-} from "@heroicons/react/24/outline";
+
 
 type Papel = InstitutionalStaffRole | "admin" | "staff_admin" | "secretaria" | "financeiro" | "secretaria_financeiro" | "admin_financeiro";
 
@@ -47,19 +43,9 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
 
   const handleChange = (k: keyof typeof form, v: string) => setForm(prev => ({ ...prev, [k]: v }));
 
-  const formatPhone = (value: string) => {
-    const digits = value.replace(/\D/g, "").slice(0, 11);
-    if (digits.length <= 2) return digits;
-    if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
-    if (digits.length <= 10) {
-      return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
-    }
-    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
-  };
-
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current || (secretaryOnly && credentials)) return;
+    if (submittingRef.current || credentials) return;
     setMsg(null);
     setCopied(false);
     setCredentials(null);
@@ -71,6 +57,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) {
       return setMsg({ ok: false, text: "Informe um email válido." });
     }
+    const telefone = normalizeAngolanPhone(form.telefone);
+    if (telefone === undefined) return setMsg({ ok: false, text: "Introduza um telefone com 9 dígitos." });
     try {
       submittingRef.current = true;
       setSubmitting(true);
@@ -81,7 +69,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
         body: JSON.stringify({
           nome: form.nome.trim(),
           email: form.email.trim().toLowerCase(),
-          telefone: secretaryOnly ? form.telefone.trim() || null : form.telefone.replace(/\D/g, "") || null,
+          telefone,
           papel: secretaryOnly ? "secretaria" : form.papel,
           ...(secretaryOnly ? { scope: "secretaria" } : {}),
         }),
@@ -100,8 +88,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
       onCreated?.();
       // Não redireciona automaticamente para permitir copiar credenciais
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      setMsg({ ok: false, text: message });
+      const message = e instanceof Error ? e.message : "Não foi possível criar o funcionário.";
+      setMsg({ ok: false, text: message === "Failed to fetch" ? "Sem ligação. Tente novamente." : message });
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -109,11 +97,10 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     }
   };
 
-  if (secretaryOnly) {
-    const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
-    if (credentials) return (
+  const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+  if (credentials) return (
       <div className="space-y-4 text-sm">
-        <div className="flex items-center gap-2 font-semibold text-klasse-green"><Check className="h-5 w-5" /> Secretário criado</div>
+        <div className="flex items-center gap-2 font-semibold text-klasse-green"><Check className="h-5 w-5" /> Funcionário criado</div>
         <div className="space-y-2 rounded-xl border border-border p-4">
           <div><span className="text-muted-foreground">E-mail:</span> {credentials.email}</div>
           {credentials.senha && <div><span className="text-muted-foreground">Senha temporária:</span> <span className="font-mono break-all">{credentials.senha}</span></div>}
@@ -126,16 +113,17 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
               setCopied(true);
             } catch { setMsg({ ok: false, text: "Não foi possível copiar." }); }
           }}><Copy className="h-4 w-4" /> {copied ? "Copiado" : "Copiar acesso"}</Button>}
-          <Button tone="gold" onClick={onClose}>Concluir</Button>
+          <Button tone="gold" onClick={() => { if (onClose) onClose(); else { setCredentials(null); setMsg(null); setForm({ nome: "", email: "", telefone: "", papel: "secretaria" }); } }}>Concluir</Button>
         </div>
         {msg && !msg.ok && <p role="alert" className="text-red-600">{msg.text}</p>}
       </div>
     );
+  if (secretaryOnly) {
     return (
       <form onSubmit={onSubmit} className="space-y-4 text-sm">
         <label className="block space-y-1"><span className="font-medium">Nome completo</span><input className={field} required value={form.nome} onChange={e => handleChange("nome", e.target.value)} disabled={submitting} autoComplete="name" /></label>
         <label className="block space-y-1"><span className="font-medium">E-mail</span><input className={field} required type="email" value={form.email} onChange={e => handleChange("email", e.target.value)} disabled={submitting} autoComplete="email" /></label>
-        <label className="block space-y-1"><span className="font-medium">Telefone (opcional)</span><input className={field} type="tel" placeholder="+244" value={form.telefone} onChange={e => handleChange("telefone", e.target.value)} disabled={submitting} autoComplete="tel" /></label>
+        <AngolanPhoneInput value={form.telefone} onChange={value => handleChange("telefone", value)} disabled={submitting} />
         <div className="space-y-1"><span className="font-medium">Perfil</span><div className="rounded-xl border border-border bg-muted px-3 py-2.5">Secretaria</div></div>
         {msg && !msg.ok && <p role="alert" className="text-red-600">{msg.text}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -176,65 +164,48 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
               onClick={() => router.back()}
               className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-emerald transition-colors"
             >
-              <ArrowLeftIcon className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" />
               Voltar
             </button>
           </div>
         )}
 
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 bg-emerald rounded-full mb-3">
-            <UserPlusIcon className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">Cadastrar Funcionário</h1>
-          <p className="text-muted-foreground mt-1">Crie utilizadores da escola com o perfil adequado</p>
-        </div>
-
-        <form onSubmit={onSubmit} className="bg-card rounded-2xl shadow p-6 border border-border space-y-6">
-          <div className="grid md:grid-cols-2 gap-4">
+        {!embedded && <h1 className="mb-4 text-xl font-semibold text-klasse-green">Novo funcionário</h1>}
+        <form onSubmit={onSubmit} className={embedded ? "space-y-4 text-sm" : "rounded-xl border border-border bg-card p-5 space-y-4 text-sm"}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Nome Completo *</label>
+              <label className="block text-sm font-medium text-foreground mb-1">Nome completo *</label>
               <input
                 value={form.nome}
                 onChange={e => handleChange("nome", e.target.value)}
-                placeholder="Ex: Maria Souza"
-                className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-amber/20 focus:border-amber"
+                placeholder="Nome do funcionário"
+                className={field}
                 disabled={submitting}
                 required
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Email *</label>
+              <label className="block text-sm font-medium text-foreground mb-1">E-mail *</label>
               <input
                 type="email"
                 value={form.email}
                 onChange={e => handleChange("email", e.target.value)}
-                placeholder="Ex: maria@escola.com"
-                className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-amber/20 focus:border-amber"
+                placeholder="nome@exemplo.ao"
+                className={field}
                 disabled={submitting}
                 required
               />
             </div>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <AngolanPhoneInput value={form.telefone} onChange={value => handleChange("telefone", value)} disabled={submitting} />
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Telefone</label>
-              <input
-                value={form.telefone}
-                onChange={e => handleChange("telefone", formatPhone(e.target.value))}
-                placeholder="Ex: (11) 99999-9999"
-                className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-amber/20 focus:border-amber"
-                disabled={submitting}
-                inputMode="tel"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Papel *</label>
+              <label className="block text-sm font-medium text-foreground mb-1">Cargo *</label>
               <select
                 value={form.papel}
                 onChange={e => handleChange("papel", e.target.value)}
-                className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-amber/20 focus:border-amber"
+                className={field}
                 disabled={submitting}
               >
                 {directorGeneral ? DIRECTOR_GENERAL_STAFF_ROLES.map(role => (
@@ -254,61 +225,29 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
 
               </select>
               <InstitutionalStaffAvailability status={institutionalStatus} retry={retryInstitutional} disabled={submitting} />
-              <p className="text-xs text-muted-foreground mt-1">Para Secretaria, será gerado um número de login automático.</p>
+
             </div>
           </div>
 
           {msg && (
             <div className={`p-3 rounded-xl border text-sm ${msg.ok ? "bg-emerald/10 border-emerald/20 text-emerald" : "bg-red-50 border-red-200 text-red-800"}`}>
               <div className="flex items-center gap-2">
-                {msg.ok ? <CheckCircleIcon className="w-5 h-5" /> : <ExclamationTriangleIcon className="w-5 h-5" />}
+                {msg.ok ? <CircleCheck className="w-5 h-5" /> : <TriangleAlert className="w-5 h-5" />}
                 <span>{msg.text}</span>
               </div>
             </div>
           )}
 
-          {credentials && (
-            <div className="rounded-xl border border-emerald/20 bg-emerald/10 p-4 text-sm text-emerald">
-              <div className="flex items-center gap-2 font-semibold">
-                <ClipboardDocumentCheckIcon className="h-4 w-4" />
-                Credenciais geradas
-              </div>
-              <div className="mt-2 space-y-1">
-                <div>Email: {credentials.email}</div>
-                <div>Senha temporária: {credentials.senha || "—"}</div>
-                <div>Número de login: —</div>
-              </div>
-              <button
-                type="button"
-                className="mt-3 rounded-lg border border-emerald/30 bg-card px-3 py-1 text-xs font-semibold text-emerald"
-                onClick={async () => {
-                  const payload = `Email: ${credentials.email}\nSenha temporária: ${credentials.senha || ""}`.trim();
-                  try {
-                    await navigator.clipboard.writeText(payload);
-                    setCopied(true);
-                  } catch {
-                    setCopied(false);
-                  }
-                }}
-              >
-                {copied ? "Credenciais copiadas" : "Copiar credenciais"}
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between">
-            <Button type="button" variant="outline" tone="gray" onClick={() => embedded && onClose ? onClose() : router.back()}>
-              {embedded && onClose ? "Fechar" : "Voltar"}
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+            <Button type="button" variant="outline" tone="gray" disabled={submitting} onClick={() => embedded && onClose ? onClose() : router.back()}>
+              {embedded && onClose ? "Cancelar" : "Voltar"}
             </Button>
             <Button type="submit" tone="gold" disabled={submitting || (isInstitutionalStaffRole(form.papel) && !institutionalAvailable)}>
-              {submitting ? "Criando Funcionário..." : "Criar Funcionário"}
+              <Plus className="h-4 w-4" /> {submitting ? "A criar…" : "Criar funcionário"}
             </Button>
           </div>
         </form>
 
-        <div className="mt-6 rounded-xl border border-amber/20 bg-amber/10 p-4 text-sm text-amber">
-          • Após criar, copie o e-mail e a senha temporária exibidos acima. Para Secretaria, também exibimos o número de login.
-        </div>
       </div>
     </div>
   );

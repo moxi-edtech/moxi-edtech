@@ -16,7 +16,7 @@ test("operations sidebar contains the staff area exactly once", () => {
 });
 
 test("Director-General invite uses an exact departmental allowlist and guarded provisioning job", () => {
-  const source = readFileSync(new URL("../../src/app/api/escolas/[id]/usuarios/invite/route.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../src/lib/auth/school-staff-provision.server.ts", import.meta.url), "utf8");
   assert.match(source, /secretaryOnly && papel !== 'secretaria'/);
   assert.match(source, /!access.directorGeneral \|\| !canDirectorGeneralManageRole\(papel\)/);
   assert.match(source, /hasLiveDirectorGeneralStaffSession/);

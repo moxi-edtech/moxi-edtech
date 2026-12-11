@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read=(p:string)=>readFileSync(new URL(p,import.meta.url),"utf8");
 test("both legacy invites use the existing student registrar",()=>{
- const staff=read("../../src/app/api/escolas/[id]/usuarios/invite/route.ts");
+ const staff=read("../../src/lib/auth/school-staff-provision.server.ts");
  const student=read("../../src/app/api/escolas/[id]/alunos/invite/route.ts");
  assert.match(staff,/if \(papel === 'aluno'\) \{\s*return registerStudent/);
  assert.match(student,/request_liberar_acesso/);

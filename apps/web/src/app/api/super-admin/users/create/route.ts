@@ -1,5 +1,6 @@
 // apps/web/src/app/api/super-admin/users/create/route.ts
 import { NextResponse } from "next/server";
+import { normalizeAngolanPhone } from "@/lib/phone/angola";
 import { randomBytes } from "node:crypto";
 import type { Database } from "~types/supabase";
 import { recordAuditServer } from "@/lib/audit";
@@ -47,12 +48,15 @@ export async function POST(request: Request) {
     const {
       nome,
       email,
-      telefone,
+      telefone: rawPhone,
       papel,
       escolaId,
       roleEnum,
       tempPassword,
     } = parsedBody.data;
+    const telefone = normalizeAngolanPhone(rawPhone);
+    if (telefone === undefined) return NextResponse.json({ ok: false, error: "Introduza um telefone de Angola com 9 dígitos." }, { status: 400 });
+
 
     // Normalize and validate papel against DB constraint
     const normalizePapel = (p: string): EscolaUserPapel => {
