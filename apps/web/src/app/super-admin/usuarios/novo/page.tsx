@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import AuditPageView from "@/components/audit/AuditPageView";
+import { institutionalStaffEnabled, isInstitutionalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
 import type { Database } from "~types/supabase";
 import { UserPlus as UserPlusIcon, TriangleAlert as ExclamationTriangleIcon, CircleCheck as CheckCircleIcon, Eye as EyeIcon, EyeOff as EyeSlashIcon, Info as InformationCircleIcon, ArrowRight as ArrowRightIcon, Building2 as BuildingLibraryIcon, Key as KeyIcon } from "lucide-react";
 
@@ -43,12 +44,13 @@ const ROLE_MAP: Record<string, Database["public"]["Enums"]["user_role"]> = {
 };
 
 const ROLE_DISPLAY_NAMES: Record<string, string> = {
-  admin_escola: "Diretor",
+  admin_escola: SCHOOL_STAFF_DISPLAY_LABELS.admin_escola,
   admin: "Administrador",
   financeiro: "Financeiro",
-  secretaria: "Secretário",
+  secretaria: SCHOOL_STAFF_DISPLAY_LABELS.secretaria,
   secretaria_financeiro: "Secretário + Financeiro",
-  admin_financeiro: "Admin + Financeiro",
+  admin_financeiro: SCHOOL_STAFF_DISPLAY_LABELS.admin_financeiro,
+  diretor_pedagogico: SCHOOL_STAFF_DISPLAY_LABELS.diretor_pedagogico,
   professor: "Professor",
   aluno: "Aluno",
 };
@@ -86,6 +88,19 @@ function CriarUsuarioForm() {
   const [message, setMessage] = useState<Message | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
+  const [availableSchool, setAvailableSchool] = useState<string | null>(null);
+  const institutionalAvailable = !!formData.escolaId && availableSchool === formData.escolaId;
+  useEffect(() => {
+    setAvailableSchool(null);
+    if (!formData.escolaId || !institutionalStaffEnabled()) return;
+    const schoolId = formData.escolaId;
+    const controller = new AbortController();
+    fetch(`/api/escolas/${encodeURIComponent(schoolId)}/usuarios/invite`, { cache: "no-store", signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (!controller.signal.aborted && data?.institutionalStaff === true) setAvailableSchool(schoolId); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [formData.escolaId]);
   useWorkspaceGuard("new-user", loading, message?.type !== "success" && Boolean(formData.nome.trim() || formData.email.trim()));
 
   // Fetch escolas with error handling and retry
@@ -143,7 +158,11 @@ function CriarUsuarioForm() {
 
   // Handlers
   const handleInputChange = (field: keyof FormData, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData(prev => ({
+      ...prev, [field]: value,
+      ...(field === "escolaId" && isInstitutionalStaffRole(prev.papel) ? { papel: "", tempPassword: "" } : {}),
+      ...(field === "papel" && isInstitutionalStaffRole(value) ? { tempPassword: "" } : {}),
+    }));
     // Clear messages when user starts typing
     if (message) setMessage(null);
   };
@@ -153,6 +172,8 @@ function CriarUsuarioForm() {
     if (!formData.email.trim()) return "Informe o email";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) return "Email inválido";
     if (!formData.escolaId) return "Selecione uma escola";
+    if (!Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel)) return "Seleccione um cargo";
+    if (isInstitutionalStaffRole(formData.papel) && !institutionalAvailable) return "Perfil institucional indisponível nesta escola";
     
     if (formData.tempPassword) {
       const passwordError = validatePassword(formData.tempPassword);
@@ -175,6 +196,7 @@ function CriarUsuarioForm() {
     setLoading(true);
     
     try {
+      const institutional = isInstitutionalStaffRole(formData.papel);
       const roleEnum = ROLE_MAP[formData.papel];
       const payload = {
         nome: formData.nome.trim(),
@@ -186,10 +208,10 @@ function CriarUsuarioForm() {
         tempPassword: formData.tempPassword || null,
       };
 
-      const res = await fetch("/api/super-admin/users/create", {
+      const res = await fetch(institutional ? `/api/escolas/${encodeURIComponent(formData.escolaId)}/usuarios/invite` : "/api/super-admin/users/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(institutional ? { nome: payload.nome, email: payload.email, telefone: payload.telefone, papel: payload.papel } : payload),
       });
 
       const json = await res.json();
@@ -200,8 +222,11 @@ function CriarUsuarioForm() {
 
       const emailStatus = json.emailStatus;
       const deliveryFailed = emailStatus?.attempted && !emailStatus.ok;
-      const manualPassword = json.tempPassword ? ` Senha temporária: ${json.tempPassword}.` : "";
-      const deliveryMessage = deliveryFailed
+      const temporaryPassword = institutional ? json.senha_temp : json.tempPassword;
+      const manualPassword = temporaryPassword ? ` Senha temporária: ${temporaryPassword}.` : "";
+      const deliveryMessage = institutional
+        ? (emailStatus?.ok === true ? " Credenciais enviadas por e-mail." : " Entrega por e-mail não confirmada. Entregue a credencial de forma segura.")
+        : deliveryFailed
         ? " O e-mail não foi enviado. Solicite um novo link ou reenvie o convite."
         : emailStatus?.kind === "recovery"
           ? " Link seguro enviado para definir a senha."
@@ -209,7 +234,7 @@ function CriarUsuarioForm() {
             ? " Convite enviado; a senha existente foi mantida."
             : "";
       setMessage({
-        type: deliveryFailed ? "error" : "success",
+        type: deliveryFailed || (institutional && emailStatus?.ok !== true) ? "error" : "success",
         text: `Utilizador criado com sucesso.${deliveryMessage}${manualPassword}`,
       });
 
@@ -249,7 +274,7 @@ function CriarUsuarioForm() {
         return formData.nome.trim().length >= 2 && 
                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email);
       case 2:
-        return !!formData.escolaId;
+        return !!formData.escolaId && Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel) && (!isInstitutionalStaffRole(formData.papel) || institutionalAvailable);
       default:
         return true;
     }
@@ -325,6 +350,7 @@ function CriarUsuarioForm() {
               escolas={escolas}
               escolasLoading={escolasLoading}
               escolasError={escolasError}
+              institutionalAvailable={institutionalAvailable}
               onInputChange={handleInputChange}
               onRetryEscolas={fetchEscolas}
             />
@@ -458,6 +484,7 @@ function Step2({
   escolas,
   escolasLoading,
   escolasError,
+  institutionalAvailable,
   onInputChange,
   onRetryEscolas,
 }: {
@@ -466,6 +493,7 @@ function Step2({
   escolas: Escola[];
   escolasLoading: boolean;
   escolasError: string | null;
+  institutionalAvailable: boolean;
   onInputChange: (field: keyof FormData, value: string) => void;
   onRetryEscolas: () => void;
 }) {
@@ -533,7 +561,8 @@ function Step2({
             onChange={(e) => onInputChange('papel', e.target.value)}
             disabled={loading}
           >
-            {Object.entries(ROLE_DISPLAY_NAMES).map(([value, label]) => (
+            <option value="" disabled>Seleccione um cargo</option>
+            {Object.entries(ROLE_DISPLAY_NAMES).filter(([role]) => !isInstitutionalStaffRole(role) || institutionalAvailable).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -597,6 +626,9 @@ function Step3({
         </div>
       </div>
 
+      {isInstitutionalStaffRole(formData.papel) ? (
+        <p className="text-sm text-muted-foreground">O KLASSE gera a senha temporária e envia as credenciais. A alteração da senha é obrigatória no primeiro acesso.</p>
+      ) : (
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <label className="block text-sm font-medium text-foreground">
@@ -631,6 +663,7 @@ function Step3({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

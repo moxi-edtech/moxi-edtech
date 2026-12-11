@@ -37,7 +37,7 @@ test("staff routes preserve canonical lifecycle and gated exact profile", () => 
     assert.match(source, /canAssignInstitutionalStaff/);
   }
   const form=readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx","utf8");
-  assert.match(form,/institutionalStaffEnabled\(\) && INSTITUTIONAL_STAFF_ROLES.map/);
+  assert.match(form,/institutionalStaffEnabled\(\) && institutionalAvailable && INSTITUTIONAL_STAFF_ROLES.map/);
   assert.match(form,/papel: secretaryOnly \? "secretaria" : form.papel/);
 });
 
@@ -50,4 +50,17 @@ test("catalog recognizes pedagogical director without legacy admin or finance in
  assert.deepEqual(deriveSuperAdminSchoolRoleAssignment({papelEscola:"diretor_pedagogico"}),{papel:null,profileRole:null});
  const bootstrap=readFileSync("src/lib/escolas/create-school.ts","utf8");
  assert.match(bootstrap,/p => p !== "diretor_pedagogico"/);
+});
+
+test("institutional availability is checked before Auth creation and both forms use the canonical route", () => {
+  const invite=readFileSync("src/app/api/escolas/[id]/usuarios/invite/route.ts","utf8");
+  const superForm=readFileSync("src/app/super-admin/usuarios/novo/page.tsx","utf8");
+  const staffForm=readFileSync("src/app/escola/[id]/(portal)/funcionarios/novo/page.tsx","utf8");
+  assert.ok(invite.indexOf('supabase.rpc("institutional_staff_provision_available_v1"') < invite.indexOf("'createUser'"));
+  assert.match(invite,/export async function GET/);
+  assert.match(superForm,/institutionalAvailable/);
+  assert.match(superForm,/institutional \? `\/api\/escolas\//);
+  assert.match(superForm,/director|diretor_pedagogico/);
+  assert.match(superForm,/json.senha_temp/);
+  assert.match(staffForm,/institutionalAvailable/);
 });

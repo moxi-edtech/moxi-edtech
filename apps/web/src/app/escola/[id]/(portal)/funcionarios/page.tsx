@@ -9,7 +9,7 @@ import { parseIdentityDirectory, identityStates, type IdentityDirectory, type Id
 import { ModalShell } from "@/components/ui/ModalShell";
 import NovoFuncionarioPage from "./novo/page";
 import { Button } from "@/components/ui/Button";
-import { INSTITUTIONAL_STAFF_LABELS } from "@/lib/auth/institutional-staff";
+import { SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
 
 type Funcionario = {
   user_id: string;
@@ -24,7 +24,7 @@ type Funcionario = {
 };
 
 const papelLabels: Record<string, string> = {
-  ...INSTITUTIONAL_STAFF_LABELS,
+  ...SCHOOL_STAFF_DISPLAY_LABELS,
   admin: "Administrador",
   staff_admin: "Staff Admin",
   secretaria: "Secretaria",

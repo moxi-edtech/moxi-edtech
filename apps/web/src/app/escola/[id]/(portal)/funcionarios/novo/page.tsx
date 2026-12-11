@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useRef } from "react";
+import React, { useMemo, useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Copy, Check } from "lucide-react";
@@ -31,6 +31,18 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     telefone: "",
     papel: "secretaria" as Papel,
   });
+  const [availableSchool, setAvailableSchool] = useState<string | null>(null);
+  const institutionalAvailable = !!escolaId && availableSchool === escolaId;
+  useEffect(() => {
+    setAvailableSchool(null);
+    if (secretaryOnly || !escolaId || !institutionalStaffEnabled()) return;
+    const controller = new AbortController();
+    fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/invite`, { cache: "no-store", signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (!controller.signal.aborted && data?.institutionalStaff === true) setAvailableSchool(escolaId); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [escolaId, secretaryOnly]);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [msg, setMsg] = useState<null | { ok: boolean; text: string }>(null);
@@ -59,6 +71,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     setMsg(null);
     setCopied(false);
     setCredentials(null);
+    if (!secretaryOnly && INSTITUTIONAL_STAFF_ROLES.some(role => role === form.papel) && !institutionalAvailable)
+      return setMsg({ ok: false, text: "Perfil institucional indisponível nesta escola." });
     if (!form.nome.trim()) return setMsg({ ok: false, text: "Informe o nome." });
     if (!form.email.trim()) return setMsg({ ok: false, text: "Informe o email." });
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) {
@@ -233,10 +247,10 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 <option value="secretaria">Secretaria</option>
                 <option value="financeiro">Financeiro</option>
                 <option value="secretaria_financeiro">Secretaria + Financeiro</option>
-                <option value="admin_financeiro">Admin + Financeiro</option>
+                <option value="admin_financeiro">Director-Geral</option>
                 <option value="staff_admin">Staff Admin</option>
                 <option value="admin">Administrador</option>
-                {institutionalStaffEnabled() && INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role}>{INSTITUTIONAL_STAFF_LABELS[role]}</option>)}
+                {institutionalStaffEnabled() && institutionalAvailable && INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role}>{INSTITUTIONAL_STAFF_LABELS[role]}</option>)}
               </select>
               <p className="text-xs text-muted-foreground mt-1">Para Secretaria, será gerado um número de login automático.</p>
             </div>
