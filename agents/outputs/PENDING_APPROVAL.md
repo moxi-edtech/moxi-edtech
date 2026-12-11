@@ -1,3 +1,196 @@
+# Aprovação necessária — Agent 3
+run_id:    a2f761e4-83a9-4c6d-b290-5d25e9037a81
+timestamp: 2026-12-11
+base:      cea23b2fcad1043ceae6362e51f4e24ffce03e1f
+PR:        https://github.com/moxi-edtech/moxi-edtech/pull/662
+estado:    PROPOSTO; nenhuma mudança de aplicação ou banco executada
+
+## Acção proposta
+
+Primeiro incremento de contenção: adicionar quinze políticas RESTRICTIVE de INSERT,
+UPDATE e DELETE em planos_aula, configuracoes_escola, configuracoes_pedagogicas,
+pautas_lote_jobs e pautas_lote_itens. Bloquear DML directo do principal pedagógico
+na escola restrita usando os helpers privados existentes. Não conceder competências,
+não mudar memberships nem gates, não modificar SELECT ou políticas permissivas.
+O ficheiro proposto é candidato fora do ledger. A aprovação permite preparar e
+homologar este incremento, não aplicar SQL em produção nem fazer merge/deploy.
+
+## Motivo da pausa
+
+AGENTS.md, Agent 3, "Exige aprovação antes de executar":
+"Alteração de política RLS" exige PENDING_APPROVAL.md e commit APPROVE com run_id.
+P0_CHECKLIST.md no HEAD indicado tem todos os itens marcados; não há FAIL explícito.
+A pausa decorre da alteração de RLS, não de um FAIL presumido ou da skill Supabase.
+
+## Diff
+
+```diff
+diff --git a/supabase/ops/candidates/pedagogical_direct_write_containment.sql b/supabase/ops/candidates/pedagogical_direct_write_containment.sql
+new file mode 100644
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_direct_write_containment.sql
+@@ -0,0 +1,78 @@
++-- PR #662: containment only; no new pedagogical grants.
++-- Candidate, not a ledger migration. Requires approval and local homologation.
++BEGIN;
++SET LOCAL lock_timeout = '5s';
++SET LOCAL statement_timeout = '30s';
++
++DO $preflight$
++DECLARE rel text;
++BEGIN
++  IF to_regprocedure('klasse_private.is_pedagogical_principal()') IS NULL
++     OR to_regprocedure('klasse_private.pedagogical_domain_restricted(uuid)') IS NULL
++  THEN RAISE EXCEPTION 'PEDAGOGICAL_DIRECT_WRITE_PREREQUISITES_MISSING'; END IF;
++  FOREACH rel IN ARRAY ARRAY[
++    'planos_aula', 'configuracoes_escola', 'configuracoes_pedagogicas',
++    'pautas_lote_jobs', 'pautas_lote_itens'
++  ] LOOP
++    IF NOT EXISTS (
++      SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
++      WHERE n.nspname = 'public' AND c.relname = rel AND c.relrowsecurity
++    ) THEN RAISE EXCEPTION 'PEDAGOGICAL_DIRECT_WRITE_REQUIRES_RLS: %', rel; END IF;
++  END LOOP;
++END $preflight$;
++
++-- Restrictive policies intersect existing permissive policies; they grant nothing.
++-- Authenticated DP must use reviewed canonical writers, never raw table DML.
++-- Live helper preserves the existing multi-membership semantics.
++DO $fences$
++DECLARE rel text; predicate text;
++BEGIN
++  FOREACH rel IN ARRAY ARRAY[
++    'planos_aula', 'configuracoes_escola', 'configuracoes_pedagogicas',
++    'pautas_lote_jobs'
++  ] LOOP
++    predicate := 'CASE WHEN (SELECT klasse_private.is_pedagogical_principal())
++      THEN NOT coalesce(klasse_private.pedagogical_domain_restricted(escola_id), true)
++      ELSE true END';
++    EXECUTE format(
++      'CREATE POLICY pedagogical_direct_insert_fence ON public.%I AS RESTRICTIVE
++       FOR INSERT TO authenticated WITH CHECK (%s)', rel, predicate);
++    EXECUTE format(
++      'CREATE POLICY pedagogical_direct_update_fence ON public.%I AS RESTRICTIVE
++       FOR UPDATE TO authenticated USING (%s) WITH CHECK (%s)', rel, predicate, predicate);
++    EXECUTE format(
++      'CREATE POLICY pedagogical_direct_delete_fence ON public.%I AS RESTRICTIVE
++       FOR DELETE TO authenticated USING (%s)', rel, predicate);
++  END LOOP;
++END $fences$;
++
++-- Items carry no escola_id: resolve their school from the existing parent job.
++CREATE POLICY pedagogical_direct_insert_fence ON public.pautas_lote_itens
++AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (
++  CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN EXISTS (
++    SELECT 1 FROM public.pautas_lote_jobs j WHERE j.id = job_id
++      AND NOT coalesce(klasse_private.pedagogical_domain_restricted(j.escola_id), true)
++  ) ELSE true END
++);
++CREATE POLICY pedagogical_direct_update_fence ON public.pautas_lote_itens
++AS RESTRICTIVE FOR UPDATE TO authenticated USING (
++  CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN EXISTS (
++    SELECT 1 FROM public.pautas_lote_jobs j WHERE j.id = job_id
++      AND NOT coalesce(klasse_private.pedagogical_domain_restricted(j.escola_id), true)
++  ) ELSE true END
++) WITH CHECK (
++  CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN EXISTS (
++    SELECT 1 FROM public.pautas_lote_jobs j WHERE j.id = job_id
++      AND NOT coalesce(klasse_private.pedagogical_domain_restricted(j.escola_id), true)
++  ) ELSE true END
++);
++CREATE POLICY pedagogical_direct_delete_fence ON public.pautas_lote_itens
++AS RESTRICTIVE FOR DELETE TO authenticated USING (
++  CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN EXISTS (
++    SELECT 1 FROM public.pautas_lote_jobs j WHERE j.id = job_id
++      AND NOT coalesce(klasse_private.pedagogical_domain_restricted(j.escola_id), true)
++  ) ELSE true END
++);
++
++NOTIFY pgrst, 'reload schema';
++COMMIT;
+```
+
+## Risco
+
+O Director Pedagógico deixa de poder usar caminhos de escrita directa nessas tabelas.
+Os escritores SECURITY DEFINER não são protegidos por estas policies quando o seu
+owner ignora RLS: precisam de guard próprio e testes independentes.
+Os outros perfis conservam as políticas actuais, incluindo riscos que possam existir
+nelas. Portanto este incremento contém o DP; não resolve toda a autorização legada.
+A semântica multi-vínculo é a do helper instalado, sem a redefinir.
+Adicionar configuracoes_pedagogicas evita proteger só metade das escritas do
+klasse_save_academic_preferences_v1; a existência/RLS da tabela é pré-condição.
+CREATE POLICY falha se o mesmo incremento já estiver instalado, em vez de substituir
+silenciosamente uma política desconhecida; a transacção faz rollback.
+
+## Evidência usada
+
+- Relatório da PR: https://github.com/moxi-edtech/moxi-edtech/pull/662#issuecomment-7632943157
+- apps/web/src/lib/escola/disciplinas.ts: cache de autorização de cinco minutos.
+- supabase/migrations/20260813133000_planos_aula_professor.sql: UPDATE baseado no tenant.
+- supabase/migrations/20260127020139_remote_schema.sql: config_escola_unificado_v3.
+- supabase/migrations/20261128067000_create_pautas_lote_jobs.sql: INSERT/UPDATE por tenant/job.
+- supabase/migrations/20261207023345_academic_preferences_atomic_v1.sql: escritor validado,
+  que escreve configuracoes_escola e configuracoes_pedagogicas.
+- supabase/ops/candidates/pedagogical_domain_fence.sql: semântica dos helpers existentes.
+
+Código consultado no HEAD fixado; catálogo de produção não relido neste run.
+O conector GitHub falhou (Unknown tool); leitura da PR realizada com gh.
+O conector Supabase não forneceu acesso utilizável; não houve escrita ou teste remoto.
+Remote Desktop Commander respondeu a pwd no dispositivo autorizado; isto comprova
+execução remota, não homologação do backend.
+
+## Validação exigida após aprovação
+
+1. Num banco sintético, instalar somente o delta sobre os predecessores correctos;
+   verificar quinze policies restritivas e respectivos comandos USING/WITH CHECK.
+2. JWT real de DP: INSERT/UPDATE/DELETE directo negados nas cinco tabelas, incluindo
+   troca de escola/job; distinguir zero linhas afectadas de erro SQL.
+3. Regressão de professor, Director-Geral, Secretaria e worker com fixtures: caminhos
+   legítimos continuam funcionais e auditoria persiste. DP multi-vínculo conserva
+   apenas a autoridade do vínculo legítimo na escola correspondente.
+4. Sessão revogada, gate off e senha temporária negados também nos escritores.
+   Verificar planos, preferências e jobs via RPC e Data API separadamente.
+5. Reconciliar catálogo/ACL/owner de cada escritor em homologação antes de rollout.
+   Testar rollback de migration e concorrência; nenhum teste com dados reais.
+6. Leituras operacionais p95 <=500ms; dashboards <200ms via derivados. Medir overhead
+   das policies com EXPLAIN em fixtures; nenhuma meta é declarada como medida aqui.
+
+## Backend completo ainda pendente
+
+| Domínio | Implementação necessária |
+|---|---|
+| Autoridade | Remover cache legado; actor/sessão/vínculo vivos; competência por acção e parser SQL/TS coerente. |
+| Alunos | Projecção académica paginada no serviço existente; sem consultas financeiras ou credenciais. |
+| Turmas/currículo | Reconciliar leitores e sobrecargas/RPCs, escolhas de coorte e publicação canónica. |
+| Professores | Separar identidade/RH de competência, workload, regime, titularidade e atribuição; reutilizar locks/RPCs. |
+| Horários | Reconciliar overview/auto/cargas/slots com os writers de quadro e sincronização existentes. |
+| Planos | Escritor de revisão atómico com actor, transição esperada e motivo; preservar autoria do professor. |
+| Notas/provas | Competências distintas para consultar, reabrir, escrever, criar, distribuir e imprimir. |
+| Frequência/fecho | Leitor por turma/ano/polo e fechos canónicos com sessão, RAA e auditoria. |
+| Calendários | Separar consulta, gestão e publicação, usando os escritores existentes. |
+| Pautas/documentos | Separar leitura/impressão/publicação/cancelamento/reprocessamento; worker e idempotência. |
+| Relatórios | Escopo de período/ano/polo/turma, projecção académica e guard da RPC. |
+| Preferências | Capacidade estreita no escritor existente e protecção de todos os stores alterados. |
+| Homologação | JWT real, isolamento, regressão legada, concorrência e testes dos caminhos directos/RPC. |
+
+Este documento não é o diff completo da paridade; é o primeiro incremento bloqueado
+pela regra de aprovação. Nenhum domínio acima é declarado concluído ou homologado.
+Alterações de RLS posteriores terão os seus próprios diffs para aprovação conforme
+o contrato, salvo alteração explícita desse procedimento pelo responsável.
+
+## Como aprovar
+
+Commit com mensagem: `APPROVE: a2f761e4-83a9-4c6d-b290-5d25e9037a81`
+
+## Como rejeitar
+
+Commit com mensagem: `REJECT: a2f761e4-83a9-4c6d-b290-5d25e9037a81 [motivo]`
+
+---
+
+## Registo anterior preservado (AppyPay, já aplicado; fora do escopo da #662)
+
 # Aprovação aplicada — Agent 3
 run_id: cf8dc48d-6b39-47d3-af87-410afcf95ddb
 timestamp: 2026-10-29T12:02:40.057637+00:00
