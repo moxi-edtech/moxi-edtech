@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import type { Database } from "~types/supabase";
+import type { DBWithRPC } from "@/types/supabase-augment";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { studentAccessState } from "@/lib/student-integrity/access-state";
@@ -11,7 +11,7 @@ import { canUseFinancialSuspension } from "@/lib/school-profile/finance-capabili
 
 export async function GET(req: Request) {
   try {
-    const s = await supabaseServerTyped<Database>();
+    const s = await supabaseServerTyped<DBWithRPC>();
     const { data: userRes } = await s.auth.getUser();
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
