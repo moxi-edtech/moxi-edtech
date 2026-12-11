@@ -6,6 +6,8 @@ on:
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
+      - 'supabase/ops/candidates/director_general_staff_authority.sql'
+      - 'supabase/ops/candidates/institutional_staff_global_rollout.sql'
       - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
       - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'apps/web/src/lib/auth/institutional-staff.ts'

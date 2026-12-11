@@ -1,5 +1,5 @@
 import { canPrepareSchoolClasses } from "@/lib/academic-year/class-plan";
-import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
+import { canManageDirectorGeneralStaff } from "@/lib/auth/school-secretaries";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
@@ -63,7 +63,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
     const membershipRole = membership?.papel ?? membership?.role;
     canPrepareClasses = !membershipError && canPrepareSchoolClasses(membershipRole, membership?.tenant_type);
-    canManageSecretaries = !membershipError && canManageSchoolSecretaries(membershipRole);
+    canManageSecretaries = !membershipError && membership?.tenant_type === "k12" && escola.status === "ativa" && canManageDirectorGeneralStaff(membership.papel);
     if (!membershipError && membership?.tenant_type === "k12" && membershipRole === "admin_financeiro") {
       directionScope = { userId: user.id, schoolParam: escolaId };
     } else if (!membershipError && membership?.tenant_type === "k12" && ["admin","admin_escola","staff_admin"].includes(String(membershipRole))) {

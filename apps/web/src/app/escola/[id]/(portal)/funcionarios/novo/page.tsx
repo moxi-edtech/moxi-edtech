@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, isInstitutionalStaffRole, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
+import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, isInstitutionalStaffRole, DIRECTOR_GENERAL_STAFF_ROLES, canDirectorGeneralManageRole, SCHOOL_STAFF_DISPLAY_LABELS, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
 import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
 import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
 import { useEscolaId } from "@/hooks/useEscolaId";
@@ -20,7 +20,7 @@ import {
 
 type Papel = InstitutionalStaffRole | "admin" | "staff_admin" | "secretaria" | "financeiro" | "secretaria_financeiro" | "admin_financeiro";
 
-export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = false, onCreated, onClose, onBusyChange }: { embedded?: boolean; secretaryOnly?: boolean; onCreated?: () => void; onClose?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
+export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = false, directorGeneral = false, onCreated, onClose, onBusyChange }: { embedded?: boolean; secretaryOnly?: boolean; directorGeneral?: boolean; onCreated?: () => void; onClose?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
   const router = useRouter();
   const p = useParams() as Record<string, string | string[] | undefined>;
   const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id]);
@@ -63,6 +63,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     setMsg(null);
     setCopied(false);
     setCredentials(null);
+    if (directorGeneral && !canDirectorGeneralManageRole(form.papel)) return setMsg({ ok: false, text: "Cargo não autorizado." });
     if (!secretaryOnly && INSTITUTIONAL_STAFF_ROLES.some(role => role === form.papel) && !institutionalAvailable)
       return setMsg({ ok: false, text: "Perfil institucional indisponível nesta escola." });
     if (!form.nome.trim()) return setMsg({ ok: false, text: "Informe o nome." });
@@ -236,6 +237,12 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-amber/20 focus:border-amber"
                 disabled={submitting}
               >
+                {directorGeneral ? DIRECTOR_GENERAL_STAFF_ROLES.map(role => (
+                  <option key={role} value={role} disabled={isInstitutionalStaffRole(role) && !institutionalAvailable}>
+                    {role === "financeiro" ? "Financeiro" : SCHOOL_STAFF_DISPLAY_LABELS[role]}
+                    {isInstitutionalStaffRole(role) && !institutionalAvailable ? " — indisponível" : ""}
+                  </option>
+                )) : <>
                 <option value="secretaria">Secretaria</option>
                 <option value="financeiro">Financeiro</option>
                 <option value="secretaria_financeiro">Secretaria + Financeiro</option>
@@ -243,6 +250,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 <option value="staff_admin">Staff Admin</option>
                 <option value="admin">Administrador</option>
                 {INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role} disabled={!institutionalAvailable}>{INSTITUTIONAL_STAFF_LABELS[role]}{!institutionalAvailable ? (institutionalStatus === "checking" ? " — a verificar" : " — indisponível") : ""}</option>)}
+                </>}
+
               </select>
               <InstitutionalStaffAvailability status={institutionalStatus} retry={retryInstitutional} disabled={submitting} />
               <p className="text-xs text-muted-foreground mt-1">Para Secretaria, será gerado um número de login automático.</p>
@@ -288,8 +297,8 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
           )}
 
           <div className="flex items-center justify-between">
-            <Button type="button" variant="outline" tone="gray" onClick={() => router.back()}>
-              Voltar
+            <Button type="button" variant="outline" tone="gray" onClick={() => embedded && onClose ? onClose() : router.back()}>
+              {embedded && onClose ? "Fechar" : "Voltar"}
             </Button>
             <Button type="submit" tone="gold" disabled={submitting || (isInstitutionalStaffRole(form.papel) && !institutionalAvailable)}>
               {submitting ? "Criando Funcionário..." : "Criar Funcionário"}

@@ -11,11 +11,15 @@ export async function resolveSchoolStaffAccess(client: Client, userId: string, s
   const [profile, membership, school] = await Promise.all([
     client.from("profiles").select("role,deleted_at").eq("user_id", userId).maybeSingle(),
     client.from("escola_users").select("papel,tenant_type").eq("user_id", userId).eq("escola_id", escolaId).maybeSingle(),
-    client.from("escolas").select("status").eq("id", escolaId).maybeSingle(),
+    client.from("escolas").select("status,tenant_type").eq("id", escolaId).maybeSingle(),
   ]);
   if (profile.error || membership.error || school.error || !profile.data || profile.data.deleted_at ||
       !school.data?.status || ["suspensa","excluida"].includes(school.data.status)) return null;
   const globalActor = ["super_admin","global_admin"].includes(profile.data.role);
   if (!globalActor && !membership.data?.papel) return null;
-  return { escolaId, papel: membership.data?.papel ?? null, globalActor };
+  return {
+    escolaId, papel: membership.data?.papel ?? null, globalActor,
+    directorGeneral: !globalActor && membership.data?.papel === "admin_financeiro" &&
+      membership.data.tenant_type === "k12" && school.data.tenant_type === "k12" && school.data.status === "ativa",
+  };
 }

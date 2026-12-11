@@ -1,5 +1,5 @@
 import { POST as registerStudent } from "../../alunos/novo/route";
-import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
+import { hasLiveDirectorGeneralStaffSession } from "@/lib/auth/director-general-staff.server";
 // apps/web/src/app/api/escolas/[id]/usuarios/invite/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -9,7 +9,7 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { sanitizeEmail } from '@/lib/sanitize'
-import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { buildCredentialsEmail, buildInviteEmail, sendMail } from '@/lib/mailer'
@@ -34,7 +34,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
     if (!auth.user) return NextResponse.json({ ok: false }, { status: 401, headers });
     const access = await resolveSchoolStaffAccess(client, auth.user.id, id);
     if (!access) return NextResponse.json({ ok: false }, { status: 403, headers });
-    const enabled = institutionalStaffEnabled() && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && canAssignInstitutionalStaff(access.papel, access.globalActor);
+    const enabled = institutionalStaffEnabled() && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && canAssignInstitutionalStaff(access.papel, access.globalActor, "diretor_pedagogico");
     if (!enabled) return NextResponse.json({ ok: true, institutionalStaff: false }, { headers });
     const result = await client.rpc("institutional_staff_provision_available_v1", { p_school: access.escolaId });
     if (result.error) {
@@ -80,11 +80,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!access) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
     const escolaId = access.escolaId
     const papelReq = access.papel
-    const secretaryOnly = canManageSchoolSecretaries(papelReq)
-    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+    const secretaryOnly = body.scope === "secretaria"
+    if (!access.globalActor && papelReq === "admin_financeiro" &&
+        (!access.directorGeneral || !canDirectorGeneralManageRole(papel) || !await hasLiveDirectorGeneralStaffSession(supabase)))
+      return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") || !canAssignInstitutionalStaff(papelReq, access.globalActor, papel)))
       return NextResponse.json({ ok:false,error:'Perfil indisponível para criação.' }, {status:403})
     if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
-    if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
+    if ((secretaryOnly && !access.directorGeneral) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
       return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
 
     // Fail before creating an Auth identity if the institutional rollout is closed.
