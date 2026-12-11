@@ -134,7 +134,7 @@ const Surface = ({ children, mode }: { mode: FixtureMode; children: React.ReactN
     { href: "/aluno/avisos", label: "Avisos", icon: FileText },
     { href: "/aluno/perfil", label: "Perfil", icon: User },
   ];
-  return <ToastProvider><div className="klasse-portal-theme klasse-academic-mobile min-h-screen bg-muted/25 text-foreground"><main className={"mx-auto min-w-0 max-w-[1200px] p-4 sm:p-6"+(hasNav?" pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6":"")}>{children}</main>{hasNav && <div className="md:hidden"><PortalBottomNav mainItems={mainItems} drawerItems={drawerItems} activeHref={mainItems[0].href} navigationLabel="Navegação do portal" moreLabel="Mais áreas" hideOnDesktop /></div>}</div></ToastProvider>;
+  return <ToastProvider><div className="klasse-portal-theme klasse-academic-mobile min-h-screen bg-muted/25 text-foreground"><main className={"mx-auto min-w-0 max-w-[1200px] p-4"+(hasNav?" md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6":" sm:p-6")}>{children}</main>{hasNav && <div className="md:hidden"><PortalBottomNav mainItems={mainItems} drawerItems={drawerItems} activeHref={mainItems[0].href} navigationLabel="Navegação do portal" moreLabel="Mais áreas" hideOnDesktop /></div>}</div></ToastProvider>;
 };
 
 const meta: Meta = { title: "KLASSE/Portal Visual Fixtures", parameters: { nextjs: { appDirectory: true }, layout: "fullscreen" } };
