@@ -11,6 +11,19 @@ DO $preflight$ BEGIN
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.turmas'::regclass AND tgfoid='public.tg_fill_turma_disciplinas()'::regprocedure AND tgenabled IN ('O','A'))
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.turmas'::regclass AND tgfoid='internal.guard_turma_editor_identity_v1()'::regprocedure AND tgenabled IN ('O','A'))
  OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.turmas'::regclass AND relrowsecurity)
+ OR NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+   WHERE p.oid=to_regprocedure('public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)') AND r.rolname='klasse_curriculum_writer'
+     AND p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog']
+     AND NOT (r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication))
+ OR NOT pg_has_role(current_user,'klasse_curriculum_writer','SET')
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ OR pg_has_role('authenticated','klasse_curriculum_writer','MEMBER')
+ OR pg_has_role('anon','klasse_curriculum_writer','MEMBER')
+ OR pg_has_role('service_role','klasse_curriculum_writer','MEMBER')
+ OR NOT has_schema_privilege('klasse_curriculum_writer','klasse_private','USAGE')
+ OR NOT has_function_privilege('klasse_curriculum_writer','public.klasse_institutional_membership_authority(uuid)','EXECUTE')
+ OR NOT has_function_privilege('klasse_curriculum_writer','cc_security.allowed_turma(uuid,uuid,integer)','EXECUTE')
+ OR has_function_privilege('anon','public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'PEDAGOGICAL_CLASS_BASELINE_CHANGED'; END IF;
 END $preflight$;
 ALTER TABLE klasse_presence_private.institutional_staff_rollout
@@ -97,10 +110,16 @@ BEGIN
  RETURN jsonb_build_object('user_id',v_uid,'school_id',p_school,'membership_role',v_role,
    'portal',v_portal,'capabilities',to_jsonb(v_caps),'approved_route_templates','[]'::jsonb);
 END $$;
+-- Preserve the installed restricted execution identity and its existing ACL.
+-- The schema CREATE privilege exists only inside this transaction; no role
+-- membership or ownership changes, no grant of BYPASSRLS.
+GRANT EXECUTE ON FUNCTION klasse_private.pedagogical_domain_restricted(uuid) TO klasse_curriculum_writer;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 CREATE OR REPLACE FUNCTION public.curriculo_create_avaliacoes_for_turmas(p_escola_id uuid, p_curso_id uuid, p_ano_letivo_id uuid, p_classe_id uuid DEFAULT NULL::uuid)
  RETURNS integer
- LANGUAGE plpgsql
- SET search_path TO 'pg_catalog', 'public', 'extensions'
+ LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'pg_catalog'
 AS $function$
 DECLARE v_school uuid:=public.current_tenant_escola_id(); v_rows integer; v_dp boolean;
 BEGIN
@@ -148,6 +167,15 @@ BEGIN
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   RETURN v_rows;
 END $function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+DO $owner_verify$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+ WHERE p.oid=to_regprocedure('public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)') AND r.rolname='klasse_curriculum_writer' AND p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog'])
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ OR has_function_privilege('anon','public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'PEDAGOGICAL_CURRICULUM_WRITER_CONTRACT_CHANGED'; END IF;
+END $owner_verify$;
 CREATE OR REPLACE FUNCTION public.gerar_turmas_from_curriculo(p_escola_id uuid, p_curso_id uuid, p_ano_letivo integer, p_generation_params jsonb, p_idempotency_key text)
  RETURNS jsonb
  LANGUAGE plpgsql

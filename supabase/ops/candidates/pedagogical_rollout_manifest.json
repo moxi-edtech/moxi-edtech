@@ -1,7 +1,7 @@
 {
   "scope": "PR #655; candidate-only; no historical replay; no bulk execution",
   "release_status": "NO_GO",
-  "note": "Verify each installed predecessor, test complete hosted schema and record actual migration versions before promotion. No rollout rows may be enabled until authenticated acceptance.",
+  "note": "Verify installed predecessor and hashes; no historical replay or bulk execution. Installation is not authenticated acceptance. All rollout gates remain off. Hosted curriculum writer RLS/trigger interaction still requires positive and negative authentication tests before activation.",
   "steps": [
     {
       "order": 1,
@@ -11,78 +11,125 @@
       "homologation": {
         "project_id": "hjmcxqchhqrjxdwrootk",
         "migration_version": "20261211140006",
-        "verified": "2026-12-11",
-        "rls": true,
-        "row_count": 0,
-        "enabled_count": 0,
-        "client_table_privileges": false
+        "verified": "2026-12-11"
       }
     },
     {
       "order": 2,
       "path": "supabase/ops/candidates/20280128000000_institutional_membership_authority.sql",
       "sha256": "45ef333ed97678a7268234264afe112eea221caaaa1149f0375c87e878ce4823",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142813",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 3,
       "path": "supabase/ops/candidates/institutional_director_staff_lifecycle.sql",
       "sha256": "9832cc2f9337ee8ff360372b04a16d8547471494a395ea9443515e633d524e1f",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142840",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 4,
       "path": "supabase/ops/candidates/pedagogical_domain_fence.sql",
       "sha256": "c2e144f0dd2153b8254cd43469524167f6cc62091e5fa8b3ba9745af1a5a73f0",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142920",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 5,
       "path": "supabase/ops/candidates/pedagogical_exam_authority.sql",
       "sha256": "dbb2ca57cf38e53ed1904eb9a1e7070f6b733d08f0bc329fb39bf27ffa1e9cfa",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142930",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 6,
       "path": "supabase/ops/candidates/pedagogical_grade_authority.sql",
       "sha256": "91e2ea89a29890120c038940ccd699fba9128028317390b53c7216cdc59ddcf1",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142941",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 7,
       "path": "supabase/ops/candidates/pedagogical_tuition_report_fence.sql",
       "sha256": "1fe414d81f75efab2979d5e9a24ac9c65a3870da8f08836a6392f2b19064de9d",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211142951",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 8,
       "path": "supabase/ops/candidates/pedagogical_assignment_authority.sql",
       "sha256": "400789883a0dd7b7f95c1ae5fc6247113bbbe9b0f5e5c7ee0aa96c3e4a003981",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143013",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 9,
       "path": "supabase/ops/candidates/pedagogical_timetable_authority.sql",
       "sha256": "c1d9876a21af437afb91ea8a1c087d479fd3debb806843d0702b907f07e2b326",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143023",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 10,
       "path": "supabase/ops/candidates/pedagogical_assignment_change_authority.sql",
       "sha256": "87deaab164010fb174ac7814ad30e26dc86e35817142ab4825551b7e9f504065",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143033",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 11,
       "path": "supabase/ops/candidates/pedagogical_timetable_sync_authority.sql",
       "sha256": "c3eabc1f0f927f16687ed5f1c6e82e7e51ea8e56de05700ec5ca3a3afe483c03",
-      "status": "candidate_pending_hosted_homologation"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211143053",
+        "verified": "2026-12-11"
+      }
     },
     {
       "order": 12,
       "path": "supabase/ops/candidates/pedagogical_class_authority.sql",
-      "sha256": "b70085aff40a1ea83f372ee9abf5c1e33d3e4f99553c3314688b03a6952c96ae",
-      "status": "candidate_pending_hosted_homologation"
+      "sha256": "34ded10da87f203566ad975a85178c70e4c92cd7a2898c4c19357d342ae6e680",
+      "status": "owner_contract_corrected_pending_hosted_installation",
+      "supersedes_sha256": "b70085aff40a1ea83f372ee9abf5c1e33d3e4f99553c3314688b03a6952c96ae"
     },
     {
       "order": 13,
