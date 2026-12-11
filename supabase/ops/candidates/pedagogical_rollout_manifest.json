@@ -7,7 +7,16 @@
       "order": 1,
       "path": "supabase/ops/candidates/institutional_staff_rollout_prerequisite.sql",
       "sha256": "bef22e015f9f4a08d6ffe429db85d01cfd3c50755b1d0207454360df77e966f8",
-      "status": "eligible_empty_prerequisite_only"
+      "status": "applied_homologation_only",
+      "homologation": {
+        "project_id": "hjmcxqchhqrjxdwrootk",
+        "migration_version": "20261211140006",
+        "verified": "2026-12-11",
+        "rls": true,
+        "row_count": 0,
+        "enabled_count": 0,
+        "client_table_privileges": false
+      }
     },
     {
       "order": 2,
