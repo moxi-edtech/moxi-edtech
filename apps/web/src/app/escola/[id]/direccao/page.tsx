@@ -1,6 +1,8 @@
+import DirectorTeacherAssignmentWorkspace from "@/components/institutional-access/DirectorTeacherAssignmentWorkspace";
 import GradeOverview from "@/components/academico/GradeOverview";
 import ActivityPautaPreview from "@/components/academico/ActivityPautaPreview";
 import NotasReaberturaPanel from "@/components/layout/operacoes/NotasReaberturaPanel";
+import { gradeNamePattern } from "@/lib/academico/grade-overview";
 import type { GradeOverviewSearch } from "@/lib/academico/grade-overview";
 import type { OfficialPautaSearch } from "@/lib/academico/official-trimester-pauta";
 import { notFound } from "next/navigation";
@@ -15,7 +17,7 @@ import { directorNavigation, isDirectorRole } from "@/lib/institutional-access/d
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; turma?: string | string[]; q?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -43,10 +45,23 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if((showGrades&&!canReadGrades)||(showReopening&&!canReopen)|| (showGrades&&query.pauta==="oficial"))notFound();
   if(canReadGrades)items.push({href:`/escola/${escolaId}/admin/notas`,label:"Notas",icon:"ClipboardCheck"});
   if(canReopen)items.push({href:`${items[0].href}?area=reaberturas`,label:"Reaberturas",icon:"ClipboardCheck"});
+  const canAssign=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("teachers.assign");
+  const showAssignments=query.area==="docencia";
+  if(showAssignments&&!canAssign)notFound();
+  if(canAssign)items.push({href:`${items[0].href}?area=docencia`,label:"Atribuição de docentes",icon:"UserCheck"});
+  // Same canonical active-year order as the assignment writer. RLS scopes
+  // turmas by tenant and polo; no personnel or finance data is selected.
+  const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
+  const assignmentClasses=assignmentYear?.data ? await (()=>{
+    let rows=db.from("turmas").select("id,nome").eq("escola_id",escolaId).eq("session_id",assignmentYear.data.id).eq("ano_letivo_id",assignmentYear.data.id).eq("status_validacao","ativo").eq("status_fecho","ABERTO").order("nome").order("id").limit(201);
+    if(typeof query.turma==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.turma))rows=rows.eq("id",query.turma);
+    else if(typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
+    return rows;
+  })():null;
   const searchValue = query.disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
-  const data = canManage && !showExams && !showGrades && !showReopening ? await Promise.all([
+  const data = canManage && !showExams && !showGrades && !showReopening && !showAssignments ? await Promise.all([
     db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).order("ano",{ascending:false}),
     (() => {
       let query=db.from("disciplinas_catalogo").select("id,nome").eq("escola_id",escolaId).order("nome").order("id").limit(51);
@@ -64,7 +79,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         <SignOutButton/>
       </header>
       <div className="mx-auto max-w-6xl p-4 md:p-6 space-y-4">
-        {showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+        {showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} truncated={(assignmentClasses.data?.length??0)>200}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>

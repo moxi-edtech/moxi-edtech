@@ -8,11 +8,25 @@ test("teacher proposals use read-only preview and explicit canonical confirmatio
  const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
  assert.match(preview,/authorizeTeacherManage/);
  assert.match(preview,/school_teacher_proposals_v1/);
- assert.doesNotMatch(preview,/service_role|\.insert\(|\.update\(/);
+ assert.doesNotMatch(preview,/service[_]role|\.insert\(|\.update\(/);
  assert.match(panel,/replace_existing:false,proposal_year_id:yearId/);
  assert.match(panel,/Confirma a atribuição/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(panel,/restrições ou preferências de horário/);
  assert.match(preview,/PT409/);
  assert.match(writer,/PT409/);
+});
+
+test("DP proposal delegation is limited to these exact reader and confirmation routes",()=>{
+ const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
+ const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const shell=read("src/app/escola/[id]/direccao/page.tsx");
+ const host=read("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ assert.match(preview,/hasPedagogicalCapability\(supabase as any,id,"teachers.assign"\)/);
+ assert.match(writer,/ctx.escolaId === escolaId && body.proposal_year_id/);
+ assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
+ assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign"\)/);
+ assert.match(shell,/showAssignments&&!canAssign/);
+ assert.match(host,/<TeacherAssignmentProposals/);
+ assert.doesNotMatch(host,/service[_]role|staff_lifecycle|reset-password/);
 });

@@ -166,3 +166,11 @@ test("grade supervision and reopening are separate gated capabilities and exact 
  assert.equal(isDirectorSchoolPath("/admin/notas","diretor"),false);
  assert.equal(isDirectorSchoolPath("/admin/notas/extra","diretor_pedagogico"),false);
 });
+
+test("teacher assignment capabilities are one exact group, without staff, schedule or finance grants",()=>{
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const group=["classes.read","teachers.read","teachers.assign"];
+ assert.ok(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...group]},"u","s"));
+ assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"teachers.assign"]},"u","s"),null);
+ for(const extra of ["staff.manage","access.manage","schedules.manage","finance.read"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,...group,extra]},"u","s"),null);
+});

@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -56,7 +57,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     }
 
     const authz = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-    if (!authz.allowed) {
+    // Only explicit proposal confirmation is delegated. The RPC independently
+    // revalidates the live DP membership, active year, polo and candidate.
+    const pedagogicalProposal = Boolean(ctx.escolaId === escolaId && body.proposal_year_id &&
+      !body.replace_existing && body.horarios == null && body.planejamento == null &&
+      await hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign"));
+    if (!authz.allowed && !pedagogicalProposal) {
       emitObs('error', 403, { error_code: 'FORBIDDEN' })
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403, headers })
     }
@@ -154,7 +160,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     // Same owner is safe: the existing RPC validates year, school and offering
     // under its lock and reconciles missing compatible links.
     if (existingProfessorId && existingProfessorId !== professorId && !body.replace_existing) {
-      const { data: existingProfessor } = await supabase
+      const { data: existingProfessor } = pedagogicalProposal ? {data:null} : await supabase
         .from('professores')
         .select('profiles!professores_profile_id_fkey ( nome, email )')
         .eq('id', existingProfessorId)
@@ -163,7 +169,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
       const profile = Array.isArray((existingProfessor as any)?.profiles)
         ? (existingProfessor as any)?.profiles?.[0]
         : (existingProfessor as any)?.profiles
-      const assignedTo = profile?.nome || profile?.email || 'outro professor'
+      const assignedTo = profile?.nome || (!pedagogicalProposal ? profile?.email : null) || 'outro professor'
       const message = `Esta disciplina já foi atribuída a ${assignedTo}. Utilize Trocar professor.`
       emitObs('error', 409, {
         error_code: 'DISCIPLINA_ALREADY_ASSIGNED',
