@@ -1,5 +1,16 @@
 # WARNs operacionais activos — AppyPay
 
+## Reconciliação de operações #662 — aprovação pendente
+
+| WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |
+|---|---|---|---|---|---|
+| DP662-OPERATIONS-RLS | Agent 3: RLS e contrato SQL | agents/outputs/PENDING_APPROVAL.md | #662 | Engenharia / proprietário | Antes de qualquer apply deste diff |
+
+DP662-OPERATIONS-RLS: run d6620000-0000-4000-8000-000000000001 proposto; dez
+domínios inventariados, nenhuma operação declarada reconciliada/homologada neste run.
+RLS/trigger/writers do calendário, revisão de planos e scope de leitura exigem
+aprovação exacta. Contenção e gates anteriores continuam sem instalação remota.
+
 ## Autoridade e contratos #662 — 11/12/2026
 
 | WARN ID | Regra | Ficheiro | Ticket | Responsável | Prazo |
