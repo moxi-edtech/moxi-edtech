@@ -19,7 +19,12 @@ jobs:
           set -euo pipefail
           python3 scripts/ci/verify_boletim_incremental_scope.py
           node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
-          node scripts/ci/guard-fiscal-scope.mjs "$BASE_SHA"
+          # The guard requires an origin/* ref. Pin a job-local ref to the
+          # already verified immutable base rather than a moving main branch.
+          git diff --exit-code "$HEAD_SHA" HEAD --
+          git update-ref refs/remotes/origin/boletim-reviewed-base "$BASE_SHA"
+          test "$(git rev-parse origin/boletim-reviewed-base)" = "$BASE_SHA"
+          node scripts/ci/guard-fiscal-scope.mjs origin/boletim-reviewed-base
   academic-boundaries:
     needs: exact-scope
     # Existing isolated PG17 academic fixture, not a full Supabase ledger replay.
