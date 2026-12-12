@@ -1,0 +1,74 @@
+import * as React from "react";
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import {renderToStaticMarkup} from "react-dom/server";
+import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
+import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
+import {SchedulerBoard} from "../../src/components/escola/horarios/SchedulerBoard";
+import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
+const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
+const slots=[
+ {id:"b",dia_semana:1,inicio:"09:30",fim:"10:15"},
+ {id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},
+ {id:"c",dia_semana:3,inicio:"10:00",fim:"10:45"},
+];
+const subjects=[
+ {id:"math",nome:"Matemática",professor_id:"p1",professor:"Professor 1",carga:2},
+ {id:"bio",nome:"Biologia",professor_id:"p2",professor:"Professor 2",carga:1},
+];
+const lessons=[{slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:"room"}];
+test("canonical board maps uneven weekdays to immutable slots without inventing periods",()=>{
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ assert.deepEqual(board.diasSemana,["Segunda","Quarta"]);
+ assert.deepEqual(board.slotLookup,{"Segunda-tempo-1":"a","Quarta-tempo-1":"c","Segunda-tempo-2":"b"});
+ assert.equal(board.tempos[0].horariosPorDia?.Quarta,"10:00–10:45");
+ assert.equal(board.grid["Segunda-tempo-1"],"math");
+ assert.equal(board.grid["Quarta-tempo-2"],undefined);
+ assert.deepEqual(applyPedagogicalGrid(board.grid,board.slotLookup,subjects,lessons),lessons);
+});
+test("grid changes retain assigned teacher authority and room, ignore non-slots and malformed changes",()=>{
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ assert.deepEqual(applyPedagogicalGrid({...board.grid,"Segunda-tempo-1":"bio","Quarta-tempo-1":"math","Quarta-tempo-2":"math"},board.slotLookup,subjects,lessons),[
+  {slot_id:"a",disciplina_id:"bio",professor_id:"p2",sala_id:"room"},
+  {slot_id:"c",disciplina_id:"math",professor_id:"p1",sala_id:null}
+ ]);
+ assert.deepEqual(applyPedagogicalGrid({...board.grid,"Segunda-tempo-1":"unknown"},board.slotLookup,subjects,lessons),lessons);
+ assert.deepEqual(applyPedagogicalGrid({...board.grid,"Segunda-tempo-1":null},board.slotLookup,subjects,lessons),[]);
+});
+test("shared schedule list has desktop and mobile markup without administrative setup actions",()=>{
+ const markup=renderToStaticMarkup(<HorariosWorkspace turmas={[{id:"t",nome:"Turma 1",horario_status:"publicado"},{id:"u",nome:"Turma 2"}]} loading={false} error={null} pageScoped readOnly onOpen={()=>{}} onRefresh={()=>{}}/>);
+ assert.match(markup,/md:hidden/);
+ assert.match(markup,/hidden overflow-x-auto md:block/);
+ assert.match(markup,/desta página/);
+ assert.match(markup,/Por confirmar/);
+ assert.match(markup,/Ver estado/);
+ assert.doesNotMatch(markup,/Configurar tempos e salas|Editar horário|Montar horário|Pesquisar turma/);
+});
+test("shared board exposes presentation controls, but no independent publication or setup actions",()=>{
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga,temposAlocados:0}))} onGridChange={()=>{}}/>);
+ assert.match(markup,/Por dia/);assert.match(markup,/Semana/);
+ assert.doesNotMatch(markup,/Publicar horário|Guardar horário|Atribuir professor|Definir sala da turma/);
+});
+test("page queries are bounded and deterministic, all mutations remain in existing protected writers",()=>{
+ const route=source("app/escola/[id]/direccao/page.tsx");
+ const host=source("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ const editor=source("components/institutional-access/DirectorTimetableEditor.tsx");
+ const curriculum=source("components/institutional-access/DirectorCurriculumWorkspace.tsx");
+ assert.match(route,/rosterPaged\?20:200/);
+ assert.match(route,/\.order\("nome"\)\.order\("id"\)/);
+ assert.match(route,/rows.range\(offset,offset\+rosterSize\)/);
+ assert.match(route,/rosterVersions.count!==rosterVersions.data\?\.length/);
+ assert.match(host,/<HorariosWorkspace/);
+ assert.match(host,/<OperationalCursorPagination/);
+ assert.match(editor,/<SchedulerBoard externalActions/);
+ assert.match(editor,/expected_revision:snapshot.revision/);
+ assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=|onAutoCompletar=/);
+ assert.match(curriculum,/<CurriculumBatchEditor/);
+ assert.match(curriculum,/<CurriculumStatusIdentity/);
+ assert.match(source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx"),/<CurriculumConfigurationWorkspace/);
+ assert.match(source("components/escola/settings/CurriculumConfigurationWorkspace.tsx"),/<CurriculumStatusIdentity/);
+ const pagination=renderToStaticMarkup(<OperationalCursorPagination page={2} visibleCount={20} hasMore onPageChange={()=>{}}/>);
+ assert.match(pagination,/Página 2 · 20 registos nesta página/);
+});

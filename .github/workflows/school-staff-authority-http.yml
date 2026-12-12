@@ -42,6 +42,8 @@ on:
       - 'apps/web/src/app/api/super-admin/users/institutional/**'
       - 'apps/web/src/lib/phone/angola.ts'
       - 'apps/web/tests/unit/angolan-phone.spec.ts'
+      - 'apps/web/tests/unit/pedagogical-modules-parity.spec.tsx'
+      - 'apps/web/src/components/institutional-access/**'
       - '.github/workflows/school-staff-authority-http.yml'
   workflow_dispatch:
 permissions:

@@ -1,5 +1,5 @@
 import type { InstitutionalAuthority } from "./authority-contract";
-import type { NavItem } from "../sidebarNav";
+import { sidebarConfig, type NavItem } from "../sidebarNav";
 import { getDefaultK12PortalPathForRole } from "../permissions";
 
 export function isDirectorRole(role: unknown): role is "diretor" | "diretor_pedagogico" {
@@ -9,14 +9,29 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos";
+export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
+  ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
   ["/admin/turmas", "turmas"], ["/operacoes/turmas", "turmas"],
   ["/admin/professores", "professores"], ["/operacoes/professores", "professores"], ["/professores", "professores"],
   ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
+  ["/operacoes/calendario", "calendario"],
+  ["/operacoes/academico/planos-aula", "planos"],
+  ["/operacoes/academico/frequencia", "frequencia"],
+  ["/operacoes/academico/fechamento-academico", "fechos"],
+  ["/operacoes/academico/fechamento-academico/cockpit","fechos-cockpit"],
+  ["/operacoes/academico/fechamento-academico/sanidade","fechos-sanidade"],
+  ["/admin/operacoes-academicas/fechamento-academico/cockpit","fechos-cockpit"],
+  ["/admin/operacoes-academicas/fechamento-academico/sanidade","fechos-sanidade"],
+  ["/admin/operacoes-academicas/fechamento-academico", "fechos"],
+  ["/operacoes/relatorios/mapa-aproveitamento", "relatorios"],
+  ["/operacoes/documentos-oficiais", "documentos"], ["/admin/documentos-oficiais", "documentos"],
+  ["/operacoes/configuracoes/avaliacao", "avaliacao"], ["/admin/configuracoes/avaliacao", "avaliacao"],
+  ["/operacoes/academico/calendario-avaliacoes", "calendario-avaliacoes"],
+  ["/admin/operacoes-academicas/calendario-avaliacoes", "calendario-avaliacoes"],
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
 const areaCapabilities = {
@@ -27,7 +42,12 @@ const areaCapabilities = {
   professores: ["classes.read", "teachers.read", "teachers.assign"],
   horarios: ["teachers.assign", "schedules.read"],
   curriculo: ["curriculum.read", "curriculum.manage"],
-  reaberturas: ["grades.read", "grades.reopen"], alunos: ["students.read"],
+  reaberturas: ["grades.read", "grades.reopen"], alunos: ["students.read"], calendario: ["calendar.read"],
+  planos:["lessons.review"], frequencia:["students.read","attendance.read"],
+  "fechos-cockpit":["academic.close","grades.read","attendance.read"],"fechos-sanidade":["academic.close","grades.read","attendance.read"],
+  fechos:["grades.read","attendance.read","academic.close"], relatorios:["reports.academic"],
+  documentos:["documents.academic.read"], avaliacao:["academic.settings.manage"],
+  "calendario-avaliacoes":["calendar.read"],
 } as const;
 
 export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {
@@ -57,4 +77,71 @@ export function directorNavigation(authority: InstitutionalAuthority | null, sch
   if (!authority || authority.schoolId !== schoolId || authority.userId !== userId ||
       !isDirectorRole(authority.membershipRole) || !authority.capabilities.includes("dashboard.read")) return [];
   return [{href: getDefaultK12PortalPathForRole(authority.membershipRole, schoolId), label: "Dashboard", icon: "LayoutDashboard"}];
+}
+
+/** Project the Director-General navigation onto already-authorized pedagogical
+ * workspaces. Keep the canonical labels, sections and icons; never grant routes.
+ * Only explicit supported destinations are eligible (no prefix allowlist). */
+export function pedagogicalNavigation(
+  authority: InstitutionalAuthority,
+  schoolId: string,
+  userId: string,
+  curriculumEnabled: boolean,
+): NavItem[] {
+  const home = directorNavigation(authority, schoolId, userId);
+  if (authority.membershipRole !== "diretor_pedagogico" || !home.length) return [];
+  const prefix = "/escola/[escolaId]/operacoes";
+  const destination = (href: string): string | null => {
+    if (!href.startsWith(prefix + "/")) return null;
+    const area = directorRouteAlias(href.slice("/escola/[escolaId]".length), authority.membershipRole);
+    if (!area || !canAccessDirectorArea(authority, area) || (area === "curriculo" && !curriculumEnabled)) return null;
+    return href.replace("[escolaId]", schoolId);
+  };
+  const result = [...home];
+  for (const item of sidebarConfig.operacoes ?? []) {
+    if (item.href === prefix + "/dashboard") continue;
+    const children = (item.children ?? []).flatMap(child => {
+      const href = destination(child.href);
+      return href ? [{ href, label: child.label }] : [];
+    });
+    if (item.href === prefix + "/academico" && canAccessDirectorArea(authority, "reaberturas")) {
+      children.push({href: home[0].href + "?area=reaberturas", label:"Reaberturas"});
+    }
+    if(item.href===prefix+"/academico"){
+      for(const [area,label] of [["planos","Planos de aula"],["frequencia","Frequência"]] as const){
+        if(canAccessDirectorArea(authority,area))children.push({href:pedagogicalActiveHref(schoolId,area),label});
+      }
+    }
+    const href = destination(item.href) ?? children[0]?.href;
+    if (!href) continue;
+    result.push({href,label:item.label,icon:item.icon,section:item.section,
+      ...(children.length ? {children} : {})});
+  }
+  return result;
+}
+
+export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
+  const base = "/escola/" + schoolId;
+  switch (area) {
+    case "planos": return base+"/operacoes/academico/planos-aula";
+    case "frequencia": return base+"/operacoes/academico/frequencia";
+    case "fechos-cockpit":return base+"/operacoes/academico/fechamento-academico/cockpit";
+    case "fechos-sanidade":return base+"/operacoes/academico/fechamento-academico/sanidade";
+    case "fechos": return base+"/operacoes/academico/fechamento-academico";
+    case "relatorios": return base+"/operacoes/relatorios/mapa-aproveitamento";
+    case "documentos": return base+"/operacoes/documentos-oficiais";
+    case "avaliacao": return base+"/operacoes/configuracoes/avaliacao";
+    case "calendario-avaliacoes": return base+"/operacoes/academico/calendario-avaliacoes";
+    case "notas": return base + "/operacoes/notas";
+    case "provas": return base + "/operacoes/provas";
+    case "turmas": return base + "/operacoes/turmas";
+    case "docencia":
+    case "professores": return base + "/operacoes/professores";
+    case "calendario": return base + "/operacoes/calendario";
+    case "horarios": return base + "/operacoes/horarios/quadro";
+    case "curriculo": return base + "/operacoes/configuracoes/turmas";
+    case "reaberturas": return base + "/admin/dashboard?area=reaberturas";
+    case "alunos": return base + "/operacoes/alunos";
+    default: return base + "/admin/dashboard";
+  }
 }

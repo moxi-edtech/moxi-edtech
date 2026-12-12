@@ -55,6 +55,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install Python for private reader contract fixture
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+          python3 --version
       - name: Scoped readers, canonical writers, restrictive RLS and competing decisions
         shell: bash
         run: |
@@ -62,6 +68,8 @@ jobs:
           chmod 1777 /private/tmp
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_pedagogical_operations.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_private_read_activation.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

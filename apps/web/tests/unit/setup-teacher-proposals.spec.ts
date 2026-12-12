@@ -27,7 +27,8 @@ test("DP proposal delegation is limited to these exact reader and confirmation r
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
  assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign"\)/);
  assert.match(shell,/showAssignments&&!canAssign/);
- assert.match(host,/<TeacherAssignmentProposals/);
+ assert.match(host,/<TurmaAtribuirProfessoresModal/);
+ assert.match(host,/permissions=\{assignmentPermissions\}/);
  assert.doesNotMatch(host,/service[_]role|staff_lifecycle|reset-password/);
 });
 
@@ -39,7 +40,8 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.match(shell,/assignmentClasses\?\.data\?\.some\(t=>t.id===query.turma\)/);
  assert.match(shell,/timetablePublicationState\(versions.data\)/);
  assert.match(host,/timetableStateLabels\[timetable.state\]/);
- assert.match(host,/<TeacherAssignmentProposals/);
+ assert.match(host,/<TurmaAtribuirProfessoresModal/);
+ assert.match(host,/permissions=\{assignmentPermissions\}/);
  assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
  assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
  const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
@@ -81,9 +83,16 @@ test("pedagogical class organization uses the existing curricular generator and 
  assert.match(edit,/hasPedagogicalCapability\(supabase as any,userEscolaId,"classes.edit"\)/);
  assert.match(edit,/mutation.eq\("updated_at",parsed.data.expected_updated_at\)/);
  assert.match(subjects,/userEscolaId===escolaId && !!publishedYear && !!cursoId/);
- assert.match(ui,/loadPublishedCohortGroups/);
- assert.match(ui,/expected_updated_at:selected!.updatedAt/);
- assert.match(ui,/Idempotency-Key/);
+ const form=read("src/components/secretaria/TurmaForm.tsx");
+ const curriculum=read("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx");
+ assert.match(ui,/criarTurmas: course/);
+ assert.match(curriculum,/query.get\("criarTurmas"\)/);
+ assert.match(curriculum,/loadPublishedCohortGroups/);
+ assert.match(curriculum,/"Idempotency-Key": generationRetry.current.key/);
+ assert.match(ui,/<TurmaForm/);
+ assert.match(ui,/academicMetadata=\{selected\}/);
+ assert.match(form,/expected_updated_at: data.updatedAt/);
+ assert.match(form,/loadPublishedCohortGroups/);
 });
 
 test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw draft writes",()=>{

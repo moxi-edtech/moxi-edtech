@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     }
 
     const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "calendar.read", K12_SECRETARIA_OPERACIONAL_ROLE_GROUP);
-    if (!operation.allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    if (!operation.allowed || (operation.pedagogical && requestedEscolaId && requestedEscolaId !== escolaId)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,

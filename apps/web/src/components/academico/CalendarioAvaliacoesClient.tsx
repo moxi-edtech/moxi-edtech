@@ -29,7 +29,7 @@ const fmt = (v: string) => v ? v.slice(0, 10).split("-").reverse().join("/") : "
 const stepDay = (s:string,n:number) => { const d=new Date(s+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const startWeek = (s:string) => stepDay(s,-((new Date(s+"T12:00:00Z").getUTCDay()+6)%7));
 
-export default function CalendarioAvaliacoesClient({escolaId,embedded=false,active=true}:{escolaId?:string;embedded?:boolean;active?:boolean}={}) {
+export default function CalendarioAvaliacoesClient({escolaId,embedded=false,active=true,readOnly=false}:{escolaId?:string;embedded?:boolean;active?:boolean;readOnly?:boolean}={}) {
   const params = useParams<{ id: string }>();
   const endpoint = "/api/escola/" + encodeURIComponent(escolaId ?? params?.id ?? "") + "/calendario-avaliacoes";
   const [data, setData] = useState<Data | null>(null);
@@ -56,7 +56,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
   const [classFilter,setClassFilter] = useState("");
   const [agendaSearch,setAgendaSearch] = useState("");
   const [printOpen,setPrintOpen]=useState(false);
-  const [planningOpen,setPlanningOpen]=useState(!embedded);
+  const [planningOpen,setPlanningOpen]=useState(!embedded&&!readOnly);
   const [printScope,setPrintScope]=useState<"turma"|"classe"|"escola">("turma");
   const [printClass,setPrintClass]=useState("");
   const [printTurma,setPrintTurma]=useState("");
@@ -142,6 +142,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
   const ready = rows.length > 0 && rows.every((r) => !issues[r.id]?.length);
 
   const mutate = async (body: unknown, msg: string) => {
+    if(readOnly)return false;
     setSaving(true); setErr(""); setNotice("");
     try {
       const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -158,6 +159,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
   };
 
   const save = async () => {
+    if(readOnly)return;
     if (saving) return;
     if (editing) {
       if (!date || !start || (end && end <= start)) {
@@ -183,7 +185,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
   };
 
   const publish = () => {
-    if (!selectedDrafts.length || saving || !window.confirm("Publicar apenas as " + selectedDrafts.length + " avaliações selecionadas? Os alunos e professores poderão consultá-las.")) return;
+    if (readOnly || !selectedDrafts.length || saving || !window.confirm("Publicar apenas as " + selectedDrafts.length + " avaliações selecionadas? Os alunos e professores poderão consultá-las.")) return;
     void mutate({ action: "publish", ids: selectedDrafts.map((i) => i.id) }, "Avaliações publicadas.").then((ok) => { if (ok) setSelectedIds([]); });
   };
 
@@ -227,7 +229,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
         {embedded?<h2 className="text-lg font-semibold text-klasse-green">Calendário de Avaliações</h2>:<h1 className="text-2xl font-bold text-primary">Calendário de Avaliações</h1>}
         
       </div>
-      <div className="flex flex-wrap gap-2">{embedded&&<button type="button" className={action+" min-h-11 bg-klasse-gold text-klasse-gold-900"} disabled={!data?.ano||Boolean(editing)} aria-expanded={planningOpen} aria-controls="avaliacoes-planeamento" onClick={()=>{setPlanningOpen(v=>!v);setPrintOpen(false);}}>{planningOpen?<X size={16}/>:<Plus size={16}/>} {planningOpen?"Recolher planeamento":"Planear avaliações"}</button>}<button type="button" className={action+" min-h-11 border border-border"} disabled={!data?.ano} aria-expanded={printOpen} aria-controls="avaliacoes-impressao" onClick={()=>{setPrintTurma(classFilter||classIds[0]||"");setPrintClass(printClasses[0]??"");setPrintOpen(v=>!v);if(embedded&&!editing)setPlanningOpen(false);}}><Printer size={16}/> Imprimir calendário</button>
+      <div className="flex flex-wrap gap-2">{embedded&&!readOnly&&<button type="button" className={action+" min-h-11 bg-klasse-gold text-klasse-gold-900"} disabled={!data?.ano||Boolean(editing)} aria-expanded={planningOpen} aria-controls="avaliacoes-planeamento" onClick={()=>{setPlanningOpen(v=>!v);setPrintOpen(false);}}>{planningOpen?<X size={16}/>:<Plus size={16}/>} {planningOpen?"Recolher planeamento":"Planear avaliações"}</button>}<button type="button" className={action+" min-h-11 border border-border"} disabled={!data?.ano} aria-expanded={printOpen} aria-controls="avaliacoes-impressao" onClick={()=>{setPrintTurma(classFilter||classIds[0]||"");setPrintClass(printClasses[0]??"");setPrintOpen(v=>!v);if(embedded&&!editing)setPlanningOpen(false);}}><Printer size={16}/> Imprimir calendário</button>
       <button type="button" className={action + " border border-border"} onClick={() => void reload().catch((e) => setErr(e.message))}>
         <RefreshCw size={16} /> Atualizar
       </button></div>
@@ -261,7 +263,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
         {(!embedded||planningOpen)&&<a href="#avaliacoes-agenda" className={action + " min-h-10 border border-border bg-card text-foreground hover:bg-muted sm:justify-self-end"}>Ver agenda</a>}
       </section>
 
-      {editing ? (
+      {!readOnly && editing ? (
         <section className="space-y-4 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -286,7 +288,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
           </div>
         </section>
       ) : (
-        <section id="avaliacoes-planeamento" hidden={!planningOpen} className="space-y-4 rounded-xl border border-border bg-card p-3 sm:p-5">
+        <section id="avaliacoes-planeamento" hidden={readOnly||!planningOpen} className="space-y-4 rounded-xl border border-border bg-card p-3 sm:p-5">
           <h2 className="font-semibold text-primary">Planear avaliações</h2>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -399,7 +401,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
           </fieldset>}
 
           <div className="flex justify-end border-t border-border pt-4">
-            <button type="button" disabled={saving || !ready} onClick={() => void save()}
+            <button type="button" disabled={readOnly || saving || !ready} onClick={() => void save()}
               className={action + " min-h-11 w-full bg-klasse-gold px-4 text-klasse-gold-900 sm:w-auto"}>
               <Check size={16} /> {saving ? "A guardar…" : rows.length === 1 ? "Guardar rascunho" : rows.length > 1 ? `Guardar rascunhos (${rows.length})` : "Guardar rascunhos"}
             </button>
@@ -440,19 +442,19 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
     {visible.filter(i=>i.data===day).map(i=><div key={i.id} className="rounded-xl border border-border bg-card p-2 text-xs">
       <p className="break-words font-semibold">{subjectMap.get(i.turma_disciplina_id)?.nome || "Disciplina"}</p>
       <p className="text-muted-foreground">{classMap.get(i.turma_id)?.nome} · {i.inicio.slice(0,5)} · {realizationLabels[realizationState(i)]}</p>
-      {i.estado==="rascunho" && <label className="mt-2 flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={selectedIds.includes(i.id)} onChange={e=>setSelectedIds(p=>e.target.checked?[...new Set([...p,i.id])]:p.filter(id=>id!==i.id))}/> Selecionar</label>}
+      {!readOnly && i.estado==="rascunho" && <label className="mt-2 flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={selectedIds.includes(i.id)} onChange={e=>setSelectedIds(p=>e.target.checked?[...new Set([...p,i.id])]:p.filter(id=>id!==i.id))}/> Selecionar</label>}
     </div>)}
     {!visible.some(i=>i.data===day) && <p className="py-3 text-xs text-muted-foreground">Sem avaliações</p>}
   </div>)}
 </div>}
-<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
+<div hidden={readOnly} className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
            <button type="button" className={action + " border border-border"} disabled={!visibleDrafts.length} onClick={() =>
              setSelectedIds((prev) => visibleDrafts.every(i=>prev.includes(i.id)) ? prev.filter(id=>!visibleDrafts.some(i=>i.id===id)) : [...new Set([...prev,...visibleDrafts.map(i=>i.id)])])}>
              <Check size={16}/> {visibleDrafts.length && selectedDrafts.length === visibleDrafts.length ? "Desmarcar visíveis" : "Selecionar rascunhos visíveis"}
            </button>
            <div className="flex flex-wrap items-center gap-2">
              <span className="text-xs text-muted-foreground">{selectedDrafts.length} selecionada(s) para publicar</span>
-             <button type="button" disabled={saving || !selectedDrafts.length} onClick={publish}
+             <button type="button" disabled={readOnly || saving || !selectedDrafts.length} onClick={publish}
                className={action + " min-h-10 bg-klasse-gold px-4 text-klasse-gold-900"}>
                <Check size={16} /> Publicar selecionadas ({selectedDrafts.length})
              </button>
@@ -460,19 +462,19 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
          </div>
          <div className={mode==="lista"?"divide-y divide-border":"hidden"}>{visible.map((item) => <div key={item.id}>
           <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex items-start gap-3">{item.estado === "rascunho" && <input type="checkbox" aria-label={"Selecionar " + (subjectMap.get(item.turma_disciplina_id)?.nome || "avaliação") + " para publicação"} className="mt-1 accent-primary" checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds((prev) => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter((id) => id !== item.id))}/>}
+            <div className="flex items-start gap-3">{!readOnly && item.estado === "rascunho" && <input type="checkbox" aria-label={"Selecionar " + (subjectMap.get(item.turma_disciplina_id)?.nome || "avaliação") + " para publicação"} className="mt-1 accent-primary" checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds((prev) => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter((id) => id !== item.id))}/>}
              <div><p className="font-semibold">{subjectMap.get(item.turma_disciplina_id)?.nome || "Disciplina"} · {item.tipo}</p>
               <p className="text-sm text-muted-foreground">{classMap.get(item.turma_id)?.nome} · {fmt(item.data)} às {item.inicio.slice(0,5)}</p>
               {item.descricao && <p className="text-xs text-muted-foreground">{item.descricao}</p>}</div></div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-muted px-2 py-1 text-xs">{realizationLabels[realizationState(item)]}</span>
-              <AssessmentRealizationAction row={item} endpoint={endpoint} onSaved={reload} disabled={saving}/>
-              {item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
+              {!readOnly&&<AssessmentRealizationAction row={item} endpoint={endpoint} onSaved={reload} disabled={saving}/>}
+              {!readOnly && item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
                 setEditing(item.id); setDate(item.data); setKind(item.tipo); setStart(item.inicio.slice(0,5)); setEnd(item.fim?.slice(0,5) || ""); setDetails(item.descricao || "");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}><Pencil size={16} /> Editar</button>}
               <button type="button" className={action + " border border-border"} onClick={() => void showHistory(item.id)}><History size={16} /> Histórico</button>
-              {item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
+              {!readOnly && item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
                 if (window.confirm("Cancelar esta avaliação?")) void mutate({ action: "cancel", id: item.id }, "Avaliação cancelada.");
               }}><X size={16} /> Cancelar</button>}
             </div>

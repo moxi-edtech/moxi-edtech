@@ -58,7 +58,8 @@ test("private academic search cannot open administrative context, reuse cache or
  const page=src("app/escola/[id]/direccao/page.tsx");
  assert.match(page,/academicSearch=exactPedagogical&&authority.capabilities.includes\("students.read"\)/);
  assert.match(page,/readPedagogicalBackendContract\(db,escolaId,authority.userId\)/);
- assert.match(page,/showStudent&&\(!academicSearch\|\|!studentId\)/);
+ assert.ok(page.includes("showStudent&&query.aluno!==undefined&&!studentId"));
+ assert.ok(page.includes("showStudent ? !academicSearch ?"));
  assert.match(page,/<AlunoPerfilPage key=\{studentId\}/);
  const hook=src("hooks/useGlobalSearch.ts");
  assert.match(hook,/if \(academicOnly\) return \["aluno"\]/);

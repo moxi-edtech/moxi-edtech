@@ -2,14 +2,17 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
+import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
+import {formatTurnoDisplay} from "@/utils/formatters";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
 interface TurmaAtribuirProfessoresModalProps {
   turma: { id: string; nome?: string | null; turno?: string | null; ano_letivo?: number | string | null; curso_nome?: string | null; classe_nome?: string | null; turma_codigo?: string | null };
   initialDisciplinaId?: string | null;
   embedded?:boolean;
+  permissions?: {assign:boolean;replace:boolean;remove:boolean;regime:boolean};
   escolaId: string;
   isOpen: boolean;
   onClose: () => void;
@@ -58,13 +61,16 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
 }
 
 export default function TurmaAtribuirProfessoresModal({
-  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId, embedded=false,
+  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
 }: TurmaAtribuirProfessoresModalProps) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
   const focusedRowRef = useRef<HTMLElement | null>(null);
   useEffect(() => { toastErrorRef.current = toastError; }, [toastError]);
 
+  const [removal,setRemoval]=useState<DisciplinaItem|null>(null);
+  const removeLock=useRef(false);
+  const [removeError,setRemoveError]=useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -195,7 +201,7 @@ export default function TurmaAtribuirProfessoresModal({
   }, [disciplinas, search]);
 
   const handleClassAssign = async () => {
-    if (!classTeacher?.professor_id || savingId || bulkSaving || loading) return;
+    if (!permissions.regime || (classConflicts > 0 && !permissions.replace) || !classTeacher?.professor_id || savingId || bulkSaving || loading) return;
     const selected = classTargets;
     if (classScope === "all" && (published.length !== disciplinas.length || published.length === 0)) return;
     if (classScope === "some" && (selected.length === 0 || selected.length !== classSelected.length)) return;
@@ -266,6 +272,7 @@ export default function TurmaAtribuirProfessoresModal({
   };
 
   const handleReplace = async (disc: DisciplinaItem) => {
+    if (!permissions.replace) return;
     const previousId = disc.professor?.id;
     const next = professores.find((p) => p.user_id === replaceProfessorUserId);
     if (!previousId || !next?.professor_id || previousId === next.professor_id
@@ -299,6 +306,7 @@ export default function TurmaAtribuirProfessoresModal({
   };
 
   const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption) => {
+    if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
@@ -330,6 +338,7 @@ export default function TurmaAtribuirProfessoresModal({
   };
 
   const handleBulkAssign = async () => {
+    if (!permissions.assign) return;
     if (!activeDisciplina || bulkSaving || bulkLoading) return;
     const selectedProfessor = professores.find((p) => p.user_id === bulkProfessorUserId);
     let itens: { turma_id: string; curso_matriz_id: string }[];
@@ -374,23 +383,33 @@ export default function TurmaAtribuirProfessoresModal({
     }
   };
 
+  const handleRemove = async () => {
+    if(!permissions.remove||!removal?.professor?.id||removeLock.current||savingId||bulkSaving)return;
+    removeLock.current=true;setSavingId("remove");setRemoveError("");
+    try{const res=await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/turmas/${encodeURIComponent(turma.id)}/disciplinas/${encodeURIComponent(removal.disciplina.id)}`,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({professor_anterior_id:removal.professor.id,scope:"subject"})});
+      const json=await res.json().catch(()=>null);if(!res.ok||!json?.ok)throw Error(json?.error||"Não foi possível remover o vínculo docente.");
+      setRemoval(null);await refreshDisciplinas();onUpdated?.();success("Vínculo docente removido.");
+    }catch(error){setRemoveError(error instanceof Error?error.message:"Remoção não confirmada.");}finally{removeLock.current=false;setSavingId(null);}
+  };
+
   if (!isOpen) return null;
   const atribuidas = disciplinas.filter((d) => Boolean(d.professor?.id)).length;
   const pending = disciplinas.length - atribuidas;
   const selectedBulkTeacher = professores.find((p) => p.user_id === bulkProfessorUserId) ?? null;
 
-  return (
+  return (<>
+    <OperationConfirmDialog open={Boolean(removal)} error={removeError} message="Remover apenas o vínculo docente? A disciplina e os registos académicos são preservados." loading={savingId==="remove"} confirmLabel="Remover vínculo" confirmLoadingLabel="A remover…" onConfirm={()=>void handleRemove()} onCancel={()=>{if(!removeLock.current)setRemoval(null);}}/>
     <div className={embedded?"min-w-0":"fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4"}>
       <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby="turma-assign-title"
         className={embedded?"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card":"flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl"}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-muted px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">{turma.turno || "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>
+            <p className="text-xs text-muted-foreground">{turma.turno ? formatTurnoDisplay(turma.turno) : "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>
             <h2 id="turma-assign-title" className="mt-1 text-base font-bold text-klasse-green">
               Atribuir professores · {turma.nome || turma.turma_codigo}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              {turma.curso_nome || "Ensino Geral"}{turma.classe_nome ? ` · ${turma.classe_nome}` : ""}
+              {turma.curso_nome || "Curso por confirmar"}{turma.classe_nome ? ` · ${turma.classe_nome}` : ""}
             </p>
           </div>
           <button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
@@ -411,7 +430,7 @@ export default function TurmaAtribuirProfessoresModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
-          {!loading && !loadError && published.length > 0 && (
+          {permissions.regime && !loading && !loadError && published.length > 0 && (
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -480,7 +499,7 @@ export default function TurmaAtribuirProfessoresModal({
                     </p>
                   )}
                   {classError && <p role="alert" className="text-sm text-red-600">{classError}</p>}
-                  <button type="button" onClick={() => void handleClassAssign()}
+                  <button type="button" onClick={() => void handleClassAssign()} aria-disabled={classConflicts > 0 && !permissions.replace}
                     disabled={!classTeacher?.professor_id || Boolean(savingId) || bulkSaving ||
                       (classScope === "all" ? published.length !== disciplinas.length : classSelected.length === 0)}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
@@ -531,7 +550,7 @@ export default function TurmaAtribuirProfessoresModal({
                       {hasProf ? disc.professor?.nome || currentTeacher?.nome || "Professor atribuído" : "Sem professor"}
                     </p>
                   </div>
-                  {!expanded && !hasProf && isPublished && (
+                  {permissions.assign && !expanded && !hasProf && isPublished && (
                     <select aria-label={`Selecionar professor para ${disc.disciplina?.nome || "disciplina"}`}
                       value="" disabled={Boolean(savingId) || bulkSaving}
                       onChange={(e) => {
@@ -557,7 +576,8 @@ export default function TurmaAtribuirProfessoresModal({
                   </div>
                 )}
                 {!isPublished && <p className="mt-2 text-xs text-amber-700">Atribuição indisponível: a matriz desta disciplina ainda não está publicada.</p>}
-                {hasProf && isPublished && (
+                {permissions.remove && hasProf && isPublished && <button type="button" disabled={Boolean(savingId)||bulkSaving} className="mt-3 mr-4 inline-flex min-h-11 items-center text-sm font-semibold text-destructive disabled:opacity-50" onClick={()=>{setRemoveError("");setRemoval(disc);}}>Remover vínculo docente</button>}
+                {permissions.replace && hasProf && isPublished && (
                   <button type="button" disabled={Boolean(savingId) || bulkSaving}
                     aria-expanded={replaceDisciplinaId === disc.curso_matriz_id}
                     onClick={() => toggleReplace(disc)}
@@ -565,7 +585,7 @@ export default function TurmaAtribuirProfessoresModal({
                     {replaceDisciplinaId === disc.curso_matriz_id ? "Cancelar troca" : "Trocar professor"}
                   </button>
                 )}
-                {replaceDisciplinaId === disc.curso_matriz_id && hasProf && isPublished && (
+                {replaceDisciplinaId === disc.curso_matriz_id && permissions.replace && hasProf && isPublished && (
                   <div className="mt-3 space-y-3 rounded-xl border border-border bg-muted p-3">
                     <p className="text-sm font-semibold text-foreground">Substituir professor · {disc.disciplina?.nome}</p>
                     <p className="text-xs text-muted-foreground">
@@ -606,7 +626,7 @@ export default function TurmaAtribuirProfessoresModal({
                   </div>
                 )}
 
-                {isPublished && (
+                {permissions.assign && isPublished && (
                   <button type="button" disabled={Boolean(savingId) || bulkSaving || loading}
                     aria-expanded={expanded} onClick={() => toggleBulk(disc)}
                     className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-klasse-green hover:underline disabled:opacity-50">
@@ -704,5 +724,5 @@ export default function TurmaAtribuirProfessoresModal({
         </footer>
       </div>
     </div>
-  );
+  </>);
 }
