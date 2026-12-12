@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { supabaseServer } from '@/lib/supabaseServer'
+import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess'
 import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLimit'
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const password = parsed.data.password ?? parsed.data.tempPassword
     if (password !== undefined && !strong(password)) return reply(400, { ok: false, error: 'A senha deve ter pelo menos 8 caracteres, maiúscula, minúscula, número e símbolo (máximo 72 bytes).' })
 
-    const s = await supabaseServer()
+    const s = await createRouteClient()
     const { data: sess, error: authError } = await s.auth.getUser()
     const current = sess?.user
     if (authError || !current) return reply(401, { ok: false, error: 'Não autenticado.' })

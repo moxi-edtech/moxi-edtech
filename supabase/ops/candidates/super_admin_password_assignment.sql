@@ -69,7 +69,7 @@ end $$;
 revoke all on function klasse_auth_security.finish_admin_password_assignment() from public,anon,authenticated;
 create constraint trigger klasse_admin_password_assignment_finish
 after update on auth.users deferrable initially deferred for each row
-when ((old.raw_app_meta_data->>'password_admin_assignment_id') is distinct from (new.raw_app_meta_data->>'password_admin_assignment_id'))
+when (new.raw_app_meta_data->>'password_admin_assignment_id' is not null and (old.raw_app_meta_data->>'password_admin_assignment_id') is distinct from (new.raw_app_meta_data->>'password_admin_assignment_id'))
 execute function klasse_auth_security.finish_admin_password_assignment();
 
 -- Service-only preflight and post-write receipt; never exposes any credentials.
