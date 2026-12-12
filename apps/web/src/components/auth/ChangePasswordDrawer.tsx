@@ -91,7 +91,7 @@ export function ChangePasswordDrawer({ onClose, onRestoreFocus }: { onClose: () 
       </button>
       {error && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-foreground">{error}</p>}
       <p className="text-xs text-muted-foreground">Depois de guardar, terá de entrar novamente.</p>
-      <button type="submit" disabled={!canSave} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50">
+      <button type="submit" disabled={!canSave} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">
         <Check size={16} aria-hidden="true" /> {busy ? "A guardar..." : "Guardar nova senha"}
       </button>
     </form>}
