@@ -287,7 +287,7 @@ export default function Sidebar({
                   <ul className="mt-1 min-w-0 space-y-1 pl-6 animate-in fade-in duration-200">
                     {it.children.map((child) => {
                       const childActive =
-                        pathname === child.href || pathname?.startsWith(child.href + "/");
+                        (activeHref ?? pathname) === child.href || (activeHref ?? pathname)?.startsWith(child.href + "/");
                       return (
                         <li key={child.href}>
                           <Link

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const ui = readFileSync(new URL("../../src/app/secretaria/(portal-secretaria)/calendario/page.tsx", import.meta.url), "utf8");
+const ui = readFileSync(new URL("../../src/components/academico/SchoolCalendarAgenda.tsx", import.meta.url), "utf8");
 
 test("school calendar uses an agenda with on-demand creation and no nested event scroll", () => {
   assert.match(ui, /PORTAL_PAGE_INSET/);

@@ -1,4 +1,6 @@
 "use client";
+import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
+import AttendancePeriodClosure from "@/components/secretaria/AttendancePeriodClosure";
 import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
@@ -170,45 +172,7 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
 
 // ─── Confirm dialog ───────────────────────────────────────────────────────────
 
-function ConfirmDialog({
-  open,
-  message,
-  loading,
-  confirmLabel = "Confirmar",
-  confirmLoadingLabel = "A fechar…",
-  onConfirm,
-  onCancel,
-}: {
-  open: boolean;
-  message: string;
-  loading: boolean;
-  confirmLabel?: string;
-  confirmLoadingLabel?: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4">
-      <div className="bg-card rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4 animate-in zoom-in-95 duration-150">
-        <div className="flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-klasse-gold-700 dark:text-klasse-gold-300 flex-shrink-0 mt-0.5" />
-          <p className="text-sm font-medium text-foreground">{message}</p>
-        </div>
-        <div className="flex justify-end gap-3">
-          <button onClick={onCancel} disabled={loading}
-            className="px-4 py-2 rounded-xl border border-border text-sm font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50">
-            Cancelar
-          </button>
-          <button onClick={onConfirm} disabled={loading}
-            className="px-4 py-2 rounded-xl bg-klasse-gold text-klasse-gold-900 text-sm font-bold hover:brightness-95 disabled:opacity-60 transition-colors">
-            {loading ? confirmLoadingLabel : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
+const ConfirmDialog = OperationConfirmDialog;
 
 // ─── Upgrade modal ────────────────────────────────────────────────────────────
 
@@ -507,7 +471,6 @@ export default function TurmaDetailClient({
   const [pautaGeralLoading, setPautaGeralLoading] = useState(false);
   const [pautaAnualLoading, setPautaAnualLoading] = useState(false);
   const [horarioPdfLoading, setHorarioPdfLoading] = useState(false);
-  const [closing,       setClosing]       = useState(false);
   const [turmaFechoStatus, setTurmaFechoStatus] = useState<"ABERTO" | "FECHADO" | null>(null);
   const [turmaFechoAllowed, setTurmaFechoAllowed] = useState(false);
   const [turmaFechoCanManage, setTurmaFechoCanManage] = useState(false);
@@ -515,7 +478,6 @@ export default function TurmaDetailClient({
   const [turmaFechoConfirmOpen, setTurmaFechoConfirmOpen] = useState(false);
   const [turmaFechoTarget, setTurmaFechoTarget] = useState<"ABERTO" | "FECHADO" | null>(null);
   const [toast,         setToast]         = useState<ToastState>(null);
-  const [confirmOpen,   setConfirmOpen]   = useState(false);
   const [upgradeOpen,   setUpgradeOpen]   = useState(false);
   const [actionModal,   setActionModal]   = useState<
     | null
@@ -853,19 +815,6 @@ export default function TurmaDetailClient({
     };
   }, [activeTab, escolaId, professoresDisponiveis.length, loadProfessoresDisponiveis]);
 
-  useEffect(() => {
-    if (!escolaParam || !turmaId || !periodoId) { setPeriodoClosed(false); return; }
-    async function fetchStatus() {
-      const res  = await fetch(
-        `/api/escola/${escolaParam}/admin/frequencias/fechar-periodo?turma_id=${encodeURIComponent(turmaId)}&periodo_letivo_id=${encodeURIComponent(periodoId)}`,
-        { cache: "no-store" }
-      );
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) setPeriodoClosed(Boolean(json.closed));
-    }
-    fetchStatus();
-  }, [escolaParam, turmaId, periodoId]);
-
   const [includeAllStatus, setIncludeAllStatus] = useState(false);
   const canPrint = data?.canEmitLista === true;
   const [listaMode, setListaMode] = useState<"auto" | "ano_letivo" | "operacional">("auto");
@@ -907,27 +856,6 @@ export default function TurmaDetailClient({
       setHorarioPdfLoading(false);
     }
   };
-
-  const handleClosePeriodoConfirmed = useCallback(async () => {
-    if (!escolaParam || !turmaId || !periodoId) return;
-    setClosing(true);
-    try {
-      const res  = await fetch(`/api/escola/${escolaParam}/admin/frequencias/fechar-periodo`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ turma_id: turmaId, periodo_letivo_id: periodoId }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao fechar período");
-      setPeriodoClosed(true);
-      setConfirmOpen(false);
-      setToast({ message: "Período fechado com sucesso.", type: "success" });
-    } catch (e: any) {
-      setToast({ message: e.message || "Erro ao fechar período.", type: "error" });
-    } finally {
-      setClosing(false);
-    }
-  }, [escolaParam, turmaId, periodoId]);
 
   const handleTurmaFechoConfirmed = useCallback(async () => {
     if (!escolaParam || !turmaId || !turmaFechoTarget) return;
@@ -1645,74 +1573,12 @@ export default function TurmaDetailClient({
           </div>
         )}
 
+        <div hidden={activeTab!=="pedagogico"}><AttendancePeriodClosure schoolId={escolaParam??""} turmaId={turmaId} periodos={periodos} periodoId={periodoId} onPeriodChange={setPeriodoId} onClosed={setPeriodoClosed}/></div>
         {/* Pedagógico */}
         {activeTab === "pedagogico" && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-1 duration-300">
 
-            {/* Fechamento de frequência */}
-            <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-                <div>
-                  <h4 className="font-bold text-foreground text-sm">Fechamento de Frequência</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">Selecione o período e confirme o fechamento.</p>
-                </div>
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${
-                  periodoClosed
-                    ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300 border-klasse-green/20"
-                    : "bg-klasse-gold/10 text-klasse-gold-700 dark:text-klasse-gold-300 border-klasse-gold/20"
-                }`}>
-                  {periodoClosed ? <><CheckCircle2 size={11} /> Fechado</> : "Aberto"}
-                </span>
-              </div>
 
-              <div className="flex flex-col md:flex-row gap-3">
-                <select
-                  value={periodoId}
-                  onChange={(e) => setPeriodoId(e.target.value)}
-                  disabled={periodos.length === 0}
-                  className="flex-1 px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/20 cursor-pointer disabled:opacity-60 transition-all"
-                >
-                  <option value="">Selecione o período</option>
-                  {periodos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.tipo} {p.numero} ({p.data_inicio} → {p.data_fim})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  onClick={() => setConfirmOpen(true)}
-                  disabled={closing || !periodoId || periodoClosed}
-                  className="px-5 py-2.5 bg-klasse-gold text-klasse-gold-900 rounded-xl text-sm font-bold disabled:opacity-40 hover:brightness-95 transition-colors"
-                >
-                  {closing ? "A fechar…" : "Fechar período"}
-                </button>
-              </div>
-
-              {periodos.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2" aria-label="Estado dos trimestres no calendário oficial">
-                  {periodos.map((periodo) => {
-                    const estado = gradePeriodState({ ...periodo, trava_notas_em: periodo.trava_notas_em ?? null });
-                    const label = {
-                      current: "Em curso",
-                      future: "Ainda não começou",
-                      past: "Concluído",
-                      locked: "Trancado",
-                      unconfigured: "Calendário incompleto",
-                    }[estado];
-                    return <span key={periodo.id}
-                      className="rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
-                      {periodo.numero}.º trimestre · {label}
-                    </span>;
-                  })}
-                </div>
-              )}
-              {periodos.length === 0 && (
-                <p className="mt-3 text-xs text-klasse-gold-700 dark:text-klasse-gold-300 flex items-center gap-1.5">
-                  <AlertCircle size={11} /> Nenhum período encontrado para este ano letivo.
-                </p>
-              )}
-            </div>
 
             {/* Disciplinas */}
             {disciplinasFiltradas.length === 0 ? (
@@ -2044,15 +1910,6 @@ export default function TurmaDetailClient({
       </div>
 
       {/* ── Overlays ──────────────────────────────────────────────────────── */}
-      <ConfirmDialog
-        open={confirmOpen}
-        message="Fechar o período selecionado? Esta ação não poderá ser desfeita."
-        loading={closing}
-        confirmLabel="Confirmar"
-        confirmLoadingLabel="A fechar…"
-        onConfirm={handleClosePeriodoConfirmed}
-        onCancel={() => setConfirmOpen(false)}
-      />
       <ConfirmDialog
         open={turmaFechoConfirmOpen}
         message={

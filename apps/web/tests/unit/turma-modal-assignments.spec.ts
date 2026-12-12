@@ -186,7 +186,8 @@ describe('Carga lectiva: edição contextual sem perder atribuição', () => {
   const page = readFileSync(new URL('../../src/app/escola/[id]/(portal)/professores/page.tsx', import.meta.url), 'utf8')
   const workloadRoute = readFileSync(new URL('../../src/app/api/escolas/[id]/professores/[profileId]/carga-lectiva/route.ts', import.meta.url), 'utf8')
   it('mantém a edição da referência lectiva no perfil, fora da atribuição', () => {
-    assert.match(page, /<TeacherWorkloadEditor/)
+    assert.match(page, /TeacherDirectoryPresentation/)
+    assert.match(readFileSync(new URL("../../src/components/professores/TeacherDirectoryPresentation.tsx",import.meta.url),"utf8"), /<TeacherWorkloadEditor/)
     assert.doesNotMatch(modal, /<TeacherWorkloadEditor/)
     assert.match(editor, /Editar carga lectiva/)
     assert.match(editor, /\/carga-lectiva/)

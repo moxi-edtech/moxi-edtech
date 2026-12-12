@@ -110,7 +110,7 @@ export default function AppShell({
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
   canPrepareClasses?: boolean;
-  directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean; academicSearch?: boolean };
+  directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean; approvalKinds?:Array<"reabertura"|"provas"|"planos">; academicSearch?: boolean };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -234,7 +234,7 @@ export default function AppShell({
     setInboxReturn(null);
   }
   function openApprovalDomain(kind: ApprovalKind, item?: ApprovalItem) {
-    if (directorPresentation && kind !== "reabertura" && kind !== "provas") return;
+    if (directorPresentation && !(directorPresentation.approvalKinds??["reabertura","provas"]).includes(kind as "reabertura"|"provas"|"planos")) return;
     if (!activeInbox || !actionPortal || !navEscolaId) return;
     const scope = activeInbox;
     setInbox(null);
