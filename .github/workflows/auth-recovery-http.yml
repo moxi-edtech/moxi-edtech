@@ -9,6 +9,9 @@ on:
       - 'apps/web/middleware.ts'
       - 'apps/web/next.config.ts'
       - 'supabase/ops/tests/auth_recovery_http.py'
+      - 'supabase/ops/tests/teacher_password_reset_http.py'
+      - 'supabase/ops/candidates/super_admin_password_assignment.sql'
+      - 'apps/web/src/app/api/escolas/**/professores/**'
       - '.github/workflows/auth-recovery-http.yml'
   workflow_dispatch:
 permissions:
@@ -96,6 +99,12 @@ jobs:
           done
           cd "$RUNNER_TEMP/recovery-http"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/auth_recovery_http.py"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "ALTER TABLE public.profiles ADD COLUMN email_real text; ALTER TABLE public.teachers ADD COLUMN id uuid PRIMARY KEY DEFAULT gen_random_uuid(); ALTER TABLE public.escolas ADD COLUMN slug text; GRANT SELECT ON public.teachers TO service_role;"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/super_admin_password_assignment.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/teacher_password_reset_http.py"
       - name: Stop disposable services
         if: always()
         run: |
