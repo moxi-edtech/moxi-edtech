@@ -1,0 +1,51 @@
+name: Portal report — PG17 idempotency
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/portal_report_idempotent_writer.sql'
+      - 'supabase/ops/tests/portal_report_idempotent_writer_assert.sql'
+      - 'apps/web/src/app/api/audit/route.ts'
+      - '.github/workflows/portal-report-idempotency-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  concurrent-writer:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: cc_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPASSWORD: fixture
+      PGUSER: postgres
+      PGDATABASE: cc_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check application contracts
+        run: node --experimental-strip-types --test apps/web/tests/unit/teacher-password-reset-authority.spec.ts apps/web/tests/unit/portal-report-idempotency.spec.ts
+      - name: Install exact incremental candidate and verify concurrent writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/super_admin_operational_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.audit_logs ADD COLUMN acao text, ADD COLUMN tabela text, ADD COLUMN entity_id text, ADD COLUMN details jsonb, ADD COLUMN user_id uuid, ADD COLUMN actor_role text; GRANT SELECT ON public.audit_logs TO service_role;'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271205090300_super_admin_operational_metrics.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/portal_report_idempotent_writer.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/portal_report_idempotent_writer_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/super_admin_operational_assert.sql
+          q="SET ROLE service_role; SELECT public.klasse_record_portal_report_v1('00000000-0000-4000-8000-000000000091','00000000-0000-4000-8000-000000000092','secretaria','home','secretaria');"
+          psql -XAtq -v ON_ERROR_STOP=1 -c "$q" >"$RUNNER_TEMP/a" & a=$!
+          psql -XAtq -v ON_ERROR_STOP=1 -c "$q" >"$RUNNER_TEMP/b" & b=$!
+          wait "$a"; wait "$b"
+          test "$(cat "$RUNNER_TEMP/a" "$RUNNER_TEMP/b" | sort | tr '\n' ' ')" = "f t "
