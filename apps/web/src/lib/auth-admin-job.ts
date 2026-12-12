@@ -1,5 +1,5 @@
 import "server-only";
-import { getRequestOrigin } from "@/lib/serverUrl";
+import { sendAuthAdminJob } from "./auth-admin-transport";
 
 type AdminAction =
   | "createUser"
@@ -30,38 +30,16 @@ type AdminRequest = {
 const normalizeToken = (raw?: string | null) =>
   (raw || "").replace(/\\n/g, "").replace(/[\r\n]/g, "").trim();
 
-export async function callAuthAdminJob(req: Request, action: AdminAction, payload: Record<string, any>) {
+export async function callAuthAdminJob(_req: Request, action: AdminAction, payload: Record<string, any>) {
   const token = normalizeToken(process.env.AUTH_ADMIN_JOB_TOKEN || process.env.CRON_SECRET);
   if (!token) {
     throw new Error("Missing AUTH_ADMIN_JOB_TOKEN or CRON_SECRET");
   }
 
-  let origin: string | null = null;
-  try {
-    origin = new URL(req.url).origin;
-  } catch {
-    origin = null;
-  }
-  if (!origin) {
-    origin = await getRequestOrigin();
-  }
-  const base = origin.replace(/\/$/, "");
-
-  const response = await fetch(`${base}/api/jobs/auth-admin`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-job-token": token,
-    },
-    body: JSON.stringify({ action, payload } satisfies AdminRequest),
-    cache: "no-store",
-  });
-
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) {
-    const errorMessage = data?.error || "Auth admin job failed";
-    throw new Error(errorMessage);
-  }
-
-  return data.data;
+  return sendAuthAdminJob({
+    AUTH_ADMIN_JOB_ORIGIN: process.env.AUTH_ADMIN_JOB_ORIGIN,
+    VERCEL_URL: process.env.VERCEL_URL,
+    NODE_ENV: process.env.NODE_ENV,
+    PORT: process.env.PORT,
+  }, token, {action,payload} satisfies AdminRequest);
 }
