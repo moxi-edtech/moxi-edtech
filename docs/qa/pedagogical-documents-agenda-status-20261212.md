@@ -21,6 +21,8 @@ Estado: entrega incremental; paridade completa e homologação hosted ainda pend
 - Suíte local após merge de main: 2.452 aprovados, 4 ignorados, 0 falhas antes das últimas alterações de Pendentes/worker. Revalidação dirigida e CI do novo SHA exigidos.
 - A primeira execução real de GoTrue/PostgREST confirmou login e autoridade com JWT assinado. O teste positivo da agenda foi correctamente recusado porque a fixture deixou duas turmas sem polo. A fixture foi corrigida para atribuir todas ao polo inicial e mover depois uma para testar negação. Não se alterou o guard para contornar o bloqueio.
 - Os testes SQL não substituem JWT. A fixture HTTP mantém GoTrue, auth.sessions, auth.uid(), auth.jwt() e os helpers canónicos de polo reais.
+- As repetições HTTP confirmaram agenda/auditoria/bloqueio de escrita directa, reserva idempotente de documentos, metadados privados, publicação canónica vinculada ao actor e Ocupação antes da paginação. O teste de revogação foi corrigido para exigir literalmente false no RPC booleano, em vez de esperar um HTTP 403 de um contrato que devolve boolean. A execução integral precisa de ficar verde no SHA final.
+- Catálogo hosted consultado em leitura nesta etapa: homologação tem ano_letivo_id em pautas_lote_jobs, mas não tem a atestação/fences de privacidade, metadados mínimos nem os novos contratos de agenda/documentos/Ocupação/filas. Produção tem os sete fences anteriores e metadados mínimos, mas não os novos escritores. Não houve aplicação hosted.
 - Limites da fixture: catálogo académico reduzido; readiness MED, rotação não exigida e persistência/renderização final de PDF são doubles explicitamente identificados. Não prova emissão legal completa nem a cadeia anual de negócio.
 
 ## RLS pendente de aprovação
