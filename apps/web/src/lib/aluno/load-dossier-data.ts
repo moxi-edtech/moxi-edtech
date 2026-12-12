@@ -7,6 +7,8 @@ import { normalizeDossier } from "@/lib/aluno/normalize";
 import type { RawDossier, RawDossierMensalidade, AlunoNormalizado } from "@/lib/aluno/types";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
 import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib/financeiro/servicosPagamento";
 
 /**
@@ -23,7 +25,7 @@ export class DossierReadError extends Error {
 
 export type AcademicDossierYear = {ano:number; media:number|null; resultado:string|null; matriculaId:string|null; frequencia:number|null};
 export function isPedagogicalDossierRole(papel: unknown, tenant: unknown): boolean {
-  return tenant === "k12" && K12_ADMIN_ROLE_GROUP.some(role=>role===papel);
+  return tenant === "k12" && (papel==="diretor_pedagogico" || K12_ADMIN_ROLE_GROUP.some(role=>role===papel));
 }
 
 // A restricted projection of the SAME canonical records. No financial RPC,
@@ -72,6 +74,31 @@ async function readAcademicDossier(supabase:Awaited<ReturnType<typeof supabaseSe
   return {aluno,years:[...years.values()].filter(y=>selectedYear==null||y.ano===selectedYear).sort((a,b)=>b.ano-a.ano)};
 }
 
+async function readPrivateAcademicDossier(supabase:Awaited<ReturnType<typeof supabaseServer>>,school:string,student:string,actor:string,selectedYear?:number|null) {
+  const authority=await readInstitutionalAuthority(supabase,school,actor);
+  if(process.env.KLASSE_INSTITUTIONAL_PORTAL!=="true"||authority?.membershipRole!=="diretor_pedagogico"||!authority.capabilities.includes("students.read"))throw new DossierReadError(403);
+  const contract=await readPedagogicalBackendContract(supabase,school,actor).catch(()=>null);
+  if(!contract?.students)throw new DossierReadError(503);
+  const {data,error}=await (supabase as any).rpc(selectedYear==null?"get_aluno_dossier":"get_aluno_dossier_contextual",{
+    p_escola_id:school,p_aluno_id:student,...(selectedYear==null?{}:{p_ano_letivo:selectedYear})
+  });
+  if(error)throw new DossierReadError(error.code==="42501"?403:503);
+  if(data==null)return null;
+  if(data.academic_only!==true||data.financeiro!==null||data.perfil?.id!==student||data.perfil?.escola_id!==school||!Array.isArray(data.historico)||data.historico.length>200)throw new DossierReadError(503);
+  const p=data.perfil;
+  const historico=data.historico.map((m:any)=>({
+    matricula_id:m.id,ano_letivo:m.ano_letivo,status:m.status,numero_matricula:m.numero_matricula,
+    turma:m.turma,turma_codigo:m.turma_codigo,turno:m.turno,classe:m.classe,curso:m.curso,curso_codigo:m.curso_codigo
+  }));
+  const aluno=normalizeDossier(student,{perfil:{id:student,escola_id:school,nome:p.nome,nome_completo:p.nome_completo,status:p.status,numero_processo:p.numero_processo},historico,financeiro:{}},selectedYear);
+  if(!aluno)return null;
+  aluno.pendencias=aluno.pendencias.filter(p=>p.tipo==="sem_historico_matricula");
+  const years=new Map<number,AcademicDossierYear>();
+  for(const m of historico)if(Number.isInteger(m.ano_letivo)&&!years.has(m.ano_letivo))
+    years.set(m.ano_letivo,{ano:m.ano_letivo,matriculaId:m.matricula_id,media:null,resultado:null,frequencia:null});
+  return {aluno,servicos:[],academicYears:[...years.values()].filter(y=>selectedYear==null||y.ano===selectedYear).sort((a,b)=>b.ano-a.ano)};
+}
+
 export async function loadAlunoDossierData({
   supabase,
   escolaId: resolvedEscolaId,
@@ -93,6 +120,7 @@ export async function loadAlunoDossierData({
       (supabase as any).rpc("klasse_auth_session_live"),
     ]);
     if(membership.error||!isPedagogicalDossierRole(membership.data?.papel,membership.data?.tenant_type)||session.error||session.data!==true)throw new DossierReadError(403);
+    if(membership.data?.papel==="diretor_pedagogico")return readPrivateAcademicDossier(supabase,resolvedEscolaId,alunoId,user.id,selectedYear);
     const academic=await readAcademicDossier(supabase,resolvedEscolaId,alunoId,selectedYear);
     if(!academic)return null;
     const aluno:AlunoNormalizado=academic.aluno;
@@ -109,6 +137,8 @@ export async function loadAlunoDossierData({
   });
   if (error) throw new DossierReadError(error.code === "42501" ? 403 : 503);
 
+  // Never enrich an academic-only response via the legacy financial pipeline.
+  if(raw?.academic_only===true)throw new DossierReadError(403);
   const dossier = raw as RawDossier | null;
   let enrichedRaw: RawDossier | unknown = raw;
   const rawMensalidades = Array.isArray(dossier?.financeiro?.mensalidades)

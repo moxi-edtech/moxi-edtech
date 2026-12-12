@@ -97,6 +97,8 @@ export default function Sidebar({
   portalTitle,
   directionContext = false,
   activeHref,
+  inDrawer = false,
+  onNavigate,
 }: {
   items: NavItem[];
   escolaNome?: string | null;
@@ -104,6 +106,8 @@ export default function Sidebar({
   portalTitle?: string;
   directionContext?: boolean;
   activeHref?: string;
+  inDrawer?: boolean;
+  onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
@@ -149,17 +153,18 @@ export default function Sidebar({
   return (
     <aside
       className={cn(
-        "klasse-sidebar-theme h-dvh sticky top-0 z-40 shrink-0 max-w-[65vw] md:max-w-none border-r border-sidebar-border bg-klasse-dark text-sidebar-foreground flex flex-col",
+        "klasse-sidebar-theme shrink-0 border-sidebar-border bg-klasse-dark text-sidebar-foreground flex flex-col",
+        inDrawer ? "rounded-xl" : "h-dvh sticky top-0 z-40 max-w-[65vw] md:max-w-none border-r",
         "transition-[width] duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] overflow-x-hidden"
       )}
-      style={{ width: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded }}
+      style={{ width: inDrawer ? "100%" : collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded }}
       aria-label="Navegação lateral"
       data-sidebar="klasse"
       data-collapsed={collapsed}
     >
       {/* Header / Brand */}
       <div className={cn("flex shrink-0 min-w-0 items-center gap-2 border-b border-sidebar-border px-3 py-3", collapsed ? "flex-col justify-center" : "justify-between")}>
-        <Link href={homeHref} className="flex items-center gap-2 min-w-0" aria-label="Ir para a home do portal">
+        <Link href={homeHref} onClick={onNavigate} className="flex items-center gap-2 min-w-0" aria-label="Ir para a home do portal">
           <div className="h-10 w-10 shrink-0 rounded-xl bg-amber/15 ring-1 ring-amber/30 flex items-center justify-center">
             <Image
               src="/logo-klasse-ui.png"
@@ -178,7 +183,7 @@ export default function Sidebar({
           )}
         </Link>
 
-        <button
+        {!inDrawer && <button
           onClick={() => setCollapsed((v) => !v)}
           className={cn(
             "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
@@ -188,7 +193,7 @@ export default function Sidebar({
           aria-expanded={!collapsed}
         >
           <ChevronLeft className={cn("h-4 w-4 transition-transform", collapsed && "rotate-180")} />
-        </button>
+        </button>}
       </div>
 
       {/* Nav */}
@@ -250,6 +255,7 @@ export default function Sidebar({
                   ) : (
                     <Link
                       href={it.href}
+                      onClick={onNavigate}
                       className={cn(
                         SIDEBAR_ROW, "group", collapsed && "justify-center",
                         "transition-all duration-200",
@@ -286,6 +292,7 @@ export default function Sidebar({
                         <li key={child.href}>
                           <Link
                             href={child.href}
+                            onClick={onNavigate}
                             title={child.label}
                             aria-label={child.label}
                             aria-current={childActive ? "page" : undefined}

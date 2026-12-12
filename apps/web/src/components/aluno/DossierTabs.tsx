@@ -12,6 +12,7 @@ export function DossierTabs({
   aluno,
   workspace = false,
   pedagogical = false,
+  privateProjection = false,
   slotPerfil,
   slotMatricula,
   slotFinanceiro,
@@ -22,6 +23,7 @@ export function DossierTabs({
   aluno: AlunoNormalizado;
   workspace?: boolean;
   pedagogical?: boolean;
+  privateProjection?: boolean;
   slotPerfil: React.ReactNode;
   slotMatricula: React.ReactNode;
   slotFinanceiro: React.ReactNode;
@@ -52,7 +54,7 @@ export function DossierTabs({
     { id: "documentos", label: "Documentos", icon: <FileText size={13} /> },
   ] as const;
 
-  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado"].includes(tab.id));
+  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado"].includes(tab.id)).filter(tab=>!privateProjection||tab.id!=="historico_transitado");
   const visibleActive=visibleTabs.some(tab=>tab.id===active)?active:"perfil";
 
   return (

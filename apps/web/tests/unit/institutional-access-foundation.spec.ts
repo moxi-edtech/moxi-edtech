@@ -101,6 +101,7 @@ test("institutional director snapshots are academic-only, bound to their exact p
  for(const [membership_role,portal] of [["diretor","admin"],["diretor_pedagogico","operacoes"]]){
   const value={user_id:"u",school_id:"s",membership_role,portal,capabilities,approved_route_templates:[]};
   assert.deepEqual(parseInstitutionalAuthority(value,"u","s")?.capabilities,capabilities);
+  assert.equal(parseInstitutionalAuthority(value,"u","s")?.portal,"admin");
   for(const bad of [{...value,portal:"financeiro"},{...value,capabilities:[...capabilities,"finance.read"]},{...value,capabilities:[...capabilities,"access.manage"]},{...value,capabilities:capabilities.slice(0,3)},{...value,approved_route_templates:["/super-admin"]}]){
    assert.equal(parseInstitutionalAuthority(bad,"u","s"),null);
   }
@@ -109,7 +110,7 @@ test("institutional director snapshots are academic-only, bound to their exact p
 });
 
 import { normalizePapel, mapPapelToGlobalRole, hasPermission, roleMatchesAllowedRoles, getDefaultK12PortalPathForRole } from "../../src/lib/permissions";
-import { directorNavigation, isDirectorSchoolPath } from "../../src/lib/institutional-access/director-routes";
+import { directorNavigation, isDirectorSchoolPath, directorRouteAlias, rewriteDirectorQuery, canAccessDirectorArea } from "../../src/lib/institutional-access/director-routes";
 test("director identities do not inherit the legacy administration permission map",()=>{
  for(const role of ["diretor","diretor_pedagogico"]){
   assert.equal(normalizePapel(role),role);
@@ -211,4 +212,38 @@ test("class creation and editing are delegated as exact academic capabilities",(
  assert.ok(parseInstitutionalAuthority({...base,capabilities:enabled},"u","s"));
  for(const missing of [...assignments,"classes.create","classes.edit"])assert.equal(parseInstitutionalAuthority({...base,capabilities:enabled.filter(c=>c!==missing)},"u","s"),null);
  for(const forbidden of ["staff.manage","finance.read","access.manage"])assert.equal(parseInstitutionalAuthority({...base,capabilities:[...enabled,forbidden]},"u","s"),null);
+});
+
+test("pedagogical compatibility aliases only use already authorized workspaces",()=>{
+ const pairs = [
+  ["/admin/dashboard","dashboard"],["/admin/notas","notas"],["/operacoes/notas","notas"],
+  ["/admin/provas","provas"],["/operacoes/provas","provas"],["/admin/turmas","turmas"],
+  ["/operacoes/turmas","turmas"],["/admin/professores","professores"],["/operacoes/professores","professores"],
+  ["/professores","professores"],["/horarios/quadro","horarios"],["/operacoes/horarios/quadro","horarios"],
+  ["/admin/configuracoes/turmas","curriculo"],["/operacoes/configuracoes/turmas","curriculo"],
+ ] as const;
+ for(const [path,area] of pairs){
+  assert.equal(directorRouteAlias(path,"diretor_pedagogico"),area);
+  assert.equal(directorRouteAlias(path+"/","diretor_pedagogico"),area);
+  assert.equal(directorRouteAlias(path,"diretor"),null);
+  assert.equal(directorRouteAlias(path,"admin_financeiro"),null);
+  assert.equal(directorRouteAlias(path+"/extra","diretor_pedagogico"),null);
+  const query=new URLSearchParams("area=financeiro&area=provas&turma=t");
+  rewriteDirectorQuery(query,area);
+  if(area!=="dashboard")assert.deepEqual(query.getAll("area"),[area]);
+  assert.equal(query.get("turma"),"t");
+ }
+ for(const path of ["/admin/financeiro","/admin/funcionarios","/operacoes/admissoes","/operacoes/recebimentos","/secretaria","/financeiro","/admin/configuracoes/financeiro","/operacoes/turmas/preparar","/admin/turmas/evil","/admin/alunos","/admin/relatorios","/admin/notas/print"]) assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
+ const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const minimal=parseInstitutionalAuthority(base,"u","s");
+ assert.equal(canAccessDirectorArea(minimal,undefined),true);
+ assert.equal(canAccessDirectorArea(minimal,"curriculo"),true);
+ for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas","financeiro","__proto__","constructor",["notas"],null,"dashboard"]) {
+  // Explicit dashboard is permitted by the registry, not by an arbitrary role.
+  if(area==="dashboard")assert.equal(canAccessDirectorArea(minimal,area),true);
+  else assert.equal(canAccessDirectorArea(minimal,area),false);
+ }
+ const full=parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read","grades.reopen","exams.read","exams.review","exams.approve","classes.read","teachers.read","teachers.assign","schedules.read","schedules.publish_initial"]},"u","s");
+ for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas"])assert.equal(canAccessDirectorArea(full,area),true);
+ assert.equal(canAccessDirectorArea(null,"notas"),false);
 });

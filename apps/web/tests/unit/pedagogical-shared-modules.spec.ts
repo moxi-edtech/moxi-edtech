@@ -41,13 +41,44 @@ test("shared academic overview does not mount operational preparation or query d
  assert.match(page,/!pedagogical && <NextYearFlowCard/);
  assert.match(page,/filter\(action=>!pedagogical\|\|action.href!==docsHref\)/);
 });
-test("administrative global explorer is not mounted in pedagogical shell",()=>{
+test("pedagogical shell mounts only capability-gated academic search",()=>{
  const bar=src("components/layout/klasse/Topbar.tsx");
- assert.match(bar,/showCommandCenter = portal !== "professor" && portal !== "admin"/);
+ assert.match(bar,/const searchMode = resolveTopbarSearchMode\(portal, academicSearch\);/);
+ assert.match(bar,/showCommandCenter = searchMode !== "off"/);
+ assert.match(bar,/academicOnly=\{searchMode === "academic"\}/);
  assert.match(bar,/\(portal === "operacoes" \|\| portal === "secretaria"\) \? createPortal/);
 });
 test("historical read retains explicitly scoped school",()=>{
  assert.match(src("components/aluno/DossierHistoricoTransitadoSection.tsx"),/escola_id="\+encodeURIComponent\(escolaId\)/);
  assert.match(src("app/api/secretaria/alunos/[id]/historico-transitado/route.ts"),/resolveRouteContext\(params.data.id,parsedQuery.data.escola_id\)/);
  assert.match(src("app/api/secretaria/alunos/[id]/historico-transitado/route.ts"),/resolveRouteContext\(params.data.id,parsedBody.data.escola_id\)/);
+});
+
+test("private academic search cannot open administrative context, reuse cache or legacy fallback",()=>{
+ const page=src("app/escola/[id]/direccao/page.tsx");
+ assert.match(page,/academicSearch=exactPedagogical&&authority.capabilities.includes\("students.read"\)/);
+ assert.match(page,/readPedagogicalBackendContract\(db,escolaId,authority.userId\)/);
+ assert.match(page,/showStudent&&\(!academicSearch\|\|!studentId\)/);
+ assert.match(page,/<AlunoPerfilPage key=\{studentId\}/);
+ const hook=src("hooks/useGlobalSearch.ts");
+ assert.match(hook,/if \(academicOnly\) return \["aluno"\]/);
+ assert.match(hook,/academicOnly \? undefined : searchCache.get/);
+ assert.match(hook,/!academicOnly && !append && resolvedTypes.every/);
+ assert.match(hook,/if\(academicOnly\)\{setRecentResults\(\[\]\);return;\}/);
+ const palette=src("components/CommandPalette.tsx");
+ assert.match(palette,/if\(academicOnly\)return \[\]/);
+ assert.match(palette,/enabled=\{!academicOnly && open/);
+ assert.match(palette,/if\(academicOnly\)\{[\s\S]*?direccao\?area=alunos&aluno=/);
+});
+test("exact pedagogical dossier uses checked RPC, not raw private table reads or financial enrichment",()=>{
+ const loader=src("lib/aluno/load-dossier-data.ts");
+ const branch=loader.slice(loader.indexOf("async function readPrivateAcademicDossier"),loader.indexOf("export async function loadAlunoDossierData"));
+ assert.match(branch,/readInstitutionalAuthority\(supabase,school,actor\)/);
+ assert.match(branch,/authority.capabilities.includes\("students.read"\)/);
+ assert.match(branch,/if\(!contract\?\.students\)/);
+ assert.match(branch,/get_aluno_dossier_contextual/);
+ assert.match(branch,/data.academic_only!==true\|\|data.financeiro!==null/);
+ assert.doesNotMatch(branch,/\.from\(|loadLegacyCompetencies\(|loadIssuedMonthlyReceipts\(/);
+ assert.match(src("components/aluno/AlunoPerfilPage.tsx"),/slotHistoricoTransitado=\{privateProjection\?null:/);
+ assert.match(src("components/aluno/DossierTabs.tsx"),/!privateProjection\|\|tab.id!=="historico_transitado"/);
 });

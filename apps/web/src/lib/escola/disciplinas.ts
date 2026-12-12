@@ -1,183 +1,84 @@
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission, roleMatchesAllowedRoles, type Permission } from "@/lib/permissions";
+import { canUseCurriculumWriter, hasLiveGlobalSchoolAccess, readInstitutionalAuthority, type PedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
 type Client = SupabaseClient<Database>;
+type Decision = { allowed: boolean; reason?: string };
+const denied = (): Decision => ({ allowed: false, reason: "Sem permissão" });
 
-type AuthCacheEntry = { allowed: boolean; reason?: string; expiresAt: number };
-const authCache = new Map<string, AuthCacheEntry>();
-const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+/** Operation-specific bridge: one fresh KLASSE ID snapshot, no generic DP role alias.
+ * Writers must additionally enforce object scope inside their transaction. */
+export async function authorizePedagogicalOperation(
+  s: Client, escolaId: string, userId: string, capability: PedagogicalCapability, legacyRoles: readonly string[],
+): Promise<Decision & { pedagogical: boolean }> {
+  const authority = await readInstitutionalAuthority(s, escolaId, userId);
+  if (!authority) return { allowed: await hasLiveGlobalSchoolAccess(s, escolaId, userId), pedagogical: false };
+  const pedagogical = authority.membershipRole === "diretor_pedagogico";
+  const allowed = pedagogical
+    ? process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" && authority.capabilities.includes(capability)
+    : roleMatchesAllowedRoles(authority.membershipRole, legacyRoles, "k12");
+  return { allowed, pedagogical, ...(allowed ? {} : { reason: "Sem permissão" }) };
+}
 
-const authCacheKey = (escolaId: string, userId: string, requiredPermissions: string[]) =>
-  `${escolaId}:${userId}:${requiredPermissions.slice().sort().join("|")}`;
-
+/** Every decision comes from the current KLASSE ID actor and school membership.
+ * No process cache, profile-role fallback or caller-provided capability snapshot. */
 export async function authorizeEscolaAction(
-  s: Client,
-  escolaId: string,
-  userId: string,
-  requiredPermissions: string[]
-): Promise<{ allowed: boolean; reason?: string }> {
-  const cacheKey = authCacheKey(escolaId, userId, requiredPermissions);
-  const cached = authCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { allowed: cached.allowed, reason: cached.reason };
+  s: Client, escolaId: string, userId: string, requiredPermissions: string[],
+): Promise<Decision> {
+  const authority = await readInstitutionalAuthority(s, escolaId, userId);
+  if (!authority) return await hasLiveGlobalSchoolAccess(s, escolaId, userId) ? { allowed: true } : denied();
+  // Generic legacy permissions never act as a bridge for the pedagogical role.
+  if (authority.membershipRole === "diretor_pedagogico") return denied();
+  const allowed = requiredPermissions.length === 0 ||
+    requiredPermissions.some(permission => hasPermission(authority.membershipRole, permission as Permission));
+  return allowed ? { allowed: true } : denied();
+}
+
+async function authorizeExactSchoolRoles(s: Client, escolaId: string, userId: string, roles: readonly string[]): Promise<Decision> {
+  const authority = await readInstitutionalAuthority(s, escolaId, userId);
+  if (!authority) return await hasLiveGlobalSchoolAccess(s, escolaId, userId) ? { allowed: true } : denied();
+  return roles.includes(authority.membershipRole) ? { allowed: true } : denied();
+}
+
+// Keep curriculum metadata, teacher identity and enrolment authority separate.
+const CURRICULUM_WRITE_ROLES = ["admin_escola", "admin", "staff_admin", "admin_financeiro", "admin_secretaria", "diretor"];
+const PEDAGOGICAL_MANAGE_ROLES = ["admin", "staff_admin", "admin_financeiro", "admin_secretaria", "admin_escola", "diretor"];
+const TEACHER_MANAGE_ROLES = [...PEDAGOGICAL_MANAGE_ROLES, "secretaria", "secretaria_financeiro", "admin_secretario"];
+
+export function authorizeDisciplinaManage(s: Client, escolaId: string, userId: string) {
+  return authorizeExactSchoolRoles(s, escolaId, userId, CURRICULUM_WRITE_ROLES);
+}
+
+export function authorizePedagogicalManage(s: Client, escolaId: string, userId: string) {
+  return authorizeExactSchoolRoles(s, escolaId, userId, PEDAGOGICAL_MANAGE_ROLES);
+}
+
+export function authorizeTeacherManage(s: Client, escolaId: string, userId: string) {
+  return authorizeExactSchoolRoles(s, escolaId, userId, TEACHER_MANAGE_ROLES);
+}
+
+/** Used only by curriculum APIs that call the existing canonical writers.
+ * It does not authorize arbitrary disciplina-table mutations or school settings. */
+export async function authorizeCurriculumOperation(s: Client, escolaId: string, userId: string, operation: "read" | "manage" | "install"): Promise<Decision> {
+  const authority = await readInstitutionalAuthority(s, escolaId, userId);
+  if (!authority) return await hasLiveGlobalSchoolAccess(s, escolaId, userId) ? { allowed: true } : denied();
+  if (authority.membershipRole !== "diretor_pedagogico") {
+    return ["admin", "staff_admin", "admin_escola", "admin_financeiro", "admin_secretaria", "admin_secretario", "secretaria", "secretaria_financeiro"].includes(authority.membershipRole)
+      ? { allowed: true } : denied();
   }
-
-  let allowed = false;
-
-  try {
-    const { data: prof } = await s
-      .from("profiles")
-      .select("role")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    const role = (prof?.[0] as any)?.role as string | undefined;
-    if (role === "super_admin" || role === "global_admin") allowed = true;
-  } catch {}
-
-  try {
-    const { data: vinc } = await s
-      .from("escola_users")
-      .select("papel, role")
-      .eq("escola_id", escolaId)
-      .eq("user_id", userId)
-      .maybeSingle();
-    const papel = ((vinc as any)?.papel ?? (vinc as any)?.role) as string | undefined;
-    if (papel && (requiredPermissions.length === 0 || requiredPermissions.some((perm) => hasPermission(papel as any, perm as any)))) {
-      allowed = true;
-    }
-  } catch {}
-
-  if (!allowed) {
-    try {
-      const { data: adminLink } = await s
-        .from("escola_administradores")
-        .select("user_id")
-        .eq("escola_id", escolaId)
-        .eq("user_id", userId)
-        .limit(1);
-      if (adminLink && (adminLink as any[]).length > 0) allowed = true;
-    } catch {}
-  }
-
-  if (!allowed) {
-    try {
-      const { data: prof } = await s
-        .from("profiles")
-        .select("role, escola_id")
-        .eq("user_id", userId)
-        .eq("escola_id", escolaId)
-        .limit(1);
-      if (prof && (prof as any[]).length > 0 && (prof as any)[0]?.role === "admin") allowed = true;
-    } catch {}
-  }
-
-  try {
-    const { data: profCheck } = await s
-      .from("profiles" as any)
-      .select("escola_id")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!profCheck || (profCheck as any).escola_id !== escolaId) {
-      return { allowed: false, reason: "Perfil não vinculado à escola" };
-    }
-  } catch {}
-
-  const result = allowed ? { allowed: true } : { allowed: false, reason: "Sem permissão" };
-  authCache.set(cacheKey, { ...result, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
-  return result;
+  // The installed orchestrator still requires legacy roles and writes several
+  // stores directly. Keep installation closed until that complete chain is reconciled.
+  if (operation === "install") return denied();
+  if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || !authority.capabilities.includes(operation === "read" ? "curriculum.read" : "curriculum.manage")) return denied();
+  // Reuse the writer's existing SQL gate instead of assuming the snapshot is a grant.
+  return await canUseCurriculumWriter(s, escolaId) ? { allowed: true } : denied();
 }
 
-// Match the live curriculum writers. Do not authorize from a profile alias
-// or grant an institutional title the permissions of a full administrator.
-const CURRICULUM_WRITE_ROLES = [
-  "admin_escola", "admin", "admin_financeiro", "admin_secretaria",
-  "diretor", "super_admin", "global_admin",
-];
-
-export async function authorizeDisciplinaManage(
-  s: Client,
-  escolaId: string,
-  userId: string
-): Promise<{ allowed: boolean; reason?: string }> {
-  if (!userId || !escolaId) return { allowed: false, reason: "Sem permissão" };
-  const { data, error } = await (s as any).rpc("user_has_role_in_school", {
-    p_escola_id: escolaId,
-    p_roles: CURRICULUM_WRITE_ROLES,
-  });
-  const allowed = !error && data === true;
-  return { allowed, reason: allowed ? undefined : "Sem permissão para gerir o currículo" };
-}
-
-/**
- * Guard for pedagogical structure changes. Operational secretaria/financeiro
- * profiles may work with enrolments and payments, but cannot change the
- * curriculum, timetable or teacher allocation.
- */
-export async function authorizePedagogicalManage(
-  s: Client,
-  escolaId: string,
-  userId: string,
-) {
-  try {
-    const { data: profile } = await s.from("profiles").select("role").eq("user_id", userId).maybeSingle();
-    if (["super_admin", "global_admin", "admin"].includes(String(profile?.role ?? ""))) {
-      return { allowed: true };
-    }
-  } catch {}
-
-  const { data: link } = await s
-    .from("escola_users")
-    .select("papel, role")
-    .eq("escola_id", escolaId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  const role = String((link as any)?.papel ?? (link as any)?.role ?? "").trim().toLowerCase();
-  const allowed = ["admin_financeiro", "admin_secretaria", "admin_escola", "diretor"].includes(role);
-  return { allowed, reason: allowed ? undefined : "Operação pedagógica reservada a perfis administrativos autorizados" };
-}
-
-/**
- * Teacher management is a narrower permission than editing the whole
- * pedagogical structure: school secretaria may manage teacher records and
- * assignment links without gaining curriculum or timetable edit rights.
- * Every caller must first resolve school membership, and the database RPC
- * independently rechecks the exact school and acting user.
- */
-export async function authorizeTeacherManage(
-  s: Client,
-  escolaId: string,
-  userId: string,
-) {
-  const pedagogy = await authorizePedagogicalManage(s, escolaId, userId);
-  if (pedagogy.allowed) return pedagogy;
-
-  const { data: link, error } = await s
-    .from("escola_users")
-    .select("papel, role")
-    .eq("escola_id", escolaId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { allowed: false, reason: "Sem permissão" };
-  const papel = String((link as { papel?: string | null; role?: string | null } | null)?.papel
-    ?? (link as { role?: string | null } | null)?.role ?? "").trim().toLowerCase();
-  const allowed = ["secretaria", "secretaria_financeiro", "admin_secretario"].includes(papel);
-  return { allowed, reason: allowed ? undefined : "Sem permissão" };
-}
-
-export function authorizeTurmasManage(
-  s: Client,
-  escolaId: string,
-  userId: string
-) {
+export function authorizeTurmasManage(s: Client, escolaId: string, userId: string) {
   return authorizeEscolaAction(s, escolaId, userId, ["gerenciar_turmas", "configurar_escola"]);
 }
 
-export function authorizeMatriculasManage(
-  s: Client,
-  escolaId: string,
-  userId: string
-) {
+export function authorizeMatriculasManage(s: Client, escolaId: string, userId: string) {
   return authorizeEscolaAction(s, escolaId, userId, ["criar_matricula", "configurar_escola"]);
 }

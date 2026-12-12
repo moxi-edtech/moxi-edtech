@@ -1,0 +1,86 @@
+{
+  "scope": "PR #662 \u2014 privacy incremental homologation; no historical replay",
+  "project_id": "hjmcxqchhqrjxdwrootk",
+  "release_status": "NO_GO",
+  "privacy_enabled": false,
+  "hosted_jwt": "blocked: fixture provisioning unavailable; no simulated claims accepted as evidence",
+  "steps": [
+    {
+      "order": 1,
+      "path": "supabase/ops/candidates/pedagogical_direct_write_containment.sql",
+      "sha256": "9ee4ab2a40a8e5cd66ca2ce76dacb17c4891bb1872830d0dd57003e4e0c2b306",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013240"
+    },
+    {
+      "order": 2,
+      "path": "supabase/ops/candidates/pedagogical_domain_capability_gates.sql",
+      "sha256": "d4ae88a6c6bbff4467bfe65c226d7ba94b9b4c3ee5b11e98ad89a5e422fae0a8",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013303"
+    },
+    {
+      "order": 3,
+      "path": "supabase/ops/candidates/pedagogical_operation_scope_reconciliation.sql",
+      "sha256": "c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013310"
+    },
+    {
+      "order": 4,
+      "path": "supabase/ops/candidates/pedagogical_private_read_contracts.sql",
+      "sha256": "d01af6587b54fbe09994155194ff9030c2c7afc9f591061bb7e66cfde761f176",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013337"
+    },
+    {
+      "order": 5,
+      "path": "supabase/ops/candidates/pedagogical_mixed_read_reconciliation.sql",
+      "sha256": "1c7b63749d75b10f154d5cd82beddeef84b4cd76ea876161be10332fb2da29f0",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013344"
+    },
+    {
+      "order": 6,
+      "path": "supabase/ops/candidates/pedagogical_legacy_search_cursor_fix.sql",
+      "sha256": "33eee06295f8794e33e61902f05138e4cd5732020c3707b727148a6189ae46e6",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013352"
+    },
+    {
+      "order": 7,
+      "path": "supabase/ops/candidates/pedagogical_sensitive_views.sql",
+      "sha256": "4e0111ff3fff7e39fc5a948538258f19ea566113578feaf000b283f9bf8e0c08",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013422"
+    },
+    {
+      "order": 8,
+      "path": "supabase/ops/candidates/pedagogical_scoped_grade_reader.sql",
+      "sha256": "13d8a55af1d44b5be567d30eb160c65013c08b4832c74be71241073870370e9a",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013429"
+    },
+    {
+      "order": 9,
+      "path": "supabase/ops/candidates/pedagogical_scoped_teacher_turns.sql",
+      "sha256": "f51f3bc1aaf0832d5d89779fb712929643e0992a4616c26eae1d95499f3917c8",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013435"
+    },
+    {
+      "order": 10,
+      "path": "supabase/ops/candidates/pedagogical_reopening_profile_names.sql",
+      "sha256": "a0a6f7bb1d30d69730525747b90305a57cf0e9dddeb3c6400d789d6b77fc671b",
+      "status": "applied_homologation_only",
+      "homologation_migration_version": "20261212013442"
+    },
+    {
+      "order": 11,
+      "path": "supabase/ops/candidates/pedagogical_raw_read_and_artifact_boundary.sql",
+      "sha256": "7468b4f26a23f0d1024a99133ed2720d2e63e219cb38c1f3d4d329a811ab1cb5",
+      "status": "approved_pending_http_validation",
+      "homologation_migration_version": null
+    }
+  ]
+}

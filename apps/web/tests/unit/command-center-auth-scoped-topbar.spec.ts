@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolveTopbarSearchMode } from "../../src/lib/command-center/search-visibility";
 
 // Guard against a regression in which Topbar.userScope is optional but no
 // AppShell caller ever passes a verified actor identifier.
@@ -24,7 +25,10 @@ test("CC-003 auth switch invalidates student modal and stale lookup requests", (
 });
 
 test("professor has no global search triggers or mounted command palette", () => {
-  assert.match(topbar, /const showCommandCenter = portal !== "professor" && portal !== "admin";/);
+  assert.equal(resolveTopbarSearchMode("professor", false), "off");
+  assert.equal(resolveTopbarSearchMode("professor", true), "off");
+  assert.match(topbar, /const searchMode = resolveTopbarSearchMode\(portal, academicSearch\);/);
+  assert.match(topbar, /const showCommandCenter = searchMode !== "off";/);
   const start = topbar.indexOf("{showCommandCenter && (");
   const end = topbar.indexOf('<div className={cn("ml-auto flex shrink-0', start);
   assert.ok(start >= 0 && end > start);
@@ -32,9 +36,23 @@ test("professor has no global search triggers or mounted command palette", () =>
   assert.match(branch, /Pesquisar ou digitar acção/);
   assert.match(branch, /aria-label="Pesquisar ou abrir Command Center"/);
   assert.match(branch, /<CommandPalette\b/);
+  assert.match(branch, /academicOnly=\{searchMode === "academic"\}/);
   assert.equal((topbar.match(/<CommandPalette\b/g) ?? []).length, 1);
   assert.equal((topbar.match(/<Search\b/g) ?? []).length, 2);
   assert.match(topbar, /props\.portal \?\? "-"/);
   assert.match(topbar, /<NotificacoesDropdown/);
   assert.match(topbar, /<SignOutButton/);
+});
+
+
+test("Topbar search modes fail closed for missing portal and misplaced academic opt-in", () => {
+  assert.equal(resolveTopbarSearchMode(undefined, false), "off");
+  assert.equal(resolveTopbarSearchMode(undefined, true), "off");
+  assert.equal(resolveTopbarSearchMode("admin", false), "off");
+  assert.equal(resolveTopbarSearchMode("admin", true), "academic");
+  for (const portal of ["secretaria", "financeiro", "operacoes", "aluno", "gestor", "superadmin"]) {
+    assert.equal(resolveTopbarSearchMode(portal, false), "legacy", portal);
+    assert.equal(resolveTopbarSearchMode(portal, true), "off", portal);
+  }
+  assert.match(topbar, /props\.academicSearch \? "academic" : "legacy"/);
 });

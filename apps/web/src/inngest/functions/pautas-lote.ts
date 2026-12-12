@@ -50,9 +50,14 @@ export const pautasLote = inngest.createFunction(
     const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
 
     try {
-      const { data: currentJob } = await supabase
-        .from("pautas_lote_jobs")
-        .select("id, status, cancel_requested_at, escola_id, tipo, created_by")
+      // The attestation is metadata only; the existing worker keeps its legacy
+      // contract when the optional schema has not been installed.
+      const { readPedagogicalBackendContract } = await import("@/lib/institutional-access/backend-contract.server")
+      const backend = await readPedagogicalBackendContract(supabase, escola_id, null, true)
+      const jobQuery = backend.documentJobsYear
+        ? supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,ano_letivo_id")
+        : supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by");
+      const { data: currentJob } = await jobQuery
         .eq("id", job_id)
         .maybeSingle()
 
@@ -60,6 +65,8 @@ export const pautasLote = inngest.createFunction(
       if (currentJob.escola_id !== escola_id || currentJob.tipo !== tipo) {
         throw new Error("Lote fora do âmbito autorizado")
       }
+      const scopedYear = backend.documentJobsYear && "ano_letivo_id" in currentJob &&
+        typeof currentJob.ano_letivo_id === "string" ? currentJob.ano_letivo_id : null
       // Mesmo usando service_role, confirmar os itens autorizados na escola do job.
       // Consultas agrupadas, não uma consulta extra por turma.
       const { data: registered, error: registeredError } = await supabase
@@ -69,9 +76,14 @@ export const pautasLote = inngest.createFunction(
         throw new Error("Turmas não autorizadas neste lote")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
-        .from("turmas").select("id,nome,ano_letivo").eq("escola_id", escola_id).in("id", turma_ids)
+        .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
+      }
+      // New jobs carry immutable academic scope; legacy null-year jobs retain their worker path.
+      if (scopedYear && schoolTurmas.some(turma =>
+        turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
+        throw new Error("Turmas fora do ano lectivo do lote")
       }
       if (currentJob.cancel_requested_at) {
         await supabase.from("pautas_lote_jobs").update({ status: "FAILED", error_message: "Cancelado pelo usuário" }).eq("id", job_id)
@@ -359,11 +371,15 @@ export const pautasLote = inngest.createFunction(
         if (missingTurmaIds.length > 0) {
           const { data: previousTurmas, error: namesError } = await supabase
             .from("turmas")
-            .select("id,nome,ano_letivo")
+            .select("id,nome,ano_letivo,session_id,ano_letivo_id")
             .eq("escola_id", escola_id)
             .in("id", missingTurmaIds)
           if (namesError || previousTurmas?.length !== missingTurmaIds.length) {
             throw new Error("Não foi possível identificar todas as turmas do lote nominal")
+          }
+          if (scopedYear && previousTurmas.some(turma =>
+            turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
+            throw new Error("Turmas anteriores fora do ano lectivo do lote")
           }
           for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
         }

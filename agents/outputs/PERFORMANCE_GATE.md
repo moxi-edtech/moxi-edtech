@@ -1,4 +1,22 @@
 # KLASSE — Performance Gate
+
+## Validação dirigida #662 — 2026-12-11T21:59:38.793Z
+contrato_versao: 2.0.0
+run_id: d6620000-0000-4000-8000-000000000001
+Status de liberação: FAIL — certificação global incompleta.
+can_merge: false
+
+O run não certificou a matriz MV: secretaria/dashboard, secretaria/matriculas,
+financeiro/radar e financeiro/pagamentos permanecem sujeitos à verificação integral
+de MV, índice, refresh, wrapper e cron. Não se declaram artefactos ausentes sem
+evidência; não há findings MV-001/MV-002 novos neste run.
+
+188 testes Node e o PG17 local dirigido passaram; o novo job PG17 também passou no CI.
+Não foram medidos p95 nem workload
+real, e as queries/catálogos e funções nativas não constituem certificação de escala.
+Sem rollout ou deploy. Pendências #662: DP662-HOSTED, DP662-SCAN, DP662-WRITERS e
+DP662-TYPES. Preserva-se o histórico abaixo, sem o promover a evidência actual.
+
 contrato_versao: 2.0.0
 run_timestamp: 2026-10-29T11:23:49.674784+00:00
 run_id: cd3c7ab6-d94f-4dc4-af69-b5c76cc0f235

@@ -1,3 +1,4 @@
+import { readPedagogicalGradePage } from "@/lib/academico/pedagogical-grade-read.server";
 import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -120,7 +121,17 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
   let tableRows: Array<{ key: string; aluno: string; assessment: Assessment; grade: Mark }> = [];
   let hasNext = false;
 
-  if (selected) {
+  if (roleError) {
+    const scoped=await readPedagogicalGradePage(supabase,escolaId,"activity",{
+      turma:turmaId,assessment:avaliacaoId,term:trimestre,offset,limit:pageSize,
+    }).catch(()=>null);
+    if(!scoped)return unavailable('Não foi possível carregar a pauta pedagógica.');
+    hasNext=scoped.hasMore;
+    tableRows=scoped.items.flatMap(row=>{
+      const assessment=byAssessment.get(row.avaliacao_id);
+      return assessment?[{key:row.key,aluno:row.aluno??'Aluno sem nome',assessment,grade:{matricula_id:row.matricula_id,avaliacao_id:row.avaliacao_id,valor:row.valor,is_isento:row.is_isento}}]:[];
+    });
+  } else if (selected) {
     // Show currently assigned learners with no mark and retain recorded marks
     // for learners that left the class, when school policy still permits reading them.
     let rosterQuery = supabase.from('matriculas')

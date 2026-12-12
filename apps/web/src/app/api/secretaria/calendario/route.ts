@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
@@ -9,6 +10,9 @@ import {
   readScopedAcademicCalendarEvents,
   resolveCalendarOfferingForCourse,
 } from "@/lib/academico/calendar-events-read";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(req: Request) {
   try {
@@ -24,12 +28,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, items: [] });
     }
 
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
-      escolaId,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (roleError) return roleError;
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "calendar.read", K12_SECRETARIA_OPERACIONAL_ROLE_GROUP);
+    if (!operation.allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       .from("anos_letivos")
       .select("id, ano, ativo, data_inicio, data_fim")
       .eq("escola_id", escolaId)
-      .order("ano", { ascending: false })
+      .order("ano", { ascending: false }).order("id")
       .limit(20);
     const { data: years, error: yearsError } = await yearsQuery;
     if (yearsError) return NextResponse.json({ ok: false, error: yearsError.message }, { status: 400 });
@@ -97,7 +97,7 @@ export async function GET(req: Request) {
       courseOptions.map((option: any) => [option.offering_id, option.nome]),
     );
     const [genericResult, academicEvents] = await Promise.all([
-      supabase
+      operation.pedagogical ? Promise.resolve({ data: [], error: null }) : supabase
         .from("events")
         .select("id, escola_id, titulo, descricao, inicio_at, fim_at, publico_alvo")
         .eq("escola_id", escolaId),

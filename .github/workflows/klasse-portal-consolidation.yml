@@ -11,6 +11,15 @@ on:
       - 'apps/web/src/app/api/aluno/dashboard/route.ts'
       - 'apps/web/src/app/crm/proposta/preview/page.tsx'
       - 'apps/web/tests/unit/**'
+      - 'apps/web/src/app/api/secretaria/**'
+      - 'apps/web/src/app/api/escola/**'
+      - 'apps/web/src/app/api/escolas/**'
+      - 'apps/web/src/lib/escola/**'
+      - 'apps/web/src/lib/institutional-access/**'
+      - 'apps/web/src/lib/services/alunos.service.ts'
+      - 'supabase/ops/candidates/pedagogical_*.sql'
+      - 'supabase/ops/tests/pedagogical_*'
+      - 'supabase/ops/tests/run_pedagogical_*.sh'
       - '.github/workflows/klasse-portal-consolidation.yml'
 permissions:
   contents: read
@@ -32,10 +41,27 @@ jobs:
         working-directory: apps/web
         shell: bash
         run: |
-          mapfile -t suites < <(find tests/unit -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.mjs' \) | sort)
+          mapfile -t suites < <(find tests/unit -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.mjs' -o -name '*.spec.cjs' \) | sort)
           printf 'Executing %s unit suites with synthetic test data\n' "${#suites[@]}"
           test "${#suites[@]}" -gt 0
           node --test --import tsx "${suites[@]}"
+  pedagogical-backend-postgres:
+    name: Pedagogical canonical operations — PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: postgres:17-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Scoped readers, canonical writers, restrictive RLS and competing decisions
+        shell: bash
+        run: |
+          mkdir -p /private/tmp
+          chmod 1777 /private/tmp
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_operations.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

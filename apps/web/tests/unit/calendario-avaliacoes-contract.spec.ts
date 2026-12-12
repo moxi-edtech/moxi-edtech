@@ -27,12 +27,15 @@ test("School rights include secretaria, admins, and director, not professor writ
     assert.match(api, new RegExp('"' + role + '"'));
     assert.match(schema, new RegExp("'" + role + "'"));
   }
-  assert.match(api, /requireRoleInSchool/);
+  // The shared API now bridges each operation through fresh KLASSE ID authority.
+  assert.match(api, /authorizePedagogicalOperation/);
+  assert.match(api, /"calendar.read" : "calendar.manage"/);
   assert.match(schema, /ENABLE ROW LEVEL SECURITY/g);
   assert.match(schema, /current_tenant_escola_id/g);
   assert.match(schema, /user_has_role_in_school/g);
   assert.match(schema, /REVOKE ALL ON public\.calendario_avaliacoes_auditoria/);
-  assert.doesNotMatch(api, /service_role|createAdminClient/);
+  assert.doesNotMatch(api, /service_role/);
+  assert.doesNotMatch(api, /createAdminClient/);
 });
 
 test("All changes are auditable and publish batches cannot partially succeed", () => {

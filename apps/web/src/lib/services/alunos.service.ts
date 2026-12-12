@@ -8,6 +8,8 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type ListOptions = {
+  /** Select only academic fields before any mixed RPC or enrichment. */
+  academicOnly?: boolean;
   includeFinanceiro?: boolean;
   includeResumo?: boolean;
   includeDocumento?: boolean;
@@ -107,6 +109,7 @@ export async function listAlunos(
   filters: AlunoListFilters,
   options: ListOptions = {}
 ): Promise<ListResult> {
+  if (options.academicOnly) return listAcademicAlunos(supabase, escolaId, filters, options.academicYearId);
   const hasCursor = Boolean(filters.cursorCreatedAt && filters.cursorId);
   const { limit, from } = kf2Range(filters.limit, hasCursor ? 0 : filters.offset ?? (filters.page ? (filters.page - 1) * (filters.limit || 20) : undefined));
   const status = mapStatusForRpc(filters.status);
@@ -654,12 +657,54 @@ export async function preselectExportAlunoIds(
   return matching;
 }
 
+/** Canonical SQL reader owns scope, projection, filters, collation and pagination.
+ * Never fall back to raw student rows when the privacy boundary is unavailable. */
+async function listAcademicAlunos(supabase: SupabaseClient, escolaId: string, filters: AlunoListFilters, yearId?: string): Promise<ListResult> {
+  if (filters.situacaoFinanceira || filters.bolsa || filters.documento) {
+    throw new InvalidAlunoFiltersError("Filtro não disponível na consulta académica.");
+  }
+  const parsedFilters = alunoListFiltersSchema.safeParse(filters);
+  if (!parsedFilters.success || Boolean(filters.cursorCreatedAt) !== Boolean(filters.cursorId) ||
+      (filters.cursorCreatedAt && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(filters.cursorCreatedAt) || Number.isNaN(Date.parse(filters.cursorCreatedAt)))) ||
+      (filters.orderBy && filters.cursorId) || (filters.q && filters.q.length > 120)) {
+    throw new InvalidAlunoFiltersError("Paginação ou pesquisa inválida.");
+  }
+  const limit = Math.min(filters.limit ?? 20, 50);
+  const offset = filters.cursorId ? 0 : filters.offset ?? ((filters.page ?? 1) - 1) * limit;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000) throw new InvalidAlunoFiltersError("Página inválida.");
+  const { readPedagogicalBackendContract, BackendContractUnavailableError } = await import("@/lib/institutional-access/backend-contract.server");
+  const auth = await supabase.auth.getUser();
+  if (auth.error || !auth.data.user) throw new BackendContractUnavailableError();
+  const backend = await readPedagogicalBackendContract(supabase, escolaId, auth.data.user.id);
+  if (!backend.students) throw new BackendContractUnavailableError();
+  const response = await supabase.rpc("klasse_pedagogical_students_page_v1", {
+    p_school: escolaId, p_year: yearId ?? null, p_filters: { ...parsedFilters.data, limit, offset },
+  });
+  if (response.error) throw new BackendContractUnavailableError();
+  const { academicStudentPageSchema } = await import("@/lib/aluno/academic-list-contract");
+  const parsed = academicStudentPageSchema.safeParse(response.data);
+  if (!parsed.success || parsed.data.page.limit !== limit || parsed.data.page.offset !== offset) {
+    throw new BackendContractUnavailableError();
+  }
+  return parsed.data;
+}
+
 export async function listAllAlunos(
   supabase: SupabaseClient,
   escolaId: string,
   filters: AlunoListFilters,
   options: ListOptions = {}
 ): Promise<AlunoListItem[]> {
+  if (options.academicOnly) {
+    const all: AlunoListItem[] = [];
+    for (let offset = 0; offset <= 10000; offset += 50) {
+      const page = await listAlunos(supabase, escolaId, { ...filters, limit: 50, offset, page: undefined, cursorId: undefined, cursorCreatedAt: undefined }, options);
+      all.push(...page.items);
+      if (all.length > 10000) throw new InvalidAlunoFiltersError("Refine os filtros para exportar até 10000 alunos.");
+      if (!page.page.hasMore) return all;
+    }
+    throw new InvalidAlunoFiltersError("A exportação excede o limite seguro.");
+  }
   let cursorCreatedAt: string | undefined;
   let cursorId: string | undefined;
   const all: AlunoListItem[] = [];

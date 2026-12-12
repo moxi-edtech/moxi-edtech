@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -32,7 +33,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id);
-    if (!authz.allowed) {
+    if (!authz.allowed && !await hasPedagogicalCapability(supabase, escolaIdResolved, "schedules.manage", user.id)) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
@@ -131,14 +132,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           .filter(Boolean)
       )
     ) as string[];
-    const { data: tdpRows } = disciplinaCatalogIds.length
+    const { data: tdpRows, error: tdpError } = disciplinaCatalogIds.length
       ? await supabase
           .from("turma_disciplinas_professores")
           .select("disciplina_id, professor_id")
           .eq("escola_id", escolaIdResolved)
           .eq("turma_id", body.turma_id)
           .in("disciplina_id", disciplinaCatalogIds)
-      : { data: [] as Array<{ disciplina_id: string | null; professor_id: string | null }> };
+      : { data: [] as Array<{ disciplina_id: string | null; professor_id: string | null }>, error: null };
+    if(tdpError)return NextResponse.json({ok:false,error:"Não foi possível verificar as atribuições docentes."},{status:503});
 
     const professorByDisciplina = new Map<string, string | null>();
     for (const row of tdpRows || []) {
@@ -153,7 +155,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const professorTurnosMap = new Map<string, string[]>();
     let professorDisponibilidadeMap = buildDisponibilidadeMap([]);
 
-    if (professorIds.length > 0) {
+    if (professorIds.length > 0 && !authz.allowed) {
+      // Scope the same teacher list to the verified class/year in SQL.
+      // Do not fall back to private teachers/profiles rows on a missing RPC.
+      const {data: turns,error: turnsError}=await supabase.rpc("klasse_pedagogical_teacher_turns_v1",{
+        p_school:escolaIdResolved,p_turma:body.turma_id,p_professors:professorIds
+      });
+      if(turnsError||!Array.isArray(turns)||turns.length!==professorIds.length
+        ||new Set(turns.map((row:any)=>row.professor_id)).size!==professorIds.length
+        ||turns.some((row:any)=>!professorIds.includes(row.professor_id)||typeof row.profile_id!=="string"||!Array.isArray(row.turnos_disponiveis)||row.turnos_disponiveis.some((t:unknown)=>typeof t!=="string")))
+        return NextResponse.json({ok:false,error:"Não foi possível verificar todos os turnos docentes."},{status:503});
+      for(const row of turns){
+        professorProfileMap.set(row.professor_id,row.profile_id);
+        professorTurnosMap.set(row.profile_id,row.turnos_disponiveis);
+      }
+    } else if (professorIds.length > 0) {
       const { data: professoresRows } = await supabase
         .from("professores")
         .select("id, profile_id")
