@@ -125,6 +125,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [notasModalOpen, setNotasModalOpen] = useState(false);
   const [activeTurma, setActiveTurma] = useState<TurmaItem | null>(null);
   const [pendenciasLoading, setPendenciasLoading] = useState(false);
+  const [pendenciasError, setPendenciasError] = useState<string|null>(null);
   const [pendencias, setPendencias] = useState<PendenciaItem[]>([]);
   const [selectedPendencia, setSelectedPendencia] = useState<PendenciaItem | null>(null);
 
@@ -259,7 +260,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (res.status === 503) throw new Error("Servidor ocupado. A tentar novamente…");
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
-        setJobs((json.items || []).filter((job:JobItem)=>!academicOnly || ["trimestral","anual","boletim_trimestral"].includes(job.tipo)));
+        setJobs((json.items || []).filter((job:JobItem)=>!academicOnly || ["trimestral","anual","boletim_trimestral","certificado"].includes(job.tipo)));
       } else {
         throw new Error(json?.error || "Falha ao carregar lotes");
       }
@@ -457,8 +458,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     setSelectedPendencia(null);
     setPendenciasModalOpen(true);
     setPendenciasLoading(true);
+    setPendenciasError(null);
     try {
-      const res = await fetch(`/api/secretaria/documentos-oficiais/turmas/${turma.id}/pendencias`, {
+      const query=new URLSearchParams({ano_letivo_id:academicYearId});
+      const res = await fetch(`/api/secretaria/documentos-oficiais/turmas/${turma.id}/pendencias?${query}`, {
         cache: "no-store",
       });
       const json = await res.json().catch(() => null);
@@ -466,8 +469,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         setPendencias(json.items || []);
       } else {
         setPendencias([]);
-        setToast({ message: json?.error || "Falha ao carregar pendências", type: "error" });
+        setPendenciasError(json?.error || "Falha ao carregar pendências");
       }
+    } catch {
+      setPendencias([]);
+      setPendenciasError("Não foi possível consultar as pendências.");
     } finally {
       setPendenciasLoading(false);
     }
@@ -555,7 +561,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             <option value="trimestral">Pauta Trimestral</option>
             <option value="anual">Pauta Anual</option>
             <option value="boletim_trimestral">Declaração com Notas</option>
-            {!academicOnly&&<option value="certificado">Certificado</option>}
+            <option value="certificado">Certificado</option>
           </select>
           <button
             className="flex items-center gap-2 bg-card border border-border px-4 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:bg-muted transition-colors"
@@ -566,7 +572,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         </div>
       </div>
 
-      {isHistoricalYear && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">Ano histórico: consulte e descarregue os documentos existentes. Não é possível gerar novos lotes oficiais de pautas ou certificados por este formulário.</p>}
+      {isHistoricalYear && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">Ano histórico: consulte documentos existentes e emita certificados das turmas autorizadas. A geração de pautas permanece reservada ao ano activo.</p>}
 
       {(yearsError || turmasError || jobsError) && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -913,6 +919,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" /> Carregando pendências...
           </div>
+        ) : pendenciasError ? (
+          <p role="alert" className="text-sm text-red-600">{pendenciasError}</p>
         ) : pendencias.length === 0 ? (
           <div className="rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
             Nenhuma pendência encontrada para esta turma.

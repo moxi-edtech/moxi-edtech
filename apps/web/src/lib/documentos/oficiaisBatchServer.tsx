@@ -33,12 +33,14 @@ const buildQrDataUrl = (value: string) =>
 
 export async function renderBoletimPdfBuffer(params: {
   supabase: unknown;
+  emissionClient?: unknown;
   escolaId: string;
   turmaId: string;
   jobId: string;
   alunosIds?: string[];
 }): Promise<Buffer> {
   const supabase = params.supabase as SupabasePdfClient;
+  const emitter = (params.emissionClient??params.supabase) as SupabasePdfClient;
   const { escolaId, turmaId, jobId, alunosIds = [] } = params;
 
   const { data: turma } = await supabase
@@ -65,7 +67,7 @@ export async function renderBoletimPdfBuffer(params: {
 
   const snapshots: BoletimSnapshot[] = [];
   for (const m of matriculas || []) {
-    const { data: docRes, error: emitError } = await supabase.rpc<DocumentoFinalResult>("documento_final_lote_item", {
+    const { data: docRes, error: emitError } = await emitter.rpc<DocumentoFinalResult>("documento_final_lote_item", {
       p_job_id: jobId,
       p_turma_id: turmaId,
       p_matricula_id: m.id,
@@ -106,12 +108,14 @@ export async function renderBoletimPdfBuffer(params: {
 
 export async function renderCertificadoPdfBuffer(params: {
   supabase: unknown;
+  emissionClient?: unknown;
   escolaId: string;
   turmaId: string;
   jobId: string;
   alunosIds?: string[];
 }): Promise<Buffer> {
   const supabase = params.supabase as SupabasePdfClient;
+  const emitter = (params.emissionClient??params.supabase) as SupabasePdfClient;
   const { escolaId, turmaId, jobId, alunosIds = [] } = params;
 
   const { data: turma } = await supabase
@@ -138,7 +142,7 @@ export async function renderCertificadoPdfBuffer(params: {
 
   const snapshots: CertificadoSnapshot[] = [];
   for (const m of matriculas || []) {
-    const { data: docRes, error: emitError } = await supabase.rpc<DocumentoFinalResult>("documento_final_lote_item", {
+    const { data: docRes, error: emitError } = await emitter.rpc<DocumentoFinalResult>("documento_final_lote_item", {
       p_job_id: jobId,
       p_turma_id: turmaId,
       p_matricula_id: m.id,

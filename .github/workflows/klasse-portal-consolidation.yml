@@ -74,6 +74,10 @@ jobs:
             bash supabase/ops/tests/run_pedagogical_closure_queue_integrity.sh
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_pedagogical_trusted_queue.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_agenda.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_documents.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

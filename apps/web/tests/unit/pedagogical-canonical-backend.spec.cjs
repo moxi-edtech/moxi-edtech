@@ -4,6 +4,78 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
+
+test('document selector exhausts scoped pages and refuses partial or failed projections',async()=>{
+ const {readPedagogicalDocumentPages:read}=loader({'@/inngest/client':{inngest:{}}})('lib/institutional-access/documents.server.ts');
+ const offsets=[];
+ const db={from(){throw Error('raw roster');},rpc:async(name,args)=>{offsets.push(args.p_offset);return {data:{year_id:'year',items:Array.from({length:args.p_offset===0?50:2},(_,i)=>({id:args.p_offset+i})),nextOffset:args.p_offset===0?50:null},error:null}}};
+ assert.equal((await read(db,'klasse_pedagogical_document_classes_v1',{p_school:school,p_year:'year'})).length,52);
+ assert.deepEqual(offsets,[0,50]);
+ db.rpc=async()=>({data:{year_id:'other',items:[],nextOffset:null},error:null});
+ await assert.rejects(read(db,'klasse_pedagogical_document_classes_v1',{p_school:school,p_year:'year'}),e=>e.status===503);
+ db.rpc=async()=>({data:null,error:{code:'42501'}});
+ await assert.rejects(read(db,'klasse_pedagogical_document_pending_v1',{p_school:school,p_year:'year',p_turma:'class'}),e=>e.status===403);
+});
+test('official download uses actor Storage streaming after artifact authorization and never a signed URL',async()=>{
+ const calls=[];const body=new ReadableStream({start(c){c.enqueue(new Uint8Array([80,75]));c.close();}});
+ const job='20000000-0000-4000-8000-000000000001';
+ const helper=loader({'@/inngest/client':{inngest:{}}})('lib/institutional-access/documents.server.ts');
+ const db={rpc:async(name,args)=>{calls.push([name,args]);return {data:{id:job,zip_path:school+'/'+job+'/documentos_oficiais_anual.zip',zip_checksum_sha256:'a'.repeat(64)},error:null}},
+ storage:{from(bucket){assert.equal(bucket,'pautas_zip');return {download(file){calls.push(['download',file]);return {asStream:async()=>({data:body,error:null})}},createSignedUrl(){throw Error('bearer URL');}}}}};
+ assert.equal((await helper.streamPedagogicalDocument(db,school,job)).body,body);
+ assert.equal(calls[0][0],'klasse_pedagogical_document_artifact_v1');
+ db.rpc=async()=>({data:null,error:{code:'42501'}});
+ await assert.rejects(helper.streamPedagogicalDocument(db,school,job),e=>e.status===403);
+ assert.equal(calls.filter(c=>c[0]==='download').length,1);
+});
+test('document dispatch uses only frozen reservation and requires the current actor session',async()=>{
+ const sent=[];
+ const helper=loader({'@/inngest/client':{inngest:{send:async e=>sent.push(e)}}})('lib/institutional-access/documents.server.ts');
+ const reservation={job_id:school,tipo:'anual',documento_tipo:'pauta_anual',ano_letivo_id:school,periodo_letivo_id:school,turma_ids:[school],dispatch:true};
+ const db={auth:{getSession:async()=>({data:{session:{access_token:'synthetic-test-token'}}})}};
+ await helper.dispatchPedagogicalDocuments(db,school,actor,reservation);
+ assert.equal(sent.length,1);assert.equal(sent[0].data.actor_id,actor);
+ assert.deepEqual(sent[0].data.turma_ids,reservation.turma_ids);
+ db.auth.getSession=async()=>({data:{session:null}});
+ await assert.rejects(helper.dispatchPedagogicalDocuments(db,school,actor,reservation),e=>e.status===401);
+ await assert.rejects(helper.dispatchPedagogicalDocuments(db,school,actor,{...reservation,tipo:'lista_nominal'}),e=>e.status===503);
+ await helper.dispatchPedagogicalDocuments(db,school,actor,{...reservation,dispatch:false});
+ assert.equal(sent.length,1);
+});
+test('agenda pagination uses only the scoped RPC and never returns a failed read as zero events', async () => {
+ const read=loader()('lib/institutional-access/agenda.server.ts').readPedagogicalAgenda;
+ const calls=[];
+ const db={from(){throw Error('raw table read');},rpc:async(name,args)=>{
+  calls.push([name,args]);assert.equal(name,'klasse_pedagogical_agenda_page_v1');
+  return {error:null,data:{items:Array.from({length:args.p_offset===0?50:2},(_,i)=>({id:String(args.p_offset+i),escola_id:school})),nextOffset:args.p_offset===0?50:null}};
+ }};
+ assert.equal((await read(db,school,'year')).data.length,52);
+ assert.deepEqual(calls.map(x=>x[1].p_offset),[0,50]);
+ db.rpc=async()=>({data:null,error:{code:'PGRST202'}});
+ await assert.rejects(read(db,school,'year'),e=>e.status===503);
+ db.rpc=async()=>({data:null,error:{code:'42501'}});
+ await assert.rejects(read(db,school,'year'),e=>e.status===403);
+ db.rpc=async()=>({error:null,data:{items:[{escola_id:'other'}],nextOffset:null}});
+ await assert.rejects(read(db,school,'year'),/âmbito inconsistente/);
+});
+test('pedagogical event creation calls the audited writer with exact actor-resolved school and year', async () => {
+ const calls=[];let allowed=true;
+ const db={auth:{getUser:async()=>({data:{user:{id:actor}}})},from(){throw Error('pedagogical route bypassed writer');},rpc:async(name,args)=>{
+  calls.push([name,args]);return {error:null,data:{id:'event',escola_id:school}};
+ }};
+ const route=loader({
+  '@/lib/supabaseServer':{supabaseServerTyped:async()=>db},
+  '@/lib/tenant/resolveEscolaIdForUser':{resolveEscolaIdForUser:async()=>school},
+  '@/lib/escola/disciplinas':{authorizePedagogicalOperation:async()=>({allowed,pedagogical:true})},
+  '@/lib/academic-year/context':{resolveAcademicYearContext:async()=>({anoLetivoId:'year',escolaId:school}),AcademicYearContextError:class extends Error{}},
+ })('app/api/secretaria/calendario/route.ts');
+ const request=()=>new Request('https://example.test/api/secretaria/calendario?escola_id='+school,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({titulo:'Reunião',inicio_at:'2026-10-01T08:00:00Z',ano_letivo_id:'year'})});
+ assert.equal((await route.POST(request())).status,200);
+ assert.deepEqual(calls[0],['klasse_pedagogical_agenda_event_v1',{p_school:school,p_year:'year',p_title:'Reunião',p_description:null,p_start:'2026-10-01T08:00:00Z',p_end:null,p_audience:'todos'}]);
+ allowed=false;
+ assert.equal((await route.POST(request())).status,403);
+ assert.equal(calls.length,1);
+});
 test('trimester closure never finalises enrolments or freezes annual history', async () => {
  const calls=[];
  const db={from:table=>{
@@ -470,11 +542,14 @@ test('lesson-only approval summary never queries grade, document, exam or cash a
   assert.equal(response.body.academicAuthorized,true);assert.equal(response.body.reabertura,null);
   assert.deepEqual(c.calls.filter(([m])=>m==='from').map(([,t])=>t).sort(),['escola_users','planos_aula']);
 }));
-test('calendar academic overview never fetches mixed general events for DP',()=>portalEnabled(async()=>{
+test('calendar academic overview uses the bounded agenda RPC instead of mixed raw general events for DP',()=>portalEnabled(async()=>{
   const c=operationClient(['calendar.read'],{
     anos_letivos:{data:[{id:'year',ano:2026,ativo:true,data_inicio:'2026-01-01',data_fim:'2026-12-31'}],error:null},
     school_education_offerings:{data:[],error:null},
   });
+  const originalRpc=c.rpc;
+  c.rpc=(name,args)=>name==='klasse_pedagogical_agenda_page_v1'
+    ?Promise.resolve({data:{items:[],nextOffset:null},error:null}):originalRpc(name,args);
   const route=api(c,'app/api/secretaria/calendario/route.ts',{
     '@/lib/academic-year/context':{resolveAcademicYearContext:async()=>({anoLetivoId:'year'}),AcademicYearContextError:class extends Error{}},
     '@/lib/academico/calendar-events-read':{readScopedAcademicCalendarEvents:async()=>[],CalendarEventScopeError:class extends Error{}},
