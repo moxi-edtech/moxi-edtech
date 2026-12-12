@@ -13,6 +13,7 @@ Estado: entrega incremental; paridade completa e homologação hosted ainda pend
 - Download por streaming autenticado; sem URL assinada nem service_role no endpoint pedagógico.
 - Certificados e consulta por ano histórico no componente existente.
 - Sidebar: percurso Pendentes preserva status na pesquisa, paginação e detalhe. Não é um alias administrativo.
+- Ocupação reutiliza a mesma página e cliente; o backend pedagógico consulta o wrapper agregado existente e filtra escola, ano e polo antes de contar/paginar. Preserva filtros, opções de classes e grupos por página.
 - Protecção do worker contra dispatch incompleto, actor divergente e revogação antes de publicar o ZIP.
 
 ## Evidência já exercitada
@@ -36,7 +37,7 @@ Aprovação: APPROVE: a8670000-0000-4000-8000-000000000001
 | Percurso canónico | Situação verificável | Trabalho restante |
 | --- | --- | --- |
 | Preparar turmas | NextYearClassPlan existe; CLASS_PLAN_ROLES ainda não inclui o perfil | Reconciliar leitor/escritor e gates de planeamento, sem alias |
-| Ocupação | OcupacaoClient existe; API usa authorizeTurmasManage e vw_ocupacao_turmas | Contrato de leitura com competência/polo/ano antes de paginar |
+| Ocupação | Mesmo OcupacaoClient, RPC agregado por competência/polo/ano; PostgreSQL 17 local aprovado | Confirmar JWT/CI e instalar candidato em homologação |
 | Classes / oferta formativa | Currículo já usa módulo canónico; gestão autónoma de classes tem outros percursos | Inventariar e reconciliar operações restantes |
 | Visão geral académica | Página canónica consulta filas legadas | Usar metadados mínimos autorizados de fechos e documentos |
 | Arquivo académico | Hub partilha painel que inclui financeiro; leituras históricas têm guards próprios | Filtrar acções/dados financeiros e reconciliar leitores históricos |

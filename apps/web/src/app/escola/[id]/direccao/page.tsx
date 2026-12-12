@@ -1,4 +1,5 @@
 import Link from "next/link";
+import OccupancyPage from "@/app/secretaria/(portal-secretaria)/turmas/ocupacao/page";
 import CurriculumConfigurationWorkspace from "@/components/escola/settings/CurriculumConfigurationWorkspace";
 import PlanosAulaReviewPanel from "@/components/layout/operacoes/PlanosAulaReviewPanel";
 import AcademicClosingReadinessWorkspace from "@/components/academico/AcademicClosingReadinessWorkspace";
@@ -170,7 +171,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
-        {query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
+        {query.area==="ocupacao"?<OccupancyPage/>
+        :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>

@@ -9,7 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes";
+export type DirectorArea = "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
@@ -17,6 +17,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
   ["/admin/turmas", "turmas"], ["/operacoes/turmas", "turmas"],
   ["/operacoes/turmas?status=pendente", "turmas"],
+  ["/operacoes/turmas/ocupacao", "ocupacao"],
   ["/admin/professores", "professores"], ["/operacoes/professores", "professores"], ["/professores", "professores"],
   ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
   ["/operacoes/calendario", "calendario"],
@@ -38,6 +39,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
 ]);
 const areaCapabilities = {
   dashboard: ["dashboard.read"], notas: ["grades.read"],
+  ocupacao:["classes.read"],
   provas: ["exams.review", "exams.approve"],
   docencia: ["classes.read", "teachers.read", "teachers.assign"],
   turmas: ["classes.read", "teachers.read", "teachers.assign"],
@@ -125,6 +127,7 @@ export function pedagogicalNavigation(
 export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
   const base = "/escola/" + schoolId;
   switch (area) {
+    case "ocupacao":return base+"/operacoes/turmas/ocupacao";
     case "planos": return base+"/operacoes/academico/planos-aula";
     case "frequencia": return base+"/operacoes/academico/frequencia";
     case "fechos-cockpit":return base+"/operacoes/academico/fechamento-academico/cockpit";

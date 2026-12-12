@@ -60,7 +60,8 @@ install(s)
 install("REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.pautas_oficiais FROM anon,authenticated,service_role;")
 for path in ["supabase/ops/candidates/pedagogical_document_contract.sql",
  "supabase/ops/tests/pedagogical_document_readers_fixture.sql","supabase/ops/candidates/pedagogical_document_readers.sql",
- "supabase/ops/tests/pedagogical_agenda_fixture.sql","supabase/ops/candidates/pedagogical_agenda_contract.sql"]:
+ "supabase/ops/tests/pedagogical_agenda_fixture.sql","supabase/ops/candidates/pedagogical_agenda_contract.sql",
+ "supabase/ops/tests/pedagogical_occupancy_fixture.sql","supabase/ops/candidates/pedagogical_occupancy_reader.sql"]:
     install(read(path))
 install("NOTIFY pgrst,'reload schema';")
 print("Prepared disposable domain fixture with genuine Auth/session/JWT and canonical polo helpers; PDF/readiness doubles remain explicit.")

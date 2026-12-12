@@ -5,6 +5,30 @@ const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
 
+test('occupancy preserves the canonical page response through a scoped aggregate RPC and fails closed on revocation',()=>portalEnabled(async()=>{
+ const c=client('diretor_pedagogico',oldPedagogicalCaps);
+ const base=c.rpc;
+ c.rpc=async(name,args)=>{
+  if(name!=='klasse_pedagogical_occupancy_v1')return base(name,args);
+  c.calls.push([name,args]);
+  return c.state.revoked?{data:null,error:{code:'42501'}}:{data:{year_id:'year',total:2,classes:['8ª'],items:[{id:'class',escola_id:school,nome:'8A',classe:'8ª',turno:'M',capacidade_maxima:35,total_matriculas_ativas:20,ocupacao_percentual:57.1,status_ocupacao:'ideal'}]},error:null};
+ };
+ const route=api(c,'app/api/secretaria/turmas/ocupacao/route.ts',{
+  '@/lib/plan/requireFeature':{requireFeature:async()=>{}},
+  '@/lib/academic-year/context':{resolveAcademicYearScope:async()=>({id:'year'}),AcademicYearContextError:class extends Error{}},
+ });
+ const url='https://example.invalid/api/secretaria/turmas/ocupacao?classe=8%C2%AA&page_size=1';
+ let r=await route.GET(new Request(url));
+ assert.equal(r.status,200);assert.equal(r.body.total_turmas,2);assert.equal(r.body.tem_mais,true);
+ assert.equal(r.body.grupos[0].turmas.length,1);
+ assert.deepEqual(r.body.classes_disponiveis,['8ª']);
+ const args=c.calls.find(x=>x[0]==='klasse_pedagogical_occupancy_v1')[1];
+ assert.equal(args.p_class,'8ª');assert.equal(args.p_size,1);assert.equal(args.p_year,'year');
+ assert.equal((await route.GET(new Request(url+'&minPercent=100&maxPercent=1'))).status,400);
+ c.state.revoked=true;
+ r=await route.GET(new Request(url));assert.equal(r.status,403);
+}));
+
 test('protected document worker rejects an incomplete signed dispatch before any queue or business mutation',async()=>{
  const writes=[];const job='20000000-0000-4000-8000-000000000001';const turma='80000000-0000-4000-8000-000000000001';
  const db={from:table=>{
