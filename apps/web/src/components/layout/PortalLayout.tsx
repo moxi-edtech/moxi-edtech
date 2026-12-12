@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChangePasswordDrawer, ChangePasswordMenuItem } from "@/components/auth/ChangePasswordDrawer";
 import { createClient } from "@/lib/supabaseClient";
 import SignOutButton from "@/components/auth/SignOutButton";
 import LockScreenButton from "@/components/session/LockScreenButton";
@@ -68,6 +69,9 @@ export default function PortalLayout({
   const pathname = usePathname(); // Initialize usePathname
   const { userRole, isLoading: isLoadingRole } = useUserRole(); // Get user role
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLButtonElement>(null);
   const [plan, setPlan] = useState<PlanTier | null>(null)
   const [userName, setUserName] = useState<string | null>(null)
   const [escolaNome, setEscolaNome] = useState<string | null>(null)
@@ -321,9 +325,15 @@ export default function PortalLayout({
                   
                   <div className="hidden md:flex h-6 w-px bg-moxinexa-light/50"></div>
                   
-                  <button className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pl-1 pr-3 shadow-sm hover:shadow-md transition-shadow">
-                    <UserAvatar initials={userInitials} name={userName || 'Administrador'} />
-                  </button>
+                  <div className="relative">
+                    <button ref={accountMenuRef} type="button" aria-label="Menu da conta" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(v => !v)} className="flex items-center gap-2 rounded-xl border border-border bg-card py-1 pl-1 pr-3 shadow-sm">
+                      <UserAvatar initials={userInitials} name={userName || 'Administrador'} />
+                    </button>
+                    {accountMenuOpen && <div className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-border bg-card p-2 shadow-lg">
+                      <ChangePasswordMenuItem onClick={() => { setAccountMenuOpen(false); setPasswordOpen(true); }} />
+                    </div>}
+                  </div>
+                  {passwordOpen && <ChangePasswordDrawer onClose={() => setPasswordOpen(false)} onRestoreFocus={() => accountMenuRef.current?.focus()} />}
 
                   <button
                     onClick={() => requestSessionConfig()}
