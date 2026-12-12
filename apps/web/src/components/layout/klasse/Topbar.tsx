@@ -13,6 +13,7 @@ import ThemePreferences from "@/components/ThemePreferences";
 import LockScreenButton from "@/components/session/LockScreenButton";
 import { requestSessionConfig } from "@/components/session/SessionLockProvider";
 import { clearExplorerReturnContext } from "@/lib/command-center/explorer-return-context";
+import { resolveTopbarSearchMode } from "@/lib/command-center/search-visibility";
 
 function cn(...c: Array<string | false | null | undefined>) {
   return c.filter(Boolean).join(" ");
@@ -66,7 +67,8 @@ function ScopedTopbar({
   // The student and teacher portals do not yet support theme selection.
   const showThemeControls = portal !== "aluno" && portal !== "professor";
   // Professor searches are contextual; do not mount the global keyboard listener.
-  const showCommandCenter = academicSearch || (portal !== "professor" && portal !== "admin");
+  const searchMode = resolveTopbarSearchMode(portal, academicSearch);
+  const showCommandCenter = searchMode !== "off";
   const academicPortal = portal === "aluno" || portal === "professor";
 
   const userInitial =
@@ -129,7 +131,7 @@ function ScopedTopbar({
               <CommandPalette
                 escolaId={escolaId}
                 portal={portal}
-                academicOnly={academicSearch}
+                academicOnly={searchMode === "academic"}
                 open={paletteOpen}
                 onOpenChange={(next) => {
                   setPaletteOpen(next);

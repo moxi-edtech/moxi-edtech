@@ -43,7 +43,9 @@ test("shared academic overview does not mount operational preparation or query d
 });
 test("pedagogical shell mounts only capability-gated academic search",()=>{
  const bar=src("components/layout/klasse/Topbar.tsx");
- assert.match(bar,/showCommandCenter = academicSearch \|\| \(portal !== "professor" && portal !== "admin"\)/);
+ assert.match(bar,/const searchMode = resolveTopbarSearchMode\(portal, academicSearch\);/);
+ assert.match(bar,/showCommandCenter = searchMode !== "off"/);
+ assert.match(bar,/academicOnly=\{searchMode === "academic"\}/);
  assert.match(bar,/\(portal === "operacoes" \|\| portal === "secretaria"\) \? createPortal/);
 });
 test("historical read retains explicitly scoped school",()=>{
