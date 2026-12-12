@@ -1,6 +1,6 @@
 # KLASSE ID — uma identidade, múltiplas funções
 
-Estado: proposta / discovery. Não autoriza instalação, alteração de dados ou deploy.
+Estado: incremento 1 — contrato de apresentação isolado e discovery de integração. Não autoriza instalação, alteração de dados ou deploy.
 Base de planeamento: main 5e946b3d08ef5c4885c4e9efe1bcc0024570afa1. Dependências: PR #550 (Institutional Access Foundation, head observado 01d2054a73a6df6bc604c0ba81eeac75d9f3bb95) e PR #666 (credenciais, reset e alteração voluntária). Antes de implementar, reconciliar com os heads efectivamente integrados; não criar autoridade concorrente.
 
 ## Problema e evidência
@@ -20,7 +20,7 @@ Escolha do portal é UX; autorização real depende do vínculo, atribuição vi
 
 ## UX
 - Cadastro: procurar identidade existente no tenant com autorização; associar função docente ou administrativa explicitamente; exibir confirmação e preservar a credencial. Não expor existência de contas externas por e-mail/BI.
-- Topbar: selector de funções disponíveis (escola e papel), com rótulo do portal activo. Troca sem novo login; limpar caches/drawers/dados sensíveis do contexto anterior. Um papel: fluxo directo. Múltiplas escolas: selector existente evolui para escola + atribuição. URLs directas e dois separadores precisam de comportamento definido, sem mistura de dados.
+- Topbar e shell: separadores de áreas disponíveis (não selector de papéis), apenas quando houver mais de uma área. A URL identifica o contexto, reutilizando as rotas existentes. Troca sem novo login; limpar caches/drawers/dados sensíveis do contexto anterior. Uma área: fluxo directo. A escola e o polo são contextos distintos, validados no servidor. URLs directas e dois separadores não podem misturar dados.
 - Uma senha, MFA e recuperação por pessoa. Revogar um papel não revoga automaticamente outros papéis. Suspender vínculo não suspende outras escolas; desactivar a conta global bloqueia tudo.
 - Reset por escola de identidade partilhada exige política específica: não permitir tomada de conta de outro cargo ou tenant. Reutilizar recuperação pessoal/autoridade global; preservar o limite de reset de professor exclusivo da #666 até revisão explícita.
 
@@ -42,5 +42,19 @@ Escolha do portal é UX; autorização real depende do vínculo, atribuição vi
 - senha/MFA/recuperação comuns; reset institucional não pode controlar identidade partilhada fora da sua autoridade.
 - CI, testes negativos, medição de performance e homologação incremental antes de merge/deploy.
 
-## Fora do escopo desta branch inicial
-Código funcional, migrações, backfill, reset de senhas reais, fusão de utilizadores, rollout, PR de produção. Branch criada a partir da main exclusivamente para documentar a proposta; implementação deverá partir da base reconciliada.
+## Contrato aprovado e gates de integração (12/12/2026)
+- Fonte única: reutilizar assignments, role_capabilities, membership_state e delegations privados da #550, ligados ao vínculo escola_users.id. Não criar uma tabela concorrente atribuicoes. Catálogo versionado com artefactos gerados ou verificados entre SQL e TS; PostgreSQL é autoridade efectiva. A navegação não é um grant.
+- Polo: a #550 só suporta escopo escola/docência/direcção de turma. Antes de suportar polos, reconciliar o modelo institucional real, FKs escola/polo, vigência e recursos. Null não equivale a todos os polos automaticamente; só atribuição institucional explícita pode cobrir polos. Até esse gate, nenhum rollout multi-polo.
+- A futura RPC minhas_areas deve devolver contexto autenticado (subject_id, school_id, polo_id, version) e identificadores de áreas permitidas; contadores independentes da autorização. Projecção de áreas não pode usar o preview shadow da #550 como grant. Escritas validam competência, área e recurso concretos na mesma transacção. RLS protege acessos directos, mesmo sem área no cliente.
+- Segregação: reusar eventos/actor estável e locks de domínio para impedir auto-aprovação e concorrência; não confundir duas atribuições com duas pessoas. Aprovação fiscal, de pagamentos e de matrículas exige validar regras de negócio e obrigações aplicáveis antes de obrigar segunda pessoa.
+- Transição: comparação em shadow sem OR entre autoridades; domínio/tenant tem uma única autoridade efectiva. Revogação respeitada na chamada seguinte após commit; sem cache de grants que prolongue acesso.
+- Perf: medir funções dependentes da linha e índices; não assumir que SELECT torna qualquer predicado uma avaliação por consulta.
+
+### Incremento isolado
+`apps/web/src/lib/institutional-access/staff-area-context.ts` valida um envelope de apresentação vinculado a sujeito/escola/polo, rejeita áreas desconhecidas ou duplicadas, gera apenas caminhos existentes e não oferece selector para zero/uma área. `staff-area-context.spec.ts` cobre seis contratos. Não há RPC, integração de shell, autorização, cache ou mudança de rota activa. Administração fica fora da primeira projecção porque o caminho admin/dashboard já é pedagógico e exige reconciliação explícita. Os polos não são transportados nas rotas legadas; o contrato de contexto não estabelece suporte funcional.
+
+### Dependência bloqueante
+HEAD remoto #550: 01d2054a73a6df6bc604c0ba81eeac75d9f3bb95; base main observada: 5e946b3d08ef5c4885c4e9efe1bcc0024570afa1. Ensaio git merge-tree sem alterar refs revelou 14 conflitos: workflow school-staff-authority-http, currículo/status, funcionários API e duas páginas, super-admin/users/update, AppShell, UsuariosListClient, auth-admin-job, resolve-school-staff-access, disciplinas, authority.server, director-routes e institutional-access-foundation.spec. Não fazer checkout ours/theirs indiscriminado. Reconciliar a fundação #550 com a main, preservando #665 e as protecções mais recentes, depois integrar com esta branch. #666 deve ser revista antes de habilitar associação/reset de identidade partilhada.
+
+## Fora do escopo do primeiro incremento
+Instalação hosted, migrações activas, backfill, alteração de senhas reais, fusão de contas, mudança de guards, rollout e merge em main. O contrato de apresentação não autoriza operações.
