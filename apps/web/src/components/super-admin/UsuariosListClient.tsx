@@ -335,7 +335,9 @@ function ListaUsuarios() {
   };
 
   const handleResendInvite = async (u: Usuario) => {
+    if (saving) return;
     try {
+      setErro(null);
       setSaving(u.id);
       const res = await fetch("/api/super-admin/users/resend-invite", {
         method: "POST",
@@ -343,10 +345,10 @@ function ListaUsuarios() {
         body: JSON.stringify({ userId: u.id, mode: "credentials" }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
+      if (!res.ok || json?.ok !== true || json?.emailStatus?.ok !== true) {
         throw new Error(json?.error || "Falha ao reenviar convite.");
       }
-      success(`Credenciais reenviadas para ${u.email}.`);
+      success(`Credenciais enviadas para ${u.email}.`, "Envio aceite pelo serviço de e-mail.");
     } catch (e) {
       const message = e instanceof Error ? e.message : "Erro ao reenviar convite.";
       setErro(message);
