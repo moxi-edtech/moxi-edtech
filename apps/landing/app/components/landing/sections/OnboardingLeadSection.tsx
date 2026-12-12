@@ -1,6 +1,5 @@
 'use client'
 
-import { track } from '@vercel/analytics'
 import { useMemo, useState } from 'react'
 
 import { FadeIn } from '../FadeIn'
@@ -118,10 +117,6 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
             className="onboarding-lead__form"
             onSubmit={async (event) => {
               event.preventDefault()
-              track('onboarding_lead_submit', {
-                provincia: form.provincia,
-                alunos: form.alunos,
-              })
               try {
                 await fetch('/api/onboarding-lead', {
                   method: 'POST',
