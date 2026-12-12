@@ -25794,6 +25794,16 @@ export type Database = {
       }
     }
     Functions: {
+      klasse_record_portal_report_v1: {
+        Args: {
+          p_actor_id: string
+          p_actor_role: string
+          p_entity: string
+          p_escola_id: string | null
+          p_portal: string
+        }
+        Returns: boolean
+      }
       _each_month: {
         Args: { end_date: string; start_date: string }
         Returns: {

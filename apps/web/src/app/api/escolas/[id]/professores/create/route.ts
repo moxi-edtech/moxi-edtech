@@ -324,6 +324,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         to: email, subject: mail.subject, html: String(mail.html), text: String(mail.text),
       })
       emailStatus = { attempted: true, ok: sent.ok, kind: 'credentials', error: sent.ok ? null : 'Falha no envio de credenciais' }
+      if (!sent.ok) emitObs('error', 200, { error_code: 'CREDENTIALS_DELIVERY_FAILED', teacher_id: teacherId })
     } catch {
       emailStatus = { attempted: true, ok: false, kind: 'credentials', error: 'Falha no envio de credenciais' }
       emitObs('error', 200, { error_code: 'CREDENTIALS_DELIVERY_FAILED', teacher_id: teacherId })
@@ -345,6 +346,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       userId,
       teacherId,
       senha_temp: tempPassword,
+      email,
+      registrationStatus: 'completed',
+      deliveryStatus: emailStatus.ok ? 'accepted' : 'unconfirmed',
       emailStatus,
     }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch {

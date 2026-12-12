@@ -24,6 +24,8 @@ const BodySchema = z.object({
   telefone: z.string().trim().nullable().optional(),
   papel: schoolStaffPapelSchema.default('secretaria'),
   scope: z.literal('secretaria').optional(),
+  tempPassword: z.string().max(72).nullable().optional(),
+  mustChange: z.boolean().optional(),
 })
 
 // Shared availability for both staff forms. Never trust a client role or tenant hint.
@@ -87,6 +89,13 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
     if (!access) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
     if (requireGlobal && (!access.globalActor || access.tenantType !== "k12" || !await hasLiveDirectorGeneralStaffSession(supabase)))
       return NextResponse.json({ ok: false, error: "Sessão inválida. Entre novamente." }, { status: 403 });
+    // Only the authenticated global route may select a manual credential policy.
+    if (!requireGlobal && (body.tempPassword != null || body.mustChange !== undefined))
+      return NextResponse.json({ ok: false, error: 'Sem permissão para definir a política de senha.' }, { status: 403 });
+    const assignedPassword = requireGlobal ? body.tempPassword ?? null : null;
+    const mustChange = !requireGlobal || body.mustChange !== false;
+    if (assignedPassword !== null && (new TextEncoder().encode(assignedPassword).length > 72 || assignedPassword.length < 8 || !/[A-Z]/.test(assignedPassword) || !/[a-z]/.test(assignedPassword) || !/\d/.test(assignedPassword) || !/[^A-Za-z0-9]/.test(assignedPassword)))
+      return NextResponse.json({ ok: false, error: 'Senha inválida. Utilize pelo menos 8 caracteres, incluindo maiúscula, minúscula, número e símbolo (máximo 72 bytes).' }, { status: 400 });
     const escolaId = access.escolaId
     const papelReq = access.papel
     const secretaryOnly = body.scope === "secretaria"
@@ -152,7 +161,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
     let userCreated = false
 
     if (!userId) {
-      tempPassword = generateStrongPassword(12)
+      tempPassword = assignedPassword ?? generateStrongPassword(16)
 
       let createError: string | null = null
       try {
@@ -163,11 +172,11 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
           user_metadata: {
             nome,
             full_name: nome,
-            must_change_password: true,
+            must_change_password: mustChange,
           },
           app_metadata: { role: 'encarregado', school_staff_pending_actor_id: requesterId,
             school_staff_pending_school_id: escolaId, school_staff_pending_papel: papel },
-        })
+        }, mustChange)
         userId = (created as any)?.user?.id
         userCreated = Boolean(userId)
       } catch (error) {
@@ -208,6 +217,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
         papel,
         role: roleEnum,
         numero_processo_login: existingNumeroLogin,
+        require_password_change: mustChange,
       }
     }).catch(() => null)
 
@@ -223,7 +233,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
     const { data: escolaInfo } = await supabase.from('escolas').select('nome').eq('id', escolaId).maybeSingle()
     const escolaNome = String((escolaInfo as { nome?: string | null } | null)?.nome ?? 'sua escola')
 
-    if (userCreated && tempPassword) {
+    if (userCreated && tempPassword && !requireGlobal) {
       const mail = buildCredentialsEmail({
         nome,
         email,
@@ -272,7 +282,7 @@ export async function provisionSchoolStaff(req: NextRequest, escolaParam: string
       numero_processo_login: existingNumeroLogin,
       senha_temp: tempPassword,
       emailStatus,
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     return NextResponse.json({
       ok: false,

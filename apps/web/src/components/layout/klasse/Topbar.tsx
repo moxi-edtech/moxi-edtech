@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChangePasswordDrawer, ChangePasswordMenuItem } from "@/components/auth/ChangePasswordDrawer";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { ChevronDown, Menu, Search, Settings } from "lucide-react";
@@ -52,6 +53,8 @@ function ScopedTopbar({
   academicSearch = false,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLButtonElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [restoreExplorerOnOpen, setRestoreExplorerOnOpen] = useState(false);
   const [selectedSearchStudent, setSelectedSearchStudent] = useState<{
@@ -156,6 +159,9 @@ function ScopedTopbar({
 
             <div className="relative">
               <button
+                ref={accountMenuRef}
+                type="button"
+                aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
                 className={cn(
                   "flex h-10 items-center gap-2 rounded-xl border border-border bg-card",
@@ -176,6 +182,7 @@ function ScopedTopbar({
 
               {menuOpen && (
                 <div className="absolute right-0 mt-2 w-64 space-y-0.5 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg">
+                  <ChangePasswordMenuItem onClick={() => { setMenuOpen(false); setPasswordOpen(true); }} />
                   <LockScreenButton className="flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition hover:bg-muted" />
 
                   <button
@@ -208,6 +215,7 @@ function ScopedTopbar({
           </div>
         </div>
       </header>
+      {passwordOpen && <ChangePasswordDrawer onClose={() => setPasswordOpen(false)} onRestoreFocus={() => accountMenuRef.current?.focus()} />}
 
       {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (portal === "operacoes" || portal === "secretaria") ? createPortal(
         <BalcaoWorkspace

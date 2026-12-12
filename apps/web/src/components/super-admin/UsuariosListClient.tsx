@@ -8,7 +8,7 @@
 
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X } from "lucide-react";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
@@ -120,6 +120,7 @@ const inputCls = `w-full px-3 py-2 rounded-xl text-sm font-geist bg-card border 
 
 const passwordRules = (pwd: string) => [
   { ok: pwd.length >= 8,          msg: "8+ chars"     },
+  { ok: new TextEncoder().encode(pwd).length <= 72, msg: "Máximo de 72 bytes" },
   { ok: /[A-Z]/.test(pwd),        msg: "Maiúscula"    },
   { ok: /[a-z]/.test(pwd),        msg: "Minúscula"    },
   { ok: /\d/.test(pwd),           msg: "Número"       },
@@ -127,10 +128,21 @@ const passwordRules = (pwd: string) => [
 ];
 
 function generateStrongPassword(len = 16) {
-  const charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
-  let pwd = "";
-  for (let i = 0; i < len; i++) pwd += charset[Math.floor(Math.random() * charset.length)];
-  return pwd;
+  const groups = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789", "!@#$%^&*"];
+  const all = groups.join("");
+  const pickIndex = (max: number) => {
+    const bytes = new Uint8Array(1);
+    const limit = 256 - (256 % max);
+    do { crypto.getRandomValues(bytes); } while (bytes[0]! >= limit);
+    return bytes[0]! % max;
+  };
+  const chars = groups.map(group => group[pickIndex(group.length)]!);
+  while (chars.length < len) chars.push(all[pickIndex(all.length)]!);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = pickIndex(i + 1);
+    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+  }
+  return chars.join("");
 }
 
 function formatLastAccess(value?: string | null) {
@@ -176,6 +188,9 @@ function ListaUsuarios() {
   const [resetMustChange,   setResetMustChange]   = useState(true);
   const [resetError,        setResetError]        = useState<string | null>(null);
   const [resetLoading,      setResetLoading]      = useState(false);
+  const [resetSaved, setResetSaved] = useState(false);
+  const resetInFlight = useRef(false);
+  const closeReset = () => { setResetUser(null); setResetPassword(""); setResetError(null); setResetSaved(false); setResetMustChange(true); };
 
   useWorkspaceGuard("users-reset", resetLoading || Boolean(saving), Boolean((resetUser && resetPassword) || editingId));
 
@@ -316,22 +331,24 @@ function ListaUsuarios() {
   };
 
   const handleResetPassword = async () => {
-    if (!resetUser) return;
+    if (!resetUser || resetInFlight.current || resetSaved) return;
     const failed = passwordRules(resetPassword).find(r => !r.ok);
     if (failed) { setResetError(`Protocolo falhou: Necessita de ${failed.msg.toLowerCase()}.`); return; }
     
+    resetInFlight.current = true;
     try {
       setResetLoading(true); setResetError(null);
       const res = await fetch("/api/super-admin/users/reset-password", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: resetUser.id, password: resetPassword, mustChange: resetMustChange }),
+        body: JSON.stringify({ userId: resetUser.id, escolaId: resetUser.escola_id, password: resetPassword, mustChange: resetMustChange }),
       });
-      if (!res.ok) throw new Error("A API rejeitou a nova credencial.");
-      setResetUser(null);
+      const result = await res.json().catch(() => null);
+      if (!res.ok || result?.ok !== true) throw new Error(result?.error || "Não foi possível definir a senha.");
+      setResetSaved(true);
       workspace?.markChanged();
     } catch (e) {
       setResetError(e instanceof Error ? e.message : "Erro de sistema.");
-    } finally { setResetLoading(false); }
+    } finally { resetInFlight.current = false; setResetLoading(false); }
   };
 
   const handleResendInvite = async (u: Usuario) => {
@@ -544,7 +561,7 @@ function ListaUsuarios() {
                               <Pencil className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Editar</span>
                             </button>
-                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
+                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); setResetSaved(false); setResetMustChange(true); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
@@ -578,27 +595,30 @@ function ListaUsuarios() {
               <div>
                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                   <Filter className="w-4 h-4 text-amber" />
-                  Override de Credenciais
+                  Definir senha de acesso
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1">{resetUser.email}</p>
               </div>
-              <button disabled={resetLoading} onClick={() => setResetUser(null)} className="text-muted-foreground hover:text-foreground/80 transition-colors">
+              <button disabled={resetLoading} onClick={closeReset} className="text-muted-foreground hover:text-foreground/80 transition-colors">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-5 space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-foreground/80 mb-2 uppercase tracking-wide">Nova Senha Gerada</label>
+                <label className="block text-xs font-semibold text-foreground/80 mb-2 uppercase tracking-wide">Nova senha</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    readOnly
+                    autoComplete="new-password"
+                    readOnly={resetSaved || resetLoading}
+                    onChange={e => setResetPassword(e.target.value)}
                     value={resetPassword}
                     className="flex-1 px-3 py-2 rounded-xl bg-muted border border-border text-foreground font-mono text-sm focus:outline-none"
-                    placeholder="Clique em gerar..."
+                    placeholder="Escreva ou gere uma senha"
                   />
                   <button 
+                    disabled={resetLoading || resetSaved}
                     onClick={() => setResetPassword(generateStrongPassword())}
                     className="px-4 rounded-xl bg-card border border-border text-foreground text-xs font-bold hover:bg-muted transition-colors shadow-sm"
                   >
@@ -613,18 +633,20 @@ function ListaUsuarios() {
                 <input 
                   type="checkbox" 
                   checked={resetMustChange}
+                  disabled={resetLoading || resetSaved}
                   onChange={e => setResetMustChange(e.target.checked)}
                   className="w-4 h-4 rounded border-border bg-card text-foreground focus:ring-ring/20 accent-amber" 
                 />
-                <span className="text-xs text-foreground/80 font-medium">Obrigar utilizador a redefinir no próximo login</span>
+                <span className="text-xs text-foreground/80 font-medium">Exigir alteração no primeiro acesso após o reset</span>
               </label>
 
+              {resetSaved && <p role="status" className="text-sm text-foreground">Senha definida. As sessões anteriores foram invalidadas. Guarde a senha e entregue-a por um canal seguro.</p>}
               <button 
-                onClick={handleResetPassword} 
+                onClick={resetSaved ? closeReset : handleResetPassword} 
                 disabled={!resetPassword || resetLoading}
                 className="w-full py-3 rounded-xl bg-amber text-amber-900 text-sm font-bold hover:brightness-95 disabled:opacity-50 transition-all shadow-sm"
               >
-                {resetLoading ? "A Injetar..." : "Forçar Override"}
+                {resetLoading ? "A guardar..." : resetSaved ? "Concluir" : "Guardar senha"}
               </button>
             </div>
           </div>
