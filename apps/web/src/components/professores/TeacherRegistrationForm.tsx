@@ -92,15 +92,15 @@ export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,on
           ...workload }),
       })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao criar professor")
+      if (!res.ok || !json?.ok) throw new Error(json?.code === "EMAIL_ALREADY_REGISTERED" ? "Já existe uma conta com este e-mail. Consulte Gerenciar e use Nova senha se for um professor desta escola. Não repita o cadastro." : json?.error || "Cadastro não confirmado. Consulte Gerenciar antes de repetir.")
       const senhaTemp = json?.senha_temp as string | null
-      const creds = senhaTemp ? { email: teacherForm.email.trim(), senha: senhaTemp } : null
-      showToast("Professor criado com sucesso!", "success")
+      const creds = senhaTemp ? { email: typeof json.email === "string" ? json.email : teacherForm.email.trim(), senha: senhaTemp } : null
+      showToast(json?.emailStatus?.ok === true ? "Professor registado. Envio aceite." : "Professor registado. Envio não confirmado.", "success")
       setTeacherForm(TEACHER_FORM_DEFAULT)
       setTeacherWorkload(DEFAULT_TEACHER_WORKLOAD)
       setTeacherStep(0)
       await onCreated(creds, json?.emailStatus?.ok === true, typeof json.userId === "string" ? json.userId : null)
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao criar professor", "error") }
+    } catch (e) { showToast(e instanceof Error && e.name !== "TypeError" ? e.message : "Cadastro não confirmado. Consulte Gerenciar antes de repetir.", "error") }
     finally { submitting.current=false;setTeacherSubmitting(false) }
   }
 

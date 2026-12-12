@@ -138,6 +138,7 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
           <p className="font-bold text-klasse-green dark:text-klasse-green-300 text-xs uppercase tracking-wide">Credenciais geradas</p>
           <p className="text-foreground">Email: <span className="font-mono font-semibold">{creds.email}</span></p>
           <p className="text-foreground">Senha: <span className="font-mono font-semibold">{creds.senha}</span></p>
+          <p className="text-xs text-muted-foreground">Copie agora. A credencial fica visível por até cinco minutos.</p>
         </div>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground flex-shrink-0">
           <X size={14} />
@@ -190,7 +191,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   const [resetTarget, setResetTarget] = useState<Professor | null>(null)
   const [resettingTeacher, setResettingTeacher] = useState(false)
   const resetFlight = useRef(false)
-  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string } | null>(null)
+  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string; accepted: boolean } | null>(null)
   const courseSelectRef = useRef<HTMLSelectElement>(null)
   const focusAssignmentRef = useRef(false)
 
@@ -314,7 +315,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
     if (!lastCredentials) return
-    const t = setTimeout(() => setLastCredentials(null), 15000)
+    const t = setTimeout(() => setLastCredentials(null), 300000)
     return () => clearTimeout(t)
   }, [lastCredentials])
 
@@ -720,6 +721,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         throw new Error(json?.error || "Não foi possível confirmar a nova senha.")
       }
       setLastCredentials({ email: json.email, senha: json.senha_temp, escolaId })
+      setTab("gerenciar")
       setResetTarget(null)
       showToast("Senha redefinida. Copie e entregue a nova credencial ao professor.", "success")
     } catch (e) {
@@ -757,8 +759,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   const handleTeacherCreated = async (credentials: { email: string; senha: string } | null, delivered: boolean, userId: string | null) => {
     setLastCredentials(credentials ? { ...credentials, escolaId } : null)
-    setLastCreatedTeacher(userId ? { escolaId, userId } : null)
-    showToast(delivered ? "Professor registado." : "Professor registado. Confirme a entrega do acesso.", "success")
+    setLastCreatedTeacher(userId ? { escolaId, userId, accepted: delivered } : null)
+    showToast(delivered ? "Professor registado. Envio aceite." : "Professor registado. Confirme a entrega do acesso.", "success")
     setTab("gerenciar")
     try {
       await loadBootstrapData()
@@ -852,7 +854,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
       {tab === "gerenciar" && createdTeacher && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-          <p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+          <div className="space-y-1" role="status"><p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+            <p className="text-xs text-muted-foreground">{lastCreatedTeacher?.accepted ? "Envio de e-mail aceite. Entrega não confirmada." : "Envio de credenciais não confirmado. Copie a senha ou gere uma nova sem repetir o cadastro."}</p>
+            {!lastCreatedTeacher?.accepted && <button type="button" onClick={() => handleResetPassword(createdTeacher)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium"><KeyRound size={16}/> Nova senha</button>}
+          </div>
           <button type="button" onClick={startNewTeacherAssignment}
             className="inline-flex min-h-11 items-center rounded-xl bg-klasse-green px-4 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Atribuir turma
