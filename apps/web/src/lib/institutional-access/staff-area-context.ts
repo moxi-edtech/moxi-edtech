@@ -1,12 +1,12 @@
 /**
- * Presentation contract for a future live, tenant-scoped minhas_areas RPC.
+ * Presentation contract for the shadow-only, tenant-scoped minhas_areas RPC.
  * NOT an authorization source. Never use this projection in a guard or writer.
  * Until the identity foundation is reconciled and authoritative, no live caller.
  * Route destinations reuse the current K12 workspaces; no role switch or cookie.
  */
 const areaRoutes = {
   docencia: "/professor",
-  secretaria: "/secretaria",
+  secretaria: "/secretaria/dashboard",
   pedagogico: "/admin/dashboard",
   financeiro: "/financeiro",
   direccao: "/direccao",
@@ -35,7 +35,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function projectStaffAreas(payload: unknown, scope: StaffAreaScope): readonly StaffAreaLink[] | null {
   if (!uuid.test(scope.subjectId) || !uuid.test(scope.schoolId) ||
       (scope.poloId !== null && !uuid.test(scope.poloId))) return null;
-  if (!isRecord(payload) || payload.version !== 1 ||
+  if (!isRecord(payload) || payload.version !== 1 || payload.mode !== "shadow" || payload.authoritative !== false ||
       payload.subject_id !== scope.subjectId || payload.school_id !== scope.schoolId ||
       payload.polo_id !== scope.poloId || !Array.isArray(payload.areas) ||
       payload.areas.length > Object.keys(areaRoutes).length) return null;
@@ -45,7 +45,7 @@ export function projectStaffAreas(payload: unknown, scope: StaffAreaScope): read
     areas.add(area);
   }
   return (Object.keys(areaRoutes) as StaffArea[]).filter(area => areas.has(area))
-    .map(area => ({ area, href: "/escola/" + scope.schoolId + areaRoutes[area] }));
+    .map(area => ({ area, href: "/escola/" + scope.schoolId + areaRoutes[area] + (scope.poloId === null ? "" : "?polo_id=" + encodeURIComponent(scope.poloId)) }));
 }
 
 /** The requested context is explicit; never redirect to a privileged default

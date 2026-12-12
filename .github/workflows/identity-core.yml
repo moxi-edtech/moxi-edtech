@@ -5,6 +5,8 @@ on:
       - 'supabase/ops/candidates/identity_core.sql'
       - 'supabase/ops/candidates/identity_polo_scope.sql'
       - 'supabase/ops/candidates/identity_polo_writer.sql'
+      - 'supabase/ops/candidates/identity_my_areas.sql'
+      - 'supabase/ops/tests/identity_my_areas.sql'
       - 'supabase/ops/tests/identity_polo*.sql'
       - 'supabase/ops/candidates/identity_assignment_batch.sql'
       - 'supabase/ops/tests/identity_assignment_batch.sql'
@@ -86,6 +88,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_writer.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_writer.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_my_areas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_my_areas.sql
       - run: pnpm install --frozen-lockfile --filter web...
       - name: Transport and portal composition
         run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts apps/web/tests/unit/identity-assignment.spec.ts apps/web/tests/unit/staff-area-context.spec.ts

@@ -7,13 +7,13 @@ const scope = {
   schoolId: "20000000-0000-4000-8000-000000000001",
   poloId: null,
 };
-const response = { version: 1, subject_id: scope.subjectId, school_id: scope.schoolId, polo_id: null };
+const response = { version: 1, mode: "shadow", authoritative: false, subject_id: scope.subjectId, school_id: scope.schoolId, polo_id: null };
 
 test("multi-area composition reuses existing routes and orders tabs consistently", () => {
   const links = projectStaffAreas({ ...response, areas: ["secretaria", "docencia"] }, scope);
   assert.deepEqual(links, [
     { area: "docencia", href: "/escola/" + scope.schoolId + "/professor" },
-    { area: "secretaria", href: "/escola/" + scope.schoolId + "/secretaria" },
+    { area: "secretaria", href: "/escola/" + scope.schoolId + "/secretaria/dashboard" },
   ]);
   assert.equal(showStaffAreaTabs(links!), true);
 });
@@ -33,6 +33,9 @@ test("cross-subject, cross-tenant, cross-polo and missing scope responses fail c
     { ...response, polo_id: scope.subjectId },
     { ...response, polo_id: undefined },
     { ...response, version: 2 },
+    { ...response, mode: "legacy" },
+    { ...response, authoritative: true },
+    { ...response, authoritative: undefined },
   ]) assert.equal(projectStaffAreas({ ...payload, areas: ["docencia"] }, scope), null);
   assert.equal(projectStaffAreas({ ...response, areas: ["docencia"] }, { ...scope, poloId: scope.schoolId }), null);
 });
@@ -55,4 +58,10 @@ test("route destinations are built locally, never accepted from payload", () => 
   const links = projectStaffAreas({ ...response, areas: ["financeiro"], href: "https://example.invalid" }, scope)!;
   assert.equal(links[0].href, "/escola/" + scope.schoolId + "/financeiro");
   assert.equal(projectStaffAreas({ ...response, areas: ["financeiro"] }, { ...scope, schoolId: "../admin" }), null);
+});
+
+test("explicit polo survives candidate route composition without trusting server hrefs", () => {
+  const poloId = "30000000-0000-4000-8000-000000000001";
+  const links = projectStaffAreas({ ...response, polo_id: poloId, areas: ["docencia"] }, { ...scope, poloId });
+  assert.deepEqual(links, [{ area: "docencia", href: "/escola/" + scope.schoolId + "/professor?polo_id=" + poloId }]);
 });
