@@ -4,6 +4,89 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
+test('trimester closure never finalises enrolments or freezes annual history', async () => {
+ const calls=[];
+ const db={from:table=>{
+  calls.push(['from',table]); assert.ok(['fechamento_academico_jobs','fechamento_academico_job_steps','audit_logs'].includes(table));
+  const q={update:payload=>{calls.push(['update',payload]);return q;},eq:()=>q,select:()=>q,maybeSingle:async()=>({data:{run_id:'run'},error:null}),insert:async payload=>{calls.push(['insert',table,payload]);return {error:null};}};
+  return q;
+ },rpc:async(name,args)=>{calls.push(['rpc',name,args]);assert.equal(name,'fechar_periodo_academico');return {error:null};}};
+ const module=loader({
+  '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async()=>({ok:true,pendencias:[]})},
+  '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('annual cutover in trimester');}},
+  './closure-enrollments.server':{readClosureEnrollments:async()=>{throw Error('annual enrollment read in trimester');}},
+ })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+ const result=await module.runFechamentoOrchestration({supabase:db,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_trimestre',anoLetivoId:'year',periodoLetivoId:'period',turmaIds:['class'],matriculaIds:[]});
+ assert.equal(result.failed,false);
+ assert.equal(calls.filter(c=>c[0]==='rpc').length,1);
+ assert.ok(calls.some(c=>c[0]==='update'&&c[1].estado==='DONE'));
+ assert.ok(!calls.some(c=>c[0]==='update'&&c[1].estado==='FINALIZING_ENROLLMENTS'));
+ db.from=()=>({update:()=>({eq(){return this;},select(){return this;},maybeSingle:async()=>({data:null,error:{code:'42501'}})})});
+ await assert.rejects(module.setJobState(db,{runId:'run',escolaId:school},'DONE'),e=>e.code==='42501');
+});
+test('closing enrollment reads use the private paginated projection and reject inconsistent scope', async () => {
+ const old=process.env.KLASSE_INSTITUTIONAL_PORTAL;process.env.KLASSE_INSTITUTIONAL_PORTAL='true';
+ try{
+  const c=client('diretor_pedagogico',['classes.read','teachers.read','teachers.assign','grades.read','attendance.read','academic.close']);
+  const original=c.rpc;let bad=false;const pages=[];
+  c.rpc=async(name,args)=>{
+   if(name!=='klasse_pedagogical_closure_enrollments_v1')return original(name,args);
+   pages.push(args);
+   return {error:null,data:Array.from({length:args.p_offset===0?50:3},(_,i)=>({id:String(args.p_offset+i),aluno_id:'student',turma_id:'class',status:'ativo',session_id:bad?'other':'year',ano_letivo:2026}))};
+  };
+  const read=loader()('lib/secretaria/closure-enrollments.server.ts').readClosureEnrollments;
+  assert.equal((await read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']})).length,53);
+  assert.deepEqual(pages.map(p=>[p.p_offset,p.p_limit]),[[0,50],[50,50]]);
+  bad=true;await assert.rejects(read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']}),/âmbito inconsistente/);
+  bad=false;c.state.revoked=true;await assert.rejects(read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']}),/autoridade académica/);
+ }finally{if(old===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=old;}
+});
+test('exam capabilities enable canonical authorship/distribution and revoke immediately', async () => {
+  const old = process.env.KLASSE_INSTITUTIONAL_PORTAL;
+  process.env.KLASSE_INSTITUTIONAL_PORTAL = 'true';
+  try {
+    const extras = ['exams.read','exams.review','exams.approve'];
+    const c = client('diretor_pedagogico', extras);
+    c.from = table => {
+      assert.equal(table, 'escola_users');
+      const q = {select:()=>q,eq:()=>q,in:()=>q,limit:async()=>({data:[{papel:c.state.role}],error:null})};
+      return q;
+    };
+    const access = loader({
+      '@/lib/supabaseServer': {supabaseServerTyped:async()=>c},
+      '@/lib/tenant/resolveEscolaIdForUser': {resolveEscolaIdForUser:async(_db,uid,requested)=>uid===actor&&requested===school?school:null},
+    })('lib/provas/access.ts').provaAccess;
+    const review = await access(school);
+    assert.deepEqual([review.ok,review.author,review.distribute,review.reviewOnly],[true,false,false,true]);
+    extras.push('classes.read','teachers.read','teachers.assign','exams.author','exams.distribute','exams.print');
+    const full = await access(school);
+    assert.deepEqual([full.ok,full.author,full.distribute,full.reviewOnly],[true,true,true,false]);
+    c.state.revoked=true;
+    assert.equal((await access(school)).ok,false);
+    assert.equal((await access('00000000-0000-4000-8000-000000000002')).ok,false);
+    c.state.revoked=false; extras.splice(extras.indexOf('exams.print'),1);
+    assert.equal((await access(school)).ok,false,'incomplete authoring bundle is not authority');
+  } finally { if(old===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=old; }
+});
+test('the proposed institutional bundle covers every current academic dashboard area without finance or access management', () => {
+  const sql=fs.readFileSync(path.resolve(src,'../../../supabase/ops/candidates/pedagogical_full_academic_profile.sql'),'utf8');
+  const match=sql.match(/WHEN 'diretor_pedagogico' THEN[\s\S]*?v_caps := ARRAY\[([^\]]+)\];/);
+  assert.ok(match);
+  const capabilities=[...match[1].matchAll(/'([^']+)'/g)].map(x=>x[1]);
+  const parse=loader()('lib/institutional-access/authority-contract.ts').parseInstitutionalAuthority;
+  const a=parse({user_id:actor,school_id:school,membership_role:'diretor_pedagogico',portal:'operacoes',capabilities,approved_route_templates:[]},actor,school);
+  assert.ok(a);
+  const routes=loader()('lib/institutional-access/director-routes.ts');
+  for(const area of ['dashboard','alunos','turmas','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
+    assert.equal(routes.canAccessDirectorArea(a,area),true,area);
+  const nav=routes.pedagogicalNavigation(a,school,actor,true);
+  assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
+  const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
+  for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])
+    assert.ok(labels.includes(label),label);
+  for(const label of ['Financeiro','Matrículas','Acessos ao Portal','Funcionários','Subscrição'])
+    assert.ok(!labels.includes(label),label);
+});
 
 function loader(overrides = {}) {
   const cache = new Map();

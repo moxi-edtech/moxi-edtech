@@ -4,7 +4,7 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
-import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { executarValidacoesFechamento } from "./validacoes/engine";
 import { approvedClosureCriticalKeys, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
@@ -142,8 +142,8 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, payload.data.escola_id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
 
-    const { error: roleError } = await requireRoleInSchool({ supabase, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro"] });
-    if (roleError) return roleError;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
 
     // A MED calendar may be reconciled while its academic year is closed.
     // Closure is a write: never select a historical or another school's year.
@@ -303,10 +303,14 @@ export async function GET(req: Request) {
 
     let q = supabase.from("fechamento_academico_jobs").select("*").eq("escola_id", escolaId).order("created_at", { ascending: false }).limit(20);
     if (runId) q = q.eq("run_id", runId);
-    const { data: jobs } = await q;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin","admin_escola","staff_admin","admin_financeiro","secretaria","diretor"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para consultar o fecho académico."},{status:403});
+    const { data: jobs, error: jobsError } = await q;
+    if(jobsError)throw jobsError;
 
     const runIds = (jobs ?? []).map(j => j.run_id);
-    const { data: steps } = await supabase.from("fechamento_academico_job_steps").select("*").in("run_id", runIds).order("created_at", { ascending: true });
+    const { data: steps, error: stepsError } = await supabase.from("fechamento_academico_job_steps").select("*").eq("escola_id",escolaId).in("run_id", runIds).order("created_at", { ascending: true }).order("id", {ascending:true});
+    if(stepsError)throw stepsError;
 
     return NextResponse.json({
       ok: true,
@@ -333,10 +337,8 @@ export async function PATCH(req: Request) {
 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
-    const { error: roleError } = await requireRoleInSchool({
-      supabase, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro"],
-    });
-    if (roleError) return roleError;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
     const { data: job } = await supabase.from("fechamento_academico_jobs")
       .select("*").eq("escola_id", escolaId).eq("run_id", payload.data.run_id).maybeSingle();
     if (!job) return NextResponse.json({ ok: false, error: "Não encontrado" }, { status: 404 });

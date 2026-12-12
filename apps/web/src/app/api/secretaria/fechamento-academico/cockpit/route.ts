@@ -3,7 +3,7 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
 
 export const dynamic = "force-dynamic";
@@ -60,20 +60,9 @@ export async function GET(req: Request) {
     });
 
     // Permitir acesso apenas para gestores escolares (admin, secretaria, etc.)
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
-      escolaId,
-      roles: [
-        "admin",
-        "admin_escola",
-        "staff_admin",
-        "secretaria",
-        "financeiro",
-        "admin_financeiro",
-        "secretaria_financeiro",
-      ],
-    });
-    if (roleError) return roleError;
+    const access = await authorizePedagogicalOperation(supabase as any, escolaId, user.id, "academic.close",
+      ["admin","admin_escola","staff_admin","secretaria","financeiro","admin_financeiro","secretaria_financeiro"]);
+    if(!access.allowed)return NextResponse.json({ok:false,error:"Sem competência para consultar o fecho académico."},{status:403});
 
     // 1. Obter a Prontidão de Lançamento de Notas por Turma
     const { data: prontidao, error: prontidaoError } = await supabase.rpc(

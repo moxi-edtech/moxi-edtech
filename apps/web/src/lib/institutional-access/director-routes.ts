@@ -24,6 +24,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/operacoes/academico/fechamento-academico", "fechos"],
   ["/operacoes/academico/fechamento-academico/cockpit","fechos-cockpit"],
   ["/operacoes/academico/fechamento-academico/sanidade","fechos-sanidade"],
+  ["/operacoes/academico/sanidade","fechos-sanidade"],
   ["/admin/operacoes-academicas/fechamento-academico/cockpit","fechos-cockpit"],
   ["/admin/operacoes-academicas/fechamento-academico/sanidade","fechos-sanidade"],
   ["/admin/operacoes-academicas/fechamento-academico", "fechos"],

@@ -146,12 +146,14 @@ test("pedagogical exam capabilities are explicit and cannot introduce finance or
  assert.equal(parseInstitutionalAuthority({...base,membership_role:"diretor",portal:"admin"},"u","s"),null);
 });
 
-test("exam authority uses the existing review writer without inheriting distribution or scheduling",()=>{
+test("exam authority requires explicit authoring and distribution capabilities and preserves review-only guards",()=>{
  const root="src/";
  const source=(file:string)=>readFileSync(root+file,"utf8");
  const a=source("lib/provas/access.ts");
  assert.match(a,/readInstitutionalAuthority\(db,escolaId\)/);
- assert.match(a,/admin:true,author:false,distribute:false,reviewOnly:true/);
+ assert.match(a,/author=authority.capabilities.includes\("exams.author"\)/);
+ assert.match(a,/distribute=authority.capabilities.includes\("exams.distribute"\)/);
+ assert.match(a,/admin:true,author,distribute,reviewOnly:!author/);
  assert.match(source("app/api/escola/[id]/provas/route.ts"),/access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver"/);
  assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
  assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);

@@ -1,6 +1,7 @@
 import { readAnnualMedCalendarProfiles } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { effectiveGradeDeadline, gradePeriodState } from "@/lib/academico/grade-period-context";
 import { randomUUID } from "crypto";
+import { readClosureEnrollments } from "@/lib/secretaria/closure-enrollments.server";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 
@@ -37,6 +38,7 @@ export async function executarValidacoesFechamento(params: {
     ? requireVerifiedTrimester(verifiedPeriods, { id: periodoLetivoId })
     : null;
   const requested=[...new Set(params.turmaIds??[])];
+  const enrollmentRows=await readClosureEnrollments(supabase,{escolaId,anoLetivoId,turmaIds:requested});
   let turmaQuery=supabase.from("turmas").select("id,curso_id",{count:"exact"}).eq("escola_id",escolaId)
     .eq("session_id",anoLetivoId).eq("ano_letivo_id",anoLetivoId);
   if(requested.length)turmaQuery=turmaQuery.in("id",requested);
@@ -86,14 +88,7 @@ export async function executarValidacoesFechamento(params: {
   }
 
   for (const turmaId of turmaIds) {
-    const { data: matriculas } = await supabase
-      .from("matriculas")
-      .select("id,aluno_id,status,turma_id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .eq("ano_letivo", anoNumero).eq("session_id",anoLetivoId);
-
-    const turmaMatriculas = matriculas ?? [];
+    const turmaMatriculas = enrollmentRows.filter(m=>m.turma_id===turmaId);
     const ativos = turmaMatriculas.filter((m: any) => ["ativo", "ativa", "active"].includes(String(m.status || "").toLowerCase()));
 
     for (const m of turmaMatriculas) {
