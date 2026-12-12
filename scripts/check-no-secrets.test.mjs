@@ -24,6 +24,20 @@ const cases = [
   ['credential on following line', path, line + '\n' + 'ghp_' + 'x'.repeat(36), false],
   ['extra suffix', path, line + '?sslmode=require', false],
 ];
+// These exact fixtures are already in main. No blanket service-role or URL exception.
+for (const [file, fragment] of [
+  ['.github/workflows/financeiro-reaplicar-preco.yml','PGURL:'],
+  ['apps/web/tests/unit/council-minutes.spec.ts','assert.doesNotMatch(route,'],
+  ['apps/web/tests/unit/setup-teacher-proposals.spec.ts','assert.doesNotMatch(preview,'],
+]) {
+  const exact = readFileSync(join(root,file),'utf8').split('\n').find(line=>line.includes(fragment)&&(line.includes('PGURL:')||line.includes('service_'+'role')));
+  assert.ok(exact,file);
+  cases.push(
+    ['exact published fixture: '+file,file,exact,true],
+    ['fixture plus credential: '+file,file,exact+' '+'ghp_'+'x'.repeat(36),false],
+    ['fixture outside approved file: '+file,'docs/unapproved-fixture.txt',exact,false],
+  );
+}
 for (const [name, file, content, allowed] of cases) {
   test(name, () => {
     const dir = mkdtempSync(join(tmpdir(), 'klasse-secret-fixture-'));

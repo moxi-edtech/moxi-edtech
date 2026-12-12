@@ -128,7 +128,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
         {msg && !msg.ok && <p role="alert" className="text-red-600">{msg.text}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="outline" tone="gray" onClick={onClose} disabled={submitting}>Cancelar</Button>
-          <Button type="submit" tone="gold" disabled={submitting}><Plus className="h-4 w-4" /> {submitting ? "A criar…" : "Criar secretário"}</Button>
+          <Button type="submit" tone="gold" disabled={submitting||!!credentials}><Plus className="h-4 w-4" /> {submitting ? "A criar…" : "Criar secretário"}</Button>
         </div>
       </form>
     );

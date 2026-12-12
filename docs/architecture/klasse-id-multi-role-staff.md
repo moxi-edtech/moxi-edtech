@@ -58,3 +58,11 @@ HEAD remoto #550: 01d2054a73a6df6bc604c0ba81eeac75d9f3bb95; base main observada:
 
 ## Fora do escopo do primeiro incremento
 Instalação hosted, migrações activas, backfill, alteração de senhas reais, fusão de contas, mudança de guards, rollout e merge em main. O contrato de apresentação não autoriza operações.
+
+
+## Reconciliação local da fundação #550 — segundo incremento
+Integração do head 01d2054a73a6df6bc604c0ba81eeac75d9f3bb95 sobre main 5e946b3d08ef5c4885c4e9efe1bcc0024570afa1 e o contrato dd238f862. Os 14 conflitos foram resolvidos preservando o guard curricular de #665, a projecção pedagógica e o provisionamento existente. O observador shadow compara a decisão efectiva sem a substituir. A gestão de acessos experimental tem superfície separada, com o flag e guard SQL existentes; não substitui a lista operacional de funcionários. O transporte Auth Admin mantém despacho local e destino externo configurado exclusivamente pelo servidor; confirmar configuração hosted e consumidores antes de promover. O resolvedor de staff K12 conserva requireGlobal e directorGeneral, mas requer o novo RPC de contexto, sem fallback permissivo.
+
+Evidência local: 64/64 testes TS dirigidos; suites PG17 Identity Core (incluindo concorrência, lifecycle, revogação e atribuição atómica) e Institutional Membership Authority aprovadas em clusters descartáveis com fixtures e pré-requisitos seleccionados, sem replay integral nem ligação hosted. O teste de guarda K12 usa mock dos dois contratos RPC e marker server-only do Next, não substitui testes com JWT real.
+
+NO-GO para main/produção: typecheck integral e CI do head reconciliado por confirmar; a instalação incremental precisa validar os hashes dos predecessores SQL efectivamente instalados após #665, dependências, matriz de domínios, e GoTrue/PostgREST; não aplicar candidatos sobre ambiente real nesta fase. Os contratos de polo, minhas_areas, RLS por capacidade, segregação e associação de identidades continuam pendentes. Nenhuma flag activada. A #550 original mantém-se independente até decisão de integração.

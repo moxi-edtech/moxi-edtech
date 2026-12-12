@@ -1,0 +1,22 @@
+name: Auth admin trusted transport
+on:
+  pull_request:
+    paths:
+      - 'apps/web/src/lib/auth-admin-job.ts'
+      - 'apps/web/src/lib/auth-admin-transport.ts'
+      - 'apps/web/tests/unit/auth-admin-transport.spec.ts'
+      - '.github/workflows/auth-admin-transport.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --experimental-strip-types --test apps/web/tests/unit/auth-admin-transport.spec.ts

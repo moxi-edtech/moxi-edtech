@@ -1,0 +1,38 @@
+BEGIN;
+-- Reset only this synthetic test's transition history. Never a rollout step.
+UPDATE klasse_identity.membership_state SET legacy_blocked=false,session_valid_after='-infinity' WHERE membership_id=public.test_id(102);
+UPDATE public.profiles SET escola_id=public.test_id(100),current_escola_id=public.test_id(100) WHERE user_id=public.test_id(2);
+CREATE TABLE public.identity_test_legacy_records(escola_id uuid PRIMARY KEY);
+INSERT INTO public.identity_test_legacy_records VALUES(public.test_id(100)),(public.test_id(200));
+ALTER TABLE public.identity_test_legacy_records ENABLE ROW LEVEL SECURITY;
+CREATE POLICY legacy_read ON public.identity_test_legacy_records FOR SELECT TO authenticated
+ USING(public.user_has_role_in_school(escola_id,ARRAY['professor']));
+GRANT SELECT ON public.identity_test_legacy_records TO authenticated;
+SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(21)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert((SELECT count(*)=2 FROM public.identity_test_legacy_records),'legacy role parity before suspension');
+SELECT public.test_assert(public.has_access_to_escola_fast(public.test_id(100)),'legacy school access before suspension');
+RESET ROLE;
+SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.klasse_identity_lifecycle(public.test_id(100),public.test_id(2),'suspend',public.test_id(3000),'Suspend legacy authority');
+RESET ROLE;
+SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(21)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert(NOT public.user_has_role_in_school(public.test_id(100),ARRAY['professor']),'retained papel cannot bypass suspension');
+SELECT public.test_assert(NOT public.has_access_to_escola_fast(public.test_id(100)),'profile hints cannot bypass suspension');
+SELECT public.test_assert((SELECT count(*)=1 FROM public.identity_test_legacy_records),'legacy RLS denies school A, preserves B');
+RESET ROLE;
+SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.klasse_identity_lifecycle(public.test_id(100),public.test_id(2),'reactivate',public.test_id(3001),'Recover without legacy role');
+RESET ROLE;
+INSERT INTO auth.sessions(id,user_id) VALUES(public.test_id(24),public.test_id(2));
+SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(24)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert(NOT public.user_has_role_in_school(public.test_id(100),ARRAY['professor']),'fresh session cannot restore legacy role');
+SELECT public.test_assert(NOT public.has_access_to_escola_fast(public.test_id(100)),'fresh session cannot restore legacy school hint');
+SELECT public.test_assert((SELECT count(*)=1 FROM public.identity_test_legacy_records),'legacy RLS stays denied after recovery');
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS legacy revocation: role aliases, profile fallback and dependent RLS deny suspended/recovered membership';

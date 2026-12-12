@@ -247,3 +247,8 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
  for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas"])assert.equal(canAccessDirectorArea(full,area),true);
  assert.equal(canAccessDirectorArea(null,"notas"),false);
 });
+test("Identity Admin entry points are exact and bound to the director workspace",()=>{
+ assert.equal(isDirectorSchoolPath("/operacoes/gestao-acessos","diretor"),true);
+ assert.equal(isDirectorSchoolPath("/admin/gestao-acessos","diretor_pedagogico"),true);
+ for (const [path,role] of [["/admin/gestao-acessos","diretor"],["/operacoes/gestao-acessos","diretor_pedagogico"],["/operacoes/gestao-acessos/extra","diretor"],["/admin/gestao-acessos-extra","diretor_pedagogico"],["/admin/gestao-acessos","secretaria"]]) assert.equal(isDirectorSchoolPath(path,role),false);
+});

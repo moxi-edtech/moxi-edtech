@@ -42,7 +42,7 @@ const MarketingSummary = dynamic(() => import("./MarketingSection"), { ssr: fals
 const Tools = dynamic(() => import("./QuickActionsSection"), { ssr: false, loading: Loading });
 const SchoolMonitor = dynamic(() => import("./escola-monitor/SchoolMonitorWorkspace"), { ssr: false, loading: Loading });
 
-function WorkspaceBody({ route, finance, schools, activity }: { route: WorkspaceRoute; finance: ReactNode; schools: ReactNode; activity: ReactNode }) {
+function WorkspaceBody({ route, finance, schools, activity, identityAdminEnabled }: { route: WorkspaceRoute; finance: ReactNode; schools: ReactNode; activity: ReactNode; identityAdminEnabled:boolean }) {
   if (route.schoolId) return <SchoolMonitor escolaId={route.schoolId} />;
   switch (route.path) {
     case "/super-admin/analise/rede": return schools;
@@ -59,7 +59,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
     case "/super-admin/onboarding": return <Onboarding />;
     case "/super-admin/cobrancas": return <Tabs defaultValue="assinaturas" className="min-w-0"><TabsList><TabsTrigger value="assinaturas">Subscrições</TabsTrigger><TabsTrigger value="historico">Histórico de receitas</TabsTrigger></TabsList><TabsContent value="assinaturas"><Billing /></TabsContent><TabsContent value="historico"><BillingHistory /></TabsContent></Tabs>;
     case "/super-admin/usuarios/activos": return <ActiveUsers />;
-    case "/super-admin/usuarios": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="usuarios_list" /><UsersList /></>;
+    case "/super-admin/usuarios": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="usuarios_list" /><UsersList identityAdminEnabled={identityAdminEnabled} /></>;
     case "/super-admin/usuarios/novo": return <NewUser />;
     case "/super-admin/health": return <Health />;
     case "/super-admin/diagnostics/falhas": return <OutboxFailures />;
@@ -81,7 +81,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
 
 type Metrics = { schools: string; students: string; users: string; health: string };
 
-export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, activeUsers, failedProcessing }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null; failedProcessing: number | null }) {
+export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, activeUsers, failedProcessing, identityAdminEnabled=false }: { identityAdminEnabled?:boolean; metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null; failedProcessing: number | null }) {
   const router = useRouter();
   const [stack, setStack] = useState<WorkspaceRoute[]>([]);
   const [revision, setRevision] = useState(0);
@@ -159,7 +159,7 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
     <ModalShell open={Boolean(current)} title={current?.title ?? "Command Center"} size="wide" mobileFullscreen keyboardAware onClose={() => close()} onRestoreFocus={() => trigger.current?.focus({ preventScroll: true })}
       footer={warning ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm"><p>{warning === "busy" ? "Aguarde a conclusão da operação." : "Existem alterações não guardadas."}</p><div className="flex gap-2"><button type="button" className="rounded-xl border border-border px-3 py-2" onClick={() => setWarning(null)}>Continuar</button>{warning === "dirty" && <button type="button" className="rounded-xl bg-destructive px-3 py-2 text-destructive-foreground" onClick={() => close(true)}>Descartar e fechar</button>}</div></div> : undefined}>
       {stack.length > 1 && <button type="button" onClick={back} className="mb-4 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><ArrowLeft className="h-4 w-4" />Voltar</button>}
-      {stack.map((route, i) => <div key={route.href} hidden={i !== stack.length - 1} className="min-w-0" data-workspace-path={route.path}><SuperAdminWorkspaceContext.Provider value={{ ...context, route }}><WorkspaceBody route={route} finance={finance} schools={schools} activity={activity} /></SuperAdminWorkspaceContext.Provider></div>)}
+      {stack.map((route, i) => <div key={route.href} hidden={i !== stack.length - 1} className="min-w-0" data-workspace-path={route.path}><SuperAdminWorkspaceContext.Provider value={{ ...context, route }}><WorkspaceBody identityAdminEnabled={identityAdminEnabled} route={route} finance={finance} schools={schools} activity={activity} /></SuperAdminWorkspaceContext.Provider></div>)}
     </ModalShell>
   </SuperAdminWorkspaceContext.Provider>;
 }
