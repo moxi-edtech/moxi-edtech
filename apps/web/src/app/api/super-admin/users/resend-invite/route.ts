@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { randomInt } from "node:crypto";
+import { POST as dispatchAuthAdminJob } from "@/app/api/jobs/auth-admin/route";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
@@ -25,15 +27,17 @@ function generateStrongPassword(length = 12): string {
   const numbers = "0123456789";
   const symbols = "!@#$%^&*()-_=+[]{};:,.?";
   const all = upper + lower + numbers + symbols;
-  const pick = (chars: string) => chars[Math.floor(Math.random() * chars.length)];
+  const pick = (chars: string) => chars[randomInt(chars.length)];
 
   let password = pick(upper) + pick(lower) + pick(numbers) + pick(symbols);
   while (password.length < length) password += pick(all);
 
-  return password
-    .split("")
-    .sort(() => Math.random() - 0.5)
-    .join("");
+  const chars = password.split("");
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
 }
 
 export async function POST(request: Request) {
@@ -68,12 +72,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 });
     }
 
-    const { data: profile } = await s
+    const { data: profile, error: profileError } = await s
       .from("profiles")
-      .select("user_id, nome, email, email_real, escola_id, current_escola_id")
+      .select("user_id, nome, email, email_real, email_auth, role, numero_processo_login, escola_id, current_escola_id, deleted_at")
       .eq("user_id", userId)
       .maybeSingle();
-    if (!profile) {
+    if (profileError) return NextResponse.json({ ok: false, error: "Não foi possível consultar a identidade." }, { status: 502 });
+    if (!profile || profile.deleted_at) {
       return NextResponse.json({ ok: false, error: "Usuário não encontrado" }, { status: 404 });
     }
 
@@ -85,10 +90,10 @@ export async function POST(request: Request) {
     const escolaId = String(profile.current_escola_id || profile.escola_id || "").trim() || null;
     let escolaNome = "sua escola";
     let papel: string | null = null;
-    let numeroProcessoLogin: string | null = null;
+    const numeroProcessoLogin = profile.role === "aluno" ? profile.numero_processo_login ?? null : null;
 
     if (escolaId) {
-      const [{ data: escolaRow }, { data: membershipRow }, { data: alunoRow }] = await Promise.all([
+      const [{ data: escolaRow, error: escolaError }, { data: membershipRow, error: membershipError }] = await Promise.all([
         s.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
         s
           .from("escola_users")
@@ -96,16 +101,12 @@ export async function POST(request: Request) {
           .eq("escola_id", escolaId)
           .eq("user_id", userId)
           .maybeSingle(),
-        s
-          .from("alunos")
-          .select("numero_processo_login")
-          .eq("escola_id", escolaId)
-          .eq("user_id", userId)
-          .maybeSingle(),
-      ]);
+       ]);
       escolaNome = String((escolaRow as { nome?: string | null } | null)?.nome ?? escolaNome);
       papel = ((membershipRow as { papel?: string | null } | null)?.papel ?? null) as string | null;
-      numeroProcessoLogin = ((alunoRow as { numero_processo_login?: string | null } | null)?.numero_processo_login ?? null) as string | null;
+      if (escolaError || membershipError || !escolaRow || !membershipRow) {
+        return NextResponse.json({ ok: false, error: "Não foi possível confirmar o vínculo institucional." }, { status: 409 });
+      }
     }
 
     const base = new URL(request.url).origin;
@@ -114,6 +115,16 @@ export async function POST(request: Request) {
     let sent = { ok: false as boolean, error: null as string | null };
     let tempPassword: string | null = null;
 
+    const authUserRaw = await callAuthAdminJob(request, "getUserById", { userId }, dispatchAuthAdminJob) as
+      | { user?: { id?: string; email?: string | null; user_metadata?: Record<string, unknown> | null } | null }
+      | null;
+    const actualEmail = authUserRaw?.user?.email?.trim().toLowerCase();
+    const expectedEmail = (profile.email_auth || profile.email || "").trim().toLowerCase();
+    if (authUserRaw?.user?.id !== userId || !actualEmail || actualEmail !== expectedEmail ||
+        (profile.role !== "aluno" && actualEmail !== email)) {
+      return NextResponse.json({ ok: false, error: "O endereço não está sincronizado com a identidade. Corrija o e-mail antes de reenviar." }, { status: 409 });
+    }
+
     if (mode === "invite") {
       let actionLink: string | null = null;
       try {
@@ -121,7 +132,7 @@ export async function POST(request: Request) {
           type: "invite",
           email,
           options: { redirectTo },
-        })) as GenerateLinkResult;
+        }, dispatchAuthAdminJob)) as GenerateLinkResult;
         actionLink = linkData?.properties?.action_link || linkData?.action_link || null;
       } catch {
         actionLink = null;
@@ -147,7 +158,7 @@ export async function POST(request: Request) {
           await callAuthAdminJob(request, "inviteUserByEmail", {
             email,
             options: { redirectTo },
-          });
+          }, dispatchAuthAdminJob);
           sent = { ok: true, error: null };
         } catch (fallbackError) {
           sent = {
@@ -161,12 +172,9 @@ export async function POST(request: Request) {
       }
     } else {
       tempPassword = generateStrongPassword(12);
-      const authUserRaw = await callAuthAdminJob(request, "getUserById", { userId }) as
-        | { user?: { user_metadata?: Record<string, unknown> | null } | null }
-        | null;
       const currentMetadata = authUserRaw?.user?.user_metadata ?? {};
 
-      await callAuthAdminJob(request, "updateUserById", {
+      const changed = await callAuthAdminJob(request, "updateUserById", {
         userId,
         attributes: {
           password: tempPassword,
@@ -176,7 +184,10 @@ export async function POST(request: Request) {
             must_change_password: true,
           },
         },
-      });
+      }, dispatchAuthAdminJob) as { user?: { id?: string; email?: string | null } | null } | null;
+      if (changed?.user?.id !== userId || changed.user.email?.trim().toLowerCase() !== actualEmail) {
+        return NextResponse.json({ ok: false, error: "Não foi possível confirmar a redefinição da senha. Nenhum e-mail foi enviado." }, { status: 502 });
+      }
 
       const credentials = buildCredentialsEmail({
         nome: profile.nome || undefined,
@@ -214,6 +225,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: sent.ok,
+      error: sent.ok ? null : mode === "credentials" ? "A senha temporária foi redefinida, mas o envio do e-mail não foi confirmado. Reenvie as credenciais ou utilize a recuperação de senha." : "Não foi possível confirmar o envio do convite.",
       tempPassword: sent.ok ? tempPassword : null,
       emailStatus: {
         attempted: true,
@@ -222,7 +234,7 @@ export async function POST(request: Request) {
         error: sent.ok ? null : sent.error,
         via: "resend",
       },
-    });
+    }, { status: sent.ok ? 200 : 502 });
   } catch (error) {
     if (error instanceof PayloadLimitError) {
       return NextResponse.json(
