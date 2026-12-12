@@ -6,7 +6,6 @@ import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { hasPermission, normalizePapel } from '@/lib/permissions'
 import { recordAuditServer } from '@/lib/audit'
-import { sendMail } from '@/lib/mailer'
 
 const ids = z.object({ id: z.string().uuid(), profileId: z.string().uuid() })
 const allowed = new Set(['admin','admin_escola','staff_admin','staff','administrador','gestor','admin_financeiro','admin_secretaria','admin_secretario'])
@@ -94,16 +93,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (confirmed.error || confirmed.data !== true) return reply(503, { ok: false, error: 'Redefinição não confirmada. Solicite a verificação antes de repetir.' })
     await recordAuditServer({ escolaId, portal: 'admin_escola', acao: 'PROFESSOR_SENHA_REDEFINIDA', entity: 'teachers',
       entityId: teacher.data.id, details: { actor_id: actor.id, generation, must_change_password: true } }).catch(() => null)
-    // Never send the credential by email. The authorized operator receives it once.
-    let emailStatus = { attempted: false, ok: false }
-    if ((profile.email_real || profile.email || '').trim().toLowerCase() === email) {
-      try {
-        const notice = 'A sua senha temporária foi redefinida pela escola. Solicite a nova credencial à administração e altere-a no primeiro acesso.'
-        const sent = await sendMail({ to: email, subject: 'Senha redefinida | KLASSE', text: notice, html: '<p>'+notice+'</p>' })
-        emailStatus = { attempted: true, ok: sent.ok }
-      } catch { emailStatus = { attempted: true, ok: false } }
-    }
-    return reply(200, { ok: true, email, senha_temp: tempPassword, mustChange: true, emailStatus })
+    // Mail is not a prerequisite for returning the confirmed credential.
+    return reply(200, { ok: true, email, senha_temp: tempPassword, mustChange: true,
+      deliveryStatus: 'manual', emailStatus: { attempted: false, ok: false } })
   } catch {
     return reply(503, { ok: false, error: 'Não foi possível confirmar a redefinição. Verifique o acesso antes de repetir.' })
   }

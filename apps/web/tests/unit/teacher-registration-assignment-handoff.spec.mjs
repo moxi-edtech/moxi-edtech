@@ -31,11 +31,19 @@ test("the scoped handoff preselects the newly registered teacher without perform
 test("temporary credentials remain available during the handoff only within the current school", () => {
   assert.match(page, /\(tab === "gerenciar" \|\| tab === "atribuir"\) && lastCredentials\?\.escolaId === escolaId/)
   assert.match(page, /if \(!lastCredentials \|\| lastCredentials\.escolaId !== escolaId\) return/)
-  assert.match(page, /setTimeout\(\(\) => setLastCredentials\(null\), 15000\)/)
+  assert.match(page, /setTimeout\(\(\) => setLastCredentials\(null\), 300000\)/)
 })
 
 test("teacher workspace state is remounted on school change and ignores obsolete bootstrap reads", () => {
   assert.match(page, /<ProfessoresWorkspace key=\{escolaId\} escolaId=\{escolaId\}/)
   assert.match(page, /const epoch = \+\+bootstrapEpoch.current/)
   assert.match(page, /if \(epoch !== bootstrapEpoch.current\) return[\s\S]*?setProfessores\(profs\)/)
+})
+
+test("delivery receipt survives toast expiry without persisting passwords", () => {
+  assert.match(page,/Envio de e-mail aceite\. Entrega não confirmada/);
+  assert.match(page,/handleResetPassword\(createdTeacher\)/);
+  assert.match(page,/setLastCreatedTeacher\(userId \? \{ escolaId, userId, accepted: delivered \}/);
+  assert.match(form,/json\?\.code === "EMAIL_ALREADY_REGISTERED"/);
+  assert.doesNotMatch(page,/localStorage\.setItem\([^)]*lastTeacherCredentials/);
 })
