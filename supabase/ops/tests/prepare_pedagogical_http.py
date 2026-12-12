@@ -11,6 +11,19 @@ db=state["DB_URL"]
 assert urlparse(db).hostname in {"127.0.0.1","localhost","::1"}
 def install(text):
     subprocess.run(["psql",db,"-Xq","-v","ON_ERROR_STOP=1"],input=text,text=True,check=True,stdout=subprocess.DEVNULL)
+def install_storage_owner(text):
+    # The local CLI's postgres role does not own storage.objects. Use the
+    # disposable database container's maintenance role for schema setup only;
+    # do not transfer Storage ownership, grant privileges to app roles or
+    # bypass any actor-facing test. The fixed project name is CI-only.
+    container = "supabase_db_pedagogical-domains"
+    project = Path.cwd().name
+    if project != "pedagogical-domains":
+        raise RuntimeError("Storage setup requires the dedicated disposable project")
+    identity = subprocess.check_output(["docker", "inspect", "--format", "{{.Name}}", container], text=True).strip()
+    if identity != "/" + container:
+        raise RuntimeError("Unexpected disposable database container")
+    subprocess.run(["docker", "exec", "-i", container, "psql", "-U", "supabase_admin", "-d", "postgres", "-Xq", "-v", "ON_ERROR_STOP=1"], input=text, text=True, check=True, stdout=subprocess.DEVNULL)
 def read(path):return (root/path).read_text()
 assert subprocess.check_output(["psql",db,"-XAt","-c","SELECT to_regclass('public.escolas') IS NULL"],text=True).strip()=="t"
 s=read("supabase/tests/provas_pedagogicas_isolated_setup.sql")
@@ -63,10 +76,21 @@ for path in ["supabase/ops/candidates/pedagogical_document_contract.sql",
  "supabase/ops/tests/pedagogical_agenda_fixture.sql","supabase/ops/candidates/pedagogical_agenda_contract.sql",
  "supabase/ops/tests/pedagogical_occupancy_fixture.sql","supabase/ops/candidates/pedagogical_occupancy_reader.sql"]:
     install(read(path))
+# Same queue, writers and approved f667 read scope exercised by the PG17 suite.
+# Only the empty disposable database receives these fixtures.
+for path in ["supabase/ops/tests/pedagogical_closure_queue_fixture.sql",
+ "supabase/migrations/20261202090000_create_fechamento_academico_jobs.sql",
+ "supabase/migrations/20261204130000_fechamento_async_telemetry_indexes.sql",
+ "supabase/migrations/20271029235924_guard_fechamento_academico_jobs_rls.sql",
+ "supabase/ops/tests/pedagogical_closure_queue_baseline.sql",
+ "supabase/ops/candidates/pedagogical_closure_queue_write_fence.sql",
+ "supabase/ops/candidates/pedagogical_closure_trusted_queue.sql",
+ "supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql"]:
+    install(read(path))
 install("NOTIFY pgrst,'reload schema';")
 from pedagogical_artifact_boundary_fixture import sql as boundary_sql
-install(boundary_sql(root,real_polo=True))
-install(read("supabase/ops/candidates/pedagogical_document_agenda_read_policies.sql"))
+install_storage_owner(boundary_sql(root,real_polo=True))
+install_storage_owner(read("supabase/ops/candidates/pedagogical_document_agenda_read_policies.sql"))
 install("NOTIFY pgrst,'reload schema';")
 print("Prepared disposable domain fixture with genuine Auth/session/JWT and canonical polo helpers; PDF/readiness doubles remain explicit.")
 
