@@ -16,6 +16,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
   ["/admin/turmas", "turmas"], ["/operacoes/turmas", "turmas"],
+  ["/operacoes/turmas?status=pendente", "turmas"],
   ["/admin/professores", "professores"], ["/operacoes/professores", "professores"], ["/professores", "professores"],
   ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
   ["/operacoes/calendario", "calendario"],

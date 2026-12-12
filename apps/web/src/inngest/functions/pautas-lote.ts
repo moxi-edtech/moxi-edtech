@@ -94,10 +94,15 @@ export const pautasLote = inngest.createFunction(
       // Mesmo usando service_role, confirmar os itens autorizados na escola do job.
       // Consultas agrupadas, não uma consulta extra por turma.
       const { data: registered, error: registeredError } = await supabase
-        .from("pautas_lote_itens").select("turma_id").eq("job_id", job_id)
+        .from("pautas_lote_itens").select("turma_id,status").eq("job_id", job_id)
       const permitted = new Set((registered ?? []).map(item => item.turma_id))
       if (registeredError || turma_ids.some(id => !permitted.has(id))) {
         throw new Error("Turmas não autorizadas neste lote")
+      }
+      if(pedagogical && (turma_ids.length===0 || turma_ids.length>1000 ||
+        new Set(turma_ids).size!==turma_ids.length ||
+        (registered??[]).some(item=>["QUEUED","PROCESSING"].includes(item.status)&&!turma_ids.includes(item.turma_id)))){
+        throw new Error("DOCUMENT_DISPATCH_INCOMPLETE")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
         .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
@@ -439,6 +444,9 @@ export const pautasLote = inngest.createFunction(
       }
 
       const zipChecksum = createHash("sha256").update(zipBuffer).digest("hex")
+      // Revalidate after rendering/packing as well; a revoked actor cannot
+      // publish the final protected artifact from an earlier successful step.
+      if(pedagogical)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
       const zipPath = `${escola_id}/${job_id}/documentos_oficiais_${tipo}.zip`
       const manifestPath = `${escola_id}/${job_id}/manifest.json`
 
@@ -463,7 +471,7 @@ export const pautasLote = inngest.createFunction(
         processed: metrics.processed,
         success_count: successItems.length,
         failed_count: failedItems.length,
-      }).eq("id", job_id)
+      }).eq("id", job_id).eq("escola_id", escola_id)
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {

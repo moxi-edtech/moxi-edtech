@@ -4,6 +4,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
+
+test('protected document worker rejects an incomplete signed dispatch before any queue or business mutation',async()=>{
+ const writes=[];const job='20000000-0000-4000-8000-000000000001';const turma='80000000-0000-4000-8000-000000000001';
+ const db={from:table=>{
+  const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:{id:job,escola_id:school,tipo:'anual',created_by:actor,ano_letivo_id:school,periodo_letivo_id:school,status:'PROCESSING',idempotency_key:'pedagogical-doc-v1:fixture'},error:null}),
+   then(resolve,reject){return Promise.resolve({data:[{turma_id:turma,status:'QUEUED'}],error:null}).then(resolve,reject)},
+   update(value){writes.push([table,value]);return q}};
+  return q;
+ }};
+ const actorDb={auth:{getUser:async()=>({data:{user:{id:actor}},error:null})},rpc:async()=>{throw Error('business before complete dispatch')}};
+ const env={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY:process.env.SUPABASE_SERVICE_ROLE_KEY,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY};
+ try{
+  process.env.SUPABASE_URL='https://example.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='machine-test';process.env.SUPABASE_ANON_KEY='public-test';
+  const fn=loader({
+   '@/lib/academico/matricula-curricular':{curricularSelectionEnabled:()=>true},
+   '@supabase/supabase-js':{createClient:(url,key)=>key==='machine-test'?db:actorDb},
+   '@/inngest/client':{inngest:{createFunction:(config,fn)=>fn}},
+   '@/lib/documentos/oficiaisBatchServer':{},'@/lib/documentos/listaNominalPdf':{},
+   '@/lib/institutional-access/backend-contract.server':{readPedagogicalBackendContract:async()=>({documentJobsYear:true})},
+  })('inngest/functions/pautas-lote.ts').pautasLote;
+  await assert.rejects(fn({event:{data:{job_id:job,escola_id:school,actor_id:actor,executor_access_token:'test',turma_ids:[],tipo:'anual',periodo_letivo_id:school}},step:{run(){throw Error('render before scope')}}}),/Não foi possível/);
+  assert.deepEqual(writes,[]);
+ }finally{for(const [key,value] of Object.entries(env)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
+});
 test('document pending drawer groups the flat canonical rows by discipline and trimester',()=>{
  const group=loader()('lib/documentos/pending-groups.ts').documentPendingGroups;
  const row={turma_disciplina_id:'td',disciplina_id:'d',disciplina_nome:'Física',trimestre:1,total_alunos:20,tipo:'MAC',avaliacao_id:null,notas_lancadas:0,pendentes:20};
@@ -205,6 +229,8 @@ test('the proposed institutional bundle covers every current academic dashboard 
     assert.equal(routes.canAccessDirectorArea(a,area),true,area);
   const nav=routes.pedagogicalNavigation(a,school,actor,true);
   assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
+  assert.equal(routes.directorRouteAlias('/operacoes/turmas?status=pendente','diretor_pedagogico'),'turmas');
+  assert.ok(nav.flatMap(x=>x.children??[]).some(x=>x.label==='Pendentes'&&x.href.endsWith('/operacoes/turmas?status=pendente')));
   const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
   for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])
     assert.ok(labels.includes(label),label);
