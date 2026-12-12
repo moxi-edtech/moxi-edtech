@@ -4,6 +4,7 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server"
 import { inngest } from "@/inngest/client"
 import { requireFeature } from "@/lib/plan/requireFeature"
 import { HttpError } from "@/lib/errors"
@@ -61,9 +62,24 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    const backend = await readPedagogicalBackendContract(supabase, escolaId, user.id)
+    if (operation.pedagogical && (!backend.privacy || !backend.documentJobsYear)) {
+      return NextResponse.json({ ok: false, error: "Leitura pedagógica de lotes ainda não homologada." }, { status: 409 })
+    }
+    if(operation.pedagogical){
+      const {data,error}=await (supabase as any).rpc("klasse_pedagogical_job_metadata_v1",{p_school:escolaId,p_job:null,p_offset:0});
+      if(error||!data||!Array.isArray(data.items)||data.items.length>20)
+        return NextResponse.json({ok:false,error:"Não foi possível consultar os lotes pedagógicos."},{status:503});
+      return NextResponse.json({ok:true,items:data.items.map((j:any)=>({
+        id:j.id,tipo:j.tipo,documento_tipo:j.documento_tipo,ano_letivo_id:j.ano_letivo_id,
+        periodo_letivo_id:j.periodo_letivo_id,status:j.status,total_turmas:j.total_turmas,
+        processed:j.processed,success_count:j.success_count,failed_count:j.failed_count,created_at:j.created_at,
+        download_url:null,itens:(Array.isArray(j.itens)?j.itens:[]).slice(0,50).map((i:any)=>({turma_id:i.turma_id,status:i.status})),
+      }))},{headers:{"Cache-Control":"private, no-store"}});
+    }
     const { data: jobs, error } = await supabase
       .from("pautas_lote_jobs")
-      .select("id, tipo, documento_tipo, ano_letivo_id, periodo_letivo_id, status, total_turmas, processed, success_count, failed_count, zip_path, manifest_path, zip_checksum_sha256, signed_url_expires_at, error_message, created_at, pautas_lote_itens(turma_id,status)")
+      .select(backend.documentJobsYear ? "id, tipo, documento_tipo, periodo_letivo_id, status, total_turmas, processed, success_count, failed_count, zip_path, manifest_path, zip_checksum_sha256, signed_url_expires_at, error_message, created_at, pautas_lote_itens(turma_id,status),ano_letivo_id" : "id, tipo, documento_tipo, periodo_letivo_id, status, total_turmas, processed, success_count, failed_count, zip_path, manifest_path, zip_checksum_sha256, signed_url_expires_at, error_message, created_at, pautas_lote_itens(turma_id,status)")
       .eq("escola_id", escolaId)
       .order("created_at", { ascending: false }).order("id")
       .limit(50, { referencedTable: "pautas_lote_itens" })
@@ -130,6 +146,7 @@ export async function POST(req: Request) {
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
+    const backend = await readPedagogicalBackendContract(supabase, escolaId, user.id)
     if (parsed.data.is_album && parsed.data.tipo !== "lista_nominal") {
       return NextResponse.json({ ok: false, error: "Álbum disponível apenas para listas nominais" }, { status: 400 })
     }
@@ -310,7 +327,7 @@ export async function POST(req: Request) {
         escola_id: escolaId,
         created_by: user.id,
         tipo: parsed.data.tipo,
-        ano_letivo_id: academicContext.anoLetivoId,
+        ...(backend.documentJobsYear ? { ano_letivo_id: academicContext.anoLetivoId } : {}),
         documento_tipo: documentoTipo,
         periodo_letivo_id: effectivePeriodoLetivoId,
         status: "PROCESSING",

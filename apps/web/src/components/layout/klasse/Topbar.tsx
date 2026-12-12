@@ -31,6 +31,7 @@ type TopbarProps = {
   escolaParam?: string | null;
   onOpenReceivings?: () => boolean;
   onOpenNavigation?: () => void;
+  academicSearch?: boolean;
   portal?: "secretaria" | "financeiro" | "admin" | "operacoes" | "professor" | "aluno" | "gestor" | "superadmin";
 };
 
@@ -47,6 +48,7 @@ function ScopedTopbar({
   portal,
   onOpenReceivings,
   onOpenNavigation,
+  academicSearch = false,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -64,7 +66,7 @@ function ScopedTopbar({
   // The student and teacher portals do not yet support theme selection.
   const showThemeControls = portal !== "aluno" && portal !== "professor";
   // Professor searches are contextual; do not mount the global keyboard listener.
-  const showCommandCenter = portal !== "professor" && portal !== "admin";
+  const showCommandCenter = academicSearch || (portal !== "professor" && portal !== "admin");
   const academicPortal = portal === "aluno" || portal === "professor";
 
   const userInitial =
@@ -127,6 +129,7 @@ function ScopedTopbar({
               <CommandPalette
                 escolaId={escolaId}
                 portal={portal}
+                academicOnly={academicSearch}
                 open={paletteOpen}
                 onOpenChange={(next) => {
                   setPaletteOpen(next);
@@ -230,6 +233,6 @@ function ScopedTopbar({
  * effect-driven reset, remounting guarantees no earlier student's UI state
  * survives a tenant/role change before the first paint. */
 export default function Topbar(props: TopbarProps) {
-  const scope = [props.userScope ?? "-", props.escolaId ?? "-", props.poloScope ?? "-", props.portal ?? "-"].join(":");
+  const scope = [props.userScope ?? "-", props.escolaId ?? "-", props.poloScope ?? "-", props.portal ?? "-", props.academicSearch ? "academic" : "legacy"].join(":");
   return <ScopedTopbar key={scope} {...props} />;
 }

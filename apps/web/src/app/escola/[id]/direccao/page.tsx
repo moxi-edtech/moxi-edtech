@@ -12,6 +12,8 @@ import { notFound } from "next/navigation";
 import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
 import AppShell from "@/components/layout/klasse/AppShell";
+import AlunoPerfilPage from "@/components/aluno/AlunoPerfilPage";
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
@@ -19,7 +21,7 @@ import { directorNavigation, isDirectorRole, canAccessDirectorArea } from "@/lib
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; turma?: string | string[]; q?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; turma?: string | string[]; q?: string | string[]; aluno?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -37,6 +39,10 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
   if (canManage) items.push({href:exactPedagogical?`${items[0].href}?area=curriculo`:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
+  const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&(await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null))?.students===true;
+  const showStudent=query.area==="alunos";
+  const studentId=typeof query.aluno==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.aluno)?query.aluno:null;
+  if(showStudent&&(!academicSearch||!studentId))notFound();
   if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
@@ -97,7 +103,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const searchValue = query.disciplina;
   const search = typeof searchValue === "string" ? searchValue.trim().slice(0,80) : "";
   // Only read curriculum data after the same database guard used by the API.
-  const data = canManage && !showDashboard && !showExams && !showGrades && !showReopening && !showAssignments ? await Promise.all([
+  const data = canManage && !showDashboard && !showExams && !showGrades && !showReopening && !showAssignments && !showStudent ? await Promise.all([
     db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).order("ano",{ascending:false}),
     (() => {
       let query=db.from("disciplinas_catalogo").select("id,nome").eq("escola_id",escolaId).order("nome").order("id").limit(51);
@@ -113,9 +119,9 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     const sections = ["", "Gestão escolar", "Académico", "Acompanhamento"];
     return sections.indexOf(a.section ?? "") - sections.indexOf(b.section ?? "");
   });
-  return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview)}}>
+  return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview),academicSearch}}>
     <div className="min-w-0 space-y-4">
-        {showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+        {showStudent&&studentId ? <AlunoPerfilPage key={studentId} escolaId={escolaId} alunoId={studentId} role="admin" embedded/> : showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={(assignmentClasses.data??[]).slice(0,200).map(t=>({id:t.id,nome:t.nome??"Turma"}))} selected={typeof query.turma==="string"?query.turma:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={(assignmentClasses.data?.length??0)>200} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>

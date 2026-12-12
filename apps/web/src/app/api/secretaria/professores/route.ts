@@ -1,5 +1,6 @@
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { readAcademicTeachers } from "@/lib/professores/academic-read";
+import { BackendContractUnavailableError } from "@/lib/institutional-access/backend-contract.server";
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { requireRoleInSchool } from '@/lib/authz'
@@ -457,6 +458,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, items, total })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ ok: false, error: msg }, { status: 500 })
+    return NextResponse.json({ ok: false, error: msg }, { status: err instanceof BackendContractUnavailableError ? 503 : 500 })
   }
 }

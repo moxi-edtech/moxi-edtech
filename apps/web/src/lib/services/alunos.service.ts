@@ -657,77 +657,36 @@ export async function preselectExportAlunoIds(
   return matching;
 }
 
-type AcademicStudentTurma = {
-    id: string; nome: string; turma_codigo: string | null; ano_letivo: number | null; classe_id: string | null; turno: string | null;
-};
-type AcademicStudentRow = {
-  id: string; nome: string | null; numero_processo: string | null; status: string | null; created_at: string | null;
-  matriculas: Array<{ status: string | null; turma: AcademicStudentTurma | AcademicStudentTurma[] | null }>;
-};
-
-/** Same list service, minimal academic projection. No credentials, finance or family payload. */
+/** Canonical SQL reader owns scope, projection, filters, collation and pagination.
+ * Never fall back to raw student rows when the privacy boundary is unavailable. */
 async function listAcademicAlunos(supabase: SupabaseClient, escolaId: string, filters: AlunoListFilters, yearId?: string): Promise<ListResult> {
   if (filters.situacaoFinanceira || filters.bolsa || filters.documento) {
     throw new InvalidAlunoFiltersError("Filtro não disponível na consulta académica.");
   }
-  if (Boolean(filters.cursorCreatedAt) !== Boolean(filters.cursorId) ||
-      (filters.cursorCreatedAt && !/^\d{4}-\d{2}-\d{2}T[0-9:.+-]+Z?$/.test(filters.cursorCreatedAt)) ||
+  const parsedFilters = alunoListFiltersSchema.safeParse(filters);
+  if (!parsedFilters.success || Boolean(filters.cursorCreatedAt) !== Boolean(filters.cursorId) ||
+      (filters.cursorCreatedAt && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(filters.cursorCreatedAt) || Number.isNaN(Date.parse(filters.cursorCreatedAt)))) ||
       (filters.orderBy && filters.cursorId) || (filters.q && filters.q.length > 120)) {
     throw new InvalidAlunoFiltersError("Paginação ou pesquisa inválida.");
   }
   const limit = Math.min(filters.limit ?? 20, 50);
   const offset = filters.cursorId ? 0 : filters.offset ?? ((filters.page ?? 1) - 1) * limit;
-  // Resolve the exact school year before joining enrolments; no calendar-year inference.
-  let years = supabase.from("anos_letivos").select("id,ano").eq("escola_id", escolaId);
-  if (yearId) years = years.eq("id", yearId);
-  if (filters.ano) years = years.eq("ano", filters.ano);
-  if (!yearId && !filters.ano) years = years.eq("ativo", true);
-  const year = await years.order("ano", { ascending: false }).order("id").limit(1).maybeSingle();
-  if (year.error) throw year.error;
-  const empty = { items: [], page: { limit, offset, nextOffset: null, hasMore: false, nextCursor: null } };
-  if (!year.data) return empty;
-  let query = supabase.from("alunos")
-    .select("id,nome,numero_processo,status,created_at,matriculas!matriculas_aluno_id_fkey!inner(id,status,turma_id,numero_chamada,created_at,turma:turmas!matriculas_turma_id_fkey!inner(id,nome,turma_codigo,ano_letivo,classe_id,turno))")
-    .eq("escola_id", escolaId).is("deleted_at", null).eq("status", mapStatusForRpc(filters.status))
-    .eq("matriculas.escola_id", escolaId).eq("matriculas.session_id", year.data.id)
-    .eq("matriculas.ano_letivo", year.data.ano)
-    .eq("matriculas.turma.escola_id", escolaId).eq("matriculas.turma.session_id", year.data.id)
-    .eq("matriculas.turma.ano_letivo_id", year.data.id).eq("matriculas.turma.ano_letivo", year.data.ano);
-  if (filters.turmaId) query = query.eq("matriculas.turma_id", filters.turmaId);
-  if (filters.classeId) query = query.eq("matriculas.turma.classe_id", filters.classeId);
-  if (filters.turno) {
-    const turnos = { manha: ["M","Manhã","manha","manhã"], tarde: ["T","Tarde","tarde"], noite: ["N","Noite","noite"] };
-    query = query.in("matriculas.turma.turno", turnos[filters.turno]);
-  }
-  if (filters.statusMatricula) query = query.eq("matriculas.status", filters.statusMatricula);
-  if (filters.q) {
-    const q = filters.q.replace(/[\\%_"]/g, character => "\\" + character);
-    query = query.or(`nome.ilike."%${q}%",numero_processo.ilike."%${q}%"`);
-  }
-  if (filters.cursorCreatedAt && filters.cursorId) {
-    query = query.or(`created_at.lt.${filters.cursorCreatedAt},and(created_at.eq.${filters.cursorCreatedAt},id.lt.${filters.cursorId})`);
-  }
-  query = filters.orderBy === "nome_asc" ? query.order("nome").order("id") :
-    query.order("created_at", { ascending: false }).order("id", { ascending: false });
-  const result = await query.order("created_at", { referencedTable: "matriculas", ascending: false })
-    .order("id", { referencedTable: "matriculas", ascending: false }).range(offset, offset + limit - 1);
-  if (result.error) throw result.error;
-  // Untyped Supabase clients infer embedded relations as arrays. Accept only
-  // an unambiguous many-to-one class, matching the installed foreign key.
-  const rows = (result.data ?? []) as unknown as AcademicStudentRow[];
-  const items = rows.map((row): AlunoListItem => {
-    const enrolment = row.matriculas?.[0], relation = enrolment?.turma;
-    if (Array.isArray(relation) && relation.length > 1) throw new InvalidAlunoFiltersError("Turma ambígua nesta matrícula.");
-    const turma = Array.isArray(relation) ? relation[0] : relation;
-    return { id: row.id, aluno_id: row.id, origem: "aluno", nome: row.nome, numero_processo: row.numero_processo,
-      status: row.status, created_at: row.created_at, status_matricula: enrolment?.status ?? null,
-      turma_id: turma?.id ?? null, turma_nome: turma?.nome ?? null, turma_codigo: turma?.turma_codigo ?? null,
-      turma_ano: turma?.ano_letivo ?? null, classe_id: turma?.classe_id ?? null, turno: turma?.turno ?? null };
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000) throw new InvalidAlunoFiltersError("Página inválida.");
+  const { readPedagogicalBackendContract, BackendContractUnavailableError } = await import("@/lib/institutional-access/backend-contract.server");
+  const auth = await supabase.auth.getUser();
+  if (auth.error || !auth.data.user) throw new BackendContractUnavailableError();
+  const backend = await readPedagogicalBackendContract(supabase, escolaId, auth.data.user.id);
+  if (!backend.students) throw new BackendContractUnavailableError();
+  const response = await supabase.rpc("klasse_pedagogical_students_page_v1", {
+    p_school: escolaId, p_year: yearId ?? null, p_filters: { ...parsedFilters.data, limit, offset },
   });
-  const last = items[items.length - 1];
-  const hasMore = items.length === limit;
-  return { items, page: { limit, offset, hasMore, nextOffset: hasMore ? offset + limit : null,
-    nextCursor: hasMore && !filters.orderBy && last?.created_at ? { created_at: last.created_at, id: last.id } : null } };
+  if (response.error) throw new BackendContractUnavailableError();
+  const { academicStudentPageSchema } = await import("@/lib/aluno/academic-list-contract");
+  const parsed = academicStudentPageSchema.safeParse(response.data);
+  if (!parsed.success || parsed.data.page.limit !== limit || parsed.data.page.offset !== offset) {
+    throw new BackendContractUnavailableError();
+  }
+  return parsed.data;
 }
 
 export async function listAllAlunos(

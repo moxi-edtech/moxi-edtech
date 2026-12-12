@@ -75,6 +75,7 @@ type Props = {
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
   restoreExplorerOnOpen?: boolean;
+  academicOnly?: boolean;
 };
 
 function SearchResultRow({ item, onSelect, portal }: { item: MinimalSearchResult; onSelect: () => void; portal?: string }) {
@@ -99,7 +100,7 @@ function SearchResultRow({ item, onSelect, portal }: { item: MinimalSearchResult
   );
 }
 
-export function CommandPalette({ escolaId, portal, onStudentSelect, open: openProp, onOpenChange: onOpenChangeProp, hideTrigger, restoreExplorerOnOpen }: Props) {
+export function CommandPalette({ escolaId, portal, onStudentSelect, open: openProp, onOpenChange: onOpenChangeProp, hideTrigger, restoreExplorerOnOpen, academicOnly = false }: Props) {
   const router = useRouter();
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
@@ -185,7 +186,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
     clearExplorerReturnContext();
   }, [escolaId, portal, queryClient]);
   React.useEffect(() => {
-    if (!open || !restoreExplorerOnOpen || !escolaId || !sessionUserId) return;
+    if (academicOnly || !open || !restoreExplorerOnOpen || !escolaId || !sessionUserId) return;
     const scope = getExplorerScope();
     if (!scope) return;
     const snap = consumeExplorerReturnContext(scope);
@@ -196,8 +197,8 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
     setCourseTurmaId(snap.courseTurmaId);
     setViewState(snap.viewState);
     void queryClient.invalidateQueries();
-  }, [open, restoreExplorerOnOpen, escolaId, queryClient, sessionUserId, getExplorerScope]);
-  const { query, setQuery, results, loading, error: searchError, clearError, hasMore, loadMore, detectedIntent, recentResults, rememberResult } = useGlobalSearch(escolaId, { portal });
+  }, [open, restoreExplorerOnOpen, escolaId, queryClient, sessionUserId, getExplorerScope, academicOnly]);
+  const { query, setQuery, results, loading, error: searchError, clearError, hasMore, loadMore, detectedIntent, recentResults, rememberResult } = useGlobalSearch(escolaId, { portal, academicOnly });
   React.useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
@@ -215,6 +216,10 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
   }, [queryClient, setOpen]);
   const runCommand = React.useCallback((command: () => unknown) => { handleOpenChange(false); command(); }, [handleOpenChange]);
   const selectResult = React.useCallback((item: MinimalSearchResult) => {
+    if(academicOnly){
+      if(item.type==="aluno"&&escolaId){handleOpenChange(false);setQuery("");router.push(buildPortalHref(escolaId,"/direccao?area=alunos&aluno="+encodeURIComponent(item.id)));}
+      return;
+    }
     const selection = resolveCommandCenterSelection(item.type, portal, {
       hasSchoolScope: Boolean(escolaId),
       hasStudentModal: Boolean(onStudentSelect),
@@ -271,7 +276,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
       router.push(href);
     });
   }, [contextTrail, courseClassId, courseTurmaId, entityContext, escolaId, escolaParam, onStudentSelect,
-    portal, rememberResult, router, runCommand, setQuery, getExplorerScope, handleOpenChange, setOpen]);
+    portal, rememberResult, router, runCommand, setQuery, getExplorerScope, handleOpenChange, setOpen, academicOnly]);
   /** Open the existing operation, not a duplicate form. Snapshot only UI
    * context; the destination re-checks authorization, year and eligibility. */
   const openStudentAction = React.useCallback((
@@ -296,6 +301,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
     courseClassId, courseTurmaId, escolaParam, portal, handleOpenChange, router]);
 
   const staticActions = React.useMemo(() => {
+    if(academicOnly)return [];
     const actions = [{ id: "dashboard", label: "Ir para o painel", icon: LayoutDashboard, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "admin" ? "/admin/dashboard" : portal === "operacoes" ? "/operacoes/dashboard" : "/dashboard")) }];
     if (portal === "financeiro" || portal === "admin" || portal === "operacoes") actions.push({ id: "pagamentos", label: "Ver pagamentos", icon: CreditCard, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "operacoes" ? "/operacoes/recebimentos" : "/financeiro/pagamentos")) });
     if (portal === "secretaria" || portal === "admin" || portal === "operacoes") {
@@ -304,7 +310,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
     }
     if (portal === "admin" || portal === "operacoes") actions.push({ id: "config", label: "Configurações da escola", icon: Settings, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "operacoes" ? "/operacoes/configuracoes" : "/admin/configuracoes")) });
     return actions;
-  }, [portal, escolaParam, router]);
+  }, [portal, escolaParam, router, academicOnly]);
   const pushEntity = (next: EntityContext) => {
     setContextTrail((trail) => entityContext ? [...trail, entityContext] : trail);
     setEntityContext(next);
@@ -352,7 +358,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
             {!entityContext && (
               <div className="flex items-center border-b border-border px-4 py-3">
                 <Search className="mr-3 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-                <Command.Input value={query} onValueChange={setQuery} placeholder="Quem ou o que procura?" className="flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground outline-none" />
+                <Command.Input value={query} onValueChange={setQuery} placeholder={academicOnly?"Pesquisar aluno por nome ou processo":"Quem ou o que procura?"} className="flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground outline-none" />
                 {loading ? <Loader2 className="ml-2 h-5 w-5 animate-spin text-emerald" aria-hidden /> : <kbd className="mr-1 hidden h-6 select-none items-center gap-1 rounded border border-border bg-muted px-2 font-mono text-[10px] font-medium text-muted-foreground sm:flex">ESC</kbd>}
                 <button type="button" onClick={() => handleOpenChange(false)} className="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted" aria-label="Fechar pesquisa"><X className="h-4 w-4" aria-hidden /></button>
               </div>
@@ -380,14 +386,14 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
                             {recentResults.map((item) => <SearchResultRow key={`recent-${item.type}-${item.id}`} item={item} portal={portal} onSelect={() => selectResult(item)} />)}
                           </Command.Group>
                         )}
-                        <Command.Group heading="Acções frequentes" className="px-2 py-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                        {staticActions.length>0&&<Command.Group heading="Acções frequentes" className="px-2 py-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
                           {staticActions.map((action) => (
                             <Command.Item key={action.id} onSelect={() => runCommand(action.onSelect)} className="group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-foreground hover:bg-muted aria-selected:bg-muted aria-selected:text-klasse-green dark:aria-selected:text-emerald-300">
                               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted group-aria-selected:bg-emerald/10"><action.icon className="h-4 w-4" /></div>
                               <span>{action.label}</span>
                             </Command.Item>
                           ))}
-                        </Command.Group>
+                        </Command.Group>}
                       </>
                     )}
                     {results.length > 0 && (
@@ -405,7 +411,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
                         </button>
                       </div>
                     )}
-                    <DisciplinaSearchResults escolaId={escolaId} academicYearId={year()} query={query} enabled={open && !entityContext && (portal === "admin" || portal === "operacoes" || portal === "secretaria")} otherResults={results.length} otherLoading={loading} onSelect={(d) => selectResult({ id: d.id, label: d.label, type: "disciplina", highlight: d.highlight, href: buildPortalHref(escolaParam, portal === "admin" ? "/admin/configuracoes" : "/operacoes/configuracoes"), actions: [] })} />
+                    <DisciplinaSearchResults escolaId={escolaId} academicYearId={year()} query={query} enabled={!academicOnly && open && !entityContext && (portal === "admin" || portal === "operacoes" || portal === "secretaria")} otherResults={results.length} otherLoading={loading} onSelect={(d) => selectResult({ id: d.id, label: d.label, type: "disciplina", highlight: d.highlight, href: buildPortalHref(escolaParam, portal === "admin" ? "/admin/configuracoes" : "/operacoes/configuracoes"), actions: [] })} />
                   </Command.List>
                 </motion.div>
               )}

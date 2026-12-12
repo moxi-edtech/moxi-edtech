@@ -40,6 +40,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
     .maybeSingle();
   if(memberError)return notFound();
   const pedagogical = role==="admin" && isPedagogicalDossierRole(member?.papel,member?.tenant_type);
+  const privateProjection=pedagogical&&member?.papel==="diretor_pedagogico";
   if(!pedagogical){
     const access=await requireRoleInSchool({supabase,escolaId:resolvedEscolaId,roles:[...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP,"admin_secretaria","admin_secretario","diretor"]});
     if(access.error||!access.user)return notFound();
@@ -56,7 +57,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
   });
   if (!loaded) return <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">Ficha temporariamente indisponível. Actualize a página para tentar novamente.</div>;
   const { aluno, servicos } = loaded;
-  const canEditHistoricoTransitado = role === "admin" || role === "secretaria";
+  const canEditHistoricoTransitado = !privateProjection && (role === "admin" || role === "secretaria");
   const canEditNome = !pedagogical && canCorrigirNomeAluno(member?.papel) && aluno.perfil.escola_id === resolvedEscolaId;
   const canManageDesistencia = !pedagogical && canConfirmarDesistencia(member?.papel)
     && aluno.perfil.escola_id === resolvedEscolaId;
@@ -71,7 +72,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
   return (
     <div className={workspace ? "min-w-0" : embedded ? "bg-muted" : "min-h-screen bg-muted"}>
       <div className={workspace ? "min-w-0 space-y-4" : `max-w-6xl mx-auto space-y-5 ${embedded ? "p-4 sm:p-6" : "px-6 py-8"}`}>
-        {!workspace && <DossierHeader aluno={aluno} role={role} escolaId={resolvedEscolaId} pedagogical={pedagogical} />}
+        {!workspace && <DossierHeader aluno={aluno} role={role} escolaId={resolvedEscolaId} pedagogical={pedagogical} privateProjection={privateProjection} />}
         {canSendSms && (
           <StudentSmsDialog key={resolvedEscolaId + ":" + alunoId} school={resolvedEscolaId}
             student={{ id: alunoId, label: aluno.perfil.nome ?? "Aluno" }} />
@@ -79,10 +80,11 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
         <DossierTabs
           workspace={workspace}
           pedagogical={pedagogical}
+          privateProjection={privateProjection}
           aluno={aluno}
           slotPerfil={(
             <div className="space-y-5">
-              <DossierPerfilSection aluno={aluno} pedagogical={pedagogical} canEditNome={canEditNome} canEditCurricular={!pedagogical && canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
+              <DossierPerfilSection aluno={aluno} pedagogical={pedagogical} privateProjection={privateProjection} canEditNome={canEditNome} canEditCurricular={!pedagogical && canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
               {canManageBolsaForStudent && <BolsaIntegralCard alunoId={alunoId} escolaId={resolvedEscolaId}
                 anoLetivo={selectedYear ?? undefined} />}
               {!pedagogical && <CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
@@ -98,8 +100,8 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
               <DossierFinanceiroSection aluno={aluno} role={role} escolaId={resolvedEscolaId} servicos={servicos} />
             </div>
           )}
-          slotHistorico={<DossierHistoricoSection academicYears={"academicYears" in loaded ? loaded.academicYears : undefined} aluno={aluno} alunoId={alunoId} role={role} escolaId={resolvedEscolaId} />}
-          slotHistoricoTransitado={<DossierHistoricoTransitadoSection alunoId={alunoId} escolaId={pedagogical?resolvedEscolaId:undefined} canEdit={canEditHistoricoTransitado} />}
+          slotHistorico={<DossierHistoricoSection privateProjection={privateProjection} academicYears={"academicYears" in loaded ? loaded.academicYears : undefined} aluno={aluno} alunoId={alunoId} role={role} escolaId={resolvedEscolaId} />}
+          slotHistoricoTransitado={privateProjection?null:<DossierHistoricoTransitadoSection alunoId={alunoId} escolaId={pedagogical?resolvedEscolaId:undefined} canEdit={canEditHistoricoTransitado} />}
           slotDocumentos={pedagogical?null:<DossierDocumentosSection alunoId={alunoId} />}
         />
         {role === "secretaria" && !workspace && (

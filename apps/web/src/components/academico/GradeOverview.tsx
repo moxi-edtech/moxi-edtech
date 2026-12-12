@@ -1,3 +1,4 @@
+import { readPedagogicalGradePage, readPedagogicalGradeProgress } from "@/lib/academico/pedagogical-grade-read.server";
 import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { formatActivityPautaMark } from "@/lib/academico/activity-pauta-preview";
 import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, parseGradeOverview, type GradeOverviewSearch } from "@/lib/academico/grade-overview";
@@ -150,15 +151,26 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   if (periodo) notes = notes.eq('avaliacoes.trimestre', periodo);
   if (selected) notes = notes.eq('avaliacao_id', selected.id);
 
-  const [noteResult, progress] = await Promise.all([
-    invalidScope || unavailableAssessment || (avaliacao && assessmentError) ? { data: null, error: null } :
+  const skipNotes=invalidScope || unavailableAssessment || (avaliacao && assessmentError);
+  const progressUnavailable = selected && !selected.obrigatoria && curricularSelectionEnabled();
+  const [noteResult, progress, scoped] = await Promise.all([
+    institutionalRead || skipNotes ? { data: null, error: null } :
       notes.order(orderBy === 'nota' ? 'valor' : 'created_at', { ascending: dir === 'asc', nullsFirst: false })
         .order('id').range((page - 1) * pageSize, page * pageSize),
-    selected && selectedTurma ? loadProgress(db, escola, selectedTurma, selected).catch(() => null) : null,
+    selected && selectedTurma && !progressUnavailable
+      ? (institutionalRead ? readPedagogicalGradeProgress(db,escola,selectedTurma.id,selected.id) : loadProgress(db, escola, selectedTurma, selected)).catch(() => null) : null,
+    institutionalRead && !skipNotes ? readPedagogicalGradePage(db,escola,"overview",{
+      q,turma,subject:disciplina,term:periodo,assessment:selected?.id,order:orderBy,dir,offset:(page-1)*pageSize,limit:pageSize,
+    }).then(data=>({data,error:false})).catch(()=>({data:null,error:true})) : null,
   ]);
-  const loadError = Boolean(noteResult.error || turmas.error || disciplines.error || assessmentError);
-  const hasNext = (noteResult.data?.length ?? 0) > pageSize;
-  const notas = (noteResult.data ?? []).slice(0, pageSize).map(row => ({
+  const loadError = Boolean(noteResult.error || scoped?.error || turmas.error || disciplines.error || assessmentError);
+  const hasNext = institutionalRead ? scoped?.data?.hasMore===true : (noteResult.data?.length ?? 0) > pageSize;
+  const notas = institutionalRead ? (scoped?.data?.items??[]).map(row=>({
+    id:row.key,nota:row.valor,isento:row.is_isento===true,
+    turma_id:row.turma_id,turma:row.turma_id?formatTurmaDisplayName({nome:row.turma_nome??null,turno:row.turno??null}):null,
+    aluno:row.aluno,avaliacao:{id:row.avaliacao_id,nome:row.avaliacao_nome,nota_max:row.nota_max},
+    disciplina:row.disciplina,
+  })) : (noteResult.data ?? []).slice(0, pageSize).map(row => ({
     id: row.id,
     nota: row.valor,
     isento: row.is_isento === true,
@@ -170,7 +182,6 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   }));
   const hasFilters = Boolean(q || turma || disciplina || periodo || avaliacao);
   const assessmentFormFilters = gradeOverviewParams({ ...filters, avaliacao: undefined });
-  const progressUnavailable = selected && !selected.obrigatoria && curricularSelectionEnabled();
 
   return (
     <section className={`${PORTAL_PAGE_INSET} space-y-4`}>

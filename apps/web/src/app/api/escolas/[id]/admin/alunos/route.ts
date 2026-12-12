@@ -3,6 +3,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
+import { BackendContractUnavailableError } from "@/lib/institutional-access/backend-contract.server";
 import { InvalidAlunoFiltersError, listAllAlunos, listAlunos, parseAlunoListFilters } from "@/lib/services/alunos.service";
 import type { Database } from "~types/supabase";
 
@@ -82,6 +83,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
     return NextResponse.json({ ok: true, items, next_cursor: page.nextCursor ? `${page.nextCursor.created_at},${page.nextCursor.id}` : null });
   } catch (e) {
+    if (e instanceof BackendContractUnavailableError) {
+      return NextResponse.json({ ok: false, error: e.message }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
     if (e instanceof InvalidAlunoFiltersError) {
       return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
     }

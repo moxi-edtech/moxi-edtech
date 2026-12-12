@@ -2,6 +2,7 @@
 // apps/web/src/app/api/secretaria/operacoes-academicas/virada/gerar-pautas-lote/route.ts
 import { NextResponse } from "next/server";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { inngest } from "@/inngest/client";
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
+    const backend = await readPedagogicalBackendContract(supabase, escolaId, user.id);
     const body = await request.json().catch(() => ({}));
 
     // 1. Resolver e validar o contexto académico para geração de pautas (P0 WRITE)
@@ -87,7 +89,7 @@ export async function POST(request: Request) {
         escola_id: escolaId,
         created_by: user.id,
         tipo: "anual",
-        ano_letivo_id: academicContext.anoLetivoId,
+        ...(backend.documentJobsYear ? { ano_letivo_id: academicContext.anoLetivoId } : {}),
         documento_tipo: documentoTipo,
         periodo_letivo_id: periodoFinal.id,
         status: "PROCESSING",

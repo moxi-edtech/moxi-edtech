@@ -3,6 +3,7 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server"
 import { inngest } from "@/inngest/client"
 import { MAX_TURMAS_POR_LOTE, MAX_LOTES_NOMINAIS_POR_HORA, uniqueTurmaIds, makeNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
 
@@ -38,6 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    const backend = await readPedagogicalBackendContract(supabase, effectiveEscolaId, user.id)
     const { data: selectedTurmas, error: selectedError } = await supabase
       .from("turmas")
       .select("id,session_id")
@@ -99,7 +101,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         escola_id: effectiveEscolaId,
         created_by: user.id,
         tipo: "lista_nominal",
-        ano_letivo_id: selectedTurmas[0].session_id,
+        ...(backend.documentJobsYear ? { ano_letivo_id: selectedTurmas[0].session_id } : {}),
         documento_tipo: "lista_nominal",
         status: "PROCESSING",
         total_turmas: parsed.data.turma_ids.length,

@@ -9,7 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas";
+export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
@@ -27,7 +27,7 @@ const areaCapabilities = {
   professores: ["classes.read", "teachers.read", "teachers.assign"],
   horarios: ["teachers.assign", "schedules.read"],
   curriculo: ["curriculum.read", "curriculum.manage"],
-  reaberturas: ["grades.read", "grades.reopen"],
+  reaberturas: ["grades.read", "grades.reopen"], alunos: ["students.read"],
 } as const;
 
 export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {

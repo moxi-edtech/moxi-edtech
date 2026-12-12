@@ -110,7 +110,7 @@ export default function AppShell({
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
   canPrepareClasses?: boolean;
-  directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean };
+  directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean; academicSearch?: boolean };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -551,6 +551,7 @@ export default function AppShell({
             escolaId={directorPresentation?.schoolId ?? escolaIdFromSession}
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
+            academicSearch={directorPresentation?.academicSearch === true}
             onOpenNavigation={directorPresentation ? () => setMobileMenuOpen(true) : undefined}
             onOpenReceivings={showReceivingBadge ? () => { if (activeInbox || activeAcademicModal || activeExamModal || activeDocument) return false; return openReceivingModal(); } : undefined}
           />
