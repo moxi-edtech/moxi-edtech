@@ -152,17 +152,17 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
   return (
     <ModalShell open title={prof.nome || "Professor"} description={academicOnly ? "Formação e docência" : "Dados, formação e docência"} presentation="drawer" mobileFullscreen closeDisabled={busy} onClose={close}>
         {/* ── Drawer header — green identity ──────────────────────────────── */}
-        <div className="bg-klasse-green px-6 pt-6 pb-5 flex-shrink-0">
+        <div className="bg-klasse-green text-white px-6 pt-6 pb-5 flex-shrink-0">
           <div className="flex items-start justify-between gap-3 mb-4">
             <div className="flex items-center gap-4">
-              <div aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-white/30 bg-white/10 text-xl font-bold text-white">{(prof.nome || "?").trim().charAt(0).toUpperCase()}</div>
+              <div aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-current/30 bg-current/10 text-xl font-bold text-white">{(prof.nome || "?").trim().charAt(0).toUpperCase()}</div>
               <div className="min-w-0">
                 <h2 className="text-lg font-black text-white truncate">{prof.nome || "Sem nome"}</h2>
                 <p className="text-xs text-white/60 truncate mt-0.5">{academicOnly ? prof.area_formacao : prof.email}</p>
                 {!academicOnly && <div className="flex items-center gap-2 mt-2">
                   <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
                     prof.last_login
-                      ? "bg-white/20 text-white"
+                      ? "bg-current/20 text-white"
                       : "bg-amber-400/20 text-amber-200"
                   }`}>
                     {prof.last_login
@@ -175,21 +175,21 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
               </div>
             </div>
             <button aria-label="Fechar perfil do professor" disabled={busy} onClick={close}
-              className="p-2 rounded-xl bg-white/10 text-white/70 hover:text-white hover:bg-white/20 transition-colors flex-shrink-0 mt-0.5">
+              className="p-2 rounded-xl bg-current/10 text-white/70 hover:text-white hover:bg-current/20 transition-colors flex-shrink-0 mt-0.5">
               <X size={17} />
             </button>
           </div>
 
           {/* Carga horária bar */}
           {cargaMax > 0 && (
-            <div className="bg-white/10 rounded-xl p-3">
+            <div className="bg-current/10 rounded-xl p-3">
               <div className="flex justify-between text-[10px] font-bold text-white/70 mb-1.5">
                 <span>Carga horária</span>
                 <span className="text-white/80">
                   {cargaLabel}{cargaPct !== null ? ` · ${cargaPct}%` : ""}
                 </span>
               </div>
-              <div className="h-1.5 w-full bg-white/20 rounded-full overflow-hidden">
+              <div className="h-1.5 w-full bg-current/20 rounded-full overflow-hidden">
                 <div className={`h-full rounded-full transition-all ${cargaColor}`} style={{ width: `${cargaPct ?? 0}%` }} />
               </div>
             </div>
