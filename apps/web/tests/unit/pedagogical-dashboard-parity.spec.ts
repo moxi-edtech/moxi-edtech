@@ -47,11 +47,11 @@ test("both academic dashboards render exactly one canonical metric grid, operati
 });
 test("pending queues are capability-gated and missing counts never become zero",()=>{
  const director=src("components/institutional-access/DirectorAcademicDashboard.tsx");
- assert.match(director,/canReopen\?db.from\("excecoes_pauta"\)/);
- assert.match(director,/canExams\?db.from\("provas_pedagogicas"\)/);
- assert.match(director,/eq\("escola_id",schoolId\).eq\("status","PENDENTE"\)/);
+ assert.match(director,/<OperacoesPainelHub[^>]+academicOnly/);
+ assert.doesNotMatch(director,/db.from\("excecoes_pauta"\)/);
+ assert.match(director,/canExams\?await db.from\("provas_pedagogicas"\)/);
  assert.match(director,/eq\("escola_id",schoolId\).eq\("estado","em_revisao"\)/);
- assert.match(director,/reopen&&!reopen.error\?count\(reopen.count\):null/);
+ assert.match(director,/exams&&!exams.error\?count\(exams.count\):null/);
  assert.match(director,/evento_hoje_nome:canCalendar\?calendar.data.evento_hoje_nome:null/);
  const ui=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
  assert.match(ui,/item.count===null\|\|item.count>0/);
