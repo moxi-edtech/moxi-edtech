@@ -76,6 +76,7 @@ export async function POST(request: Request) {
         password,
         app_metadata: {
           password_admin_assignment_id: generation,
+          password_admin_assignment_scope: 'global',
           password_admin_assignment_required: mustChange,
           password_admin_assignment_actor: current.id,
           password_admin_assignment_school: school,

@@ -187,6 +187,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   }[]>([])
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
   const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
+  const [resetTarget, setResetTarget] = useState<Professor | null>(null)
+  const [resettingTeacher, setResettingTeacher] = useState(false)
+  const resetFlight = useRef(false)
   const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string } | null>(null)
   const courseSelectRef = useRef<HTMLSelectElement>(null)
   const focusAssignmentRef = useRef(false)
@@ -700,18 +703,29 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
   }
 
-  const handleResetPassword = async (prof: Professor) => {
+  const handleResetPassword = (prof: Professor) => {
+    if (!resetFlight.current) setResetTarget(prof)
+  }
+
+  const confirmTeacherPasswordReset = async () => {
+    const prof = resetTarget
+    if (!prof || resetFlight.current) return
+    resetFlight.current = true
+    setResettingTeacher(true)
+    setLastCredentials(null)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST" })
+      const res = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST", cache: "no-store" })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao gerar senha")
-      const senhaTemp = json?.senha_temp as string | null
-      if (senhaTemp) {
-        const creds = { email: prof.email, senha: senhaTemp, escolaId }
-        setLastCredentials(creds)
+      if (!res.ok || !json?.ok || json.mustChange !== true || typeof json.senha_temp !== "string" || typeof json.email !== "string") {
+        throw new Error(json?.error || "Não foi possível confirmar a nova senha.")
       }
-      showToast("Senha temporária gerada.", "success")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao gerar senha", "error") }
+      setLastCredentials({ email: json.email, senha: json.senha_temp, escolaId })
+      setResetTarget(null)
+      showToast("Senha redefinida. Copie e entregue a nova credencial ao professor.", "success")
+    } catch (e) {
+      setResetTarget(null)
+      showToast(e instanceof Error ? e.message : "Não foi possível confirmar a redefinição.", "error")
+    } finally { resetFlight.current = false; setResettingTeacher(false) }
   }
 
   const loadPendencias = (profileId: string) => {
@@ -1461,6 +1475,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         loading={removing}
         onConfirm={handleRemoveAtribuicao}
         onCancel={() => setConfirmRemove(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        message="Redefinir a senha deste professor? As sessões anteriores serão encerradas. Entregue a nova senha temporária ao professor por um canal seguro."
+        loading={resettingTeacher}
+        onConfirm={confirmTeacherPasswordReset}
+        onCancel={() => { if (!resetFlight.current) setResetTarget(null) }}
       />
 
       {/* ── Toast ───────────────────────────────────────────────────────────── */}

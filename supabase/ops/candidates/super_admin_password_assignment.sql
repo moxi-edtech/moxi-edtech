@@ -40,6 +40,7 @@ declare
   actor uuid := (new.raw_app_meta_data->>'password_admin_assignment_actor')::uuid;
   school uuid := (new.raw_app_meta_data->>'password_admin_assignment_school')::uuid;
   required boolean;
+  assignment_scope text := coalesce(new.raw_app_meta_data->>'password_admin_assignment_scope','global');
 begin
   if generation is null or actor is null or school is null or actor=new.id
      or jsonb_typeof(new.raw_app_meta_data->'password_admin_assignment_required') is distinct from 'boolean' then
@@ -47,9 +48,38 @@ begin
   end if;
   required := (new.raw_app_meta_data->>'password_admin_assignment_required')::boolean;
   -- Recheck the actor and target in the Auth transaction; no tenant or role mutation.
-  perform 1 from public.profiles p where p.user_id=actor and p.deleted_at is null
-    and p.role::text in ('super_admin','global_admin') for share;
-  if not found then raise exception 'ADMIN_PASSWORD_ASSIGNMENT_FORBIDDEN' using errcode='42501'; end if;
+  if assignment_scope = 'global' then
+    perform 1 from public.profiles p where p.user_id=actor and p.deleted_at is null
+      and p.role::text in ('super_admin','global_admin') for share;
+    if not found then raise exception 'ADMIN_PASSWORD_ASSIGNMENT_FORBIDDEN' using errcode='42501'; end if;
+  elsif assignment_scope = 'teacher' then
+    -- A school operator can only issue a mandatory temporary password for an
+    -- exclusive teacher identity. No optional rotation or global authority.
+    if not required then raise exception 'TEACHER_PASSWORD_ROTATION_REQUIRED' using errcode='42501'; end if;
+    perform 1 from public.profiles p where p.user_id=actor and p.deleted_at is null for share;
+    if not found then raise exception 'TEACHER_PASSWORD_ACTOR_INVALID' using errcode='42501'; end if;
+    perform 1 from public.escolas e where e.id=school and e.tenant_type='k12' for share;
+    if not found then raise exception 'TEACHER_PASSWORD_SCHOOL_INVALID' using errcode='42501'; end if;
+    perform 1 from public.escola_users e where e.user_id=actor and e.escola_id=school
+      and e.tenant_type='k12' and lower(trim(coalesce(e.papel,e.role))) in
+      ('admin','admin_escola','staff_admin','staff','administrador','gestor','admin_financeiro','admin_secretaria','admin_secretario') for share;
+    if not found then raise exception 'TEACHER_PASSWORD_ACTOR_FORBIDDEN' using errcode='42501'; end if;
+    perform 1 from public.profiles p where p.user_id=new.id and p.deleted_at is null
+      and p.role::text='professor' and p.escola_id=school
+      and coalesce(p.global_role,'guest') in ('','guest') for update;
+    if not found then raise exception 'TEACHER_PASSWORD_TARGET_INVALID' using errcode='42501'; end if;
+    perform 1 from public.teachers t where t.escola_id=school and t.profile_id=new.id for share;
+    if not found then raise exception 'TEACHER_PASSWORD_RECORD_INVALID' using errcode='42501'; end if;
+    perform 1 from public.escola_users e where e.user_id=new.id and e.escola_id=school
+      and e.tenant_type='k12' and e.papel='professor' for share;
+    if not found or exists(select 1 from public.escola_users e where e.user_id=new.id
+       and (e.escola_id is distinct from school or e.tenant_type is distinct from 'k12' or e.papel is distinct from 'professor'))
+       or new.email_confirmed_at is null or coalesce(new.banned_until>clock_timestamp(),false) then
+      raise exception 'TEACHER_PASSWORD_TARGET_NOT_EXCLUSIVE' using errcode='42501';
+    end if;
+  else
+    raise exception 'ADMIN_PASSWORD_ASSIGNMENT_SCOPE_INVALID' using errcode='42501';
+  end if;
   perform 1 from public.profiles p where p.user_id=new.id and p.deleted_at is null
     and p.role::text not in ('super_admin','global_admin','superadmin')
     and coalesce(p.global_role,'guest') in ('','guest') for share;
