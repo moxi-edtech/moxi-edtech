@@ -155,6 +155,11 @@ deny(http("/storage/v1/object/pautas_zip",token,{"prefixes":[zip_path]},method="
 assert binary_ok(object_http("/object/pautas_zip/"+zip_path,token))==zip_bytes
 # A bearer URL would outlive JWT/session revocation. This read path must not mint one.
 deny(http("/storage/v1/object/sign/pautas_zip/"+zip_path,token,{"expiresIn":3600}))
+deny(http("/storage/v1/object/sign/pautas_oficiais_fechadas/"+pdf_path,token,{"expiresIn":3600}))
+# Batch signing can return per-item failures in a successful HTTP envelope.
+code,signed=http("/storage/v1/object/sign/pautas_zip",token,{"paths":[zip_path],"expiresIn":3600})
+assert 400<=code<500 or (200<=code<300 and isinstance(signed,list) and len(signed)==1 and not signed[0].get("signedURL") and not signed[0].get("signedUrl") and not signed[0].get("signed_url")),("batch signing unexpectedly allowed",code)
+assert ok(http("/storage/v1/object/list/pautas_zip",token,{"prefix":f"{school}/{job['job_id']}","limit":10}))==[]
 for table,columns in (("alunos","numero_bi,responsavel_financeiro_nif"),("teachers","carga_contratual_minutos,numero_bi")):
  assert ok(http(f"/rest/v1/{table}?select={columns}",token,method="GET"))==[]
 assert ok(http(f"/rest/v1/profiles?select=telefone&user_id=neq.{actor}",token,method="GET"))==[]

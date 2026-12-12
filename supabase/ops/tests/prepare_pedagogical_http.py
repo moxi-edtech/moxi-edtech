@@ -23,7 +23,7 @@ def install_storage_owner(text):
     identity = subprocess.check_output(["docker", "inspect", "--format", "{{.Name}}", container], text=True).strip()
     if identity != "/" + container:
         raise RuntimeError("Unexpected disposable database container")
-    subprocess.run(["docker", "exec", "-i", container, "psql", "-U", "supabase_admin", "-d", "postgres", "-Xq", "-v", "ON_ERROR_STOP=1"], input=text, text=True, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["docker", "exec", "-i", container, "sh", "-ec", 'export PGPASSWORD="${POSTGRES_PASSWORD:?disposable database password missing}"; exec psql -w -U supabase_admin -d postgres -Xq -v ON_ERROR_STOP=1'], input=text, text=True, check=True, stdout=subprocess.DEVNULL)
 def read(path):return (root/path).read_text()
 assert subprocess.check_output(["psql",db,"-XAt","-c","SELECT to_regclass('public.escolas') IS NULL"],text=True).strip()=="t"
 s=read("supabase/tests/provas_pedagogicas_isolated_setup.sql")

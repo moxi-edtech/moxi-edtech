@@ -23,6 +23,17 @@ UNION ALL SELECT 'pautas_zip','00000000-0000-4000-8000-000000000002/foreign.zip'
 INSERT INTO public.teachers(id,escola_id,profile_id,carga_contratual_minutos,numero_bi) VALUES('d2000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003',2400,'PRIVATE');
 SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',true),set_config('test.sid','10000000-0000-4000-8000-000000000099',true),set_config('test.school','00000000-0000-4000-8000-000000000001',true);
 SET LOCAL ROLE authenticated;
+DO $operation$
+BEGIN
+ IF EXISTS(SELECT 1 FROM storage.objects) THEN RAISE EXCEPTION 'direct storage metadata read allowed'; END IF;
+ PERFORM set_config('test.storage_operation','object.sign',true);
+ IF EXISTS(SELECT 1 FROM storage.objects) THEN RAISE EXCEPTION 'signed URL authorization allowed'; END IF;
+ PERFORM set_config('test.storage_operation','object.list',true);
+ IF EXISTS(SELECT 1 FROM storage.objects) THEN RAISE EXCEPTION 'object listing allowed'; END IF;
+ PERFORM set_config('test.storage_operation','object.get_authenticated_info',true);
+ IF (SELECT count(*) FROM storage.objects)<>3 THEN RAISE EXCEPTION 'authorized object info denied'; END IF;
+ PERFORM set_config('test.storage_operation','object.get_authenticated',true);
+END $operation$;
 DO $read$
 DECLARE n integer;
 BEGIN
@@ -67,4 +78,4 @@ INSERT INTO storage.objects(bucket_id,name) VALUES('pautas_zip','00000000-0000-4
 DELETE FROM storage.objects WHERE name='00000000-0000-4000-8000-000000000001/legacy.zip';
 RESET ROLE;
 ROLLBACK;
-SELECT 'PASS approved artifact/agenda policies: registered reads only, raw PII fences intact, INSERT/UPDATE/DELETE denied, polo/session revocation, policy drift detection and legacy regression';
+SELECT 'PASS approved artifact/agenda policies: operation-aware registered reads only, raw PII fences intact, INSERT/UPDATE/DELETE denied, polo/session revocation, policy drift detection and legacy regression';

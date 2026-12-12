@@ -9,6 +9,7 @@ BEGIN
   AND polname='pedagogical_official_artifact_fence' AND NOT polpermissive AND polcmd='*'
   AND md5(pg_get_expr(polqual,polrelid))='e9982db79a393a5951d8c80e15185e81'
   AND md5(pg_get_expr(polwithcheck,polrelid))='e9982db79a393a5951d8c80e15185e81')
+ OR to_regprocedure('storage.allow_any_operation(text[])') IS NULL
  OR to_regprocedure('klasse_private.pedagogical_document_storage_scope(text,text)') IS NULL
  OR to_regprocedure('klasse_private.pedagogical_agenda_year_scope(uuid,uuid,boolean)') IS NULL
  OR EXISTS(SELECT 1 FROM pg_policy WHERE polname IN ('pedagogical_artifact_read_fence','pedagogical_artifact_insert_fence','pedagogical_artifact_update_fence','pedagogical_artifact_delete_fence','pedagogical_artifact_scoped_read','pedagogical_agenda_read_fence'))
@@ -18,7 +19,8 @@ END $preflight$;
 CREATE POLICY pedagogical_artifact_read_fence ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
  USING(bucket_id NOT IN ('pautas_zip','pautas_oficiais_fechadas')
  OR NOT klasse_private.is_pedagogical_principal()
- OR klasse_private.pedagogical_document_storage_scope(bucket_id,name));
+ OR (storage.allow_any_operation(ARRAY['object.get_authenticated','object.get_authenticated_info']::text[])
+     AND klasse_private.pedagogical_document_storage_scope(bucket_id,name)));
 CREATE POLICY pedagogical_artifact_insert_fence ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated
  WITH CHECK(bucket_id NOT IN ('pautas_zip','pautas_oficiais_fechadas') OR NOT klasse_private.is_pedagogical_principal());
 CREATE POLICY pedagogical_artifact_update_fence ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated
