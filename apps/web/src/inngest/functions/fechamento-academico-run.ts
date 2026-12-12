@@ -1,9 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { inngest } from "@/inngest/client";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { runFechamentoOrchestration, ESTADOS_FECHAMENTO } from "@/lib/secretaria/fechamentoAcademicoOrchestrator";
 import {
   FechamentoExecutionError,
+  assertClosureQueueWriterAvailable,
   resolveVerifiedClosureExecution,
   type FechamentoJobSnapshot,
 } from "@/lib/secretaria/fechamento-execution-contract";
@@ -53,6 +55,18 @@ export const fechamentoAcademicoRun = inngest.createFunction(
         throw new FechamentoExecutionError("A identidade do executor não foi confirmada.");
       }
 
+      // Re-evaluate the same live authority as POST/PATCH; the queue event is
+      // not a capability. The authenticated read below also enforces job scope.
+      const access = await authorizePedagogicalOperation(
+        supabase, escola_id, auth.user.id, "academic.close", EXECUTOR_ROLES,
+      );
+      if (!access.allowed) {
+        throw new FechamentoExecutionError("O executor não possui autorização nesta escola.");
+      }
+
+      assertClosureQueueWriterAvailable(access.pedagogical);
+      // Retain the exact pre-existing legacy role requirement; the shared
+      // guard may otherwise accept a composite or global role.
       const { data: hasRole, error: roleError } = await supabase.rpc("user_has_role_in_school", {
         p_escola_id: escola_id,
         p_roles: EXECUTOR_ROLES,
@@ -61,7 +75,7 @@ export const fechamentoAcademicoRun = inngest.createFunction(
         throw new FechamentoExecutionError("O executor não possui autorização nesta escola.");
       }
 
-      const { data: job, error: jobError } = await supabaseAdmin
+      const { data: job, error: jobError } = await supabase
         .from("fechamento_academico_jobs")
         .select("run_id,escola_id,executor_user_id,fechamento_tipo,estado,ano_letivo_id,periodo_letivo_id,turma_ids,matricula_ids,parametros")
         .eq("escola_id", escola_id).eq("run_id", run_id).maybeSingle();

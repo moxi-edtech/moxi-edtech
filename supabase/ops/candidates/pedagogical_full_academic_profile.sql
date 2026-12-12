@@ -15,6 +15,9 @@ DO $preflight$ BEGIN
  THEN RAISE EXCEPTION 'PEDAGOGICAL_FULL_PROFILE_BASELINE_CHANGED'; END IF;
  IF NOT klasse_private.pedagogical_read_boundary_ready() THEN
   RAISE EXCEPTION 'PEDAGOGICAL_PRIVATE_BOUNDARY_NOT_READY'; END IF;
+ -- Release stop: e662 accepted forged terminal state in disposable PG17.
+ -- Remove only with a trusted queue writer and verified negative/positive tests.
+ RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_QUEUE_INTEGRITY_UNVERIFIED';
 END $preflight$;
 CREATE OR REPLACE FUNCTION klasse_private.institutional_membership_authority(p_school uuid)
  RETURNS jsonb

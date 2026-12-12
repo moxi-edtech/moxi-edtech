@@ -6,7 +6,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
 import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { executarValidacoesFechamento } from "./validacoes/engine";
-import { approvedClosureCriticalKeys, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
+import { approvedClosureCriticalKeys, assertClosureQueueWriterAvailable, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
@@ -144,6 +144,7 @@ export async function POST(req: Request) {
 
     const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
     if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
+    assertClosureQueueWriterAvailable(access.pedagogical);
 
     // A MED calendar may be reconciled while its academic year is closed.
     // Closure is a write: never select a historical or another school's year.
@@ -339,6 +340,7 @@ export async function PATCH(req: Request) {
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
     const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
     if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
+    assertClosureQueueWriterAvailable(access.pedagogical);
     const { data: job } = await supabase.from("fechamento_academico_jobs")
       .select("*").eq("escola_id", escolaId).eq("run_id", payload.data.run_id).maybeSingle();
     if (!job) return NextResponse.json({ ok: false, error: "Não encontrado" }, { status: 404 });

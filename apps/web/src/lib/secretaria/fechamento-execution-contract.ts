@@ -16,6 +16,15 @@ export class FechamentoExecutionError extends Error {
   }
 }
 
+/** Fail closed until pedagogical queue metadata has a trusted writer.
+ * Academic business RPC authority must not become permission to fabricate
+ * queue completion through an authenticated PostgREST client. */
+export function assertClosureQueueWriterAvailable(pedagogical: boolean): void {
+  if (pedagogical) {
+    throw new FechamentoExecutionError("A escrita da fila pedagógica ainda não está homologada.");
+  }
+}
+
 export type FechamentoJobSnapshot = {
   run_id: string;
   escola_id: string;

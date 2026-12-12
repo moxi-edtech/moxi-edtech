@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   approvedClosureCriticalKeys,
   assertAuthorizedClosurePreflight,
+  assertClosureQueueWriterAvailable,
   closureCriticalKey,
   FechamentoExecutionError,
   resolveVerifiedClosureExecution,
@@ -154,4 +155,9 @@ test("Malformed stored exceptions must never authorize the worker", () => {
       parametros: { approved_critical_keys },
     }, request), FechamentoExecutionError);
   }
+});
+
+test("Pedagogical queue writes fail closed until the trusted writer is homologated", () => {
+  assert.throws(() => assertClosureQueueWriterAvailable(true), FechamentoExecutionError);
+  assert.doesNotThrow(() => assertClosureQueueWriterAvailable(false));
 });
