@@ -4,6 +4,131 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
+test('trimester closure never finalises enrolments or freezes annual history', async () => {
+ const calls=[];
+ const db={from:table=>{
+  calls.push(['from',table]); assert.ok(['fechamento_academico_jobs','fechamento_academico_job_steps','audit_logs'].includes(table));
+  const q={update:payload=>{calls.push(['update',payload]);return q;},eq:()=>q,select:()=>q,maybeSingle:async()=>({data:{run_id:'run'},error:null}),insert:async payload=>{calls.push(['insert',table,payload]);return {error:null};}};
+  return q;
+ },rpc:async(name,args)=>{calls.push(['rpc',name,args]);assert.equal(name,'fechar_periodo_academico');return {error:null};}};
+ const module=loader({
+  '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async()=>({ok:true,pendencias:[]})},
+  '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('annual cutover in trimester');}},
+  './closure-enrollments.server':{readClosureEnrollments:async()=>{throw Error('annual enrollment read in trimester');}},
+ })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+ const result=await module.runFechamentoOrchestration({supabase:db,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_trimestre',anoLetivoId:'year',periodoLetivoId:'period',turmaIds:['class'],matriculaIds:[]});
+ assert.equal(result.failed,false);
+ assert.equal(calls.filter(c=>c[0]==='rpc').length,1);
+ assert.ok(calls.some(c=>c[0]==='update'&&c[1].estado==='DONE'));
+ assert.ok(!calls.some(c=>c[0]==='update'&&c[1].estado==='FINALIZING_ENROLLMENTS'));
+ db.from=()=>({update:()=>({eq(){return this;},select(){return this;},maybeSingle:async()=>({data:null,error:{code:'42501'}})})});
+ await assert.rejects(module.setJobState(db,{runId:'run',escolaId:school},'DONE'),e=>e.code==='42501');
+});
+test('trusted trimester uses only actor business RPCs and separate machine metadata',async()=>{
+ const events=[];
+ const db={from:()=>{throw Error('actor must not write queue or audit metadata')},rpc:async(name)=>{
+   assert.equal(name,'fechar_periodo_academico');events.push('writer');return {error:null};
+ }};
+ const queue={setState:async state=>events.push('state:'+state),step:async step=>events.push('step:'+step.etapa+':'+step.status)};
+ const module=loader({
+  '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async()=>({ok:true,pendencias:[]})},
+  '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('annual cutover in trimester');}},
+  './closure-enrollments.server':{readClosureEnrollments:async()=>{throw Error('annual enrollment read in trimester');}},
+ })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+ await module.runFechamentoOrchestration({supabase:db,queue,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_trimestre',anoLetivoId:'year',periodoLetivoId:'period',turmaIds:['class'],matriculaIds:[]});
+ assert.deepEqual(events,['state:CLOSING_PERIOD','step:CLOSING_PERIOD:STARTED','writer','step:CLOSING_PERIOD:DONE','state:DONE']);
+});
+test('trusted annual orchestrator executes finalization, history, freeze and cutover in order; partial failures stop',async()=>{
+ for(const fail of [false,true]){
+  const events=[];
+  const db={from:table=>{
+   assert.equal(table,'anos_letivos');const q={select:()=>q,eq:()=>q,single:async()=>({data:{ano:2024,ativo:true}}),maybeSingle:async()=>({data:{id:'next',ano:2025,ativo:false,arquivado_em:null}})};return q;
+  },rpc:async(name,args)=>{
+   events.push(name);
+   if(name==='academic_year_transition_is_released')return {data:true};
+   if(name==='finalizar_matricula_blindada')return {data:{ok:!(fail&&args.p_matricula_id==='m2'),status:fail&&args.p_matricula_id==='m2'?'incompleto':'concluido'}};
+   if(name==='gerar_historico_anual'||name==='historico_set_snapshot_state')return {error:null};
+   if(name==='cutover_ano_letivo_v3')return {data:{ok:true}};
+   throw Error('unexpected academic RPC '+name);
+  }};
+  const queue={setState:async state=>events.push('state:'+state),step:async step=>events.push('step:'+step.etapa+':'+step.status)};
+  const module=loader({
+   '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async p=>{assert.equal(p.strict,true);return {ok:true,pendencias:[]}}},
+   '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('unexpected post-2025 calendar fixture');}},
+   './closure-enrollments.server':{readClosureEnrollments:async()=>[{id:'m1'},{id:'m2'}]},
+  })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+  const result=await module.runFechamentoOrchestration({supabase:db,queue,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_ano',anoLetivoId:'year',turmaIds:['class'],matriculaIds:[]});
+  assert.equal(result.failed,fail);
+  if(fail){assert.ok(events.includes('state:FAILED'));assert.ok(!events.includes('gerar_historico_anual'));assert.ok(!events.includes('cutover_ano_letivo_v3'));}
+  else{
+   assert.deepEqual(events.filter(x=>!x.startsWith('state:')&&!x.startsWith('step:')),['academic_year_transition_is_released','finalizar_matricula_blindada','finalizar_matricula_blindada','gerar_historico_anual','gerar_historico_anual','historico_set_snapshot_state','cutover_ano_letivo_v3']);
+   assert.equal(events.at(-1),'state:DONE');
+  }
+ }
+});
+test('closing enrollment reads use the private paginated projection and reject inconsistent scope', async () => {
+ const old=process.env.KLASSE_INSTITUTIONAL_PORTAL;process.env.KLASSE_INSTITUTIONAL_PORTAL='true';
+ try{
+  const c=client('diretor_pedagogico',['classes.read','teachers.read','teachers.assign','grades.read','attendance.read','academic.close']);
+  const original=c.rpc;let bad=false;const pages=[];
+  c.rpc=async(name,args)=>{
+   if(name!=='klasse_pedagogical_closure_enrollments_v1')return original(name,args);
+   pages.push(args);
+   return {error:null,data:Array.from({length:args.p_offset===0?50:3},(_,i)=>({id:String(args.p_offset+i),aluno_id:'student',turma_id:'class',status:'ativo',session_id:bad?'other':'year',ano_letivo:2026}))};
+  };
+  const read=loader()('lib/secretaria/closure-enrollments.server.ts').readClosureEnrollments;
+  assert.equal((await read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']})).length,53);
+  assert.deepEqual(pages.map(p=>[p.p_offset,p.p_limit]),[[0,50],[50,50]]);
+  bad=true;await assert.rejects(read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']}),/âmbito inconsistente/);
+  bad=false;c.state.revoked=true;await assert.rejects(read(c,{escolaId:school,anoLetivoId:'year',turmaIds:['class']}),/autoridade académica/);
+ }finally{if(old===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=old;}
+});
+test('exam capabilities enable canonical authorship/distribution and revoke immediately', async () => {
+  const old = process.env.KLASSE_INSTITUTIONAL_PORTAL;
+  process.env.KLASSE_INSTITUTIONAL_PORTAL = 'true';
+  try {
+    const extras = ['exams.read','exams.review','exams.approve'];
+    const c = client('diretor_pedagogico', extras);
+    c.from = table => {
+      assert.equal(table, 'escola_users');
+      const q = {select:()=>q,eq:()=>q,in:()=>q,limit:async()=>({data:[{papel:c.state.role}],error:null})};
+      return q;
+    };
+    const access = loader({
+      '@/lib/supabaseServer': {supabaseServerTyped:async()=>c},
+      '@/lib/tenant/resolveEscolaIdForUser': {resolveEscolaIdForUser:async(_db,uid,requested)=>uid===actor&&requested===school?school:null},
+    })('lib/provas/access.ts').provaAccess;
+    const review = await access(school);
+    assert.deepEqual([review.ok,review.author,review.distribute,review.reviewOnly],[true,false,false,true]);
+    extras.push('classes.read','teachers.read','teachers.assign','exams.author','exams.distribute','exams.print');
+    const full = await access(school);
+    assert.deepEqual([full.ok,full.author,full.distribute,full.reviewOnly],[true,true,true,false]);
+    c.state.revoked=true;
+    assert.equal((await access(school)).ok,false);
+    assert.equal((await access('00000000-0000-4000-8000-000000000002')).ok,false);
+    c.state.revoked=false; extras.splice(extras.indexOf('exams.print'),1);
+    assert.equal((await access(school)).ok,false,'incomplete authoring bundle is not authority');
+  } finally { if(old===undefined)delete process.env.KLASSE_INSTITUTIONAL_PORTAL;else process.env.KLASSE_INSTITUTIONAL_PORTAL=old; }
+});
+test('the proposed institutional bundle covers every current academic dashboard area without finance or access management', () => {
+  const sql=fs.readFileSync(path.resolve(src,'../../../supabase/ops/candidates/pedagogical_full_academic_profile.sql'),'utf8');
+  const match=sql.match(/WHEN 'diretor_pedagogico' THEN[\s\S]*?v_caps := ARRAY\[([^\]]+)\];/);
+  assert.ok(match);
+  const capabilities=[...match[1].matchAll(/'([^']+)'/g)].map(x=>x[1]);
+  const parse=loader()('lib/institutional-access/authority-contract.ts').parseInstitutionalAuthority;
+  const a=parse({user_id:actor,school_id:school,membership_role:'diretor_pedagogico',portal:'operacoes',capabilities,approved_route_templates:[]},actor,school);
+  assert.ok(a);
+  const routes=loader()('lib/institutional-access/director-routes.ts');
+  for(const area of ['dashboard','alunos','turmas','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
+    assert.equal(routes.canAccessDirectorArea(a,area),true,area);
+  const nav=routes.pedagogicalNavigation(a,school,actor,true);
+  assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
+  const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
+  for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])
+    assert.ok(labels.includes(label),label);
+  for(const label of ['Financeiro','Matrículas','Acessos ao Portal','Funcionários','Subscrição'])
+    assert.ok(!labels.includes(label),label);
+});
 
 function loader(overrides = {}) {
   const cache = new Map();
@@ -592,4 +717,37 @@ test('missing job metadata RPC fails closed without raw table fallback',()=>port
  const status=api(c,'app/api/secretaria/documentos-oficiais/lote/[id]/status/route.ts',docOverrides);
  assert.equal((await status.GET(new Request('https://example.invalid/api/status'),{params:Promise.resolve({id:actor})})).status,503);
  assert.ok(!c.calls.some(([m,t])=>m==='from'&&['pautas_lote_jobs','pautas_lote_itens'].includes(t)));
+}));
+
+test('daily lessons use the live attendance competence and class RLS scope before paging',()=>portalEnabled(async()=>{
+  for(const [role,caps,expected] of [
+    ['diretor_pedagogico',[...oldPedagogicalCaps,'students.read','attendance.read'],200],
+    ['diretor_pedagogico',[],403],
+    ['admin_financeiro',[],200],
+  ]){
+    const c=client(role,caps),reads=[];
+    c.from=table=>{
+      const calls=[];reads.push({table,calls});
+      const q={};
+      for(const method of ['select','eq','is','order','limit'])q[method]=(...args)=>{calls.push([method,...args]);return q;};
+      q.maybeSingle=async()=>({data:{id:'year'},error:null});
+      q.then=(resolve,reject)=>Promise.resolve({data:[],error:null}).then(resolve,reject);
+      return q;
+    };
+    const route=loader({
+      '@/lib/supabaseServer':{supabaseServerTyped:async()=>c},
+      '@/lib/tenant/resolveEscolaIdForUser':{resolveEscolaIdForUser:async()=>school},
+    })('app/api/secretaria/aulas/route.ts');
+    const response=await route.GET(new Request('http://localhost/api/secretaria/aulas?data=2026-12-12'));
+    assert.equal(response.status,expected);
+    if(expected===403){assert.deepEqual(reads,[]);continue;}
+    assert.equal((await response.json()).ok,true);
+    const lessons=reads.find(x=>x.table==='aulas');
+    const projection=lessons.calls.find(x=>x[0]==='select')[1];
+    assert.doesNotMatch(projection,/numero_bi|carga_contratual|telefone|email/);
+    if(role==='diretor_pedagogico'){
+      assert.match(projection,/turma_disciplinas!inner\(turma_id,turmas!inner/);
+      for(const column of ['turma_disciplinas.escola_id','turma_disciplinas.turmas.escola_id','turma_disciplinas.turmas.session_id','turma_disciplinas.turmas.ano_letivo_id'])assert.ok(lessons.calls.some(x=>x[0]==='eq'&&x[1]===column),column);
+    }else assert.doesNotMatch(projection,/!inner/);
+  }
 }));

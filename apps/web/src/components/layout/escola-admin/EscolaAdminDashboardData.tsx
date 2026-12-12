@@ -1,7 +1,8 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
 
-import { CalendarClock, ClipboardCheck, FileText, Library } from "lucide-react";
+import {academicDashboardLinks} from "./academic-dashboard-actions";
+import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
 
 import { requireRoleInSchool } from "@/lib/authz";
 import AcademicDashboardMetrics from "./AcademicDashboardMetrics";
@@ -163,18 +164,14 @@ export default async function EscolaAdminDashboardData({
       const stats:KpiStats=available&&raw?{alunos:raw.alunos_ativos!,turmas:raw.turmas_total!,professores:raw.professores_total!,avaliacoes:raw.avaliacoes_total!}:emptyKpis;
       const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number" || !Number.isSafeInteger(pending.data.pendentes_total) || pending.data.pendentes_total<0
         ? null : pending.data.pendentes_total;
-      const academicLinks = [
-        { label: "Currículos", description: "Cursos, classes e disciplinas", href: "/admin/configuracoes/turmas", icon: Library },
-        { label: "Horários", description: "Organização das aulas", href: "/horarios/quadro", icon: CalendarClock },
-        { label: "Gestão de notas", description: "Registos e acompanhamento", href: "/admin/notas", icon: ClipboardCheck },
-        { label: "Central de provas", description: "Consultar e preparar provas", href: "/admin/provas", icon: FileText },
-      ];
+      const academicLinks = academicDashboardLinks(escolaId);
       return <PedagogicalDashboardPresentation
         description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
         estado={isEstadoVital(estado)?estado:null}
         calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
         metrics={<AcademicDashboardMetrics counts={available?stats:null} scope={validId+":"+access.user.id+":"+(activeYear.data?.id??"")} links={{turmas:`/escola/${escolaId}/admin/turmas`,alunos:`/escola/${escolaId}/admin/alunos`,professores:`/escola/${escolaId}/admin/professores`,avaliacoes:`/escola/${escolaId}/admin/notas`}}/>}
-        links={academicLinks.map(link=>({...link,href:`/escola/${escolaId}${link.href}`}))}
+        links={academicLinks}
+        activity={<OperacoesPainelHub escolaId={validId} academicOnly/>}
         pending={[{key:"turmas",count:pendingCount,label:"Turmas pendentes",description:"Aguardam regularização",href:`/escola/${escolaId}/admin/turmas?status=pendente`}]}/>;
     }
 

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -12,21 +13,34 @@ export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const requestedSchool=new URL(req.url).searchParams.get("escola_id");
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, requestedSchool ?? undefined);
+  if(requestedSchool && escolaId!==requestedSchool)return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
   if (!escolaId) return NextResponse.json({ ok: true, items: [], summary: {} });
-  const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
-  if (authz.error) return authz.error;
+  const operation = await authorizePedagogicalOperation(supabase, escolaId, auth.user.id, "attendance.read", ROLES);
+  if (!operation.allowed) return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
+  const year = operation.pedagogical ? await supabase.from("anos_letivos").select("id").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle() : null;
+  if (year?.error) return NextResponse.json({ok:false,error:"Ano lectivo indisponível."},{status:503});
+  if (operation.pedagogical && !year?.data) return NextResponse.json({ok:true,items:[],summary:{}});
+  const canReadPlans = !operation.pedagogical || await hasPedagogicalCapability(supabase,escolaId,"lessons.review",auth.user.id);
 
   const params = new URL(req.url).searchParams;
   const data = params.get("data") ?? new Date().toISOString().slice(0, 10);
   const status = params.get("status");
   let query = supabase
     .from("aulas")
-    .select("id, turma_disciplina_id, data, slot_id, professor_id, inicio_previsto, fim_previsto, inicio_real, fim_real, status, resumo, observacoes, conteudo, created_at")
+    .select("id, turma_disciplina_id, data, slot_id, professor_id, inicio_previsto, fim_previsto, inicio_real, fim_real, status, resumo, observacoes, conteudo, created_at"+(operation.pedagogical?",turma_disciplinas!inner(turma_id,turmas!inner(id,session_id,ano_letivo_id))":""))
     .eq("escola_id", escolaId)
     .eq("data", data)
-    .order("inicio_previsto", { ascending: true, nullsFirst: false })
+    .order("inicio_previsto", { ascending: true, nullsFirst: false }).order("id")
     .limit(200);
+  // Inner joins retain only classes visible through the canonical class RLS.
+  // Apply school/year and polo restrictions before the database limit.
+  if (operation.pedagogical) query=query
+    .eq("turma_disciplinas.escola_id",escolaId)
+    .eq("turma_disciplinas.turmas.escola_id",escolaId)
+    .eq("turma_disciplinas.turmas.session_id",year!.data!.id)
+    .eq("turma_disciplinas.turmas.ano_letivo_id",year!.data!.id);
   if (status) query = query.eq("status", status);
   const { data: aulas, error } = await query;
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
@@ -61,13 +75,14 @@ export async function GET(req: Request) {
   const items: Array<Record<string, any>> = rows.map((row) => {
     const td = tdMap.get(row.turma_disciplina_id);
     const disciplinaId = td ? matrizMap.get(td.curso_matriz_id) : null;
-    return { ...row, turma_id: td?.turma_id ?? null, turma_nome: td ? turmaMap.get(td.turma_id) ?? null : null, disciplina_id: disciplinaId, disciplina_nome: disciplinaId ? disciplinaMap.get(disciplinaId) ?? null : null, professor_nome: row.professor_id ? professorMap.get(row.professor_id) ?? null : null };
+    const projectedRow={...row};delete projectedRow.turma_disciplinas;
+    return { ...projectedRow, turma_id: td?.turma_id ?? null, turma_nome: td ? turmaMap.get(td.turma_id) ?? null : null, disciplina_id: disciplinaId, disciplina_nome: disciplinaId ? disciplinaMap.get(disciplinaId) ?? null : null, professor_nome: row.professor_id ? professorMap.get(row.professor_id) ?? null : null };
   });
   const aulaIds = items.map((item) => item.id).filter(Boolean);
   const { data: frequencias } = aulaIds.length
     ? await supabase.from("frequencias").select("aula_id, status").eq("escola_id", escolaId).in("aula_id", aulaIds).limit(1000)
     : { data: [] };
-  const { data: planos } = aulaIds.length
+  const { data: planos } = canReadPlans && aulaIds.length
     ? await supabase.from("planos_aula").select("aula_id, status, tema").eq("escola_id", escolaId).in("aula_id", aulaIds).order("updated_at", { ascending: false }).limit(200)
     : { data: [] };
   const attendanceMap = new Map<string, { presentes: number; faltas: number; atrasos: number; total: number }>();
@@ -84,7 +99,7 @@ export async function GET(req: Request) {
   for (const row of planos ?? []) if (row.aula_id && !planMap.has(row.aula_id)) planMap.set(row.aula_id, { status: row.status, tema: row.tema });
   for (const item of items) {
     item.presencas = attendanceMap.get(item.id) ?? { presentes: 0, faltas: 0, atrasos: 0, total: 0 };
-    item.plano_aula = planMap.get(item.id) ?? null;
+    item.plano_aula = canReadPlans ? planMap.get(item.id) ?? null : undefined;
   }
   const summary = items.reduce((acc, item) => { acc[item.status] = (acc[item.status] ?? 0) + 1; return acc; }, {} as Record<string, number>);
   return NextResponse.json({ ok: true, data, items, summary });

@@ -57,8 +57,8 @@ function formatStatus(status: string | null) {
   return statusConfig[status ?? ""] ?? { label: status ?? "Sem status", className: "bg-muted text-foreground/80", icon: Clock3 };
 }
 
-export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string }) {
-  const supabase = useMemo(() => createClient(), []);
+export default function AulasOperacionaisPanel({ escolaId, pollOnly=false }: { escolaId: string; pollOnly?:boolean }) {
+  const supabase = useMemo(() => pollOnly ? null : createClient(), [pollOnly]);
   const [items, setItems] = useState<AulaItem[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -79,7 +79,7 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
     const deadline = window.setTimeout(() => controller.abort(), 15_000);
     if (!silent) setRefreshing(true);
     try {
-      const response = await fetch(`/api/secretaria/aulas?data=${data}`, { cache: "no-store", signal: controller.signal });
+      const response = await fetch(`/api/secretaria/aulas?data=${data}&escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store", signal: controller.signal });
       const payload = (await response.json()) as AulaResponse;
       if (!response.ok || !payload.ok) throw new Error("Não foi possível carregar as aulas de hoje.");
       if (inFlight.current !== controller || controller.signal.aborted) return;
@@ -97,7 +97,7 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
         setRefreshing(false);
       }
     }
-  }, [data]);
+  }, [data, escolaId]);
 
   const handleRealtime = useCallback(() => {
     const now = Date.now();
@@ -116,7 +116,7 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
   }, [fetchAulas, pageVisible, escolaId]);
 
   useEffect(() => {
-    if (!REALTIME_ENABLED || !pageVisible || !escolaId) {
+    if (pollOnly || !supabase || !REALTIME_ENABLED || !pageVisible || !escolaId) {
       setRealtimeState("polling");
       return;
     }
@@ -140,7 +140,7 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setRealtimeState("polling");
       });
     return () => { disposed = true; void supabase.removeChannel(channel); };
-  }, [escolaId, handleRealtime, supabase, pageVisible]);
+  }, [escolaId, handleRealtime, supabase, pageVisible, pollOnly]);
 
   useEffect(() => {
     if (!pageVisible) return;
@@ -215,7 +215,7 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
               <div className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${status.className}`}><StatusIcon className="h-3.5 w-3.5" />{status.label}</div>
               <div className="min-w-[170px] text-[11px] text-muted-foreground">
                 {aula.presencas?.total ? <p><span className="font-bold text-emerald-700">{aula.presencas.presentes} presentes</span> · <span className="font-bold text-rose-700">{aula.presencas.faltas} faltas</span>{aula.presencas.atrasos ? ` · ${aula.presencas.atrasos} atrasos` : ""}</p> : <p>Chamada pendente</p>}
-                <p className="mt-0.5">Plano: {aula.plano_aula ? `${aula.plano_aula.status}${aula.plano_aula.tema ? ` · ${aula.plano_aula.tema}` : ""}` : "não associado"}</p>
+                <p className="mt-0.5">Plano: {aula.plano_aula === undefined ? "indisponível" : aula.plano_aula ? `${aula.plano_aula.status}${aula.plano_aula.tema ? ` · ${aula.plano_aula.tema}` : ""}` : "não associado"}</p>
               </div>
               {aula.status === "finalizada" ? <Link href={`/escola/${escolaId}/operacoes/aulas/${aula.id}`} className="text-xs font-bold text-emerald hover:underline">Ver relatório</Link> : <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Users className="h-3.5 w-3.5" /> Operacional</span>}
             </div>;

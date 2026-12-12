@@ -32,6 +32,8 @@ import { useSharedAcademicActions } from "../klasse/useAcademicActionSummary";
 
 type Props = {
   escolaId: string;
+  academicOnly?: boolean;
+  academicPanels?: {planos:boolean;reabertura:boolean;aulas?:boolean};
   operationalSnapshot?: OperationalSnapshot;
   charts?: DashboardCharts;
   /** Mostra apenas a fila de decisões, sem replicar os restantes KPIs. */
@@ -48,13 +50,13 @@ type PainelId = "aulas" | "planos" | "reabertura" | "foco" | "graficos";
 
 export default function OperacoesPainelHub(props: Props) {
   const shared = useSharedAcademicActions();
-  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
+  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${Boolean(props.academicOnly)}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
 }
 
-function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
+function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, academicOnly = false, academicPanels, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen, escolaId });
+  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen, escolaId, academicOnly, academicPanels });
   const sharedAcademic = useSharedAcademicActions();
   const academicScope = sharedAcademic?.managed && sharedAcademic.counts && (sharedAcademic.counts.escolaId === escolaId || sharedAcademic.school === escolaId) ? sharedAcademic.counts : null;
   const [aberto, setAberto] = useState<PainelId | null>(null);
@@ -101,15 +103,16 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
     },
   ];
 
+  if (academicOnly && academicPanels && !academicPanels.planos && !academicPanels.reabertura && academicPanels.aulas===false) return null;
   if (onlyReopen && !authorized) return null;
 
   const embeddedReopen = onlyReopen && inlineReopen;
 
   return (
-    <section aria-label={onlyReopen ? "Solicitações académicas" : "Operação"} className={embeddedReopen ? "min-w-0" : afterCounters ? "operations-dashboard-flow min-w-0" : "space-y-5 min-[1700px]:space-y-8"}>
+    <section aria-label={academicOnly ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"} className={embeddedReopen ? "min-w-0" : afterCounters ? "operations-dashboard-flow min-w-0" : "space-y-5 min-[1700px]:space-y-8"}>
       <div>
         {!embeddedReopen && <div className="flex flex-wrap items-center justify-between gap-3">
-          {afterCounters ? <h2 className="text-base font-semibold text-foreground">Acompanhamento diário</h2> : <SecaoLabel>{onlyReopen ? "Solicitações académicas" : "Operação"}</SecaoLabel>}
+          {afterCounters ? <h2 className="text-base font-semibold text-foreground">Acompanhamento diário</h2> : <SecaoLabel>{academicOnly ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"}</SecaoLabel>}
           <div className="flex items-center gap-2">
             {operationalSnapshot && !onlyReopen && (
               <button
@@ -171,7 +174,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         )}
       </div>
 
-      {!onlyReopen && (<>
+      {!onlyReopen && !academicOnly && (<>
       {afterCounters}
       <div>
         {afterCounters ? <h2 className="text-base font-semibold text-foreground">Financeiro</h2> : <SecaoLabel>Financeiro</SecaoLabel>}
@@ -221,7 +224,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Aulas de hoje"
         description="Acompanhamento académico do dia em tempo real"
       >
-        <AulasOperacionaisPanel escolaId={escolaId} />
+        {aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} pollOnly={academicOnly} />}
       </ModalShell>
 
       <ModalShell

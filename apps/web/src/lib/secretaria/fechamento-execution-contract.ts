@@ -16,6 +16,35 @@ export class FechamentoExecutionError extends Error {
   }
 }
 
+export const TRUSTED_CLOSURE_AUTHORITY = "pedagogical_worker_v1";
+
+/** Stored metadata, not the event or current UI, identifies the trusted lane. */
+export function isTrustedClosureJob(params: unknown): boolean {
+  return !!params && typeof params === "object" && !Array.isArray(params) &&
+    (params as Record<string, unknown>).queue_authority === TRUSTED_CLOSURE_AUTHORITY;
+}
+
+/** The current uniqueness key is school-wide, and exceptions are not a
+ * reservation permission. A privileged exception workflow stays separate. */
+export function assertTrustedClosureRequest(request: {
+  async: boolean;
+  enrollmentCount: number;
+  criticalOverride: boolean;
+  reopenedOverride: boolean;
+}): void {
+  if (!request.async || request.enrollmentCount || request.criticalOverride || request.reopenedOverride) {
+    throw new FechamentoExecutionError("O fecho pedagógico exige execução em fila, âmbito escolar integral e ausência de excepções.");
+  }
+}
+
+export function parseTrustedClosureReservation(value: unknown): {run_id:string;estado:string;dispatch:boolean} {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new FechamentoExecutionError("Reserva académica inválida.");
+  const v=value as Record<string,unknown>;
+  if (typeof v.run_id !== "string" || typeof v.estado !== "string" || typeof v.dispatch !== "boolean" ||
+      (v.dispatch && v.estado !== "PENDING_VALIDATION")) throw new FechamentoExecutionError("Reserva académica inválida.");
+  return {run_id:v.run_id,estado:v.estado,dispatch:v.dispatch};
+}
+
 export type FechamentoJobSnapshot = {
   run_id: string;
   escola_id: string;
@@ -115,6 +144,11 @@ export function resolveVerifiedClosureExecution(
     job.parametros && typeof job.parametros === "object" && !Array.isArray(job.parametros)
       ? job.parametros as FechamentoStoredParameters
       : {};
+  if (isTrustedClosureJob(params) && ((job.turma_ids?.length ?? 0) < 1 || (job.turma_ids?.length ?? 0) > 1000 || new Set(job.turma_ids ?? []).size !== job.turma_ids?.length || (job.matricula_ids?.length ?? 0) !== 0 ||
+      params.permitir_reaberto_override !== false || !Array.isArray(params.approved_critical_keys) ||
+      params.approved_critical_keys.length !== 0)) {
+    throw new FechamentoExecutionError("O contrato da reserva pedagógica é inválido.");
+  }
   if (params.approved_critical_keys !== undefined &&
       (!Array.isArray(params.approved_critical_keys) ||
         params.approved_critical_keys.some((value) => typeof value !== "string"))) {

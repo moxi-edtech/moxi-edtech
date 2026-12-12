@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { executarValidacoesFechamento } from "../validacoes/engine";
@@ -27,7 +27,8 @@ export async function GET(req: Request) {
 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
-    const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola"]);
+    const authz = await authorizePedagogicalOperation(supabase as any, escolaId, user.id, "academic.close",
+      ["admin","admin_escola","staff_admin","admin_financeiro","diretor"]);
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
