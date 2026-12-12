@@ -220,6 +220,8 @@ function ListaUsuarios() {
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   const handleEdit = (u: Usuario) => {
+    if (saving) return;
+    setErro(null);
     setEditingId(u.id);
     setEditForm({ 
       nome: u.nome, email: u.email, telefone: u.telefone,
@@ -230,34 +232,62 @@ function ListaUsuarios() {
   };
 
   const handleSave = async (uid: string) => {
+    if (saving) return;
+    const original = usuarios.find(u => u.id === uid);
+    if (!original || editingId !== uid) return;
     try {
       setSaving(uid);
-      const updates: Partial<Usuario> = { ...editForm };
-
-      if (updates.escola_id) {
-        if (!updates.papel_escola && updates.role) {
-          updates.papel_escola = updates.role;
-        }
-        delete (updates as Partial<Usuario>).role;
+      setErro(null);
+      const updates: Partial<Usuario> = {};
+      if (editForm.nome !== undefined && editForm.nome !== original.nome) updates.nome = editForm.nome;
+      if (editForm.email !== undefined && editForm.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) updates.email = editForm.email.trim().toLowerCase();
+      if (editForm.telefone !== undefined && editForm.telefone !== original.telefone) updates.telefone = editForm.telefone;
+      const nextSchool = editForm.escola_id || null;
+      const nextPapel = editForm.papel_escola || null;
+      if (nextSchool !== original.escola_id) {
+        updates.escola_id = nextSchool;
+        if (nextSchool) updates.papel_escola = nextPapel || editForm.role || null;
+      } else if (nextSchool && nextPapel !== original.papel_escola) {
+        updates.papel_escola = nextPapel;
+      }
+      if (!nextSchool && editForm.role !== undefined && editForm.role !== original.role) updates.role = editForm.role;
+      if (!Object.keys(updates).length) {
+        setEditingId(null);
+        success("Nenhuma alteração necessária.");
+        return;
       }
       const res = await fetch("/api/super-admin/users/update", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: uid, updates }),
+        cache: "no-store",
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) throw new Error(json?.error || "Falha ao gravar.");
-      
-      setUsuarios(prev => prev.map(u => {
-        if (u.id !== uid) return u;
-        const eid = editForm.escola_id !== undefined ? editForm.escola_id : u.escola_id;
-        return { 
-          ...u, ...editForm, escola_id: eid,
-          escola_nome: eid ? escolas.find(e => e.id === eid)?.nome ?? null : null 
-        };
-      }));
+      if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a gravação. Tente novamente.");
+
       setEditingId(null);
+      // Refresh from the canonical reader; never replace the stored record with the draft.
+      if (workspace) workspace.markChanged();
+      else {
+        const response = await fetch("/api/super-admin/users/list", { cache: "no-store" });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(result?.items)) {
+          notifyError("Alteração guardada, mas a lista não foi actualizada. Actualize a página.");
+          return;
+        }
+        const saved = (result.items as Usuario[]).find(u => u.id === uid);
+        if (!saved) {
+          notifyError("Alteração guardada, mas o utilizador não foi encontrado na lista. Actualize a página.");
+          return;
+        }
+        setUsuarios(prev => prev.map(u => u.id === uid ? {
+          ...saved, escola_nome: saved.escola_nome ?? escolas.find(e => e.id === saved.escola_id)?.nome ?? null,
+        } : u));
+      }
+      success("Utilizador actualizado", "As alterações foram guardadas.");
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro ao guardar.");
+      const message = e instanceof Error ? e.message : "Erro ao guardar.";
+      setErro(message);
+      notifyError(message);
     } finally { setSaving(null); }
   };
 
@@ -305,20 +335,22 @@ function ListaUsuarios() {
   };
 
   const handleResendInvite = async (u: Usuario) => {
+    if (saving) return;
     try {
+      setErro(null);
       setSaving(u.id);
       const res = await fetch("/api/super-admin/users/resend-invite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: u.id, mode: "credentials" }),
+        body: JSON.stringify({ userId: u.id, mode: "recovery" }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao reenviar convite.");
+      if (!res.ok || json?.ok !== true || json?.emailStatus?.ok !== true) {
+        throw new Error(json?.error || "Falha ao solicitar o link.");
       }
-      success(`Credenciais reenviadas para ${u.email}.`);
+      success(`Link solicitado para ${u.email}.`, "Pedido aceite pelo serviço de autenticação. A entrega ainda não está confirmada.");
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Erro ao reenviar convite.";
+      const message = e instanceof Error ? e.message : "Erro ao solicitar o link.";
       setErro(message);
       notifyError(message);
     } finally {
@@ -365,7 +397,7 @@ function ListaUsuarios() {
       <div className="min-w-0 py-4">
         
         {erro && (
-          <div className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-foreground text-sm font-geist">
+          <div role="alert" className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-foreground text-sm font-geist">
             <Shield className="w-5 h-5 flex-shrink-0" />
             <p>{erro}</p>
           </div>
@@ -499,7 +531,7 @@ function ListaUsuarios() {
                       <td className="py-4 px-6 text-right">
                         {isEditing ? (
                           <div className="flex justify-end gap-2">
-                            <button onClick={() => setEditingId(null)} className="px-4 py-2 rounded-xl bg-card border border-border text-foreground/80 text-xs font-semibold hover:bg-muted transition-colors shadow-sm">
+                            <button onClick={() => setEditingId(null)} disabled={isSaving} className="px-4 py-2 rounded-xl bg-card border border-border text-foreground/80 text-xs font-semibold hover:bg-muted transition-colors shadow-sm">
                               Cancelar
                             </button>
                             <button onClick={() => handleSave(u.id)} disabled={isSaving} className="flex items-center gap-1 px-4 py-2 rounded-xl bg-amber text-amber-900 text-xs font-bold hover:brightness-95 transition-colors shadow-sm disabled:opacity-50">
@@ -516,9 +548,9 @@ function ListaUsuarios() {
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
-                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
+                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Enviar link para definir senha">
                               <Mail className="w-4 h-4" />
-                              <span className="hidden md:inline text-xs font-semibold">Reenviar</span>
+                              <span className="text-xs font-semibold">{isSaving ? "A solicitar..." : "Enviar link"}</span>
                             </button>
                             <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
                               <Trash2 className="w-4 h-4" />
