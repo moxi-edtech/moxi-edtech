@@ -66,7 +66,8 @@ def identity(school,role):
 
 school,other=[str(uuid.uuid4()) for _ in range(2)]
 sql(f"insert into public.escolas(id,nome,slug) values('{school}','Synthetic school','synthetic-teacher-reset'),('{other}','Other school','synthetic-other')")
-actor,actor_email,actor_pw=identity(school,"admin_financeiro")
+actor,actor_email,actor_pw=identity(school,"admin_secretaria")
+_,clerk_email,clerk_pw=identity(school,"secretaria")
 teacher,email,pw=identity(school,"professor")
 outsider,_,_=identity(other,"professor")
 code,operator=login(actor_email,actor_pw)
@@ -74,8 +75,14 @@ assert code==200,("operator login",code)
 code,old=login(email,pw)
 assert code==200,("teacher initial login",code)
 def reset_path(school_id,user_id): return f"/api/escolas/{school_id}/professores/{user_id}/reset-password"
-code,_,_=app_req(reset_path(other,outsider),operator,"POST")
-assert code==403,("foreign school",code)
+code,clerk=login(clerk_email,clerk_pw)
+assert code==200,("clerk login",code)
+code,denied,headers=app_req(reset_path(school,teacher),clerk,"POST")
+assert code==403 and denied.get("code")=="RESET_ACTOR_FORBIDDEN",("ordinary secretary denied",code)
+assert str(uuid.UUID(denied["requestId"]))==headers.get("X-Correlation-ID")
+code,denied,headers=app_req(reset_path(other,outsider),operator,"POST")
+assert code==403 and denied.get("code")=="RESET_ACTOR_FORBIDDEN",("foreign school",code)
+assert str(uuid.UUID(denied["requestId"]))==headers.get("X-Correlation-ID")
 code,_,_=app_req(reset_path(school,outsider),operator,"POST")
 assert code in (403,409),("foreign identity",code)
 code,result,headers=app_req(reset_path(school,teacher),operator,"POST")
@@ -109,4 +116,4 @@ location=urlparse(headers.get("Location","")).path
 assert location in (f"/escola/{school}/professor","/escola/synthetic-teacher-reset/professor"),("teacher route",code,location)
 assert sql(f"select count(*) from public.teachers where profile_id='{teacher}'")=="1"
 assert sql(f"select count(*) from public.escola_users where user_id='{teacher}' and papel='professor' and escola_id='{school}'")=="1"
-print("PASS teacher HTTP: scoped reset, old session revoked, temporary login, compulsory rotation, new login and canonical professor route",flush=True)
+print("PASS admin_secretaria HTTP (secretaria denied): scoped reset, old session revoked, temporary login, compulsory rotation, new login and canonical professor route",flush=True)

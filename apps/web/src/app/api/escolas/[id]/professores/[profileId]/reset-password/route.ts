@@ -27,16 +27,23 @@ function generateStrongPassword() {
 }
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string; profileId: string }> }) {
+  const requestId = randomUUID()
+  const fail = (status: number, code: string, error: string) => {
+    console.warn('TEACHER_PASSWORD_RESET_FAILED', { requestId, code, status })
+    return NextResponse.json({ ok: false, error, code, requestId }, {
+      status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Correlation-ID': requestId },
+    })
+  }
   try {
-    if (req.headers.get('origin') !== new URL(req.url).origin) return reply(403, { ok: false, error: 'Pedido não autorizado.' })
+    if (req.headers.get('origin') !== new URL(req.url).origin) return fail(403, 'RESET_ORIGIN_FORBIDDEN', 'Pedido não autorizado.')
     const parsed = ids.safeParse(await context.params)
-    if (!parsed.success) return reply(400, { ok: false, error: 'Dados inválidos.' })
+    if (!parsed.success) return fail(400, 'RESET_INVALID_INPUT', 'Dados inválidos.')
     const { id: escolaId, profileId } = parsed.data
     const s = await createRouteClient()
     const { data: auth, error: authError } = await s.auth.getUser()
     const actor = auth.user
-    if (authError || !actor) return reply(401, { ok: false, error: 'Não autenticado.' })
-    if (actor.id === profileId) return reply(403, { ok: false, error: 'Altere a senha no menu da sua conta.' })
+    if (authError || !actor) return fail(401, 'RESET_NOT_AUTHENTICATED', 'Não autenticado.')
+    if (actor.id === profileId) return fail(403, 'RESET_SELF_FORBIDDEN', 'Altere a senha no menu da sua conta.')
     const authorize = async () => {
       const [live, rotation, membership] = await Promise.all([
         s.rpc('klasse_auth_session_live'),
@@ -47,10 +54,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return !live.error && live.data === true && !rotation.error && rotation.data?.required === false &&
         rotation.data?.session_stale === false && !membership.error && allowed.has(raw) && hasPermission(normalizePapel(raw), 'editar_usuario')
     }
-    if (!await authorize()) return reply(403, { ok: false, error: 'Sem permissão para redefinir a senha.' })
+    if (!await authorize()) return fail(403, 'RESET_ACTOR_FORBIDDEN', 'Sem permissão para redefinir a senha.')
     const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-    if (!url || !key) return reply(503, { ok: false, error: 'Serviço de identidade indisponível.' })
+    if (!url || !key) return fail(503, 'RESET_IDENTITY_UNAVAILABLE', 'Serviço de identidade indisponível.')
     const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
     const [target, teacher, memberships, school, account, actorProfile] = await Promise.all([
       admin.from('profiles').select('nome,email,email_auth,email_real,role,global_role,escola_id,deleted_at').eq('user_id',profileId).maybeSingle(),
@@ -63,18 +70,20 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const profile = target.data
     const user = account.data?.user
     const email = user?.email?.trim().toLowerCase()
-    if (target.error || teacher.error || memberships.error || school.error || account.error || actorProfile.error ||
-      !actorProfile.data || actorProfile.data.deleted_at || !teacher.data || !school.data ||
+    if (target.error || teacher.error || memberships.error || school.error || account.error || actorProfile.error) {
+      return fail(503, 'RESET_IDENTITY_LOOKUP_FAILED', 'Não foi possível verificar a identidade. Solicite a verificação antes de repetir.')
+    }
+    if (!actorProfile.data || actorProfile.data.deleted_at || !teacher.data || !school.data ||
       !profile || profile.deleted_at || profile.role !== 'professor' || profile.escola_id !== escolaId ||
       !['','guest'].includes(profile.global_role ?? 'guest') || memberships.data?.length !== 1 ||
       memberships.data[0].escola_id !== escolaId || memberships.data[0].papel !== 'professor' || memberships.data[0].tenant_type !== 'k12' ||
       user?.id !== profileId || !email || email !== (profile.email_auth || profile.email || '').trim().toLowerCase() ||
       !user.email_confirmed_at || (user.banned_until && Date.parse(user.banned_until) > Date.now())) {
-      return reply(409, { ok: false, error: 'Não foi possível confirmar uma conta docente exclusiva desta escola. Solicite a verificação ao Super Admin.' })
+      return fail(409, 'RESET_TEACHER_IDENTITY_UNCONFIRMED', 'Não foi possível confirmar uma conta docente exclusiva desta escola. Solicite a verificação ao Super Admin.')
     }
     const ready = await admin.rpc('klasse_admin_password_assignment_status_v1', { p_user_id: profileId, p_generation: null })
-    if (ready.error || ready.data !== true) return reply(503, { ok: false, error: 'Configuração de segurança indisponível.' })
-    if (!await authorize()) return reply(403, { ok: false, error: 'Sessão ou permissão inválida.' })
+    if (ready.error || ready.data !== true) return fail(503, 'RESET_AUTHORITY_UNAVAILABLE', 'Configuração de segurança indisponível.')
+    if (!await authorize()) return fail(403, 'RESET_ACTOR_REVALIDATION_FAILED', 'Sessão ou permissão inválida.')
     const generation = randomUUID()
     const tempPassword = generateStrongPassword()
     const updated = await admin.auth.admin.updateUserById(profileId, {
@@ -88,15 +97,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       },
       user_metadata: { must_change_password: true },
     })
-    if (updated.error) return reply(409, { ok: false, error: 'Não foi possível redefinir a senha.' })
+    if (updated.error) return fail(409, 'RESET_AUTH_WRITE_FAILED', 'Não foi possível redefinir a senha.')
     const confirmed = await admin.rpc('klasse_admin_password_assignment_status_v1', { p_user_id: profileId, p_generation: generation })
-    if (confirmed.error || confirmed.data !== true) return reply(503, { ok: false, error: 'Redefinição não confirmada. Solicite a verificação antes de repetir.' })
+    if (confirmed.error || confirmed.data !== true) return fail(503, 'RESET_GENERATION_UNCONFIRMED', 'Redefinição não confirmada. Solicite a verificação antes de repetir.')
     await recordAuditServer({ escolaId, portal: 'admin_escola', acao: 'PROFESSOR_SENHA_REDEFINIDA', entity: 'teachers',
-      entityId: teacher.data.id, details: { actor_id: actor.id, generation, must_change_password: true } }).catch(() => null)
+      entityId: teacher.data.id, details: { actor_id: actor.id, generation, request_id: requestId, must_change_password: true } }).catch(() => null)
     // Mail is not a prerequisite for returning the confirmed credential.
-    return reply(200, { ok: true, email, senha_temp: tempPassword, mustChange: true,
+    return reply(200, { ok: true, requestId, email, senha_temp: tempPassword, mustChange: true,
       deliveryStatus: 'manual', emailStatus: { attempted: false, ok: false } })
   } catch {
-    return reply(503, { ok: false, error: 'Não foi possível confirmar a redefinição. Verifique o acesso antes de repetir.' })
+    return fail(503, 'RESET_UNEXPECTED_FAILURE', 'Não foi possível confirmar a redefinição. Verifique o acesso antes de repetir.')
   }
 }
