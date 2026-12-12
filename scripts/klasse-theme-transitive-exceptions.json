@@ -1,4 +1,11 @@
 {
+  "apps/web/src/components/professores/TeacherDirectoryPresentation.tsx": {
+    "reason": "Cabeçalho canónico dos docentes preserva o fundo verde institucional escuro e sobreposições brancas translúcidas",
+    "tokens": {
+      "bg-white/10": 3,
+      "bg-white/20": 3
+    }
+  },
   "apps/web/src/components/layout/shared/SidebarNav.tsx": {
     "reason": "Padrões de navegação intencionalmente escuros e realce de interações",
     "tokens": {

@@ -132,8 +132,8 @@ test("portal entry points share the server-authorized central and retain tenant 
  assert.match(operacoes,/ProvasPortalPage.*portal="operacoes"/s);
  assert.match(professor,/provaAccess/);
  assert.match(professor,/teacherWizard/);
- assert.match(central,/!access\.ok\|\|\(!access\.distribute&&!access\.reviewOnly\)/);
- assert.match(central,/const printOnly=!access\.admin/);
+ assert.match(central,/!access\.ok\|\|\(!access\.author&&!access\.distribute&&!access\.reviewOnly\)/);
+ assert.match(central,/const printOnly=!access\.admin&&!access\.author/);
  assert.match(nav,/operacoes\/provas/);
  assert.match(quick,/<ProvasModal/);
  assert.match(teacher,/professorHref\("\/professor\/provas"\)/);

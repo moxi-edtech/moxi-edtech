@@ -41,7 +41,11 @@ test("detalhe de Turmas aplica as margens partilhadas como expressões JSX", () 
 test("a impressão directa aparece nas listas e no detalhe", () => {
   const list = from("components/secretaria/TurmasListClient.tsx");
   const detail = from("components/secretaria/TurmaDetailClient.tsx");
-  assert.ok((list.match(/<ImprimirListaTurmaButton/g) ?? []).length >= 2);
+  const cards = from("components/secretaria/TurmaDirectoryCards.tsx");
+  assert.match(list, /<SecretaryCardView/);
+  assert.match(list, /<ImprimirListaTurmaButton/);
+  assert.match(cards, /<ImprimirListaTurmaButton/);
+  assert.match(cards, /!academicOnly && canPrint && !isDraft/);
   assert.match(detail, /<ImprimirListaTurmaButton/);
   assert.match(list, /canPrint &&/);
   assert.match(detail, /canPrint &&/);
@@ -54,7 +58,9 @@ test("todos os atalhos individuais utilizam a mesma ordem nominal explícita", (
   assert.match(button, /order = "nome_asc"/);
   assert.match(button, /encodeURIComponent\(order\)/);
   assert.match(button, /\[turmaId, order\]/);
-  assert.ok((list.match(/order=\{nominalOrder\}/g) ?? []).length >= 2);
+  const cards = from("components/secretaria/TurmaDirectoryCards.tsx");
+  assert.match(list, /order=\{nominalOrder\}/);
+  assert.match(cards, /order=\{nominalOrder\}/);
   assert.match(list, /nominalOrder=\{nominalOrder\}/);
   assert.match(list, /Ordem dos alunos na impressão/);
   assert.match(detail, /order=\{nominalOrder\}/);
