@@ -649,7 +649,22 @@ function redirectToProductHost(
   return NextResponse.redirect(redirectUrl);
 }
 
-function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean) {
+function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean, pathname?: string) {
+  // Preserve the school boundary: only normalize the response of the guarded
+  // teacher reset route, never let a denied request reach the handler.
+  if (isApi && pathname && /^\/api\/escolas\/[^/]+\/professores\/[^/]+\/reset-password\/?$/.test(pathname)) {
+    const requestId = crypto.randomUUID();
+    const code = 'RESET_ACTOR_FORBIDDEN';
+    const status = 403;
+    console.warn('TEACHER_PASSWORD_RESET_FAILED', { requestId, code, status, phase: 'middleware' });
+    const denied = NextResponse.json({
+      ok: false, error: 'Sem permissão para redefinir a senha.', code, requestId,
+    }, {
+      status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Correlation-ID': requestId },
+    });
+    applyResponseCookies(baseResponse, denied);
+    return denied;
+  }
   const denied = isApi
     ? NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     : new NextResponse('Forbidden', { status: 403 });
@@ -1163,12 +1178,12 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             );
             return finalizeResponse(request, redirectToCentralAuth(request, response), allowedOrigin);
           }
-          return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+          return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
         }
 
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
-            return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+            return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
           }
         }
 

@@ -36,3 +36,15 @@ test("reset requires explicit confirmation and protects against duplicate clicks
   assert.match(ui,/json.mustChange !== true/);
   assert.match(ui,/setLastCredentials\(\{ email: json.email, senha: json.senha_temp, escolaId \}\)/);
 });
+
+test("teacher reset failures expose a support reference without leaking credentials",()=>{
+  const route=read("../../src/app/api/escolas/[id]/professores/[profileId]/reset-password/route.ts");
+  const ui=read("../../src/app/escola/[id]/(portal)/professores/page.tsx");
+  const codes=[...route.matchAll(/fail\(\d+, '(RESET_[A-Z_]+)'/g)].map(x=>x[1]);
+  assert.equal(codes.length,13);
+  assert.equal(new Set(codes).size,codes.length);
+  assert.match(route,/TEACHER_PASSWORD_RESET_FAILED', \{ requestId, code, status \}/);
+  assert.match(route,/'X-Correlation-ID': requestId/);
+  assert.match(ui,/json\?\.requestId/);
+  assert.doesNotMatch(route,/console\.(?:warn|error|log)\([^\n]*(?:tempPassword|senha_temp|updated\.error)/);
+});

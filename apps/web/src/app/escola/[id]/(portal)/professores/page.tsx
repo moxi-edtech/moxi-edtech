@@ -718,7 +718,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const res = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST", cache: "no-store" })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok || json.mustChange !== true || typeof json.senha_temp !== "string" || typeof json.email !== "string") {
-        throw new Error(json?.error || "Não foi possível confirmar a nova senha.")
+        const message = json?.error || "Não foi possível confirmar a nova senha."
+        const reference = typeof json?.requestId === "string" && /^[0-9a-f-]{36}$/i.test(json.requestId)
+          ? ` (Ref.: ${json.requestId})` : ""
+        throw new Error(message + reference)
       }
       setLastCredentials({ email: json.email, senha: json.senha_temp, escolaId })
       setTab("gerenciar")
