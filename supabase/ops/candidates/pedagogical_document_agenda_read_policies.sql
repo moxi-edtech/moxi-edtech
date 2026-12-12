@@ -45,6 +45,9 @@ BEGIN
  old_row:='(''storage.objects'',''pedagogical_official_artifact_fence'',''*'',''e9982db79a393a5951d8c80e15185e81'',''e9982db79a393a5951d8c80e15185e81''),';
  IF strpos(def,old_row)=0 OR strpos(def,'SELECT count(*)=7')=0 THEN
   RAISE EXCEPTION 'PEDAGOGICAL_READ_ATTESTATION_BASELINE_CHANGED'; END IF;
+ -- Match the attestation's empty search_path when deparsing expressions.
+ -- This changes no policy predicate; it prevents schema-qualification drift.
+ PERFORM set_config('search_path','',true);
  SELECT count(*),string_agg(format('(%L,%L,%L,%L,%L,%L)',
  CASE WHEN polrelid='storage.objects'::regclass THEN 'storage.objects' ELSE 'public.events' END,
  polname,polcmd::text,md5(pg_get_expr(polqual,polrelid)),md5(pg_get_expr(polwithcheck,polrelid)),polpermissive),',' ORDER BY polname)
@@ -59,6 +62,9 @@ BEGIN
  def:=regexp_replace(def,'(NULL)\)','\1,false)','g');
  def:=replace(def,'SELECT count(*)=7','SELECT count(*)=12');
  def:=replace(def,'NOT p.polpermissive AND','p.polpermissive=e.permissive::boolean AND');
+ -- INSERT-only policies have no USING expression: compare NULL exactly.
+ def:=replace(def,'md5(pg_catalog.pg_get_expr(p.polqual,p.polrelid))=e.qual_hash',
+  'md5(pg_catalog.pg_get_expr(p.polqual,p.polrelid)) IS NOT DISTINCT FROM e.qual_hash');
  -- Pin the helper bodies which define the new exceptional read paths as well.
  def:=replace(def,'AND NOT EXISTS(SELECT 1 FROM storage.buckets',
   format('AND (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=%L::regprocedure)=%L AND NOT EXISTS(SELECT 1 FROM storage.buckets',

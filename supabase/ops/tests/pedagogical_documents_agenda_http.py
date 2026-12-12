@@ -1,7 +1,7 @@
 """Real signed JWT domain smoke in EMPTY local Supabase. No hosted credentials.
 Covers agenda/reservation/publication scope and revocation, NOT full PDF, Storage or annual-chain certification.
 """
-import json,secrets,subprocess,time,uuid
+import hashlib,io,json,secrets,subprocess,time,uuid,zipfile
 from urllib import request,error
 from urllib.parse import urlparse
 state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
@@ -20,6 +20,19 @@ def http(path,token,body=None,method="POST",key=None):
  except error.HTTPError as exc:
   raw=exc.read();return exc.code,json.loads(raw) if raw else None
 def rpc(name,token,body):return http("/rest/v1/rpc/"+name,token,body)
+def object_http(path,token,body=None,method="GET",mime="application/octet-stream",key=None):
+ req=request.Request(base+"/storage/v1"+path,data=body,method=method,
+ headers={"apikey":key or anon,"Authorization":"Bearer "+token,"Content-Type":mime})
+ try:
+  with request.urlopen(req,timeout=30) as res:return res.status,res.read()
+ except error.HTTPError as exc:return exc.code,exc.read()
+def binary_ok(result):
+ code,value=result
+ assert 200<=code<300,("Storage status",code)
+ return value
+def binary_deny(result):
+ code,_=result
+ assert 400<=code<500,("Storage operation unexpectedly allowed",code)
 def ok(result):
  code,value=result
  assert 200<=code<300,("unexpected status",code,value)
@@ -38,7 +51,7 @@ user=ok(http("/auth/v1/admin/users",service,{"email":email,"password":password,"
 actor=str(uuid.UUID((user.get("user") or user)["id"]))
 # Fixture identity setup only; business calls below use the signed actor JWT.
 sql(f"""INSERT INTO public.profiles(user_id,role) VALUES('{actor}','diretor_pedagogico');
-INSERT INTO public.escola_users VALUES('{school}','{actor}','k12','diretor_pedagogico');
+INSERT INTO public.escola_users(escola_id,user_id,tenant_type,papel) VALUES('{school}','{actor}','k12','diretor_pedagogico');
 INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('{school}',true);
 INSERT INTO cc_security.enforced_schools VALUES('{school}',true);
 INSERT INTO public.escola_polos VALUES('a1000000-0000-4000-8000-000000000001','{school}',true),('a1000000-0000-4000-8000-000000000002','{school}',true);
@@ -63,6 +76,7 @@ assert created["escola_id"]==school
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{created['id']}' AND actor_id='{actor}'")=="1"
 page=ok(rpc("klasse_pedagogical_agenda_page_v1",token,{"p_school":school,"p_year":year,"p_offset":0}))
 assert created["id"] in {r["id"] for r in page["items"]}
+assert created["id"] in {r["id"] for r in ok(http("/rest/v1/events?select=id",token,method="GET"))}
 deny(rpc("klasse_pedagogical_agenda_event_v1",token,{**event,"p_school":other}))
 deny(http("/rest/v1/events",token,{"escola_id":school,"titulo":"Bypass","inicio_at":event["p_start"],"publico_alvo":"todos"}))
 classes=ok(rpc("klasse_pedagogical_document_classes_v1",token,{"p_school":school,"p_year":year,"p_offset":0}))
@@ -83,15 +97,64 @@ assert claim["status"]=="PROCESSING" and claim["token"]
 deny(rpc("pauta_lote_publicacao_v1",token,{**publication,"p_actor":"10000000-0000-4000-8000-000000000003"}))
 print("PASS signed JWT agenda writer/audit/raw-write denial, scoped selectors, idempotent document reserve, private job metadata and canonical publication actor binding")
 # Same tenant, new turma in another real canonical polo: no test.allowed_turma override.
+# Real Storage HTTP with synthetic bytes, never direct storage.objects DML.
+for bucket in ("pautas_zip","pautas_oficiais_fechadas"):
+ ok(http("/storage/v1/bucket",service,{"id":bucket,"name":bucket,"public":False},key=service))
+# A valid blank PDF with padding: functional byte delivery, not legal document proof.
+pdf=bytearray(b"%PDF-1.4\n%"+b"x"*900+b"\n")
+offsets=[0]
+for number,obj in enumerate((b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"),1):
+ offsets.append(len(pdf));pdf.extend(str(number).encode()+b" 0 obj\n"+obj+b"\nendobj\n")
+xref=len(pdf);pdf.extend(b"xref\n0 4\n0000000000 65535 f \n")
+for offset in offsets[1:]:pdf.extend(f"{offset:010d} 00000 n \n".encode())
+pdf.extend(f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode())
+pdf=bytes(pdf)
+pdf_path=claim["pdf_path"]
+binary_ok(object_http("/object/pautas_oficiais_fechadas/"+pdf_path,service,pdf,"POST","application/pdf",service))
+ok(rpc("pauta_lote_publicacao_v1",token,{**publication,"p_action":"confirm","p_token":claim["token"]}))
+checksum=hashlib.sha256(pdf).hexdigest()
+zip_path=f"{school}/{job['job_id']}/documentos_oficiais_trimestral.zip"
+manifest_path=f"{school}/{job['job_id']}/manifest.json"
+archive=io.BytesIO()
+with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as bundle:bundle.writestr("synthetic.pdf",pdf)
+zip_bytes=archive.getvalue();zip_hash=hashlib.sha256(zip_bytes).hexdigest()
+binary_ok(object_http("/object/pautas_zip/"+zip_path,service,zip_bytes,"POST","application/zip",service))
+binary_ok(object_http("/object/pautas_zip/"+manifest_path,service,b'{"synthetic":true}',"POST","application/json",service))
+sql(f"""UPDATE public.pautas_lote_itens SET status='SUCCESS',pdf_path='{pdf_path}',checksum_sha256='{checksum}' WHERE job_id='{job['job_id']}';
+UPDATE public.pautas_lote_jobs SET status='SUCCESS',zip_path='{zip_path}',manifest_path='{manifest_path}',zip_checksum_sha256='{zip_hash}',processed=1,success_count=1 WHERE id='{job['job_id']}';""")
+assert hashlib.sha256(binary_ok(object_http("/object/pautas_zip/"+zip_path,token))).hexdigest()==zip_hash
+assert binary_ok(object_http("/object/pautas_oficiais_fechadas/"+pdf_path,token))==pdf
+ok(rpc("klasse_pedagogical_document_artifact_v1",token,{"p_school":school,"p_job":job["job_id"]}))
+unknown=f"{school}/{job['job_id']}/unregistered.zip"
+foreign=f"{other}/{job['job_id']}/foreign.zip"
+for name in (unknown,foreign):
+ binary_ok(object_http("/object/pautas_zip/"+name,service,zip_bytes,"POST","application/zip",service))
+ binary_deny(object_http("/object/pautas_zip/"+name,token))
+binary_deny(object_http("/object/pautas_zip/"+f"{school}/forged.zip",token,zip_bytes,"POST","application/zip"))
+binary_deny(object_http("/object/pautas_zip/"+zip_path,token,b"forged","PUT","application/zip"))
+deny(http("/storage/v1/object/pautas_zip",token,{"prefixes":[zip_path]},method="DELETE"))
+assert binary_ok(object_http("/object/pautas_zip/"+zip_path,token))==zip_bytes
+# A bearer URL would outlive JWT/session revocation. This read path must not mint one.
+deny(http("/storage/v1/object/sign/pautas_zip/"+zip_path,token,{"expiresIn":3600}))
+for table,columns in (("alunos","numero_bi,responsavel_financeiro_nif"),("teachers","carga_contratual_minutos,numero_bi")):
+ assert ok(http(f"/rest/v1/{table}?select={columns}",token,method="GET"))==[]
+assert ok(http(f"/rest/v1/profiles?select=telefone&user_id=neq.{actor}",token,method="GET"))==[]
+print("PASS real Storage PDF/ZIP bytes and checksum; unknown/foreign artifacts, raw PII, writes and bearer URL creation denied")
 sql(f"""UPDATE public.escola_turma_polos SET polo_id='a1000000-0000-4000-8000-000000000002' WHERE escola_id='{school}' AND turma_id='{outside}';""")
 deny(rpc("klasse_pedagogical_document_job_v1",token,{**reservation,"p_turmas":[outside]}))
 deny(rpc("klasse_pedagogical_agenda_page_v1",token,{"p_school":school,"p_year":year,"p_offset":0}))
+assert ok(http("/rest/v1/events?select=id",token,method="GET"))==[]
 occupancy=ok(rpc("klasse_pedagogical_occupancy_v1",token,{"p_school":school,"p_year":year,"p_page":1,"p_size":1}))
 assert occupancy["total"]==2 and all(row["id"]!=outside for row in occupancy["items"])
 # Revocation uses the real session generated by GoTrue, while the signed token remains unchanged.
+live_job=ok(rpc("klasse_pedagogical_document_job_v1",token,{**reservation,"p_tipo":"certificado","p_period":None}))
+live_verify={**verify,"p_job":live_job["job_id"]}
+assert ok(rpc("klasse_pedagogical_document_verify_v1",token,live_verify)) is True
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 assert ok(rpc("klasse_institutional_membership_authority",token,{"p_school":school})) is None
-assert ok(rpc("klasse_pedagogical_document_verify_v1",token,verify)) is False
+assert ok(rpc("klasse_pedagogical_document_verify_v1",token,live_verify)) is False
+binary_deny(object_http("/object/pautas_zip/"+zip_path,token))
+binary_deny(object_http("/object/pautas_oficiais_fechadas/"+pdf_path,token))
 deny(rpc("pauta_lote_publicacao_v1",token,publication))
 deny(rpc("klasse_pedagogical_agenda_event_v1",token,event))
 deny(rpc("klasse_pedagogical_occupancy_v1",token,{"p_school":school,"p_year":year,"p_page":1,"p_size":1}))

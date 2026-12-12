@@ -64,5 +64,9 @@ for path in ["supabase/ops/candidates/pedagogical_document_contract.sql",
  "supabase/ops/tests/pedagogical_occupancy_fixture.sql","supabase/ops/candidates/pedagogical_occupancy_reader.sql"]:
     install(read(path))
 install("NOTIFY pgrst,'reload schema';")
+from pedagogical_artifact_boundary_fixture import sql as boundary_sql
+install(boundary_sql(root,real_polo=True))
+install(read("supabase/ops/candidates/pedagogical_document_agenda_read_policies.sql"))
+install("NOTIFY pgrst,'reload schema';")
 print("Prepared disposable domain fixture with genuine Auth/session/JWT and canonical polo helpers; PDF/readiness doubles remain explicit.")
 
