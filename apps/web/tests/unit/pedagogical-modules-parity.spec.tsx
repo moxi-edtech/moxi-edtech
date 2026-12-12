@@ -74,8 +74,10 @@ test("teacher actions and calendar writes fail closed without the corresponding 
 });
 test("official academic documents filter mixed types and unavailable reads never show successful emptiness",()=>{
  const docs=src("components/secretaria/DocumentosOficiaisBatchClient.tsx");
- assert.match(docs,/!academicOnly&&<option value="certificado"/);
- assert.match(docs,/\["trimestral","anual","boletim_trimestral"\]\.includes\(job.tipo\)/);
+ assert.match(docs,/<option value="certificado">Certificado/);
+ assert.match(docs,/\["trimestral","anual","boletim_trimestral","certificado"\]\.includes\(job.tipo\)/);
+ assert.match(src("app/api/secretaria/documentos-oficiais/lote/route.ts"),/klasse_pedagogical_document_job_v1/);
+ assert.match(docs,/pendenciasError \? \(/);
  assert.match(docs,/!jobsError && jobs.length === 0/);
  assert.match(docs,/!loading && !turmasError && filteredTurmas.length === 0/);
  assert.match(docs,/latestJob\?\.download_url\?/);

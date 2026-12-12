@@ -4,6 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const src = path.resolve(__dirname, '../../src');
+test('document pending drawer groups the flat canonical rows by discipline and trimester',()=>{
+ const group=loader()('lib/documentos/pending-groups.ts').documentPendingGroups;
+ const row={turma_disciplina_id:'td',disciplina_id:'d',disciplina_nome:'Física',trimestre:1,total_alunos:20,tipo:'MAC',avaliacao_id:null,notas_lancadas:0,pendentes:20};
+ const items=group([row,{...row,tipo:'NPP',avaliacao_id:'av',notas_lancadas:18,pendentes:2},{...row,trimestre:2}],'class','8 A');
+ assert.equal(items.length,2);assert.equal(items[0].tipos.length,2);
+ assert.deepEqual(items[0].tipos.map(t=>t.status),['SEM_AVALIACAO','NOTAS_PENDENTES']);
+ assert.equal(items[1].trimestre,2);assert.equal(items[0].turma_id,'class');
+ assert.throws(()=>group(null,'class',null),/inválida/);
+ assert.throws(()=>group([{...row,pendentes:'unknown'}],'class',null),/inválida/);
+});
 
 test('document selector exhausts scoped pages and refuses partial or failed projections',async()=>{
  const {readPedagogicalDocumentPages:read}=loader({'@/inngest/client':{inngest:{}}})('lib/institutional-access/documents.server.ts');

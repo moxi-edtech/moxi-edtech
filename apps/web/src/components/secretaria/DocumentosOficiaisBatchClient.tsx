@@ -21,6 +21,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
+import { documentPendingGroups } from "@/lib/documentos/pending-groups";
 
 type TurmaItem = {
   id: string;
@@ -466,7 +467,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
-        setPendencias(json.items || []);
+        setPendencias(documentPendingGroups(json.items,turma.id,turma.nome));
       } else {
         setPendencias([]);
         setPendenciasError(json?.error || "Falha ao carregar pendências");
