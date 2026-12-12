@@ -1,0 +1,91 @@
+name: Student civil projection — real Auth HTTP
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/student_civil_projection_v1.sql'
+      - 'supabase/migration_candidates/student_integrity_*.sql'
+      - 'supabase/ops/tests/student_civil_projection_http.py'
+      - 'supabase/tests/student_identity*_fixture.sql'
+      - '.github/workflows/student-civil-projection-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  civil-projection-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start disposable GoTrue and PostgreSQL 17
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/civil-http"
+          cd "$RUNNER_TEMP/civil-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start --exclude edge-runtime
+      - name: Install selected identity prerequisites and exact candidate
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/civil-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ["GITHUB_WORKSPACE"])
+          base=(root/"supabase/tests/student_identity_fixture.sql").read_text()
+          # GoTrue already owns auth schema, users, uid() and the JWT roles.
+          lines=base.splitlines()
+          remove=[l for l in lines if l.startswith(("CREATE ROLE ", "CREATE SCHEMA auth;", "CREATE FUNCTION auth.uid("))]
+          assert len(remove)==5
+          Path("base.sql").write_text("\n".join(l for l in lines if l not in remove)+"\n")
+          ext=(root/"supabase/tests/student_identity_extended_fixture.sql").read_text()
+          mock=[l for l in ext.splitlines() if l.startswith("CREATE TABLE auth.users(")]
+          assert len(mock)==1
+          ext=ext.replace(mock[0],"")
+          old="CREATE FUNCTION public.test_auth_profile_bootstrap() RETURNS trigger LANGUAGE plpgsql AS $$"
+          assert old in ext
+          ext=ext.replace(old,old.replace(" AS $$"," SECURITY DEFINER SET search_path='' AS $$"))
+          Path("extended.sql").write_text(ext)
+          source=(root/"supabase/migrations/20280105000000_archived_student_integrity_guard.sql").read_text()
+          Path("identity-core.sql").write_text(source[source.index("CREATE TABLE internal.archived_student_identity_fence"):source.index("CREATE FUNCTION internal.assert_archived_student_write")])
+          # Use the deployed live-session predicate exactly, without unrelated
+          # password rotation or realtime configuration in this isolated fixture.
+          source=(root/"supabase/migrations/20280126000300_school_staff_session_guard.sql").read_text()
+          Path("session-predicate.sql").write_text(source[:source.index("-- Extend the existing middleware authority")])
+          PY
+          psql "$db" -X -v ON_ERROR_STOP=1 -f base.sql
+          psql "$db" -X -v ON_ERROR_STOP=1 -f identity-core.sql
+          for f in student_identity_guard student_identity_review student_integrity_engine; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migration_candidates/$f.sql"
+          done
+          psql "$db" -X -v ON_ERROR_STOP=1 -f extended.sql
+          for f in student_integrity_atomic_edit student_integrity_auth student_civil_projection_v1; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migration_candidates/$f.sql"
+          done
+          psql "$db" -X -v ON_ERROR_STOP=1 -f session-predicate.sql
+          psql "$db" -X -v ON_ERROR_STOP=1 <<'SQL'
+          -- Model the existing self-profile RLS contract, not an elevated caller.
+          ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+          GRANT SELECT,UPDATE ON public.profiles TO authenticated;
+          CREATE POLICY profile_self_read ON public.profiles FOR SELECT TO authenticated USING(user_id=auth.uid());
+          CREATE POLICY profile_self_update ON public.profiles FOR UPDATE TO authenticated USING(user_id=auth.uid()) WITH CHECK(user_id=auth.uid());
+          CREATE POLICY profile_session ON public.profiles AS RESTRICTIVE FOR ALL TO authenticated USING((SELECT public.klasse_auth_session_live())) WITH CHECK((SELECT public.klasse_auth_session_live()));
+          CREATE POLICY student_session ON public.alunos AS RESTRICTIVE FOR ALL TO authenticated USING((SELECT public.klasse_auth_session_live())) WITH CHECK((SELECT public.klasse_auth_session_live()));
+          NOTIFY pgrst,'reload schema';
+          SQL
+      - name: Exercise registration, provisioning, login and civil edits through HTTP
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/civil-http"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/student_civil_projection_http.py"
+      - name: Stop disposable stack
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/civil-http"
+          supabase stop --no-backup
