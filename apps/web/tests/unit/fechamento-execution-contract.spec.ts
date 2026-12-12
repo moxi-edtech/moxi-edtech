@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   approvedClosureCriticalKeys,
   assertAuthorizedClosurePreflight,
-  assertClosureQueueWriterAvailable,
+  assertTrustedClosureRequest,
+  isTrustedClosureJob,
+  parseTrustedClosureReservation,
   closureCriticalKey,
   FechamentoExecutionError,
   resolveVerifiedClosureExecution,
@@ -157,7 +159,20 @@ test("Malformed stored exceptions must never authorize the worker", () => {
   }
 });
 
-test("Pedagogical queue writes fail closed until the trusted writer is homologated", () => {
-  assert.throws(() => assertClosureQueueWriterAvailable(true), FechamentoExecutionError);
-  assert.doesNotThrow(() => assertClosureQueueWriterAvailable(false));
+test("Trusted reservation cannot accept a synchronous or exceptional close", () => {
+  const valid={async:true,enrollmentCount:0,criticalOverride:false,reopenedOverride:false};
+  assert.doesNotThrow(()=>assertTrustedClosureRequest(valid));
+  for(const invalid of [{async:false},{enrollmentCount:1},{criticalOverride:true},{reopenedOverride:true}])
+    assert.throws(()=>assertTrustedClosureRequest({...valid,...invalid}),FechamentoExecutionError);
+});
+test("Trusted persisted job cannot smuggle scope or exception flags",()=>{
+  const trusted={...saved,turma_ids:[turma],matricula_ids:[],parametros:{queue_authority:"pedagogical_worker_v1",approved_critical_keys:[],permitir_reaberto_override:false}};
+  assert.equal(isTrustedClosureJob(trusted.parametros),true);
+  assert.equal(isTrustedClosureJob(saved.parametros),false);
+  assert.deepEqual(resolveVerifiedClosureExecution(trusted,request).approvedCriticalKeys,[]);
+  for(const bad of [{...trusted,turma_ids:[]},{...trusted,parametros:{...trusted.parametros,approved_critical_keys:["forged"]}},
+    {...trusted,parametros:{...trusted.parametros,permitir_reaberto_override:true}}])
+    assert.throws(()=>resolveVerifiedClosureExecution(bad,request),FechamentoExecutionError);
+  assert.throws(()=>parseTrustedClosureReservation({run_id:run,estado:"DONE",dispatch:true}),FechamentoExecutionError);
+  assert.equal(parseTrustedClosureReservation({run_id:run,estado:"PENDING_VALIDATION",dispatch:true}).run_id,run);
 });

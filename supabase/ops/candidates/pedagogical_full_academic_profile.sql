@@ -7,17 +7,25 @@ DO $preflight$ BEGIN
      IS DISTINCT FROM '78afd245f4472f32147d59532f51ee4d'
  OR to_regprocedure('klasse_private.has_academic_capability(uuid,text)') IS NULL
  OR to_regprocedure('klasse_private.pedagogical_closure_scope(uuid,uuid,uuid[],uuid[])') IS NULL
- OR to_regprocedure('klasse_private.guard_pedagogical_closure_job()') IS NULL
+ OR to_regprocedure('klasse_private.guard_pedagogical_closure_queue_write()') IS NULL
+ OR to_regprocedure('klasse_private.guard_trusted_closure_metadata()') IS NULL
+ OR to_regprocedure('public.klasse_pedagogical_closure_reserve_v1(uuid,uuid,text,uuid,uuid[],text)') IS NULL
+ OR to_regprocedure('public.klasse_pedagogical_closure_retry_v1(uuid,uuid)') IS NULL
+ OR to_regprocedure('public.klasse_pedagogical_closure_verify_v1(uuid,uuid)') IS NULL
+ OR to_regprocedure('public.klasse_trusted_closure_claim_v1(uuid,uuid,uuid)') IS NULL
+ OR to_regprocedure('public.klasse_trusted_closure_queue_write_v1(uuid,uuid,uuid,text,jsonb)') IS NULL
  OR (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND roles=ARRAY['authenticated']::name[]
-   AND policyname IN ('pedagogical_closure_jobs_read_scope','pedagogical_closure_steps_read_scope',
-     'pedagogical_closure_jobs_insert','pedagogical_closure_jobs_update','pedagogical_closure_steps_insert'))<>5
+   AND permissive='RESTRICTIVE' AND cmd='SELECT'
+   AND policyname IN ('pedagogical_closure_jobs_read_scope','pedagogical_closure_steps_read_scope'))<>2
+ OR EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN
+   ('pedagogical_closure_jobs_insert','pedagogical_closure_jobs_update','pedagogical_closure_steps_insert'))
  OR to_regprocedure('public.klasse_pedagogical_document_job_v1(uuid,uuid,text,uuid,uuid[])') IS NULL
  THEN RAISE EXCEPTION 'PEDAGOGICAL_FULL_PROFILE_BASELINE_CHANGED'; END IF;
  IF NOT klasse_private.pedagogical_read_boundary_ready() THEN
   RAISE EXCEPTION 'PEDAGOGICAL_PRIVATE_BOUNDARY_NOT_READY'; END IF;
- -- Release stop: e662 accepted forged terminal state in disposable PG17.
- -- Remove only with a trusted queue writer and verified negative/positive tests.
- RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_QUEUE_INTEGRITY_UNVERIFIED';
+ -- Release stop: the trusted queue passed disposable PG17; the approved
+ -- read-policy cutover, real annual business chain and JWT HTTP remain unverified.
+ RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_QUEUE_HOSTED_HOMOLOGATION_REQUIRED';
 END $preflight$;
 CREATE OR REPLACE FUNCTION klasse_private.institutional_membership_authority(p_school uuid)
  RETURNS jsonb

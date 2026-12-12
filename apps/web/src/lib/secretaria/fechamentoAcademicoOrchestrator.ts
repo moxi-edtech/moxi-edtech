@@ -17,9 +17,7 @@ export type EstadoFechamento = (typeof ESTADOS_FECHAMENTO)[keyof typeof ESTADOS_
 
 type SupabaseClient = any;
 
-export async function insertStep(
-  supabase: SupabaseClient,
-  payload: {
+export type ClosureQueueStep = {
     run_id: string;
     escola_id: string;
     executor_user_id: string;
@@ -27,8 +25,19 @@ export async function insertStep(
     status: "STARTED" | "DONE" | "FAILED";
     contexto?: Record<string, unknown>;
     error_message?: string | null;
-  }
+  };
+
+export interface ClosureQueueWriter {
+  setState(state: EstadoFechamento, patch?: Record<string, unknown>): Promise<void>;
+  step(payload: ClosureQueueStep): Promise<void>;
+}
+
+export async function insertStep(
+  supabase: SupabaseClient,
+  payload: ClosureQueueStep,
+  queue?: ClosureQueueWriter,
 ) {
+  if (queue) return queue.step(payload);
   const {error:stepError}=await supabase.from("fechamento_academico_job_steps").insert({
     run_id: payload.run_id,
     escola_id: payload.escola_id,
@@ -61,8 +70,10 @@ export async function setJobState(
   supabase: SupabaseClient,
   scope: {runId:string;escolaId:string},
   estado: EstadoFechamento,
-  patch?: Record<string, unknown>
+  patch?: Record<string, unknown>,
+  queue?: ClosureQueueWriter,
 ) {
+  if (queue) return queue.setState(estado, patch);
   const {data,error}=await supabase
     .from("fechamento_academico_jobs")
     .update({ estado, updated_at: new Date().toISOString(), ...(patch ?? {}) })
@@ -83,8 +94,13 @@ export async function runFechamentoOrchestration(params: {
   motivo?: string;
   allowReabertoOverride?: boolean;
   approvedCriticalKeys?: string[];
+  queue?: ClosureQueueWriter;
 }) {
   const { supabase, runId, escolaId, executorUserId, acao, anoLetivoId, periodoLetivoId } = params;
+  // Business reads/RPCs always use the live actor client. Only queue metadata
+  // flows through the optional machine writer bound to this claimed job.
+  const writeState=(state:EstadoFechamento,patch?:Record<string,unknown>)=>setJobState(supabase,{runId,escolaId},state,patch,params.queue);
+  const writeStep=(payload:ClosureQueueStep)=>insertStep(supabase,payload,params.queue);
   let turmaIds=[...params.turmaIds];
   if(!turmaIds.length){
     const {data,error,count}=await supabase.from("turmas").select("id",{count:"exact"})
@@ -131,18 +147,18 @@ export async function runFechamentoOrchestration(params: {
     turmaIds,
     runId,
     allowReabertoOverride: params.allowReabertoOverride,
+    strict:Boolean(params.queue),
   });
 
   const legalSnapshotBlockers = preflight.pendencias.filter((p) => p.regra === "SNAPSHOT_LEGAL_CONFLITO");
   if (legalSnapshotBlockers.length > 0) {
-    await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.FAILED, {
+    await writeState(ESTADOS_FECHAMENTO.FAILED, {
       finished_at: new Date().toISOString(),
       errors: legalSnapshotBlockers.map((p) => ({
         stage: ESTADOS_FECHAMENTO.PENDING_VALIDATION,
         matricula_id: p.matricula_id,
         error: p.mensagem,
       })),
-      relatorio_preflight: preflight,
     });
 
     throw new Error("Snapshot legal já congelado para uma ou mais matrículas. Reabertura auditada é obrigatória.");
@@ -152,8 +168,8 @@ export async function runFechamentoOrchestration(params: {
 
   let matriculaIds = [...params.matriculaIds];
 
-  await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.CLOSING_PERIOD);
-  await insertStep(supabase, {
+  await writeState(ESTADOS_FECHAMENTO.CLOSING_PERIOD);
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -175,7 +191,7 @@ export async function runFechamentoOrchestration(params: {
     }
   }
 
-  await insertStep(supabase, {
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -186,7 +202,7 @@ export async function runFechamentoOrchestration(params: {
   });
 
   if (fechamentoErrors.length > 0) {
-    await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.FAILED, {
+    await writeState(ESTADOS_FECHAMENTO.FAILED, {
       finished_at: new Date().toISOString(), errors: fechamentoErrors,
     });
     throw new Error("O fecho do período falhou. Nenhuma matrícula será finalizada nesta execução.");
@@ -195,16 +211,16 @@ export async function runFechamentoOrchestration(params: {
   // A trimester consolidates its period; only the annual path finalises
   // enrolments, freezes legal history and opens the next academic year.
   if(acao==="fechar_trimestre"){
-    await setJobState(supabase,{runId,escolaId},ESTADOS_FECHAMENTO.DONE,{
+    await writeState(ESTADOS_FECHAMENTO.DONE,{
       finished_at:new Date().toISOString(),errors:[],counters:{total_turmas:turmaIds.length,turmas_fechadas:turmaIds.length},
     });
-    await insertStep(supabase,{run_id:runId,escola_id:escolaId,executor_user_id:executorUserId,
+    if (!params.queue) await writeStep({run_id:runId,escola_id:escolaId,executor_user_id:executorUserId,
       etapa:ESTADOS_FECHAMENTO.DONE,status:"DONE",contexto:{acao,total_turmas:turmaIds.length}});
     return {failed:false,errors:[],matriculaIds:[]};
   }
 
-  await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.FINALIZING_ENROLLMENTS);
-  await insertStep(supabase, {
+  await writeState(ESTADOS_FECHAMENTO.FINALIZING_ENROLLMENTS);
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -238,7 +254,7 @@ export async function runFechamentoOrchestration(params: {
     }
   }
 
-  await insertStep(supabase, {
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -253,7 +269,7 @@ export async function runFechamentoOrchestration(params: {
   // batch as DONE or mutate the active academic-year pointer.
   if (fechamentoErrors.length > 0 || finalizeErrors.length > 0) {
     const errors = [...fechamentoErrors, ...finalizeErrors];
-    await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.FAILED, {
+    await writeState(ESTADOS_FECHAMENTO.FAILED, {
       finished_at: new Date().toISOString(),
       errors,
       counters: {
@@ -266,8 +282,8 @@ export async function runFechamentoOrchestration(params: {
     return { failed: true, errors, matriculaIds };
   }
 
-  await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.GENERATING_HISTORY);
-  await insertStep(supabase, {
+  await writeState(ESTADOS_FECHAMENTO.GENERATING_HISTORY);
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -295,7 +311,7 @@ export async function runFechamentoOrchestration(params: {
     }
   }
 
-  await insertStep(supabase, {
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -307,7 +323,7 @@ export async function runFechamentoOrchestration(params: {
 
   if (historyErrors.length > 0) {
     const errors = [...fechamentoErrors, ...finalizeErrors, ...historyErrors];
-    await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.FAILED, {
+    await writeState(ESTADOS_FECHAMENTO.FAILED, {
       finished_at: new Date().toISOString(),
       errors,
       counters: {
@@ -320,8 +336,8 @@ export async function runFechamentoOrchestration(params: {
     return { failed: true, errors, matriculaIds };
   }
 
-  await setJobState(supabase, {runId,escolaId}, ESTADOS_FECHAMENTO.OPENING_NEXT_PERIOD);
-  await insertStep(supabase, {
+  await writeState(ESTADOS_FECHAMENTO.OPENING_NEXT_PERIOD);
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -353,7 +369,7 @@ export async function runFechamentoOrchestration(params: {
     }
   }
 
-  await insertStep(supabase, {
+  await writeStep({
     run_id: runId,
     escola_id: escolaId,
     executor_user_id: executorUserId,
@@ -363,7 +379,7 @@ export async function runFechamentoOrchestration(params: {
 
   const allErrors = [...fechamentoErrors, ...finalizeErrors, ...historyErrors];
   const failed = allErrors.length > 0;
-  await setJobState(supabase, {runId,escolaId}, failed ? ESTADOS_FECHAMENTO.FAILED : ESTADOS_FECHAMENTO.DONE, {
+  await writeState(failed ? ESTADOS_FECHAMENTO.FAILED : ESTADOS_FECHAMENTO.DONE, {
     finished_at: new Date().toISOString(),
     counters: {
       total_turmas: turmaIds.length,
@@ -376,7 +392,7 @@ export async function runFechamentoOrchestration(params: {
     matricula_ids: matriculaIds,
   });
 
-  await supabase.from("audit_logs").insert({
+  if (!params.queue) await supabase.from("audit_logs").insert({
     escola_id: escolaId,
     actor_id: executorUserId,
     action: "FECHAMENTO_ACADEMICO_FINISHED",

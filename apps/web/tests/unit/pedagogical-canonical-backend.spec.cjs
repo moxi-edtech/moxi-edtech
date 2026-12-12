@@ -24,6 +24,48 @@ test('trimester closure never finalises enrolments or freezes annual history', a
  db.from=()=>({update:()=>({eq(){return this;},select(){return this;},maybeSingle:async()=>({data:null,error:{code:'42501'}})})});
  await assert.rejects(module.setJobState(db,{runId:'run',escolaId:school},'DONE'),e=>e.code==='42501');
 });
+test('trusted trimester uses only actor business RPCs and separate machine metadata',async()=>{
+ const events=[];
+ const db={from:()=>{throw Error('actor must not write queue or audit metadata')},rpc:async(name)=>{
+   assert.equal(name,'fechar_periodo_academico');events.push('writer');return {error:null};
+ }};
+ const queue={setState:async state=>events.push('state:'+state),step:async step=>events.push('step:'+step.etapa+':'+step.status)};
+ const module=loader({
+  '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async()=>({ok:true,pendencias:[]})},
+  '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('annual cutover in trimester');}},
+  './closure-enrollments.server':{readClosureEnrollments:async()=>{throw Error('annual enrollment read in trimester');}},
+ })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+ await module.runFechamentoOrchestration({supabase:db,queue,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_trimestre',anoLetivoId:'year',periodoLetivoId:'period',turmaIds:['class'],matriculaIds:[]});
+ assert.deepEqual(events,['state:CLOSING_PERIOD','step:CLOSING_PERIOD:STARTED','writer','step:CLOSING_PERIOD:DONE','state:DONE']);
+});
+test('trusted annual orchestrator executes finalization, history, freeze and cutover in order; partial failures stop',async()=>{
+ for(const fail of [false,true]){
+  const events=[];
+  const db={from:table=>{
+   assert.equal(table,'anos_letivos');const q={select:()=>q,eq:()=>q,single:async()=>({data:{ano:2024,ativo:true}}),maybeSingle:async()=>({data:{id:'next',ano:2025,ativo:false,arquivado_em:null}})};return q;
+  },rpc:async(name,args)=>{
+   events.push(name);
+   if(name==='academic_year_transition_is_released')return {data:true};
+   if(name==='finalizar_matricula_blindada')return {data:{ok:!(fail&&args.p_matricula_id==='m2'),status:fail&&args.p_matricula_id==='m2'?'incompleto':'concluido'}};
+   if(name==='gerar_historico_anual'||name==='historico_set_snapshot_state')return {error:null};
+   if(name==='cutover_ano_letivo_v3')return {data:{ok:true}};
+   throw Error('unexpected academic RPC '+name);
+  }};
+  const queue={setState:async state=>events.push('state:'+state),step:async step=>events.push('step:'+step.etapa+':'+step.status)};
+  const module=loader({
+   '@/app/api/secretaria/fechamento-academico/validacoes/engine':{executarValidacoesFechamento:async p=>{assert.equal(p.strict,true);return {ok:true,pendencias:[]}}},
+   '@/lib/academico/validate-canonical-cutover':{readCanonicalCutoverTargetReview:async()=>{throw Error('unexpected post-2025 calendar fixture');}},
+   './closure-enrollments.server':{readClosureEnrollments:async()=>[{id:'m1'},{id:'m2'}]},
+  })('lib/secretaria/fechamentoAcademicoOrchestrator.ts');
+  const result=await module.runFechamentoOrchestration({supabase:db,queue,runId:'run',escolaId:school,executorUserId:actor,acao:'fechar_ano',anoLetivoId:'year',turmaIds:['class'],matriculaIds:[]});
+  assert.equal(result.failed,fail);
+  if(fail){assert.ok(events.includes('state:FAILED'));assert.ok(!events.includes('gerar_historico_anual'));assert.ok(!events.includes('cutover_ano_letivo_v3'));}
+  else{
+   assert.deepEqual(events.filter(x=>!x.startsWith('state:')&&!x.startsWith('step:')),['academic_year_transition_is_released','finalizar_matricula_blindada','finalizar_matricula_blindada','gerar_historico_anual','gerar_historico_anual','historico_set_snapshot_state','cutover_ano_letivo_v3']);
+   assert.equal(events.at(-1),'state:DONE');
+  }
+ }
+});
 test('closing enrollment reads use the private paginated projection and reject inconsistent scope', async () => {
  const old=process.env.KLASSE_INSTITUTIONAL_PORTAL;process.env.KLASSE_INSTITUTIONAL_PORTAL='true';
  try{
