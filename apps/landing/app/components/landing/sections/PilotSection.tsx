@@ -1,6 +1,5 @@
 'use client'
 
-import { track } from '@vercel/analytics'
 
 import { pilot } from '../../../data/landing'
 import { FadeIn } from '../FadeIn'
@@ -21,7 +20,6 @@ export function PilotSection({ diagnosticCta }: PilotSectionProps) {
             <a
               href={diagnosticCta.href}
               className="btn-s"
-              onClick={() => track('conversion_click', { section: 'pilot', label: diagnosticCta.label })}
             >
               {diagnosticCta.label}
             </a>
