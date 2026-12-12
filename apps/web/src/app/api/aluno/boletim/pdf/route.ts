@@ -5,7 +5,7 @@ import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import { AcademicYearContextError } from "@/lib/academic-year/context";
 import { resolveBoletimMatricula } from "@/lib/aluno/resolveBoletimMatricula";
 import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
-import { loadNotasLancadas } from "@/lib/aluno/boletimNotas";
+import { loadBoletimAcompanhamento } from "@/lib/aluno/boletimNotas";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     const [escolaResult, alunoResult, disciplinas] = await Promise.all([
       supabase.from("escolas").select("nome, nif, endereco, logo_url").eq("id", ctx.escolaId).maybeSingle(),
       supabase.from("alunos").select("nome").eq("id", alunoId).eq("escola_id", ctx.escolaId).maybeSingle(),
-      loadNotasLancadas(supabase, { escolaId: ctx.escolaId, matriculaId: matricula.id, turmaId: matricula.turma_id }),
+      loadBoletimAcompanhamento(supabase, { escolaId: ctx.escolaId, alunoId, matriculaId: matricula.id, turmaId: matricula.turma_id }),
     ]);
     if (escolaResult.error || alunoResult.error) throw new Error("Não foi possível consultar os dados do boletim.");
 
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
       nomeAluno,
       escola: escolaResult.data ?? {},
       disciplinas,
-      dataEmissao: new Date().toLocaleString("pt-AO", { dateStyle: "short", timeStyle: "short" }),
+      dataEmissao: new Date().toLocaleString("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }),
     });
     return new NextResponse(pdfBytes as BodyInit, {
       status: 200,

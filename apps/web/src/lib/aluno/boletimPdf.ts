@@ -6,8 +6,9 @@ type EscolaBoletim = { nome?: string | null; nif?: string | null; endereco?: str
 export async function criarPdfBoletim(params: { nomeAluno: string; escola: EscolaBoletim; disciplinas: DisciplinaBoletim[]; dataEmissao: string }) {
   const { nomeAluno, escola, disciplinas, dataEmissao } = params;
     return createInstitutionalPdf({
+      footerText: "Documento de acompanhamento; não substitui pauta ou certificado oficial.",
       title: `Boletim de notas - ${nomeAluno}`,
-      subtitle: `Notas lançadas até ${dataEmissao}`,
+      subtitle: `Acompanhamento | Notas lançadas até ${dataEmissao}`,
       school: { name: escola.nome ?? "Escola", nif: escola.nif, address: escola.endereco, logoUrl: escola.logo_url },
       content: async ({ page, pdfDoc, margin, width, height, contentStartY, font, boldFont }) => {
         let currentPage = page;
