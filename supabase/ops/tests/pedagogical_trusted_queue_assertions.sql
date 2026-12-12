@@ -159,6 +159,8 @@ RESET ROLE;
 UPDATE public.anos_letivos SET ativo=false WHERE id='20000000-0000-4000-8000-000000000001';
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
+ IF jsonb_array_length(public.klasse_pedagogical_closure_overview_v1('00000000-0000-4000-8000-000000000001',now()-interval '1 day','success')->'items')<>1
+ THEN RAISE EXCEPTION 'scoped overview lost historical closure'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.fechamento_academico_jobs WHERE run_id=current_setting('test.trusted_run')::uuid AND estado='DONE')
  THEN RAISE EXCEPTION 'historical completed job not visible'; END IF;
 END $$;
@@ -169,6 +171,8 @@ DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.fechamento_academico_jobs WHERE run_id=current_setting('test.trusted_run')::uuid)
  OR EXISTS(SELECT 1 FROM public.fechamento_academico_job_steps WHERE run_id=current_setting('test.trusted_run')::uuid)
  THEN RAISE EXCEPTION 'out-of-polo job or step exposed'; END IF;
+ IF jsonb_array_length(public.klasse_pedagogical_closure_overview_v1('00000000-0000-4000-8000-000000000001',now()-interval '1 day','all')->'items')<>0
+ THEN RAISE EXCEPTION 'overview exposed out-of-polo jobs'; END IF;
 END $$;
 RESET ROLE;
 CREATE OR REPLACE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
@@ -178,6 +182,9 @@ DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.fechamento_academico_jobs WHERE run_id=current_setting('test.trusted_run')::uuid)
  OR EXISTS(SELECT 1 FROM public.fechamento_academico_job_steps WHERE run_id=current_setting('test.trusted_run')::uuid)
  THEN RAISE EXCEPTION 'revoked session can read queue'; END IF;
+ BEGIN
+ PERFORM public.klasse_pedagogical_closure_overview_v1('00000000-0000-4000-8000-000000000001',now()-interval '1 day','all');
+ RAISE EXCEPTION 'revoked actor can read overview'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT set_config('test.sid','10000000-0000-4000-8000-000000000099',true),set_config('test.school','00000000-0000-4000-8000-000000000002',true);
 DO $$ BEGIN

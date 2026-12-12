@@ -38,7 +38,7 @@ test("attendance never invents an open period before authoritative status and re
  assert.match(src("components/secretaria/TurmaDetailClient.tsx"),/<AttendancePeriodClosure/);
 });
 test("each newly composed area requires its own competence, and unknown routes fail closed",()=>{
- for(const [area,caps] of Object.entries({planos:["lessons.review"],frequencia:["students.read","attendance.read"],fechos:["grades.read","attendance.read","academic.close"],"fechos-cockpit":["grades.read","attendance.read","academic.close"],"fechos-sanidade":["grades.read","attendance.read","academic.close"],relatorios:["reports.academic"],documentos:["documents.academic.read"],avaliacao:["academic.settings.manage"],"calendario-avaliacoes":["calendar.read"]})){
+ for(const [area,caps] of Object.entries({"visao-academica":["academic.summary"],planos:["lessons.review"],frequencia:["students.read","attendance.read"],fechos:["grades.read","attendance.read","academic.close"],"fechos-cockpit":["grades.read","attendance.read","academic.close"],"fechos-sanidade":["grades.read","attendance.read","academic.close"],relatorios:["reports.academic"],documentos:["documents.academic.read"],avaliacao:["academic.settings.manage"],"calendario-avaliacoes":["calendar.read"]})){
   assert.equal(canAccessDirectorArea(authority(["dashboard.read",...caps]),area),true,area);
   for(const denied of caps)assert.equal(canAccessDirectorArea(authority(["dashboard.read",...caps.filter(c=>c!==denied)]),area),false,area+" without "+denied);
  }
@@ -49,7 +49,7 @@ test("each newly composed area requires its own competence, and unknown routes f
 test("canonical navigation includes complete academic areas and excludes mixed administrative siblings",()=>{
  const a=authority(["dashboard.read","academic.summary","curriculum.read","curriculum.manage","classes.read","teachers.read","teachers.assign","lessons.review","students.read","attendance.read","grades.read","academic.close","reports.academic","documents.academic.read","academic.settings.manage","calendar.read"]);
  const links=pedagogicalNavigation(a,"s","u",true).flatMap(i=>[i,...i.children??[]]);
- for(const label of ["Planos de aula","Frequência","Fechamento Trimestral","Cockpit de Prontidão","Mapa de Aproveitamento","Documentos Oficiais (MED)","Sistema de avaliação","Calendário de avaliações"])assert.ok(links.some(i=>i.label===label),label);
+ for(const label of ["Visão geral","Planos de aula","Frequência","Fechamento Trimestral","Cockpit de Prontidão","Mapa de Aproveitamento","Documentos Oficiais (MED)","Sistema de avaliação","Calendário de avaliações"])assert.ok(links.some(i=>i.label===label),label);
  assert.ok(links.every(i=>!/financeiro|propinas|assinatura|acessos|admissoes|funcionarios/.test(i.href)));
  assert.equal(pedagogicalNavigation(a,"other","u",true).length,0);
 });

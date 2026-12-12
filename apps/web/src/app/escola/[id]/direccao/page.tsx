@@ -1,4 +1,5 @@
 import Link from "next/link";
+import OperacoesAcademicasPage from "@/app/secretaria/(portal-secretaria)/operacoes-academicas/page";
 import OccupancyPage from "@/app/secretaria/(portal-secretaria)/turmas/ocupacao/page";
 import CurriculumConfigurationWorkspace from "@/components/escola/settings/CurriculumConfigurationWorkspace";
 import PlanosAulaReviewPanel from "@/components/layout/operacoes/PlanosAulaReviewPanel";
@@ -37,7 +38,7 @@ import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalN
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -171,7 +172,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
-        {query.area==="ocupacao"?<OccupancyPage/>
+        {query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
         :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
