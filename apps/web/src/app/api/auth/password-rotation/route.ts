@@ -12,6 +12,7 @@ const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/
   .refine(value => Buffer.byteLength(value, "utf8") <= 72);
 const schema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("temporary"), current: z.string().min(1).max(1024), next: password }),
+  z.object({ mode: z.literal("voluntary"), current: z.string().min(1).max(1024), next: password, expectedUserId: z.string().uuid() }).strict(),
   z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional() }),
 ]);
 const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
@@ -44,6 +45,9 @@ export async function POST(request: Request) {
     const user = auth.user;
     if (authError || !user?.email) return reply(401, { error: "Sessão inválida. Entre novamente." });
     const state = await readPasswordRotationStatus(supabase);
+    if (input.mode === "voluntary" && (input.expectedUserId !== user.id || state.session_stale || state.required)) {
+      return reply(409, { error: "A sessão mudou ou necessita de regularização. Entre novamente." });
+    }
     if (state.session_stale) {
       if (!state.required && !tokenHash) return reply(200, { ok: true, notRequired: true, sessionStale: true });
       return reply(403, { error: "Solicite um novo link de recuperação." });
@@ -58,6 +62,31 @@ export async function POST(request: Request) {
     // Enrollment and interactive MFA recovery are outside this release.
     if (verifiedFactors.length && !state.aal2) {
       return reply(403, { code: "MFA_REQUIRED", error: "Não foi possível confirmar o acesso. Contacte o suporte." });
+    }
+    if (input.mode === "voluntary") {
+      if (input.current === input.next) return reply(400, { error: "Escolha uma senha diferente da actual." });
+      // Prove possession in an isolated session; never replace the browser account.
+      const verifier = createClient(url, anon, options);
+      try {
+        const proof = await verifier.auth.signInWithPassword({ email: user.email, password: input.current });
+        if (proof.error || !proof.data.session || proof.data.user?.id !== user.id) {
+          return reply(proof.error?.status === 429 ? 429 : 403, { error: "Senha actual incorrecta ou acesso temporariamente indisponível." });
+        }
+        const latest = await readPasswordRotationStatus(supabase);
+        if (latest.required || latest.session_stale || latest.generation !== state.generation) {
+          return reply(409, { error: "A sessão mudou. Entre novamente." });
+        }
+        // Preserve AAL2 for MFA accounts; otherwise the fresh proof also satisfies reauthentication.
+        // GoTrue owns the password write and its session/token invalidation, never a direct hash write.
+        const writer = verifiedFactors.length ? supabase : verifier;
+        const attributes = { password: input.next, current_password: input.current };
+        const updated = await writer.auth.updateUser(attributes);
+        if (updated.error) return reply(409, { error: "Não foi possível alterar a senha. Verifique os requisitos ou autentique-se novamente." });
+        const revoked = await writer.auth.signOut({ scope: "global" }).catch(() => null);
+        return reply(200, { ok: true, changed: true, reauthenticate: true, revocationConfirmed: Boolean(revoked && !revoked.error) });
+      } finally {
+        await verifier.auth.signOut({ scope: "local" }).catch(() => null);
+      }
     }
     if (!state.required && !tokenHash && !verifiedFactors.length) {
       return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });

@@ -1,3 +1,7 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { ChangePasswordDrawer, ChangePasswordMenuItem } from "@/components/auth/ChangePasswordDrawer";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -28,10 +32,13 @@ export function AlunoHeader({
   homeHref = "/aluno/dashboard",
   actions,
 }: Props) {
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const menuRef = useRef<HTMLDetailsElement>(null);
   const hasMultiple = educandos.length > 1;
   const schoolLabel = escolaNome?.trim() || "KLASSE";
 
   return (
+    <>
     <header className="klasse-academic-topbar sticky top-0 z-30 w-full border-b border-border border-t-[3px] border-t-klasse-green bg-card">
       <div className="mx-auto flex min-h-16 w-full max-w-[1200px] items-center justify-between gap-2 px-3 md:px-6">
         <Link
@@ -53,7 +60,7 @@ export function AlunoHeader({
 
         <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
           {actions && <div className="hidden items-center gap-2 sm:flex">{actions}</div>}
-          <details className="group relative">
+          <details ref={menuRef} className="group relative">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 [&::-webkit-details-marker]:hidden" aria-label="Menu da conta do aluno">
               <UserCircle2 className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
               <span className="max-w-[64px] truncate sm:max-w-36" title={alunoSelecionadoNome}>{alunoSelecionadoNome.trim().split(/\s+/)[0] || "Aluno"}</span>
@@ -78,6 +85,7 @@ export function AlunoHeader({
                   </select>
                 </div>
               )}
+              <ChangePasswordMenuItem onClick={() => { if (menuRef.current) menuRef.current.open = false; setPasswordOpen(true); }} />
               <LockScreenButton
                 label="Bloquear ecrã"
                 className="flex min-h-11 w-full items-center justify-start gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
@@ -105,5 +113,7 @@ export function AlunoHeader({
         </div>
       </div>
     </header>
+    {passwordOpen && <ChangePasswordDrawer onClose={() => setPasswordOpen(false)} onRestoreFocus={() => menuRef.current?.querySelector("summary")?.focus()} />}
+    </>
   );
 }

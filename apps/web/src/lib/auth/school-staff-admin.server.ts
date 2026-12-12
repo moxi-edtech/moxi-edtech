@@ -6,10 +6,10 @@ import { markTemporaryPassword } from "@/lib/auth/temporary-password";
 type Action = "createUser" | "completeSchoolStaffProvision" | "schoolStaffLifecycle";
 type Payload = Record<string, any>;
 
-export async function executeSchoolStaffAdminAction(admin: SupabaseClient<Database>, action: Action, payload: Payload) {
+export async function executeSchoolStaffAdminAction(admin: SupabaseClient<Database>, action: Action, payload: Payload, requireRotation = true) {
   switch (action) {
     case "createUser": {
-      const { data, error } = await admin.auth.admin.createUser(markTemporaryPassword(payload as any));
+      const { data, error } = await admin.auth.admin.createUser(requireRotation ? markTemporaryPassword(payload as any) : payload as any);
       if (error) {
         console.warn("STAFF_AUTH_CREATE_FAILED", { code: error.code, status: error.status });
         return { status: 400, body: { ok: false as const, error: error.message } };
@@ -46,7 +46,7 @@ export async function executeSchoolStaffAdminAction(admin: SupabaseClient<Databa
  * Canonical completion/lifecycle RPCs independently recheck actor and target.
  * No public route accepts arbitrary action/payload for this local dispatcher.
  */
-export async function callSchoolStaffAdminJob(action: Action, payload: Payload) {
+export async function callSchoolStaffAdminJob(action: Action, payload: Payload, requireRotation = true) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
@@ -54,7 +54,7 @@ export async function callSchoolStaffAdminJob(action: Action, payload: Payload) 
     throw new Error("Não foi possível criar a conta. Tente novamente.");
   }
   const admin = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const result = await executeSchoolStaffAdminAction(admin, action, payload);
+  const result = await executeSchoolStaffAdminAction(admin, action, payload, requireRotation);
   if (!result.body.ok) {
     if (action === "createUser") throw new Error("Não foi possível criar a conta. Verifique o e-mail ou tente novamente.");
     throw new Error(result.body.error);
