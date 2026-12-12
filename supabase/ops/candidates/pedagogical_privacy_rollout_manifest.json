@@ -3,7 +3,7 @@
   "project_id": "hjmcxqchhqrjxdwrootk",
   "release_status": "NO_GO",
   "privacy_enabled": false,
-  "hosted_jwt": "blocked: fixture provisioning unavailable; no simulated claims accepted as evidence",
+  "hosted_jwt": "identity and finance fence passed in disposable GoTrue/PostgREST; hosted twelve-domain acceptance still pending",
   "steps": [
     {
       "order": 1,
@@ -81,6 +81,23 @@
       "sha256": "7468b4f26a23f0d1024a99133ed2720d2e63e219cb38c1f3d4d329a811ab1cb5",
       "status": "approved_pending_http_validation",
       "homologation_migration_version": null
+    },
+    {
+      "order": 12,
+      "path": "supabase/ops/candidates/pedagogical_remaining_domain_writers.sql",
+      "sha256": "863bc62149b595a0458658cb7fdf37c285be3941771d3a3b9a7ecedd692ff0a7",
+      "status": "implemented_pending_hosted_homologation",
+      "homologation_migration_version": null
+    },
+    {
+      "order": 13,
+      "path": "supabase/ops/candidates/pedagogical_private_read_activation.sql",
+      "sha256": "5200b925f716a5c6250036dd2858d158ecb09a2d8ea1359c7f720df225e4b231",
+      "status": "implemented_pending_hosted_homologation",
+      "homologation_migration_version": null
     }
-  ]
+  ],
+  "delivery_branch": "fix/pedagogical-interface-parity",
+  "delivery_pr": 665,
+  "local_postgres17": "passed: canonical writers and private reader activation; reduced synthetic fixtures"
 }

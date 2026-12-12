@@ -62,6 +62,8 @@ jobs:
           chmod 1777 /private/tmp
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_pedagogical_operations.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_private_read_activation.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
