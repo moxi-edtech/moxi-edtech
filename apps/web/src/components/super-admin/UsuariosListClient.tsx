@@ -335,20 +335,22 @@ function ListaUsuarios() {
   };
 
   const handleResendInvite = async (u: Usuario) => {
+    if (saving) return;
     try {
+      setErro(null);
       setSaving(u.id);
       const res = await fetch("/api/super-admin/users/resend-invite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: u.id, mode: "credentials" }),
+        body: JSON.stringify({ userId: u.id, mode: "recovery" }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao reenviar convite.");
+      if (!res.ok || json?.ok !== true || json?.emailStatus?.ok !== true) {
+        throw new Error(json?.error || "Falha ao solicitar o link.");
       }
-      success(`Credenciais reenviadas para ${u.email}.`);
+      success(`Link solicitado para ${u.email}.`, "Pedido aceite pelo serviço de autenticação. A entrega ainda não está confirmada.");
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Erro ao reenviar convite.";
+      const message = e instanceof Error ? e.message : "Erro ao solicitar o link.";
       setErro(message);
       notifyError(message);
     } finally {
@@ -546,9 +548,9 @@ function ListaUsuarios() {
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
-                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
+                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Enviar link para definir senha">
                               <Mail className="w-4 h-4" />
-                              <span className="hidden md:inline text-xs font-semibold">Reenviar</span>
+                              <span className="text-xs font-semibold">{isSaving ? "A solicitar..." : "Enviar link"}</span>
                             </button>
                             <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
                               <Trash2 className="w-4 h-4" />
