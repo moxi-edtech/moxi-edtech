@@ -56,14 +56,35 @@ test("exact pedagogical branch uses the atomic writer before legacy flow; gates 
  assert.doesNotMatch(atomic,/ensureCurriculumCourseOffering|curriculo_install_orchestrated|serviceRole|supabaseAdmin/);
  const post=route.slice(route.indexOf("export async function POST"));
  assert.ok(post.indexOf('authority?.membershipRole==="diretor_pedagogico"')<post.indexOf("authorizeCurriculumOperation("));
- assert.match(post,/canUsePedagogicalCourseInstall\(authority\)/);
- assert.match(post,/canUseCurriculumWriter\(supabase as any,resolvedEscolaId\)/);
+ assert.match(post,/canUsePedagogicalCourseInstallScope\(supabase,authority,resolvedEscolaId\)/);
+ assert.doesNotMatch(post.slice(0,post.indexOf("const authz =")),/canUseCurriculumWriter\(/);
  assert.match(post,/body\?\.mode==="pedagogical_draft"/);
  const gate=source("lib/institutional-access/course-install-release.server.ts");
  assert.match(gate,/KLASSE_PEDAGOGICAL_COURSE_INSTALL_ENABLED==="true"/);
- assert.match(source("app/escola/[id]/direccao/page.tsx"),/canInstallCourses=\{canManage&&canUsePedagogicalCourseInstall\(authority\)\}/);
+ assert.match(source("app/escola/[id]/direccao/page.tsx"),/canInstallCourses=\{courseInstallAllowed\} installationOnly=\{!canManage\}/);
  assert.match(source("components/escola/settings/CurriculumConfigurationWorkspace.tsx"),/academicOnly&&canInstallCourses&&escolaId&&anoLetivo\?\.id&&<OfficialCourseInstall/);
  assert.match(source("components/escola/settings/OfficialCourseInstall.tsx"),/<CourseCreateModal/);
  assert.match(source("components/escola/settings/OfficialCourseInstall.tsx"),/installPedagogicalCourse\(schoolId,payload\)/);
  assert.match(source("components/escola/settings/OfficialCourseInstall.tsx"),/lock.current\|\|refreshRequired/);
+});
+
+test("polo installation readiness is distinct from generic curricular authority",()=>{
+ const gate=source("lib/institutional-access/course-install-release.server.ts");
+ assert.match(gate,/klasse_pedagogical_course_install_allowed_v1/);
+ assert.match(gate,/authority\?\.schoolId!==schoolId/);
+ assert.match(gate,/!error&&data===true/);
+ assert.doesNotMatch(gate,/curriculo_self_service_allowed_v1/);
+ const page=source("app/escola/[id]/direccao/page.tsx");
+ assert.match(page,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
+ assert.match(page,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum\)/);
+ const workspace=source("components/escola/settings/CurriculumConfigurationWorkspace.tsx");
+ assert.match(workspace,/if \(installationOnly \|\| !escolaId \|\| classDefinitionLock.current/);
+ assert.match(workspace,/if \(installationOnly \|\| autoOpen.current/);
+ assert.match(workspace,/!installationOnly && selectedCursoId && pendingPublishedClasses/);
+ assert.match(workspace,/!installationOnly&&<div className="flex flex-wrap items-center gap-2">/);
+ assert.match(workspace,/classDefinitionEditable=!installationOnly&&/);
+ const status=source("app/api/escola/[id]/admin/curriculo/status/route.ts");
+ assert.match(status,/installStatusRead=!authz.allowed&&authority\?\.membershipRole==="diretor_pedagogico"/);
+ assert.match(status,/userEscolaId===escolaId&&await canUsePedagogicalCourseInstallScope/);
+ assert.match(status,/if \(!authz.allowed&&!installStatusRead\)/);
 });
