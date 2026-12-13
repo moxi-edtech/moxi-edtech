@@ -72,6 +72,38 @@ type SchedulerBoardProps = {
   disciplinasError?: string | null;
 };
 
+// Colours identify subjects, never publication or conflict status.
+const subjectPalette = [
+  "bg-blue-500/15 border-blue-500/50",
+  "bg-violet-500/15 border-violet-500/50",
+  "bg-teal-500/15 border-teal-500/50",
+  "bg-pink-500/15 border-pink-500/50",
+  "bg-indigo-500/15 border-indigo-500/50",
+  "bg-orange-500/15 border-orange-500/50",
+  "bg-cyan-500/15 border-cyan-500/50",
+  "bg-lime-500/15 border-lime-500/50",
+  "bg-fuchsia-500/15 border-fuchsia-500/50",
+  "bg-sky-500/15 border-sky-500/50",
+  "bg-purple-500/15 border-purple-500/50",
+  "bg-slate-500/15 border-slate-500/50",
+] as const;
+
+export function timetableSubjectColours(ids: readonly string[]) {
+  const result = new Map<string,string>();
+  const used = new Set<number>();
+  for (const id of [...new Set(ids)].sort()) {
+    let hash = 0;
+    for (const ch of id) hash = (Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
+    let index=hash%subjectPalette.length;
+    if (used.size<subjectPalette.length) {
+      while(used.has(index)) index=(index+1)%subjectPalette.length;
+      used.add(index);
+    }
+    result.set(id,subjectPalette[index]);
+  }
+  return result;
+}
+
 // --- COMPONENT ---
 export function SchedulerBoard({
   diasSemana = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"],
@@ -134,6 +166,7 @@ export function SchedulerBoard({
     if (controlledGrid) setGrid(controlledGrid);
   }, [controlledGrid]);
 
+  const subjectColours = useMemo(()=>timetableSubjectColours((aulas??[]).map(aula=>aula.id)),[aulas]);
   const estoque = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const value of Object.values(currentGrid)) {
@@ -141,12 +174,8 @@ export function SchedulerBoard({
       counts[value] = (counts[value] || 0) + 1;
     }
 
-    return (aulas || []).map((aula) => (
-      aula.temposAlocados === (counts[aula.id] ?? 0)
-        ? aula
-        : { ...aula, temposAlocados: counts[aula.id] ?? 0 }
-    ));
-  }, [aulas, currentGrid]);
+    return (aulas || []).map(aula=>({...aula,cor:subjectColours.get(aula.id)??"bg-muted border-border",temposAlocados:counts[aula.id]??0}));
+  }, [aulas, currentGrid, subjectColours]);
 
   const visibleDisciplines = useMemo(() => {
     const query = disciplineSearch.trim().toLocaleLowerCase("pt");
@@ -219,7 +248,7 @@ export function SchedulerBoard({
     if (!aula) return null;
 
     return (
-      <div className="w-40 h-24 rounded-xl shadow-xl p-3 rotate-3 cursor-grabbing bg-klasse-dark text-white border border-klasse-gold/50 flex flex-col justify-center items-center">
+      <div className={`w-40 h-24 rounded-xl shadow-sm p-3 rotate-3 cursor-grabbing bg-card text-foreground border-2 flex flex-col justify-center items-center ${aula.cor}`}>
         <span className="font-sora font-bold text-lg">{aula.sigla}</span>
         <span className="text-xs text-muted-foreground">Alocando...</span>
       </div>
@@ -249,7 +278,7 @@ export function SchedulerBoard({
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
               const range=tempo.horariosPorDia?.[activeDay]||tempo.labelDefault;
               if(tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
-              return <div key={tempo.id} className={"min-w-0 rounded-xl border bg-card p-3 "+(conflictSlots[key]?"border-destructive":"border-border")}>
+              return <div key={tempo.id} className={"min-w-0 rounded-xl border p-3 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
                 {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&onAssignProfessor&&<Button type="button" variant="outline" onClick={()=>setAssigningProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
@@ -257,7 +286,7 @@ export function SchedulerBoard({
               </div>;
             })}
           </div>}
-          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 break-words">{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul>}</details>
+          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex min-w-0 items-center gap-2 break-words"><span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-2 ${aula.cor}`}/>{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
         <div className="w-full xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
@@ -570,7 +599,7 @@ const AulaCard = React.memo(({
 }: any) => {
   return (
     <div className={`
-      group h-full w-full rounded-xl px-2.5 py-2 border border-transparent
+      group h-full w-full rounded-xl px-2.5 py-2 border border-l-4 text-foreground
       flex flex-col justify-between cursor-grab active:cursor-grabbing hover:brightness-95 transition-all
       ${aula.cor}
     `} title={conflictReason?.length ? conflictReason.join(" · ") : undefined}>
@@ -621,7 +650,7 @@ const DraggableSource = React.memo(({ aula }: { aula: SchedulerAula }) => {
 
   return (
     <div ref={setNodeRef} {...listeners} {...attributes}
-      className={`rounded-xl border border-border bg-card px-3 py-2 select-none cursor-grab active:cursor-grabbing hover:border-klasse-gold/50 ${isDragging ? "opacity-30" : ""}`}>
+      className={`rounded-xl border border-l-4 px-3 py-2 select-none cursor-grab active:cursor-grabbing hover:brightness-95 ${aula.cor} ${isDragging ? "opacity-30" : ""}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-foreground">{aula.disciplina}</span>
         <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" />
