@@ -192,7 +192,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
  const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
  assert.match(board,/new ResizeObserver\(measure\)/);
- assert.match(board,/node.clientWidth < 1100/);
+ assert.match(board,/node.clientWidth < 960/);
  assert.match(board,/layout === "day" \|\| \(layout === "auto" && compact\)/);
  assert.match(board,/aria-label="Dia da semana"/);
  assert.match(board,/aria-pressed=\{activeDay===dia\}/);
@@ -204,7 +204,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  assert.match(board,/\(conflictReasons\[key\] \?\? \[\]\).join/);
  assert.match(editor,/h-\[100dvh\] w-screen/);
  assert.match(editor,/<SchedulerBoard\s+externalActions/);
- assert.match(editor,/<footer className="shrink-0[\s\S]*?onSave=\{\(\)=>void handleSalvar\(grid\)\}[\s\S]*?onPublish=\{\(\)=>void handlePublicar\(grid\)\}/);
+ assert.match(editor,/<TimetableActionBar>[\s\S]*?onSave=\{\(\)=>void handleSalvar\(grid\)\}[\s\S]*?onPublish=\{\(\)=>void handlePublicar\(grid\)\}/);
  assert.match(editor,/aria-label="Selecionar turma"/);
  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
  assert.match(workspace,/space-y-2 p-2 md:hidden/);
@@ -255,8 +255,8 @@ test("horários: keep full name and errors visible outside collapsed options",()
   assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
   assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
   const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
-  const options=editor.indexOf(">Mais opções</summary>");
-  const end=editor.indexOf("</details>",options);
+  const options=editor.indexOf("<TimetableMoreOptions>");
+  const end=editor.indexOf("</TimetableMoreOptions>",options);
   assert.ok(errors>=0&&errors<options&&end>options);
   const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
   assert.ok(editor.slice(options,end).includes("<TimetableEditingTools"));
@@ -300,4 +300,24 @@ test("setup preview returns before canonical write and stale plans are rejected"
   assert.match(quadro,/p_only_unpublished:true/);
 
   assert.match(ui,/Aguarda professores/);
+});
+
+test("horários: both portals reuse compact chrome without changing writer contracts",()=>{
+ const dg=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+ const dp=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+ const chrome=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+ const pending=readFileSync("src/components/escola/horarios/TimetablePendingActions.tsx","utf8");
+ for(const portal of [dg,dp]){
+  for(const component of ["TimetableSummary","TimetableMoreOptions","TimetableActionBar","TimetablePendingActions","SchedulerBoard","TimetableEditorActions"])assert.ok(portal.includes("<"+component),component);
+  assert.match(portal,/saveTimetableRevision/);
+  assert.match(portal,/useTimetableDraftPersistence/);
+ }
+ assert.match(chrome,/role="status"/);
+ assert.match(chrome,/sticky bottom-0/);
+ assert.match(chrome,/<details className="group/);
+ assert.match(pending,/<details className="group"/);
+ assert.ok(pending.indexOf("{issue&&<div")<pending.indexOf("<details"));
+ assert.match(pending,/max-h-60.*overflow-y-auto/);
+ assert.match(dg,/onRequestTurmaSala=\{inlineContext\|\|quickOpen \? undefined : \(\)=>void openQuickRoom\(\)\}/);
+ assert.doesNotMatch(dp,/onRequestTurmaSala=|onAssignTurmaSala=/);
 });
