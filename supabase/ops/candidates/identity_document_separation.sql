@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $$ BEGIN
- IF to_regprocedure('public.documentos_aprovacoes_pagina(uuid,integer,text)') IS NULL
+ IF to_regprocedure('klasse_identity.sod_required(uuid,text)') IS NULL OR to_regprocedure('public.documentos_aprovacoes_pagina(uuid,integer,text)') IS NULL
  OR to_regprocedure('public.klasse_auth_session_live()') IS NULL
  OR to_regprocedure('public.create_audit_event(uuid,text,text,text,jsonb,jsonb,text,jsonb)') IS NULL
  THEN RAISE EXCEPTION 'IDENTITY_SOD_REQUIRES_DOCUMENT_QUEUE'; END IF;
@@ -19,6 +19,25 @@ DECLARE
  v_old_queue boolean:=false;
  v_new_queue boolean:=false;
 BEGIN
+ -- Read the real row scope, never a client-selected tenant or GUC.
+ -- Even in legacy mode, do not accept fabricated provenance.
+ IF TG_OP='INSERT' THEN
+   IF NEW.approval_maker_ids IS NOT NULL THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(NEW.escola_id,'documents') THEN RETURN NEW; END IF;
+ ELSIF TG_OP='DELETE' THEN
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'documents') THEN RETURN OLD; END IF;
+ ELSE
+   IF NEW.approval_maker_ids IS DISTINCT FROM OLD.approval_maker_ids THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NEW.escola_id IS DISTINCT FROM OLD.escola_id AND
+      (klasse_identity.sod_required(OLD.escola_id,'documents') OR klasse_identity.sod_required(NEW.escola_id,'documents')) THEN
+     RAISE EXCEPTION 'AUTH: SOD_OPERATION_IDENTITY_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'documents') THEN RETURN NEW; END IF;
+ END IF;
  IF TG_OP<>'INSERT' THEN
    v_old_queue:=coalesce(OLD.status='blocked' AND OLD.valor_cobrado=0
     AND OLD.contexto->>'origem' IS DISTINCT FROM 'documentos_emissao_individual'
@@ -87,7 +106,9 @@ CREATE TRIGGER zz_identity_free_document_separation
 CREATE FUNCTION internal.audit_free_document_decision() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
- IF OLD.status='blocked' AND OLD.approval_maker_ids IS NOT NULL
+ IF OLD.status='blocked' AND OLD.valor_cobrado=0
+ AND OLD.contexto->>'origem' IS DISTINCT FROM 'documentos_emissao_individual'
+ AND OLD.servico_codigo IN ('DOC_DECLARACAO_FREQUENCIA','DOC_DECLARACAO_NOTAS','DOC_COMPROVANTE_MATRICULA','DOC_CARTAO_ESTUDANTE','DOC_FICHA_INSCRICAO','DOC_HISTORICO_ESCOLAR','DOC_CERTIFICADO_HABILITACOES')
  AND NEW.status IN ('granted','canceled') AND NEW.status IS DISTINCT FROM OLD.status THEN
    PERFORM public.create_audit_event(OLD.escola_id,
      CASE WHEN NEW.status='granted' THEN 'DOCUMENTO_GRATUITO_APROVADO' ELSE 'DOCUMENTO_GRATUITO_REJEITADO' END,

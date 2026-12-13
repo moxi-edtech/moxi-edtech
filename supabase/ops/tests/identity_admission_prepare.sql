@@ -5,6 +5,7 @@ SELECT set_config('fixture.live','yes',true);
 SELECT set_config('fixture.operator','yes',true);
 SELECT set_config('fixture.actor','',true);
 INSERT INTO public.escolas VALUES('20000000-0000-0000-0000-000000000001','{}');
+INSERT INTO klasse_identity.domain_transition(school_id,domain,mode,sod_required) VALUES('20000000-0000-0000-0000-000000000001','enrollment','shadow',true);
 INSERT INTO public.anos_letivos VALUES('20000000-0000-0000-0000-000000000001',2026,true);
 INSERT INTO public.classes VALUES('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000003');
 INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo,turno,capacidade_maxima) VALUES('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000003','30000000-0000-0000-0000-000000000002',2026,'M',40);

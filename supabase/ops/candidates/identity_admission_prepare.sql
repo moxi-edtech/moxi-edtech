@@ -13,6 +13,7 @@ DECLARE
 BEGIN
  SELECT pg_get_functiondef(sig),prosrc INTO src,body FROM pg_proc WHERE oid=sig AND pg_get_userbyid(proowner)=current_user;
  IF src IS NULL OR to_regprocedure('internal.guard_admission_separation()') IS NULL
+ OR to_regprocedure('klasse_identity.sod_required(uuid,text)') IS NULL
  THEN RAISE EXCEPTION 'SOD_FINALIZER_OWNER_OR_FOUNDATION_DRIFT'; END IF;
  -- Exact source-body fingerprint of the repository installed fixture; verify
  -- the hosted hash separately before promotion.
@@ -21,7 +22,8 @@ BEGIN
  head:=substring(split_part(src,'AS $function$',1) from strpos(src,' RETURNS jsonb'))||'AS $function$';
  IF head IS NULL THEN RAISE EXCEPTION 'SOD_FINALIZER_HEADER_DRIFT'; END IF;
  body:=replace(body,'  IF p_escola_id IS NULL OR p_escola_id <> v_tenant THEN',
- '  IF p_prepare_only IS NULL OR (p_prepare_only AND p_idempotency_key IS NOT NULL) OR NOT public.klasse_auth_session_live() THEN
+ '  IF p_prepare_only IS NULL OR (p_prepare_only AND (p_idempotency_key IS NOT NULL OR NOT klasse_identity.sod_required(p_escola_id,''enrollment'')))
+      OR (klasse_identity.sod_required(p_escola_id,''enrollment'') AND public.klasse_auth_session_live() IS DISTINCT FROM true) THEN
      RAISE EXCEPTION ''AUTH: SOD_PREPARATION_CONTEXT_INVALID'' USING ERRCODE=''42501'';
    END IF;
    IF p_escola_id IS NULL OR p_escola_id <> v_tenant THEN');
@@ -33,7 +35,7 @@ BEGIN
  '  IF p_prepare_only AND v_status NOT IN (''rascunho'',''submetida'',''em_analise'',''pendente'',''lista_espera'') THEN
      RAISE EXCEPTION ''STATE: SOD_PREPARATION_STATE_INVALID'' USING ERRCODE=''23514'';
    END IF;
-   IF NOT p_prepare_only AND (
+   IF NOT p_prepare_only AND klasse_identity.sod_required(p_escola_id,''enrollment'') AND (
       v_cand.curso_id IS DISTINCT FROM v_turma.curso_id OR v_cand.classe_id IS DISTINCT FROM v_turma.classe_id
       OR v_cand.turma_preferencial_id IS DISTINCT FROM v_turma.id OR v_cand.ano_letivo IS DISTINCT FROM v_turma.ano_letivo
       OR v_cand.turno IS DISTINCT FROM v_turma.turno OR v_cand.dados_candidato IS DISTINCT FROM v_dados
@@ -47,7 +49,7 @@ BEGIN
  -- Preparation records a maker via the existing trigger. A no-op prepared
  -- draft is still submitted below; a draft must never be finalized directly.
  body:=replace(body,needle,
- '  IF NOT p_prepare_only AND v_status=''rascunho'' THEN
+ '  IF NOT p_prepare_only AND klasse_identity.sod_required(p_escola_id,''enrollment'') AND v_status=''rascunho'' THEN
      RAISE EXCEPTION ''STATE: SOD_SUBMIT_BEFORE_DECISION'' USING ERRCODE=''23514'';
    END IF;
    IF v_status = ''rascunho'' THEN

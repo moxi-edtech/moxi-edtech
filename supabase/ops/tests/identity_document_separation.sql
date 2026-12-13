@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
+INSERT INTO public.escolas VALUES('20000000-0000-0000-0000-000000000001','{}');
+INSERT INTO klasse_identity.domain_transition(school_id,domain,mode,sod_required) VALUES('20000000-0000-0000-0000-000000000001','documents','shadow',true);
 SELECT set_config('fixture.school','20000000-0000-0000-0000-000000000001',true);
 SELECT set_config('fixture.live','yes',true);
 SELECT set_config('fixture.operator','yes',true);

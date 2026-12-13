@@ -2,6 +2,8 @@ name: Admission checkout — incremental PostgreSQL 17
 on:
   pull_request:
     paths:
+      - 'supabase/ops/candidates/identity_sod_rollout.sql'
+      - 'supabase/ops/tests/identity_sod_*.sql'
       - 'supabase/migrations/20280128000500_admission_receiving_history.sql'
       - 'supabase/ops/tests/admission_checkout_incremental_*'
       - 'supabase/ops/candidates/identity_admission_separation.sql'
@@ -63,13 +65,17 @@ jobs:
       - name: Maker-checker candidates on the existing isolated contract
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admission_separation_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_rollout_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_sod_rollout.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admission_separation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admission_separation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admission_prepare.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admission_prepare.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_admission_legacy.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_document_separation_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_document_separation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_document_separation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_documents_legacy.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_fiscal_submission_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_fiscal_submission_separation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_fiscal_submission.sql

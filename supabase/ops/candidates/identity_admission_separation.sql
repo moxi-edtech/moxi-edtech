@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $$ BEGIN
- IF to_regprocedure('public.admissao_approve(uuid,uuid,text)') IS NULL
+ IF to_regprocedure('klasse_identity.sod_required(uuid,text)') IS NULL OR to_regprocedure('public.admissao_approve(uuid,uuid,text)') IS NULL
  OR to_regprocedure('public.admissao_submit(uuid,uuid,text)') IS NULL
  OR to_regprocedure('public.admissao_finalizar_matricula(uuid,uuid,uuid,jsonb,text,text,boolean,text)') IS NULL
  OR to_regprocedure('public.admissao_convert_to_matricula(uuid,uuid,jsonb)') IS NULL
@@ -27,6 +27,25 @@ DECLARE
  -- candidate facts. Any other JSON change counts as preparing a revision.
  v_annotations constant text[] := ARRAY['aprovacao_obs','aprovada_at','reserva_expira_at','reserva_expiracao_horas'];
 BEGIN
+ -- Read the real row scope, never a client-selected tenant or GUC.
+ -- Even in legacy mode, do not accept fabricated provenance.
+ IF TG_OP='INSERT' THEN
+   IF NEW.approval_maker_ids IS NOT NULL THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(NEW.escola_id,'enrollment') THEN RETURN NEW; END IF;
+ ELSIF TG_OP='DELETE' THEN
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'enrollment') THEN RETURN OLD; END IF;
+ ELSE
+   IF NEW.approval_maker_ids IS DISTINCT FROM OLD.approval_maker_ids THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NEW.escola_id IS DISTINCT FROM OLD.escola_id AND
+      (klasse_identity.sod_required(OLD.escola_id,'enrollment') OR klasse_identity.sod_required(NEW.escola_id,'enrollment')) THEN
+     RAISE EXCEPTION 'AUTH: SOD_OPERATION_IDENTITY_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'enrollment') THEN RETURN NEW; END IF;
+ END IF;
  IF TG_OP='DELETE' THEN
    RAISE EXCEPTION 'STATE: SOD_ADMISSION_DELETE_DENIED' USING ERRCODE='23514';
  END IF;

@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $$ BEGIN
- IF to_regprocedure('public.validar_pagamento(uuid,boolean,text)') IS NULL
+ IF to_regprocedure('klasse_identity.sod_required(uuid,text)') IS NULL OR to_regprocedure('public.validar_pagamento(uuid,boolean,text)') IS NULL
  OR to_regprocedure('public.validar_lote_pagamentos(uuid,boolean,text)') IS NULL
  OR to_regprocedure('internal.guard_manual_receiving_proof()') IS NULL
  OR to_regprocedure('public.safe_auth_uid()') IS NULL
@@ -30,6 +30,25 @@ DECLARE
  v_material_change boolean;
  v_reviewed_intent public.pagamento_intents%ROWTYPE;
 BEGIN
+ -- Read the real row scope, never a client-selected tenant or GUC.
+ -- Even in legacy mode, do not accept fabricated provenance.
+ IF TG_OP='INSERT' THEN
+   IF NEW.approval_maker_ids IS NOT NULL OR NEW.approval_checker_id IS NOT NULL THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(NEW.escola_id,'finance') THEN RETURN NEW; END IF;
+ ELSIF TG_OP='DELETE' THEN
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'finance') THEN RETURN OLD; END IF;
+ ELSE
+   IF NEW.approval_maker_ids IS DISTINCT FROM OLD.approval_maker_ids OR NEW.approval_checker_id IS DISTINCT FROM OLD.approval_checker_id THEN
+     RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NEW.escola_id IS DISTINCT FROM OLD.escola_id AND
+      (klasse_identity.sod_required(OLD.escola_id,'finance') OR klasse_identity.sod_required(NEW.escola_id,'finance')) THEN
+     RAISE EXCEPTION 'AUTH: SOD_OPERATION_IDENTITY_IMMUTABLE' USING ERRCODE='42501';
+   END IF;
+   IF NOT klasse_identity.sod_required(OLD.escola_id,'finance') THEN RETURN NEW; END IF;
+ END IF;
  IF TG_OP='DELETE' THEN
    IF nullif(btrim(OLD.evidence_url),'') IS NOT NULL
       AND (OLD.status='pending' OR OLD.approval_maker_ids IS NOT NULL)

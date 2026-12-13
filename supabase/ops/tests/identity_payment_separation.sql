@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 BEGIN;
+INSERT INTO klasse_identity.domain_transition(school_id,domain,mode,sod_required) VALUES('00000000-0000-4000-8000-000000000a11','finance','shadow',true);
 -- All synthetic identities. Reuse actual installed validator and allocator.
 SELECT set_config('request.jwt.claims','{"escola_id":"00000000-0000-4000-8000-000000000a11"}',true);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000a14',true);

@@ -33,3 +33,6 @@ PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$ro
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_my_areas.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_my_areas.sql"
+
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_sod_rollout.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_sod_rollout.sql"
