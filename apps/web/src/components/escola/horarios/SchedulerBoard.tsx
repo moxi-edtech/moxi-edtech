@@ -56,6 +56,7 @@ type SchedulerBoardProps = {
   salas?: Array<{ id: string; nome: string }>;
   professores?: Array<{ id: string; nome: string }>;
   onAssignProfessor?: (aula: SchedulerAula, professorUserId: string) => Promise<boolean | void> | boolean | void;
+  onRequestProfessor?: (aula: SchedulerAula) => void;
   turmaSala?: string | null;
   onAssignTurmaSala?: (salaId: string) => Promise<boolean | void> | boolean | void;
   onAutoConfigurarCargas?: () => void;
@@ -121,6 +122,7 @@ export function SchedulerBoard({
   salas,
   professores,
   onAssignProfessor,
+  onRequestProfessor,
   turmaSala,
   onAssignTurmaSala,
   onPublicar,
@@ -158,6 +160,7 @@ export function SchedulerBoard({
   const dayMode = layout === "day" || (layout === "auto" && compact);
   const activeDay = diasSemana.includes(selectedDay) ? selectedDay : (diasSemana[0] ?? "Segunda");
   const [assigningProfessor, setAssigningProfessor] = useState<SchedulerAula | null>(null);
+  const requestProfessor=(aula:SchedulerAula)=>{if(busy)return;if(onRequestProfessor)onRequestProfessor(aula);else if(onAssignProfessor)setAssigningProfessor(aula);};
   const [assigningTurmaSala, setAssigningTurmaSala] = useState(false);
   const currentGrid = controlledGrid ?? grid;
 
@@ -281,7 +284,7 @@ export function SchedulerBoard({
               return <div key={tempo.id} className={"min-w-0 rounded-xl border p-3 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
-                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&onAssignProfessor&&<Button type="button" variant="outline" onClick={()=>setAssigningProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" onClick={()=>requestProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
                 {conflictReasons?.[key]?.length?<p className="mt-2 text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>:null}
               </div>;
             })}
@@ -331,8 +334,8 @@ export function SchedulerBoard({
                 onSelectSlot={handleSelectSlot}
                 editingSlot={editingSlot}
                 setEditingSlot={setEditingSlot}
-                onAssignProfessor={busy ? undefined : onAssignProfessor}
-                setAssigningProfessor={setAssigningProfessor}
+                onAssignProfessor={busy ? undefined : (onRequestProfessor??onAssignProfessor)}
+                setAssigningProfessor={requestProfessor}
                 effectiveTurmaSala={effectiveTurmaSala}
                 salas={salas}
               />
