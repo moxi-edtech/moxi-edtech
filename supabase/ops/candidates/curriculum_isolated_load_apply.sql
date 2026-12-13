@@ -95,6 +95,12 @@ END $patch$;
 -- No caller receives new grants. Only the existing NOLOGIN curriculum writer
 -- can advance a draft version, without changing its identity or state.
 GRANT UPDATE(version) ON public.curso_curriculos TO klasse_curriculum_writer;
+CREATE POLICY curriculum_writer_draft_rebase_v1 ON public.curso_curriculos FOR UPDATE TO klasse_curriculum_writer
+ USING(status='draft' AND escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
+  AND public.curriculo_self_service_allowed_v1(escola_id))
+ WITH CHECK(status='draft' AND escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
+  AND public.curriculo_self_service_allowed_v1(escola_id)
+  AND EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=ano_letivo_id AND y.escola_id=curso_curriculos.escola_id AND y.ativo));
 CREATE FUNCTION internal.guard_curriculum_draft_rebase_v1() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $guard$
 BEGIN
