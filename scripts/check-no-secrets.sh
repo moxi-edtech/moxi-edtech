@@ -112,6 +112,9 @@ while read -r commit; do
       # Same already-committed CI-only fixture in this workflow. Only the
       # literal PGURL placeholder line; nothing else in the file is exempt.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
+    elif [[ "$path" == "scripts/check-no-secrets.test.mjs" ]]; then
+      # Exact two synthetic SQL strings used by the positive/negative scanner tests.
+      fixture_allowlist="^[0-9]+:const (curricularAcl = 'REVOKE ALL ON TABLE internal\.pedagogical_curricular_execution_context|installAcl = 'REVOKE ALL ON klasse_private\.pedagogical_course_install_context) FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;';$"
     elif [[ "$path" == "supabase/ops/candidates/pedagogical_course_install_polo_scope.sql" || "$path" == "supabase/ops/candidates/pedagogical_course_install_polo_scope_hosted.sql" ]]; then
       fixture_allowlist='^[0-9]+:REVOKE ALL ON klasse_private\.pedagogical_course_install_context FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;$'
     elif [[ "$path" == "agents/outputs/PENDING_APPROVAL_70670000-0000-4000-8000-000000000001.md" ]]; then
