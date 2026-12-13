@@ -147,8 +147,10 @@ test("dashboard operational drawers reuse authorized workspaces and guard mutati
   assert.match(navigator, /canLeave\(activeIds\)/);
   assert.match(navigator, /canLeave\(\[last.frame.id\]\)/);
   assert.match(navigator, /busy=\{busy\}/);
-  assert.match(attendance, /usePortalDrawerGuard\(attendanceDirty, saving\)/);
+  assert.match(attendance, /usePortalDrawerGuard\(!!draftError, saving \|\| draftBusy\)/);
   assert.match(attendance, /mobile && !embedded/);
+  assert.match(attendance, /draftWrites.current = draftWrites.current.then/);
+  assert.match(attendance, /draftPending.current > 0/);
   assert.match(plans, /usePortalDrawerGuard\(dirty, saving\)/);
   assert.match(materials, /usePortalDrawerGuard\(dirty, saving \|\| updatingId !== null\)/);
   assert.match(student, /kind: "notice", noticeId: a.id/);

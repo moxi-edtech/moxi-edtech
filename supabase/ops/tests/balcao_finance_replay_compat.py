@@ -618,6 +618,24 @@ manifest.append({"original": audit_name, "staged": audit_name,
                  "sha256": audit_sha, "staged_sha256": hashlib.sha256(audit_path.read_bytes()).hexdigest()})
 print("STAGED-COMPAT exact audit exclusion predicate", audit_name)
 
+# November hotfix used the old login column/OUT name; March had already
+# established numero_processo_login. Keep the role cast and every predicate.
+# The installed successor also uses this exact OUT name; no DROP/CASCADE,
+# ACL change or edit to the published migration.
+profile_name = "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
+profile_path = root / profile_name
+profile_original = profile_path.read_bytes()
+profile_sha = "26bcd404734d8308f13a12cd5464e1568938b05e9d2bf186676a8f46f184251f"
+assert hashlib.sha256(profile_original).hexdigest() == profile_sha
+profile_sql = profile_original.decode("utf-8")
+assert profile_sql.count("numero_login") == 2
+profile_sql = profile_sql.replace("numero_login", "numero_processo_login")
+profile_path.write_text(profile_sql)
+manifest.append({"original": profile_name, "staged": profile_name,
+                 "reason": "preserve March OUT name and canonical login column on disposable replay only",
+                 "sha256": profile_sha, "staged_sha256": hashlib.sha256(profile_path.read_bytes()).hexdigest()})
+print("STAGED-COMPAT canonical profile RPC OUT name", profile_name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 

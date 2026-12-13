@@ -24,7 +24,8 @@ test("document preview and print use the same reviewed version, no automatic pri
   assert.match(doc,/\["http:","https:"\]/);
   assert.match(doc,/Documento de trabalho/);
   assert.match(css,/@page lessonPlan \{\s*size: A4/);
-  assert.match(css,/data-lesson-plan-print-root\]\[data-print-active="true"\]/);
+  assert.match(src("app/globals.css"),/data-lesson-plan-print-root\]\[data-print-active="true"\]/);
+  assert.doesNotMatch(css,/:global\(body\.printing-lesson-plan\)\s*(?:\{|> :not)/);
   assert.match(css,/overflow-wrap: anywhere/);
   assert.match(css,/\.printRoot \.field \{ break-inside: auto/);
 });

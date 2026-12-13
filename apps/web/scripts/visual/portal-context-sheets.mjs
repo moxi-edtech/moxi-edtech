@@ -15,9 +15,11 @@ async function validateDrawerData() {
   let release;
   const slow = new Promise(resolve => { release = resolve; });
   const roster = "/api/professor/turmas/fixture-class/alunos";
+  const attendanceScope = {actorId:"fixture-actor",escolaId:"fixture",professorId:"fixture-professor",anoLetivoId:"year-a"};
   const responses = {
-    "/api/professor/atribuicoes": { ok: true, items: [{ id: "assignment", turma: {id:"fixture-class", nome:"Turma A"}, disciplina: {id:"disc", nome:"Matemática"} }] },
-    [roster]: { ok: true, items: [{id:"fixture-student", nome:"Aluno sintético", matricula_id:"fixture-enrollment"}] },
+    "/api/professor/atribuicoes": { ok: true, context:{anoLetivoId:"year-a",mode:"ACTIVE"}, items: [{ id: "assignment", turma: {id:"fixture-class", nome:"Turma A"}, disciplina: {id:"disc", nome:"Matemática"} }] },
+    [roster]: { ok: true, attendanceScope, items: [{id:"fixture-student", nome:"Aluno sintético", matricula_id:"fixture-enrollment"}] },
+    "/api/professor/presencas": {ok:true,scope:attendanceScope,snapshot:{base_version:"a".repeat(64),marks:{},closed:false}},
     "/api/aluno/rematricula/status": { ok: true, eligible: true, nextAno: 2027, rematricula: { service: { nome: "Rematrícula", valor: 2500 }, services: [] } },
     "/api/aluno/disciplinas": { ok: true, disciplinas: [{ id: "disc", nome: "Disciplina sintética", periodos_ativos: [1] }] },
     "/api/aluno/faltas": { ok: true, can_submit:true, resumo: {faltas: 1, presencas: 1, atrasos: 0}, items: [{id:"fixture-absence",data:"2026-11-20",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:null}],has_more:false,taxa:null },

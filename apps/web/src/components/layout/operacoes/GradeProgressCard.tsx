@@ -64,7 +64,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string}){
   <form onSubmit={e=>{e.preventDefault();setPage(1);setQ(search.trim());setRevision(v=>v+1);}} className="flex flex-wrap items-end gap-2">
    <label className="grid gap-1 text-xs text-muted-foreground">Trimestre<select className={control} disabled={!periods.current.length||loading} value={period||context.current?.period||""} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>{!period&&!context.current&&<option value="">Trimestre actual</option>}{periods.current.map(p=><option value={p.id} key={p.id}>{p.numero}.º trimestre</option>)}</select></label>
    <label className="grid min-w-[180px] flex-1 gap-1 text-xs text-muted-foreground">Turma, disciplina ou professor<input className={control} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar"/></label>
-   <button type="submit" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-[#020617] hover:brightness-95"><Search size={16}/>Pesquisar</button>
+   <button type="submit" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Search size={16}/>Pesquisar</button>
    <button type="button" disabled={loading} onClick={()=>setRevision(v=>v+1)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm"><RefreshCw size={16}/>Actualizar</button>
   </form>
   <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
