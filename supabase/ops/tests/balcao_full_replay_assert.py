@@ -40,3 +40,29 @@ if missing or unexpected or len(versions) != len(actual):
           file=sys.stderr)
     raise SystemExit("Replay is incomplete or diverged")
 print("PASS: every versioned original and staging migration is recorded, exactly once")
+# The replay must not merely reach the last migration: both public publication
+# overloads must retain the installed wrapper bodies and restricted ACLs.
+subprocess.run([
+    "psql", url, "-X", "-v", "ON_ERROR_STOP=1", "-c", """
+DO $contract$
+DECLARE f record; expected record;
+BEGIN
+  FOR expected IN SELECT * FROM (VALUES
+    ('public.curriculo_publish(uuid,uuid,uuid,integer,boolean)', 1, '8626817cf61dca6e0f4d0841305d811f'),
+    ('public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid)', 0, '861c0cc51bb9be0cfc82aa4b43905557')
+  ) AS v(signature, defaults, body_hash)
+  LOOP
+    SELECT oid, pronargdefaults, prosecdef, md5(btrim(prosrc)) AS body_hash
+      INTO f FROM pg_proc WHERE oid=to_regprocedure(expected.signature);
+    IF NOT FOUND OR f.pronargdefaults IS DISTINCT FROM expected.defaults
+       OR f.prosecdef OR f.body_hash IS DISTINCT FROM expected.body_hash
+       OR has_function_privilege('anon', f.oid, 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', f.oid, 'EXECUTE')
+       OR NOT has_function_privilege('service_role', f.oid, 'EXECUTE')
+    THEN RAISE EXCEPTION 'CI_CURRICULUM_PUBLISH_CONTRACT_MISMATCH: %', expected.signature;
+    END IF;
+  END LOOP;
+END $contract$;
+"""
+], check=True)
+print("PASS: curriculum publication overloads match installed defaults, bodies and ACLs")

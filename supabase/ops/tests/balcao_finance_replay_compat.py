@@ -659,6 +659,32 @@ manifest.append({"original": sync_name, "staged": sync_target.name,
                  "sha256": sync_hash, "staged_sha256": sync_hash})
 print("STAGED-COMPAT exact timetable synchronization after prerequisite guards", sync_target.name)
 
+# The November publication integrity contract has no defaults on the six-arg
+# wrapper. Its installed predecessor is May's exact overload-ambiguity fix,
+# which drops/recreates that wrapper without defaults. Replay the original
+# integrity SQL after that prerequisite (and after December auto-assessments),
+# so older wrappers cannot overwrite the guarded entry point afterwards.
+# No SQL bytes, guards, grants or checked-in migration names are changed.
+publish_name = "20261130181918_curriculum_publication_integrity.sql"
+publish_path = root / publish_name
+publish_target = root / "20270513115600_ci_only_curriculum_publication_integrity.sql"
+publish_hash = "8c1491d712d3202113eeebb351924c86ccb17f599b715276157ed0eb04d13c4b"
+overload_path = root / "20270513114000_fix_curriculo_publish_overload_ambiguity.sql"
+assert hashlib.sha256(publish_path.read_bytes()).hexdigest() == publish_hash
+assert hashlib.sha256(overload_path.read_bytes()).hexdigest() == "d0ca11d0ca3f2559d90e53ecf585c0cba8d87a846bf65ba76a5596712225b21f"
+assert not publish_target.exists()
+for prerequisite in ("20261201090000_curriculo_publish_auto_avaliacoes.sql",
+                     "20261202000000_curriculo_publish_legacy_roles.sql",
+                     overload_path.name,
+                     "20270513115500_curriculo_install_orchestrated_publish_v6.sql"):
+    assert (root / prerequisite).is_file() and prerequisite < publish_target.name
+publish_path.rename(publish_target)
+assert hashlib.sha256(publish_target.read_bytes()).hexdigest() == publish_hash
+manifest.append({"original": publish_name, "staged": publish_target.name,
+                 "reason": "exact curriculum publication guard after overload fix; disposable CI only",
+                 "sha256": publish_hash, "staged_sha256": publish_hash})
+print("STAGED-COMPAT exact curriculum publication contract after overload fix", publish_target.name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 
