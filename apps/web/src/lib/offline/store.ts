@@ -181,3 +181,9 @@ export async function readSnapshotStrict<T>(key:string):Promise<SnapshotRecord<T
  const result=await withStore<SnapshotRecord<T>|undefined>(SNAPSHOT_STORE,"readonly",store=>store.get(key));
  return result??null;
 }
+
+/** Actor-scoped journal scan, including older single-record drafts. */
+export async function listTimetableSnapshots<T>(prefix:string):Promise<SnapshotRecord<T>[]>{
+ const bounds=IDBKeyRange.bound(prefix,prefix+"\uffff");
+ return withStore<SnapshotRecord<T>[]>(SNAPSHOT_STORE,"readonly",store=>store.getAll(bounds));
+}
