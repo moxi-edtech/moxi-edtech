@@ -25,7 +25,7 @@ export async function readTimetableEditor(scope:TimetableScope,signal?:AbortSign
  return data;
 }
 export function timetableRevisionPayload(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish",actorId?:string){
- return {turma_id:scope.turmaId,ano_letivo_id:scope.yearId,expected_revision:revision,items,mode,...(actorId?{expected_actor_id:actorId}:{})};
+ return {turma_id:scope.turmaId,ano_letivo_id:scope.yearId,expected_revision:revision,items,mode,...(actorId?{expected_actor_id:actorId,expected_school_id:scope.schoolId}:{})};
 }
 export async function saveTimetableRevision(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish",actorId?:string):Promise<TimetableRevision>{
  const response=await fetch(endpoint(scope),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(timetableRevisionPayload(scope,revision,items,mode,actorId))});
