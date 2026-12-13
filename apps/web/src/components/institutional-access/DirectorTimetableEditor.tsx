@@ -88,7 +88,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  }
  const importSlots=snapshot&&board?snapshot.slots.flatMap(s=>{
    const key=Object.keys(board.slotLookup).find(key=>board.slotLookup[key]===s.id);
-   const order=key?Number(key.split("-tempo-").at(-1)):NaN;
+   const order=key?Number(key.slice(key.lastIndexOf("-tempo-")+"-tempo-".length)):NaN;
    return Number.isInteger(order)?[{...s,ordem:order}]:[];
  }):[];
  async function openCopy(){
