@@ -64,7 +64,9 @@ test("page queries are bounded and deterministic, all mutations remain in existi
  assert.match(host,/<OperationalCursorPagination/);
  assert.match(editor,/<SchedulerBoard externalActions/);
  assert.match(editor,/expected_revision:snapshot.revision/);
- assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=|onAutoCompletar=/);
+ assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=/);
+ assert.match(editor,/<TimetableEditorActions/);
+ assert.match(editor,/await generateTimetableDraft\(/);
  assert.match(curriculum,/<CurriculumBatchEditor/);
  assert.match(curriculum,/<CurriculumStatusIdentity/);
  assert.match(source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx"),/<CurriculumConfigurationWorkspace/);
