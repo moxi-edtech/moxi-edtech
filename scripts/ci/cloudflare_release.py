@@ -21,6 +21,8 @@ REQUIRED_BINDINGS = {
     "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
     "landing": {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
 }
+PLACEMENT_WORKERS = {"klasse-app", "klasse-auth"}
+PLACEMENT_REGION = "aws:eu-north-1"
 INSTITUTIONAL_FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "KLASSE_INSTITUTIONAL_PORTAL"}
 ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
@@ -28,12 +30,20 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Code-only releases are allowed; infrastructure expansion requires a separate,
 # explicitly approved change. Only the two approved non-resource flags on Web are allowed.
+def is_target_placement(placement):
+    return placement in ({"region": PLACEMENT_REGION},
+                         {"mode": "targeted", "region": PLACEMENT_REGION},
+                         {"mode": "targeted", "target": [{"region": PLACEMENT_REGION}]})
+
+
 def check_cost_policy(cfg):
     allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
-               "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}
+               "limits", "manifest", "name", "observability", "previewUrls", "workersDev", "placement"}
     permitted = {"ASSETS"} | (INSTITUTIONAL_FLAGS if cfg.get("name") == "klasse-app" else set())
     if set(cfg) - allowed or set(cfg.get("env", {})) - permitted:
         raise RuntimeError("Unapproved Cloudflare infrastructure configuration")
+    if "placement" in cfg and (cfg.get("name") not in PLACEMENT_WORKERS or not is_target_placement(cfg["placement"])):
+        raise RuntimeError("Unapproved Worker placement")
     if cfg.get("name") == "klasse-app":
         for name in INSTITUTIONAL_FLAGS:
             binding = cfg.get("env", {}).get(name)
@@ -52,6 +62,8 @@ def check(app):
     output = ROOT / "apps" / app / ".cloudflare/output/v1/workers/default"
     cfg = json.loads((output / "worker.config.json").read_text())
     check_cost_policy(cfg)
+    if worker in PLACEMENT_WORKERS and not is_target_placement(cfg.get("placement")):
+        raise RuntimeError("Missing required regional placement: " + worker)
     if (cfg["name"] != worker or sorted(cfg.get("domains", [])) != sorted(domains)
         or cfg.get("workersDev") is not False or cfg.get("previewUrls") is not False
         or "nodejs_compat" not in cfg.get("compatibilityFlags", [])):
@@ -146,6 +158,18 @@ def verify_bindings(app, version, previous=None, require_flags=False):
         if attempt + 1 < ACTIVATION_ATTEMPTS:
             time.sleep(ACTIVATION_DELAY)
     raise RuntimeError("Required encrypted bindings or approved flags missing on " + worker)
+
+
+def verify_placement(worker):
+    if worker not in PLACEMENT_WORKERS:
+        return
+    for attempt in range(ACTIVATION_ATTEMPTS):
+        settings = api("/workers/scripts/" + worker + "/settings")
+        if is_target_placement(settings.get("placement")):
+            return
+        if attempt + 1 < ACTIVATION_ATTEMPTS:
+            time.sleep(ACTIVATION_DELAY)
+    raise RuntimeError("Regional placement not confirmed: " + worker)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -243,6 +267,7 @@ def deploy():
                 raise RuntimeError("No distinct CLI version ID: "+worker)
             wait_for_deployment(worker, attempted[worker], previous[worker])
             verify_bindings(app, attempted[worker][0]["version_id"], previous_bindings[app], require_flags=(app == "web"))
+            verify_placement(worker)
             if get_versions(worker) != attempted[worker]:
                 raise RuntimeError("Active version changed after binding verification: "+worker)
             for attempt in range(4):
