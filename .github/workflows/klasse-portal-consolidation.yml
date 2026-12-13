@@ -20,6 +20,10 @@ on:
       - 'supabase/ops/candidates/pedagogical_*.sql'
       - 'supabase/ops/tests/pedagogical_*'
       - 'supabase/ops/tests/run_pedagogical_*.sh'
+      - 'supabase/ops/candidates/school_reopening_review_read.sql'
+      - 'supabase/ops/tests/school_reopening_review_*'
+      - 'supabase/ops/tests/run_school_reopening_review.sh'
+      - 'apps/web/src/app/api/secretaria/notas/reabertura/**'
       - 'supabase/ops/candidates/school_grade_progress_read.sql'
       - 'supabase/ops/tests/school_grade_progress_*'
       - 'supabase/ops/tests/run_school_grade_progress.sh'
@@ -97,6 +101,8 @@ jobs:
             bash supabase/ops/tests/run_school_daily_execution.sh
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_school_grade_progress.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_school_reopening_review.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

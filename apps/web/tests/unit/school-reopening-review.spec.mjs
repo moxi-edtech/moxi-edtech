@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const src=p=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+const sql=readFileSync(new URL("../../../../supabase/ops/candidates/school_reopening_review_read.sql",import.meta.url),"utf8");
+test("approval requires current whole-scope evidence and uses existing conditional update",()=>{
+ const route=src("app/api/secretaria/notas/reabertura/route.ts");
+ assert.match(route,/if\(!parsed.data.review_revision\)/);
+ assert.match(route,/review.revision!==parsed.data.review_revision/);
+ assert.match(route,/!review.can_approve/);
+ assert.match(route,/\.eq\("status", parsed.data.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"\)/);
+ assert.match(route,/\.neq\("user_id",auth.user.id\)\.gt\("expira_em"/);
+ assert.match(sql,/a->'capabilities' \?& ARRAY\['grades.read','grades.reopen'\]/);
+ assert.match(sql,/td.avaliacao_disciplina_id=r.disciplina_id/);
+ assert.match(sql,/av.periodo_letivo_id=period_id/);
+ assert.match(sql,/internal.matricula_curricular_eligible_v1/);
+ assert.match(sql,/cc_security.allowed_aluno/);
+ assert.match(sql,/LIMIT 50 OFFSET p_offset/);
+ assert.doesNotMatch(sql,/INSERT INTO|UPDATE public\.|DELETE FROM/);
+});
+test("list only opens the review; approvals use evidence from the detail, not list",()=>{
+ const panel=src("components/layout/operacoes/NotasReaberturaPanel.tsx");
+ assert.match(panel,/Abrir pedido/);
+ assert.match(panel,/params.set\("detail","1"\)/);
+ assert.match(panel,/Aprovar não altera nenhuma nota/);
+ assert.match(panel,/review_revision:review\?\.revision/);
+ assert.match(panel,/review.assessments.map/);
+ assert.match(panel,/marks\[0\]\?\.valor\?\?"—"/);
+ assert.match(panel,/seenRevision.current&&data.review.revision!==seenRevision.current/);
+ assert.doesNotMatch(panel,/setInterval|\.channel\(/);
+});

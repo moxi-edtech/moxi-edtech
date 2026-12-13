@@ -64,7 +64,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
     if (!silent) setRefreshing(true);
     try {
       if (onlyReopen) {
-        const response = await fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`, { cache: "no-store", signal: controller.signal });
         if (inFlight.current !== controller) return;
         if (response.status === 403 || response.status === 401) {
           retryAfter.current = Date.now() + 300_000;
@@ -110,7 +110,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
       const [aulas, planos, reaberturas] = await Promise.allSettled([
         read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
         read<CountResponse>(`/api/secretaria/planos-aula?pending=1&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
-        read<CountResponse>("/api/secretaria/notas/reabertura"),
+        read<CountResponse>(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`),
       ]);
       if (inFlight.current !== controller) return;
       const results = [aulas, planos, reaberturas];
