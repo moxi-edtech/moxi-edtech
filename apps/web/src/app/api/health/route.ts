@@ -79,6 +79,7 @@ export async function GET() {
         hasUrl: env.hasUrl,
         hasAnonKey: env.hasAnonKey,
         hasServiceKey: env.hasServiceKey,
+        curricularSelectionEnabled: process.env.KLASSE_CURRICULAR_SELECTION_V1 === "true",
         mode: env.mode,
       },
       supabase: supabaseDetails,

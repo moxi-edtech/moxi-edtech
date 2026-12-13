@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Eye,
   NotebookPen,
+  Printer,
 } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -51,8 +52,10 @@ type JobItem = {
   failed_count: number;
   zip_path?: string | null;
   error_message?: string | null;
+  cancel_requested_at?: string | null;
   created_at: string;
   download_url?: string | null;
+  itens?: Array<{ turma_id: string; status: string }>;
 };
 
 type ToastState = { message: string; type: "success" | "error" } | null;
@@ -444,7 +447,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
-      setToast({ message: "Lote cancelado.", type: "success" });
+      setToast({ message: json.status === "CANCELLED" ? "Lote cancelado." : "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
@@ -493,11 +496,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         setToast({ message: "Selecione o trimestre.", type: "error" });
         return;
       }
-      const params = new URLSearchParams({ periodoLetivoId: periodoId });
+      const params = new URLSearchParams({ periodoLetivoId: periodoId, ano_letivo_id: academicYearId });
       window.open(`/api/secretaria/turmas/${turmaId}/pauta-geral?${params.toString()}`, "_blank");
       return;
     }
-    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual`, "_blank");
+    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`, "_blank");
   };
 
   const handleDownloadModelo = (turmaId: string) => {
@@ -613,7 +616,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
                 {effectiveStatus === "RUNNING"
-                  ? "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto."
+                  ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto.")
                   : effectiveStatus === "DONE"
                   ? (latestJob?.download_url?"O ficheiro com todos os PDFs está pronto para download.":"Lote processado. O acesso ao ficheiro ainda não foi disponibilizado.")
                   : latestJob?.error_message ?? "Reprocesse o lote para tentar novamente."}
@@ -632,10 +635,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             <button
               type="button"
               onClick={() => handleCancel(latestJob.id)}
-              disabled={cancellingJobId === latestJob.id}
+              disabled={cancellingJobId === latestJob.id || Boolean(latestJob.cancel_requested_at)}
               className="flex items-center gap-2 border border-rose-200 text-rose-700 px-4 py-2 rounded-xl text-sm font-semibold"
             >
-              {cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
+              {latestJob.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
             </button>
           )}
         </div>
@@ -821,7 +824,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   job.status === "FAILED" ? "bg-rose-50 text-rose-700" :
                   "bg-amber-50 text-amber-700"
                 }`}>
-                  {job.status}
+                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : job.status}
                 </span>
                 {job.download_url && (
                   <a
@@ -831,7 +834,24 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                     <Download size={12} /> ZIP
                   </a>
                 )}
-                {canIssue && job.status === "FAILED" && (
+                {job.status === "SUCCESS" && !job.cancel_requested_at && ["trimestral", "anual"].includes(job.tipo) &&
+                  (job.itens ?? []).some(item => item.status === "SUCCESS") && (
+                  <details className="relative">
+                    <summary className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 font-semibold">
+                      <Printer className="h-4 w-4" /> Imprimir pautas
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-2">
+                      {(job.itens ?? []).filter(item => item.status === "SUCCESS").map((item, index) => (
+                        <a key={item.turma_id} target="_blank" rel="noopener noreferrer"
+                          href={`/api/secretaria/documentos-oficiais/lote/${encodeURIComponent(job.id)}/download?turma_id=${encodeURIComponent(item.turma_id)}`}
+                          className="inline-flex items-center gap-2 text-foreground underline">
+                          <Printer className="h-4 w-4" /> {turmas.find(t => t.id === item.turma_id)?.nome ?? `Pauta ${index + 1}`}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {canIssue && job.status === "FAILED" && !job.cancel_requested_at && (
                   <button
                     onClick={() => handleRetry(job.id)}
                     disabled={retryingJobId === job.id}
@@ -843,10 +863,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 {canIssue && job.status === "PROCESSING" && (
                   <button
                     onClick={() => handleCancel(job.id)}
-                    disabled={cancellingJobId === job.id}
+                    disabled={cancellingJobId === job.id || Boolean(job.cancel_requested_at)}
                     className="rounded-lg border border-rose-200 px-2 py-1 text-rose-700"
                   >
-                    {cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
+                    {job.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
                   </button>
                 )}
                 {!job.download_url && job.status === "PROCESSING" && (
