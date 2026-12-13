@@ -129,7 +129,13 @@ test("horários: entrada consolidada não cria rascunhos; regeneração integral
   const page=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
   const auto=readFileSync("src/app/api/escolas/[id]/horarios/auto/route.ts","utf8");
   assert.match(overview,/\.eq\("ano_letivo_id", year\.id\)/);
-  assert.doesNotMatch(overview,/\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
+  assert.doesNotMatch(overview,/\.(?:insert|update|upsert|delete)\s*\(/);
+  // The delegated copy lookup may use only the existing read-only scoped
+  // snapshot RPC. Reject unknown or dynamic RPCs, not just known writers.
+  assert.equal([...overview.matchAll(/\.rpc\s*\(/g)].length,1);
+  assert.match(overview,/\.rpc\("pedagogical_timetable_editor_v1",\{p_escola_id:escolaId,p_turma_id:copyFor,p_ano_letivo_id:year\.id\}\)/);
+  assert.match(overview,/hasPedagogicalCapability\(supabase,escolaId,"schedules.manage",auth.user.id\)/);
+  assert.match(overview,/if\(scopeError\|\|!scope\)return NextResponse\.json/);
   const shared=readFileSync("src/lib/horarios/generate-timetable-draft.ts","utf8");
   assert.match(shared,/overwrite_unlocked:false/);
   assert.match(shared,/current_items:\[\]/);
