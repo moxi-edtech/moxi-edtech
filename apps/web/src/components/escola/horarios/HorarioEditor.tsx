@@ -121,11 +121,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [importOpen,setImportOpen]=useState(false);
   const [copyOpen,setCopyOpen]=useState(false);
   const [copySource,setCopySource]=useState("");
-  const [undoStack, setUndoStack] = useState<Array<Record<string,string|null>>>([]);
-  const [redoStack, setRedoStack] = useState<Array<Record<string,string|null>>>([]);
+  type GeneratedResources = {scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null}>};
+  type GridSnapshot = {grid:Record<string,string|null>;resources:GeneratedResources};
+  const [undoStack, setUndoStack] = useState<GridSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<GridSnapshot[]>([]);
   const initialQueryApplied = useRef(false);
   const initialSetupQueryApplied = useRef(false);
-  const generatedResources = useRef<{scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null}>}>({scope:"",rows:new Map()});
+  const generatedResources = useRef<GeneratedResources>({scope:"",rows:new Map()});
   const [autoProposalSummary, setAutoProposalSummary] = useState<{ filled: number; total: number; unmet: number } | null>(null);
   const [turmaRefreshToken, setTurmaRefreshToken] = useState(0);
   const [adjustingSlots, setAdjustingSlots] = useState(false);
@@ -778,9 +780,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (embedded && nextTurmaId === null) { onClose?.(); return; }
     setTurmaId(nextTurmaId);
   };
-  const editGrid = (next: Record<string,string|null>) => {
-    if (JSON.stringify(next) === JSON.stringify(grid)) return;
-    setUndoStack(prev=>[...prev.slice(-49), {...grid}]); setRedoStack([]);
+  const editGrid = (next: Record<string,string|null>, resources = generatedResources.current) => {
+    if (JSON.stringify(next) === JSON.stringify(grid) && resources===generatedResources.current) return;
+    const snapshot={grid:{...grid},resources:generatedResources.current};
+    setUndoStack(prev=>[...prev.slice(-49), snapshot]); setRedoStack([]);
+    generatedResources.current=resources;
     setGrid(next); setConflictSlots({}); setConflictReasons({}); setValidated(false);
     setAutoDraftDirty(true); setAutoProposalSummary(null);
   };
@@ -817,13 +821,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
   const undoGrid = () => {
     const previous = undoStack[undoStack.length - 1]; if (!previous) return;
-    setUndoStack(prev=>prev.slice(0,-1)); setRedoStack(prev=>[...prev.slice(-49), {...grid}]);
-    setGrid(previous); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
+    const snapshot={grid:{...grid},resources:generatedResources.current};
+    setUndoStack(prev=>prev.slice(0,-1)); setRedoStack(prev=>[...prev.slice(-49), snapshot]);
+    generatedResources.current=previous.resources;
+    setGrid(previous.grid); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
   };
   const redoGrid = () => {
     const next = redoStack[redoStack.length - 1]; if (!next) return;
-    setRedoStack(prev=>prev.slice(0,-1)); setUndoStack(prev=>[...prev.slice(-49), {...grid}]);
-    setGrid(next); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
+    const snapshot={grid:{...grid},resources:generatedResources.current};
+    setRedoStack(prev=>prev.slice(0,-1)); setUndoStack(prev=>[...prev.slice(-49), snapshot]);
+    generatedResources.current=next.resources;
+    setGrid(next.grid); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
   };
 
   const handleClearQuadro = async () => {
@@ -903,8 +911,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         return {
           slot_id: slotId,
           disciplina_id: disciplinaId as string,
-          professor_id: previous ? previous.professor_id : proposed?.professor_id ?? null,
-          sala_id: previous?.sala_id ?? proposed?.sala_id ?? salaId,
+          professor_id: proposed ? proposed.professor_id : previous?.professor_id ?? null,
+          sala_id: proposed ? proposed.sala_id ?? salaId : previous?.sala_id ?? salaId,
         };
       });
 
@@ -1201,15 +1209,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   const handleAutoCompletar = async () => {
     if (!escolaId || !turmaId || isLoading || saving || publishing || validating || autoScheduling) return;
-    if (filledSlots >= totalSlots) { success("Quadro preenchido", "Não existem tempos livres."); return; }
-    const currentItems = Object.entries(grid).flatMap(([key,disciplina_id]) => {
-      if (!disciplina_id || !slotLookup[key]) return [];
-      const previous = existingAssignments.find(a=>a.slot_id===slotLookup[key]&&a.disciplina_id===disciplina_id);
-      const proposed=generatedResources.current.scope===versionScope?generatedResources.current.rows.get(`${slotLookup[key]}:${disciplina_id}`):undefined;
-      return [{slot_id:slotLookup[key],disciplina_id,professor_id:previous?previous.professor_id:proposed?.professor_id??null,sala_id:previous?.sala_id??proposed?.sala_id??null}];
-    });
     setAutoScheduling(true);
     try {
+      if (filledSlots > 0 && !(await confirm({title:"Gerar novo horário?",message:"As aulas actuais serão substituídas por uma nova distribuição. O horário oficial permanece até publicar.",confirmLabel:"Gerar novo horário"}))) return;
       const turnoId = selectedTurma ? mapTurnoId(selectedTurma.turno ?? "M") : undefined;
       const res = await fetch(`/api/escolas/${escolaId}/horarios/auto`, {
         method: "POST",
@@ -1219,7 +1221,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           turno: turnoId,
           strategy: "v1",
           overwrite_unlocked: false,
-          current_items: currentItems,
+          current_items: [],
           dry_run: true,
         }),
       });
@@ -1234,25 +1236,26 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         reverseLookup[id] = key;
       }
 
-      const nextGrid: Record<string, string | null> = {...grid};
+      if (!Array.isArray(json.assignments)) throw new Error("Resposta inválida ao gerar horário.");
+      const nextGrid: Record<string, string | null> = {};
       const allowed = new Set(aulas.map(aula=>aula.id));
-      if(generatedResources.current.scope!==versionScope)generatedResources.current={scope:versionScope,rows:new Map()};
-      for (const assignment of json.assignments || []) {
+      const resources:GeneratedResources={scope:versionScope,rows:new Map()};
+      for (const assignment of json.assignments) {
         const slotKey = reverseLookup[assignment.slot_id];
-        if (!slotKey || nextGrid[slotKey] || !allowed.has(assignment.disciplina_id)) continue;
+        if (!slotKey || nextGrid[slotKey] || !allowed.has(assignment.disciplina_id)) throw new Error("A proposta contém tempos ou disciplinas inválidos. O quadro anterior foi mantido.");
         nextGrid[slotKey] = assignment.disciplina_id;
-        generatedResources.current.rows.set(`${assignment.slot_id}:${assignment.disciplina_id}`,{professor_id:assignment.professor_id??null,sala_id:assignment.sala_id??null});
+        resources.rows.set(`${assignment.slot_id}:${assignment.disciplina_id}`,{professor_id:assignment.professor_id??null,sala_id:assignment.sala_id??null});
       }
 
-      const added = Object.values(nextGrid).filter(Boolean).length - filledSlots;
-      if (!added) { warning("Nenhum tempo preenchido", "Não foi encontrada uma sugestão adicional. Pode continuar manualmente."); return; }
-      editGrid(nextGrid);
+      const generated = Object.keys(nextGrid).length;
+      if (!generated) { warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
+      editGrid(nextGrid,resources);
       setAutoProposalSummary({
         filled: Object.values(nextGrid).filter(Boolean).length,
         total: totalSlots,
         unmet: Array.isArray(json?.unmet) ? json.unmet.length : 0,
       });
-      success(`${added} tempo(s) preenchido(s)`, "Guarde o rascunho para manter as alterações.");
+      if (!Array.isArray(json?.unmet) || !json.unmet.length) success(`${generated} tempo(s) gerado(s)`, "Guarde o rascunho para manter as alterações.");
       if (Array.isArray(json?.unmet) && json.unmet.length > 0) {
         const reasonLabel = (reason: string) => {
           switch (reason) {
@@ -1819,7 +1822,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-xs text-muted-foreground">{saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"}</p>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Preencher tempos livres"}</Button>
+            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Gerar horário automático"}</Button>
             <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
             <Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={!canPublicar||autoScheduling} onClick={()=>void handlePublicar(grid)}><CheckCircle2 size={16}/>Publicar horário</Button>
           </div>
