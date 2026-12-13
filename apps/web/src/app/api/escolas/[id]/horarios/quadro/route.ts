@@ -31,6 +31,7 @@ const BodySchema = z.object({
   only_unpublished: z.literal(true).optional(),
   expected_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   expected_actor_id: z.string().uuid().optional(),
+  expected_school_id: z.string().uuid().optional(),
 })
 
 type PublishWarning = {
@@ -157,7 +158,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
 
-    if(parsed.data.expected_actor_id!==undefined&&(parsed.data.expected_actor_id!==user.id||parsed.data.expected_revision===undefined))
+    if((parsed.data.expected_actor_id!==undefined||parsed.data.expected_school_id!==undefined)&&(parsed.data.expected_actor_id!==user.id||parsed.data.expected_school_id!==escolaIdResolved||parsed.data.expected_revision===undefined))
       return NextResponse.json({ok:false,code:'ACTOR_CHANGED',error:'A sessão mudou. Volte a abrir o quadro com a sua conta.'},{status:403})
 
     // The DP editor submits one complete revision to the same canonical writer,
