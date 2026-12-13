@@ -1,4 +1,4 @@
-import { canUsePedagogicalCourseInstall } from "@/lib/institutional-access/course-install-release.server";
+import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import Link from "next/link";
 import NextYearClassPlan from "@/components/escola-admin/NextYearClassPlan";
@@ -56,6 +56,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const allowed = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;
+  const courseInstallAllowed=await canUsePedagogicalCourseInstallScope(db,authority,escolaId);
+  const canOpenCurriculum=canManage||courseInstallAllowed;
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
@@ -85,7 +87,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showCalendar=query.area==="calendario";
   if(showCalendar&&(!exactPedagogical||!canAccessDirectorArea(authority,"calendario")))notFound();
   const showDashboard=exactPedagogical&&(query.area===undefined||query.area==="dashboard");
-  if(exactPedagogical&&query.area==="curriculo"&&!canManage)notFound();
+  if(exactPedagogical&&query.area==="curriculo"&&!canOpenCurriculum)notFound();
   if(showAssignments&&!canAssign)notFound();
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
@@ -171,7 +173,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
   const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
-  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canManage):items;
+  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum):items;
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
@@ -184,7 +186,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
-        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={canManage&&canUsePedagogicalCourseInstall(authority)} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
+        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={courseInstallAllowed} installationOnly={!canManage} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>
           <p className="text-sm text-muted-foreground">A consulta académica de alunos está temporariamente indisponível.</p>
