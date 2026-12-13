@@ -26,3 +26,13 @@ Auditar estado efectivo de reconciliação histórica, finalistas, declarações
 - Percorrer todos os cartões, modais e deep links com JWT real do Director Pedagógico; testar permissões de leitura/escrita, escola/polo/ano, sessão revogada e acessos negativos a finanças, dados pessoais restritos e outros tenants.
 - Verificar que não há chamadas financeiras do Pedagógico, que erros não viram zeros/OK, e que os outros perfis não sofrem regressões.
 - CI integral e homologação antes de autorizar merge/deploy. Nenhum SQL aplicado ou código funcional alterado nesta auditoria.
+
+## Incremento 2 — implementação na branch
+- QuickActionsSection é o host dos dois portais. No Director Pedagógico ficam os dois atalhos pedagógicos da Direcção: Quadro de Horários e Central de provas. As restantes funções autorizadas mantêm a navegação lateral. O modal de horários partilha shell, listagem HorariosWorkspace e SchedulerBoard; o adaptador DP mantém DirectorTimetableEditor e CAS, porque HorarioEditor legado usa leitores/escritores não homologados para DP.
+- Foco da operação partilha o modal e FocusMetricCard. As pendências são projectadas por capacidade: turmas, horários, documentos, fechos, provas, planos e reaberturas. A consulta de horários só ocorre ao abrir o foco. Não transmitir OperationalSnapshot ao DP.
+- Compliance: a RPC instalada exige IDs de public.professores, mas a API enviava a união de IDs de teachers e professores. Corrigido o domínio de identidade e estado de falha (null/Indisponível em vez de OK).
+- Notificações: quatro dispatchers recorriam ao cliente anónimo quando não recebiam um cliente explícito. Substituído pelo cliente de sessão do servidor, com autenticação verificada; manter clientes explícitos dos executores legítimos. Não conceder EXECUTE a anon.
+- P0 SQL ainda aberto: get_users_by_role continua SECURITY DEFINER com acesso directo a authenticated e corpo sem tenant guard. Separar destinatários internos dos leitores públicos com escopos verificados; homologar notificações e triggers antes de instalação. Não resolver com service_role genérico.
+- P0 notas: catálogo de produção confirma ausência de política DELETE e SELECT/UPDATE por tenant em idempotency_keys. A limpeza da rota professor/notas não pode ser resolvida concedendo DELETE. Reconciliar a idempotência actor-bound com o writer CAS transaccional, incluindo erros de rede e retry após commit; não apagar locks antigos sem prova.
+- current_tenant_escola_id: sem correlação de actor/executor do evento isolado; grants actuais não justificam ampliação.
+- Não foram efectuadas alterações SQL nem deploy. A validação final exige JWT real, comparação desktop/mobile, CI e reconsulta de logs após promoção.

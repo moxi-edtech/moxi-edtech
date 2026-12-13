@@ -11,8 +11,8 @@ const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm fo
 const primary="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white hover:brightness-95 disabled:opacity-50";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
 
-export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>}){
- const [open,setOpen]=useState(false);
+export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,initialOpen=false}:{initialOpen?:boolean;schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>}){
+ const [open,setOpen]=useState(initialOpen);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [items,setItems]=useState<Lesson[]>([]);
  const [busy,setBusy]=useState(false);
@@ -35,6 +35,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
  }
+ useEffect(()=>{if(initialOpen)void load();},[initialOpen]);
  useEffect(()=>{
    if(!dirty)return;
    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};

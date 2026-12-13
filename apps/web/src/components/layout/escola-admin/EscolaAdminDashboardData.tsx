@@ -165,7 +165,7 @@ export default async function EscolaAdminDashboardData({
       const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number" || !Number.isSafeInteger(pending.data.pendentes_total) || pending.data.pendentes_total<0
         ? null : pending.data.pendentes_total;
       const academicLinks = academicDashboardLinks(escolaId);
-      return <PedagogicalDashboardPresentation
+      return <PedagogicalDashboardPresentation schoolId={validId}
         description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
         estado={isEstadoVital(estado)?estado:null}
         calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}

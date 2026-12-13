@@ -70,10 +70,10 @@ test("institutional dashboards share heading, overview, card grid and daily orde
   assert.match(ui,/<OperationsDashboardOverview/);
   assert.match(ui,/operations-dashboard-flow min-w-0 pb-10/);
  }
- assert.ok(pedagogical.indexOf("{activity}")<pedagogical.indexOf("Ações rápidas"));
- assert.ok(pedagogical.indexOf("Ações rápidas")<pedagogical.indexOf("<OperationsDashboardOverview"));
+ assert.ok(pedagogical.indexOf("{activity}")<pedagogical.indexOf("<QuickActionsSection"));
+ assert.ok(pedagogical.indexOf("<QuickActionsSection")<pedagogical.indexOf("<OperationsDashboardOverview"));
  assert.match(director,/academicOnly dashboardLayout/);
  assert.match(hub,/const compactDashboard = dashboardLayout;/);
  assert.match(hub,/!academicOnly && !onlyReopen && <ModalShell open=\{aberto === "graficos"\}/);
- assert.match(src("components/layout/escola-admin/AcademicDashboardAction.tsx"),/<AcaoRapidaCard dashboardCompact/);
+ assert.match(pedagogical,/<QuickActionsSection/);
 });

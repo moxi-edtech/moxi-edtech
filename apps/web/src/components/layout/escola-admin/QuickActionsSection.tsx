@@ -1,7 +1,7 @@
 // apps/web/src/components/layout/escola-admin/QuickActionsSection.tsx
 "use client";
 
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { HorarioDataProvider } from "@/components/escola/horarios/HorarioDataProvider";
@@ -28,6 +28,7 @@ import {
 
 const ProvasModal = dynamic(() => import("@/components/provas/ProvasModal"), {ssr:false});
 const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/FilaValidacaoPagamentos").then(m => m.FilaValidacaoPagamentos), { ssr: false, loading: () => <WorkspaceLoading /> });
+const ScopedHorarioWorkspace = dynamic(() => import("@/components/institutional-access/DirectorTimetableModalWorkspace"), {ssr:false, loading: () => <WorkspaceLoading />});
 const HorarioWorkspace = dynamic(() => import("@/components/escola/horarios/HorarioEditor").then(m => m.HorarioEditor), { ssr: false, loading: () => <WorkspaceLoading /> });
 
 function WorkspaceLoading() {
@@ -36,6 +37,7 @@ function WorkspaceLoading() {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+type AcademicQuickAction = {key:string;label:string;description:string;href:string;icon:ReactNode;kind?:"provas"|"horarios"};
 type QuickAction = {
   key:      "funcionario" | "nota" | "aviso" | "evento" | "migracao_pautas" | "recebimentos" | "importacoes" | "horarios" | "criar_aviso" | "provas" | "calendario_avaliacoes";
   label:    string;
@@ -53,19 +55,26 @@ export default function QuickActionsSection({
   escolaId,
   setupStatus,
   portalBase = "admin",
+  academicActions,
+  scopedTimetable = false,
 }: {
   escolaId:    string;
-  setupStatus: SetupStatus;
+  setupStatus?: SetupStatus;
+  academicActions?: AcademicQuickAction[];
+  scopedTimetable?: boolean;
   portalBase?: "admin" | "operacoes";
 }) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { anoLetivoOk, turmasOk } = setupStatus;
+  const anoLetivoOk = setupStatus?.anoLetivoOk ?? false;
+  const turmasOk = setupStatus?.turmasOk ?? false;
   const [selectedAction, setSelectedAction] = useState<QuickAction | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
   const closeGuardRef = useRef<(() => boolean) | null>(null);
   const actionTriggerRef = useRef<HTMLElement | null>(null);
-  const operationalModal = selectedAction?.key === "recebimentos" || selectedAction?.key === "horarios";
+  const selectedAllowed = !academicActions || academicActions.some(action=>action.kind===selectedAction?.key);
+  const activeAction = selectedAllowed ? selectedAction : null;
+  const operationalModal = activeAction?.key === "recebimentos" || activeAction?.key === "horarios";
   const launchAction = (action: QuickAction) => {
     actionTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCloseWarning(false);
@@ -196,8 +205,12 @@ export default function QuickActionsSection({
       </header>}
 
       <div className={portalBase === "operacoes" ? "operations-actions-grid grid" : "grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1280px]:grid-cols-5"}>
-        <ExpedienteDashboardCard escolaId={escolaId} portal={portalBase} />
-        {actions.map((action) => (
+        {!academicActions && <ExpedienteDashboardCard escolaId={escolaId} portal={portalBase} />}
+        {academicActions ? academicActions.map(action=><AcaoRapidaCard key={action.key}
+          icon={action.kind==="horarios"?<Table2 className="h-5 w-5"/>:action.kind==="provas"?<ClipboardCheck className="h-5 w-5"/>:action.icon} label={action.kind==="horarios"?"Quadro de Horários":action.label}
+          sublabel={action.kind?undefined:action.description} dashboardCompact
+          onClick={action.kind?()=>launchAction({key:action.kind!,label:action.label,href:action.href,icon:Table2}):undefined}
+          dialogOpen={action.kind?activeAction?.key===action.kind:undefined} href={!action.kind?action.href:undefined}/>) : actions.map((action) => (
           <AcaoRapidaCard
             key={action.key}
             icon={<action.icon className="h-5 w-5" />}
@@ -214,16 +227,17 @@ export default function QuickActionsSection({
       </div>
 
       <ModalShell open={Boolean(operationalModal)} size="wide"
-        title={selectedAction?.key === "horarios" ? "Quadro de horários" : "Recebimentos"}
-        description={selectedAction?.key === "horarios" ? "Seleccione uma turma para gerir, validar e publicar o horário." : "Conferência e validação de propinas, taxas e serviços."}
+        title={academicActions || activeAction?.key === "horarios" ? "Quadro de horários" : "Recebimentos"}
+        description={academicActions || activeAction?.key === "horarios" ? "Seleccione uma turma para gerir, validar e publicar o horário." : "Conferência e validação de propinas, taxas e serviços."}
         onClose={closeOperationalModal}
         footer={closeWarning ? <div role="status" className="flex items-center justify-between gap-3 text-sm"><p>Conclua ou cancele a operação aberta antes de fechar.</p><Button type="button" variant="outline" onClick={() => setCloseWarning(false)}>Continuar</Button></div> : undefined}>
-        {selectedAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
-        {selectedAction?.key === "horarios" && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
+        {!academicActions && activeAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
+        {activeAction?.key === "horarios" && scopedTimetable && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef}/>}
+        {activeAction?.key === "horarios" && !scopedTimetable && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
       </ModalShell>
 
-      {selectedAction?.key === "provas" && <ProvasModal escolaId={escolaId} onClose={closeOperationalModal} />}
-      <Sheet open={!!selectedAction && !operationalModal && selectedAction.key !== "provas"} onOpenChange={(open) => !open && setSelectedAction(null)}>
+      {activeAction?.key === "provas" && <ProvasModal escolaId={escolaId} onClose={closeOperationalModal} />}
+      <Sheet open={!academicActions && !!selectedAction && !operationalModal && selectedAction.key !== "provas"} onOpenChange={(open) => !open && setSelectedAction(null)}>
         <SheetContent side="right" className="sm:max-w-3xl overflow-y-auto scrollbar-hide">
           <SheetHeader className="border-b border-border pb-4 mb-4">
             <SheetTitle className="flex items-center gap-2 text-xl font-black tracking-tight">

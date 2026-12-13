@@ -41,7 +41,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicO
   const shared = useSharedAcademicActions();
   const managed = Boolean(shared?.managed);
   const wantsLessons = !academicOnly || academicPanels?.aulas !== false;
-  const matchesSchool = Boolean(escolaId && (shared?.school === escolaId || shared?.counts?.escolaId === escolaId));
+  const matchesSchool = Boolean(escolaId && (academicOnly ? shared?.counts?.escolaId === escolaId && shared?.counts?.userId === shared?.userId : shared?.school === escolaId || shared?.counts?.escolaId === escolaId));
   const academic = matchesSchool ? shared?.counts : null;
   const [summary, setSummary] = useState<OperacoesPendencias>(EMPTY);
   const [loading, setLoading] = useState(true);
