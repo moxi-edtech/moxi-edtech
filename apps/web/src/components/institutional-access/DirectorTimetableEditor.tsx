@@ -156,9 +156,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    try{
      if(publish&&!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível nos portais.",confirmLabel:"Publicar horário"})))return false;
      setMessage("");setFailed(false);
-     const data=await saveTimetableRevision(scope,snapshot.revision,items,publish?"publish":"draft",snapshot.actor_id);
+     const data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,publish?"publish":"draft",snapshot.actor_id);
      setSnapshot(old=>old?{...old,...data}:null);
-     setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);setPending([]);setIssue(null);if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}return true;
+     setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);if(!automatic){setPending([]);setIssue(null);}if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}return true;
    }catch(e){if(e instanceof TimetableEditorError){if(e.code==="STALE_REVISION")setStale(true);setIssue({code:e.code,message:e.message});setMessage("");}else setMessage(e instanceof Error?e.message:"Não foi possível guardar.");setFailed(true);return false;}
    finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
