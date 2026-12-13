@@ -20,9 +20,10 @@ export function useTimetableDraftPersistence(params:Params){
  useLayoutEffect(()=>{latest.current=params;});
  useEffect(()=>{
   const current=latest.current.snapshot;
-  if(!key||!current){session.current=null;return;}
+  if(!key||!current){session.current=null;setView(null);return;}
   const manager=new TimetableDraftSession(key,next=>{if(session.current===manager)setView(next);});
   session.current=manager;
+  setView(null);
   void manager.initialize(current);
   return ()=>{if(session.current===manager)session.current=null;};
  },[key]);
