@@ -18,7 +18,7 @@ export class TimetableDraftSession{
   this.key=prefix+":"+crypto.randomUUID();
  }
  private emit(){
-  this.notify({prefix:this.prefix,loaded:this.loaded,record:this.record,recovery:this.adopted?null:this.pending[0]?.record??null,error:this.error});
+  this.notify({prefix:this.prefix,loaded:this.loaded,record:this.record,recovery:this.adopted||this.record?null:this.pending[0]?.record??null,error:this.error});
  }
  private enqueue(operation:()=>Promise<void>){
   this.tail=this.tail.then(operation).catch(e=>{this.error=e instanceof Error?e.message:"Não foi possível guardar neste dispositivo.";this.emit();});
@@ -35,7 +35,7 @@ export class TimetableDraftSession{
   this.loaded=true;this.emit();
  }
  write(snapshot:TimetableEditorSnapshot,items:readonly PedagogicalLesson[]){
-  if(!this.loaded||this.error||(!this.adopted&&this.pending.length))return;
+  if(!this.loaded||this.error||(!this.adopted&&!this.record&&this.pending.length))return;
   const fingerprint=checkpointFingerprint(snapshot.revision,items);
   if(this.requested===fingerprint)return;
   const record=makeDraftCheckpoint(snapshot,items);
@@ -67,7 +67,7 @@ export class TimetableDraftSession{
   });
  }
  acceptRecovery(clean=false){
-  if(this.adopted||!this.pending.length)return;
+  if(this.adopted||this.record||!this.pending.length)return;
   this.adopted=this.pending.shift()!;
   if(clean){
    const adopted=this.adopted;
