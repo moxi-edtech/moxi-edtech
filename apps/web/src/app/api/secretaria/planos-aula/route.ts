@@ -36,7 +36,7 @@ export async function GET(req: Request) {
   if (requestId && !z.string().uuid().safeParse(requestId).success) return NextResponse.json({ok:false,error:"Pedido inválido."},{status:400});
   const detail=params.get("detail")==="1"&&Boolean(requestId);
   const summary=params.get("summary")==="1"&&!requestId;
-  const statuses=params.get("pending")==="1"?["enviado"]:["enviado","devolvido","aprovado","arquivado"];
+  const statuses=params.get("pending")==="1"&&!detail?["enviado"]:["enviado","devolvido","aprovado","arquivado"];
   const status=params.get("status");
   if(status&&!statuses.includes(status))return NextResponse.json({ok:false,error:"Estado inválido."},{status:400});
   const baseFields="id,data,status,tema,returned_reason,professor_id,turma_disciplina_id,created_by,created_at,updated_at,submitted_at,approved_at";
@@ -70,11 +70,12 @@ export async function GET(req: Request) {
   if(subjects.error)return NextResponse.json({ok:false,error:"Disciplinas indisponíveis."},{status:503,headers});
   const index=(records:Array<Record<string,any>>)=>new Map(records.map(row=>[row.id,row]));
   const tm=index(teachers.data??[]),om=index(td),cm=index(classes.data??[]),mm=index(matrices.data??[]),sm=index(subjects.data??[]);
+  const schoolInfo=detail?await supabase.from("escolas").select("nome,logo_url").eq("id",escolaId).maybeSingle():{data:null,error:null};
   const items=rows.map(row=>{
     const teacher=tm.get(row.professor_id),offering=om.get(row.turma_disciplina_id);
     const turma=cm.get(offering?.turma_id),subject=sm.get(mm.get(offering?.curso_matriz_id)?.disciplina_id);
     const {created_by,...plan}=row;
-    return {...plan,professor_nome:teacher?.nome??null,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
+    return {...plan,...(detail?{escola_nome:schoolInfo.data?.nome??null,escola_logo_url:schoolInfo.data?.logo_url??null}:{}),professor_nome:teacher?.nome??null,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
       can_review:detail&&row.status==="enviado"&&created_by!==user.id&&Boolean(teacher?.nome&&teacher.profile_id!==user.id&&turma?.nome&&subject?.nome)};
   });
   return NextResponse.json({ok:true,items,total:count,page:{offset,limit:50,nextOffset:offset+50<count?offset+50:null}},{headers});

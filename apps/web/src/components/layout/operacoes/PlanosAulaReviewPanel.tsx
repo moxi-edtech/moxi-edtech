@@ -4,20 +4,8 @@ import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronLeft, Eye, RefreshCw, RotateCcw } from "lucide-react";
 
-const CONTENT_FIELDS = [
-  ["subtema","Subtema"],["objetivos","Objectivos"],["competencias","Competências"],
-  ["conteudos","Conteúdos"],["metodologia","Metodologia"],["recursos","Recursos"],
-  ["atividades","Actividades"],["avaliacao","Avaliação"],["tarefa_casa","Tarefa de casa"],
-  ["anotacoes_alunos_avaliados","Anotações sobre alunos avaliados"],["observacoes","Observações"],
-] as const;
-type ReviewPlan = {
-  id:string;data:string;status:string;tema:string;returned_reason:string|null;updated_at:string;
-  professor_nome:string|null;turma_nome:string|null;disciplina_nome:string|null;turno:string|null;
-  submitted_at:string|null;approved_at:string|null;created_at:string|null;can_review:boolean;arquivo_url?:string|null;
-} & Partial<Record<typeof CONTENT_FIELDS[number][0],string|null>>;
-const statusLabels:Record<string,string>={enviado:"Por rever",devolvido:"Devolvido",aprovado:"Aprovado",arquivado:"Arquivado"};
-const formatDate=(value:string|null)=>value?new Date(value.length===10?value+"T12:00:00Z":value).toLocaleString("pt-PT",{timeZone:"Africa/Luanda",day:"2-digit",month:"2-digit",year:"numeric",...(value.length===10?{}:{hour:"2-digit",minute:"2-digit"})}):"—";
-const safeLink=(value:string|null|undefined)=>{try{const url=new URL(value??"");return ["http:","https:"].includes(url.protocol)?url.href:null;}catch{return null;}};
+import LessonPlanDocument, {type LessonPlanDocumentData,lessonPlanStatus as statusLabels,formatLessonPlanDate as formatDate} from "./LessonPlanDocument";
+type ReviewPlan = LessonPlanDocumentData & {can_review:boolean};
 const buttonClass="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
 type Props={escolaId?:string;userId?:string;pendingOnly?:boolean;requestId?:string};
 
@@ -110,22 +98,11 @@ function ScopedReview({escolaId,userId,pendingOnly=false,requestId}:Props) {
     finally{writeLock.current=false;if(mounted.current)setActing(false);}
   };
   if(selected){
-    const attachment=safeLink(detail?.arquivo_url);
     return <section className="min-w-0 space-y-4">
       {!requestId&&<button type="button" disabled={acting} className={buttonClass} onClick={back}><ChevronLeft size={16}/>Voltar aos planos</button>}
       {message&&<p role="status" className="rounded-xl bg-muted p-3 text-sm">{message}</p>}
       {detailLoading?<p role="status" className="text-sm text-muted-foreground">A carregar plano completo…</p>:detailError?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{detailError}<button type="button" className="ml-3 font-medium text-klasse-green" onClick={()=>setRetry(v=>v+1)}>Consultar novamente</button></div>:detail&&<>
-        <header className="rounded-xl border border-border p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="text-lg font-semibold text-klasse-green">{detail.tema}</h3><span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">{statusLabels[detail.status]??detail.status}</span></div>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            {([["Professor",detail.professor_nome],["Turma",detail.turma_nome],["Disciplina",detail.disciplina_nome],["Turno",detail.turno],["Data da aula",formatDate(detail.data)],["Última alteração",formatDate(detail.updated_at)]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words font-medium">{value??"Indisponível"}</dd></div>)}
-          </dl>
-        </header>
-        <section className="grid gap-3 sm:grid-cols-2" aria-label="Conteúdo do plano">
-          {CONTENT_FIELDS.map(([field,label])=><div key={field} className="min-w-0 rounded-xl border border-border p-3"><h4 className="text-sm font-semibold">{label}</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">{detail[field]?.trim()||"Não preenchido"}</p></div>)}
-          <div className="rounded-xl border border-border p-3"><h4 className="text-sm font-semibold">Material / anexo</h4>{attachment?<a href={attachment} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-sm font-medium text-klasse-green underline">Abrir material associado</a>:<p className="mt-1 text-sm text-muted-foreground">{detail.arquivo_url?"Link indisponível":"Não associado"}</p>}</div>
-        </section>
-        <section className="rounded-xl border border-border p-3 text-sm" aria-label="Estado do plano"><h4 className="font-semibold">Registo da versão actual</h4><p className="mt-2 text-muted-foreground">Criado: {formatDate(detail.created_at)} · Enviado: {formatDate(detail.submitted_at)}{detail.approved_at&&" · Aprovado: "+formatDate(detail.approved_at)}</p>{detail.returned_reason&&<p className="mt-2 whitespace-pre-wrap break-words text-amber-700">Motivo da devolução: {detail.returned_reason}</p>}</section>
+        <LessonPlanDocument key={detail.id+":"+detail.updated_at} plan={detail} disabled={acting}/>
         {detail.can_review&&detail.status==="enviado"?<section className="space-y-3 border-t border-border pt-3">
           {returning?<><label className="block text-sm font-medium">Motivo da devolução<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={2000} rows={4} className="mt-1 block w-full rounded-xl border border-border bg-card p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" disabled={acting}/></label><div className="flex flex-wrap gap-2"><button className={buttonClass} type="button" disabled={acting||!reason.trim()} onClick={()=>void review("devolvido")}>Confirmar devolução</button><button className={buttonClass} type="button" disabled={acting} onClick={()=>setReturning(false)}>Cancelar</button></div></>:<div className="flex flex-wrap justify-end gap-2"><button className={buttonClass} type="button" disabled={acting} onClick={()=>setReturning(true)}><RotateCcw size={16}/>Devolver para ajustes</button><button className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-[#020617] disabled:opacity-50" type="button" disabled={acting} onClick={()=>void review("aprovado")}><CheckCircle2 size={16}/>{acting?"A guardar…":"Aprovar plano"}</button></div>}
         </section>:detail.status==="enviado"?<p className="text-sm text-muted-foreground">Decisão indisponível para este plano ou contexto.</p>:null}

@@ -275,6 +275,7 @@ test('school plan review separates list from full detail and counts all pages',(
   const c=operationClient(['lessons.review'],q=>{
     const fields=q.steps.find(step=>step[0]==='select')?.[1]??'';
     if(q.table==='planos_aula')return {count:51,error:null,data:[{id:planId,tema:'Funções',status:'enviado',professor_id:teacherId,turma_disciplina_id:offeringId,created_by:owner?actor:'other',updated_at:'2026-12-13T12:00:00Z',...(fields.includes('metodologia')?{metodologia:'Exercícios',anotacoes_alunos_avaliados:'Nota interna'}:{})}]};
+    if(q.table==='escolas')return {data:{nome:'Escola Teste',logo_url:null},error:null};
     const records={professores:[{id:teacherId,nome:'Professor Teste',profile_id:owner?actor:'other'}],turma_disciplinas:[{id:offeringId,turma_id:classId,curso_matriz_id:matrixId}],turmas:[{id:classId,nome:'10.ª A',turno:'M'}],curso_matriz:[{id:matrixId,disciplina_id:subjectId}],disciplinas_catalogo:[{id:subjectId,nome:'Matemática'}]};
     return {data:records[q.table]??[],error:null};
   });
@@ -284,7 +285,7 @@ test('school plan review separates list from full detail and counts all pages',(
   assert.equal(list.status,200);assert.equal(list.body.total,51);assert.equal(list.body.page.nextOffset,50);
   assert.equal(list.body.items[0].metodologia,undefined);assert.equal(list.body.items[0].created_by,undefined);assert.equal(list.body.items[0].can_review,false);
   const full=await route.GET(new Request(url+'&requestId='+planId+'&detail=1'));
-  assert.equal(full.status,200);assert.equal(full.body.items[0].professor_nome,'Professor Teste');assert.equal(full.body.items[0].turma_nome,'10.ª A');assert.equal(full.body.items[0].disciplina_nome,'Matemática');assert.equal(full.body.items[0].metodologia,'Exercícios');assert.equal(full.body.items[0].can_review,true);
+  assert.equal(full.status,200);assert.equal(full.body.items[0].professor_nome,'Professor Teste');assert.equal(full.body.items[0].turma_nome,'10.ª A');assert.equal(full.body.items[0].disciplina_nome,'Matemática');assert.equal(full.body.items[0].metodologia,'Exercícios');assert.equal(full.body.items[0].escola_nome,'Escola Teste');assert.equal(full.body.items[0].can_review,true);
   owner=true;
   const own=await route.GET(new Request(url+'&requestId='+planId+'&detail=1'));
   assert.equal(own.body.items[0].can_review,false);

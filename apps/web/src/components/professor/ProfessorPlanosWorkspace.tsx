@@ -6,6 +6,7 @@ import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignment
 import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { LESSON_PLAN_FIELDS as planFields } from "@/lib/professor/lesson-plan-fields";
 import { PlanSchema } from "@/lib/professor/lesson-plan-schema";
 import { FileText, Send, Save, Pencil } from "lucide-react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -18,17 +19,7 @@ type Assignment = { turma_id: string; disciplina_id: string; turma_nome: string;
 type Plan = { id: string; updated_at: string; data: string; status: string; returned_reason?: string | null; tema: string; subtema: string | null; objetivos: string | null; competencias: string | null; conteudos: string | null; metodologia: string | null; recursos: string | null; atividades: string | null; avaliacao: string | null; tarefa_casa: string | null; anotacoes_alunos_avaliados: string | null; observacoes: string | null; arquivo_url: string | null; turma_disciplina_id: string; turma_id: string | null; disciplina_id: string | null };
 
 const emptyForm = { turma_id: "", disciplina_id: "", data: new Date().toISOString().slice(0, 10), tema: "", subtema: "", objetivos: "", competencias: "", conteudos: "", metodologia: "", recursos: "", atividades: "", avaliacao: "", tarefa_casa: "", anotacoes_alunos_avaliados: "", observacoes: "", arquivo_url: "" };
-const planFields = [
-  ["objetivos", "Sumário"],
-  ["competencias", "Objetivo"],
-  ["conteudos", "Conteúdo e palavras-chave"],
-  ["metodologia", "Objetivo (metodologia)"],
-  ["recursos", "Procedimento"],
-  ["atividades", "Meio de ensino"],
-  ["avaliacao", "Motivação"],
-  ["tarefa_casa", "Conteúdo e palavras-chave (tarefa para casa)"],
-  ["anotacoes_alunos_avaliados", "Anotações de alunos avaliados"],
-] as const;
+
 
 export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", initialAgenda }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; initialAgenda?: readonly AgendaAssignment[] }) {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
