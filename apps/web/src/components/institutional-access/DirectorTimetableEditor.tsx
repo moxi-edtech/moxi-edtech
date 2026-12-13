@@ -7,6 +7,7 @@ import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDia
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions} from "@/components/escola/horarios/SchedulerBoard";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,timetableSource,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
+import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
 import {useTimetableDraftPersistence} from "@/hooks/useTimetableDraftPersistence";
 import {useOfflineStatus} from "@/hooks/useOfflineStatus";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
@@ -24,6 +25,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [open,setOpen]=useState(false);
  const {online}=useOfflineStatus();
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
  const [items,setItems]=useState<Lesson[]>([]);
  const [busy,setBusy]=useState(false);
  const [generating,setGenerating]=useState(false);
@@ -146,7 +148,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    finally{lock.current=false;setBusy(false);setGenerating(false);}
  }
  async function save(publish:boolean,automatic=false):Promise<boolean>{
-   if(lock.current||!snapshot||!snapshot.actor_id||!snapshot.school_id||!persistence.ready||!online||stale||unavailable||publish&&!items.length)return false;
+   if(actorChanged||lock.current||!snapshot||!snapshot.actor_id||!snapshot.school_id||!persistence.ready||!online||stale||unavailable||publish&&!items.length)return false;
    lock.current=true;setBusy(true);setPublishing(publish);
    try{
      if(publish&&!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível nos portais.",confirmLabel:"Publicar horário"})))return false;
@@ -157,7 +159,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    }catch(e){if(e instanceof TimetableEditorError){if(e.code==="STALE_REVISION")setStale(true);setIssue({code:e.code,message:e.message});setMessage("");}else setMessage(e instanceof Error?e.message:"Não foi possível guardar.");setFailed(true);return false;}
    finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
- const persistence=useTimetableDraftPersistence({scope:open?scope:null,snapshot:open?snapshot:null,dirty,items,online,
+ const persistence=useTimetableDraftPersistence({scope:open&&!actorChanged?scope:null,snapshot:open&&!actorChanged?snapshot:null,dirty,items,online,
    blocked:busy||stale||unavailable||!!teacherResolution||importOpen||copyOpen||historyOpen||lock.current,
    saveDraft:()=>save(false,true)});
  useEffect(()=>{
@@ -183,6 +185,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    return()=>{closeGuardRef.current=null;};
  },[busy,dirty,teacherResolution,closeGuardRef,persistence.durable]);
 
+ if(actorChanged)return <div role="alert" className="rounded-xl border border-border p-4 text-sm">A sessão mudou. Reabra o quadro com a sua conta. <button type="button" className={secondary} onClick={()=>window.location.reload()}>Reabrir quadro</button></div>;
  return <section className="space-y-3 rounded-xl border border-border p-3">
    <div className="flex flex-wrap items-center justify-between gap-2">
      <h3 className="font-semibold text-klasse-green">Editor de horários</h3>
