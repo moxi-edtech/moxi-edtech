@@ -14,4 +14,4 @@ candidate="$root/supabase/ops/candidates/school_daily_execution_read.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/school_daily_execution_assertions.sql" >"$tmp/assertions.log"
 if "${sql[@]}" -f "$candidate" >"$tmp/replay.log" 2>&1; then echo 'unexpected replay'; exit 1; fi
 grep -q DAILY_EXECUTION_BASELINE_CHANGED "$tmp/replay.log"
-echo 'PASS: published schedule, 203 actual rows, 1201 attendance rows, no false slot matching, summary parity, school/polo/capability isolation'
+echo 'PASS: published schedule, 203 actual rows, 1201 attendance rows, no false slot matching, summary parity, exact eligible missing/complete roster, raw privacy fence, school/polo/capability isolation'

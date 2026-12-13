@@ -10,10 +10,14 @@ SELECT public.assert_true(jsonb_array_length(current_setting('test.daily')::json
 SELECT public.assert_true((SELECT (r->'presencas'->>'total')::int=1201 AND (r->'presencas'->>'faltas')::int=1 FROM jsonb_array_elements(current_setting('test.daily')::jsonb->'items') r WHERE r->>'aula_id'=fid(21)::text),'all attendance beyond 1000');
 SELECT public.assert_true((SELECT r->>'attendance_state'='sem_ocorrencia' AND (r->'presencas'->>'total')::int=0 FROM jsonb_array_elements(current_setting('test.daily')::jsonb->'items') r WHERE r->>'slot_id'=fid(14)::text),'slotless attendance not copied');
 SELECT public.assert_true((current_setting('test.daily')::jsonb->'summary'->>'chamadas_sem_registo')::int=201,'missing calls only count completed or elapsed occurrences');
+SELECT public.assert_true((SELECT r->>'attendance_state'='parcial' AND (r->'attendance_coverage'->>'expected')::int=1202 AND (r->'attendance_coverage'->>'missing')::int=1 FROM jsonb_array_elements(current_setting('test.daily')::jsonb->'items') r WHERE r->>'aula_id'=fid(21)::text),'optional excluded and one missing');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->'students'->0->>'nome')='Aluno 1202','exact missing student');
+SELECT public.reject($$SELECT public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(102))$$,'42501');
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true)->'summary')=(current_setting('test.daily')::jsonb->'summary'),'summary matches full list');
 SELECT public.assert_true(jsonb_array_length(public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true)->'items')=0,'summary does not transfer detail');
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda()-1,false)->>'schedule_available')='false','no historical schedule invented');
 SELECT public.assert_true(jsonb_array_length(public.school_daily_execution_v1(fid(1),fid(2),today_luanda()-1,false)->'items')=1,'historical actual retained');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda()-1,true)->'summary'->'chamadas_completas')='null'::jsonb,'unknown historical coverage is not zero');
 SET test.holiday='yes';
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true)->>'schedule_available')='false','holiday does not create expected pending lessons');
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true)->'summary'->>'registadas')::int=203,'holiday retains actual records');
@@ -29,6 +33,21 @@ SET test.scope='yes'; SET test.polo='no';
 SELECT public.assert_true(jsonb_array_length(public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false)->'items')=0,'polo enforced');
 SET test.polo='yes';
 SELECT public.assert_true(jsonb_array_length(public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false)->'items')=204,'authorized pedagogical read');
+SELECT public.assert_true((SELECT count(*) FROM public.matriculas)=0,'raw roster fence retained');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'names_complete')='true','authorized DP detail through private projection');
+SET test.names='no';
+SELECT public.reject($$SELECT public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))$$,'42501');
+SET test.names='yes'; SET test.student_scope='no';
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'names_complete')='false','names scope fails closed');
 SET test.live='no';
 SELECT public.reject($$SELECT public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false)$$,'42501');
+RESET ROLE;
+
+-- Explicit completion after recording the last eligible student; the optional
+-- enrollment is never counted. No current roster is inferred for historical dates.
+INSERT INTO public.frequencias VALUES(fid(99999),fid(1),fid(21),fid(21202),today_luanda(),'atraso');
+SET ROLE authenticated;
+SET test.role='admin'; SET test.live='yes'; SET test.student_scope='yes';
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'state')='completa','last eligible mark completes call');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'missing')::int=0,'excluded optional student is not pending');
 RESET ROLE;

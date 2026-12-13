@@ -61,7 +61,7 @@ test("one upper banner uses existing workspaces, no history or new Realtime chan
 test("the scoped review does not include returned plans and guards concurrent approval", () => {
   const route = source("app/api/secretaria/planos-aula/route.ts");
   assert.match(route, /actor !== auth\.user\.id/);
-  assert.match(route, /pending"\) === "1" \? \["enviado"\] : \["enviado", "devolvido"\]/);
+  assert.match(route, /pending"\)==="1"\?\["enviado"\]:\["enviado","devolvido","aprovado","arquivado"\]/);
   assert.match(route, /update\.eq\("status", "enviado"\)/);
   assert.match(route, /status: 409/);
   const reopen = source("app/api/secretaria/notas/reabertura/route.ts");

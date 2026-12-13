@@ -11,7 +11,10 @@ test("daily execution reads use institutional authority and an invoker projectio
   assert.match(api,/private, no-store/);
   assert.doesNotMatch(api,/\.limit\((200|1000)\)/);
   assert.match(sql,/SECURITY INVOKER/);
-  assert.doesNotMatch(sql,/SECURITY DEFINER/);
+  assert.doesNotMatch(sql.slice(sql.indexOf("CREATE FUNCTION public.school_daily_execution_v1")),/SECURITY DEFINER/);
+  assert.match(sql,/klasse_private.school_attendance_coverage_v1/);
+  assert.match(sql,/internal.matricula_curricular_eligible_v1/);
+  assert.match(sql,/assert_pedagogical_student_projection/);
   assert.match(sql,/cc_security\.allowed_turma/);
   assert.match(sql,/pedagogical_operation_turma_scope/);
   assert.match(sql,/a\.slot_id=s\.slot_id/);

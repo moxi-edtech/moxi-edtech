@@ -109,7 +109,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
       }
       const [aulas, planos, reaberturas] = await Promise.allSettled([
         read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
-        read<CountResponse>("/api/secretaria/planos-aula"),
+        read<CountResponse>(`/api/secretaria/planos-aula?pending=1&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
         read<CountResponse>("/api/secretaria/notas/reabertura"),
       ]);
       if (inFlight.current !== controller) return;
@@ -131,7 +131,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         aulasAguardando: aulaSummary.aguardando_confirmacao ?? 0,
         aulasAndamento: aulaSummary.em_andamento ?? 0,
         relatoriosRecebidos: aulaSummary.finalizada ?? 0,
-        planosRevisao: planos.status === "fulfilled" ? planos.value.items?.length ?? 0 : 0,
+        planosRevisao: planos.status === "fulfilled" ? planos.value.total ?? planos.value.items?.length ?? 0 : 0,
         reaberturasNotas: reaberturas.status === "fulfilled" ? reaberturas.value.total ?? reaberturas.value.items?.length ?? 0 : 0,
       });
       setAvailable(valid);

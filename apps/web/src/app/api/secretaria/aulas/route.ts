@@ -25,8 +25,11 @@ export async function GET(req: Request) {
     const day=daySchema.safeParse(params.get("data")??new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
     if (!day.success) return json({ok:false,error:"Data inválida"},400);
     const year=await resolveAcademicYearScope(supabase,{escolaId,requestedAcademicYearId:params.get("ano_letivo_id")});
-    const {data,error}=await supabase.rpc("school_daily_execution_v1",{p_school:escolaId,p_year:year.id,p_day:day.data,p_summary_only:params.get("summary")==="1"}).abortSignal(req.signal);
-    if (error || !data?.ok || !Array.isArray(data.items)) return json({ok:false,error:"Não foi possível confirmar os dados do acompanhamento diário."},error?.code==="42501"?403:503);
+    const detailId=params.get("aula_id");
+    if(detailId&&!z.string().uuid().safeParse(detailId).success)return json({ok:false,error:"Aula inválida"},400);
+    const {data,error}=await supabase.rpc("school_daily_execution_v1",{p_school:escolaId,p_year:year.id,p_day:day.data,p_summary_only:params.get("summary")==="1",p_detail_aula:detailId}).abortSignal(req.signal);
+    if (error || !data?.ok || (detailId ? data.detail?.aula_id!==detailId : !Array.isArray(data.items))) return json({ok:false,error:"Não foi possível confirmar os dados do acompanhamento diário."},error?.code==="42501"?403:503);
+    if(detailId)return json({...data,escolaId,anoLetivoId:year.id});
     const status=params.get("status");
     return json({...data,escolaId,anoLetivoId:year.id,items:params.get("summary")==="1"?[]:status?data.items.filter((row:{status:string})=>row.status===status):data.items});
   } catch(cause) {

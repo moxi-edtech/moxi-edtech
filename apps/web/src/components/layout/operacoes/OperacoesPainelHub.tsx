@@ -229,9 +229,10 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         open={aberto === "planos"}
         onClose={fechar}
         title="Revisão de planos de aula"
+        size="wide"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
+        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell

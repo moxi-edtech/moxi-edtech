@@ -1,9 +1,9 @@
 CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role;
-CREATE SCHEMA auth; CREATE SCHEMA klasse_private; CREATE SCHEMA cc_security;
+CREATE SCHEMA internal; CREATE SCHEMA auth; CREATE SCHEMA klasse_private; CREATE SCHEMA cc_security;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.school',true),'')::uuid $$;
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.live',true)='yes' $$;
-CREATE FUNCTION public.klasse_institutional_membership_authority(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('user_id',auth.uid(),'school_id',$1,'membership_role',current_setting('test.role',true),'capabilities',CASE WHEN current_setting('test.cap',true)='yes' THEN '["attendance.read","calendar.read","schedules.read"]'::jsonb ELSE '[]'::jsonb END) $$;
+CREATE FUNCTION public.klasse_institutional_membership_authority(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('user_id',auth.uid(),'school_id',$1,'membership_role',current_setting('test.role',true),'capabilities',CASE WHEN current_setting('test.cap',true)='yes' THEN '["attendance.read","calendar.read","schedules.read","students.read"]'::jsonb ELSE '[]'::jsonb END) $$;
 CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.polo',true)='yes' $$;
 CREATE FUNCTION klasse_private.pedagogical_operation_turma_scope(uuid,text,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.scope',true)='yes' $$;
 CREATE FUNCTION public.fid(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('10000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
@@ -22,6 +22,12 @@ CREATE TABLE public.frequencias(id uuid PRIMARY KEY,escola_id uuid,aula_id uuid,
 CREATE TABLE public.planos_aula(id uuid PRIMARY KEY,escola_id uuid,aula_id uuid,status text,tema text,updated_at timestamptz);
 CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY,escola_id uuid,nome text);
 CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,nome text);
+CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,session_id uuid,aluno_id uuid,ativo boolean,status text);
+CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid,nome text,nome_completo text,deleted_at timestamptz);
+CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT $2<>public.fid(21203)$$;
+CREATE FUNCTION internal.student_private_access_v1(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT current_setting('test.names',true) IS DISTINCT FROM 'no'$$;
+CREATE FUNCTION klasse_private.assert_pedagogical_student_projection(uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF current_setting('test.names',true)='no' THEN RAISE EXCEPTION 'names denied' USING ERRCODE='42501'; END IF; END$$;
+CREATE FUNCTION cc_security.allowed_aluno(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT current_setting('test.student_scope',true) IS DISTINCT FROM 'no'$$;
 DO $$ DECLARE n text; BEGIN
  FOR n IN SELECT tablename FROM pg_tables WHERE schemaname='public' LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',n);
@@ -52,3 +58,9 @@ CREATE FUNCTION public.reject(sql text,expected text) RETURNS void LANGUAGE plpg
 
 CREATE VIEW public.vw_escola_estado_hoje WITH(security_invoker=true) AS SELECT escola_id,id AS session_id,(current_setting('test.holiday',true)='yes') IS TRUE AS hoje_bloqueado_pedagogico,'REGULAR'::text AS fase_operacional FROM public.anos_letivos WHERE ativo;
 GRANT SELECT ON public.vw_escola_estado_hoje TO authenticated;
+
+INSERT INTO public.alunos SELECT fid(30000+n),fid(1),'Aluno '||n,'Aluno '||n,NULL FROM generate_series(1,1203)n;
+INSERT INTO public.matriculas SELECT fid(20000+n),fid(1),fid(4),fid(2),fid(30000+n),true,'ativo' FROM generate_series(1,1203)n;
+-- Raw identity and roster inaccessible to the pedagogical principal.
+CREATE POLICY raw_student_fence ON public.alunos AS RESTRICTIVE FOR SELECT TO authenticated USING(current_setting('test.role',true)<>'diretor_pedagogico');
+CREATE POLICY raw_roster_fence ON public.matriculas AS RESTRICTIVE FOR SELECT TO authenticated USING(current_setting('test.role',true)<>'diretor_pedagogico');
