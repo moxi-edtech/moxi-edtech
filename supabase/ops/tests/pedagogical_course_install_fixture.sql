@@ -7,7 +7,8 @@ INSERT INTO public.curriculum_presets(id,class_min,class_max,name,category,cours
  ('test_offering_ok',10,12,'Modelo A','ESG_PUNIV','TESTA'),
  ('test_offering_missing',10,12,'Modelo B','ESG_CICLO1','TESTB'),
  ('test_offering_duplicate',10,12,'Modelo C','ESG_PUNIV','TESTC'),
- ('test_offering_legacy',10,12,'Modelo D','ESG_PUNIV','TESTD');
+ ('test_offering_legacy',10,12,'Modelo D','ESG_PUNIV','TESTD'),
+ ('test_offering_race',10,12,'Modelo E','ESG_PUNIV','TESTE');
 CREATE TABLE public.curriculum_preset_subjects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),preset_id text,grade_level text,name text,weekly_hours integer,conta_para_media_med boolean,is_active boolean);
 INSERT INTO public.curriculum_preset_subjects(preset_id,grade_level,name,weekly_hours,conta_para_media_med,is_active)
  SELECT id,'10ª Classe','Matemática',4,true,true FROM public.curriculum_presets WHERE id LIKE 'test_offering_%';
