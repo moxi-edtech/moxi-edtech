@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
-import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
+import { Save, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
 import { SchedulerBoard, TimetableEditorActions } from "@/components/escola/horarios/SchedulerBoard";
 import { readTimetableEditor, saveTimetableRevision, timetableRevisionPayload, timetableSource, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
@@ -15,7 +15,7 @@ import {ShiftSlotsQuickEditor} from "./ShiftSlotsQuickEditor";
 import {TeachingLoadQuickEditor} from "./TeachingLoadQuickEditor";
 import { generateTimetableDraft, regenerateConfirmation, TimetableGenerationError, type TimetablePending } from "@/lib/horarios/generate-timetable-draft";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
-import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog } from "@/components/escola/horarios/TimetableEditingTools";
+import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog, TimetableSummary, TimetableMoreOptions, TimetableActionBar } from "@/components/escola/horarios/TimetableEditingTools";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
@@ -25,7 +25,6 @@ import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
 import {useTimetableDraftPersistence} from "@/hooks/useTimetableDraftPersistence";
 import { mapSlots, useHorarioTurmaData } from "@/hooks/useHorarioData";
 import { useHorarioDataContext } from "@/components/escola/horarios/HorarioDataProvider";
-import { Spinner } from "@/components/ui/Spinner";
 import { Select } from "@/components/ui/Select";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { HorarioWizard } from "@/components/escola/horarios/HorarioWizard";
@@ -1539,17 +1538,14 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                 {inlineContext?<h3 className="break-words text-base font-semibold text-klasse-green">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</h3>:<DialogTitle className="whitespace-normal break-words text-base leading-snug text-klasse-green sm:text-xl">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</DialogTitle>}
                 {inlineContext?<p className="mt-1 text-sm text-muted-foreground">{timetableStateLabels[horarioStatus]}</p>:<DialogDescription className="mt-1">{selectedTurma?.sala ? `${timetableStateLabels[horarioStatus]} · ${selectedTurma.sala}` : timetableStateLabels[horarioStatus]}</DialogDescription>}
               </div>
-              <Button type="button" variant="outline" disabled={saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded&&!inlineContext ? "Fechar" : "Voltar às turmas"}</Button>
+              <Button type="button" variant="outline" disabled={quickOpen||saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded&&!inlineContext ? "Fechar" : "Voltar às turmas"}</Button>
             </div>
           </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
-        <span className="tabular-nums"><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
-        <span className="hidden sm:inline tabular-nums"><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
-        <span role="status" className={conflitosCount ? "font-semibold text-destructive" : "text-muted-foreground"}>{conflitosCount ? conflitosCount+" conflito(s)" : validated ? "Sem conflitos" : "Por validar"}</span>
-        {isLoading && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><Spinner size={14}/> A carregar…</span>}
-        {showOfflineStatus && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><WifiOff size={14}/> Offline</span>}
-      </div>
+      <TimetableSummary filled={filledSlots} total={totalSlots} version={timetableStateLabels[horarioStatus]} status={saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":revisionMode?persistence.status:autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"} offline={showOfflineStatus}>
+        <span className={conflitosCount?"font-medium text-destructive":"text-muted-foreground"}>{conflitosCount?conflitosCount+" conflito(s)":validated?"Sem conflitos":"Por validar"}</span>
+        {isLoading&&<span role="status" className="text-muted-foreground">A carregar…</span>}
+      </TimetableSummary>
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       {revisionMode&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><Button variant="outline" disabled={recovering} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</Button></div>}
       {revisionMode&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
@@ -1566,15 +1562,14 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {loadResolution&&yearId&&revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&selectedTurma?.curso_id&&selectedTurma.classe_id&&<TeachingLoadQuickEditor key={loadResolution} schoolId={revisionSnapshot.school_id} actorId={revisionSnapshot.actor_id} yearId={yearId} courseId={selectedTurma.curso_id} classId={selectedTurma.classe_id} matrixId={loadResolution} onBusyChange={setQuickBusy} onSaved={()=>{setLoadResolution(null);void loadCurriculoStatus();void recoverRevision();}} onClose={()=>setLoadResolution(null)}/>}
 
 
-      <details className="mb-2 rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
+      <TimetableMoreOptions>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" size="sm" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading||quickOpen} className="gap-2"><Wand2 size={16}/> Configurar tempos e salas</Button>
             {!inlineContext&&<Select
               value={turmaId ?? ""}
               options={turmaOptions}
-              disabled={saving || publishing || validating || autoScheduling}
+              disabled={quickOpen||saving || publishing || validating || autoScheduling}
               onChange={(event) => void switchTurma(event.target.value || null)}
               aria-label="Selecionar turma"
               className="w-full min-w-0 rounded-xl border-border focus:border-amber focus:ring-amber text-foreground"
@@ -1587,7 +1582,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             {turmaId && horarioStatus==="publicado" && (hasSavedDraft||autoDraftDirty) && <span className="text-xs text-muted-foreground">PDF da versão publicada.</span>}
           </div>
         </div>
-      </details>
+      </TimetableMoreOptions>
         {!baseLoading && !baseError && !selectedTurma && <p role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm text-destructive">Esta turma não está disponível no ano lectivo activo.</p>}
         {turmaId && !isLoading && !Object.keys(slotLookup).length && (
           <div className="mb-4 rounded-xl border border-border bg-card p-4 text-sm">
@@ -1625,7 +1620,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             salas={salas}
             onRequestProfessor={inlineContext||!persistence.ready||quickOpen?undefined:aula=>requestTeacherAssignment(aula.id)}
             turmaSala={selectedTurma?.sala ?? null}
-            onAssignTurmaSala={inlineContext||autoDraftDirty||quickOpen ? undefined : handleAssignTurmaSala}
+            onRequestTurmaSala={inlineContext||quickOpen ? undefined : ()=>void openQuickRoom()}
             onAutoCompletar={handleAutoCompletar}
             autoCompleting={autoScheduling}
             onPublicar={handlePublicar}
@@ -1837,13 +1832,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         )}
 
       </div>
-      <footer className="shrink-0 border-t border-border bg-card px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" className="text-xs text-muted-foreground">{saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":revisionMode?persistence.status:autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"}</p>
+      <TimetableActionBar>
           <TimetableEditorActions onGenerate={()=>void handleAutoCompletar()} onSave={()=>void handleSalvar(grid)} onPublish={()=>void handlePublicar(grid)}
             busy={!selectedTurma||isLoading||!!baseError||!!turmaError||!!versionError||!versionReady||(revisionMode&&!persistence.ready)||!totalSlots||saving||validating||recovering||quickOpen} generating={autoScheduling} publishing={publishing} canPublish={canPublicar&&(!revisionMode||persistence.ready)}/>
-        </div>
-      </footer>
+      </TimetableActionBar>
   </>:null;
   if(actorChanged)return <div role="alert" className="rounded-xl border border-border p-4 text-sm">A sessão mudou. Reabra o quadro com a sua conta. <Button variant="outline" onClick={()=>window.location.reload()}>Reabrir quadro</Button></div>;
   const setupBody=<HorarioWizard escolaId={escolaId} initialTurno={turnoId} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>;
