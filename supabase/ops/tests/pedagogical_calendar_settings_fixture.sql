@@ -10,9 +10,11 @@ CREATE FUNCTION cc_security.is_enforced(uuid) RETURNS boolean LANGUAGE sql STABL
 CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.allowed_turma',true),'true')='true' $$;
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.live',true),''),'true')='true' $$;
 CREATE FUNCTION klasse_private.is_pedagogical_principal() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=public.current_tenant_escola_id() AND user_id=auth.uid() AND papel='diretor_pedagogico') $$;
-CREATE FUNCTION klasse_private.has_academic_capability(uuid,text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT $1=public.current_tenant_escola_id() AND public.klasse_auth_session_live() AND klasse_private.is_pedagogical_principal()
- AND coalesce(nullif(current_setting('test.capable',true),''),'true')='true' AND $2 IN ('calendar.read','calendar.manage')
+CREATE FUNCTION public.klasse_institutional_membership_authority(p_school uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT CASE WHEN p_school=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
+ AND klasse_private.is_pedagogical_principal() AND coalesce(nullif(current_setting('test.capable',true),''),'true')='true'
+ THEN jsonb_build_object('school_id',p_school,'user_id',auth.uid(),'membership_role','diretor_pedagogico',
+ 'capabilities',jsonb_build_array('calendar.read','calendar.manage')) END
 $$;
 GRANT USAGE ON SCHEMA klasse_private,cc_security TO authenticated;
 ALTER TABLE public.calendario_eventos ENABLE ROW LEVEL SECURITY;

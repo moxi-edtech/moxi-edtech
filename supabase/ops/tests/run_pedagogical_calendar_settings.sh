@@ -16,10 +16,14 @@ root=Path(sys.argv[1])
 text=(root/'supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql').read_text()
 match=re.findall(r'CREATE OR REPLACE FUNCTION public.upsert_bulk_periodos_letivos\(.*?\n\$function\$;',text,re.S)
 assert len(match)==1
-Path(sys.argv[2]).write_text(match[0])
+capability=(root/'supabase/ops/candidates/pedagogical_exam_authoring_and_preferences.sql').read_text()
+start=capability.index('CREATE FUNCTION klasse_private.has_academic_capability(')
+stop=capability.index('-- Boolean only.',start)
+Path(sys.argv[2]).write_text(match[0]+'\n'+capability[start:stop])
 PY
-"${sql[@]}" -f "$tmp/baseline.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_calendar_settings_fixture.sql"
+"${sql[@]}" -f "$tmp/baseline.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_academic_capability_contract.sql"
 "${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_calendar_settings_authority.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_calendar_settings_assertions.sql"
 python3 "$root/supabase/ops/tests/pedagogical_calendar_settings_revocation.py" "${sql[@]}"
