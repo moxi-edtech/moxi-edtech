@@ -65,16 +65,13 @@ BEGIN
     OR b.carga_horaria_semanal IS NULL OR b.carga_horaria_semanal NOT BETWEEN 1 AND 40
     OR b.carga_horaria IS DISTINCT FROM b.carga_horaria_semanal)
  ) THEN RETURN false; END IF;
- -- A NULL operational load inherits the official matrix in the timetable.
- -- Keep it NULL, including its existing RAA catalogue fallback. Never
- -- introduce a different historical absence threshold for an explicit load.
+ -- The newly confirmed load is authoritative for the open offering.
+ -- A historical or independently overridden explicit load is not silently
+ -- replaced; closed turmas remain outside the synchronizer's scope.
  IF (om.carga_horaria,om.carga_horaria_semanal) IS DISTINCT FROM (nm.carga_horaria,nm.carga_horaria_semanal)
-  AND o.carga_horaria_semanal IS NOT NULL THEN
-   IF o.carga_horaria_semanal IS DISTINCT FROM om.carga_horaria_semanal
-    OR (CASE WHEN o.carga_horaria_semanal<=1 THEN 3 WHEN o.carga_horaria_semanal=2 THEN 4 ELSE 5 END)
-     IS DISTINCT FROM (CASE WHEN nm.carga_horaria_semanal<=1 THEN 3 WHEN nm.carga_horaria_semanal=2 THEN 4 ELSE 5 END)
-   THEN RETURN false; END IF;
- END IF;
+  AND o.carga_horaria_semanal IS NOT NULL
+  AND o.carga_horaria_semanal IS DISTINCT FROM om.carga_horaria_semanal
+ THEN RETURN false; END IF;
  RETURN true;
 END $proof$;
 REVOKE ALL ON FUNCTION internal.curriculum_load_rebind_allowed_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -101,7 +98,7 @@ BEGIN
    OR internal.curriculum_load_rebind_allowed_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id) IS DISTINCT FROM true
   THEN RAISE EXCEPTION 'CURRICULUM_LOAD_REBIND_FORBIDDEN' USING ERRCODE='42501'; END IF;
   SELECT carga_horaria_semanal INTO STRICT v_target FROM public.curso_matriz WHERE id=NEW.curso_matriz_id AND escola_id=OLD.escola_id;
-  IF OLD.carga_horaria_semanal IS NULL OR NEW.carga_horaria_semanal IS DISTINCT FROM v_target
+  IF NEW.carga_horaria_semanal IS DISTINCT FROM v_target
   THEN RAISE EXCEPTION 'CURRICULUM_LOAD_REBIND_FORBIDDEN' USING ERRCODE='42501'; END IF;
  END IF;
  RETURN NEW;
@@ -124,7 +121,7 @@ BEGIN
  IF strpos(d,a)=0 THEN RAISE EXCEPTION 'LOAD_SYNC_VALIDATION_ANCHOR'; END IF; d:=replace(d,a,b);
  a:=$a$SELECT td.id,d.matriz_id FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id$a$;
  b:=$b$SELECT td.id,d.matriz_id,
-      CASE WHEN td.carga_horaria_semanal IS NOT NULL AND internal.curriculum_load_rebind_allowed_v1(v_school,td.id,d.matriz_id)
+      CASE WHEN internal.curriculum_load_rebind_allowed_v1(v_school,td.id,d.matriz_id)
        AND (om.carga_horaria,om.carga_horaria_semanal) IS DISTINCT FROM (nm.carga_horaria,nm.carga_horaria_semanal)
        THEN nm.carga_horaria_semanal ELSE td.carga_horaria_semanal END AS carga
     FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id
@@ -147,7 +144,7 @@ BEGIN
    AND (to_jsonb(NEW)-ARRAY['curso_matriz_id','carga_horaria_semanal']) IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['curso_matriz_id','carga_horaria_semanal'])
    AND internal.curriculum_load_rebind_allowed_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id)
    AND NEW.carga_horaria_semanal IS NOT DISTINCT FROM
-    (CASE WHEN OLD.carga_horaria_semanal IS NULL THEN NULL ELSE (SELECT m.carga_horaria_semanal FROM public.curso_matriz m WHERE m.escola_id=OLD.escola_id AND m.id=NEW.curso_matriz_id) END)
+    (SELECT CASE WHEN (o.carga_horaria,o.carga_horaria_semanal) IS DISTINCT FROM (m.carga_horaria,m.carga_horaria_semanal) THEN m.carga_horaria_semanal ELSE OLD.carga_horaria_semanal END FROM public.curso_matriz m JOIN public.curso_matriz o ON o.id=OLD.curso_matriz_id AND o.escola_id=m.escola_id WHERE m.escola_id=OLD.escola_id AND m.id=NEW.curso_matriz_id)
   THEN
    -- Evaluation identity and frozen snapshot are unchanged. Continue to
    -- the original snapshot/model immutability checks below.
@@ -175,7 +172,7 @@ BEGIN
  b:=$b$          v_load_rebind:=internal.curriculum_load_rebind_allowed_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id)
             AND (to_jsonb(NEW)-ARRAY['curso_matriz_id','carga_horaria_semanal']) IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['curso_matriz_id','carga_horaria_semanal'])
             AND NEW.carga_horaria_semanal IS NOT DISTINCT FROM
-             (CASE WHEN OLD.carga_horaria_semanal IS NULL THEN NULL ELSE (SELECT m.carga_horaria_semanal FROM public.curso_matriz m WHERE m.escola_id=OLD.escola_id AND m.id=NEW.curso_matriz_id) END);
+             (SELECT CASE WHEN (o.carga_horaria,o.carga_horaria_semanal) IS DISTINCT FROM (m.carga_horaria,m.carga_horaria_semanal) THEN m.carga_horaria_semanal ELSE OLD.carga_horaria_semanal END FROM public.curso_matriz m JOIN public.curso_matriz o ON o.id=OLD.curso_matriz_id AND o.escola_id=m.escola_id WHERE m.escola_id=OLD.escola_id AND m.id=NEW.curso_matriz_id);
           IF NOT coalesce(v_load_rebind,false) THEN PERFORM public.horario_assert_writer(NEW.escola_id); END IF;$b$;
  IF strpos(d,a)=0 THEN RAISE EXCEPTION 'LOAD_TEACHER_AUTH_ANCHOR'; END IF; d:=replace(d,a,b);
  a:=$a$          IF (to_jsonb(NEW)-'curso_matriz_id') IS DISTINCT FROM (to_jsonb(OLD)-'curso_matriz_id')$a$;
