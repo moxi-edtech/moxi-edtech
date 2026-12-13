@@ -31,13 +31,34 @@ DO $$ BEGIN
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'superadmin'); RAISE EXCEPTION 'portal forged'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
+-- A live member with both roles must still be denied during the platform pilot.
+UPDATE klasse_identity.domain_transition SET mode='platform_read_only'
+ WHERE school_id=public.test_id(100) AND domain='identity_admin';
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert(cardinality(public.klasse_identity_admin_portals(public.test_id(100)))=0,'pilot: no school portals');
+SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'operacoes'),'pilot: director general access denied');
+SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'admin'),'pilot: pedagogical access denied');
+DO $ BEGIN
+ BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'operacoes'); RAISE EXCEPTION 'pilot director general read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'admin'); RAISE EXCEPTION 'pilot pedagogical read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'superadmin'); RAISE EXCEPTION 'pilot forged platform read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $;
+RESET ROLE;
+-- Later explicit delegation rollout preserves the existing school-read contract.
+UPDATE klasse_identity.domain_transition SET mode='read_only'
+ WHERE school_id=public.test_id(100) AND domain='identity_admin';
 UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=public.test_id(101) AND role_code='director_pedagogical';
 SET LOCAL ROLE authenticated;
 SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'admin'),'revoked admin role denies');
 SELECT public.test_assert(public.klasse_identity_admin_access(public.test_id(100),'operacoes'),'other directorship remains');
 RESET ROLE;
 UPDATE public.profiles SET role='super_admin' WHERE user_id=public.test_id(1);
+UPDATE klasse_identity.domain_transition SET mode='platform_read_only'
+ WHERE school_id=public.test_id(100) AND domain='identity_admin';
 SET LOCAL ROLE authenticated;
+SELECT public.test_assert(public.klasse_identity_admin_access(public.test_id(100),'superadmin'),'pilot: live platform access');
+SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'operacoes'),'pilot: no school-context fallback even for platform actor');
+SELECT public.test_assert(EXISTS(SELECT 1 FROM jsonb_array_elements(public.klasse_identity_admin_profile_context(public.test_id(2))->'memberships') m WHERE m->>'school_id'=public.test_id(100)::text AND m->>'authority_read'='true'),'pilot: profile exposes opted-in authority');
 SELECT public.test_assert((public.klasse_identity_admin_overview()->>'schools')::int=1,'platform school selector opt-in');
 SELECT public.test_assert(public.klasse_identity_admin_directory(public.test_id(100),'superadmin')->>'authoritative'='false','not effective decision');
 SELECT public.test_assert((public.klasse_identity_admin_overview()->>'active_identities')::int=2,'global aggregate counts distinct managed identities');
