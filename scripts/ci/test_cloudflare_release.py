@@ -9,6 +9,25 @@ class ReleaseTests(unittest.TestCase):
         for config in [{"containers":[]}, {"env":{"NATIVE":{}}}, {"limits":{"cpuMs":1001}}, {"limits":{"subrequests":101}}]:
             with self.subTest(config=config), self.assertRaises(RuntimeError):
                 release.check_cost_policy(config)
+    def test_placement_allowlist(self):
+        for worker in ("klasse-auth", "klasse-app"):
+            cfg = {"name":worker, "placement":{"region":release.PLACEMENT_REGION}}
+            if worker == "klasse-app":
+                cfg["env"] = {n:"true" for n in release.INSTITUTIONAL_FLAGS}
+            release.check_cost_policy(cfg)
+            for bad in ({"region":"aws:us-east-1"}, {"mode":"smart"}, {"region":release.PLACEMENT_REGION,"extra":True}, {}):
+                with self.assertRaises(RuntimeError):
+                    release.check_cost_policy({**cfg,"placement":bad})
+        with self.assertRaises(RuntimeError):
+            release.check_cost_policy({"name":"klasse-landing","placement":{"region":release.PLACEMENT_REGION}})
+
+    def test_placement_verification_fails_closed(self):
+        with patch.object(release,"api",side_effect=[{"placement":{}},{"placement":{"mode":"targeted","region":release.PLACEMENT_REGION}}]), patch.object(release.time,"sleep"):
+            release.verify_placement("klasse-auth")
+        with patch.object(release,"api",return_value={"placement":{}}), patch.object(release.time,"sleep"):
+            with self.assertRaisesRegex(RuntimeError,"Regional placement not confirmed"):
+                release.verify_placement("klasse-app")
+
     def test_denies_non_main_and_pull_request(self):
         for ref,event in [("refs/heads/test","push"),("refs/heads/main","pull_request")]:
             with patch.dict(os.environ,{"GITHUB_REF":ref,"GITHUB_EVENT_NAME":event,"GITHUB_REPOSITORY":"moxi-edtech/moxi-edtech","CLOUDFLARE_ACCOUNT_ID":release.ACCOUNT,"CLOUDFLARE_API_TOKEN":"test"},clear=True), patch.object(release,"api") as api:
