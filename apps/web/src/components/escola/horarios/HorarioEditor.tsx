@@ -125,6 +125,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [redoStack, setRedoStack] = useState<Array<Record<string,string|null>>>([]);
   const initialQueryApplied = useRef(false);
   const initialSetupQueryApplied = useRef(false);
+  const generatedResources = useRef<{scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null}>}>({scope:"",rows:new Map()});
   const [autoProposalSummary, setAutoProposalSummary] = useState<{ filled: number; total: number; unmet: number } | null>(null);
   const [turmaRefreshToken, setTurmaRefreshToken] = useState(0);
   const [adjustingSlots, setAdjustingSlots] = useState(false);
@@ -770,6 +771,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       finally { modalClosingRef.current = false; }
     }
     setAutoDraftDirty(false); setValidated(false); setUndoStack([]); setRedoStack([]); setImportOpen(false); setCopyOpen(false); setCopySource(""); setHistoryOpen(false); setVersionHistory([]); setCurriculoModalOpen(false);
+    generatedResources.current={scope:"",rows:new Map()};
     setAutoProposalSummary(null); setConflictSlots({}); setConflictReasons({}); setSaveError(null);
     setVersion(null); setHasSavedDraft(false); setVersionError(null); setHorarioStatus("sem_horario");
     if (nextTurmaId && !turmaId) editorTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -894,14 +896,15 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       .map(({ slotKey, disciplinaId }) => {
         const slotId = slotLookup[slotKey];
         const previous = existingBySlotAndDiscipline.get(`${slotId}:${disciplinaId}`);
+        const proposed = generatedResources.current.scope===versionScope ? generatedResources.current.rows.get(`${slotId}:${disciplinaId}`) : undefined;
         const salaId = selectedTurma?.sala
           ? salas.find((sala) => sala.nome === selectedTurma.sala)?.id ?? null
           : null;
         return {
           slot_id: slotId,
           disciplina_id: disciplinaId as string,
-          professor_id: previous?.professor_id ?? null,
-          sala_id: previous?.sala_id ?? salaId,
+          professor_id: previous ? previous.professor_id : proposed?.professor_id ?? null,
+          sala_id: previous?.sala_id ?? proposed?.sala_id ?? salaId,
         };
       });
 
@@ -1202,7 +1205,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const currentItems = Object.entries(grid).flatMap(([key,disciplina_id]) => {
       if (!disciplina_id || !slotLookup[key]) return [];
       const previous = existingAssignments.find(a=>a.slot_id===slotLookup[key]&&a.disciplina_id===disciplina_id);
-      return [{slot_id:slotLookup[key],disciplina_id,professor_id:previous?.professor_id??null,sala_id:previous?.sala_id??null}];
+      const proposed=generatedResources.current.scope===versionScope?generatedResources.current.rows.get(`${slotLookup[key]}:${disciplina_id}`):undefined;
+      return [{slot_id:slotLookup[key],disciplina_id,professor_id:previous?previous.professor_id:proposed?.professor_id??null,sala_id:previous?.sala_id??proposed?.sala_id??null}];
     });
     setAutoScheduling(true);
     try {
@@ -1232,10 +1236,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
       const nextGrid: Record<string, string | null> = {...grid};
       const allowed = new Set(aulas.map(aula=>aula.id));
+      if(generatedResources.current.scope!==versionScope)generatedResources.current={scope:versionScope,rows:new Map()};
       for (const assignment of json.assignments || []) {
         const slotKey = reverseLookup[assignment.slot_id];
         if (!slotKey || nextGrid[slotKey] || !allowed.has(assignment.disciplina_id)) continue;
         nextGrid[slotKey] = assignment.disciplina_id;
+        generatedResources.current.rows.set(`${assignment.slot_id}:${assignment.disciplina_id}`,{professor_id:assignment.professor_id??null,sala_id:assignment.sala_id??null});
       }
 
       const added = Object.values(nextGrid).filter(Boolean).length - filledSlots;
@@ -1269,8 +1275,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         const unmetDetails = json.unmet
           .map((item: any) => `${item.disciplina_nome || item.disciplina_id}: ${reasonLabel(item.reason)}`)
           .slice(0, 6)
-        error("Pendências no auto-completar", unmetDetails.join(" | "))
+        warning("Horário parcialmente preenchido", unmetDetails.join(" | "));
       }
+    } catch (err) {
+      error(err instanceof Error ? err.message : "Falha ao gerar horário.");
     } finally {
       setAutoScheduling(false);
     }
