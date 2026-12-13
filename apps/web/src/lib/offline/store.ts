@@ -71,18 +71,10 @@ async function withStore<T>(
     const store = transaction.objectStore(storeName);
     const request = handler(store);
 
-    transaction.oncomplete = () => {
-      db.close();
-    };
-    transaction.onabort = () => {
-      db.close();
-    };
-    transaction.onerror = () => {
-      db.close();
-    };
-
+    transaction.oncomplete = () => { db.close(); resolve(request.result); };
+    transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("IndexedDB transaction aborted")); };
+    transaction.onerror = () => { reject(transaction.error ?? new Error("IndexedDB transaction failed")); };
     request.onerror = () => reject(request.error ?? new Error("IndexedDB error"));
-    request.onsuccess = () => resolve(request.result);
   });
 }
 
@@ -157,4 +149,29 @@ export async function clearOfflineData(): Promise<void> {
       reject(request.error ?? new Error("Failed to delete offline database"));
     };
   });
+}
+
+/** Compare and swap within a single IndexedDB transaction. A second tab must
+ * never replace the first tab's unacknowledged checkpoint. */
+export async function compareAndSwapSnapshot<T extends {token:string}>(key:string,expected:string|null,payload:T|null):Promise<boolean>{
+ const db=await openDb();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(SNAPSHOT_STORE,"readwrite");
+  const store=tx.objectStore(SNAPSHOT_STORE);
+  let matched=false;
+  tx.oncomplete=()=>{db.close();resolve(matched);};
+  tx.onabort=()=>{db.close();reject(tx.error??new Error("IndexedDB transaction aborted"));};
+  const read=store.get(key);
+  read.onsuccess=()=>{
+   const current=read.result as SnapshotRecord<T>|undefined;
+   if((current?.payload.token??null)!==expected)return;
+   matched=true;
+   if(payload)store.put({key,payload,updatedAt:new Date().toISOString()});else store.delete(key);
+  };
+ });
+}
+export async function hasPendingTimetableDrafts():Promise<boolean>{
+ if(!isBrowser())return false;
+ const keys=await withStore<IDBValidKey[]>(SNAPSHOT_STORE,"readonly",store=>store.getAllKeys());
+ return keys.some(key=>typeof key==="string"&&key.startsWith("timetable-draft:v1:"));
 }
