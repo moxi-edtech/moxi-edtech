@@ -107,6 +107,17 @@ REVOKE ALL ON FUNCTION internal.guard_curriculum_offering_load_rebind_v1() FROM 
 CREATE TRIGGER trg_00_load_rebind BEFORE UPDATE OF curso_matriz_id,carga_horaria_semanal ON public.turma_disciplinas
  FOR EACH ROW EXECUTE FUNCTION internal.guard_curriculum_offering_load_rebind_v1();
 
+-- Existing authorized migration principal may SET ROLE; never change ownership.
+DO $owner_preflight$
+BEGIN
+ IF (SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE oid='public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM 'klasse_curriculum_writer'
+ OR NOT pg_has_role(current_user,'klasse_curriculum_writer','SET')
+ OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname='klasse_curriculum_writer' AND (rolcanlogin OR rolbypassrls OR rolsuper))
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'CURRICULUM_WRITER_INSTALL_AUTHORITY_MISMATCH'; END IF;
+END $owner_preflight$;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 DO $patch$
 DECLARE d text; a text; b text;
 BEGIN
@@ -131,7 +142,13 @@ BEGIN
  b:='UPDATE public.turma_disciplinas td SET curso_matriz_id=c.matriz_id,carga_horaria_semanal=c.carga FROM candidates c';
  IF strpos(d,a)=0 THEN RAISE EXCEPTION 'LOAD_SYNC_UPDATE_ANCHOR'; END IF; d:=replace(d,a,b);
  EXECUTE d;
+END $patch$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
 
+DO $patch_triggers$
+DECLARE d text; a text; b text;
+BEGIN
  SELECT pg_get_functiondef('internal.raa_offering_snapshot_guard_v1()'::regprocedure) INTO d;
  IF md5(d)<>'2a470f5e3d29dbdee1e7d09dbea12fd4' THEN RAISE EXCEPTION 'LOAD_RAA_BASELINE_MISMATCH'; END IF;
  a:=$a$IF internal.language_transition_assert_pair_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id) IS DISTINCT FROM true$a$;
@@ -186,5 +203,5 @@ BEGIN
           THEN RAISE EXCEPTION 'HORARIO_DOCENTE_IDENTIDADE'$b$;
  IF strpos(d,a)=0 THEN RAISE EXCEPTION 'LOAD_TEACHER_END_ANCHOR'; END IF; d:=replace(d,a,b);
  EXECUTE d;
-END $patch$;
+END $patch_triggers$;
 COMMIT;
