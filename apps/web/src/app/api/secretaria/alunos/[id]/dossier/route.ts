@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { loadAcademicResults, AcademicResultsReadError } from "@/lib/aluno/academic-results.server";
+import { loadAcademicResults, AcademicResultsReadError, readAcademicResultsAccess, resolveStaffAcademicEnrollment } from "@/lib/aluno/academic-results.server";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
@@ -45,6 +45,23 @@ export async function GET(
   // Academic mode uses the installed private projection. Never fall back to the
   // operational dossier, student lifecycle, financial enrichment or raw student tables.
   const query = new URL(request.url).searchParams;
+  // Staff use the exact same grade presentation, with their own live RLS reader.
+  // A grade-only request cannot fall through to the operational/financial dossier.
+  if(query.get("section")==="grades"&&query.get("context")!=="academic"){
+    const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    if(requestedEscolaId!==escolaId||await readAcademicResultsAccess(supabase,escolaId,user.id)!=="staff")return reply({ok:false,error:"Acesso não autorizado."},403);
+    const parsed=z.object({matricula:z.string().uuid(),page:z.coerce.number().int().min(1).max(1000),term:z.coerce.number().int().min(1).max(3).nullable(),year:z.coerce.number().int().min(1900).max(2200).nullable()}).safeParse({matricula:query.get("matricula_id"),page:query.get("page")??1,term:query.get("term"),year:query.get("ano")});
+    if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
+    try{
+      const enrollment=await resolveStaffAcademicEnrollment(supabase,escolaId,alunoId,parsed.data.matricula,parsed.data.year);
+      if(!enrollment)return reply({ok:false,error:"Matrícula não encontrada."},404);
+      const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term,access:"staff"});
+      return reply({ok:true,academicOnly:true,studentId:alunoId,schoolId:escolaId,...results});
+    }catch(error){
+      const status=error instanceof AcademicResultsReadError?error.status:503;
+      return reply({ok:false,error:status===403?"Acesso não autorizado.":"Resultados académicos indisponíveis."},status);
+    }
+  }
   if (query.get("context") === "academic") {
     const reply = (body:unknown,status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store, max-age=0"}});
     if (!requestedEscolaId || requestedEscolaId !== escolaId) return reply({ok:false,error:"Escola não autorizada."},403);
@@ -59,6 +76,11 @@ export async function GET(
       const {data:year,error} = await supabase.from("anos_letivos").select("ano").eq("escola_id",escolaId).eq("id",yearId).maybeSingle();
       if (error || !year || typeof year.ano !== "number") return reply({ok:false,error:"Ano lectivo indisponível."},404);
       selectedYear=year.ano;
+    }
+    if(!yearId&&query.has("ano")){
+      const parsed=z.coerce.number().int().min(1900).max(2200).safeParse(query.get("ano"));
+      if(!parsed.success)return reply({ok:false,error:"Ano lectivo inválido."},400);
+      selectedYear=parsed.data;
     }
     try {
       const result=await loadAlunoDossierData({supabase,escolaId,alunoId,selectedYear,pedagogical:true});
@@ -131,9 +153,10 @@ export async function GET(
     const canManageBolsaForStudent = !memberError && Boolean(aluno)
       && result.aluno.perfil.escola_id === escolaId
       && canManageBolsa(member?.papel);
+    const canReadGrades=await readAcademicResultsAccess(supabase,escolaId,user.id)==="staff";
     const cicloVida = await carregarCicloVidaAluno(supabase, escolaId, alunoId).catch(() => null);
     return NextResponse.json(
-      { ok: true, ...result, canEditNome, canManageBolsa: canManageBolsaForStudent, cicloVida, cicloVidaIndisponivel: cicloVida === null },
+      { ok: true, ...result, canReadGrades, canEditNome, canManageBolsa: canManageBolsaForStudent, cicloVida, cicloVidaIndisponivel: cicloVida === null },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
   } catch (error) {

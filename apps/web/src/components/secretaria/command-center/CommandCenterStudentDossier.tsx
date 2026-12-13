@@ -87,7 +87,7 @@ export function CommandCenterStudentDossier({
           schoolScope: escolaId,
           academicOnly,
           canReadAttendance:academicOnly&&body.canReadAttendance===true,
-          canReadGrades:academicOnly&&body.canReadGrades===true,
+          canReadGrades:body.canReadGrades===true,
           aluno: body.aluno,
           servicos: Array.isArray(body.servicos) ? body.servicos : [],
           canEditNome: body.canEditNome === true,
@@ -200,6 +200,7 @@ export function CommandCenterStudentDossier({
         slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="secretaria" escolaId={escolaId} />}
         slotHistoricoTransitado={<DossierHistoricoTransitadoSection alunoId={alunoId} canEdit />}
         slotDocumentos={<DossierDocumentosSection alunoId={alunoId} />}
+        slotNotas={data.canReadGrades&&!notConfirmed?<DossierAcademicResults key={escolaId+":"+alunoId} aluno={aluno} escolaId={escolaId} context="staff"/>:null}
       />
       </div>
     </div>

@@ -971,3 +971,55 @@ test('academic grade section rejects forged matricula and requires exact grades 
  c.state.revoked=true;
  assert.equal((await route.GET(new Request(url+actor),ctx)).status,403);assert.equal(calls.length,1);
 }));
+
+test('shared staff results require live exact institutional role, not a portal hint or finance role',async()=>{
+ const {readAcademicResultsAccess}=loader()('lib/aluno/academic-results.server.ts');
+ for(const role of ['admin_financeiro','secretaria','admin','admin_escola','staff_admin','admin_secretaria','admin_secretario','secretaria_financeiro']){
+  const c=client(role);
+  assert.equal(await readAcademicResultsAccess(c,school,actor),'staff',role);
+  c.state.revoked=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+ }
+ for(const role of ['financeiro','professor','aluno'])assert.equal(await readAcademicResultsAccess(client(role),school,actor),null);
+ assert.equal(await readAcademicResultsAccess(client('secretaria'),school,'forged'),null);
+});
+test('staff grade-only route rejects unauthorized enrollment without loading full dossier or privileged DP RPC',async()=>{
+ const c=client('secretaria');let reads=0;
+ const route=api(c,'app/api/secretaria/alunos/[id]/dossier/route.ts',{
+  '@/lib/supabaseServer':{supabaseServer:async()=>c},
+  '@/lib/aluno/load-dossier-data':{DossierReadError:class extends Error{},loadAlunoDossierData:async()=>{throw Error('no operational or financial dossier')}},
+  '@/lib/aluno/academic-results.server':{
+   AcademicResultsReadError:class extends Error{},
+   readAcademicResultsAccess:async()=>c.state.revoked?null:'staff',
+   resolveStaffAcademicEnrollment:async(_db,s,a,m,y)=>{assert.equal(s,school);assert.equal(a,actor);assert.equal(y,2026);return m===actor?{id:actor,turmaId:school,year:2026}:null},
+   loadAcademicResults:async(_db,scope)=>{reads++;assert.equal(scope.access,'staff');return {matriculaId:scope.enrollment.id,notas:[]}}
+  },
+  '@/lib/matriculas/load-student-lifecycle':{carregarCicloVidaAluno:()=>{throw Error('not an operational request')}}
+ });
+ const ctx={params:Promise.resolve({id:actor})};
+ const url='https://example.invalid/dossier?context=staff&section=grades&escola_id='+school+'&ano=2026&matricula_id=';
+ assert.equal((await route.GET(new Request(url+school),ctx)).status,404);assert.equal(reads,0);
+ const response=await route.GET(new Request(url+actor),ctx);
+ assert.equal(response.status,200);assert.equal(response.body.matriculaId,actor);
+ c.state.revoked=true;assert.equal((await route.GET(new Request(url+actor),ctx)).status,403);assert.equal(reads,1);
+});
+test('staff exact enrollment uses existing RLS relation and does not accept a mismatched academic session',async()=>{
+ const row={id:actor,turma_id:school,ano_letivo:2026,session_id:school,turma:{id:school,ano_letivo:2026,ano_letivo_id:school,session_id:school}};
+ const c=operationClient([], {matriculas:{data:row,error:null},anos_letivos:{data:{id:school,ano:2026},error:null}});
+ const {resolveStaffAcademicEnrollment}=loader()('lib/aluno/academic-results.server.ts');
+ assert.deepEqual(await resolveStaffAcademicEnrollment(c,school,actor,actor,2026),{id:actor,turmaId:school,year:2026});
+ const steps=c.calls.find(([,table])=>table==='matriculas')[2].steps;
+ for(const [field,value] of [['id',actor],['aluno_id',actor],['escola_id',school]])assert.ok(steps.some(([m,k,v])=>m==='eq'&&k===field&&v===value));
+ assert.equal(await resolveStaffAcademicEnrollment(c,school,actor,actor,2025),null);
+ row.turma.session_id=actor;
+ await assert.rejects(resolveStaffAcademicEnrollment(c,school,actor,actor,2026),e=>e.status===503);
+});
+test('all staff dossiers use the shared results and the student portal reuses presentation only',()=>{
+ const get=p=>fs.readFileSync(path.join(src,p),'utf8');
+ assert.match(get('components/aluno/AlunoPerfilPage.tsx'),/slotNotas=\{gradesAccess\?<DossierAcademicResults/);
+ assert.match(get('components/secretaria/command-center/CommandCenterStudentDossier.tsx'),/slotNotas=\{data.canReadGrades&&!notConfirmed\?<DossierAcademicResults/);
+ assert.match(get('components/aluno/DossierAcademicResults.tsx'),/<AcademicAssessmentRows variant="table"/);
+ const portal=get('components/aluno/academico/BoletimGradeGrid.tsx');
+ assert.match(portal,/<AcademicAssessmentRows variant="list"/);
+ assert.match(portal,/avaliacoes: locked \? \[\] : subject.avaliacoes/);
+ assert.doesNotMatch(portal,/api\/secretaria|context:"staff"/);
+});
