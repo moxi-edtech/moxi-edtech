@@ -140,7 +140,7 @@ export default function CourseCreateModal({
             </details>)}
             {!draft.classes.length&&<p className="text-sm text-muted-foreground">Seleccione pelo menos uma classe.</p>}
           </div>
-          <p className="text-sm text-muted-foreground">O calendário MED será associado na instalação. Reveja e publique o currículo antes de gerar turmas.</p>
+          <p className="text-sm text-muted-foreground">As disciplinas acima são do catálogo oficial. Os ajustes escolares existentes são preservados. O calendário MED será associado na instalação; reveja e publique o currículo antes de gerar turmas.</p>
         </>}
       </div>
     </ModalShell>;
