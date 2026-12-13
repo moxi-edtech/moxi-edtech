@@ -341,7 +341,7 @@ export function SchedulerBoard({
         </div>
 
         </div>}
-        {!externalActions&&<ActionButtons onAutoCompletar={onAutoCompletar} autoCompleting={autoCompleting} onSalvar={()=>onSalvar?.(currentGrid)} onPublicar={onPublicar} canPublicar={canPublicar} publishDisabledReason={publishDisabledReason} publishing={publishing} busy={busy} grid={currentGrid}/>}
+        {!externalActions&&<TimetableEditorActions onGenerate={onAutoCompletar} generating={autoCompleting} onSave={onSalvar?()=>onSalvar(currentGrid):undefined} onPublish={onPublicar?()=>onPublicar(currentGrid):undefined} canPublish={canPublicar} publishDisabledReason={publishDisabledReason} publishing={publishing} busy={busy}/>}
         <DragOverlay>{overlayItem}</DragOverlay>
       </fieldset>
 
@@ -401,54 +401,16 @@ const StatusAlerts = React.memo(({
 ));
 StatusAlerts.displayName = "StatusAlerts";
 
-const ActionButtons = React.memo(({
-  onAutoCompletar,
-  autoCompleting,
-  onSalvar,
-  onPublicar,
-  canPublicar,
-  publishDisabledReason,
-  publishing,
-  busy,
-  grid
-}: any) => (
-  <div className="mt-6 pt-6 border-t border-border space-y-3">
-    <button
-      type="button"
-      onClick={onAutoCompletar}
-      disabled={autoCompleting || busy}
-      className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-amber text-white text-sm font-bold shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:cursor-not-allowed disabled:opacity-70"
-    >
-      <Wand2 className="w-4 h-4" />
-      {autoCompleting ? "A gerar proposta..." : "Gerar horário automático"}
-    </button>
-    <button
-      type="button"
-      onClick={onSalvar}
-      disabled={busy}
-      className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-border bg-card text-foreground text-sm font-bold hover:bg-muted active:scale-[0.98] transition-all"
-    >
-      <Save className="w-4 h-4" />
-      Guardar rascunho
-    </button>
-    {onPublicar && (
-      <button
-        type="button"
-        onClick={() => onPublicar(grid)}
-        disabled={!canPublicar || publishing || busy}
-        title={!canPublicar ? publishDisabledReason : undefined}
-        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-klasse-gold text-klasse-gold-900 text-sm font-bold shadow-sm hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-70"
-      >
-        <Check className="w-4 h-4" />
-        {publishing ? "A publicar..." : "Publicar horário"}
-      </button>
-    )}
-  </div>
-));
-ActionButtons.displayName = "ActionButtons";
+export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
+  return <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+    {onGenerate&&<Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={busy||generating||publishing} onClick={onGenerate}><Wand2 size={16}/>{generating?"A gerar…":"Gerar horário automático"}</Button>}
+    {onSave&&<Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing||!canSave} onClick={onSave}><Save size={16}/>Guardar rascunho</Button>}
+    {onPublish&&<Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing||!canPublish} title={!canPublish?publishDisabledReason:undefined} onClick={onPublish}><Check size={16}/>{publishing?"A publicar…":publishLabel}</Button>}
+  </div>;
+}
 
 const GridHeader = React.memo(({ diasSemana }: { diasSemana: string[] }) => (
-  <div className="grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-border bg-muted/40">
+  <div className="grid border-b border-border bg-muted/40" style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
     <div className="p-3 border-r border-border text-[10px] font-bold text-muted-foreground uppercase tracking-widest text-center flex items-center justify-center">
       Horário
     </div>
@@ -484,7 +446,7 @@ const GridRow = React.memo(({
   const hasDifferentTimes = uniqueRanges.length > 1;
 
   return (
-    <div className={"grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[84px]")}>
+    <div className={"grid border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[84px]")} style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
       <div className="p-2 border-r border-border bg-muted/30 flex flex-col justify-center items-center text-xs">
         <span className="font-bold text-foreground mb-1">{defaultRange[0] || "—"}</span>
         <span className="text-muted-foreground text-[10px]">{defaultRange[1] || ""}</span>
@@ -499,7 +461,7 @@ const GridRow = React.memo(({
       </div>
 
       {tempo.tipo === "intervalo" ? (
-        <div className="col-span-5 bg-muted/40 flex items-center justify-center">
+        <div className="bg-muted/40 flex items-center justify-center" style={{gridColumn:`span ${diasSemana.length}`}}>
           <span className="text-xs font-medium text-muted-foreground">
             Recreio
           </span>
