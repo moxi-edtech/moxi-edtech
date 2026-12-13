@@ -252,18 +252,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if(inlineContext)onUpdated?.();
   };
 
-  useEffect(() => {
-    if (!autoDraftDirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
-    };
-  }, [autoDraftDirty]);
-
 
   useEffect(() => {
     if (!escolaId || !turmaId) return;
@@ -916,7 +904,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   };
   const recoverRevision=async()=>{
-    if(!revisionMode||!turmaId||!yearId||!revisionSnapshot||recoveryLock.current||saving||publishing||validating||autoScheduling)return;
+    if(!revisionMode||!persistence.ready||!turmaId||!yearId||!revisionSnapshot||recoveryLock.current||saving||publishing||validating||autoScheduling)return;
     recoveryLock.current=true;setRecovering(true);
     try{
       if(autoDraftDirty&&Object.entries(grid).some(([key,id])=>id&&!slotLookup[key]))throw new Error("Há alterações locais em tempos que já não estão disponíveis. Reveja a configuração antes de recuperar.");
@@ -934,6 +922,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       setHorarioStatus(latest.official_id?"publicado":latest.draft_id?"rascunho":"sem_horario");
       setHasSavedDraft(!!latest.official_id&&!!latest.draft_id&&timetableSource(latest)===latest.draft_id);
       setRevisionStale(false);setVersionError(null);setSaveError(null);setAutoDraftDirty(recovered.dirty);setUndoStack([]);setRedoStack([]);setConflictSlots({});setConflictReasons({});setValidated(false);setPending([]);setGenerationIssue(null);
+      if(!recovered.dirty&&recovered.removed.length)persistence.clearResolvedCheckpoint();
       success("Quadro actualizado","Reveja e publique quando estiver pronto.");
     }catch(err){setRevisionStale(true);setSaveError(err instanceof Error?err.message:"Não foi possível recuperar o quadro.");}
     finally{recoveryLock.current=false;setRecovering(false);}
@@ -946,7 +935,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if(writeLock.current||confirmationLock.current||(revisionMode&&(!persistence.ready||!revisionSnapshot?.actor_id||!revisionSnapshot.school_id)))return false;
     if(inlineContext&&horarioStatus==="publicado"){error("O horário já está publicado. Volte às turmas.");return false;}
     if(inlineContext&&!online){error("Conecte-se para guardar ou publicar o horário.");return false;}
-    if (!escolaId || !turmaId || !selectedTurma || !versionReady || recovering || teacherResolution || isLoading || baseError || turmaError || versionError || saving || publishing || validating || !turnoId || !Object.keys(slotLookup).length) return false;
+    if (!escolaId || !turmaId || !selectedTurma || !versionReady || recovering || teacherResolution || roomResolution || isLoading || baseError || turmaError || versionError || saving || publishing || validating || !turnoId || !Object.keys(slotLookup).length) return false;
     if (Object.entries(nextGrid).some(([key, id]) => id && !slotLookup[key])) {
       error("Existem aulas fora dos tempos configurados. Recarregue antes de guardar.");
       return false;
@@ -1112,7 +1101,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     let accepted=false;
     try{accepted=await confirm({title: "Publicar horário?",message: "O novo horário ficará disponível nos portais.",confirmLabel: "Publicar horário"});}
     finally{confirmationLock.current=false;}
-    if(accepted)await submitQuadro(nextGrid,"publish");
+    if(accepted)await submitQuadro(nextGrid,"publish");else if(revisionMode)persistence.retry();
   };
 
   const handleAutoConfigurar = async (options?: { rerunAutoComplete?: boolean }) => {
@@ -1498,6 +1487,19 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     blocked:!!(writeLock.current||confirmationLock.current||!versionReady||baseError||turmaError||versionError||isLoading||saving||publishing||validating||autoScheduling||recovering||teacherResolution||roomResolution||showWizard||curriculoModalOpen||importOpen||copyOpen||historyOpen||autoConfiguring||adjustingSlots||generatingContraturno||publishingCurriculo||revertingAll),
     online,saveDraft:()=>submitQuadro(grid,"draft",{automatic:true}),
   });
+  useEffect(() => {
+    if (!autoDraftDirty || (revisionMode&&persistence.durable)) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [autoDraftDirty,revisionMode,persistence.durable]);
+
+
   const restoreLocalDraft=async()=>{
     const record=persistence.recovery;
     if(!record||!revisionSnapshot||recovering||writeLock.current)return;
@@ -1509,7 +1511,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const next=projectRecoveredGrid(recovered.items,slotLookup);
       generatedResources.current={scope:versionScope,rows:new Map(recovered.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
       setRecoveredGrid({scope:revisionReadScope,revision:revisionSnapshot.revision,nonce:++recoveryNonce.current,grid:next});
-      setAutoDraftDirty(recovered.dirty);setUndoStack([]);setRedoStack([]);persistence.acceptRecovery();
+      setAutoDraftDirty(recovered.dirty);setUndoStack([]);setRedoStack([]);persistence.acceptRecovery(!recovered.dirty);
     }catch(err){setSaveError(err instanceof Error?err.message:"Não foi possível recuperar o rascunho.");}
     finally{setRecovering(false);}
   };
@@ -1535,7 +1537,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       {revisionMode&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><Button variant="outline" disabled={recovering} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</Button></div>}
       {revisionMode&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
-      {revisionMode&&revisionSnapshot&&(revisionStale||turmaError)&&<Button variant="outline" disabled={recovering||saving||publishing} onClick={()=>void recoverRevision()}>{recovering?"A recuperar…":"Recuperar quadro"}</Button>}
+      {revisionMode&&revisionSnapshot&&persistence.ready&&(revisionStale||turmaError)&&<Button variant="outline" disabled={recovering||saving||publishing} onClick={()=>void recoverRevision()}>{recovering?"A recuperar…":"Recuperar quadro"}</Button>}
       {versionError&&!revisionSnapshot&&<Button variant="outline" disabled={baseLoading} onClick={refreshTurmaData}>Tentar novamente</Button>}
       <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext&&persistence.ready?requestTeacherAssignment:undefined}
         onCurriculum={id=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar o currículo.");return;}setCurriculoSelectedId(id||null);setCurriculoModalOpen(true);}}
