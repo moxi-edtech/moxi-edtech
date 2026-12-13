@@ -66,7 +66,7 @@ test("page queries are bounded and deterministic, all mutations remain in existi
  assert.match(host,/<HorariosWorkspace/);
  assert.match(host,/<OperationalCursorPagination/);
  assert.match(editor,/<SchedulerBoard externalActions/);
- assert.match(editor,/saveTimetableRevision\(scope,snapshot.revision,items/);
+ assert.match(editor,/saveTimetableRevision\(\{\.\.\.scope,schoolId:snapshot.school_id\},snapshot.revision,items/);
  assert.match(source("lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
  assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=/);
  assert.match(editor,/<TimetableEditorActions/);
