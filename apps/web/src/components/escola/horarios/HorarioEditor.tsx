@@ -553,7 +553,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     return "turno";
   }, [selectedTurma?.turno]);
   const disciplinasCompletas = useMemo(
-    () => aulasWithAllocations.filter((aula) => aula.temposAlocados > 0).length,
+    () => aulasWithAllocations.filter((aula) => !aula.missingLoad && aula.temposTotal>0 && aula.temposAlocados===aula.temposTotal).length,
     [aulasWithAllocations]
   );
   const disciplinasPendentes = useMemo(
@@ -1255,14 +1255,16 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         total: totalSlots,
         unmet: Array.isArray(json?.unmet) ? json.unmet.length : 0,
       });
-      if (!Array.isArray(json?.unmet) || !json.unmet.length) success(`${generated} tempo(s) gerado(s)`, "Guarde o rascunho para manter as alterações.");
+      if (!Array.isArray(json?.unmet) || !json.unmet.length) success(`${generated} tempo(s) gerado(s)`, "Reveja e publique quando estiver pronto.");
       if (Array.isArray(json?.unmet) && json.unmet.length > 0) {
         const reasonLabel = (reason: string) => {
           switch (reason) {
             case "PROF_TURNO":
               return "Sem professor disponível no turno"
+            case "ATRIBUICAO_DIVERGENTE":
+              return "Atribuição docente por reconciliar";
             case "SEM_PROF":
-              return "Sem professor"
+              return "Docente por atribuir"
             case "SEM_SLOTS":
               return "Sem slots livres"
             case "CONFLITO_PROF":
@@ -1278,7 +1280,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         const unmetDetails = json.unmet
           .map((item: any) => `${item.disciplina_nome || item.disciplina_id}: ${reasonLabel(item.reason)}`)
           .slice(0, 6)
-        warning("Horário parcialmente preenchido", unmetDetails.join(" | "));
+        warning("Horário gerado com pendências", unmetDetails.join(" | "));
       }
     } catch (err) {
       error(err instanceof Error ? err.message : "Falha ao gerar horário.");
