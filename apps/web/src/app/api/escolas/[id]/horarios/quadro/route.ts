@@ -168,8 +168,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       })
       if(error||!data){
         const status=error?.code==='42501'?403:['PT409','40001','23514','23505'].includes(error?.code??'')?409:503
-        const stale=error?.code==='PT409'||error?.code==='40001'||/HORARIO_STALE|HORARIO_RETRY/.test(error?.message??'')
-        return NextResponse.json({ok:false,code:stale?'STALE_REVISION':status===409?'INVALID_SCHEDULE':undefined,error:status===403?'Sem permissão.':stale?'O quadro foi alterado. Actualize a revisão antes de guardar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro.'},{status})
+        const message=error?.message??''
+        const stale=error?.code==='40001'||/^HORARIO_(?:STALE|RETRY)\b/.test(message)
+        const conflict=/^HORARIO_(?:CONFLICT|SYNC_CONFLICT)\b/.test(message)
+        const assignment=/^HORARIO_DOCENTE_/.test(message)
+        const curriculum=/^HORARIO_INVALID_CURRICULUM_OR_(?:SLOT|ASSIGNMENT)\b/.test(message)
+        const code=status===403?'FORBIDDEN':stale?'STALE_REVISION':conflict?'SCHEDULE_CONFLICT':assignment?'ASSIGNMENT_INVALID':curriculum?'CURRICULUM_OR_SLOT':status===409?'INVALID_SCHEDULE':'RETRY_READ'
+        const explanation=code==='FORBIDDEN'?'Sem permissão para esta operação.':code==='STALE_REVISION'?'O quadro foi alterado. Recupere a revisão sem perder as suas alterações.':code==='SCHEDULE_CONFLICT'?'Há aulas sobrepostas para a turma, sala ou professor. Ajuste o quadro ou gere uma nova distribuição.':code==='ASSIGNMENT_INVALID'?'Há atribuições docentes por rever. O quadro em edição foi mantido.':code==='CURRICULUM_OR_SLOT'?'Há tempos ou disciplinas fora da configuração actual. Actualize o quadro antes de publicar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro. Actualize antes de tentar novamente.'
+        return NextResponse.json({ok:false,code,error:explanation},{status})
       }
       return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
     }
