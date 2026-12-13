@@ -6,8 +6,35 @@ DO $preflight$
 BEGIN
  IF md5(pg_get_functiondef('public.pedagogical_timetable_editor_v1(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '9e4101e1bde834498bdd6586fa16c5da'
  OR md5(pg_get_functiondef('public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,text,jsonb,boolean)'::regprocedure)) IS DISTINCT FROM '58d40e267435acd435b96bb5ace4612c'
+ OR md5(pg_get_functiondef('klasse_private.pedagogical_timetable_snapshot(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '323b93933a2154ae6fec357dc6ee410a'
  THEN RAISE EXCEPTION 'TIMETABLE_CAS_BASELINE_MISMATCH'; END IF;
 END $preflight$;
+CREATE OR REPLACE FUNCTION klasse_private.pedagogical_timetable_snapshot(p_school uuid, p_turma uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+DECLARE v_official uuid; v_draft uuid; v_source uuid; v_items jsonb; v_count integer;
+BEGIN
+ IF (SELECT count(*) FROM public.horario_versoes WHERE escola_id=p_school AND turma_id=p_turma AND status='draft')>1
+ OR (SELECT count(*) FROM public.horario_versoes WHERE escola_id=p_school AND turma_id=p_turma AND status='publicada')>1
+ THEN RAISE EXCEPTION 'HORARIO_STALE: rascunhos ambíguos' USING ERRCODE='PT409'; END IF;
+ SELECT id INTO v_official FROM public.horario_versoes WHERE escola_id=p_school AND turma_id=p_turma AND status='publicada';
+ SELECT id INTO v_draft FROM public.horario_versoes WHERE escola_id=p_school AND turma_id=p_turma AND status='draft';
+ v_source:=coalesce(v_draft,v_official);
+ -- An empty placeholder from the legacy version GET is not a saved edit.
+ -- Retain its identity in the revision so a concurrent write is still detected.
+ IF v_draft IS NOT NULL AND v_official IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=p_school AND q.turma_id=p_turma AND q.versao_id=v_draft)
+ AND NOT EXISTS(SELECT 1 FROM public.horario_eventos e WHERE e.escola_id=p_school AND e.turma_id=p_turma AND e.versao_id=v_draft AND e.tipo='DRAFT_SAVE')
+ THEN v_source:=v_official; END IF;
+ SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('slot_id',q.slot_id,'disciplina_id',q.disciplina_id,'professor_id',q.professor_id,'sala_id',q.sala_id) ORDER BY q.slot_id),'[]'::jsonb)
+ INTO v_count,v_items FROM public.quadro_horarios q WHERE q.escola_id=p_school AND q.turma_id=p_turma AND q.versao_id=v_source;
+ IF v_count>500 THEN RAISE EXCEPTION 'HORARIO_INVALID_ITEMS' USING ERRCODE='23514'; END IF;
+ RETURN jsonb_build_object('official_id',v_official,'draft_id',v_draft,'source_id',v_source,'items',v_items,
+   'revision',md5(jsonb_build_array(v_official,v_draft,v_source,v_items)::text));
+END $function$;
 CREATE OR REPLACE FUNCTION public.pedagogical_timetable_editor_v1(p_escola_id uuid, p_turma_id uuid, p_ano_letivo_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
