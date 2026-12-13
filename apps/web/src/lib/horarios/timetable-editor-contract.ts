@@ -2,7 +2,7 @@ import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedag
 
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
-export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[]};
+export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
@@ -24,11 +24,11 @@ export async function readTimetableEditor(scope:TimetableScope,signal?:AbortSign
   throw new TimetableEditorError(body?.error||"Quadro indisponível.",body?.code,response.status);
  return data;
 }
-export function timetableRevisionPayload(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish"){
- return {turma_id:scope.turmaId,ano_letivo_id:scope.yearId,expected_revision:revision,items,mode};
+export function timetableRevisionPayload(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish",actorId?:string){
+ return {turma_id:scope.turmaId,ano_letivo_id:scope.yearId,expected_revision:revision,items,mode,...(actorId?{expected_actor_id:actorId}:{})};
 }
-export async function saveTimetableRevision(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish"):Promise<TimetableRevision>{
- const response=await fetch(endpoint(scope),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(timetableRevisionPayload(scope,revision,items,mode))});
+export async function saveTimetableRevision(scope:TimetableScope,revision:string,items:readonly PedagogicalLesson[],mode:"draft"|"publish",actorId?:string):Promise<TimetableRevision>{
+ const response=await fetch(endpoint(scope),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(timetableRevisionPayload(scope,revision,items,mode,actorId))});
  const body=await response.json().catch(()=>null);
  if(!response.ok||body?.ok!==true||!revisionValid(body.data))throw new TimetableEditorError(body?.error||"Não foi possível guardar o quadro.",body?.code,response.status);
  return body.data;
