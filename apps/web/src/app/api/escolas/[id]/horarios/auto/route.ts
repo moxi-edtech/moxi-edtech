@@ -33,7 +33,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id);
-    if (!authz.allowed && !await hasPedagogicalCapability(supabase, escolaIdResolved, "schedules.manage", user.id)) {
+    if (!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase, escolaIdResolved, "schedules.manage", user.id))) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
@@ -56,6 +56,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .eq("id",turmaRow.ano_letivo_id).eq("escola_id",escolaIdResolved).eq("ativo",true).maybeSingle();
     if (yearError || !year) return NextResponse.json({ok:false,error:"Ano lectivo não activo."},{status:409});
 
+    // A delegated generation must use the same class/year/polo authority as the
+    // protected editor, even when no teachers have been assigned yet.
+    if(!authz.allowed){
+      const {data: scopedSnapshot,error:scopeError}=await supabase.rpc("pedagogical_timetable_editor_v1",{
+        p_escola_id:escolaIdResolved,p_turma_id:body.turma_id,p_ano_letivo_id:turmaRow.ano_letivo_id,
+      });
+      if(scopeError||!scopedSnapshot)return NextResponse.json({ok:false,error:scopeError?.code==="42501"?"Sem permissão para esta turma.":"Não foi possível confirmar o contexto do horário."},{status:scopeError?.code==="42501"?403:scopeError?.code==="PT409"?409:503});
+    }
     let roomId:string|null=null;
     if(turmaRow.sala){
       const {data:rooms,error:roomError}=await supabase.from("salas").select("id").eq("escola_id",escolaIdResolved).eq("nome",turmaRow.sala).limit(2);
