@@ -80,6 +80,8 @@ jobs:
             bash supabase/ops/tests/run_pedagogical_documents.sh
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_pedagogical_artifact_policies.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_class_plan.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

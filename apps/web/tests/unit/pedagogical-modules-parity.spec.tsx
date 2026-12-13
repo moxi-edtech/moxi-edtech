@@ -38,7 +38,7 @@ test("attendance never invents an open period before authoritative status and re
  assert.match(src("components/secretaria/TurmaDetailClient.tsx"),/<AttendancePeriodClosure/);
 });
 test("each newly composed area requires its own competence, and unknown routes fail closed",()=>{
- for(const [area,caps] of Object.entries({"visao-academica":["academic.summary"],planos:["lessons.review"],frequencia:["students.read","attendance.read"],fechos:["grades.read","attendance.read","academic.close"],"fechos-cockpit":["grades.read","attendance.read","academic.close"],"fechos-sanidade":["grades.read","attendance.read","academic.close"],relatorios:["reports.academic"],documentos:["documents.academic.read"],avaliacao:["academic.settings.manage"],"calendario-avaliacoes":["calendar.read"]})){
+ for(const [area,caps] of Object.entries({"preparar-turmas":["classes.read","classes.create","classes.edit","curriculum.manage"],"visao-academica":["academic.summary"],planos:["lessons.review"],frequencia:["students.read","attendance.read"],fechos:["grades.read","attendance.read","academic.close"],"fechos-cockpit":["grades.read","attendance.read","academic.close"],"fechos-sanidade":["grades.read","attendance.read","academic.close"],relatorios:["reports.academic"],documentos:["documents.academic.read"],avaliacao:["academic.settings.manage"],"calendario-avaliacoes":["calendar.read"]})){
   assert.equal(canAccessDirectorArea(authority(["dashboard.read",...caps]),area),true,area);
   for(const denied of caps)assert.equal(canAccessDirectorArea(authority(["dashboard.read",...caps.filter(c=>c!==denied)]),area),false,area+" without "+denied);
  }
