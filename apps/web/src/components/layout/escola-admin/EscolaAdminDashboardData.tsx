@@ -174,7 +174,7 @@ export default async function EscolaAdminDashboardData({
         estado={isEstadoVital(estado)?estado:null}
         calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
         metrics={<AcademicDashboardMetrics counts={available?stats:null} scope={validId+":"+access.user.id+":"+(activeYear.data?.id??"")} links={{turmas:`/escola/${escolaId}/admin/turmas`,alunos:`/escola/${escolaId}/admin/alunos`,professores:`/escola/${escolaId}/admin/professores`,avaliacoes:`/escola/${escolaId}/admin/notas`}}/>}
-        dailySchoolId={validId}
+        dailySchoolId={validId} gradeSchoolId={validId}
         links={academicLinks.map(link=>({...link,href:`/escola/${escolaId}${link.href}`}))}
         pending={[{key:"turmas",count:pendingCount,label:"Turmas pendentes",description:"Aguardam regularização",href:`/escola/${escolaId}/admin/turmas?status=pendente`}]}/>;
     }
