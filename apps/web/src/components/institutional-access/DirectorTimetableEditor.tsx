@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
-import {TimetableEditingTools,TimetableCopyDialog,TimetableHistoryDialog} from "@/components/escola/horarios/TimetableEditingTools";
+import {TimetableEditingTools,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions} from "@/components/escola/horarios/SchedulerBoard";
@@ -202,9 +202,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      <button type="button" className={secondary} disabled={busy||quickOpen||(dirty&&!persistence.durable)} onClick={()=>{if(open){if(dirty&&!persistence.durable)return;setOpen(false);setDirty(false);}else{setSnapshot(null);setItems([]);setOpen(true);void load();}}}><CalendarDays size={16}/>{open?"Fechar editor":"Editar horário"}</button>
    </div>
    {open&&<>
-     <p className="text-sm text-muted-foreground">Organize os tempos e salas. Os docentes vêm das atribuições confirmadas. O horário oficial mantém-se até publicar a nova versão.</p>
-     {snapshot&&<div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="text-xs text-muted-foreground">{busy?"A processar…":persistence.status}</p>{persistence.recovery&&<button type="button" className={secondary} disabled={busy} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</button>}{persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}</div>}
-     {snapshot&&<p className="text-sm font-medium">{snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id?"Rascunho em edição":snapshot.official_id?"Horário oficial — nova revisão":"Primeira publicação"}</p>}
+     {snapshot&&<TimetableSummary filled={items.length} total={Object.keys(board?.slotLookup??{}).length} version={snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id?"Rascunho em edição":snapshot.official_id?"Horário oficial — nova revisão":"Primeira publicação"} status={publishing?"A publicar…":busy?"A processar…":persistence.status} offline={!online}/>}
+     {snapshot&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</button></div>}
+     {snapshot&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
      {message&&<p role={failed?"alert":"status"} className={failed?"text-sm text-destructive":"text-sm text-klasse-green"}>{message}</p>}
      {busy&&!snapshot&&<p role="status" className="text-sm">A carregar horário…</p>}
      {unavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">Há aulas fora da configuração actual. Recupere o quadro sem alterar o horário oficial.</span><button type="button" className={secondary} disabled={busy} onClick={()=>void load(true)}>Recuperar quadro</button></div>}
@@ -215,11 +215,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        {canResolveTeachers&&snapshot.subjects.some(s=>!s.professor_id)&&<button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>requestTeacherAssignment("")}>Atribuir docentes pendentes</button>}
        {teacherResolution&&<TeacherAssignmentQuickPicker key={turmaId+":"+teacherResolution.id} schoolId={schoolId} yearId={yearId} turmaId={turmaId} matrixId={teacherResolution.id||undefined} canAssign={canAssignTeachers} canReplace={canReplaceTeachers} onClose={()=>setTeacherResolution(null)} onSaved={()=>{setTeacherResolution(null);void load(true);}}/>}
        {loadResolution&&curriculumScope&&snapshot.actor_id&&snapshot.school_id&&<TeachingLoadQuickEditor key={loadResolution} schoolId={snapshot.school_id} actorId={snapshot.actor_id} yearId={yearId} courseId={curriculumScope.courseId} classId={curriculumScope.classId} matrixId={loadResolution} onBusyChange={setLoadBusy} onClose={()=>setLoadResolution(null)} onSaved={()=>{setLoadResolution(null);void load(true);onSaved();}}/>}
-       <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Mais opções</summary><div className="mt-3">
+       <TimetableMoreOptions>
          <TimetableEditingTools busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canUndo={undo.length>0} canRedo={redo.length>0} canClear={items.length>0}
           onUndo={undoEdit} onRedo={redoEdit} onClear={()=>void clearEdit()} onImport={()=>setImportOpen(true)} onCopy={()=>void openCopy()} onHistory={()=>void openHistory()}
           onDownload={snapshot.official_id?()=>void downloadPdf():undefined} onPrint={snapshot.official_id?()=>window.open(`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/horario/pdf?inline=1`,"_blank","noopener,noreferrer"):undefined}/>
-       </div></details>
+         <button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>
+       </TimetableMoreOptions>
        {board&&snapshot.slots.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          aulas={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null}))}
          existingAssignments={items} salas={snapshot.rooms} onRequestProfessor={canResolveTeachers?aula=>requestTeacherAssignment(aula.id):undefined} busy={busy||stale||unavailable||quickOpen||!persistence.ready}
@@ -237,9 +238,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          onApply={grid=>replaceDistribution(Object.fromEntries(Object.entries(grid).map(([key,id])=>[key.replace(/-(\d+)$/,"-tempo-$1"),id])))}/>}
        {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates} busy={busy} error={copyError} onApply={id=>void copy(id)}/>}
        {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={busy} error={historyError} versions={history} sourceId={timetableSource(snapshot)}/>}
-       <TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable||quickOpen||!persistence.ready} generating={generating} publishing={publishing} canSave={dirty&&online} canPublish={items.length>0&&online} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/>
+       <TimetableActionBar><TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable||quickOpen||!persistence.ready} generating={generating} publishing={publishing} canSave={dirty&&online} canPublish={items.length>0&&online} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/></TimetableActionBar>
      </>}
-     <button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>
+     {!snapshot&&!busy&&<button type="button" className={secondary} onClick={()=>void load()}><RefreshCw size={16}/>Tentar novamente</button>}
    </>}
  </section>;
 }
