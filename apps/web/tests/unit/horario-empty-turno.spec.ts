@@ -6,15 +6,18 @@ const editor = readFileSync(new URL("../../src/components/escola/horarios/Horari
 test("curriculum is readable for a class without slots or timetable version", () => {
   assert.match(hook, /const canLoadTurmaData = Boolean\(escolaId && turmaId\);/);
   const subjectRead = hook.slice(hook.indexOf("const subjectRequest"), hook.indexOf("const currentSubjects"));
-  assert.match(subjectRead, /if \(!escolaId \|\| !turmaId\) return;/);
-  assert.match(subjectRead, /if \(!escolaId \|\| !turmaId \|\| !versaoId\) return;/);
+  assert.match(subjectRead, /if \(revisionMode \|\| !escolaId \|\| !turmaId\) return;/);
+  assert.match(subjectRead, /if \(revisionMode \|\| !escolaId \|\| !turmaId \|\| !versaoId\) return;/);
   assert.match(subjectRead, /&view=horarios/);
-  assert.match(subjectRead, /\[escolaId, turmaId, subjectKey\]/);
+  assert.match(subjectRead, /\[escolaId, turmaId, subjectKey, revisionMode\]/);
   assert.doesNotMatch(subjectRead, /Promise\.all/);
+  assert.match(hook,/revisionMode\?canonicalSubjects/);
+  assert.match(hook,/revisionMode\?canonicalQuadro/);
+  assert.match(editor,/versionReady=revisionMode\?!!revisionSnapshot&&!revisionStale/);
 });
 test("no synthetic timetable slots or edits before configuration", () => {
   assert.match(editor, /const horariosDisponiveis = slots;/);
-  assert.match(editor, /busy=\{[^\n]+!versaoId \|\| !totalSlots/);
+  assert.match(editor, /busy=\{[^\n]+!versionReady \|\| !totalSlots/);
   assert.match(hook, /mapped\.unmapped \|\| missingDiscipline/);
 });
 test("invalid discipline or grid responses are errors, not empty success", () => {
