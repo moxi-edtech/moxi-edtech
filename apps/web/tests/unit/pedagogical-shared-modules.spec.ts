@@ -27,7 +27,7 @@ test("legacy admin academic projection derives from verified K12 membership, not
 });
 test("direct query-tab cannot re-open administrative slots",()=>{
  const tabs=src("components/aluno/DossierTabs.tsx");
- assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado"\]/);
+ assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado","frequencia"\]/);
  assert.match(tabs,/slots\[visibleActive\]/);
  assert.match(src("components/aluno/DossierHeader.tsx"),/!pedagogical && <DossierAcoes/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);
@@ -55,7 +55,7 @@ test("pedagogical shell mounts only capability-gated academic search",()=>{
  assert.match(bar,/const searchMode = resolveTopbarSearchMode\(portal, academicSearch\);/);
  assert.match(bar,/showCommandCenter = searchMode !== "off"/);
  assert.match(bar,/academicOnly=\{searchMode === "academic"\}/);
- assert.match(bar,/\(portal === "operacoes" \|\| portal === "secretaria"\) \? createPortal/);
+ assert.match(bar,/searchMode === "academic" \|\| \(searchMode === "legacy"/);
 });
 test("historical read retains explicitly scoped school",()=>{
  assert.match(src("components/aluno/DossierHistoricoTransitadoSection.tsx"),/escola_id="\+encodeURIComponent\(escolaId\)/);
@@ -69,7 +69,7 @@ test("private academic search cannot open administrative context, reuse cache or
  assert.match(page,/readPedagogicalBackendContract\(db,escolaId,authority.userId\)/);
  assert.ok(page.includes("showStudent&&query.aluno!==undefined&&!studentId"));
  assert.ok(page.includes("showStudent ? !academicSearch ?"));
- assert.match(page,/<AlunoPerfilPage key=\{studentId\}/);
+ assert.match(page,/<BalcaoWorkspace key=\{studentId\} open academicOnly/);
  const hook=src("hooks/useGlobalSearch.ts");
  assert.match(hook,/if \(academicOnly\) return \["aluno"\]/);
  assert.match(hook,/academicOnly \? undefined : searchCache.get/);

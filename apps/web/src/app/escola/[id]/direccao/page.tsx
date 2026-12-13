@@ -37,7 +37,7 @@ import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import AppShell from "@/components/layout/klasse/AppShell";
-import AlunoPerfilPage from "@/components/aluno/AlunoPerfilPage";
+import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
 import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
@@ -202,8 +202,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>
           <p className="text-sm text-muted-foreground">A consulta académica de alunos está temporariamente indisponível.</p>
           <Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center font-semibold text-klasse-green underline">Tentar novamente</Link>
-        </section> : studentId ? <div className="space-y-4"><Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline">Voltar aos alunos</Link><AlunoPerfilPage key={studentId} escolaId={escolaId} alunoId={studentId} role="admin" embedded/></div>
-        : <AlunosListClient key={authority.userId+":"+escolaId+":"+JSON.stringify(studentState)} escolaId={escolaId} academicOnly embedded academicState={studentState}
+        </section> : studentId ? <div className="space-y-4"><Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline">Voltar aos alunos</Link><BalcaoWorkspace key={studentId} open academicOnly variant="page" userScope={authority.userId} escolaId={escolaId} aluno={{id:studentId,label:"Aluno"}} academicYearId={studentState.yearId||undefined}/></div>
+        : <AlunosListClient key={authority.userId+":"+escolaId+":"+JSON.stringify(studentState)} escolaId={escolaId} academicOnly embedded academicUserScope={authority.userId} academicState={studentState}
           academicYears={(studentYears?.data??[]).flatMap(y=>typeof y.ano==="number"?[{id:y.id,ano:y.ano}]:[])}
           academicFilterError={Boolean(studentYears?.error||studentTurmas?.error||(studentTurmas?.data?.length??0)>50)}
           initialTurmas={(studentTurmas?.error?[]:studentTurmas?.data??[]).slice(0,50).map(t=>({

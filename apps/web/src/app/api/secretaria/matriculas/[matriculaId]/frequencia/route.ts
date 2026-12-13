@@ -1,3 +1,4 @@
+import { loadAlunoDossierData, DossierReadError } from "@/lib/aluno/load-dossier-data";
 import { NextResponse } from "next/server";
 import { authorizeMatriculasManage, authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { z } from "zod";
@@ -35,8 +36,25 @@ export async function GET(req: Request, ctx: { params: Promise<{ matriculaId: st
     return NextResponse.json({ ok: false, error: "Selecção inválida" }, { status: 400 });
   }
   // Scope the parent before evidence; the database enforces turma/year/polo too.
-  const parent = await supabase.from("matriculas").select("id,turma_id,session_id")
-    .eq("escola_id", escolaId).eq("id", matriculaId).maybeSingle();
+  let parent:{data:{id:string;turma_id:string;session_id:string}|null;error:unknown};
+  if(operation.pedagogical){
+    const studentId=query.get("aluno_id"),requestedSchool=query.get("escola_id");
+    if(!studentId||!z.string().uuid().safeParse(studentId).success||requestedSchool!==escolaId)
+      return NextResponse.json({ok:false,error:"Selecção académica inválida."},{status:400});
+    try{
+      const dossier=await loadAlunoDossierData({supabase,escolaId,alunoId:studentId,pedagogical:true});
+      const enrollment=dossier&&"academicEnrollments" in dossier?dossier.academicEnrollments?.find(m=>m.id===matriculaId):null;
+      if(!enrollment)return NextResponse.json({ok:false,error:"Matrícula não encontrada."},{status:404});
+      const year=await supabase.from("anos_letivos").select("id").eq("escola_id",escolaId).eq("ano",enrollment.year).maybeSingle();
+      if(year.error||!year.data)return NextResponse.json({ok:false,error:"Ano lectivo indisponível."},{status:503});
+      parent={data:{id:matriculaId,turma_id:enrollment.turmaId,session_id:year.data.id},error:null};
+    }catch(error){
+      return NextResponse.json({ok:false,error:"Consulta académica indisponível."},{status:error instanceof DossierReadError?error.status:503});
+    }
+  }else{
+    parent=await supabase.from("matriculas").select("id,turma_id,session_id")
+      .eq("escola_id", escolaId).eq("id", matriculaId).maybeSingle();
+  }
   if (parent.error) return NextResponse.json({ ok: false, error: "Não foi possível consultar a matrícula." }, { status: 400 });
   if (!parent.data) return NextResponse.json({ ok: false, error: "Matrícula não encontrada." }, { status: 404 });
   if (period) {

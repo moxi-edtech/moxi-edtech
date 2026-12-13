@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
+import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
 import { academicAlunoListHref, type AcademicAlunoListState } from "@/lib/aluno/academic-list-navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { downloadAlunosExport } from "@/lib/services/alunosExportDownload.client";
@@ -769,6 +770,7 @@ export default function AlunosListClient({
   initialAno = null,
   initialCursor = null,
   academicOnly = false,
+  academicUserScope,
   academicState,
   academicYears = [],
   academicFilterError = false,
@@ -780,11 +782,13 @@ export default function AlunosListClient({
   initialAno?: number | null;
   initialCursor?: string | null;
   academicOnly?: boolean;
+  academicUserScope?: string;
   academicState?: AcademicAlunoListState;
   academicYears?: { id: string; ano: number }[];
   academicFilterError?: boolean;
   embedded?: boolean;
 }) {
+  const [academicStudent,setAcademicStudent]=useState<{id:string;label:string}|null>(null);
   const pathname = usePathname();
   const router = useRouter();
   const { escolaSlug } = useEscolaId();
@@ -1108,6 +1112,8 @@ export default function AlunosListClient({
 
   return (
     <>
+      {academicOnly && academicUserScope && academicStudent && <BalcaoWorkspace open academicOnly userScope={academicUserScope} escolaId={escolaId}
+        aluno={academicStudent} academicYearId={filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)}/>}
       {!academicOnly && <ConfirmModal cfg={modal} onConfirm={runModal}
         onCancel={() => setModal(m => ({ ...m, open: false }))} />}
 
@@ -1582,7 +1588,7 @@ export default function AlunosListClient({
                         <td className={academicOnly ? "col-start-2 row-span-2 row-start-1 sm:table-cell sm:px-4 sm:py-3.5" : "px-4 py-3.5"}>
                           <div className={`flex items-center justify-center gap-1 transition-opacity
                             ${academicOnly ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100"}`}>
-                            {academicOnly ? <Link href={academicHref(aluno.id)} aria-label={"Consultar ficha de " + (aluno.nome ?? "aluno")} className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-xs font-semibold text-klasse-green">Consultar <ChevronRight size={14} aria-hidden="true" /></Link> : tab === "ativos" ? (
+                            {academicOnly ? <Link href={academicHref(aluno.id)} onClick={event=>{if(!academicUserScope||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();setAcademicStudent({id:aluno.id,label:aluno.nome??"Aluno"});}} aria-label={"Consultar ficha de " + (aluno.nome ?? "aluno")} className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-xs font-semibold text-klasse-green">Consultar <ChevronRight size={14} aria-hidden="true" /></Link> : tab === "ativos" ? (
                               <>
                                 <Link href={buildPortalHref(escolaParam, isOperacoesContext ? `/operacoes/alunos/${aluno.id}` : isSecretariaContext ? `/secretaria/alunos/${aluno.id}` : `/admin/alunos/${aluno.id}`)}
                                   className="flex items-center gap-1 rounded-lg border border-border

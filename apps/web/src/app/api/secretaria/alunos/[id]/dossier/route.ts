@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -38,6 +39,34 @@ export async function GET(
   const escolaId = await resolveEscolaIdForUser(supabase, user.id, requestedEscolaId);
   if (!escolaId) {
     return NextResponse.json({ ok: false, error: "Escola não identificada." }, { status: 403 });
+  }
+
+  // Academic mode uses the installed private projection. Never fall back to the
+  // operational dossier, student lifecycle, financial enrichment or raw student tables.
+  const query = new URL(request.url).searchParams;
+  if (query.get("context") === "academic") {
+    const reply = (body:unknown,status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    if (!requestedEscolaId || requestedEscolaId !== escolaId) return reply({ok:false,error:"Escola não autorizada."},403);
+    const authority = await readInstitutionalAuthority(supabase,escolaId,user.id);
+    if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || authority?.membershipRole !== "diretor_pedagogico" || !authority.capabilities.includes("students.read")) {
+      return reply({ok:false,error:"Acesso não autorizado."},403);
+    }
+    const yearId = query.get("ano_letivo_id");
+    let selectedYear:number|null=null;
+    if (yearId) {
+      if (!z.string().uuid().safeParse(yearId).success) return reply({ok:false,error:"Ano lectivo inválido."},400);
+      const {data:year,error} = await supabase.from("anos_letivos").select("ano").eq("escola_id",escolaId).eq("id",yearId).maybeSingle();
+      if (error || !year || typeof year.ano !== "number") return reply({ok:false,error:"Ano lectivo indisponível."},404);
+      selectedYear=year.ano;
+    }
+    try {
+      const result=await loadAlunoDossierData({supabase,escolaId,alunoId,selectedYear,pedagogical:true});
+      if(!result) return reply({ok:false,error:"Ficha académica não encontrada."},404);
+      return reply({ok:true,academicOnly:true,aluno:result.aluno,canReadAttendance:authority.capabilities.includes("attendance.read")});
+    } catch (error) {
+      const status=error instanceof DossierReadError?error.status:503;
+      return reply({ok:false,error:status===403?"Acesso não autorizado.":"Ficha académica temporariamente indisponível."},status);
+    }
   }
 
   const authorization = await requireRoleInSchool({
