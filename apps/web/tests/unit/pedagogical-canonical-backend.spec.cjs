@@ -922,3 +922,52 @@ test('daily lessons use the live attendance competence and class RLS scope befor
     }else assert.doesNotMatch(projection,/!inner/);
   }
 }));
+
+test('individual results use only exact enrollment, preserve zero and exemption, and separate annual snapshots from engine projections',async()=>{
+ const student='a1000000-0000-4000-8000-000000000001';
+ const enrollment={id:actor,turmaId:school,year:2026};
+ const c=operationClient(['students.read'],{
+   anos_letivos:{data:{id:school},error:null},
+   vw_boletim_por_matricula:{data:[{disciplina_id:school,disciplina_nome:'Matemática',trimestre:1,nota_final:0,status:null,has_missing:false,needs_config:false,total_notas:3},{disciplina_id:school,disciplina_nome:'Matemática',trimestre:2,nota_final:15,status:null,has_missing:true,needs_config:false,total_notas:1}],error:null},
+   historico_anos:{data:{id:actor,resultado_final:'transitou',media_geral:13,data_fechamento:'2026-07-01'},error:null},
+   historico_disciplinas:{data:[{id:school,disciplina_id:school,disciplina_nome:'Matemática',nota_final:12,media_final:17,status_final:'aprovado'}],error:null},
+   exame_resultados:{data:[{id:actor,nota:0,estado:'validado',sessao:{id:actor,tipo:'exame',modalidade:'escrito'},componente:{exame_sessao_id:actor,codigo:'prova',nota_max:20},disciplina:{matriz:{disciplina:{nome:'Matemática'}}}}],error:null},
+ });
+ c.rpc=async(name,args)=>{c.calls.push([name,args]);return {data:{items:[{key:'grade1',matricula_id:actor,turma_id:school,disciplina_id:school,disciplina:'Matemática',avaliacao_tipo:'MAC',valor:0,is_isento:false},{key:'grade2',matricula_id:actor,turma_id:school,disciplina_id:school,disciplina:'Matemática',avaliacao_tipo:'NPP',valor:null,is_isento:true}],hasMore:false},error:null}};
+ const read=loader()('lib/aluno/academic-results.server.ts').loadAcademicResults;
+ const result=await read(c,{schoolId:school,studentId:student,enrollment,page:1,term:null});
+ assert.equal(result.notas[0].valor,0);assert.equal(result.notas[1].is_isento,true);
+ assert.deepEqual(result.classificacoes[0].trimestres,[{trimestre:1,nota:0,status:'disponivel'},{trimestre:2,nota:null,status:'pendente'}]);
+ assert.equal(result.oficial.disciplinas[0].nota_final,12);assert.equal(result.oficial.media,13);
+ assert.equal(result.exames[0].nota,0);
+ assert.deepEqual(c.calls[0][1],{p_school:school,p_mode:'student',p_filters:{turma:school,matricula:actor,offset:0,limit:50}});
+ for(const table of ['vw_boletim_por_matricula','historico_anos','exame_resultados']){
+  const steps=c.calls.find(([,t])=>t===table)[2].steps;
+  assert.ok(steps.some(([m,k,v])=>m==='eq'&&k==='matricula_id'&&v===actor),table);
+  assert.ok(steps.some(([m,k,v])=>m==='eq'&&k==='aluno_id'&&v===student),table);
+ }
+ assert.ok(c.calls.find(([,t])=>t==='historico_anos')[2].steps.some(([m,k,v])=>m==='eq'&&k==='snapshot_status'&&v==='fechado'));
+ c.calls.length=0;c.rpc=async()=>({data:{items:[{key:'foreign',matricula_id:school,turma_id:school,disciplina_id:school}],hasMore:false},error:null});
+ await assert.rejects(read(c,{schoolId:school,studentId:student,enrollment,page:1,term:null}),e=>e.status===503);
+ assert.equal(c.calls.length,0,'no secondary reads after malformed grade scope');
+ c.rpc=async()=>({error:{code:'42501'},data:null});
+ await assert.rejects(read(c,{schoolId:school,studentId:student,enrollment,page:1,term:null}),e=>e.status===403);
+});
+test('academic grade section rejects forged matricula and requires exact grades capability before reading',()=>portalEnabled(async()=>{
+ const c=operationClient(['students.read'],{anos_letivos:{data:{ano:2026},error:null}});
+ const calls=[];
+ const route=api(c,'app/api/secretaria/alunos/[id]/dossier/route.ts',{
+  '@/lib/supabaseServer':{supabaseServer:async()=>c},
+  '@/lib/aluno/load-dossier-data':{DossierReadError:class extends Error{},loadAlunoDossierData:async()=>({aluno:{id:actor,perfil:{escola_id:school}},academicEnrollments:[{id:actor,turmaId:school,year:2026}]})},
+  '@/lib/aluno/academic-results.server':{AcademicResultsReadError:class extends Error{},loadAcademicResults:async(_db,scope)=>{calls.push(scope);return {matriculaId:scope.enrollment.id,notas:[]}}},
+  '@/lib/matriculas/load-student-lifecycle':{carregarCicloVidaAluno:()=>{throw Error('Operational lifecycle must not run');}}
+ });
+ const ctx={params:Promise.resolve({id:actor})};
+ const url='https://example.invalid/dossier?context=academic&section=grades&escola_id='+school+'&matricula_id=';
+ assert.equal((await route.GET(new Request(url+school),ctx)).status,404);
+ assert.equal(calls.length,0);
+ const response=await route.GET(new Request(url+actor+'&page=2&term=1'),ctx);
+ assert.equal(response.status,200);assert.equal(response.body.matriculaId,actor);assert.equal(calls[0].term,1);assert.equal(calls[0].page,2);
+ c.state.revoked=true;
+ assert.equal((await route.GET(new Request(url+actor),ctx)).status,403);assert.equal(calls.length,1);
+}));

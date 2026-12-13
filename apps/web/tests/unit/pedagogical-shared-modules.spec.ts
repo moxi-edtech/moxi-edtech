@@ -27,7 +27,7 @@ test("legacy admin academic projection derives from verified K12 membership, not
 });
 test("direct query-tab cannot re-open administrative slots",()=>{
  const tabs=src("components/aluno/DossierTabs.tsx");
- assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado","frequencia"\]/);
+ assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado","frequencia","notas"\]/);
  assert.match(tabs,/slots\[visibleActive\]/);
  assert.match(src("components/aluno/DossierHeader.tsx"),/!pedagogical && <DossierAcoes/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
+import { DossierAcademicResults } from "@/components/aluno/DossierAcademicResults";
 import { DossierAcademicAttendance } from "@/components/aluno/DossierAcademicAttendance";
 import { DossierTabs } from "@/components/aluno/DossierTabs";
 import { BolsaIntegralCard } from "@/components/aluno/BolsaIntegralCard";
@@ -25,6 +26,7 @@ type DossierResponse = {
   servicos?: AlunoServicoFinanceiro[];
   academicOnly?: boolean;
   canReadAttendance?: boolean;
+  canReadGrades?: boolean;
   canEditNome?: boolean;
   canManageBolsa?: boolean;
 };
@@ -50,6 +52,7 @@ export function CommandCenterStudentDossier({
     schoolScope: string;
     academicOnly: boolean;
     canReadAttendance: boolean;
+    canReadGrades: boolean;
     canEditNome: boolean;
     canManageBolsa: boolean;
   } | null>(null);
@@ -84,6 +87,7 @@ export function CommandCenterStudentDossier({
           schoolScope: escolaId,
           academicOnly,
           canReadAttendance:academicOnly&&body.canReadAttendance===true,
+          canReadGrades:academicOnly&&body.canReadGrades===true,
           aluno: body.aluno,
           servicos: Array.isArray(body.servicos) ? body.servicos : [],
           canEditNome: body.canEditNome === true,
@@ -139,6 +143,7 @@ export function CommandCenterStudentDossier({
     slotPerfil={<DossierPerfilSection aluno={aluno} pedagogical privateProjection showComplementary={false}/>}
     slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="admin" escolaId={escolaId} privateProjection/>}
     slotMatricula={null} slotFinanceiro={null} slotHistoricoTransitado={null} slotDocumentos={null}
+    slotNotas={data.canReadGrades?<DossierAcademicResults key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId} academicYearId={academicYearId}/>:null}
     slotFrequencia={data.canReadAttendance?<DossierAcademicAttendance key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId}/>:null}
   />;
   return (

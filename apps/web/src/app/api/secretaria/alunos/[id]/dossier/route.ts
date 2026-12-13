@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { loadAcademicResults, AcademicResultsReadError } from "@/lib/aluno/academic-results.server";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
@@ -62,9 +63,19 @@ export async function GET(
     try {
       const result=await loadAlunoDossierData({supabase,escolaId,alunoId,selectedYear,pedagogical:true});
       if(!result) return reply({ok:false,error:"Ficha académica não encontrada."},404);
-      return reply({ok:true,academicOnly:true,aluno:result.aluno,canReadAttendance:authority.capabilities.includes("attendance.read")});
+      if(query.get("section")==="grades"){
+        if(!authority.capabilities.includes("grades.read"))return reply({ok:false,error:"Acesso não autorizado."},403);
+        const parsed=z.object({matricula:z.string().uuid(),page:z.coerce.number().int().min(1).max(1000),term:z.coerce.number().int().min(1).max(3).nullable()}).safeParse({
+          matricula:query.get("matricula_id"),page:query.get("page")??1,term:query.get("term")});
+        if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
+        const enrollment="academicEnrollments" in result?result.academicEnrollments?.find(m=>m.id===parsed.data.matricula):null;
+        if(!enrollment||(selectedYear!==null&&enrollment.year!==selectedYear))return reply({ok:false,error:"Matrícula não encontrada."},404);
+        const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term});
+        return reply({ok:true,academicOnly:true,studentId:alunoId,schoolId:escolaId,...results});
+      }
+      return reply({ok:true,academicOnly:true,aluno:result.aluno,canReadAttendance:authority.capabilities.includes("attendance.read"),canReadGrades:authority.capabilities.includes("grades.read")});
     } catch (error) {
-      const status=error instanceof DossierReadError?error.status:503;
+      const status=error instanceof DossierReadError||error instanceof AcademicResultsReadError?error.status:503;
       return reply({ok:false,error:status===403?"Acesso não autorizado.":"Ficha académica temporariamente indisponível."},status);
     }
   }
