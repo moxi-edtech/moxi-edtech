@@ -139,11 +139,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     if (discError||discCount!==(disciplinasRows??[]).length) return NextResponse.json({ok:false,error:"Não foi possível confirmar todas as disciplinas."},{status:503});
 
+    const subjects=(disciplinasRows??[]).map(row=>{const matrix=Array.isArray(row.curso_matriz)?row.curso_matriz[0]:row.curso_matriz;return {...row,curso_matriz:matrix?{...matrix,disciplina:Array.isArray(matrix.disciplina)?matrix.disciplina[0]:matrix.disciplina}:null};});
     const turnoLabel = mapTurnoLabel(turnoId);
     const disciplinaCatalogIds = Array.from(
       new Set(
-        (disciplinasRows || [])
-          .map((row: any) => row.curso_matriz?.disciplina_id ?? row.curso_matriz_id)
+        subjects
+          .map(row => row.curso_matriz?.disciplina_id ?? row.curso_matriz_id)
           .filter(Boolean)
       )
     ) as string[];
@@ -166,7 +167,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
     const seenSubjects=new Set<string>();
     const divergentSubjects=new Set<string>();
-    for(const row of disciplinasRows??[]){
+    for(const row of subjects){
       const id=row.curso_matriz?.disciplina_id;
       if(!id||seenSubjects.has(id))return NextResponse.json({ok:false,error:"Disciplinas da turma por reconciliar."},{status:409});
       seenSubjects.add(id);
@@ -243,7 +244,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const disciplinaSemTurno = new Set<string>();
     const professorIdsValidos = new Set(Array.from(professorProfileMap.keys()));
 
-    const disciplinaNeeds: DisciplinaNeed[] = (disciplinasRows || [])
+    const disciplinaNeeds: DisciplinaNeed[] = subjects
       .map((row: any) => {
         const disciplinaId = row.curso_matriz?.disciplina_id ?? row.curso_matriz_id;
         const nome = row.curso_matriz?.disciplina?.nome ?? "Disciplina";
