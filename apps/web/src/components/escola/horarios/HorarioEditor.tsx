@@ -17,7 +17,7 @@ import { generateTimetableDraft, regenerateConfirmation, TimetableGenerationErro
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog } from "@/components/escola/horarios/TimetableEditingTools";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { timetableStateLabels, type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
@@ -1525,10 +1525,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
 
   const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||quickBusy);
-  const canOpenQuick=()=>{if(quickOpen||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;if(autoDraftDirty){warning("O rascunho está a sincronizar","Guarde as alterações antes de modificar a configuração da escola.");return false;}return true;};
-  const openQuickRoom=()=>{if(canOpenQuick())setRoomResolution(true);};
-  const openQuickShift=()=>{if(canOpenQuick()&&turnoId)setShiftResolution(true);};
-  const openQuickLoad=(id:string)=>{if(!canOpenQuick())return;const matrix=aulas.find(a=>a.id===id)?.cursoMatrizId;if(matrix&&yearId&&selectedTurma?.curso_id&&selectedTurma.classe_id)setLoadResolution(matrix);else{document.getElementById("horario-curriculum-references")?.setAttribute("open","");document.getElementById("horario-curriculum-references")?.scrollIntoView({block:"nearest"});}};
+  const canOpenQuick=async()=>{if(quickOpen||writeLock.current||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;
+    if(autoDraftDirty&&!await submitQuadro(grid,"draft",{automatic:true})){warning("Não foi possível sincronizar o rascunho","As alterações permanecem no editor. Resolva o erro de gravação antes de alterar a configuração.");return false;}
+    return true;
+  };
+  const openQuickRoom=async()=>{if(await canOpenQuick())setRoomResolution(true);};
+  const openQuickShift=async()=>{if(turnoId&&await canOpenQuick())setShiftResolution(true);};
+  const openQuickLoad=async(id:string)=>{if(!await canOpenQuick())return;const matrix=aulas.find(a=>a.id===id)?.cursoMatrizId;if(matrix&&yearId&&selectedTurma?.curso_id&&selectedTurma.classe_id)setLoadResolution(matrix);else{document.getElementById("horario-curriculum-references")?.setAttribute("open","");document.getElementById("horario-curriculum-references")?.scrollIntoView({block:"nearest"});}};
   const editorBody=turmaId?<>{/* Shared timetable body; no second main dialog in Sistema. */}
           <div className="shrink-0 border-b border-border px-3 py-2 text-left sm:px-5 sm:py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
