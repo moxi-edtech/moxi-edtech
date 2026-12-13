@@ -140,7 +140,7 @@ test("horários: entrada consolidada não cria rascunhos; regeneração integral
   assert.match(shared,/overwrite_unlocked:false/);
   assert.match(shared,/current_items:\[\]/);
   assert.match(shared,/dry_run:true/);
-  const generate=page.slice(page.indexOf("const handleAutoCompletar ="),page.indexOf("const handleAssignProfessor ="));
+  const generate=page.slice(page.indexOf("const handleAutoCompletar ="),page.indexOf("const requestTeacherAssignment="));
   assert.ok(generate.indexOf("await confirm(")>=0&&generate.indexOf("await confirm(")<generate.indexOf("await generateTimetableDraft("));
   assert.match(generate,/filledSlots > 0/);
   assert.doesNotMatch(generate,/filledSlots >= totalSlots/);
