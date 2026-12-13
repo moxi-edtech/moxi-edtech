@@ -1,9 +1,28 @@
 "use client";
-import React, {useState} from "react";
-import {Copy,FileSpreadsheet,History,Undo2,Redo2,Trash2,FileDown,Printer} from "lucide-react";
+import React, {useState, type ReactNode} from "react";
+import {Copy,FileSpreadsheet,History,Undo2,Redo2,Trash2,FileDown,Printer,ChevronDown,WifiOff} from "lucide-react";
 import {Button} from "@/components/ui/Button";
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter} from "@/components/ui/dialog";
 import type {TimetableHistoryEntry} from "@/lib/horarios/timetable-editor-contract";
+
+/** Shared visual chrome; controllers keep their existing scope and write guards. */
+export function TimetableSummary({filled,total,version,status,offline=false,children}:{filled:number;total:number;version:string;status:string;offline?:boolean;children?:ReactNode}){
+ return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-1 pb-2 text-xs">
+   <span className="tabular-nums font-medium text-foreground">{filled}/{total} tempos</span>
+   <span className="text-muted-foreground">{version}</span>
+   {children}
+   <span role="status" className="ml-auto inline-flex items-center gap-1 text-muted-foreground">{offline&&<WifiOff size={14} aria-hidden="true"/>}{status}</span>
+ </div>;
+}
+export function TimetableMoreOptions({children}:{children:ReactNode}){
+ return <details className="group min-w-0 border-b border-border">
+   <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-1 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden"><span>Mais opções</span><ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
+   <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">{children}</div>
+ </details>;
+}
+export function TimetableActionBar({children}:{children:ReactNode}){
+ return <footer className="sticky bottom-0 z-20 flex min-w-0 justify-end border-t border-border bg-card px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3">{children}</footer>;
+}
 
 export function TimetableEditingTools({busy=false,canEdit=true,canUndo=false,canRedo=false,canClear=false,onUndo,onRedo,onClear,onImport,onCopy,onHistory,onDownload,onPrint}:{busy?:boolean;canEdit?:boolean;canUndo?:boolean;canRedo?:boolean;canClear?:boolean;onUndo?:()=>void;onRedo?:()=>void;onClear?:()=>void;onImport?:()=>void;onCopy?:()=>void;onHistory?:()=>void;onDownload?:()=>void;onPrint?:()=>void}){
  const actions=[{label:"Desfazer",Icon:Undo2,fn:onUndo,disabled:!canUndo||!canEdit},{label:"Refazer",Icon:Redo2,fn:onRedo,disabled:!canRedo||!canEdit},{label:"Limpar edição",Icon:Trash2,fn:onClear,disabled:!canClear||!canEdit},{label:"Importar Excel",Icon:FileSpreadsheet,fn:onImport,disabled:!canEdit},{label:"Copiar de outra turma",Icon:Copy,fn:onCopy,disabled:!canEdit},{label:"Histórico",Icon:History,fn:onHistory,disabled:false},{label:"Baixar PDF",Icon:FileDown,fn:onDownload,disabled:false},{label:"Abrir PDF para imprimir",Icon:Printer,fn:onPrint,disabled:false}];
