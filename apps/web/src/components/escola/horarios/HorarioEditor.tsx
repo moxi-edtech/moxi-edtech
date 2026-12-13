@@ -5,9 +5,10 @@ import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
 import { SchedulerBoard, TimetableEditorActions } from "@/components/escola/horarios/SchedulerBoard";
-import { readTimetableEditor, saveTimetableRevision, timetableRevisionPayload, timetableSource, TimetableEditorError, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
+import { readTimetableEditor, saveTimetableRevision, timetableRevisionPayload, timetableSource, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { generateTimetableDraft, regenerateConfirmation } from "@/lib/horarios/generate-timetable-draft";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
+import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog } from "@/components/escola/horarios/TimetableEditingTools";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
@@ -124,7 +125,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [validated, setValidated] = useState(false);
   const [importOpen,setImportOpen]=useState(false);
   const [copyOpen,setCopyOpen]=useState(false);
-  const [copySource,setCopySource]=useState("");
   type GeneratedResources = {scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null}>};
   type GridSnapshot = {grid:Record<string,string|null>;resources:GeneratedResources};
   const [undoStack, setUndoStack] = useState<GridSnapshot[]>([]);
@@ -794,7 +794,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       try { if (!(await confirm({ title: "Alterações por guardar", message: "Pretende sair sem guardar as alterações deste horário?", confirmLabel: "Sair sem guardar" }))) return; }
       finally { modalClosingRef.current = false; }
     }
-    setAutoDraftDirty(false); setValidated(false); setUndoStack([]); setRedoStack([]); setImportOpen(false); setCopyOpen(false); setCopySource(""); setHistoryOpen(false); setVersionHistory([]); setCurriculoModalOpen(false);
+    setAutoDraftDirty(false); setValidated(false); setUndoStack([]); setRedoStack([]); setImportOpen(false); setCopyOpen(false);  setHistoryOpen(false); setVersionHistory([]); setCurriculoModalOpen(false);
     generatedResources.current={scope:"",rows:new Map()};
     setAutoProposalSummary(null); setConflictSlots({}); setConflictReasons({}); setSaveError(null);
     setVersion(null); setRevisionState(null); setRevisionStale(false); setHasSavedDraft(false); setVersionError(null); setHorarioStatus("sem_horario");
@@ -814,31 +814,34 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if(!turmaId||historyLoading)return;
     setHistoryOpen(true);setHistoryLoading(true);setHistoryError(null);setVersionHistory([]);
     try{
-      const res=await fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`,{cache:"no-store"});
-      const json=await res.json().catch(()=>({}));
-      if(!res.ok||!json.ok||!Array.isArray(json.versoes))throw new Error(json.error||"Não foi possível consultar o histórico.");
-      setVersionHistory(json.versoes);
+      if(revisionMode&&yearId){
+        const data=await readTimetableEditor({schoolId:escolaId,turmaId,yearId});
+        if(!Array.isArray(data.versions))throw new Error("Histórico indisponível.");
+        setVersionHistory(data.versions);
+      }else{
+        const res=await fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`,{cache:"no-store"});
+        const json=await res.json().catch(()=>({}));
+        if(!res.ok||!json.ok||!Array.isArray(json.versoes))throw new Error(json.error||"Não foi possível consultar o histórico.");
+        setVersionHistory(json.versoes);
+      }
     }catch(e){setHistoryError(e instanceof Error?e.message:"Falha na consulta.");}finally{setHistoryLoading(false);}
   };
   const copyCandidates = turmas.filter(t=>t.id!==turmaId && t.horario_status==="publicado" && !!selectedTurma?.curso_id && !!selectedTurma?.classe_id && !!selectedTurma?.ano_letivo_id && t.curso_id===selectedTurma.curso_id && t.classe_id===selectedTurma.classe_id && t.ano_letivo_id===selectedTurma.ano_letivo_id && t.turno===selectedTurma.turno);
-  const copyHorario = async () => {
-    if(!copySource || !copyCandidates.some(t=>t.id===copySource) || !selectedTurma?.ano_letivo_id || !online || autoScheduling || saving || publishing || validating)return;
+  const copyHorario = async (sourceId:string) => {
+    if(!sourceId || !copyCandidates.some(t=>t.id===sourceId) || !selectedTurma?.ano_letivo_id || !turmaId || !online || autoScheduling || saving || publishing || validating)return;
     setAutoScheduling(true);
     try{
-      const params=new URLSearchParams({turma_id:copySource,ano_letivo_id:selectedTurma.ano_letivo_id});
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/quadro?${params}`,{cache:"no-store"});
-      const json=await res.json().catch(()=>({}));
-      if(!res.ok||!json.ok||!json.versao_id||!Array.isArray(json.items)||!json.items.length)throw new Error(json.error||"A turma de origem não tem um horário publicado.");
-      const lookup=new Map(Object.entries(slotLookup).map(([key,id])=>[id,key]));
-      const subjects=new Set(aulas.map(a=>a.id));const next:Record<string,string|null>={};
-      for(const item of json.items){
-        const key=lookup.get(item.slot_id);
-        if(!key||!subjects.has(item.disciplina_id)||next[key])throw new Error("A distribuição da origem não é compatível com os tempos ou disciplinas desta turma.");
-        next[key]=item.disciplina_id;
+      let next:Record<string,string|null>;
+      if(revisionMode&&yearId)next=await copyTimetableDistribution({schoolId:escolaId,turmaId,yearId},sourceId,slotLookup,aulas.map(a=>a.id));
+      else{
+        const params=new URLSearchParams({turma_id:sourceId,ano_letivo_id:selectedTurma.ano_letivo_id});
+        const res=await fetch(`/api/escolas/${escolaId}/horarios/quadro?${params}`,{cache:"no-store"});
+        const json=await res.json().catch(()=>({}));
+        if(!res.ok||!json.ok||!json.versao_id||!Array.isArray(json.items)||!json.items.length)throw new Error(json.error||"A turma de origem não tem um horário publicado.");
+        next=mapCopiedDistribution(json.items,slotLookup,aulas.map(a=>a.id));
       }
-      // Copy only the distribution, not staff/room assignments of the other turma.
-      editGrid(next);setCopyOpen(false);setCopySource("");
-      success("Distribuição copiada", "Reveja o quadro e valide conflitos antes de publicar.");
+      editGrid(next,{scope:versionScope,rows:new Map()});setCopyOpen(false);
+      success("Distribuição copiada","Reveja e publique quando estiver pronto.");
     }catch(e){error(e instanceof Error?e.message:"Não foi possível copiar o horário.");}finally{setAutoScheduling(false);}
   };
   const undoGrid = () => {
@@ -1517,25 +1520,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               className="w-full min-w-0 rounded-xl border-border focus:border-amber focus:ring-amber text-foreground"
             />}          </div>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={downloadingPdf || horarioStatus !== "publicado" || !turmaId}
-              className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              <FileDown className="h-3 w-3" />
-              {downloadingPdf ? "Gerando PDF..." : "Baixar PDF"}
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              disabled={horarioStatus !== "publicado" || !turmaId}
-              className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted"
-            >
-              <Printer className="h-3 w-3" />
-              Abrir PDF para imprimir
-            </button>
-            <button type="button" disabled={isLoading||!versionReady||!aulas.length||!totalSlots||saving||publishing||validating||autoScheduling||!!turmaError||!!baseError} onClick={()=>setImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><FileSpreadsheet size={16}/> Importar Excel</button><button type="button" disabled={isLoading||!versionReady||!aulas.length||!totalSlots||!copyCandidates.length||saving||publishing||validating||autoScheduling||!online} onClick={()=>setCopyOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><Copy size={16}/> Copiar de outra turma</button><button type="button" disabled={isLoading||historyLoading||saving||publishing||validating||autoScheduling} onClick={()=>void openHistory()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><History size={16}/> Histórico</button><button type="button" disabled={!filledSlots||saving||publishing||validating||autoScheduling} onClick={handleClearQuadro} className="rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40">Limpar edição</button>
+            <TimetableEditingTools busy={saving||publishing||validating||autoScheduling||historyLoading||downloadingPdf} canEdit={versionReady&&!isLoading&&!baseError&&!turmaError&&!!aulas.length&&!!totalSlots}
+              canUndo={undoStack.length>0} canRedo={redoStack.length>0} canClear={filledSlots>0}
+              onUndo={undoGrid} onRedo={redoGrid} onClear={()=>void handleClearQuadro()} onImport={()=>setImportOpen(true)} onCopy={online?()=>setCopyOpen(true):undefined}
+              onHistory={()=>void openHistory()} onDownload={horarioStatus==="publicado"?()=>void handleDownloadPdf():undefined} onPrint={horarioStatus==="publicado"?handlePrint:undefined}/>
             {turmaId && horarioStatus==="publicado" && (hasSavedDraft||autoDraftDirty) && <span className="text-xs text-muted-foreground">PDF da versão publicada.</span>}
           </div>
         </div>
@@ -1557,7 +1545,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
-          <div className="mb-2 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
           <SchedulerBoard
             externalActions
             key={turmaId}
@@ -1825,11 +1812,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </div>
         </DialogContent>
       </Dialog>)}
-      {historyOpen && <Dialog open={historyOpen} onOpenChange={v=>{if(!v&&!historyLoading)setHistoryOpen(false)}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Histórico de versões</DialogTitle><DialogDescription>Consulte a publicação actual, versões arquivadas e rascunhos. Este histórico não restaura nem altera horários.</DialogDescription></DialogHeader>
-        {historyLoading?<p role="status" className="text-sm">A carregar versões…</p>:historyError?<p role="alert" className="text-sm text-red-700">{historyError}</p>:versionHistory.length===0?<p className="text-sm text-muted-foreground">Ainda não existem versões registadas.</p>:<div className="max-h-80 overflow-auto rounded-xl border border-border">{versionHistory.map(v=><div key={v.id} className="flex items-center justify-between gap-3 border-b border-border p-3 last:border-0"><div><p className="text-sm font-semibold">{v.status==="publicada"?"Publicação actual":v.status==="arquivada"?"Versão arquivada":"Rascunho"}{v.id===versaoId?" · Em edição":""}</p><p className="text-xs text-muted-foreground">{v.publicado_em?"Publicado em "+new Date(v.publicado_em).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):v.created_at?"Criado em "+new Date(v.created_at).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):"Data não indicada"}</p></div></div>)}</div>}
-        <DialogFooter><Button variant="outline" disabled={historyLoading} onClick={()=>setHistoryOpen(false)}>Fechar</Button></DialogFooter></DialogContent></Dialog>}
-      {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={editGrid} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
-      {copyOpen && <Dialog open={copyOpen} onOpenChange={v=>{if(!v&&!autoScheduling)setCopyOpen(false)}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Copiar distribuição de outra turma</DialogTitle><DialogDescription>Seleccione uma turma publicada da mesma classe, curso, turno e ano. A distribuição em edição será substituída. Nenhuma alteração será publicada.</DialogDescription></DialogHeader><label className="text-sm">Turma de origem<select value={copySource} onChange={e=>setCopySource(e.target.value)} className="mt-1 block w-full rounded-xl border border-border bg-card p-3"><option value="">Seleccione a turma</option>{copyCandidates.map(t=><option key={t.id} value={t.id}>{formatHorarioTurmaNome(t)}</option>)}</select></label><DialogFooter><Button variant="outline" disabled={autoScheduling} onClick={()=>setCopyOpen(false)}>Cancelar</Button><Button tone="gold" disabled={!copySource||autoScheduling} loading={autoScheduling} onClick={()=>void copyHorario()}>Copiar para edição</Button></DialogFooter></DialogContent></Dialog>}
+      {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={historyLoading} error={historyError} versions={versionHistory} sourceId={versaoId}/>}
+      {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={next=>editGrid(next,{scope:versionScope,rows:new Map()})} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
+      {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates.map(t=>({id:t.id,nome:formatHorarioTurmaNome(t)}))} busy={autoScheduling} onApply={id=>void copyHorario(id)}/>}
       {curriculoModalOpen && selectedTurma?.curso_id && (
         <Dialog open={curriculoModalOpen} onOpenChange={open=>{if(!open)setCurriculoModalOpen(false)}}><DialogContent closeButton={false} onEscapeKeyDown={event=>event.preventDefault()} onInteractOutside={event=>event.preventDefault()} className="max-h-[88vh] w-[92vw] max-w-3xl overflow-y-auto rounded-xl p-0"><DialogTitle className="sr-only">Configurar disciplina</DialogTitle><DialogDescription className="sr-only">Alterações de referência curricular</DialogDescription>
         <DisciplinaModal escolaId={escolaId ?? undefined}
