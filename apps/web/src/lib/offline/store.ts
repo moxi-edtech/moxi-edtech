@@ -1,4 +1,4 @@
-import { ATTENDANCE_TYPE, type AttendanceScope, type AttendanceStatus } from "./attendance";
+import { ATTENDANCE_TYPE, sameAttendanceScope, type AttendanceScope, type AttendanceStatus } from "./attendance";
 import type { Json } from "~types/supabase";
 
 const DB_NAME = "klasse-offline";
@@ -23,6 +23,8 @@ export type OfflineQueueItem = {
   type: string;
   createdAt: string;
   attendanceScope?: AttendanceScope;
+  syncAttemptId?: string;
+  syncLeaseUntil?: number;
 
   // V2 Fields
   mutationId: string | null;
@@ -121,16 +123,16 @@ export async function enqueueAction(item: OfflineQueueItem) {
 
 // One immutable pending submission per attendance context. IndexedDB add is
 // atomic across tabs; a second click cannot overwrite an in-flight operation.
-export type AttendanceDraft = { revision: string; marks: Record<string, AttendanceStatus> };
+export type AttendanceDraft = { revision: string; baseVersion?: string; marks: Record<string, AttendanceStatus> };
 const attendanceDraftKey = (id: string) => "draft:" + id;
 export async function readAttendanceDraft(id: string): Promise<AttendanceDraft | null> {
   const record = await withStore<SnapshotRecord<AttendanceDraft> | undefined>(SNAPSHOT_STORE, "readonly", store => store.get(attendanceDraftKey(id)));
   return record?.payload ?? null;
 }
 // Compare-and-set keeps two tabs from silently overwriting each other's draft.
-export async function writeAttendanceDraft(id: string, expectedRevision: string | null, marks: Record<string, AttendanceStatus>): Promise<AttendanceDraft> {
+export async function writeAttendanceDraft(id: string, expectedRevision: string | null, marks: Record<string, AttendanceStatus>, baseVersion?: string, preservePrevious = false): Promise<AttendanceDraft> {
   const db = await openDb();
-  const draft = { revision: crypto.randomUUID(), marks };
+  const draft = { revision: crypto.randomUUID(), marks, baseVersion };
   return new Promise((resolve, reject) => {
     const tx = db.transaction([SNAPSHOT_STORE, QUEUE_STORE], "readwrite");
     const snapshots = tx.objectStore(SNAPSHOT_STORE);
@@ -141,6 +143,7 @@ export async function writeAttendanceDraft(id: string, expectedRevision: string 
       const current = snapshots.get(attendanceDraftKey(id));
       current.onsuccess = () => {
         if ((current.result?.payload?.revision ?? null) !== expectedRevision) { conflict = true; tx.abort(); return; }
+        if (preservePrevious && current.result?.payload) snapshots.put({ key: "archive:"+id+":"+current.result.payload.revision, payload: current.result.payload, updatedAt: new Date().toISOString() });
         snapshots.put({ key: attendanceDraftKey(id), payload: draft, updatedAt: new Date().toISOString() });
       };
     };
@@ -168,6 +171,41 @@ export async function addAttendanceAction(item: OfflineQueueItem, expectedRevisi
 export async function readAttendanceAction(id: string): Promise<OfflineQueueItem | null> {
   return (await withStore<OfflineQueueItem | undefined>(QUEUE_STORE, "readonly", store => store.get(id))) ?? null;
 }
+// Lease acquisition and completion are fenced by a unique attempt token.
+// A suspended tab can never overwrite a receipt from a newer attempt.
+export async function claimAttendanceAttempt(id: string, scope: AttendanceScope, mutation: string): Promise<OfflineQueueItem | null> {
+  const db = await openDb();
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction(QUEUE_STORE,"readwrite"), store = tx.objectStore(QUEUE_STORE);
+    let claimed: OfflineQueueItem | null = null;
+    const req = store.get(id);
+    req.onsuccess = () => {
+      const item = req.result as OfflineQueueItem | undefined;
+      const now = Date.now();
+      if (!item || item.type !== ATTENDANCE_TYPE || !sameAttendanceScope(item.attendanceScope,scope) || item.headers["idempotency-key"] !== mutation ||
+          !["pending","syncing"].includes(item.status) || (item.nextRetryAt && Date.parse(item.nextRetryAt)>now) ||
+          (item.status === "syncing" && (item.syncLeaseUntil ?? 0)>now)) return;
+      claimed = {...item,status:"syncing",lastAttemptAt:new Date(now).toISOString(),syncAttemptId:crypto.randomUUID(),syncLeaseUntil:now+120000};
+      store.put(claimed);
+    };
+    tx.oncomplete=()=>{db.close();resolve(claimed);};
+    tx.onabort=()=>{db.close();reject(tx.error??new Error("Não foi possível reservar a sincronização."));};
+  });
+}
+export async function finishAttendanceAttempt(item: OfflineQueueItem): Promise<void> {
+  const db=await openDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(QUEUE_STORE,"readwrite"),store=tx.objectStore(QUEUE_STORE),req=store.get(item.id);
+    req.onsuccess=()=>{
+      const current=req.result as OfflineQueueItem|undefined;
+      if(current?.status==="syncing" && item.syncAttemptId && current.syncAttemptId===item.syncAttemptId && current.headers["idempotency-key"]===item.headers["idempotency-key"]) {
+        store.put({...item,syncAttemptId:undefined,syncLeaseUntil:undefined});
+      }
+    };
+    tx.oncomplete=()=>{db.close();resolve();};
+    tx.onabort=()=>{db.close();reject(tx.error??new Error("Falha ao confirmar sincronização."));};
+  });
+}
 export async function retryAttendanceAction(id: string) {
   const db = await openDb();
   return new Promise<void>((resolve, reject) => {
@@ -182,6 +220,25 @@ export async function retryAttendanceAction(id: string) {
     };
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Não foi possível retomar a sincronização.")); };
+  });
+}
+export async function reviewAttendanceConflict(id: string, expectedMutation: string, baseVersion: string, marks: Record<string, AttendanceStatus>): Promise<AttendanceDraft> {
+  const db = await openDb();
+  const draft = { revision: crypto.randomUUID(), baseVersion, marks };
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([QUEUE_STORE,SNAPSHOT_STORE], "readwrite");
+    const queue = tx.objectStore(QUEUE_STORE);
+    const snapshots = tx.objectStore(SNAPSHOT_STORE);
+    const request = queue.get(id);
+    request.onsuccess = () => {
+      const item = request.result as OfflineQueueItem | undefined;
+      if (!item || item.status !== "conflict" || item.headers["idempotency-key"] !== expectedMutation) { tx.abort(); return; }
+      snapshots.put({key:"archive:"+id+":"+expectedMutation,payload:item,updatedAt:new Date().toISOString()});
+      snapshots.put({key:attendanceDraftKey(id),payload:draft,updatedAt:new Date().toISOString()});
+      queue.delete(id);
+    };
+    tx.oncomplete = () => { db.close(); resolve(draft); };
+    tx.onabort = () => { db.close(); reject(new Error("A operação local mudou. Volte a consultar a chamada.")); };
   });
 }
 export async function acknowledgeAttendanceReceipt(id: string) {

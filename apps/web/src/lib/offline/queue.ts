@@ -1,5 +1,5 @@
 import { ATTENDANCE_TYPE, sameAttendanceScope, type AttendanceScope } from "./attendance";
-import { addAttendanceAction, enqueueAction, listActions, removeAction, type OfflineQueueItem } from "./store";
+import { addAttendanceAction, claimAttendanceAttempt, finishAttendanceAttempt, enqueueAction, listActions, removeAction, type OfflineQueueItem } from "./store";
 
 function createId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -55,10 +55,10 @@ let activeSync: Promise<void> | null = null;
 export function processOfflineQueue() {
   if (activeSync) return activeSync;
   activeSync = (async () => {
-    // No unsafe cross-tab fallback for attendance on browsers without Web Locks.
+    // Prefer Web Locks; the transactional IndexedDB lease also fences old browsers.
     if (typeof navigator !== "undefined" && navigator.locks) {
       await navigator.locks.request("klasse-offline-sync", { ifAvailable: true }, async lock => { if (lock) await syncQueue(true); });
-    } else await syncQueue(false);
+    } else await syncQueue(true);
   })().finally(() => { activeSync = null; });
   return activeSync;
 }
@@ -89,11 +89,18 @@ async function syncQueue(attendanceAllowed: boolean) {
 
   const ordered = [...eligible].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-  for (const item of ordered) {
-    // 1. Mark as syncing
-    item.status = "syncing";
-    item.lastAttemptAt = new Date().toISOString();
-    await enqueueAction(item);
+  for (const candidate of ordered) {
+    const isAttendance = candidate.type === ATTENDANCE_TYPE;
+    const item = isAttendance
+      ? attendanceScope ? await claimAttendanceAttempt(candidate.id,attendanceScope,candidate.headers["idempotency-key"]) : null
+      : candidate;
+    if (!item) continue;
+    const persist = isAttendance ? finishAttendanceAttempt : enqueueAction;
+    if (!isAttendance) {
+      item.status = "syncing";
+      item.lastAttemptAt = new Date().toISOString();
+      await enqueueAction(item);
+    }
 
     try {
       const res = await fetch(item.url, {
@@ -107,13 +114,13 @@ async function syncQueue(attendanceAllowed: boolean) {
           const result = await res.json().catch(() => null);
           if (!result?.ok) throw new Error("Confirmação de sincronização inválida.");
           // Keep the verified context and marks locally until correction or logout.
-          await enqueueAction({ ...item, status: "synced", lastError: null });
+          await persist({ ...item, status: "synced", lastError: null });
         } else await removeAction(item.id);
       } else if (item.type === ATTENDANCE_TYPE && (res.status === 401 || res.status === 403)) {
         // Account/school may have changed between scope verification and POST.
         item.status = res.status === 401 ? "pending" : "conflict";
         item.lastError = "A sessão ou a atribuição da chamada mudou.";
-        await enqueueAction(item);
+        await persist(item);
         continue;
       } else if (res.status === 409) {
         // 409 Conflict - Stop processing queue to prevent out-of-order execution and wait for resolution
@@ -125,24 +132,24 @@ async function syncQueue(attendanceAllowed: boolean) {
         } catch {
           item.conflictData = { message: "Erro 409: Conflito no servidor" };
         }
-        await enqueueAction(item);
+        await persist(item);
         if (item.type === ATTENDANCE_TYPE) continue;
         break;
       } else {
         // Server or other error (5xx, 400, etc.)
-        await handleRetry(item, `Erro de requisição: Código ${res.status}`);
+        await handleRetry(item, `Erro de requisição: Código ${res.status}`,persist);
         break;
       }
     } catch (err) {
       // Network failure or fetch exception
       const errorMessage = err instanceof Error ? err.message : "Falha na conexão de rede";
-      await handleRetry(item, errorMessage);
+      await handleRetry(item, errorMessage,persist);
       break;
     }
   }
 }
 
-async function handleRetry(item: OfflineQueueItem, errorMessage: string) {
+async function handleRetry(item: OfflineQueueItem, errorMessage: string, persist: (item:OfflineQueueItem)=>Promise<void>) {
   item.retryCount += 1;
   item.lastError = errorMessage;
 
@@ -158,5 +165,5 @@ async function handleRetry(item: OfflineQueueItem, errorMessage: string) {
     item.nextRetryAt = nextRetry.toISOString();
   }
 
-  await enqueueAction(item);
+  await persist(item);
 }

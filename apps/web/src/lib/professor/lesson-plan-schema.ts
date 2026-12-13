@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const PlanSchema = z.object({
   id: z.string().uuid().optional(),
+  expected_updated_at: z.string().datetime({offset:true}).optional(),
   turma_id: z.string().uuid("Selecione uma turma válida."),
   disciplina_id: z.string().uuid("Selecione uma disciplina válida."),
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data válida."),

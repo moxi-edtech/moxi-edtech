@@ -33,6 +33,8 @@ DECLARE
  v_rows jsonb; v_normalized jsonb; v_key text; v_hash text; v_receipt jsonb; v_result jsonb;
  v_expected integer; v_distinct integer; v_roster integer; v_matched integer; v_inserted integer; v_updated integer;
  v_eligible uuid[];
+ v_mode text:=coalesce(p_presencas->>'mode','write');
+ v_base text; v_day_key text; v_day_revision text; v_official jsonb; v_closed boolean;
  v_scope constant text:='professor_attendance_atomic_v1';
 BEGIN
  IF v_actor IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
@@ -41,6 +43,11 @@ BEGIN
  THEN RAISE EXCEPTION 'ATTENDANCE_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
  IF p_turma_id IS NULL OR p_disciplina_id IS NULL OR p_data IS NULL THEN
  RAISE EXCEPTION 'ATTENDANCE_CONTEXT_INVALID' USING ERRCODE='22023'; END IF;
+ IF v_mode NOT IN ('write','snapshot','receipt') OR (v_mode<>'write' AND NOT v_portal) THEN
+  RAISE EXCEPTION 'ATTENDANCE_MODE_INVALID' USING ERRCODE='22023'; END IF;
+ IF v_portal AND (p_presencas->>'actor_id')::uuid IS DISTINCT FROM v_actor THEN
+  RAISE EXCEPTION 'ATTENDANCE_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
+ IF v_mode<>'snapshot' THEN
  v_rows:=CASE WHEN v_portal THEN p_presencas->'presencas' ELSE p_presencas END;
  IF jsonb_typeof(v_rows) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'ATTENDANCE_PAYLOAD_INVALID' USING ERRCODE='22023'; END IF;
  IF jsonb_array_length(v_rows) NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION 'ATTENDANCE_PAYLOAD_INVALID' USING ERRCODE='22023'; END IF;
@@ -51,6 +58,25 @@ BEGIN
  SELECT count(*),count(DISTINCT r.aluno_id),jsonb_agg(jsonb_build_object('aluno_id',r.aluno_id,'status',r.status) ORDER BY r.aluno_id)
  INTO v_expected,v_distinct,v_normalized FROM jsonb_to_recordset(v_rows) r(aluno_id uuid,status text);
  IF v_expected<>v_distinct THEN RAISE EXCEPTION 'ATTENDANCE_DUPLICATE_STUDENT' USING ERRCODE='22023'; END IF;
+ IF v_portal THEN
+  IF length(coalesce(p_presencas->>'mutation_id','')) NOT BETWEEN 1 AND 200
+  OR coalesce(p_presencas->>'base_version','') !~ '^[a-f0-9]{64}$'
+  THEN RAISE EXCEPTION 'ATTENDANCE_BASE_REQUIRED' USING ERRCODE='22023'; END IF;
+  v_key:='mutation:'||v_actor::text||':'||(p_presencas->>'mutation_id');
+  -- Bind the original request, not the current academic state. A receipt is
+  -- readable by its live actor even after closure, but never grants a new write.
+  v_hash:=encode(sha256(convert_to(jsonb_build_array(v_school,v_actor,p_presencas->>'professor_id',p_presencas->>'ano_letivo_id',p_turma_id,coalesce(p_presencas->>'requested_disciplina_id',p_disciplina_id::text),p_data,p_presencas->>'base_version',v_normalized)::text,'UTF8')),'hex');
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_scope||':'||v_school::text||':'||v_key,0));
+  SELECT result INTO v_receipt FROM public.idempotency_keys WHERE escola_id=v_school AND scope=v_scope AND key=v_key;
+  IF FOUND THEN
+   IF v_receipt->>'hash' IS DISTINCT FROM v_hash OR v_receipt->'response' IS NULL
+   THEN RAISE EXCEPTION 'ATTENDANCE_MUTATION_CONFLICT' USING ERRCODE='40001'; END IF;
+   RETURN (v_receipt->'response')||jsonb_build_object('replayed',true);
+  END IF;
+  IF v_mode='receipt' THEN RETURN jsonb_build_object('found',false); END IF;
+ END IF;
+ END IF;
+
 
  -- Scope the exact canonical published offering; reject ambiguous offerings.
  BEGIN
@@ -72,22 +98,10 @@ BEGIN
   THEN RAISE EXCEPTION 'ATTENDANCE_TEACHER_DENIED' USING ERRCODE='42501'; END IF;
  END IF;
  IF v_portal THEN
-  IF (p_presencas->>'actor_id')::uuid IS DISTINCT FROM v_actor
-  OR (p_presencas->>'professor_id')::uuid IS DISTINCT FROM v_professor
+  IF (p_presencas->>'professor_id')::uuid IS DISTINCT FROM v_professor
   OR (p_presencas->>'ano_letivo_id')::uuid IS DISTINCT FROM v_year
   OR (p_presencas->>'turma_disciplina_id')::uuid IS DISTINCT FROM v_td
-  OR length(coalesce(p_presencas->>'mutation_id','')) NOT BETWEEN 1 AND 200
   THEN RAISE EXCEPTION 'ATTENDANCE_CONTEXT_CHANGED' USING ERRCODE='42501'; END IF;
-  v_key:=v_actor::text||':'||(p_presencas->>'mutation_id');
-  v_hash:=encode(sha256(convert_to(jsonb_build_array(v_school,v_actor,v_professor,v_year,v_td,p_data,p_presencas->>'periodo_letivo_id',v_normalized)::text,'UTF8')),'hex');
-  -- Transaction-scoped lock and protected receipt: same mutation has one effect.
-  PERFORM pg_advisory_xact_lock(hashtextextended(v_scope||':'||v_school::text||':'||v_key,0));
-  SELECT result INTO v_receipt FROM public.idempotency_keys WHERE escola_id=v_school AND scope=v_scope AND key=v_key;
-  IF FOUND THEN
-   IF v_receipt->>'hash' IS DISTINCT FROM v_hash OR v_receipt->'response' IS NULL
-   THEN RAISE EXCEPTION 'ATTENDANCE_MUTATION_CONFLICT' USING ERRCODE='40001'; END IF;
-   RETURN (v_receipt->'response')||jsonb_build_object('replayed',true);
-  END IF;
  END IF;
 
  BEGIN
@@ -110,27 +124,44 @@ BEGIN
  THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CHANGED' USING ERRCODE='40001'; END IF;
  -- Serialize this canonical writer for a daily occurrence.
  PERFORM pg_advisory_xact_lock(hashtextextended('attendance-day:'||v_school::text||':'||v_td::text||':'||p_data::text,0));
- IF EXISTS(SELECT 1 FROM public.frequencia_status_periodo f WHERE f.escola_id=v_school AND f.turma_id=p_turma_id AND f.periodo_letivo_id=v_period)
- THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CLOSED' USING ERRCODE='40001'; END IF;
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended('attendance-period:'||v_school::text||':'||p_turma_id::text||':'||v_period::text,0));
+ v_closed:=EXISTS(SELECT 1 FROM public.frequencia_status_periodo f WHERE f.escola_id=v_school AND f.turma_id=p_turma_id AND f.periodo_letivo_id=v_period);
+ IF v_closed AND v_mode<>'snapshot' THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CLOSED' USING ERRCODE='40001'; END IF;
  SELECT array_agg(m.id ORDER BY m.id),count(*) INTO v_eligible,v_roster
  FROM public.matriculas m
  WHERE m.escola_id=v_school AND m.turma_id=p_turma_id AND m.session_id=v_year
  AND m.ativo AND m.status IN ('ativo','ativa','active')
  AND internal.matricula_curricular_eligible_v1(v_school,m.id,v_td);
+ BEGIN
+  SELECT a.id INTO STRICT v_aula FROM public.aulas a
+  WHERE a.escola_id=v_school AND a.turma_disciplina_id=v_td AND a.data=p_data
+  FOR UPDATE;
+ EXCEPTION WHEN no_data_found THEN v_aula:=NULL;
+ WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_LESSON_AMBIGUOUS' USING ERRCODE='40001'; END;
+
+ v_day_key:='day:'||v_td::text||':'||p_data::text;
+ SELECT result->>'revision' INTO v_day_revision FROM public.idempotency_keys WHERE escola_id=v_school AND scope=v_scope AND key=v_day_key;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('matricula_id',f.matricula_id,'status',f.status) ORDER BY f.matricula_id),'[]'::jsonb)
+ INTO v_official FROM public.frequencias f WHERE f.escola_id=v_school AND f.aula_id=v_aula AND f.data=p_data;
+ v_base:=encode(sha256(convert_to(jsonb_build_array(v_td,v_period,v_aula,v_eligible,v_official,v_day_revision)::text,'UTF8')),'hex');
+ IF v_mode='snapshot' THEN
+  RETURN jsonb_build_object('ok',true,'base_version',v_base,'closed',v_closed,'marks',
+    coalesce((SELECT jsonb_object_agg(m.aluno_id,f.status) FROM public.frequencias f JOIN public.matriculas m ON m.id=f.matricula_id
+    WHERE f.escola_id=v_school AND f.aula_id=v_aula AND f.data=p_data AND m.id=ANY(v_eligible)),'{}'::jsonb));
+ END IF;
+ IF v_portal AND p_presencas->>'base_version' IS DISTINCT FROM v_base THEN
+  RAISE EXCEPTION 'ATTENDANCE_VERSION_CONFLICT' USING ERRCODE='40001'; END IF;
  SELECT count(*) INTO v_matched FROM public.matriculas m JOIN jsonb_to_recordset(v_normalized) r(aluno_id uuid,status text) ON r.aluno_id=m.aluno_id
  WHERE m.id=ANY(v_eligible);
  IF v_matched<>v_expected OR (v_portal AND v_roster<>v_expected)
  OR EXISTS(SELECT 1 FROM public.matriculas m WHERE m.id=ANY(v_eligible) GROUP BY m.aluno_id HAVING count(*)>1)
  THEN RAISE EXCEPTION 'ATTENDANCE_ROSTER_CHANGED' USING ERRCODE='40001'; END IF;
 
- BEGIN
-  SELECT a.id INTO STRICT v_aula FROM public.aulas a
-  WHERE a.escola_id=v_school AND a.turma_disciplina_id=v_td AND a.data=p_data
-  FOR UPDATE;
- EXCEPTION WHEN no_data_found THEN
+
+ IF v_aula IS NULL THEN
   INSERT INTO public.aulas(escola_id,turma_disciplina_id,data,created_by,professor_id)
   VALUES(v_school,v_td,p_data,v_actor,v_professor) RETURNING id INTO v_aula;
- WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_LESSON_AMBIGUOUS' USING ERRCODE='40001'; END;
+ END IF;
 
  WITH written AS (
   INSERT INTO public.frequencias(escola_id,matricula_id,data,aula_id,status,periodo_letivo_id)
@@ -144,6 +175,10 @@ BEGIN
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,portal,details)
  VALUES(v_school,v_actor,'FREQUENCIA_UPSERT_BATCH','frequencias','professor',
  jsonb_build_object('aula_id',v_aula,'turma_id',p_turma_id,'disciplina_id',p_disciplina_id,'data',p_data,'inserted_count',v_inserted,'updated_count',v_updated));
+ -- Each canonical write changes the version, including legacy partial writes.
+ INSERT INTO public.idempotency_keys(escola_id,scope,key,result)
+ VALUES(v_school,v_scope,v_day_key,jsonb_build_object('revision',gen_random_uuid()))
+ ON CONFLICT(escola_id,scope,key) DO UPDATE SET result=EXCLUDED.result;
  v_result:=jsonb_build_object('ok',true,'inserted',v_inserted,'updated',v_updated,'replayed',false);
  IF v_portal THEN
   INSERT INTO public.idempotency_keys(escola_id,scope,key,result)

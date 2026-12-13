@@ -22,10 +22,11 @@ const Body = z.object({
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ISO date yyyy-mm-dd
   presencas: z.array(z.object({ aluno_id: z.string().uuid(), status: z.enum(['presente','falta','atraso']) })).min(1).max(1000),
   ano_letivo_id: z.string().uuid(),
+  base_version: z.string().regex(/^[a-f0-9]{64}$/),
 })
 
 // Scope verification is independent of queued client payloads. Never cache.
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const supabase = await supabaseServerTyped<Database>()
     const { data: auth } = await supabase.auth.getUser()
@@ -33,8 +34,21 @@ export async function GET() {
     const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, operation: 'WRITE' })
     const { data: professor, error } = await supabase.from('professores').select('id').eq('escola_id', context.escolaId).eq('profile_id', auth.user.id).maybeSingle()
     if (error || !professor?.id) return NextResponse.json({ ok: false }, { status: 403 })
+    const params = new URL(req.url).searchParams
+    const turmaId = params.get('turma_id'), disciplinaId = params.get('disciplina_id'), day = params.get('data')
+    if (turmaId || disciplinaId || day) {
+      const parsed = z.object({ turmaId: z.string().uuid(), disciplinaId: z.string().uuid(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), year: z.string().uuid() }).safeParse({ turmaId, disciplinaId, day, year: params.get('ano_letivo_id') })
+      if (!parsed.success || parsed.data.year !== context.anoLetivoId) return NextResponse.json({ ok:false, error:'Contexto inválido.' }, { status:409 })
+      const assignment = await resolveProfessorAcademicContext({supabase, escolaId: context.escolaId, userId: auth.user.id, turmaId: parsed.data.turmaId, disciplinaId: parsed.data.disciplinaId, anoLetivoId: context.anoLetivoId, requireActiveYear:true, allowAssessmentSubject:true})
+      if (!assignment || assignment.professorId !== professor.id) return NextResponse.json({ok:false,error:'Sem atribuição.'},{status:403})
+      const periods = await readVerifiedAcademicTrimesters(supabase,{escolaId:context.escolaId,anoLetivoId:context.anoLetivoId,yearBase:Number(context.anoLetivoLabel.split('/')[0])})
+      const period = verifiedTrimesterForDate(periods,parsed.data.day)
+      const {data,error} = await supabase.rpc('upsert_frequencias_batch',{p_escola_id:context.escolaId,p_turma_id:parsed.data.turmaId,p_disciplina_id:assignment.disciplinaId,p_data:parsed.data.day,p_presencas:{mode:'snapshot',actor_id:auth.user.id,professor_id:professor.id,ano_letivo_id:context.anoLetivoId,turma_disciplina_id:assignment.turmaDisciplinaId,periodo_letivo_id:period.id}})
+      if (error) return NextResponse.json({ok:false,error:error.message},{status:error.code==='42501'?403:409})
+      return NextResponse.json({ok:true,snapshot:data,scope:{actorId:auth.user.id,escolaId:context.escolaId,professorId:professor.id,anoLetivoId:context.anoLetivoId}},{headers:{'Cache-Control':'no-store'}})
+    }
     return NextResponse.json({ ok: true, scope: { actorId: auth.user.id, escolaId: context.escolaId, professorId: professor.id, anoLetivoId: context.anoLetivoId } }, { headers: { 'Cache-Control': 'no-store' } })
-  } catch { return NextResponse.json({ ok: false }, { status: 403 }) }
+  } catch (cause) { return NextResponse.json({ ok: false, error: cause instanceof Error ? cause.message : 'Consulta indisponível.' }, { status: cause instanceof CanonicalPeriodReadError ? cause.status : 403 }) }
 }
 
 export async function POST(req: Request) {
@@ -63,6 +77,17 @@ export async function POST(req: Request) {
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
 
     if (body.escola_id !== escolaId) return NextResponse.json({ ok: false, error: 'Contexto da escola alterado.' }, { status: 403 })
+
+    // Recover an already committed receipt before write-only guards. No new
+    // write is permitted by this read-only mode.
+    const receipt = await supabase.rpc('upsert_frequencias_batch', {
+      p_escola_id: escolaId, p_turma_id: body.turma_id, p_disciplina_id: body.disciplina_id, p_data: body.data,
+      p_presencas: { mode:'receipt', mutation_id:idempotencyKey, actor_id:user.id, professor_id:body.professor_id, ano_letivo_id:body.ano_letivo_id, requested_disciplina_id:body.disciplina_id, base_version:body.base_version, presencas:body.presencas },
+    })
+    if (receipt.error) return NextResponse.json({ok:false,error:receipt.error.message},{status:receipt.error.code==='40001'?409:receipt.error.code==='42501'?403:500})
+    const prior = receipt.data as {ok?:boolean;replayed?:boolean;found?:boolean;inserted?:number;updated?:number} | null
+    if (prior?.ok && prior.replayed && (prior.inserted ?? 0)+(prior.updated ?? 0)===body.presencas.length) return NextResponse.json({ok:true,data:prior})
+    if (prior?.found !== false) return NextResponse.json({ok:false,error:'Contrato de recibos indisponível.'},{status:409})
 
     // Validação de contexto académico para escrita (P0 - Frequências)
     let academicContext
@@ -131,25 +156,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Turma sem curso/classe associada.' }, { status: 400 })
     }
 
-    const anoLetivoId = academicContext.anoLetivoId
-
-    if (anoLetivoId) {
-      if (verifiedPeriod?.id) {
-        const { data: closed } = await supabase
-          .from('frequencia_status_periodo')
-          .select('id')
-          .eq('escola_id', escolaId)
-          .eq('turma_id', body.turma_id)
-          .eq('periodo_letivo_id', verifiedPeriod.id)
-          .limit(1)
-          .maybeSingle()
-
-        if (closed) {
-          return NextResponse.json({ ok: false, error: 'Período fechado para frequência.' }, { status: 409 })
-        }
-      }
-    }
-
     const canonicalDisciplinaId = assignment.disciplinaId
 
     // A maior parte da lógica de validação foi movida para a RPC `upsert_frequencias_batch`.
@@ -164,7 +170,7 @@ export async function POST(req: Request) {
       p_presencas: {
         mutation_id: idempotencyKey, actor_id: user.id, professor_id: assignment.professorId,
         ano_letivo_id: academicContext.anoLetivoId, turma_disciplina_id: assignment.turmaDisciplinaId,
-        periodo_letivo_id: verifiedPeriod.id, presencas: body.presencas,
+        periodo_letivo_id: verifiedPeriod.id, requested_disciplina_id:body.disciplina_id, base_version:body.base_version, presencas: body.presencas,
       },
     });
 

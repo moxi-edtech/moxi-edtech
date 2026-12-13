@@ -47,12 +47,13 @@ export async function POST(req: Request) {
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   const parsed = PlanSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Verifique os campos assinalados no plano.", fieldErrors: parsed.error.flatten().fieldErrors }, { status: 400 });
+  if (parsed.data.id && !parsed.data.expected_updated_at) return NextResponse.json({ ok:false,error:"Reabra o plano antes de editar." },{status:409});
   const context = await getContext(supabase, auth.user.id, parsed.data.turma_id, parsed.data.disciplina_id);
   if (context.error) return context.error;
   const { escolaId, professorId, turmaDisciplinaId } = context;
-  const payload = { escola_id: escolaId, aula_id: parsed.data.aula_id ?? null, turma_disciplina_id: turmaDisciplinaId, professor_id: professorId, data: parsed.data.data, status: parsed.data.status, ...Object.fromEntries(Object.entries(parsed.data).filter(([key]) => !["id", "turma_id", "disciplina_id", "aula_id", "data", "status"].includes(key))), created_by: auth.user.id, updated_at: new Date().toISOString(), submitted_at: parsed.data.status === "enviado" ? new Date().toISOString() : null };
+  const payload = { escola_id: escolaId, aula_id: parsed.data.aula_id ?? null, turma_disciplina_id: turmaDisciplinaId, professor_id: professorId, data: parsed.data.data, status: parsed.data.status, ...Object.fromEntries(Object.entries(parsed.data).filter(([key]) => !["id", "expected_updated_at", "turma_id", "disciplina_id", "aula_id", "data", "status"].includes(key))), created_by: auth.user.id, updated_at: new Date().toISOString(), submitted_at: parsed.data.status === "enviado" ? new Date().toISOString() : null };
   const query = parsed.data.id
-    ? supabase.from("planos_aula").update(payload).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("professor_id", professorId).in("status", ["rascunho", "devolvido"]).select("*").maybeSingle()
+    ? supabase.from("planos_aula").update(payload).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("professor_id", professorId).in("status", ["rascunho", "devolvido"]).eq("updated_at", parsed.data.expected_updated_at!).select("*").maybeSingle()
     : supabase.from("planos_aula").insert(payload).select("*").single();
   const { data, error } = await query;
   if (error?.code === "23505") return NextResponse.json({ ok: false, error: "Já existe um plano para esta turma, disciplina e data. Consulte Os meus planos antes de continuar." }, { status: 409 });

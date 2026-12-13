@@ -2,7 +2,7 @@ import { createServer } from 'node:http';import { readFileSync,writeFileSync,mkd
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
 const buildDir=mkdtempSync(join(tmpdir(),'klasse-attendance-bundle-'));
 const base=join(root,'apps/web/src/lib/offline');
-const imports=`import { readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData } from ${JSON.stringify(join(base,'store'))};\nimport { attendanceContextKey } from ${JSON.stringify(join(base,'attendance'))};\nimport { enqueueOfflineAction,processOfflineQueue } from ${JSON.stringify(join(base,'queue'))};\nObject.assign(window,{attendanceTest:{readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,attendanceContextKey,enqueueOfflineAction,processOfflineQueue}});`;
+const imports=`import { readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,claimAttendanceAttempt,finishAttendanceAttempt } from ${JSON.stringify(join(base,'store'))};\nimport { attendanceContextKey } from ${JSON.stringify(join(base,'attendance'))};\nimport { enqueueOfflineAction,processOfflineQueue } from ${JSON.stringify(join(base,'queue'))};\nObject.assign(window,{attendanceTest:{readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,claimAttendanceAttempt,finishAttendanceAttempt,attendanceContextKey,enqueueOfflineAction,processOfflineQueue}});`;
 writeFileSync(join(buildDir,'entry.ts'),imports);
 execFileSync(process.env.ESBUILD_BIN||join(root,'node_modules/.bin/esbuild'),[join(buildDir,'entry.ts'),'--bundle','--platform=browser','--outfile='+join(buildDir,'bundle.js')],{stdio:'inherit'});
 const scope={actorId:'a',escolaId:'s',professorId:'p',anoLetivoId:'y'},wrong={...scope,actorId:'b'};let active=scope,posts=0;
@@ -28,5 +28,22 @@ active=wrong;await Promise.all([a.run('attendanceTest.processOfflineQueue()'),b.
 active=scope;await Promise.all([a.run('attendanceTest.processOfflineQueue()'),b.run('attendanceTest.processOfflineQueue()')]);assert(posts===1,'Web Locks permit one replay across tabs');
 assert((await a.run('attendanceTest.readAttendanceAction('+k+')')).status==='synced','server receipt persisted');
 const c=await page();assert((await c.run('attendanceTest.readAttendanceAction('+k+')')).status==='synced','receipt recovered by reopened page');
+// Disable Web Locks in both pages to exercise the real fallback.
+await Promise.all([a.run('Object.defineProperty(navigator,"locks",{value:undefined,configurable:true})'),b.run('Object.defineProperty(navigator,"locks",{value:undefined,configurable:true})')]);
+const key2=await a.run('attendanceTest.attendanceContextKey('+JSON.stringify({...scope,turmaId:'t',disciplinaId:'d',data:'2026-12-15'})+')'), k2=JSON.stringify(key2);
+const request2={...request,attendanceContextId:key2,expectedDraftRevision:null,headers:{...request.headers,'idempotency-key':'two'}};
+await a.run('attendanceTest.enqueueOfflineAction('+JSON.stringify(request2)+')');
+await Promise.all([a.run('attendanceTest.processOfflineQueue()'),b.run('attendanceTest.processOfflineQueue()')]);
+assert(posts===2,'IndexedDB fallback reserves one attempt without Web Locks');
+assert((await b.run('attendanceTest.readAttendanceAction('+k2+')')).status==='synced','fallback receipt persisted');
+const key3=await a.run('attendanceTest.attendanceContextKey('+JSON.stringify({...scope,turmaId:'t',disciplinaId:'d',data:'2026-12-16'})+')'), k3=JSON.stringify(key3);
+await a.run('attendanceTest.enqueueOfflineAction('+JSON.stringify({...request2,attendanceContextId:key3,headers:{...request.headers,'idempotency-key':'three'}})+')');
+const claim='attendanceTest.claimAttendanceAttempt('+k3+','+JSON.stringify(scope)+',"three")';
+const old=await a.run(claim);
+const newer=await b.run('(async()=>{const now=Date.now;Date.now=()=>now()+121000;try{return await '+claim+'}finally{Date.now=now}})()');
+assert(old.syncAttemptId!==newer.syncAttemptId,'expired lease permits a new fenced attempt');
+await b.run('attendanceTest.finishAttendanceAttempt('+JSON.stringify({...newer,status:'synced'})+')');
+await a.run('attendanceTest.finishAttendanceAttempt('+JSON.stringify({...old,status:'failed'})+')');
+assert((await a.run('attendanceTest.readAttendanceAction('+k3+')')).status==='synced','stale attempt cannot overwrite new receipt');
 a.ws.close();b.ws.close();c.ws.close();
 }finally{chrome.kill();server.close();setTimeout(()=>{try{rmSync(dir,{recursive:true,force:true});rmSync(buildDir,{recursive:true,force:true})}catch{}},500)}

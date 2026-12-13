@@ -24,3 +24,8 @@ wait "$first"; wait "$second"
 test "$(grep -h '^decisions=' "$tmp/approve.log" "$tmp/return.log" | sort | paste -sd, -)" = 'decisions=0,decisions=1'
 echo 'PASS: competing reviewers commit exactly one decision'
 echo 'PASS: lesson-plan lifecycle, role isolation, review, immutable approval, replay guard'
+
+"${sql[@]}" -f "$root/supabase/ops/tests/professor_lesson_plan_private_read.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/professor_lesson_plan_private_read.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/professor_lesson_plan_private_read_assertions.sql"
+echo 'PASS: raw plan privacy and published student projection'

@@ -41,3 +41,16 @@ test("UI and server use explicit durable submission and scoped atomic receipt", 
   assert.match(queue,/sameAttendanceScope\(item\.attendanceScope, attendanceScope\)/);
   assert.match(queue,/navigator\.locks\.request/);
 });
+
+test("official version is retained in drafts and stale submissions require review", () => {
+  const ui=read("components/professor/ProfessorFrequenciasWorkspace.tsx");
+  const api=read("app/api/professor/presencas/route.ts");
+  assert.match(ui,/base_version:baseVersion.current/);
+  assert.match(ui,/Comparar com registo da escola/);
+  assert.match(ui,/reviewAttendanceConflict/);
+  assert.match(api,/mode:'receipt'/);
+  assert.ok(api.indexOf("mode:'receipt'")<api.indexOf("operation: 'WRITE'",api.indexOf("export async function POST")));
+  assert.match(api,/mode:'snapshot'/);
+  assert.match(read("lib/offline/store.ts"),/current.syncAttemptId===item.syncAttemptId/);
+  assert.match(read("lib/offline/queue.ts"),/else await syncQueue\(true\)/);
+});
