@@ -72,8 +72,18 @@ export function useTimetableDraftPersistence(params:Params){
   },TIMETABLE_AUTOSAVE_DELAY);
   return ()=>window.clearTimeout(timer);
  },[ready,dirty,durable,blocked,online,attemptKey,ctx,ctx?.error]);
+ function clearResolvedCheckpoint(){
+  if(!ctx||ctx.error)return;
+  const requested=ctx.requested;
+  ctx.tail=ctx.tail.then(async()=>{
+   if(ctx.requested!==requested||!ctx.record)return;
+   if(!await writeTimetableCheckpoint(ctx.key,ctx.record.token,null))throw new Error("O rascunho local foi alterado noutro separador.");
+   ctx.record=null;ctx.requested=null;signal(ctx);
+  }).catch(e=>{ctx.error=e instanceof Error?e.message:"Não foi possível concluir a recuperação local.";signal(ctx);});
+ }
  return {ready,durable,recovery:ctx?.recovery??null,error:ctx?.error??(!key&&snapshot?"Não foi possível confirmar a identidade para guardar neste dispositivo.":null),
-  acceptRecovery:()=>{if(ctx?.recovery){ctx.recovery=null;ctx.requested=null;signal(ctx);}},
+  acceptRecovery:(clean=false)=>{if(ctx?.recovery){ctx.recovery=null;ctx.requested=null;if(clean)clearResolvedCheckpoint();signal(ctx);}},
+  clearResolvedCheckpoint,
   retry:()=>setRetry(n=>n+1),
   status:!ready?"A recuperar…":dirty?durable?"Por sincronizar":ctx?.error?"Por guardar":"A guardar neste dispositivo…":snapshot?.draft_id||snapshot?.official_id?"Guardado":"Sem alterações"};
 }
