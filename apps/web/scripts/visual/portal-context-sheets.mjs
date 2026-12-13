@@ -337,15 +337,32 @@ try {
         }
         await trigger.click();
         const grades=page.getByRole("dialog",{name:"Matemática",exact:true});
+        const details=grades.getByTestId("boletim-assessment-details");
         if(locked || mode==="grade-empty"){
-          await grades.getByText(locked?"Consulta o estado do boletim para aceder às notas.":"Sem avaliações publicadas.",{exact:true}).waitFor();
-          assert.equal(await grades.locator('[aria-label^="Nota "]').count(),0,"protected scores disclosed");
+          await details.getByText(locked?"Consulta o estado do boletim para aceder às notas.":"Sem avaliações publicadas.",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),0,"protected assessment rows disclosed");
+          for(const score of ["16","15","17"]){
+            assert.equal(await grades.getByText(score,{exact:true}).count(),0,"protected score disclosed: "+score);
+          }
           assert.equal(await grades.getByText("Prova trimestral",{exact:true}).count(),0);
+          assert.equal(await grades.getByText("Exame do período",{exact:true}).count(),0);
           assert.equal(await grades.getByRole("button",{name:"Pedir reapreciação"}).count(),0);
           assert.equal(await grades.getByRole("button",{name:"Solicitar melhoria"}).count(),0);
         } else {
-          await grades.getByText("Prova trimestral",{exact:true}).waitFor();
-          await grades.getByLabel("Nota 16",{exact:true}).waitFor();
+          // Shared AcademicAssessmentRows renders actual numeric text, not the
+          // obsolete aria-label. Bind the expected score to its own assessment
+          // row so a matching classification elsewhere cannot satisfy the test.
+          const proof=details.getByRole("listitem").filter({hasText:"Prova trimestral"});
+          await proof.getByText("16",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),1);
+          assert.equal(await details.getByText("Exame do período",{exact:true}).count(),0);
+          await grades.getByRole("button",{name:"2.º trimestre",exact:true}).click();
+          const exam=details.getByRole("listitem").filter({hasText:"Exame do período"});
+          await exam.getByText("15",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),1);
+          assert.equal(await details.getByText("Prova trimestral",{exact:true}).count(),0);
+          await grades.getByRole("button",{name:"1.º trimestre",exact:true}).click();
+          await proof.getByText("16",{exact:true}).waitFor();
           assert.equal(await grid.getByTestId("boletim-assessment-details").count(),0,"assessment detail duplicated in grid");
         }
         await page.keyboard.press("Escape");

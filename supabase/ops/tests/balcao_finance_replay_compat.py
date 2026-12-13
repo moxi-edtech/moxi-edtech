@@ -685,6 +685,42 @@ manifest.append({"original": publish_name, "staged": publish_target.name,
                  "sha256": publish_hash, "staged_sha256": publish_hash})
 print("STAGED-COMPAT exact curriculum publication contract after overload fix", publish_target.name)
 
+# The initial schema intentionally creates matricula status WITH NO DATA.
+# Live databases have already run refresh jobs. A fresh, seedless runner
+# must populate the real relation BEFORE the December KPI rebuild reads it.
+# Keep the exact source and consumer SQL, and use only a non-concurrent
+# first refresh (PostgreSQL disallows CONCURRENTLY on an unpopulated MV).
+status_source = root / "20260127020139_remote_schema.sql"
+status_consumer = root / "20261201210000_update_financeiro_kpis_realistic.sql"
+status_init = root / "20261201205959_ci_only_init_secretaria_matriculas_status.sql"
+consumer_hash = "a770d1706d672167a00e694776d930bb50ede9fbd4d8b88f74b75143e6a86c97"
+# Earlier staging steps can modify the baseline snapshot, so validate the
+# exact MV definition as well as the unchanged consumer.
+status_definition = """CREATE MATERIALIZED VIEW "internal"."mv_secretaria_matriculas_status" AS
+ SELECT "escola_id",
+    "lower"(COALESCE("status", 'indefinido'::"text")) AS "status",
+    ("count"(*))::integer AS "total"
+   FROM "public"."matriculas"
+  GROUP BY "escola_id", ("lower"(COALESCE("status", 'indefinido'::"text")))
+  WITH NO DATA;"""
+assert status_source.read_text().count(status_definition) == 1
+assert hashlib.sha256(status_consumer.read_bytes()).hexdigest() == consumer_hash
+assert not status_init.exists() and status_source.name < status_init.name < status_consumer.name
+status_init.write_text("""DO $ci_status$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_matviews WHERE schemaname='internal' AND matviewname='mv_secretaria_matriculas_status') THEN
+  RAISE EXCEPTION 'CI_SECRETARIA_STATUS_MISSING';
+ END IF;
+END $ci_status$;
+REFRESH MATERIALIZED VIEW internal.mv_secretaria_matriculas_status;
+""")
+manifest.append({"original": status_source.name, "staged": status_init.name,
+                 "reason": "populate real status MV before KPI consumer; disposable CI only",
+                 "source_definition_sha256": hashlib.sha256(status_definition.encode()).hexdigest(),
+                 "consumer_sha256": consumer_hash,
+                 "staged_sha256": hashlib.sha256(status_init.read_bytes()).hexdigest()})
+print("STAGED-COMPAT populate secretaria status before KPI rebuild", status_init.name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 
