@@ -7,8 +7,22 @@ import type { CourseDraft, DraftDisciplina } from "./StructureMarketplace";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Spinner } from "@/components/ui/Spinner";
+import { ModalShell } from "@/components/ui/ModalShell";
+import type { OfficialCoursePreview } from "@/lib/academico/pedagogical-course-install";
 
+type OfficialInstallMode={
+  presets:readonly {id:string;label:string;installed:boolean}[];
+  presetKey:string;
+  onSelectPreset:(id:string)=>void;
+  preview:OfficialCoursePreview|null;
+  loading:boolean;
+  error:string|null;
+  refreshRequired:boolean;
+  onRetry:()=>void;
+  onRefresh:()=>void;
+};
 type CourseCreateModalProps = {
+  official?:OfficialInstallMode;
   draft: CourseDraft;
   allClasses: string[];
   installing: boolean;
@@ -75,6 +89,7 @@ export default function CourseCreateModal({
   onAddDisciplina,
   onRemoveDisciplina,
   onSave,
+  official,
 }: CourseCreateModalProps) {
   const [showDisciplinaModal, setShowDisciplinaModal] = useState(false);
   const [disciplinaDraft, setDisciplinaDraft] = useState<DraftDisciplina>(emptyDisciplina);
@@ -92,6 +107,44 @@ export default function CourseCreateModal({
     resetDisciplinaDraft();
     setShowDisciplinaModal(false);
   };
+
+  if(official){
+    const available=official.preview?.classes??[];
+    const selectedSubjects=(official.preview?.subjects??[]).filter(subject=>draft.classes.includes(subject.grade));
+    const disabled=installing||official.loading||official.refreshRequired;
+    return <ModalShell open title="Instalar curso" description="Oferta formativa e currículo em rascunho" mobileFullscreen closeDisabled={installing} onClose={onClose}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={installing} onClick={onClose}>Cancelar</Button>
+        {official.refreshRequired?<Button type="button" tone="gold" disabled={installing} onClick={official.onRefresh}>Actualizar lista</Button>:
+        <Button type="button" tone="gold" loading={installing} disabled={disabled||!official.preview||!draft.classes.length||!!official.error} onClick={onSave}>Instalar curso</Button>}
+      </div>}>
+      <div className="space-y-5">
+        <label className="block space-y-2 text-sm font-semibold"><span>Curso do catálogo</span>
+          <select aria-label="Curso do catálogo" value={official.presetKey} disabled={installing||official.refreshRequired} onChange={e=>official.onSelectPreset(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
+            <option value="">Seleccionar curso</option>
+            {official.presets.map(p=><option key={p.id} value={p.id} disabled={p.installed}>{p.label}{p.installed?" — Instalado":""}</option>)}
+          </select>
+        </label>
+        {official.error&&<div role="alert" className="space-y-2 rounded-xl border border-border p-3 text-sm"><p>{official.error}</p>{!official.refreshRequired&&<Button type="button" size="sm" variant="outline" disabled={installing||official.loading} onClick={official.onRetry}>Tentar novamente</Button>}</div>}
+        {official.loading?<p role="status" className="text-sm text-muted-foreground">A carregar catálogo…</p>:official.preview&&<>
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Classes disponíveis</p>
+            <div className="flex flex-wrap gap-2">{available.map(cls=><button key={cls} type="button" disabled={disabled} aria-pressed={draft.classes.includes(cls)} onClick={()=>onToggleClass(cls)}
+              className={cx("min-h-11 rounded-full border px-4 text-sm font-medium",draft.classes.includes(cls)?"border-klasse-gold bg-klasse-gold text-klasse-gold-900":"border-border bg-card text-foreground hover:bg-muted","disabled:opacity-50")}>{cls}</button>)}</div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Disciplinas do modelo ({selectedSubjects.length})</p>
+            {draft.classes.map(cls=><details key={cls} className="rounded-xl border border-border p-3">
+              <summary className="cursor-pointer text-sm font-medium">{cls} · {selectedSubjects.filter(subject=>subject.grade===cls).length} disciplinas</summary>
+              <div className="mt-2 divide-y divide-border">{selectedSubjects.filter(subject=>subject.grade===cls).map(subject=><div key={subject.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span>{subject.name}</span><span className="shrink-0 text-muted-foreground">{subject.hours}h/sem.</span></div>)}</div>
+            </details>)}
+            {!draft.classes.length&&<p className="text-sm text-muted-foreground">Seleccione pelo menos uma classe.</p>}
+          </div>
+          <p className="text-sm text-muted-foreground">O calendário MED será associado na instalação. Reveja e publique o currículo antes de gerar turmas.</p>
+        </>}
+      </div>
+    </ModalShell>;
+  }
 
   return (
     <>
