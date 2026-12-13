@@ -245,14 +245,16 @@ test("horários: keep full name and errors visible outside collapsed options",()
   const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
   assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
   assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
-  assert.match(editor,/\{formatHorarioTurmaNome\(t\)\}/);
+  assert.match(editor,/nome:formatHorarioTurmaNome\(t\)/);
   assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
   assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
   const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
   const options=editor.indexOf(">Mais opções</summary>");
   const end=editor.indexOf("</details>",options);
   assert.ok(errors>=0&&errors<options&&end>options);
-  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
+  const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+  assert.ok(editor.slice(options,end).includes("<TimetableEditingTools"));
+  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(tools.includes(action));
   assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
 });
 
