@@ -23,11 +23,11 @@ function isArchivedSession(session: AcademicSession): boolean {
   return !session.data_inicio || session.data_inicio <= new Date().toISOString().slice(0, 10);
 }
 
-export default function AcademicArchiveHub() {
+export default function AcademicArchiveHub({academicOnly=false,schoolId}:{academicOnly?:boolean;schoolId?:string}={}) {
   const pathname = usePathname() ?? "";
   const searchParams = useSearchParams();
-  const schoolParam = pathname.match(/^\/escola\/([^/]+)/)?.[1] ?? null;
-  const isOperations = pathname.includes("/operacoes/academico/");
+  const schoolParam = schoolId ?? pathname.match(/^\/escola\/([^/]+)/)?.[1] ?? null;
+  const isOperations = academicOnly || pathname.includes("/operacoes/academico/");
   const section = isOperations ? "operacoes" : "secretaria";
   const base = schoolParam ? `/escola/${encodeURIComponent(decodeURIComponent(schoolParam))}/${section}` : `/${section}`;
 
@@ -82,13 +82,14 @@ export default function AcademicArchiveHub() {
     if (!selectedYear) return [];
     const yearQuery = `?ano_letivo_id=${encodeURIComponent(selectedYear.id)}`;
     const academicBase = isOperations ? `${base}/academico` : `${base}/operacoes-academicas`;
+    if (academicOnly) return [{ title: "Turmas e classes", description: "Consultar pautas, horários, frequência e currículo históricos.", href: "#turmas-historicas", icon: GraduationCap }];
     return [
       { title: "Alunos e percurso", description: "Consultar matrículas e o dossier de alunos de anos anteriores.", href: `${base}/alunos${yearQuery}`, icon: Users },
       { title: "Turmas e classes", description: "Ver e pesquisar as turmas deste ano diretamente no arquivo.", href: "#turmas-historicas", icon: GraduationCap },
       { title: "Pautas e documentos", description: "Consultar ou emitir documentos com o ano de origem explícito.", href: `${base}/documentos-oficiais${yearQuery}`, icon: FileText },
-      { title: "Regularização histórica", description: "Resolver pendências com evidência e permissões próprias, sem reabrir o ano.", href: `${academicBase}/reconciliacao-historica`, icon: ClipboardCheck },
+      { title: "Regularização histórica", description: "Resolver pendências com evidência e permissões próprias, sem reabrir o ano.", href: `${academicBase}/reconciliacao-historica?tipo=historicos&ano=${selectedYear.ano_letivo}&ano_letivo_id=${encodeURIComponent(selectedYear.id)}`, icon: ClipboardCheck },
     ];
-  }, [base, isOperations, selectedYear]);
+  }, [academicOnly, base, isOperations, selectedYear]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-6">
@@ -142,6 +143,7 @@ export default function AcademicArchiveHub() {
           yearLabel={selectedYear.nome || `${selectedYear.ano_letivo}/${selectedYear.ano_letivo + 1}`}
           escolaParam={schoolParam ? decodeURIComponent(schoolParam) : null}
           portalBase={base}
+          academicOnly={academicOnly}
         />
       )}
       {!loading && !error && selectedYear && (
@@ -149,6 +151,7 @@ export default function AcademicArchiveHub() {
           key={selectedYear.id}
           academicYearId={selectedYear.id}
           years={allYears}
+          academicOnly={academicOnly}
           escolaParam={schoolParam ? decodeURIComponent(schoolParam) : null}
         />
       )}

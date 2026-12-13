@@ -30,11 +30,13 @@ export default function HistoricalTurmasPanel({
   yearLabel,
   escolaParam,
   portalBase,
+  academicOnly=false,
 }: {
   academicYearId: string;
   yearLabel: string;
   escolaParam: string | null;
   portalBase: string;
+  academicOnly?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -154,6 +156,7 @@ export default function HistoricalTurmasPanel({
                   className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold">
                   {expandedTurmaId === turma.id ? "Fechar histórico" : "Consultar histórico"}
                 </button>
+                {!academicOnly && <>
                 <a
                   href={`/api/secretaria/turmas/${encodeURIComponent(turma.id)}/alunos/pdf?mode=ano_letivo`}
                   className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold"
@@ -174,6 +177,7 @@ export default function HistoricalTurmasPanel({
                 >
                   Ver turma <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 </Link>
+                </>}
               </div>
               </div>
               {expandedTurmaId === turma.id && (

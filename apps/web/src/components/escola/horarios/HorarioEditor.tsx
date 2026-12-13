@@ -1865,7 +1865,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         </DialogContent>
       </Dialog>)}
 
-      
+
       {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={historyLoading} error={historyError} versions={versionHistory} sourceId={versaoId}/>}
       {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={next=>editGrid(next,{scope:versionScope,rows:new Map()})} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
       {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates.map(t=>({id:t.id,nome:formatHorarioTurmaNome(t)}))} busy={autoScheduling} onApply={id=>void copyHorario(id)}/>}

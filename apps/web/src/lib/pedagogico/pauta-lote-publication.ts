@@ -9,12 +9,14 @@ import { buildPautaAnualPayload, renderPautaAnualBuffer } from "./pauta-anual"
 type Input = {
  supabase: SupabaseClient<Database>; jobId: string; escolaId: string; turmaId: string;
  periodId: string; periodNumber: number | null; tipo: "anual" | "trimestral"; actorId: string
+ authorityClient?: SupabaseClient<Database>
 }
 const Claim = z.object({id:z.string().uuid(),status:z.enum(["PROCESSING","SUCCESS","FAILED"]),pdf_path:z.string().min(1),token:z.string().uuid().optional(),source_version:z.string().nullable().optional(),period_number:z.number().int().optional()})
-export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId}:Input) {
+export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId,authorityClient}:Input) {
+ const writer=authorityClient??supabase
  const context = {p_job:jobId,p_school:escolaId,p_turma:turmaId,p_period:periodId,p_tipo:tipo,p_actor:actorId}
  const publication = async (action:"reserve"|"confirm"|"fail",token?:string) => {
-  const {data,error}=await (supabase as any).rpc("pauta_lote_publicacao_v1",{...context,p_action:action,...(token?{p_token:token}:{})})
+  const {data,error}=await (writer as any).rpc("pauta_lote_publicacao_v1",{...context,p_action:action,...(token?{p_token:token}:{})})
   if(error) throw error
   return Claim.parse(data)
  }
@@ -40,7 +42,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
    if(!curricularSelectionEnabled()) return result
    for(let offset=0;offset<ids.length;offset+=200){
     const batch=ids.slice(offset,offset+200)
-    const {data,error}=await (supabase as any).rpc("pauta_lote_curricular_v1",{...context,p_matriculas:batch})
+    const {data,error}=await (writer as any).rpc("pauta_lote_curricular_v1",{...context,p_matriculas:batch})
     if(error)throw error
     const selections=z.record(z.string().uuid(),curricularSelectionSchema).parse(data)
     if(Object.keys(selections).length!==batch.length)throw new Error("DOCUMENT_BATCH_ROSTER_SCOPE")

@@ -1,6 +1,7 @@
 import { readAnnualMedCalendarProfiles } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { effectiveGradeDeadline, gradePeriodState } from "@/lib/academico/grade-period-context";
 import { randomUUID } from "crypto";
+import { readClosureEnrollments } from "@/lib/secretaria/closure-enrollments.server";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 
@@ -17,6 +18,7 @@ export async function executarValidacoesFechamento(params: {
   turmaIds?: string[];
   runId?: string;
   allowReabertoOverride?: boolean;
+  strict?: boolean;
 }): Promise<RelatorioSanidadeFechamento> {
   const { supabase, escolaId, acao, anoLetivoId, periodoLetivoId } = params;
 
@@ -37,6 +39,7 @@ export async function executarValidacoesFechamento(params: {
     ? requireVerifiedTrimester(verifiedPeriods, { id: periodoLetivoId })
     : null;
   const requested=[...new Set(params.turmaIds??[])];
+  const enrollmentRows=await readClosureEnrollments(supabase,{escolaId,anoLetivoId,turmaIds:requested});
   let turmaQuery=supabase.from("turmas").select("id,curso_id",{count:"exact"}).eq("escola_id",escolaId)
     .eq("session_id",anoLetivoId).eq("ano_letivo_id",anoLetivoId);
   if(requested.length)turmaQuery=turmaQuery.in("id",requested);
@@ -64,12 +67,14 @@ export async function executarValidacoesFechamento(params: {
     }
   }
 
-  const { data: snapshots } = await supabase
+  const { data: snapshots, error: snapshotError, count: snapshotCount } = await supabase
     .from("historico_snapshot_locks")
-    .select("id,matricula_id,status,allow_reopen")
+    .select("id,matricula_id,status,allow_reopen",params.strict?{count:"exact"}:undefined)
     .eq("escola_id", escolaId)
     .eq("ano_letivo_id", anoLetivoId)
     .in("status", ["fechado", "reaberto"]);
+  if(params.strict && (snapshotError || snapshotCount!==(snapshots??[]).length))
+    throw new CanonicalPeriodReadError("Não foi possível confirmar todos os bloqueios de histórico do fecho.");
 
   const snapshotByMatricula = new Map<string, { id: string; status: SnapshotStatus; allow_reopen: boolean | null }>();
   (snapshots ?? []).forEach((row: any) => {
@@ -86,14 +91,7 @@ export async function executarValidacoesFechamento(params: {
   }
 
   for (const turmaId of turmaIds) {
-    const { data: matriculas } = await supabase
-      .from("matriculas")
-      .select("id,aluno_id,status,turma_id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .eq("ano_letivo", anoNumero).eq("session_id",anoLetivoId);
-
-    const turmaMatriculas = matriculas ?? [];
+    const turmaMatriculas = enrollmentRows.filter(m=>m.turma_id===turmaId);
     const ativos = turmaMatriculas.filter((m: any) => ["ativo", "ativa", "active"].includes(String(m.status || "").toLowerCase()));
 
     for (const m of turmaMatriculas) {
@@ -143,7 +141,7 @@ export async function executarValidacoesFechamento(params: {
     }
 
     if (acao === "fechar_trimestre" && periodoNumero) {
-      const { data: pauta } = await supabase
+      const { data: pauta, error: pautaError } = await supabase
         .from("pautas_oficiais")
         .select("id,status")
         .eq("escola_id", escolaId)
@@ -152,6 +150,7 @@ export async function executarValidacoesFechamento(params: {
         .eq("tipo", "trimestral")
         .maybeSingle();
 
+      if(params.strict && pautaError)throw new CanonicalPeriodReadError("Não foi possível confirmar a pauta oficial.");
       if (!pauta || pauta.status !== "SUCCESS") {
         pendencias.push({
           id: randomUUID(),
@@ -167,7 +166,7 @@ export async function executarValidacoesFechamento(params: {
       if (ativos.length > 0) {
         const ids = ativos.map((m: any) => String(m.id));
 
-        const { data: notasRows } = await supabase
+        const { data: notasRows, error: notasError } = await supabase
           .from("vw_boletim_por_matricula")
           .select("matricula_id")
           .eq("escola_id", escolaId)
@@ -175,6 +174,7 @@ export async function executarValidacoesFechamento(params: {
           .eq("trimestre", periodoNumero)
           .in("matricula_id", ids);
 
+        if(params.strict && notasError)throw new CanonicalPeriodReadError("Não foi possível confirmar as notas do fecho.");
         const notasSet = new Set((notasRows ?? []).map((r: any) => String(r.matricula_id)));
         for (const m of ativos) {
           if (!notasSet.has(String(m.id))) {
@@ -192,7 +192,7 @@ export async function executarValidacoesFechamento(params: {
           }
         }
 
-        const { data: freqRows } = await supabase
+        const { data: freqRows, error: freqError } = await supabase
           .from("frequencia_status_periodo")
           .select("matricula_id")
           .eq("escola_id", escolaId)
@@ -200,6 +200,7 @@ export async function executarValidacoesFechamento(params: {
           .eq("periodo_letivo_id", periodoLetivoId)
           .in("matricula_id", ids);
 
+        if(params.strict && freqError)throw new CanonicalPeriodReadError("Não foi possível confirmar a frequência do fecho.");
         const freqSet = new Set((freqRows ?? []).map((r: any) => String(r.matricula_id)));
         for (const m of ativos) {
           if (!freqSet.has(String(m.id))) {

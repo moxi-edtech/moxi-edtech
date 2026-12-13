@@ -3,6 +3,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 
 export const dynamic = 'force-dynamic';
 
@@ -39,8 +40,14 @@ export async function GET(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase, user.id, escolaIdFromQuery);
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 });
 
-    const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, []);
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 });
+    const authority=await readInstitutionalAuthority(supabase,escolaId,user.id);
+    if(authority?.membershipRole==='diretor_pedagogico') {
+      const readable=process.env.KLASSE_INSTITUTIONAL_PORTAL==='true'&&(['curriculum.read','grades.read','calendar.read','documents.academic.read'] as const).some(cap=>authority.capabilities.includes(cap));
+      if(!readable)return NextResponse.json({ok:false,error:'Sem permissão para consultar os anos lectivos.'},{status:403});
+    } else {
+      const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, []);
+      if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 });
+    }
 
     // 3. Source of truth: anos_letivos
     const mapAnosLetivos = (rows: any[]) =>
@@ -68,7 +75,7 @@ export async function GET(req: Request) {
         .from('anos_letivos')
         .select('id, ano, data_inicio, data_fim, ativo, escola_id')
         .eq('escola_id', escolaId)
-        .order('ano', { ascending: false });
+        .order('ano', { ascending: false }).order('id', {ascending:true});
 
       query = applyKf2ListInvariants(query, { defaultLimit: 50 });
       return query;

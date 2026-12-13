@@ -85,14 +85,18 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  assert.match(route,/const showTeachers=query.area==="professores"/);
  assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
  assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
- assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canManage\)/);
+ assert.match(route,/const courseInstallAllowed=await canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
+ assert.match(route,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
+ assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
  assert.match(route,/const canManageClasses=\(showClasses\|\|query.area==="docencia"\)&&canAssign&&authority.capabilities.includes\("classes.create"\)&&authority.capabilities.includes\("classes.edit"\)/);
  assert.match(workspace,/\(area==="docencia"\|\|area==="turmas"\)&&classManagement&&<DirectorClassManagement/);
  assert.match(workspace,/<TurmaAtribuirProfessoresModal/);
  assert.match(workspace,/permissions=\{assignmentPermissions\}/);
  assert.match(workspace,/area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor/);
- assert.match(dashboard,/if\(canAssign\)\{\s*links.push\(\{label:"Turmas"/);
- assert.match(dashboard,/links.push\(\{label:"Professores"/);
+ assert.match(dashboard,/academicDashboardLinks\(schoolId,area=>canAccessDirectorArea\(authority,area\)/);
+ const actions=src("components/layout/escola-admin/academic-dashboard-actions.ts");
+ assert.match(actions,/\["turmas","Turmas"/);
+ assert.match(actions,/\["professores","Professores"/);
  assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<DashboardHeader title="Visão académica"/);
 });
 

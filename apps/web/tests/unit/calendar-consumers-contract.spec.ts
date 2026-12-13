@@ -149,7 +149,15 @@ test("Closure events do not override stored job scope; retry is failed-only and 
   const sanidade = read("app/api/secretaria/fechamento-academico/sanidade/route.ts");
   assert.match(worker, /resolveVerifiedClosureExecution/);
   assert.match(worker, /auth\.getUser\(executor_access_token\)/);
+  assert.match(worker, /authorizePedagogicalOperation\(\s*supabase, escola_id, auth.user.id, "academic.close", EXECUTOR_ROLES/);
+  assert.match(worker, /const \{ data: job, error: jobError \} = await supabase\s*\.from\("fechamento_academico_jobs"\)/);
+  assert.match(worker, /klasse_pedagogical_closure_verify_v1/);
+  assert.match(worker, /klasse_trusted_closure_queue_write_v1/);
+  assert.match(worker, /queue:trustedQueue/);
   assert.match(worker, /user_has_role_in_school/);
+  assert.match(route, /klasse_pedagogical_closure_reserve_v1/);
+  assert.match(route, /klasse_pedagogical_closure_retry_v1/);
+  assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|supabaseAdmin/);
   assert.match(worker, /\.is\("started_at", null\)/);
   assert.match(worker, /\.eq\("escola_id", escola_id\)\.eq\("run_id", run_id\)/);
   assert.doesNotMatch(worker, /const \{[^}]*\bacao\b[^}]*\} = event\.data/);

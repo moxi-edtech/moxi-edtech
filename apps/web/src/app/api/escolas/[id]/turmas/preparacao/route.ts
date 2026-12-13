@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { canAccessDirectorArea } from "@/lib/institutional-access/director-routes";
 import { canPrepareSchoolClasses, classPlanWrite, classPlanRow, mapClassPlanShift } from "@/lib/academic-year/class-plan";
 
 function failure(error: string, status: number) {
@@ -16,9 +18,14 @@ async function run(request: Request, params: Promise<{ id: string }>, write: boo
     if (!user) return failure("Entre novamente para continuar.", 401);
     const escolaId = await resolveEscolaIdForUser(db, user.id, id);
     if (!escolaId) return failure("Sem acesso a esta escola.", 403);
-    const { data: member } = await db.from("escola_users").select("papel,role,tenant_type")
+    const { data: member, error: membershipError } = await db.from("escola_users").select("papel,role,tenant_type")
       .eq("escola_id", escolaId).eq("user_id", user.id).maybeSingle();
-    if (!canPrepareSchoolClasses(member?.papel ?? member?.role, member?.tenant_type)) return failure("Sem acesso a esta área.", 403);
+    if (membershipError || !member) return failure("Sem acesso a esta área.", 403);
+    const pedagogical = member.tenant_type === "k12" && member.papel === "diretor_pedagogico";
+    if (pedagogical) {
+      const authority = process.env.KLASSE_INSTITUTIONAL_PORTAL === "true" ? await readInstitutionalAuthority(db, escolaId, user.id) : null;
+      if (!canAccessDirectorArea(authority, "preparar-turmas")) return failure("Sem acesso a esta área.", 403);
+    } else if (!canPrepareSchoolClasses(member.papel ?? member.role, member.tenant_type)) return failure("Sem acesso a esta área.", 403);
     const active = await resolveAcademicYearScope(db, { escolaId, operation: "READ" });
     const ano = active.ano + 1;
     const parsed = write ? classPlanWrite.safeParse(await request.json().catch(() => null)) : null;
