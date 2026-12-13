@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { LESSON_PLAN_DOCUMENT_FIELDS } from "@/lib/professor/lesson-plan-fields";
 import { formatTurnoDisplay } from "@/utils/formatters";
-import styles from "./lesson-plan-document.module.css";
+import styles from "./print/lesson-plan-document.module.css";
 
 export type LessonPlanDocumentData = {
   id:string; data:string; status:string; tema:string; updated_at:string;

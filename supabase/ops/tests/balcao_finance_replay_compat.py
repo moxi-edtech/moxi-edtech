@@ -636,6 +636,29 @@ manifest.append({"original": profile_name, "staged": profile_name,
                  "sha256": profile_sha, "staged_sha256": hashlib.sha256(profile_path.read_bytes()).hexdigest()})
 print("STAGED-COMPAT canonical profile RPC OUT name", profile_name)
 
+# The November sync file explicitly requires the later publication and
+# workload guards. In a fresh CI reconstruction only, stage its exact bytes
+# immediately after both prerequisites and before the January pair-integrity
+# migration. Do not rewrite the SQL, disable the prerequisite assertion, or
+# modify the published migration ledger.
+sync_name = "20261130181901_teacher_timetable_sync.sql"
+sync_path = root / sync_name
+sync_target = root / "20271204034100_ci_only_teacher_timetable_sync.sql"
+sync_hash = "50e1d1f3eb0c9ee211fab2096763f37d8267f845646a3a497dfee87e13003742"
+assert hashlib.sha256(sync_path.read_bytes()).hexdigest() == sync_hash
+assert not sync_target.exists()
+for dependency in ("20261216010000_horario_versoes_publish_atomic.sql",
+                   "20271204031100_horarios_publication_guard.sql",
+                   "20271204034000_teacher_workload_docencia.sql"):
+    assert (root / dependency).is_file() and dependency < sync_target.name
+assert sync_target.name < "20280106000000_teacher_assignment_pair_integrity.sql"
+sync_path.rename(sync_target)
+assert hashlib.sha256(sync_target.read_bytes()).hexdigest() == sync_hash
+manifest.append({"original": sync_name, "staged": sync_target.name,
+                 "reason": "exact sync contract after declared prerequisites; disposable CI only",
+                 "sha256": sync_hash, "staged_sha256": sync_hash})
+print("STAGED-COMPAT exact timetable synchronization after prerequisite guards", sync_target.name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 

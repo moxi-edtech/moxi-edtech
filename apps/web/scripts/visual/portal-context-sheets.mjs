@@ -99,7 +99,9 @@ async function validateDrawerData() {
     await signal.getByRole("button", {name:"Enviar sinalização"}).click();
     await signal.getByText("Sinalização enviada à Secretaria.").waitFor();
     await signal.getByRole("button", {name:"Fechar", exact:true}).click();
-    await page.getByText("Aluno sintético", {exact:true}).waitFor();
+    await signal.waitFor({state:"hidden"});
+    await page.getByRole("group",{name:"Presença de Aluno sintético",exact:true}).waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Outras ações para Aluno sintético",exact:true}).waitFor({state:"visible"});
     assert.equal(counts.get(roster), 1, "opening the signal refetched the roster");
     await open("enrollment");
     const review = page.getByRole("button", {name:"Continuar para pagamento"});

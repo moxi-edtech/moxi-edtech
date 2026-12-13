@@ -13,7 +13,7 @@ test("teacher and reviewer share the canonical field names rather than interpret
 test("document preview and print use the same reviewed version, no automatic print or HTML injection",()=>{
   const doc=src("components/layout/operacoes/LessonPlanDocument.tsx");
   const panel=src("components/layout/operacoes/PlanosAulaReviewPanel.tsx");
-  const css=src("components/layout/operacoes/lesson-plan-document.module.css");
+  const css=src("components/layout/operacoes/print/lesson-plan-document.module.css");
   assert.match(panel,/LessonPlanDocument key=\{detail.id\+":"\+detail.updated_at\} plan=\{detail\}/);
   assert.match(panel,/expected_updated_at:detail.updated_at/);
   assert.match(doc,/<Paper plan=\{plan\}\/>/);
@@ -32,7 +32,7 @@ test("document preview and print use the same reviewed version, no automatic pri
 
 test("lesson plan displays discreet system attribution and repeats it in print page margins",()=>{
   const doc=src("components/layout/operacoes/LessonPlanDocument.tsx");
-  const css=src("components/layout/operacoes/lesson-plan-document.module.css");
+  const css=src("components/layout/operacoes/print/lesson-plan-document.module.css");
   assert.match(doc,/Documento gerado pelo <strong>KLASSE<\/strong> · klasse\.ao/);
   assert.match(css,/@bottom-center\s*\{\s*content: "Documento gerado pelo KLASSE · klasse\.ao"/);
   assert.match(css,/\.printRoot \.attribution \{ display: none; \}/);
