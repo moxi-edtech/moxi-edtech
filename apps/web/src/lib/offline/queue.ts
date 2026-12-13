@@ -64,6 +64,12 @@ export async function processOfflineQueue() {
   const ordered = [...eligible].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   for (const item of ordered) {
+    // Old timetable actions lack an authenticated actor and must not replay.
+    // Keep them for review instead of deleting or executing under a new session.
+    if(item.type==='horarios_quadro'){
+      item.status='conflict';item.lastError='Horário antigo por recuperar no editor.';
+      await enqueueAction(item);continue;
+    }
     // 1. Mark as syncing
     item.status = "syncing";
     item.lastAttemptAt = new Date().toISOString();

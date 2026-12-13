@@ -33,7 +33,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id);
-    if (!authz.allowed && !await hasPedagogicalCapability(supabase, escolaIdResolved, "schedules.manage", user.id)) {
+    if (!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase, escolaIdResolved, "schedules.manage", user.id))) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
@@ -48,7 +48,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const body = parsed.data;
 
     const {data: turmaRow,error: turmaError} = await supabase.from("turmas")
-      .select("turno,ano_letivo_id").eq("escola_id",escolaIdResolved).eq("id",body.turma_id).maybeSingle();
+      .select("turno,ano_letivo_id,sala").eq("escola_id",escolaIdResolved).eq("id",body.turma_id).maybeSingle();
     const turnoId = mapTurnoId(turmaRow?.turno ?? null);
     if (turmaError || !turmaRow?.ano_letivo_id || !turnoId || (body.turno && body.turno !== turnoId))
       return NextResponse.json({ok:false,error:"Turma ou turno inválido."},{status:409});
@@ -56,6 +56,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .eq("id",turmaRow.ano_letivo_id).eq("escola_id",escolaIdResolved).eq("ativo",true).maybeSingle();
     if (yearError || !year) return NextResponse.json({ok:false,error:"Ano lectivo não activo."},{status:409});
 
+    // A delegated generation must use the same class/year/polo authority as the
+    // protected editor, even when no teachers have been assigned yet.
+    if(!authz.allowed){
+      const {data: scopedSnapshot,error:scopeError}=await supabase.rpc("pedagogical_timetable_editor_v1",{
+        p_escola_id:escolaIdResolved,p_turma_id:body.turma_id,p_ano_letivo_id:turmaRow.ano_letivo_id,
+      });
+      if(scopeError||!scopedSnapshot)return NextResponse.json({ok:false,error:scopeError?.code==="42501"?"Sem permissão para esta turma.":"Não foi possível confirmar o contexto do horário."},{status:scopeError?.code==="42501"?403:scopeError?.code==="PT409"?409:503});
+    }
+    let roomId:string|null=null;
+    if(turmaRow.sala){
+      const {data:rooms,error:roomError}=await supabase.from("salas").select("id").eq("escola_id",escolaIdResolved).eq("nome",turmaRow.sala).limit(2);
+      if(roomError)return NextResponse.json({ok:false,error:"Não foi possível confirmar a sala da turma."},{status:503});
+      if(rooms?.length!==1)return NextResponse.json({ok:false,code:"ROOM_UNRESOLVED",error:"A sala da turma precisa de ser identificada nas configurações."},{status:409});
+      roomId=rooms[0].id;
+    }
     const slotsQuery = supabase
       .from("horario_slots")
       .select("id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo",{count:"exact"})
@@ -79,8 +94,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }));
 
     const slots=allSlots.filter(s=>s.turno===turnoId);
-    if (slots.length === 0) {
-      return NextResponse.json({ ok: true, assignments: [], stats: { total_slots: 0, filled: 0, unfilled: 0, disciplinas_completas: 0, disciplinas_incompletas: 0 }, unmet: [], trace: [] });
+    if (!slots.some(slot=>!slot.is_intervalo)) {
+      return NextResponse.json({ok:false,code:"SLOTS_MISSING",error:"Configure os tempos lectivos do turno antes de gerar o horário."},{status:409});
     }
 
     const slotIds = allSlots.map((slot) => slot.id);
@@ -114,42 +129,57 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       quadroRows.push(...body.current_items.map(item=>({...item,turma_id:body.turma_id})));
     }
 
-    const { data: disciplinasRows, error: discError } = await supabase
+    const { data: disciplinasRows, count: discCount, error: discError } = await supabase
       .from("turma_disciplinas")
       .select(
-        "id, turma_id, curso_matriz_id, carga_horaria_semanal, entra_no_horario, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, entra_no_horario, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))"
+        "id, turma_id, curso_matriz_id, professor_id, carga_horaria_semanal, entra_no_horario, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, entra_no_horario, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))",{count:"exact"}
       )
       .eq("escola_id", escolaIdResolved)
       .eq("turma_id", body.turma_id);
 
-    if (discError) return NextResponse.json({ ok: false, error: discError.message }, { status: 400 });
+    if (discError||discCount!==(disciplinasRows??[]).length) return NextResponse.json({ok:false,error:"Não foi possível confirmar todas as disciplinas."},{status:503});
 
+    const subjects=(disciplinasRows??[]).map(row=>{const matrix=Array.isArray(row.curso_matriz)?row.curso_matriz[0]:row.curso_matriz;return {...row,curso_matriz:matrix?{...matrix,disciplina:Array.isArray(matrix.disciplina)?matrix.disciplina[0]:matrix.disciplina}:null};});
     const turnoLabel = mapTurnoLabel(turnoId);
     const disciplinaCatalogIds = Array.from(
       new Set(
-        (disciplinasRows || [])
-          .map((row: any) => row.curso_matriz?.disciplina_id ?? row.curso_matriz_id)
+        subjects
+          .map(row => row.curso_matriz?.disciplina_id ?? row.curso_matriz_id)
           .filter(Boolean)
       )
     ) as string[];
-    const { data: tdpRows, error: tdpError } = disciplinaCatalogIds.length
+    const { data: tdpRows, count: tdpCount, error: tdpError } = disciplinaCatalogIds.length
       ? await supabase
           .from("turma_disciplinas_professores")
-          .select("disciplina_id, professor_id")
+          .select("disciplina_id, professor_id",{count:"exact"})
           .eq("escola_id", escolaIdResolved)
           .eq("turma_id", body.turma_id)
           .in("disciplina_id", disciplinaCatalogIds)
-      : { data: [] as Array<{ disciplina_id: string | null; professor_id: string | null }>, error: null };
-    if(tdpError)return NextResponse.json({ok:false,error:"Não foi possível verificar as atribuições docentes."},{status:503});
+      : { data: [] as Array<{ disciplina_id: string | null; professor_id: string | null }>, error: null,count:0 };
+    if(tdpError||tdpCount!==(tdpRows??[]).length)return NextResponse.json({ok:false,error:"Não foi possível verificar as atribuições docentes."},{status:503});
 
     const professorByDisciplina = new Map<string, string | null>();
+    const legacyBySubject=new Map<string,Set<string>>();
     for (const row of tdpRows || []) {
-      if (!row?.disciplina_id) continue;
-      professorByDisciplina.set(row.disciplina_id, row.professor_id ?? null);
+      if (!row?.disciplina_id||!row.professor_id) continue;
+      const owners=legacyBySubject.get(row.disciplina_id)??new Set<string>();
+      owners.add(row.professor_id);legacyBySubject.set(row.disciplina_id,owners);
+    }
+    const seenSubjects=new Set<string>();
+    const divergentSubjects=new Set<string>();
+    for(const row of subjects){
+      const id=row.curso_matriz?.disciplina_id;
+      if(!id||seenSubjects.has(id))return NextResponse.json({ok:false,code:"SUBJECTS_DIVERGENT",error:"Disciplinas da turma por reconciliar."},{status:409});
+      seenSubjects.add(id);
+      const legacy=legacyBySubject.get(id);
+      if((row.professor_id||legacy?.size)&&(!row.professor_id||legacy?.size!==1||!legacy.has(row.professor_id))){
+        divergentSubjects.add(id);professorByDisciplina.set(id,null);continue;
+      }
+      professorByDisciplina.set(id,row.professor_id??null);
     }
 
     const professorIds = Array.from(
-      new Set((tdpRows || []).map((row) => row.professor_id).filter(Boolean))
+      new Set(Array.from(professorByDisciplina.values()).filter(Boolean))
     ) as string[];
     const professorProfileMap = new Map<string, string>();
     const professorTurnosMap = new Map<string, string[]>();
@@ -170,24 +200,26 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         professorTurnosMap.set(row.profile_id,row.turnos_disponiveis);
       }
     } else if (professorIds.length > 0) {
-      const { data: professoresRows } = await supabase
+      const { data: professoresRows,error:professoresError } = await supabase
         .from("professores")
         .select("id, profile_id")
         .eq("escola_id", escolaIdResolved)
         .in("id", professorIds);
 
+      if(professoresError)return NextResponse.json({ok:false,error:"Não foi possível confirmar os docentes."},{status:503});
       for (const row of professoresRows || []) {
         if (row?.id && row?.profile_id) professorProfileMap.set(row.id, row.profile_id);
       }
 
       const profileIds = Array.from(new Set(Array.from(professorProfileMap.values())));
       if (profileIds.length > 0) {
-        const { data: teacherRows } = await supabase
+        const { data: teacherRows,error:teacherError } = await supabase
           .from("teachers")
           .select("profile_id, turnos_disponiveis")
           .eq("escola_id", escolaIdResolved)
           .in("profile_id", profileIds);
 
+        if(teacherError)return NextResponse.json({ok:false,error:"Não foi possível confirmar os turnos docentes."},{status:503});
         for (const row of teacherRows || []) {
           if (!row?.profile_id) continue;
           const turnos = Array.isArray(row.turnos_disponiveis) ? row.turnos_disponiveis : [];
@@ -212,7 +244,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const disciplinaSemTurno = new Set<string>();
     const professorIdsValidos = new Set(Array.from(professorProfileMap.keys()));
 
-    const disciplinaNeeds: DisciplinaNeed[] = (disciplinasRows || [])
+    const disciplinaNeeds: DisciplinaNeed[] = subjects
       .map((row: any) => {
         const disciplinaId = row.curso_matriz?.disciplina_id ?? row.curso_matriz_id;
         const nome = row.curso_matriz?.disciplina?.nome ?? "Disciplina";
@@ -221,13 +253,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const requiresDouble = carga >= 3;
         const practical = isPracticalDiscipline(nome);
         let professorId = professorByDisciplina.get(disciplinaId) ?? null;
-        if (professorId && !professorIdsValidos.has(professorId)) {
+        if (professorId && (!professorIdsValidos.has(professorId)||!professorTurnosMap.has(professorProfileMap.get(professorId)??""))) {
           professorId = null;
         }
         if (professorId && turnoLabel) {
           const profileId = professorProfileMap.get(professorId) || null;
           const availableTurnos = profileId ? professorTurnosMap.get(profileId) || [] : [];
-          if (!availableTurnos.includes(turnoLabel)) {
+          const normalizeShift=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+          if (availableTurnos.length > 0 && !availableTurnos.some(s=>[turnoLabel,turnoId,turmaRow.turno].filter((v):v is string=>typeof v==="string").some(v=>normalizeShift(v)===normalizeShift(s)))) {
             disciplinaSemTurno.add(disciplinaId);
             professorId = null;
           }
@@ -238,7 +271,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           entra_no_horario: entra,
           carga_semanal: carga,
           professor_id: professorId,
-          sala_id: null,
+          sala_id: roomId,
           requires_double: requiresDouble,
           is_practical: practical,
           is_science: isScienceDiscipline(nome),
@@ -253,8 +286,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .filter((disc) => disc.entra_no_horario !== false);
 
     if(body.current_items?.some(item=>!disciplinaNeeds.some(d=>d.disciplina_id===item.disciplina_id)))return NextResponse.json({ok:false,error:"Disciplina inválida na edição actual."},{status:409});
-    const result=generateTimetable({turmaId:body.turma_id,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked:body.overwrite_unlocked,professorDisponibilidadeMap,disciplinaSemTurno});
-    return NextResponse.json(result);
+    const result=generateTimetable({turmaId:body.turma_id,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked:body.overwrite_unlocked,professorDisponibilidadeMap,disciplinaSemTurno,allowUnassigned:true});
+    return NextResponse.json({...result,unmet:result.unmet.map(row=>divergentSubjects.has(row.disciplina_id)&&row.reason==="SEM_PROF"?{...row,reason:"ATRIBUICAO_DIVERGENTE"}:row)});
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

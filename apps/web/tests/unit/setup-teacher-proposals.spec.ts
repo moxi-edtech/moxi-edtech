@@ -101,7 +101,8 @@ test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw 
  assert.match(route,/pedagogical_timetable_editor_v1/);
  assert.match(route,/p_expected_revision:parsed.data.expected_revision/);
  assert.match(route,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.manage'\)/);
- assert.match(ui,/expected_revision:snapshot.revision/);
+ assert.match(ui,/saveTimetableRevision\(\{\.\.\.scope,schoolId:snapshot.school_id\},snapshot.revision,items/);
+ assert.match(read("src/lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
  assert.match(ui,/setStale\(true\)/);
  assert.match(ui,/Republicar horário/);
 });
