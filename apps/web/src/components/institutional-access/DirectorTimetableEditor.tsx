@@ -3,11 +3,11 @@
 import {useEffect,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
 import {SchedulerBoard,TimetableEditorActions} from "@/components/escola/horarios/SchedulerBoard";
+import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,timetableSource,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
 import {generateTimetableDraft,regenerateConfirmation} from "@/lib/horarios/generate-timetable-draft";
 import {useConfirm} from "@/components/feedback/FeedbackSystem";
-import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalSlot as Slot,type PedagogicalSubject as Subject,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
+import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 
-type Snapshot={revision:string;official_id:string|null;draft_id:string|null;slots:Slot[];subjects:Subject[];rooms:{id:string;nome:string}[];items:Lesson[]};
 const days:Record<number,string>={1:"Segunda-feira",2:"Terça-feira",3:"Quarta-feira",4:"Quinta-feira",5:"Sexta-feira",6:"Sábado",7:"Domingo"};
 const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -25,16 +25,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [stale,setStale]=useState(false);
  const [dirty,setDirty]=useState(false);
  const lock=useRef(false);
- const url=`/api/escolas/${schoolId}/horarios/quadro`;
- const params=new URLSearchParams({editor:"1",turma_id:turmaId,ano_letivo_id:yearId});
+ const scope={schoolId,turmaId,yearId};
  async function load(){
    if(lock.current)return;
    lock.current=true;setBusy(true);setMessage("");setFailed(false);
    try{
-     const response=await fetch(url+"?"+params,{cache:"no-store"});
-     const body=await response.json();
-     const data=body.data as Snapshot;
-     if(!response.ok||body.ok!==true||!data||typeof data.revision!=="string"||!Array.isArray(data.items)||!Array.isArray(data.slots)||!Array.isArray(data.subjects)||!Array.isArray(data.rooms))throw new Error(body.error||"Quadro indisponível.");
+     const data=await readTimetableEditor(scope);
      setSnapshot(data);setItems(data.items);setDirty(false);setStale(false);
    }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
@@ -74,15 +70,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    try{
      if(publish&&!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível nos portais.",confirmLabel:"Publicar horário"})))return;
      setMessage("");setFailed(false);
-     const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({turma_id:turmaId,ano_letivo_id:yearId,expected_revision:snapshot.revision,items,mode:publish?"publish":"draft"})});
-     const body=await response.json();
-     if(!response.ok||body.ok!==true||!body.data||typeof body.data.revision!=="string"||!Array.isArray(body.data.items)){
-       if(body.code==="STALE_REVISION")setStale(true);
-       throw new Error(body.error||"Não foi possível guardar.");
-     }
-     setSnapshot(old=>old?{...old,revision:body.data.revision,official_id:body.data.official_id,draft_id:body.data.draft_id,items:body.data.items}:null);
-     setItems(body.data.items);setDirty(false);setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();
-   }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível guardar.");}
+     const data=await saveTimetableRevision(scope,snapshot.revision,items,publish?"publish":"draft");
+     setSnapshot(old=>old?{...old,...data}:null);
+     setItems(data.items);setDirty(false);setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();
+   }catch(e){if(e instanceof TimetableEditorError&&e.code==="STALE_REVISION")setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível guardar.");}
    finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
  return <section className="space-y-3 rounded-xl border border-border p-3">
@@ -92,7 +83,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    </div>
    {open&&<>
      <p className="text-sm text-muted-foreground">Organize os tempos e salas. Os docentes vêm das atribuições confirmadas. O horário oficial mantém-se até publicar a nova versão.</p>
-     {snapshot&&<p className="text-sm font-medium">{snapshot.draft_id?"Rascunho em edição":snapshot.official_id?"Horário oficial — nova revisão":"Primeira publicação"}</p>}
+     {snapshot&&<p className="text-sm font-medium">{snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id?"Rascunho em edição":snapshot.official_id?"Horário oficial — nova revisão":"Primeira publicação"}</p>}
      {message&&<p role={failed?"alert":"status"} className={failed?"text-sm text-destructive":"text-sm text-klasse-green"}>{message}</p>}
      {busy&&!snapshot&&<p role="status" className="text-sm">A carregar horário…</p>}
      {unavailable&&<p role="alert" className="text-sm text-destructive">O horário contém tempos ou disciplinas que já não pertencem à configuração actual. É necessária reconciliação antes de editar.</p>}
