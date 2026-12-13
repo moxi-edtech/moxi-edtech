@@ -932,6 +932,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const local=autoDraftDirty?buildLocalLessons(grid):revisionSnapshot.items;
       const latest=await readTimetableEditor({schoolId:escolaId,turmaId,yearId});
       const recovered=recoverTimetableEdits(revisionSnapshot.items,local,latest);
+      if(latest.revision!==revisionSnapshot.revision)setRevisionStale(true);
       if(recovered.conflicts.length&&!(await confirm({title:"Rever alterações concorrentes?",message:recovered.conflicts.length+" tempo(s) também foram alterados por outro responsável. Manter as suas alterações nesses tempos? As restantes alterações serão preservadas.",confirmLabel:"Manter as minhas alterações"})))return;
       if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) têm tempos, disciplinas ou salas que já não existem. Retirar apenas essas aulas da edição? O horário oficial não será alterado.",confirmLabel:"Recuperar quadro"})))return;
       const next=projectRecoveredGrid(recovered.items,slotLookup);
@@ -1152,7 +1153,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         }
         refreshTurmaData();
         if (options?.rerunAutoComplete) {
-          await handleAutoCompletar();
+          success("Referências actualizadas","Gere o horário quando o quadro actualizado estiver disponível.");
         }
       } else {
         error(json?.error || "Falha ao configurar cargas");
@@ -1521,7 +1522,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       apply_scope: "all",
     });
     if (options?.rerunAutoComplete) {
-      await handleAutoCompletar();
+      // The updated curriculum must be read before generating again.
+      success("Referências actualizadas","Gere o horário depois de actualizar o quadro.");
     }
   };
 
@@ -1546,7 +1548,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       {revisionMode&&revisionSnapshot&&(revisionStale||turmaError)&&<Button variant="outline" disabled={recovering||saving||publishing} onClick={()=>void recoverRevision()}>{recovering?"A recuperar…":"Recuperar quadro"}</Button>}
       {versionError&&!revisionSnapshot&&<Button variant="outline" disabled={baseLoading} onClick={refreshTurmaData}>Tentar novamente</Button>}
-      <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?id=>{teacherChanged.current=false;setTeacherResolution({id});}:undefined}
+      <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?id=>{teacherChanged.current=false;setTeacherResolution({id:aulas.find(a=>a.id===id)?.cursoMatrizId??""});}:undefined}
         onCurriculum={id=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar o currículo.");return;}setCurriculoSelectedId(id||null);setCurriculoModalOpen(true);}}
         onSetup={openSetup} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
 
