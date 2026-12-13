@@ -17,6 +17,8 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
  const [assignmentsOpen,setAssignmentsOpen]=useState(false);
  const [assignmentClassId,setAssignmentClassId]=useState<string|null>(null);
  const [assignmentSubjectId,setAssignmentSubjectId]=useState<string|undefined>(undefined);
+ const [assignmentRevision,setAssignmentRevision]=useState(0);
+ const assignmentUpdated=useRef(false);
  const [editingClass,setEditingClass]=useState<ClassMetadata|null>(null);
  const closeGuardRef=useRef<(()=>boolean)|null>(null);
  const turma=classes.find(t=>t.id===selected);
@@ -67,8 +69,8 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     {timetable.state==="publicado"&&<p className="text-muted-foreground">{timetable.lessonCount==null?"Tempos publicados indisponíveis.":timetable.lessonCount+" tempos registados na versão publicada."}</p>}
   </section>}
   {area==="frequencia"&&turma&&<AttendanceWorkspace schoolId={schoolId} turmaId={turma.id} canClose={canCloseAttendance}/>}
-  {area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} closeGuardRef={closeGuardRef} onSaved={()=>router.refresh()} onResolveTeachers={assignmentPermissions?.assign||assignmentPermissions?.replace?subjectId=>{setAssignmentClassId(turma.id);setAssignmentSubjectId(subjectId||undefined);setAssignmentsOpen(true);}:undefined} onResolveCurriculum={canManageCurriculum&&turma.courseId&&turma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:turma.courseId!,editarClasse:turma.gradeId!})):undefined}/>}
+  {area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} closeGuardRef={closeGuardRef} assignmentRevision={assignmentRevision} onSaved={()=>router.refresh()} onResolveTeachers={assignmentPermissions?.assign||assignmentPermissions?.replace?subjectId=>{assignmentUpdated.current=false;setAssignmentClassId(turma.id);setAssignmentSubjectId(subjectId||undefined);setAssignmentsOpen(true);}:undefined} onResolveCurriculum={canManageCurriculum&&turma.courseId&&turma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:turma.courseId!,editarClasse:turma.gradeId!})):undefined}/>}
   {area!=="horarios"&&area!=="frequencia"&&turma&&<><button type="button" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold text-klasse-green" onClick={()=>setAssignmentsOpen(true)}>Gerir atribuições docentes</button></>}
- {assignmentTurma&&<TurmaAtribuirProfessoresModal key={yearId+":"+assignmentTurma.id} escolaId={schoolId} turma={{...assignmentTurma,ano_letivo:year,curso_nome:assignmentTurma.curso?.nome,classe_nome:assignmentTurma.classe?.nome}} isOpen={assignmentsOpen} initialDisciplinaId={assignmentSubjectId} permissions={assignmentPermissions} onClose={()=>{setAssignmentsOpen(false);setAssignmentClassId(null);setAssignmentSubjectId(undefined);}} onUpdated={()=>router.refresh()}/>}
+ {assignmentTurma&&<TurmaAtribuirProfessoresModal key={yearId+":"+assignmentTurma.id} escolaId={schoolId} turma={{...assignmentTurma,ano_letivo:year,curso_nome:assignmentTurma.curso?.nome,classe_nome:assignmentTurma.classe?.nome}} isOpen={assignmentsOpen} initialDisciplinaId={assignmentSubjectId} permissions={assignmentPermissions} onClose={()=>{setAssignmentsOpen(false);setAssignmentClassId(null);setAssignmentSubjectId(undefined);if(assignmentUpdated.current){assignmentUpdated.current=false;setAssignmentRevision(n=>n+1);}}} onUpdated={()=>{if(area==="horarios")assignmentUpdated.current=true;router.refresh();}}/>}
  </section>;
 }
