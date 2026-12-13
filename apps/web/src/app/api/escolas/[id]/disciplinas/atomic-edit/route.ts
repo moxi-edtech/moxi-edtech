@@ -11,6 +11,7 @@ const fields=z.object({carga:z.number().int().min(1).max(40),periodos:z.array(z.
  horario:z.boolean(),media:z.boolean(),classificacao:z.enum(["core","complementar","optativa"])});
 const evaluation=z.object({mode:z.enum(["inherit_school","custom","inherit_disciplina"]),modelId:uuid.nullable(),baseId:uuid.nullable()}).strict();
 const schema=z.discriminatedUnion("action",[
+ scope.extend({action:z.literal("load"),matrixId:uuid,carga:z.number().int().min(1).max(40),actorId:uuid}).strict(),
  scope.merge(fields).extend({action:z.literal("edit"),matrixId:uuid,evaluation:evaluation.optional()}).strict(),
  scope.merge(fields).extend({action:z.literal("create"),nome:z.string().trim().min(3).max(180),sigla:z.string().regex(/^[A-Z0-9_-]{2,12}$/),area:z.string().max(180).nullable(),isAvaliavel:z.boolean(),evaluation}).strict(),
  scope.extend({action:z.literal("remove"),matrixId:uuid}).strict(),
@@ -18,7 +19,10 @@ const schema=z.discriminatedUnion("action",[
 ]);
 const reply=(error:string,status:number)=>NextResponse.json({ok:false,error},{status,headers:{"Cache-Control":"no-store"}});
 const messages:Record<string,string>={
- CURRICULO_DRAFT_PENDING:"Existem alterações por aplicar nesta classe. Conclua-as primeiro.",
+ CURRICULO_DRAFT_PENDING:"Existem rascunhos concorrentes nesta classe. Actualize o currículo.",
+ CURRICULUM_DRAFT_REBASE_FORBIDDEN:"O rascunho não pôde ser preservado. Nenhuma alteração foi aplicada.",
+ HORARIO_DOCENTE_IDENTIDADE:"A carga afecta vínculos docentes existentes. Nenhuma alteração foi aplicada.",
+ RAA_OFFERING_MODEL_IMMUTABLE:"A disciplina tem evidência académica protegida. Nenhuma alteração foi aplicada.",
  CURRICULO_SOURCE_REVIEW_REQUIRED:"A disciplina mudou ou tem uma configuração especial. Actualize o currículo antes de continuar.",
  CURRICULUM_OFFERING_REVIEW_REQUIRED:"A alteração é incompatível com uma disciplina já vinculada às turmas. Nenhuma alteração foi aplicada.",
  CURRICULO_PUBLICATION_REJECTED:"A alteração não cumpre as regras do currículo. Nenhuma alteração foi aplicada.",
@@ -46,15 +50,16 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   const db=await createRouteClient();
   const {data}=await db.auth.getUser();
   if(!data.user)return reply("Sessão expirada.",401);
-  const school=await resolveEscolaIdForUser(db as any,data.user.id,(await params).id);
-  if(!school)return reply("Sem permissão.",403);
+  const requested=(await params).id;
+  const school=await resolveEscolaIdForUser(db as any,data.user.id,requested);
+  if(!school||(p.action==="load"&&(school!==requested||data.user.id!==p.actorId)))return reply("Sem permissão ou sessão alterada.",403);
   const {data:result,error}=await (db as any).rpc("curriculo_atomic_edit_v1",{
    p_escola_id:school,p_ano_letivo_id:p.anoLetivoId,p_curso_id:p.cursoId,p_classe_id:p.classeId,
    p_matrix_id:"matrixId" in p?p.matrixId:null,p_expected_curriculo_id:p.curriculumId,
    p_carga:"carga" in p?p.carga:null,p_periodos:"periodos" in p?p.periodos:null,
    p_horario:"horario" in p?p.horario:null,p_media:"media" in p?p.media:null,p_classificacao:"classificacao" in p?p.classificacao:null,
    p_action:p.action,p_options:p.action==="create"?{nome:p.nome,sigla:p.sigla,area:p.area,isAvaliavel:p.isAvaliavel,...p.evaluation}:
-     p.action==="edit"?p.evaluation??{}:p.action==="group"?{group:p.group,disciplineIds:p.disciplineIds,...(p.exits===undefined?{}:{exits:p.exits})}:{}
+     p.action==="load"?{actorId:p.actorId}:p.action==="edit"?p.evaluation??{}:p.action==="group"?{group:p.group,disciplineIds:p.disciplineIds,...(p.exits===undefined?{}:{exits:p.exits})}:{}
   });
   if(error){
    if(error.code==="42501")return reply("Sem permissão para personalizar o currículo.",403);
@@ -63,7 +68,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   }
   if(result?.ok!==true)return reply("Não foi possível confirmar a operação. Actualize o currículo.",503);
   if(result.unchanged===true)return NextResponse.json({ok:true,data:{unchanged:true}},{headers:{"Cache-Control":"no-store"}});
-  const committed=z.object({publishedId:uuid,version:z.number().int().positive(),unchanged:z.literal(false)}).safeParse(result);
+  const committed=z.object({publishedId:uuid,version:z.number().int().positive(),unchanged:z.literal(false),pendingPreserved:z.boolean().optional()}).safeParse(result);
   if(!committed.success)return reply("Não foi possível confirmar a versão aplicada. Actualize o currículo.",503);
   let followUp={eventsPending:true,notificationPending:true,scheduleReviewPending:true,scheduleReview:[] as {id:string;nome:string}[]};
   try{followUp=await afterCurriculumPublication({supabase:db,escolaId:school,anoLetivoId:p.anoLetivoId,actorId:data.user.id,

@@ -30,6 +30,8 @@ const BodySchema = z.object({
   sync_missing_teachers: z.literal(true).optional(),
   only_unpublished: z.literal(true).optional(),
   expected_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  expected_actor_id: z.string().uuid().optional(),
+  expected_school_id: z.string().uuid().optional(),
 })
 
 type PublishWarning = {
@@ -46,6 +48,7 @@ async function canUseAtomicTimetableEditor(supabase:any, schoolId:string, actor:
   }
   return ['admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','diretor'].includes(authority.membershipRole)
 }
+
 
 async function resolveVersionForRead(
   supabase: any,
@@ -85,12 +88,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { searchParams } = new URL(req.url)
     if (searchParams.get('editor') === '1') {
-      if (escolaIdResolved!==escolaId || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if ((!authz.allowed && escolaIdResolved!==escolaId) || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       const parsed=z.object({turma:z.string().uuid(),year:z.string().uuid()}).safeParse({turma:searchParams.get('turma_id'),year:searchParams.get('ano_letivo_id')})
       if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
       const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
       if(error||!data)return NextResponse.json({ok:false,error:error?.code==='42501'?'Sem permissão.':'Não foi possível abrir o quadro. Verifique o contexto académico.'},{status:error?.code==='42501'?403:error?.code==='PT409'?409:503})
-      return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
+      return NextResponse.json({ok:true,data:{...data,actor_id:user.id,school_id:escolaIdResolved}},{headers:{'Cache-Control':'private, no-store'}})
     }
     const versaoId = searchParams.get('versao_id')
     const turmaId = searchParams.get('turma_id')
@@ -157,8 +160,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
     const pedagogical = !authz.allowed && escolaIdResolved === escolaId &&
-      (await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.publish_initial') ||
-      await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.manage'))
+      (await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.publish_initial',user.id) || await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage',user.id))
     if (!authz.allowed && !pedagogical) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = BodySchema.safeParse(await req.json().catch(() => ({})))
@@ -166,10 +168,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
 
+    if((parsed.data.expected_actor_id!==undefined||parsed.data.expected_school_id!==undefined)&&(parsed.data.expected_actor_id!==user.id||parsed.data.expected_school_id!==escolaIdResolved||parsed.data.expected_revision===undefined))
+      return NextResponse.json({ok:false,code:'ACTOR_CHANGED',error:'A sessão mudou. Volte a abrir o quadro com a sua conta.'},{status:403})
+
     // The DP editor submits one complete revision to the same canonical writer,
     // under the PostgreSQL CAS and global locks. No split ensure/upsert requests.
     if(parsed.data.expected_revision!==undefined){
-      if(escolaIdResolved!==escolaId || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if((!authz.allowed && escolaIdResolved!==escolaId) || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       if(!['draft','publish'].includes(parsed.data.mode??'')||parsed.data.versao_id||parsed.data.sync_missing_teachers||parsed.data.only_unpublished)
         return NextResponse.json({ok:false,error:'Contexto de edição inválido.'},{status:400})
       const {data,error}=await supabase.rpc('upsert_quadro_horarios_versao_atomic',{
@@ -178,8 +183,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       })
       if(error||!data){
         const status=error?.code==='42501'?403:['PT409','40001','23514','23505'].includes(error?.code??'')?409:503
-        const stale=error?.code==='PT409'||error?.code==='40001'||/HORARIO_STALE|HORARIO_RETRY/.test(error?.message??'')
-        return NextResponse.json({ok:false,code:stale?'STALE_REVISION':status===409?'INVALID_SCHEDULE':undefined,error:status===403?'Sem permissão.':stale?'O quadro foi alterado. Actualize a revisão antes de guardar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro.'},{status})
+        const message=error?.message??''
+        const stale=error?.code==='40001'||/^HORARIO_(?:STALE|RETRY)\b/.test(message)
+        const conflict=/^HORARIO_(?:CONFLICT|SYNC_CONFLICT)\b/.test(message)
+        const assignment=/^HORARIO_DOCENTE_/.test(message)
+        const curriculum=/^HORARIO_INVALID_CURRICULUM_OR_(?:SLOT|ASSIGNMENT)\b/.test(message)
+        const code=status===403?'FORBIDDEN':stale?'STALE_REVISION':conflict?'SCHEDULE_CONFLICT':assignment?'ASSIGNMENT_INVALID':curriculum?'CURRICULUM_OR_SLOT':status===409?'INVALID_SCHEDULE':'RETRY_READ'
+        const explanation=code==='FORBIDDEN'?'Sem permissão para esta operação.':code==='STALE_REVISION'?'O quadro foi alterado. Recupere a revisão sem perder as suas alterações.':code==='SCHEDULE_CONFLICT'?'Há aulas sobrepostas para a turma, sala ou professor. Ajuste o quadro ou gere uma nova distribuição.':code==='ASSIGNMENT_INVALID'?'Há atribuições docentes por rever. O quadro em edição foi mantido.':code==='CURRICULUM_OR_SLOT'?'Há tempos ou disciplinas fora da configuração actual. Actualize o quadro antes de publicar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro. Actualize antes de tentar novamente.'
+        return NextResponse.json({ok:false,code,error:explanation},{status})
       }
       return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
     }

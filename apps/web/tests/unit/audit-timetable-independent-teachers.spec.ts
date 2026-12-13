@@ -19,7 +19,7 @@ test("a publicação aceita professor nulo e não infere atribuição no editor"
   const page = readFileSync(resolve(process.cwd(), "src/components/escola/horarios/HorarioEditor.tsx"), "utf8");
   const modal = readFileSync(resolve(process.cwd(), "src/components/secretaria/TurmaHorarioModal.tsx"), "utf8");
   assert.match(route, /professor_id: z\.string\(\)\.uuid\(\)\.nullable\(\)\.optional\(\)/);
-  assert.match(page, /professor_id: previous\?\.professor_id \?\? null/);
+  assert.match(page, /professor_id: proposed \? proposed\.professor_id : previous\?\.professor_id \?\? null/);
   assert.match(page, /timetableStateLabels\[horarioStatus\]/);
   assert.match(modal, /<HorarioEditor/);
   assert.match(readFileSync(resolve(process.cwd(), "src/components/escola/horarios/SchedulerBoard.tsx"), "utf8"), /Professor não indicado/);
