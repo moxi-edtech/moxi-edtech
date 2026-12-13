@@ -1,5 +1,5 @@
-import { readInstitutionalAuthority, canUseCurriculumWriter } from "@/lib/institutional-access/authority.server";
-import { canUsePedagogicalCourseInstall } from "@/lib/institutional-access/course-install-release.server";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { confirmPedagogicalCourseInstall, officialCoursePresetKey, officialCoursePreviewSchema, pedagogicalCourseInstallSchema } from "@/lib/academico/pedagogical-course-install";
 import { authorizeCurriculumOperation } from "@/lib/escola/disciplinas";
 import { NextResponse } from 'next/server';
@@ -95,7 +95,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
     const school=await resolveEscolaIdForUser(db as any,auth.user.id,id);
     if(!school||school!==id)return reply({ok:false,error:"Sem permissão."},403);
     const authority=await readInstitutionalAuthority(db as any,school,auth.user.id);
-    if(!canUsePedagogicalCourseInstall(authority)||!await canUseCurriculumWriter(db as any,school))
+    if(!await canUsePedagogicalCourseInstallScope(db,authority,school))
       return reply({ok:false,error:"Instalação indisponível."},403);
     const query=new URL(req.url).searchParams;
     const presetKey=officialCoursePresetKey.safeParse(query.get("presetKey"));
@@ -142,7 +142,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const authority=await readInstitutionalAuthority(supabase as any,resolvedEscolaId,user.id);
     if(authority?.membershipRole==="diretor_pedagogico"){
-      if(resolvedEscolaId!==requestedEscolaId||!canUsePedagogicalCourseInstall(authority)||!await canUseCurriculumWriter(supabase as any,resolvedEscolaId))
+      if(resolvedEscolaId!==requestedEscolaId||!await canUsePedagogicalCourseInstallScope(supabase,authority,resolvedEscolaId))
         return reply({ok:false,error:"Instalação indisponível."},403);
       return executePedagogicalInstall(supabase,resolvedEscolaId,await req.json().catch(()=>null));
     }
