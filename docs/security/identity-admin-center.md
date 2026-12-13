@@ -50,3 +50,17 @@ Nenhum convite novo, vínculo, delegação inicial ou mudança de papel legado
 Bootstrap/adopção auditados de vínculos existentes e delegações iniciais
 continuam bloqueantes, seguidos pela integração com o provisionador existente
 e pelo modal. Sem instalação hosted ou activação.
+
+
+## Decisão de rollout — Super Admin primeiro (13/12/2026)
+
+A central canónica é `/super-admin/identidades` → `/super-admin/usuarios` → editor global existente → Papéis e acessos, Vínculos, Segurança e Histórico. Não criar um segundo directório nem novos escritores no portal da escola. O CTA leva directamente ao directório existente, preservando o padrão visual; detalhes continuam no mesmo editor, sem modais aninhados.
+
+O candidato `identity_admin_read.sql` passa a distinguir os modos do domínio `identity_admin`:
+- `legacy`: leitura candidata fechada;
+- `platform_read_only`: piloto de consulta exclusivamente global. `admin_global()` verifica perfil vivo, sessão e rotação de senha; `admin_scope()` recusa ambos os portais escolares mesmo perante atribuições escolares válidas. A visão geral, enriquecimento e perfil usam o mesmo conjunto de escolas K12 activas opt-in.
+- `read_only`: posterior fase de consulta delegada na escola, com as capacidades já previstas; não seleccionar este modo para o piloto.
+
+O bloqueio do directório escolar ocorre no PostgreSQL (incluindo chamadas RPC directas); os menus continuam derivados de `klasse_identity_admin_portals`. Não altera a autoridade efectiva de nenhum domínio nem habilita escritas. Não confundir consulta global com autorização para atribuir cargos. Manter as flags de atribuição/lifecycle desligadas até instalação e homologação. Não criar membership artificial do Super Admin: `change_authority` actualmente exige vínculo gerido e delegação viva do actor, e as políticas do executor usam o mesmo predicado. A próxima tranche deve formalizar o bootstrap/adopção e a autoridade global explícita por escola/papel no escritor canónico, com motivo, evento atómico, proibição de auto-atribuição, prazo e revogação, sem bypass de RLS ou serviço privilegiado. Preparar aprovação formal do delta RLS antes de o aplicar.
+
+Testes acrescentados em `supabase/ops/tests/identity_admin_read.sql`: actor escolar com dois cargos negado nas duas rotas/RPCs do piloto, tentativa de forjar portal global negada, Super Admin autorizado no modo piloto e sem fallback escolar, perfil global conserva o opt-in. Testes anteriores mantidos para a fase delegada e para revogação. Não executados localmente nesta intervenção: estação remota não respondeu; CI necessário. Nenhuma alteração hosted, RLS instalada, dados reais, flags, replay histórico, dependências ou custos. Uma verificação adicional de modo por consulta escolar indexada pela chave existente; sem polling ou N+1 novos. Benchmark, HTTP com JWT real e validação visual permanecem gates de promoção. A central ainda não executa atribuições/revogações de cargos pelo actor global.
