@@ -28,6 +28,20 @@ CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SE
 CREATE FUNCTION public.user_has_role_in_school(p_school uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=p_school AND user_id=auth.uid() AND papel=ANY(p_roles)) $$;
 GRANT USAGE ON SCHEMA cc_security TO klasse_curriculum_writer;
 GRANT SELECT ON public.escola_users,cc_security.enforced_schools TO klasse_curriculum_writer;
+-- Reproduce the inspected homologation baseline: the canonical general gate
+-- is SECURITY INVOKER and reads the actor's membership as authenticated.
+-- These grants/policies exist hosted already; this is disposable fixture only.
+GRANT SELECT ON public.escola_users TO authenticated;
+GRANT USAGE ON SCHEMA cc_security TO authenticated;
+ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
+CREATE POLICY escola_users_select_v3 ON public.escola_users FOR SELECT
+ USING(user_id=(SELECT auth.uid()) OR (escola_id=public.current_tenant_escola_id()
+ AND public.user_has_role_in_school(escola_id,ARRAY['admin','admin_escola','secretaria','staff_admin'])) OR public.check_super_admin_role());
+CREATE POLICY curriculum_writer_read ON public.escola_users FOR SELECT TO klasse_curriculum_writer USING(true);
+CREATE POLICY curriculum_writer_scope ON public.escola_users AS RESTRICTIVE FOR ALL TO klasse_curriculum_writer
+ USING(escola_id=(SELECT public.current_tenant_escola_id()) AND user_id=(SELECT public.safe_auth_uid()) AND (SELECT public.klasse_auth_session_live()));
+CREATE POLICY klasse_live_session_guard ON public.escola_users AS RESTRICTIVE FOR ALL TO authenticated,klasse_curriculum_writer
+ USING((SELECT public.klasse_auth_session_live()));
 GRANT SELECT ON public.curriculum_preset_subjects,public.school_subjects TO klasse_curriculum_writer;
 GRANT UPDATE(id) ON public.cursos TO klasse_curriculum_writer;
 CREATE POLICY curriculum_writer_lock ON public.cursos FOR UPDATE TO klasse_curriculum_writer USING(public.curriculo_self_service_allowed_v1(escola_id)) WITH CHECK(false);
@@ -55,6 +69,6 @@ CREATE TRIGGER trg_guard_course_calendar_profile BEFORE INSERT OR UPDATE ON publ
 CREATE TRIGGER trg_validate_education_offering_calendar_profile BEFORE INSERT OR UPDATE ON public.school_education_offerings FOR EACH ROW EXECUTE FUNCTION public.validate_education_offering_calendar_profile();
 CREATE TRIGGER trg_validate_k12_offering_curriculum_preset BEFORE INSERT OR UPDATE ON public.school_education_offerings FOR EACH ROW EXECUTE FUNCTION public.validate_k12_offering_curriculum_preset();
 -- Keep legacy calls callable, but no direct grants to private functions.
-REVOKE EXECUTE ON FUNCTION public.lock_curriculo_install(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;
+REVOKE EXECUTE ON FUNCTION public.lock_curriculo_install(uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role, klasse_curriculum_writer;
 -- The existing self-service gate explicitly excludes enforced polos.
 UPDATE cc_security.enforced_schools SET enabled=false;

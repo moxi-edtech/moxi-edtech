@@ -2,6 +2,10 @@
 SELECT set_config('test.actor','10000000-0000-4000-8000-000000000001',false),set_config('test.sid','11000000-0000-4000-8000-000000000001',false),set_config('test.school','00000000-0000-4000-8000-000000000001',false);
 SET ROLE authenticated;
 DO $$ DECLARE s uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='20000000-0000-4000-8000-000000000001'; BEGIN
+ IF (SELECT count(*) FROM public.escola_users)<>1
+ OR EXISTS(SELECT 1 FROM public.escola_users WHERE user_id<>auth.uid())
+ OR has_table_privilege(current_user,'public.escola_users','INSERT,UPDATE,DELETE')
+ THEN RAISE EXCEPTION 'fixture membership scope or read-only ACL mismatch'; END IF;
  IF public.curriculo_self_service_allowed_v1(s) IS DISTINCT FROM false OR NOT public.klasse_pedagogical_course_install_allowed_v1(s) THEN RAISE EXCEPTION 'installer readiness widened general gate or denied complete scope'; END IF;
  IF public.klasse_pedagogical_course_install_allowed_v1('00000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'cross-tenant readiness accepted'; END IF;
  IF has_function_privilege(current_user,'klasse_private.pedagogical_course_install_context_allowed_v1(uuid,uuid,text,uuid)','EXECUTE')
@@ -63,6 +67,7 @@ DELETE FROM auth.sessions WHERE id='11000000-0000-4000-8000-000000000001';
 SET ROLE authenticated;
 DO $$ BEGIN
  IF public.klasse_pedagogical_course_install_allowed_v1('00000000-0000-4000-8000-000000000001') THEN RAISE EXCEPTION 'revoked readiness accepted'; END IF;
+ IF EXISTS(SELECT 1 FROM public.escola_users) THEN RAISE EXCEPTION 'revoked direct membership read accepted'; END IF;
  BEGIN PERFORM public.klasse_pedagogical_course_install_v1('00000000-0000-4000-8000-000000000001','test_polo_denied','20000000-0000-4000-8000-000000000001','["10ª Classe"]'); RAISE EXCEPTION 'revoked install accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
