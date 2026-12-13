@@ -22,6 +22,7 @@ import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "@/app/escola/[id]/(portal)/admin/configuracoes/_shared/menuItems";
 import CurriculumStatusIdentity from "@/components/escola/settings/_components/CurriculumStatusIdentity";
+import OfficialCourseInstall from "@/components/escola/settings/OfficialCourseInstall";
 import CurriculumBatchEditor, { type CurriculumFollowUp } from "@/components/escola/settings/_components/CurriculumBatchEditor";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
@@ -36,7 +37,7 @@ import { publishCurriculum } from "@/lib/academico/curriculum-publication-client
 import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
-type Curso = { id: string; nome: string };
+type Curso = { id: string; nome: string; curriculum_key?:string|null; codigo?:string|null; course_code?:string|null };
 type Classe = { id: string; curso_id?: string; nome: string; turno?: string | null };
 type CurriculoStatus = {
   curso_id: string;
@@ -133,7 +134,7 @@ const ModalShell = ({title, subtitle, children, footer, onClose, closeDisabled=f
   </SharedModalShell>
 );
 
-export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,canEditClassDefinitions=false,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;canEditClassDefinitions?:boolean;polos?:{id:string;nome:string}[]}={}) {
+export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,canEditClassDefinitions=false,canInstallCourses=false,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;canEditClassDefinitions?:boolean;canInstallCourses?:boolean;polos?:{id:string;nome:string}[]}={}) {
   const params = useParams() as { id?: string };
   const escolaId = schoolId ?? params?.id;
   const { escolaSlug } = useEscolaId();
@@ -205,8 +206,8 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     }
   }, [escolaParam]);
 
-  const loadData = useCallback(async () => {
-    if (!escolaId || !escolaParam) return;
+  const loadData = useCallback(async (requireSuccess=false) => {
+    if (!escolaId || !escolaParam) {if(requireSuccess)throw new Error("Escola indisponível.");return;}
     setLoading(true);
     setLoadError("");
     try {
@@ -222,6 +223,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       ]);
       if ([curriculoRes, impactRes, setupRes].some((res) => res?.status === 401)) {
         setAuthRequired(true);
+        if(requireSuccess)throw new Error("Sessão expirada.");
         return;
       }
       setAuthRequired(false);
@@ -230,6 +232,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       setClasses(classesRows);
 
       const curriculoJson = await curriculoRes.json().catch(() => null);
+      if(requireSuccess&&(!Array.isArray(curriculoJson?.curriculos)||!curriculoJson?.ano_letivo?.id))throw new Error("Currículo não confirmado.");
       if (curriculoRes.ok) {
         setCurriculos(curriculoJson?.curriculos ?? []);
         setAnoLetivo(curriculoJson?.ano_letivo ?? null);
@@ -249,7 +252,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         setSetupReadiness(setupJson.data ?? null);
       }
     } catch (e) {
-      if(e instanceof AcademicCatalogueReadError&&e.status===401){setAuthRequired(true);return;}
+      if(e instanceof AcademicCatalogueReadError&&e.status===401){setAuthRequired(true);if(requireSuccess)throw e;return;}
       setLoadError(e instanceof Error?e.message:"Não foi possível carregar os dados académicos.");
       console.error(e);
       rawToast({
@@ -257,6 +260,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         title: "Erro ao carregar dados acadêmicos.",
         duration: 6000,
       });
+      if(requireSuccess)throw e;
     } finally {
       setLoading(false);
     }
@@ -1095,6 +1099,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium text-muted-foreground">{cursos.length} {cursos.length === 1 ? "curso" : "cursos"}</p>
+          {academicOnly&&canInstallCourses&&escolaId&&anoLetivo?.id&&<OfficialCourseInstall key={escolaId+":"+anoLetivo.id} schoolId={escolaId} yearId={anoLetivo.id} courses={cursos} disabled={loading||!!loadError||modal!==null||modalActionLoading} onRefresh={()=>loadData(true)}/>}
           <label className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <input aria-label="Pesquisar cursos" value={courseSearch} onChange={e=>setCourseSearch(e.target.value)} placeholder="Pesquisar curso" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
