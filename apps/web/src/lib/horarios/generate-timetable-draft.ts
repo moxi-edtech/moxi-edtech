@@ -6,7 +6,7 @@ export const regenerateConfirmation = {
  confirmLabel:"Gerar novo horário",
 };
 
-const reasons:Record<string,string> = {
+export const timetablePendingLabels:Record<string,string> = {
  PROF_TURNO:"Sem professor disponível no turno",
  ATRIBUICAO_DIVERGENTE:"Atribuição docente por reconciliar",
  SEM_PROF:"Docente por atribuir",
@@ -16,13 +16,17 @@ const reasons:Record<string,string> = {
  REGRAS:"Regras de distribuição",
 };
 
+export type TimetablePending={disciplina_nome?:string;disciplina_id:string;reason:string;missing:number};
+export class TimetableGenerationError extends Error {
+ constructor(message:string,readonly code?:string){super(message);this.name="TimetableGenerationError";}
+}
 export async function generateTimetableDraft({schoolId,turmaId,turno,slotLookup,subjectIds}:{schoolId:string;turmaId:string;turno?:string;slotLookup:Record<string,string>;subjectIds:readonly string[]}) {
  const response=await fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/auto`,{
   method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
   body:JSON.stringify({turma_id:turmaId,turno,strategy:"v1",overwrite_unlocked:false,current_items:[],dry_run:true}),
  });
  const body=await response.json().catch(()=>null);
- if(!response.ok||body?.ok!==true)throw new Error(typeof body?.error==="string"?body.error:"Falha ao gerar horário.");
+ if(!response.ok||body?.ok!==true)throw new TimetableGenerationError(typeof body?.error==="string"?body.error:"Falha ao gerar horário.",typeof body?.code==="string"?body.code:undefined);
  if(!Array.isArray(body.assignments))throw new Error("Resposta inválida ao gerar horário.");
  const reverse=new Map(Object.entries(slotLookup).map(([key,id])=>[id,key]));
  const allowed=new Set(subjectIds),grid:Record<string,string|null>={},items:PedagogicalLesson[]=[];
@@ -34,7 +38,7 @@ export async function generateTimetableDraft({schoolId,turmaId,turno,slotLookup,
   grid[key]=item.disciplina_id;
   items.push({slot_id:item.slot_id,disciplina_id:item.disciplina_id,professor_id:item.professor_id??null,sala_id:item.sala_id??null});
  }
- const unmet:Array<{disciplina_nome?:string;disciplina_id:string;reason:string;missing:number}>=Array.isArray(body.unmet)?body.unmet:[];
- const detail=unmet.slice(0,6).map(row=>`${row.disciplina_nome||row.disciplina_id}: ${reasons[row.reason]??"Por rever"}${row.missing>0?` (${row.missing} tempo(s))`:""}`).join(" · ");
+ const unmet:TimetablePending[]=Array.isArray(body.unmet)?body.unmet:[];
+ const detail=unmet.slice(0,6).map(row=>`${row.disciplina_nome||row.disciplina_id}: ${timetablePendingLabels[row.reason]??"Por rever"}${row.missing>0?` (${row.missing} tempo(s))`:""}`).join(" · ");
  return {grid,items,unmet,detail};
 }
