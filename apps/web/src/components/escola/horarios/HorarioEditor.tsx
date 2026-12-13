@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { timetableStateLabels, type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
+import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
 import {useTimetableDraftPersistence} from "@/hooks/useTimetableDraftPersistence";
 import { mapSlots, useHorarioTurmaData } from "@/hooks/useHorarioData";
 import { useHorarioDataContext } from "@/components/escola/horarios/HorarioDataProvider";
@@ -189,6 +190,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const yearId=selectedTurma?.ano_letivo_id??selectedTurma?.session_id??null;
   const revisionReadScope=JSON.stringify([versionScope,yearId,turmaRefreshToken]);
   const revisionSnapshot=revisionState?.scope===revisionReadScope?revisionState.snapshot:null;
+  const actorChanged=useTimetableActorBoundary(revisionSnapshot?.actor_id);
   // The pending-onboarding flow retains its narrower first-publication contract.
   const revisionMode=!inlineContext;
   const versionReady=revisionMode?!!revisionSnapshot&&!revisionStale:!!versaoId;
@@ -932,7 +934,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     mode: "draft" | "publish" | "validate",
     options?: { successTitle?: string; successMessage?: string; syncMissingTeachers?: boolean; automatic?:boolean }
   ): Promise<boolean> => {
-    if(writeLock.current||confirmationLock.current||(revisionMode&&(!persistence.ready||!revisionSnapshot?.actor_id||!revisionSnapshot.school_id)))return false;
+    if(actorChanged||writeLock.current||confirmationLock.current||(revisionMode&&(!persistence.ready||!revisionSnapshot?.actor_id||!revisionSnapshot.school_id)))return false;
     if(inlineContext&&horarioStatus==="publicado"){error("O horário já está publicado. Volte às turmas.");return false;}
     if(inlineContext&&!online){error("Conecte-se para guardar ou publicar o horário.");return false;}
     if (!escolaId || !turmaId || !selectedTurma || !versionReady || recovering || teacherResolution || roomResolution || isLoading || baseError || turmaError || versionError || saving || publishing || validating || !turnoId || !Object.keys(slotLookup).length) return false;
@@ -1481,8 +1483,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
 
   const persistence=useTimetableDraftPersistence({
-    scope:revisionMode&&turmaId&&yearId?{schoolId:escolaId,turmaId,yearId}:null,
-    snapshot:revisionMode?revisionSnapshot:null,
+    scope:!actorChanged&&revisionMode&&turmaId&&yearId?{schoolId:escolaId,turmaId,yearId}:null,
+    snapshot:!actorChanged&&revisionMode?revisionSnapshot:null,
     dirty:autoDraftDirty,items:revisionSnapshot?buildLocalLessons(grid):[],
     blocked:!!(writeLock.current||confirmationLock.current||!versionReady||baseError||turmaError||versionError||isLoading||saving||publishing||validating||autoScheduling||recovering||teacherResolution||roomResolution||showWizard||curriculoModalOpen||importOpen||copyOpen||historyOpen||autoConfiguring||adjustingSlots||generatingContraturno||publishingCurriculo||revertingAll),
     online,saveDraft:()=>submitQuadro(grid,"draft",{automatic:true}),
@@ -1823,6 +1825,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         </div>
       </footer>
   </>:null;
+  if(actorChanged)return <div role="alert" className="rounded-xl border border-border p-4 text-sm">A sessão mudou. Reabra o quadro com a sua conta. <Button variant="outline" onClick={()=>window.location.reload()}>Reabrir quadro</Button></div>;
   const setupBody=<HorarioWizard escolaId={escolaId} initialTurno={turnoId} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>;
   return (
     <>
