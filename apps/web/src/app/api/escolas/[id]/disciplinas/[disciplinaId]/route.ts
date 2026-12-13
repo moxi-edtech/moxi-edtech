@@ -61,7 +61,6 @@ export async function PUT(
     const schema = z.object({
       expected_ano_letivo_id: z.string().uuid().optional(),
       expected_curriculo_id: z.string().uuid().optional(),
-      prepare_load_draft: z.boolean().optional(),
       nome: z.string().trim().min(1).optional(),
       tipo: z.enum(['core','eletivo']).optional(),
       curso_id: z.string().uuid().nullable().optional(),
@@ -103,10 +102,9 @@ export async function PUT(
 
     // Contextual resolution edits an existing draft only, not the shared catalog or a historical version.
     const scopedDraft = parsed.data.expected_ano_letivo_id !== undefined || parsed.data.expected_curriculo_id !== undefined;
-    if (parsed.data.prepare_load_draft && (!scopedDraft || Object.keys(raw).some(k=>!["expected_ano_letivo_id","expected_curriculo_id","prepare_load_draft","carga_horaria_semanal","carga_horaria"].includes(k)))) return NextResponse.json({ok:false,error:"Alteração contextual inválida."},{status:400});
     if (scopedDraft) {
       if (!parsed.data.expected_ano_letivo_id || !parsed.data.expected_curriculo_id ||
-          cmRow.curriculo?.status !== (parsed.data.prepare_load_draft ? "published" : "draft") ||
+          cmRow.curriculo?.status !== "draft" ||
           cmRow.curriculo?.ano_letivo_id !== parsed.data.expected_ano_letivo_id ||
           cmRow.curso_curriculo_id !== parsed.data.expected_curriculo_id ||
           ["nome","sigla","is_avaliavel","area","curso_id","classe_id"].some(k=>Object.prototype.hasOwnProperty.call(parsed.data,k))) {
