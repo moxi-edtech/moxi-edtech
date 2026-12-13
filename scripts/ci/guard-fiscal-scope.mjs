@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 // PR #633: explicit byte-pinned incremental scope; no activation or fiscal scanner exemption.
 const reviewedOperationalSettings = Object.freeze({
+  "20280205000000_aluno_boletim_acompanhamento.sql": "b710b898b5bc4e202b61fe6d2591d8d6f8702813e8be7266c326fb0a485014eb",
   "20280129000000_operational_school_settings.sql": "e5433ca93dd208b3e7f194c15c8deb27fa875d36a136a10af112c7047d616383",
   "20280130000000_academic_support_authority.sql": "d86731fcf784228886bc6b36ef57ffe4c1ff08e1a52b18bdac44b1215f37b574",
   "20280131000000_family_lookup_auth_schema_compatibility.sql": "782273187aed0518b978182eabe72db178e8502ffeb6d5174da8ebf1c4fb1dfc",

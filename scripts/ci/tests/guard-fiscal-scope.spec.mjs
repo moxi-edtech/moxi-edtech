@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 108 approvals on main plus the two exact academic integration candidates.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 110);
+  // 108 approvals on main plus three exact academic integration candidates.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 111);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -794,4 +794,11 @@ test("only exact document cancellation fence is permitted, never fiscal or offic
   assert.ok(checkFiscalAndSchemaScope([path], () => readFileSync(path, "utf8") + "\n-- tampered").some(v => /differs from tested SQL/.test(v)));
   assert.ok(checkFiscalAndSchemaScope([path], () => "UPDATE public.pautas_oficiais SET status='FAILED';").some(v => /cannot rewrite official/.test(v)));
   assert.ok(checkFiscalAndSchemaScope([path], () => "CREATE TABLE public.fiscal_config (enabled boolean);").some(v => /Fiscal[/]AGT/.test(v)));
+});
+
+test("paid progress bulletin migration is byte-pinned; tampering remains prohibited", () => {
+  const path = "supabase/migrations/20280205000000_aluno_boletim_acompanhamento.sql";
+  const sql = readFileSync(path, "utf8");
+  assert.deepEqual(checkFiscalAndSchemaScope([path], () => sql), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => sql + "\n-- modified").length > 0);
 });
