@@ -191,24 +191,26 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         professorTurnosMap.set(row.profile_id,row.turnos_disponiveis);
       }
     } else if (professorIds.length > 0) {
-      const { data: professoresRows } = await supabase
+      const { data: professoresRows,error:professoresError } = await supabase
         .from("professores")
         .select("id, profile_id")
         .eq("escola_id", escolaIdResolved)
         .in("id", professorIds);
 
+      if(professoresError)return NextResponse.json({ok:false,error:"Não foi possível confirmar os docentes."},{status:503});
       for (const row of professoresRows || []) {
         if (row?.id && row?.profile_id) professorProfileMap.set(row.id, row.profile_id);
       }
 
       const profileIds = Array.from(new Set(Array.from(professorProfileMap.values())));
       if (profileIds.length > 0) {
-        const { data: teacherRows } = await supabase
+        const { data: teacherRows,error:teacherError } = await supabase
           .from("teachers")
           .select("profile_id, turnos_disponiveis")
           .eq("escola_id", escolaIdResolved)
           .in("profile_id", profileIds);
 
+        if(teacherError)return NextResponse.json({ok:false,error:"Não foi possível confirmar os turnos docentes."},{status:503});
         for (const row of teacherRows || []) {
           if (!row?.profile_id) continue;
           const turnos = Array.isArray(row.turnos_disponiveis) ? row.turnos_disponiveis : [];
@@ -242,7 +244,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const requiresDouble = carga >= 3;
         const practical = isPracticalDiscipline(nome);
         let professorId = professorByDisciplina.get(disciplinaId) ?? null;
-        if (professorId && !professorIdsValidos.has(professorId)) {
+        if (professorId && (!professorIdsValidos.has(professorId)||!professorTurnosMap.has(professorProfileMap.get(professorId)??""))) {
           professorId = null;
         }
         if (professorId && turnoLabel) {
