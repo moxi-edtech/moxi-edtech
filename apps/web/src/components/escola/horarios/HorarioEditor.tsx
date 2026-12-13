@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
-import { SchedulerBoard } from "@/components/escola/horarios/SchedulerBoard";
+import { SchedulerBoard, TimetableEditorActions } from "@/components/escola/horarios/SchedulerBoard";
+import { generateTimetableDraft, regenerateConfirmation } from "@/lib/horarios/generate-timetable-draft";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -1211,77 +1212,14 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (!escolaId || !turmaId || isLoading || saving || publishing || validating || autoScheduling) return;
     setAutoScheduling(true);
     try {
-      if (filledSlots > 0 && !(await confirm({title:"Gerar novo horário?",message:"As aulas actuais serão substituídas por uma nova distribuição. O horário oficial permanece até publicar.",confirmLabel:"Gerar novo horário"}))) return;
-      const turnoId = selectedTurma ? mapTurnoId(selectedTurma.turno ?? "M") : undefined;
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/auto`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          turma_id: turmaId,
-          turno: turnoId,
-          strategy: "v1",
-          overwrite_unlocked: false,
-          current_items: [],
-          dry_run: true,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.ok) {
-        error(json?.error || "Falha ao auto-completar o quadro");
-        return;
-      }
-
-      const reverseLookup: Record<string, string> = {};
-      for (const [key, id] of Object.entries(slotLookup)) {
-        reverseLookup[id] = key;
-      }
-
-      if (!Array.isArray(json.assignments)) throw new Error("Resposta inválida ao gerar horário.");
-      const nextGrid: Record<string, string | null> = {};
-      const allowed = new Set(aulas.map(aula=>aula.id));
-      const resources:GeneratedResources={scope:versionScope,rows:new Map()};
-      for (const assignment of json.assignments) {
-        const slotKey = reverseLookup[assignment.slot_id];
-        if (!slotKey || nextGrid[slotKey] || !allowed.has(assignment.disciplina_id)) throw new Error("A proposta contém tempos ou disciplinas inválidos. O quadro anterior foi mantido.");
-        nextGrid[slotKey] = assignment.disciplina_id;
-        resources.rows.set(`${assignment.slot_id}:${assignment.disciplina_id}`,{professor_id:assignment.professor_id??null,sala_id:assignment.sala_id??null});
-      }
-
-      const generated = Object.keys(nextGrid).length;
-      if (!generated) { warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
-      editGrid(nextGrid,resources);
-      setAutoProposalSummary({
-        filled: Object.values(nextGrid).filter(Boolean).length,
-        total: totalSlots,
-        unmet: Array.isArray(json?.unmet) ? json.unmet.length : 0,
-      });
-      if (!Array.isArray(json?.unmet) || !json.unmet.length) success(`${generated} tempo(s) gerado(s)`, "Reveja e publique quando estiver pronto.");
-      if (Array.isArray(json?.unmet) && json.unmet.length > 0) {
-        const reasonLabel = (reason: string) => {
-          switch (reason) {
-            case "PROF_TURNO":
-              return "Sem professor disponível no turno"
-            case "ATRIBUICAO_DIVERGENTE":
-              return "Atribuição docente por reconciliar";
-            case "SEM_PROF":
-              return "Docente por atribuir"
-            case "SEM_SLOTS":
-              return "Sem slots livres"
-            case "CONFLITO_PROF":
-              return "Conflito de professor"
-            case "CONFLITO_SALA":
-              return "Conflito de sala"
-            case "REGRAS":
-              return "Regras de distribuição"
-            default:
-              return reason
-          }
-        }
-        const unmetDetails = json.unmet
-          .map((item: any) => `${item.disciplina_nome || item.disciplina_id}: ${reasonLabel(item.reason)}`)
-          .slice(0, 6)
-        warning("Horário gerado com pendências", unmetDetails.join(" | "));
-      }
+      if (filledSlots > 0 && !(await confirm(regenerateConfirmation))) return;
+      const proposal=await generateTimetableDraft({schoolId:escolaId,turmaId,turno:selectedTurma?mapTurnoId(selectedTurma.turno??"M"):undefined,slotLookup,subjectIds:aulas.map(aula=>aula.id)});
+      if (!proposal.items.length) { warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
+      const resources:GeneratedResources={scope:versionScope,rows:new Map(proposal.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
+      editGrid(proposal.grid,resources);
+      setAutoProposalSummary({filled:proposal.items.length,total:totalSlots,unmet:proposal.unmet.length});
+      if(proposal.unmet.length) warning("Horário gerado com pendências",proposal.detail);
+      else success(`${proposal.items.length} tempo(s) gerado(s)`,"Reveja e publique quando estiver pronto.");
     } catch (err) {
       error(err instanceof Error ? err.message : "Falha ao gerar horário.");
     } finally {
@@ -1823,11 +1761,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       <footer className="shrink-0 border-t border-border bg-card px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-xs text-muted-foreground">{saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"}</p>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Gerar horário automático"}</Button>
-            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
-            <Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={!canPublicar||autoScheduling} onClick={()=>void handlePublicar(grid)}><CheckCircle2 size={16}/>Publicar horário</Button>
-          </div>
+          <TimetableEditorActions onGenerate={()=>void handleAutoCompletar()} onSave={()=>void handleSalvar(grid)} onPublish={()=>void handlePublicar(grid)}
+            busy={!selectedTurma||isLoading||!!baseError||!!turmaError||!!versionError||!versaoId||!totalSlots||saving||validating} generating={autoScheduling} publishing={publishing} canPublish={canPublicar}/>
         </div>
       </footer>
   </>:null;
