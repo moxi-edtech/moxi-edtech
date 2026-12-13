@@ -8,7 +8,7 @@ import { SchedulerBoard, TimetableEditorActions } from "@/components/escola/hora
 import { readTimetableEditor, saveTimetableRevision, timetableRevisionPayload, timetableSource, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
 import { TimetablePendingActions } from "@/components/escola/horarios/TimetablePendingActions";
-import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
+import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import { generateTimetableDraft, regenerateConfirmation, TimetableGenerationError, type TimetablePending } from "@/lib/horarios/generate-timetable-draft";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog } from "@/components/escola/horarios/TimetableEditingTools";
@@ -117,7 +117,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [roomResolution,setRoomResolution]=useState(false);
   const [roomChoice,setRoomChoice]=useState("");
   const [roomSaving,setRoomSaving]=useState(false);
-  const teacherChanged=useRef(false);
   const [horarioStatus, setHorarioStatus] = useState<TimetablePublicationState>("sem_horario");
   const [turmaId, setTurmaId] = useState<string | null>(initialTurmaId ?? null);
   const versionScope = JSON.stringify([escolaId, turmaId]);
@@ -156,7 +155,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [curriculoDisciplinas, setCurriculoDisciplinas] = useState<CurriculoDisciplinaItem[]>([]);
   const [curriculoClasses, setCurriculoClasses] = useState<Array<{ id: string; nome: string }>>([]);
   const [curriculoSelectedId, setCurriculoSelectedId] = useState<string | null>(null);
-  const [professores, setProfessores] = useState<Array<{ id: string; nome: string }>>([]);
   const [revertingAll, setRevertingAll] = useState(false);
   const [curriculoStatusRows, setCurriculoStatusRows] = useState<CurriculoStatusItem[]>([]);
   const [publishingCurriculo, setPublishingCurriculo] = useState(false);
@@ -264,26 +262,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     };
   }, [autoDraftDirty]);
 
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/secretaria/professores?pageSize=200")
-      .then((res) => res.json())
-      .then((json) => {
-        if (!active) return;
-        if (json?.ok && Array.isArray(json.items)) {
-          setProfessores(
-            json.items
-              .map((item: any) => ({ id: item.user_id ?? item.id, nome: item.nome ?? "Professor" }))
-              .filter((item: any) => Boolean(item.id))
-          );
-        }
-      })
-      .catch(() => null);
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!escolaId || !turmaId) return;
@@ -1318,34 +1296,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     void handleAutoCompletar();
   },[versionScope,turmaRefreshToken,versionReady,isLoading,autoConfiguring,autoScheduling,recovering,versionError,turmaError]);
 
-  const handleAssignProfessor = async (aula: (typeof aulas)[number], professorUserId: string) => {
-    if (!turmaId || saving || publishing || validating || autoScheduling) return false;
-    if (autoDraftDirty) { warning("Guarde o rascunho primeiro", ""); return false; }
-    if (!aula?.cursoMatrizId) {
-      error("Disciplina sem vínculo de currículo.");
-      return false;
-    }
-    try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          curso_matriz_id: aula.cursoMatrizId,
-          disciplina_id: aula.id,
-          professor_user_id: professorUserId,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao atribuir professor.");
-      }
-      success("Professor atribuído.");
-      refreshTurmaData();
-      return true;
-    } catch (err) {
-      error(err instanceof Error ? err.message : "Falha ao atribuir professor.");
-      return false;
-    }
+  const requestTeacherAssignment=(subjectId:string)=>{
+    if(!revisionMode||!yearId||!versionReady||recovering||saving||publishing||validating||autoScheduling)return;
+    const matrix=subjectId?aulas.find(a=>a.id===subjectId)?.cursoMatrizId:null;
+    if(subjectId&&!matrix){error("Disciplina sem vínculo curricular. Reveja o currículo.");return;}
+    setTeacherResolution({id:matrix??""});
   };
 
   const handleAssignTurmaSala = async (salaId: string) => {
@@ -1562,10 +1517,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       {revisionMode&&revisionSnapshot&&(revisionStale||turmaError)&&<Button variant="outline" disabled={recovering||saving||publishing} onClick={()=>void recoverRevision()}>{recovering?"A recuperar…":"Recuperar quadro"}</Button>}
       {versionError&&!revisionSnapshot&&<Button variant="outline" disabled={baseLoading} onClick={refreshTurmaData}>Tentar novamente</Button>}
-      <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?id=>{teacherChanged.current=false;setTeacherResolution({id:aulas.find(a=>a.id===id)?.cursoMatrizId??""});}:undefined}
+      <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?requestTeacherAssignment:undefined}
         onCurriculum={id=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar o currículo.");return;}setCurriculoSelectedId(id||null);setCurriculoModalOpen(true);}}
         onSetup={openSetup} onRoom={!inlineContext?()=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar a sala.");return;}if(!salas.length){openSetup();return;}setRoomChoice("");setRoomResolution(true);}:undefined} onRegenerate={()=>void handleAutoCompletar()} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
 
+      {teacherResolution&&turmaId&&yearId&&<TeacherAssignmentQuickPicker key={versionScope+":"+teacherResolution.id} schoolId={escolaId} yearId={yearId} turmaId={turmaId} matrixId={teacherResolution.id||undefined} canAssign={true} canReplace={true} onClose={()=>setTeacherResolution(null)} onSaved={()=>{setTeacherResolution(null);void recoverRevision();}}/>}
       <details className="mb-2 rounded-xl border border-border bg-card">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
@@ -1623,8 +1579,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             conflictSlots={conflictSlots}
             conflictReasons={conflictReasons}
             salas={salas}
-            professores={professores}
-            onAssignProfessor={inlineContext||autoDraftDirty ? undefined : handleAssignProfessor}
+            onRequestProfessor={inlineContext?undefined:aula=>requestTeacherAssignment(aula.id)}
             turmaSala={selectedTurma?.sala ?? null}
             onAssignTurmaSala={inlineContext||autoDraftDirty ? undefined : handleAssignTurmaSala}
             onAutoCompletar={handleAutoCompletar}
@@ -1873,7 +1828,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         </DialogContent>
       </Dialog>)}
       {roomResolution&&<Dialog open={roomResolution} onOpenChange={open=>{if(!open&&!roomSaving)setRoomResolution(false);}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Definir sala da turma</DialogTitle><DialogDescription>Seleccione a sala padrão para a geração do horário.</DialogDescription></DialogHeader><label className="text-sm">Sala<select className="mt-1 block w-full rounded-xl border border-border bg-card p-3" value={roomChoice} disabled={roomSaving} onChange={e=>setRoomChoice(e.target.value)}><option value="">Seleccione uma sala</option>{salas.map(sala=><option key={sala.id} value={sala.id}>{sala.nome}</option>)}</select></label><DialogFooter><Button variant="outline" disabled={roomSaving} onClick={()=>setRoomResolution(false)}>Cancelar</Button><Button tone="gold" disabled={!roomChoice||roomSaving} loading={roomSaving} onClick={async()=>{setRoomSaving(true);try{if(await handleAssignTurmaSala(roomChoice)){setGenerationIssue(null);setRoomResolution(false);}}finally{setRoomSaving(false);}}}>Guardar sala</Button></DialogFooter></DialogContent></Dialog>}
-      {teacherResolution&&selectedTurma&&<TurmaAtribuirProfessoresModal escolaId={escolaId} turma={selectedTurma} isOpen={true} initialDisciplinaId={teacherResolution.id||null} onUpdated={()=>{teacherChanged.current=true;}} onClose={()=>{setTeacherResolution(null);if(teacherChanged.current){teacherChanged.current=false;void recoverRevision();}}}/>}
+      
       {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={historyLoading} error={historyError} versions={versionHistory} sourceId={versaoId}/>}
       {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={next=>editGrid(next,{scope:versionScope,rows:new Map()})} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
       {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates.map(t=>({id:t.id,nome:formatHorarioTurmaNome(t)}))} busy={autoScheduling} onApply={id=>void copyHorario(id)}/>}
