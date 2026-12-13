@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalDocumentPages, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status"
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context"
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "documents.academic.read", [])
+    const authz = operation.pedagogical ? operation : await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
@@ -35,6 +37,10 @@ export async function GET(req: Request) {
       operation: "READ",
     })
 
+    if(operation.pedagogical){
+      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_classes_v1",{p_school:escolaId,p_year:year.id})
+      return NextResponse.json({ok:true,items,context:{anoLetivoId:year.id,mode:year.status}},{headers:{"Cache-Control":"private, no-store"}})
+    }
     let turmasQuery = supabase
       .from("turmas")
       .select("id, nome, turma_codigo, turma_code, ano_letivo, turno, status_validacao, status_fecho, classe_id, classes(nome), cursos(nome)")
@@ -129,6 +135,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ ok: true, items, context: { anoLetivoId: year.id, mode: year.status } })
   } catch (e) {
+    if (e instanceof PedagogicalDocumentError) return NextResponse.json({ok:false,error:e.message},{status:e.status})
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
     }

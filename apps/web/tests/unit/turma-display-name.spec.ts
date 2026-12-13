@@ -27,7 +27,10 @@ test("custom turma names remain intact and missing names never leak opaque codes
 
 test("desktop, mobile and transfer list use the same human label", () => {
   const component = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
-  assert.match(component, /const displayNome = formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
+  const cards = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryCards.tsx", import.meta.url), "utf8");
+  assert.match(component, /<SecretaryCardView/);
+  assert.match(cards, /const displayNome = formatTurmaNomeHumano\(\{\s*\.\.\.turma,\s*compact:/);
+  assert.doesNotMatch(cards, /\{turma\.nome \?\? turma\.turma_codigo\}/);
   assert.match(component, /const safeNome\s*= formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
   assert.match(component, /formatTurmaNomeHumano\(selectedTurmaForTransfer\)/);
   assert.doesNotMatch(component, /\{turma\.nome \?\? turma\.turma_codigo\}/);

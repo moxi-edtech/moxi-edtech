@@ -12,7 +12,7 @@ test("não reusa um único horário para todas as disciplinas: cada linha tem es
   assert.match(client, /updateSchedule\(subject\.id, "data"/);
   assert.match(client, /updateSchedule\(subject\.id, "inicio"/);
   assert.match(client, /updateSchedule\(subject\.id, "fim"/);
-  assert.match(client, /!ready/);
+  assert.ok(client.includes("disabled={readOnly || saving || !ready}"));
   assert.doesNotMatch(client, /selected\.map\(\(s\) => \(\{[\s\S]*?tipo: kind, data: date, inicio: start/);
 });
 
@@ -29,7 +29,7 @@ test("planeamento usa dropdown único de turmas e disciplinas disponíveis sem p
 
 test("horários aparecem apenas após selecionar disciplinas e o CTA mantém a validação", () => {
   assert.match(client, /selectedSubjects\.length > 0 && <fieldset disabled=\{saving\}/);
-  assert.match(client, /disabled=\{saving \|\| !ready\}/);
+  assert.ok(client.includes("disabled={readOnly || saving || !ready}"));
   assert.match(client, /Guardar rascunho/);
   assert.doesNotMatch(client, /Rever e guardar|pronta\(s\) ·|disciplina\(s\) selecionada\(s\)/);
 });

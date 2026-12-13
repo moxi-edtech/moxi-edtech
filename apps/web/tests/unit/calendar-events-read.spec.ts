@@ -175,7 +175,7 @@ test("Professor and secretaria routes use central resolver and do not read the u
   const secretaria = readFileSync(resolve(process.cwd(),
     "src/app/api/secretaria/calendario/route.ts"), "utf8");
   const ui = readFileSync(resolve(process.cwd(),
-    "src/app/secretaria/(portal-secretaria)/calendario/page.tsx"), "utf8");
+    "src/components/academico/SchoolCalendarAgenda.tsx"), "utf8");
   const assignments = readFileSync(resolve(process.cwd(),
     "src/lib/professor/read-teacher-assignments.ts"), "utf8");
   assert.match(professor, /readTeacherAssignments\(supabase, user\.id, academicContext\)/);
@@ -189,7 +189,7 @@ test("Professor and secretaria routes use central resolver and do not read the u
   assert.match(professor, /resolveCalendarOfferingIdsForCourses/);
   assert.match(professor, /readScopedAcademicCalendarEvents/);
   assert.doesNotMatch(professor, /vw_eventos_escola_unificados/);
-  assert.match(secretaria, /requireRoleInSchool/);
+  assert.match(secretaria, /authorizePedagogicalOperation/);
   assert.match(secretaria, /staffOverview: !selectedCourseId/);
   assert.match(secretaria, /resolveCalendarOfferingForCourse/);
   assert.match(secretaria, /curso_nome:/);

@@ -1,4 +1,3 @@
-import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { NextResponse } from "next/server"
 import { createRouteClient } from "@/lib/supabase/route-client"
 import { resolveSchoolStaffAccess } from "@/lib/auth/resolve-school-staff-access"
@@ -30,9 +29,21 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     if (isInstitutionalStaffRole(access.papel)) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
     const papelReq = normalizePapel(access.papel)
     if ((!access.globalActor && !hasAnyPermission(papelReq,["criar_usuario","editar_usuario"])) ||
-      (secretaryOnly && !canManageSchoolSecretaries(papelReq)))
+      (secretaryOnly && !access.directorGeneral))
       return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
-    const restrictToSecretaries = secretaryOnly || (!access.globalActor && canManageSchoolSecretaries(papelReq))
+    if (!access.globalActor && papelReq === "admin_financeiro") {
+      if (!access.directorGeneral) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
+      // Preserve the explicit legacy secretary-only query. The full directory uses
+      // the scoped writer-owned read contract, including proven suspensions.
+      if (!secretaryOnly) {
+        const { data, error } = await supabase.rpc("director_general_staff_directory_v1", {
+          p_school: userEscolaId, p_query: q.slice(0, 120), p_page: page, p_page_size: pageSize,
+        })
+        if (error) return NextResponse.json({ok:false,error:"Não foi possível consultar os funcionários."},{status:error.code === "42501" ? 403 : 503})
+        return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } })
+      }
+    }
+    const restrictToSecretaries = secretaryOnly
 
     const queryClient = supabase as any
 

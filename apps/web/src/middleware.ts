@@ -22,7 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
-import { isDirectorRole, isDirectorSchoolPath } from '@/lib/institutional-access/director-routes';
+import { isDirectorRole, isDirectorSchoolPath, directorRouteAlias, rewriteDirectorQuery } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -649,7 +649,22 @@ function redirectToProductHost(
   return NextResponse.redirect(redirectUrl);
 }
 
-function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean) {
+function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean, pathname?: string) {
+  // Preserve the school boundary: only normalize the response of the guarded
+  // teacher reset route, never let a denied request reach the handler.
+  if (isApi && pathname && /^\/api\/escolas\/[^/]+\/professores\/[^/]+\/reset-password\/?$/.test(pathname)) {
+    const requestId = crypto.randomUUID();
+    const code = 'RESET_ACTOR_FORBIDDEN';
+    const status = 403;
+    console.warn('TEACHER_PASSWORD_RESET_FAILED', { requestId, code, status, phase: 'middleware' });
+    const denied = NextResponse.json({
+      ok: false, error: 'Sem permissão para redefinir a senha.', code, requestId,
+    }, {
+      status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Correlation-ID': requestId },
+    });
+    applyResponseCookies(baseResponse, denied);
+    return denied;
+  }
   const denied = isApi
     ? NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     : new NextResponse('Forbidden', { status: 403 });
@@ -1163,13 +1178,27 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             );
             return finalizeResponse(request, redirectToCentralAuth(request, response), allowedOrigin);
           }
-          return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+          return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
         }
 
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
-            return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+            return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
           }
+        }
+
+        // The old Admin entry remains an alias for the operational composite
+        // roles, but not for the pedagogical legacy administrators.
+        if (!isApi && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/") &&
+            (tenant.role==="admin_financeiro"||tenant.role==="admin_secretaria")) {
+          const fresh=await resolveFreshAuthContext(request,response);
+          if (!fresh || fresh.escolaId!==resolved.id || fresh.role!==tenant.role)
+            return finalizeResponse(request,createForbiddenResponse(response,false),allowedOrigin);
+          const dest=request.nextUrl.clone();
+          dest.pathname=`/escola/${resolved.slug}/operacoes/dashboard`;
+          const redirected=NextResponse.redirect(dest,307);
+          applyResponseCookies(response,redirected);
+          return finalizeResponse(request,redirected,allowedOrigin);
         }
 
         // The cookie selects a route; the director layout still checks the
@@ -1179,9 +1208,20 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           const fresh = await resolveFreshAuthContext(request, response);
           if (!fresh || fresh.escolaId !== resolved.id ||
               (isDirectorRole(tenant.role) && !isDirectorRole(fresh.role)) ||
-              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix)) ||
+              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix,fresh.role)) ||
               (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
             return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
+          }
+          const directorArea = directorRouteAlias(suffix, fresh.role);
+          if (fresh.role==="diretor_pedagogico" && directorArea !== null) {
+            // Every alias enters the same live institutional guard. Never enter
+            // a legacy administrator layout or elevate its role.
+            const target=request.nextUrl.clone();
+            target.pathname=`/escola/${resolved.id}/direccao`;
+            rewriteDirectorQuery(target.searchParams, directorArea);
+            const rewrite=NextResponse.rewrite(target);
+            applyResponseCookies(response,rewrite);
+            return finalizeResponse(request,rewrite,allowedOrigin);
           }
         }
 

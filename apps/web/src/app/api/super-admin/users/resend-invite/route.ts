@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { POST as dispatchAuthAdminJob } from "@/app/api/jobs/auth-admin/route";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
-import { buildCredentialsEmail, buildInviteEmail, sendMail } from "@/lib/mailer";
 import { recordAuditServer } from "@/lib/audit";
 import { PayloadLimitError, readJsonWithLimit } from "@/lib/http/readJsonWithLimit";
 
@@ -11,30 +12,9 @@ const SUPER_ADMIN_USERS_RESEND_INVITE_MAX_JSON_BYTES = 64 * 1024; // 64KB
 
 const BodySchema = z.object({
   userId: z.string().uuid(),
-  mode: z.enum(["credentials", "invite"]).optional(),
+  // Legacy clients may still submit either mode; both now request recovery only.
+  mode: z.enum(["recovery", "credentials", "invite"]).optional(),
 });
-
-type GenerateLinkResult = {
-  properties?: { action_link?: string | null };
-  action_link?: string | null;
-} | null;
-
-function generateStrongPassword(length = 12): string {
-  const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const lower = "abcdefghijklmnopqrstuvwxyz";
-  const numbers = "0123456789";
-  const symbols = "!@#$%^&*()-_=+[]{};:,.?";
-  const all = upper + lower + numbers + symbols;
-  const pick = (chars: string) => chars[Math.floor(Math.random() * chars.length)];
-
-  let password = pick(upper) + pick(lower) + pick(numbers) + pick(symbols);
-  while (password.length < length) password += pick(all);
-
-  return password
-    .split("")
-    .sort(() => Math.random() - 0.5)
-    .join("");
-}
 
 export async function POST(request: Request) {
   try {
@@ -48,7 +28,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const { userId, mode = "credentials" } = parsed.data;
+    const { userId } = parsed.data;
 
     const s = await supabaseServer();
     const { data: authData } = await s.auth.getUser();
@@ -68,12 +48,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 });
     }
 
-    const { data: profile } = await s
+    const { data: profile, error: profileError } = await s
       .from("profiles")
-      .select("user_id, nome, email, email_real, escola_id, current_escola_id")
+      .select("user_id, email, email_real, email_auth, role, escola_id, current_escola_id, deleted_at")
       .eq("user_id", userId)
       .maybeSingle();
-    if (!profile) {
+    if (profileError) return NextResponse.json({ ok: false, error: "Não foi possível consultar a identidade." }, { status: 502 });
+    if (!profile || profile.deleted_at) {
       return NextResponse.json({ ok: false, error: "Usuário não encontrado" }, { status: 404 });
     }
 
@@ -83,146 +64,72 @@ export async function POST(request: Request) {
     }
 
     const escolaId = String(profile.current_escola_id || profile.escola_id || "").trim() || null;
-    let escolaNome = "sua escola";
     let papel: string | null = null;
-    let numeroProcessoLogin: string | null = null;
 
     if (escolaId) {
-      const [{ data: escolaRow }, { data: membershipRow }, { data: alunoRow }] = await Promise.all([
-        s.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
+      const [{ data: escolaRow, error: escolaError }, { data: membershipRow, error: membershipError }] = await Promise.all([
+        s.from("escolas").select("id").eq("id", escolaId).maybeSingle(),
         s
           .from("escola_users")
           .select("papel")
           .eq("escola_id", escolaId)
           .eq("user_id", userId)
           .maybeSingle(),
-        s
-          .from("alunos")
-          .select("numero_processo_login")
-          .eq("escola_id", escolaId)
-          .eq("user_id", userId)
-          .maybeSingle(),
-      ]);
-      escolaNome = String((escolaRow as { nome?: string | null } | null)?.nome ?? escolaNome);
+       ]);
       papel = ((membershipRow as { papel?: string | null } | null)?.papel ?? null) as string | null;
-      numeroProcessoLogin = ((alunoRow as { numero_processo_login?: string | null } | null)?.numero_processo_login ?? null) as string | null;
+      if (escolaError || membershipError || !escolaRow || !membershipRow) {
+        return NextResponse.json({ ok: false, error: "Não foi possível confirmar o vínculo institucional." }, { status: 409 });
+      }
     }
 
-    const base = new URL(request.url).origin;
-    const loginUrl = (process.env.KLASSE_AUTH_URL?.trim() || `${base}/login`).replace(/\/$/, "");
-    const redirectTo = `${base}/redirect`;
-    let sent = { ok: false as boolean, error: null as string | null };
-    let tempPassword: string | null = null;
-
-    if (mode === "invite") {
-      let actionLink: string | null = null;
-      try {
-        const linkData = (await callAuthAdminJob(request, "generateLink", {
-          type: "invite",
-          email,
-          options: { redirectTo },
-        })) as GenerateLinkResult;
-        actionLink = linkData?.properties?.action_link || linkData?.action_link || null;
-      } catch {
-        actionLink = null;
-      }
-
-      const invite = buildInviteEmail({
-        escolaNome,
-        onboardingUrl: actionLink || loginUrl,
-        convidadoEmail: email,
-        convidadoNome: profile.nome || undefined,
-        papel,
-      });
-      const inviteSent = await sendMail({
-        to: email,
-        subject: invite.subject,
-        html: String(invite.html),
-        text: String(invite.text),
-      });
-      sent = { ok: inviteSent.ok, error: inviteSent.ok ? null : inviteSent.error || null };
-
-      if (!sent.ok) {
-        try {
-          await callAuthAdminJob(request, "inviteUserByEmail", {
-            email,
-            options: { redirectTo },
-          });
-          sent = { ok: true, error: null };
-        } catch (fallbackError) {
-          sent = {
-            ok: false,
-            error:
-              fallbackError instanceof Error
-                ? `${sent.error || "Falha no envio"} | fallback supabase: ${fallbackError.message}`
-                : `${sent.error || "Falha no envio"} | fallback supabase: ${String(fallbackError)}`,
-          };
-        }
-      }
-    } else {
-      tempPassword = generateStrongPassword(12);
-      const authUserRaw = await callAuthAdminJob(request, "getUserById", { userId }) as
-        | { user?: { user_metadata?: Record<string, unknown> | null } | null }
-        | null;
-      const currentMetadata = authUserRaw?.user?.user_metadata ?? {};
-
-      await callAuthAdminJob(request, "updateUserById", {
-        userId,
-        attributes: {
-          password: tempPassword,
-          email_confirm: true,
-          user_metadata: {
-            ...currentMetadata,
-            must_change_password: true,
-          },
-        },
-      });
-
-      const credentials = buildCredentialsEmail({
-        nome: profile.nome || undefined,
-        email,
-        numero_processo_login: numeroProcessoLogin,
-        senha_temp: tempPassword,
-        escolaNome,
-        loginUrl,
-      });
-
-      const credentialsSent = await sendMail({
-        to: email,
-        subject: credentials.subject,
-        html: String(credentials.html),
-        text: String(credentials.text),
-      });
-      sent = { ok: credentialsSent.ok, error: credentialsSent.ok ? null : credentialsSent.error || null };
+    const authUserRaw = await callAuthAdminJob(request, "getUserById", { userId }, dispatchAuthAdminJob) as
+      | { user?: { id?: string; email?: string | null; banned_until?: string | null } | null }
+      | null;
+    const actualEmail = authUserRaw?.user?.email?.trim().toLowerCase();
+    const expectedEmail = (profile.email_auth || profile.email || "").trim().toLowerCase();
+    if (authUserRaw?.user?.id !== userId || !actualEmail || actualEmail !== expectedEmail ||
+        actualEmail !== email) {
+      return NextResponse.json({ ok: false, error: "O endereço não está sincronizado com a identidade. Corrija o e-mail antes de reenviar." }, { status: 409 });
     }
 
-    recordAuditServer({
+    if (authUserRaw.user.banned_until && Date.parse(authUserRaw.user.banned_until) > Date.now()) {
+      return NextResponse.json({ ok: false, error: "Esta conta está suspensa. Verifique o acesso antes de reenviar." }, { status: 409 });
+    }
+
+    // A recovery request targets another person's browser. Never share the actor's
+    // session or store a PKCE verifier in the Super Admin's browser.
+    const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+    const anon = (process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim();
+    if (!url || !anon) {
+      return NextResponse.json({ ok: false, error: "Serviço de recuperação indisponível." }, { status: 503 });
+    }
+    const recovery = createClient(url, anon, {
+      auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const redirectTo = `${new URL(request.url).origin}/reset-password`;
+    // Supabase Auth remains the only issuer, using its configured institutional SMTP
+    // and recovery template. No password write or secondary email is performed.
+    const result = await recovery.auth.resetPasswordForEmail(actualEmail, { redirectTo }).catch(() => null);
+    const accepted = Boolean(result && !result.error);
+    const rateLimited = result?.error?.status === 429;
+    const message = accepted ? null : rateLimited
+      ? "Foi solicitado um link recentemente. Aguarde antes de tentar novamente."
+      : "Não foi possível confirmar o pedido de recuperação. A senha existente não foi alterada.";
+
+    await recordAuditServer({
       escolaId,
       portal: "super_admin",
-      acao: mode === "invite" ? "USUARIO_REENVIAR_CONVITE" : "USUARIO_REENVIAR_CREDENCIAIS",
+      acao: "RESET_PASSWORD_SOLICITADO",
       entity: "usuario",
       entityId: userId,
-      details: {
-        email,
-        escolaId,
-        sent_ok: sent.ok,
-        via: "resend",
-        papel,
-        mode,
-      },
+      details: { email, escolaId, papel, request_accepted: accepted, via: "supabase_auth", mode: "recovery" },
     }).catch(() => null);
 
     return NextResponse.json({
-      ok: sent.ok,
-      tempPassword: sent.ok ? tempPassword : null,
-      emailStatus: {
-        attempted: true,
-        ok: sent.ok,
-        kind: mode,
-        error: sent.ok ? null : sent.error,
-        via: "resend",
-      },
-    });
+      ok: accepted,
+      error: message,
+      emailStatus: { attempted: true, ok: accepted, kind: "recovery", error: message, via: "supabase_auth" },
+    }, { status: accepted ? 200 : rateLimited ? 429 : 502, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof PayloadLimitError) {
       return NextResponse.json(
@@ -231,7 +138,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "Erro ao reenviar convite" },
+      { ok: false, error: "Não foi possível solicitar o link de recuperação." },
       { status: 500 }
     );
   }

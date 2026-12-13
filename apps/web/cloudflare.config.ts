@@ -20,6 +20,11 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      // Only the explicitly approved K12 flags, never infrastructure or credentials.
+      ...(production ? {
+        NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF: bindings.text("true"),
+        KLASSE_INSTITUTIONAL_PORTAL: bindings.text("true"),
+      } : {}),
     },
   }),
 });

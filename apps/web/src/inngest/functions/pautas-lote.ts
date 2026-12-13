@@ -1,5 +1,5 @@
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
-import { createClient } from "@supabase/supabase-js"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { createHash } from "crypto"
 import archiver from "archiver"
 import fs from "fs"
@@ -18,6 +18,7 @@ type PautaLoteTipo = "trimestral" | "anual" | "boletim_trimestral" | "certificad
 type PautasLoteEventData = {
   job_id: string
   actor_id?: string
+  executor_access_token?: string
   escola_id: string
   turma_ids: string[]
   tipo: PautaLoteTipo
@@ -48,11 +49,23 @@ export const pautasLote = inngest.createFunction(
 
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
     const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
+    let actorClient:SupabaseClient<Database>|undefined
+    let mayWriteFailure=false
+    const verifyActorClass=async(turmaId:string)=>{
+      if(!actorClient)return
+      const {data,error}=await (actorClient as any).rpc("klasse_pedagogical_document_verify_v1",{p_school:escola_id,p_job:job_id,p_turma:turmaId})
+      if(error||data!==true)throw new Error("DOCUMENT_ACTOR_SCOPE_REVOKED")
+    }
 
     try {
-      const { data: currentJob } = await supabase
-        .from("pautas_lote_jobs")
-        .select("id, status, cancel_requested_at, escola_id, tipo, created_by")
+      // The attestation is metadata only; the existing worker keeps its legacy
+      // contract when the optional schema has not been installed.
+      const { readPedagogicalBackendContract } = await import("@/lib/institutional-access/backend-contract.server")
+      const backend = await readPedagogicalBackendContract(supabase, escola_id, null, true)
+      const jobQuery = backend.documentJobsYear
+        ? supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,ano_letivo_id,idempotency_key,periodo_letivo_id")
+        : supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,idempotency_key,periodo_letivo_id");
+      const { data: currentJob } = await jobQuery
         .eq("id", job_id)
         .maybeSingle()
 
@@ -60,18 +73,51 @@ export const pautasLote = inngest.createFunction(
       if (currentJob.escola_id !== escola_id || currentJob.tipo !== tipo) {
         throw new Error("Lote fora do âmbito autorizado")
       }
+      const pedagogical=currentJob.idempotency_key?.startsWith("pedagogical-doc-v1:")===true
+      if(!pedagogical)mayWriteFailure=true
+      if(pedagogical){
+        mayWriteFailure=false
+        const token=event.data.executor_access_token
+        const url=(process.env.SUPABASE_URL??process.env.NEXT_PUBLIC_SUPABASE_URL??"").trim()
+        const key=(process.env.SUPABASE_ANON_KEY??process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY??"").trim()
+        if(!token||!url||!key||!["trimestral","anual","boletim_trimestral","certificado"].includes(tipo))throw new Error("DOCUMENT_ACTOR_REQUIRED")
+        actorClient=createClient<Database>(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}})
+        const {data,error}=await actorClient.auth.getUser(token)
+        if(error||!data.user||data.user.id!==currentJob.created_by||data.user.id!==event.data.actor_id)
+          throw new Error("DOCUMENT_ACTOR_MISMATCH")
+        if((currentJob.periodo_letivo_id??null)!==(periodo_letivo_id??null))throw new Error("DOCUMENT_PERIOD_IMMUTABLE")
+        if((tipo==="trimestral"||tipo==="anual")&&!officialBatch)throw new Error("DOCUMENT_CANONICAL_CUTOVER_REQUIRED")
+        if(currentJob.status!=="PROCESSING")return {ok:true,skipped:true}
+      }
+      const scopedYear = backend.documentJobsYear && "ano_letivo_id" in currentJob &&
+        typeof currentJob.ano_letivo_id === "string" ? currentJob.ano_letivo_id : null
       // Mesmo usando service_role, confirmar os itens autorizados na escola do job.
       // Consultas agrupadas, não uma consulta extra por turma.
       const { data: registered, error: registeredError } = await supabase
-        .from("pautas_lote_itens").select("turma_id").eq("job_id", job_id)
+        .from("pautas_lote_itens").select("turma_id,status").eq("job_id", job_id)
       const permitted = new Set((registered ?? []).map(item => item.turma_id))
       if (registeredError || turma_ids.some(id => !permitted.has(id))) {
         throw new Error("Turmas não autorizadas neste lote")
       }
+      if(pedagogical && (turma_ids.length===0 || turma_ids.length>1000 ||
+        new Set(turma_ids).size!==turma_ids.length ||
+        (registered??[]).some(item=>["QUEUED","PROCESSING"].includes(item.status)&&!turma_ids.includes(item.turma_id)))){
+        throw new Error("DOCUMENT_DISPATCH_INCOMPLETE")
+      }
       const { data: schoolTurmas, error: scopeError } = await supabase
-        .from("turmas").select("id,nome,ano_letivo").eq("escola_id", escola_id).in("id", turma_ids)
+        .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
+      }
+      // New jobs carry immutable academic scope; legacy null-year jobs retain their worker path.
+      if (scopedYear && schoolTurmas.some(turma =>
+        turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
+        throw new Error("Turmas fora do ano lectivo do lote")
+      }
+      if(pedagogical){
+        if(!scopedYear)throw new Error("DOCUMENT_ACADEMIC_YEAR_REQUIRED")
+        if(!currentJob.cancel_requested_at)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+        mayWriteFailure=true
       }
       if (currentJob.cancel_requested_at) {
         await supabase.from("pautas_lote_jobs").update({ status: "FAILED", error_message: "Cancelado pelo usuário" }).eq("id", job_id)
@@ -150,6 +196,7 @@ export const pautasLote = inngest.createFunction(
             let pdfPath = ""
             let currentRetryCount = 0
             try {
+              await verifyActorClass(turmaId)
               const { data: item } = await supabase
                 .from("pautas_lote_itens")
                 .upsert({ job_id, turma_id: turmaId, status: "PROCESSING" }, { onConflict: "job_id,turma_id" })
@@ -172,7 +219,7 @@ export const pautasLote = inngest.createFunction(
                 }
                 const { publishBatchPauta } = await import("@/lib/pedagogico/pauta-lote-publication")
                 const official = await publishBatchPauta({supabase, jobId: job_id, escolaId: escola_id, turmaId,
-                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id})
+                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id,authorityClient:actorClient})
                 pdfBuffer = official.pdf
                 pdfPath = official.path
                 filePrefix = tipo === "anual" ? "pauta_anual" : "pauta_geral"
@@ -191,10 +238,10 @@ export const pautasLote = inngest.createFunction(
                 })
                 filePrefix = tipo
               } else if (tipo === "boletim_trimestral") {
-                pdfBuffer = await renderBoletimPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id })
+                pdfBuffer = await renderBoletimPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id,emissionClient:actorClient })
                 filePrefix = "boletim"
               } else {
-                pdfBuffer = await renderCertificadoPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id })
+                pdfBuffer = await renderCertificadoPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id,emissionClient:actorClient })
                 filePrefix = "certificado"
               }
 
@@ -359,11 +406,15 @@ export const pautasLote = inngest.createFunction(
         if (missingTurmaIds.length > 0) {
           const { data: previousTurmas, error: namesError } = await supabase
             .from("turmas")
-            .select("id,nome,ano_letivo")
+            .select("id,nome,ano_letivo,session_id,ano_letivo_id")
             .eq("escola_id", escola_id)
             .in("id", missingTurmaIds)
           if (namesError || previousTurmas?.length !== missingTurmaIds.length) {
             throw new Error("Não foi possível identificar todas as turmas do lote nominal")
+          }
+          if (scopedYear && previousTurmas.some(turma =>
+            turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
+            throw new Error("Turmas anteriores fora do ano lectivo do lote")
           }
           for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
         }
@@ -393,6 +444,9 @@ export const pautasLote = inngest.createFunction(
       }
 
       const zipChecksum = createHash("sha256").update(zipBuffer).digest("hex")
+      // Revalidate after rendering/packing as well; a revoked actor cannot
+      // publish the final protected artifact from an earlier successful step.
+      if(pedagogical)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
       const zipPath = `${escola_id}/${job_id}/documentos_oficiais_${tipo}.zip`
       const manifestPath = `${escola_id}/${job_id}/manifest.json`
 
@@ -417,11 +471,11 @@ export const pautasLote = inngest.createFunction(
         processed: metrics.processed,
         success_count: successItems.length,
         failed_count: failedItems.length,
-      }).eq("id", job_id)
+      }).eq("id", job_id).eq("escola_id", escola_id)
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {
-      await supabase.from("pautas_lote_jobs").update({
+      if(mayWriteFailure)await supabase.from("pautas_lote_jobs").update({
         status: "FAILED", error_message: "Não foi possível concluir o lote",
       }).eq("id", job_id)
       throw new Error("Não foi possível concluir o lote")

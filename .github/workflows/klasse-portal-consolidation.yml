@@ -11,6 +11,15 @@ on:
       - 'apps/web/src/app/api/aluno/dashboard/route.ts'
       - 'apps/web/src/app/crm/proposta/preview/page.tsx'
       - 'apps/web/tests/unit/**'
+      - 'apps/web/src/app/api/secretaria/**'
+      - 'apps/web/src/app/api/escola/**'
+      - 'apps/web/src/app/api/escolas/**'
+      - 'apps/web/src/lib/escola/**'
+      - 'apps/web/src/lib/institutional-access/**'
+      - 'apps/web/src/lib/services/alunos.service.ts'
+      - 'supabase/ops/candidates/pedagogical_*.sql'
+      - 'supabase/ops/tests/pedagogical_*'
+      - 'supabase/ops/tests/run_pedagogical_*.sh'
       - '.github/workflows/klasse-portal-consolidation.yml'
 permissions:
   contents: read
@@ -32,10 +41,51 @@ jobs:
         working-directory: apps/web
         shell: bash
         run: |
-          mapfile -t suites < <(find tests/unit -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.mjs' \) | sort)
+          mapfile -t suites < <(find tests/unit -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.mjs' -o -name '*.spec.cjs' \) | sort)
           printf 'Executing %s unit suites with synthetic test data\n' "${#suites[@]}"
           test "${#suites[@]}" -gt 0
           node --test --import tsx "${suites[@]}"
+  pedagogical-backend-postgres:
+    name: Pedagogical canonical operations — PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: postgres:17-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Python for private reader contract fixture
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+          python3 --version
+      - name: Scoped readers, canonical writers, restrictive RLS and competing decisions
+        shell: bash
+        run: |
+          mkdir -p /private/tmp
+          chmod 1777 /private/tmp
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_operations.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_private_read_activation.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_closure_queue_integrity.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_trusted_queue.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_agenda.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_documents.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_artifact_policies.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_class_plan.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_calendar_settings.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_pedagogical_archive.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -58,6 +108,9 @@ jobs:
             tests/unit/rematricula-debt.spec.ts \
             tests/unit/raa-progression.spec.ts \
             tests/unit/academic-year-context.spec.ts \
+            tests/unit/pedagogical-structure-catalogue.spec.ts \
+            tests/unit/pedagogical-class-definition-ui.spec.ts \
+            tests/unit/pedagogical-course-install-ui.spec.ts \
             tests/unit/k12-role-inheritance.spec.ts \
             tests/unit/super-admin-role-assignment.spec.ts \
             tests/unit/aluno-boletim-scope.spec.mjs \

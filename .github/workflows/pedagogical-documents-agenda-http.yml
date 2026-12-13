@@ -1,0 +1,45 @@
+name: Pedagogical documents and agenda — signed JWT
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pedagogical_*'
+      - 'supabase/ops/tests/pedagogical_*'
+      - 'supabase/ops/tests/prepare_pedagogical_http.py'
+      - 'apps/web/src/lib/institutional-access/**'
+      - 'apps/web/src/inngest/functions/pautas-lote.ts'
+      - 'apps/web/src/app/api/secretaria/documentos-oficiais/**'
+      - 'apps/web/src/app/api/secretaria/calendario/**'
+      - '.github/workflows/pedagogical-documents-agenda-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-jwt-domains:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start empty disposable PostgreSQL 17 and genuine GoTrue
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pedagogical-domains"
+          cd "$RUNNER_TEMP/pedagogical-domains"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Install isolated domain fixture and exact candidates
+        working-directory: ${{ runner.temp }}/pedagogical-domains
+        run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pedagogical_http.py"
+      - name: Real login and signed JWT domain scope and revocation
+        working-directory: ${{ runner.temp }}/pedagogical-domains
+        run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_documents_agenda_http.py"
+      - name: Stop disposable services
+        if: always()
+        working-directory: ${{ runner.temp }}/pedagogical-domains
+        run: supabase stop --no-backup
+

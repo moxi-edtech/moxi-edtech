@@ -14,6 +14,10 @@ on:
       - "supabase/migration_candidates/curricular_language_transition_v1.sql"
       - "supabase/ops/tests/curricular_language_transition_*.sql"
       - "supabase/ops/tests/curriculum_atomic_edit_assertions.sql"
+      - "supabase/ops/candidates/curriculum_isolated_load_apply.sql"
+      - "supabase/ops/tests/curriculum_isolated_load_apply_assertions.sql"
+      - "supabase/ops/candidates/curriculum_load_offering_rebind.sql"
+      - "supabase/ops/tests/curriculum_load_offering_*.sql"
       - "apps/web/tests/unit/curriculum-experience.spec.ts"
       - "supabase/ops/tests/curriculum_director_*"
       - "apps/web/src/app/escola/**/direccao/page.tsx"
@@ -165,6 +169,11 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_atomic_edit_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/curriculum_isolated_load_apply.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_isolated_load_apply_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_load_offering_installed_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/curriculum_load_offering_rebind.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_load_offering_rebind_assertions.sql
 
   language-transition-postgres:
     name: PostgreSQL 17 · language transition and versioned timetable

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Check, Loader2 } from "lucide-react";
 import { parseTeacherWorkload } from "@/lib/professores/teacher-workload-form";
 
@@ -16,14 +16,18 @@ const inputClass = "min-w-0 w-full rounded-xl border border-border bg-card px-3 
 const hours = (value: number | null) => value == null ? "" : String(Number((value / 60).toFixed(3)));
 const format = (value: number, unit: TeacherWorkloadConfig["unidade"]) => unit === "tempos" ? value + " tempos" : Math.floor(value / 60) + "h" + (value % 60 ? String(value % 60).padStart(2, "0") : "");
 
-export default function TeacherWorkloadEditor({ escolaId, profileId, name, disabled, onSaved }: {
+export default function TeacherWorkloadEditor({ escolaId, profileId, name, disabled, onSaved, academicOnly=false, onBusyChange, onDirtyChange }: {
   escolaId: string;
   profileId: string;
   name?: string;
   disabled?: boolean;
+  academicOnly?: boolean;
+  onBusyChange?: (busy: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved?: (config: TeacherWorkloadConfig) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const lock=useRef(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -46,20 +50,23 @@ export default function TeacherWorkloadEditor({ escolaId, profileId, name, disab
         const item = json.item as TeacherWorkloadConfig;
         setConfig(item); setUnit(item.unidade);
         setLimit(item.unidade === "minutos" ? hours(item.limite) : String(item.limite ?? ""));
-        setContract(hours(item.contratual_minutos));
+        setContract(academicOnly ? "" : hours(item.contratual_minutos));
       }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Falha ao consultar a carga."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [open, endpoint]);
+  }, [open, endpoint, academicOnly]);
+
+  const dirty=Boolean(open&&config&&(unit!==config.unidade||limit!==(config.unidade==="minutos"?hours(config.limite):String(config.limite??""))||(!academicOnly&&contract!==hours(config.contratual_minutos))));
+  useEffect(()=>{onDirtyChange?.(dirty);return()=>onDirtyChange?.(false);},[dirty,onDirtyChange]);
 
   async function save() {
-    if (!config || saving || disabled) return;
+    if (!config || lock.current || saving || disabled) return;
     let workload;
-    try { workload = parseTeacherWorkload({ unidade: unit, limite: limit, contratual: contract }); }
+    try { workload = parseTeacherWorkload({ unidade: unit, limite: limit, contratual: academicOnly ? "" : contract }); }
     catch (err) { setError(err instanceof Error ? err.message : "Informe a carga lectiva."); return; }
     const value = workload.carga_lectiva_limite;
     const contractual = workload.carga_contratual_minutos;
-    setSaving(true); setError("");
+    lock.current=true; onBusyChange?.(true); setSaving(true); setError("");
     try {
       const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ unidade: unit, limite: value, contratual_minutos: contractual }) });
@@ -69,12 +76,12 @@ export default function TeacherWorkloadEditor({ escolaId, profileId, name, disab
       setConfig(next); setOpen(false); setSaved(true);
       onSaved?.(next);
     } catch (err) { setError(err instanceof Error ? err.message : "Falha ao guardar a carga."); }
-    finally { setSaving(false); }
+    finally { lock.current=false; onBusyChange?.(false); setSaving(false); }
   }
 
   const actual = config ? (config.unidade === "minutos" ? config.minutos_atribuidos : config.tempos_atribuidos) : null;
   return <div className="space-y-2">
-    <button type="button" disabled={disabled || saving} aria-expanded={open} onClick={() => setOpen(prev => !prev)}
+    <button type="button" disabled={disabled || saving} aria-expanded={open} onClick={() => {if(saving||(dirty&&!window.confirm("Descartar as alterações da carga lectiva?")))return;setOpen(prev=>!prev);}}
       className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-klasse-green hover:bg-muted disabled:opacity-50">
       <Pencil size={16}/> {open ? "Fechar edição da carga" : "Editar carga lectiva"}
     </button>
@@ -94,9 +101,9 @@ export default function TeacherWorkloadEditor({ escolaId, profileId, name, disab
               </select>
             </label>
           </div>
-          <label className="block space-y-1 text-xs font-semibold">Carga contratual (horas, opcional)
+          {!academicOnly && <label className="block space-y-1 text-xs font-semibold">Carga contratual (horas, opcional)
             <input className={inputClass} type="number" min={0.01} step="any" value={contract} onChange={e => setContract(e.target.value)}/>
-          </label>
+          </label>}
           <button type="button" onClick={() => void save()} disabled={saving || !limit.trim()}
             className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
             {saving ? <Loader2 size={16} className="animate-spin"/> : <Check size={16}/>} Guardar carga

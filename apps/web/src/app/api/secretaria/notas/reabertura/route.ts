@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
-  if (authz.error) return authz.error;
+  if (authz.error && !(school && actor===auth.user.id && escolaId===school && await hasPedagogicalCapability(supabase,escolaId,"grades.reopen"))) return authz.error;
   const requestedStatus = new URL(req.url).searchParams.get("status") ?? "PENDENTE";
   if (!["PENDENTE", "APROVADO", "HISTORICO"].includes(requestedStatus)) {
     return NextResponse.json({ ok: false, error: "Estado inválido." }, { status: 400 });
@@ -43,7 +44,10 @@ export async function GET(req: Request) {
   const [{ data: turmas, error: turmaError }, { data: disciplinas, error: disciplinaError }, { data: profiles, error: profileError }] = await Promise.all([
     turmaIds.length ? supabase.from("turmas").select("id, nome").eq("escola_id", escolaId).in("id", turmaIds) : Promise.resolve({ data: [], error: null }),
     disciplinaIds.length ? supabase.from("disciplinas_catalogo").select("id, nome").eq("escola_id", escolaId).in("id", disciplinaIds) : Promise.resolve({ data: [], error: null }),
-    userIds.length ? supabase.from("profiles").select("user_id, nome").eq("escola_id", escolaId).in("user_id", userIds) : Promise.resolve({ data: [], error: null }),
+    userIds.length ? authz.error
+      ? supabase.rpc("tenant_profiles_by_ids",{p_user_ids:userIds})
+      : supabase.from("profiles").select("user_id, nome").eq("escola_id", escolaId).in("user_id", userIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (turmaError || disciplinaError || profileError) return NextResponse.json({ok:false,error:"Não foi possível identificar os vínculos dos pedidos. Tente novamente."},{status:503});
   const turmaNames = new Map((turmas ?? []).map((row: any) => [row.id, row.nome] as const));
@@ -64,7 +68,7 @@ export async function PATCH(req: Request) {
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school ?? legacySchool ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
-  if (authz.error) return authz.error;
+  if (authz.error && !(school && actor===auth.user.id && escolaId===school && await hasPedagogicalCapability(supabase,escolaId,"grades.reopen"))) return authz.error;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Dados inválidos" }, { status: 400 });
   if (parsed.data.motivo_decisao.trim().length < 5) {

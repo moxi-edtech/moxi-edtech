@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { TimetableEditorSnapshot } from "@/lib/horarios/timetable-editor-contract";
 import type { SchedulerAula, SchedulerSlot } from "@/components/escola/horarios/SchedulerBoard";
 import {
   calculateTotalSlots,
@@ -285,19 +286,24 @@ export function useHorarioTurmaData({
   versaoId,
   slotLookup,
   refreshToken,
+  revisionSnapshot,
+  recoveredGrid,
 }: {
   escolaId?: string;
   turmaId?: string | null;
   versaoId?: string | null;
   slotLookup: Record<string, string>;
   refreshToken?: number;
+  revisionSnapshot?: TimetableEditorSnapshot | null;
+  recoveredGrid?: {revision:string;nonce:number;grid:Record<string,string|null>} | null;
 }) {
+  const revisionMode=revisionSnapshot!==undefined;
   // Separate read lifecycles: a version or slot-map change must not reload subjects.
   const canLoadTurmaData = Boolean(escolaId && turmaId);
   const subjectScope = JSON.stringify([escolaId, turmaId, refreshToken]);
   const subjectGeneration = useReadGeneration(subjectScope);
   const subjectKey = JSON.stringify([subjectScope, subjectGeneration]);
-  const quadroScope = JSON.stringify([subjectKey, versaoId]);
+  const quadroScope = JSON.stringify([subjectKey, versaoId, revisionSnapshot?.revision ?? null, revisionMode]);
   const quadroGeneration = useReadGeneration(quadroScope);
   const quadroKey = JSON.stringify([quadroScope, quadroGeneration]);
   const [subjects, setSubjects] = useState<{ key: string; aulas: SchedulerAula[]; error: string | null } | null>(null);
@@ -306,7 +312,7 @@ export function useHorarioTurmaData({
   const quadroRequest = useRef(0);
 
   useEffect(() => {
-    if (!escolaId || !turmaId) return;
+    if (revisionMode || !escolaId || !turmaId) return;
     const controller = new AbortController();
     const id = ++subjectRequest.current;
     void fetchJson(
@@ -325,10 +331,10 @@ export function useHorarioTurmaData({
       setSubjects({ key: subjectKey, aulas: [], error: error instanceof Error ? error.message : "Não foi possível carregar as disciplinas." });
     });
     return () => controller.abort();
-  }, [escolaId, turmaId, subjectKey]);
+  }, [escolaId, turmaId, subjectKey, revisionMode]);
 
   useEffect(() => {
-    if (!escolaId || !turmaId || !versaoId) return;
+    if (revisionMode || !escolaId || !turmaId || !versaoId) return;
     const controller = new AbortController();
     const id = ++quadroRequest.current;
     const params = new URLSearchParams({ versao_id: versaoId, turma_id: turmaId });
@@ -348,12 +354,18 @@ export function useHorarioTurmaData({
         setQuadro({ key: quadroKey, items: [], error: error instanceof Error ? error.message : "Não foi possível carregar o horário." });
       });
     return () => controller.abort();
-  }, [escolaId, turmaId, versaoId, quadroKey]);
+  }, [escolaId, turmaId, versaoId, quadroKey, revisionMode]);
 
-  const currentSubjects = canLoadTurmaData && subjects?.key === subjectKey ? subjects : null;
-  const currentQuadro = canLoadTurmaData && versaoId && quadro?.key === quadroKey ? quadro : null;
+  const canonicalSubjects=useMemo(()=>revisionSnapshot?{key:subjectKey,aulas:revisionSnapshot.subjects.map((s):SchedulerAula=>({
+    id:s.id,cursoMatrizId:s.curso_matriz_id??null,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),
+    professor:s.professor??"—",professorId:s.professor_id,salaId:null,cor:"bg-muted border-border",
+    temposTotal:Math.max(0,s.carga??0),temposAlocados:0,missingLoad:(s.carga??0)<=0,
+  })),error:null}:null,[revisionSnapshot,subjectKey]);
+  const canonicalQuadro=useMemo(()=>revisionSnapshot?{key:quadroKey,items:revisionSnapshot.items,error:null}:null,[revisionSnapshot,quadroKey]);
+  const currentSubjects = revisionMode?canonicalSubjects:canLoadTurmaData && subjects?.key === subjectKey ? subjects : null;
+  const currentQuadro = revisionMode?canonicalQuadro:canLoadTurmaData && versaoId && quadro?.key === quadroKey ? quadro : null;
   const disciplinasLoading = canLoadTurmaData && !currentSubjects;
-  const quadroLoading = Boolean(canLoadTurmaData && versaoId && !currentQuadro);
+  const quadroLoading = Boolean(canLoadTurmaData && (revisionMode||versaoId) && !currentQuadro);
   const mapped = useMemo(() => {
     const slotKeyById = new Map(Object.entries(slotLookup).map(([key, id]) => [id, key]));
     const grid: Record<string, string | null> = {};
@@ -371,22 +383,25 @@ export function useHorarioTurmaData({
     const allowed = new Set(currentSubjects.aulas.map(aula => aula.id));
     return currentQuadro.items.some(item => !allowed.has(item.disciplina_id));
   }, [currentSubjects, currentQuadro]);
+  const recovery=revisionMode&&recoveredGrid&&recoveredGrid.revision===revisionSnapshot?.revision&&currentSubjects&&Object.entries(recoveredGrid.grid).every(([key,id])=>!id||(!!slotLookup[key]&&currentSubjects.aulas.some(aula=>aula.id===id)))?recoveredGrid:null;
   const loading = disciplinasLoading || quadroLoading;
   const error = currentSubjects?.error || currentQuadro?.error ||
-    (!loading && (mapped.unmapped || missingDiscipline) ? "O horário contém aulas fora dos tempos ou disciplinas carregados. Reveja a turma." : null);
+    (!loading && (mapped.unmapped || missingDiscipline) && !recovery ? "O horário contém aulas fora dos tempos ou disciplinas carregados. Reveja a turma." : null);
   // Local edits are bound to the exact version, refresh and slot map. Recomputing
   // the slot map does not trigger another network request.
-  const editScope = JSON.stringify([quadroKey, slotLookup]);
+  const editScope = JSON.stringify([quadroKey, slotLookup, recovery?.nonce??null]);
   const editGeneration = useReadGeneration(editScope);
   const editKey = JSON.stringify([editScope, editGeneration]);
   const [edited, setEdited] = useState<{ key: string; grid: Record<string,string|null> } | null>(null);
-  const grid = edited?.key === editKey ? edited.grid : mapped.grid;
+  const displayGrid=recovery?.grid??mapped.grid;
+  const grid = edited?.key === editKey ? edited.grid : displayGrid;
   const setAulas = (updater: (prev: SchedulerAula[]) => SchedulerAula[]) => {
+    if(revisionMode)return; // The shared reader is refreshed after confirmed metadata changes.
     setSubjects(prev => prev?.key === subjectKey && !prev.error ? { ...prev, aulas: updater(prev.aulas) } : prev);
   };
   const setGrid = (updater: Record<string,string|null> | ((prev: Record<string,string|null>) => Record<string,string|null>)) => {
     if (!currentSubjects || !currentQuadro || loading || error) return;
-    setEdited(prev => ({ key: editKey, grid: typeof updater === "function" ? updater(prev?.key === editKey ? prev.grid : mapped.grid) : updater }));
+    setEdited(prev => ({ key: editKey, grid: typeof updater === "function" ? updater(prev?.key === editKey ? prev.grid : displayGrid) : updater }));
   };
   return { aulas, grid, existingAssignments: currentQuadro?.items ?? [], loading, quadroLoading, disciplinasLoading, disciplinasError: currentSubjects?.error ?? null, error, setAulas, setGrid };
 }

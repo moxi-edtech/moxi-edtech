@@ -22,7 +22,7 @@ test("Central de Provas uses progressive disclosure instead of permanent explana
  const f=read("components/provas/ProvasFilters.tsx");
  assert.match(w,/<ProvasFilters key=\{tab\}/);assert.match(f,/aria-expanded=\{open&&column===name\}/);assert.match(f,/faceta:category/);assert.match(f,/k!==category/);assert.match(f,/aria-pressed=/);assert.match(f,/aria-label=\{"Filtrar "\+name\}/);assert.match(w,/header\(h\)/);assert.match(w,/header\(h,true\)/);assert.doesNotMatch(f,/aria-label="Estado da prova"/);assert.match(w,/historyFilters:activeFilters/);
  assert.doesNotMatch(w,/Elabore, reveja e imprima avaliações|A leitura no ecrã é contínua/);
- assert.match(c,/useState\(!embedded\)/);assert.match(c,/hidden=\{!planningOpen\}/);
+ assert.match(c,/useState\(!embedded&&!readOnly\)/);assert.match(c,/hidden=\{readOnly\|\|!planningOpen\}/);
  assert.match(w,/cotacao\.ready/);assert.match(c,/assessmentPlanOverlaps/);
  assert.doesNotMatch(c,/A alteração fica auditada|Apenas turmas ativas do ano letivo/);
 });

@@ -25,11 +25,12 @@ function difference(value: number) {
 }
 
 export default function ArchiveAnalyticsPanel({
-  academicYearId, years, escolaParam,
+  academicYearId, years, escolaParam, academicOnly=false,
 }: {
   academicYearId: string;
   years: Session[];
   escolaParam: string | null;
+  academicOnly?: boolean;
 }) {
   const [compareId, setCompareId] = useState("");
   const [showCompare, setShowCompare] = useState(false);
@@ -48,7 +49,7 @@ export default function ArchiveAnalyticsPanel({
   const chosen = others.find((y) => y.id === compareId)?.id ?? others[0]?.id ?? "";
 
   useEffect(() => {
-    if (!showFinance) return;
+    if (academicOnly || !showFinance) return;
     const controller = new AbortController();
     setFinance(null);
     setFinanceError("");
@@ -68,7 +69,7 @@ export default function ArchiveAnalyticsPanel({
       .catch((e) => { if (!controller.signal.aborted) setFinanceError(e instanceof Error ? e.message : "Consulta indisponível."); })
       .finally(() => { if (!controller.signal.aborted) setFinanceLoading(false); });
     return () => controller.abort();
-  }, [academicYearId, escolaParam, showFinance, month, financeRetry]);
+  }, [academicYearId, escolaParam, showFinance, month, financeRetry, academicOnly]);
 
   useEffect(() => {
     if (!showCompare || !chosen) return;
@@ -105,7 +106,7 @@ export default function ArchiveAnalyticsPanel({
   ] as const;
 
   return (
-    <section className="grid gap-4 lg:grid-cols-2" aria-label="Consultas de gestão por ano">
+    <section className={academicOnly?"grid gap-4":"grid gap-4 lg:grid-cols-2"} aria-label="Consultas de gestão por ano">
       <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
         <h2 className="flex items-center gap-2 font-sora text-base font-semibold text-klasse-green">
           <BarChart3 className="h-4 w-4" /> Comparar anos letivos
@@ -169,7 +170,7 @@ export default function ArchiveAnalyticsPanel({
           Comparar anos
         </button>) : <p className="mt-3 text-sm text-muted-foreground">Não existe outro ano disponível para comparação.</p>}
       </div>
-      <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+      {!academicOnly&&<div className="rounded-xl border border-border bg-card p-4 shadow-sm">
         <h2 className="flex items-center gap-2 font-sora text-base font-semibold text-klasse-green">
           <Wallet className="h-4 w-4" /> Financeiro por competência
         </h2>
@@ -227,7 +228,7 @@ export default function ArchiveAnalyticsPanel({
             )}
           </>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -53,7 +53,7 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
     ["avaliacao/AvaliacaoUnificadaClient.tsx", "EvaluationSettingsSkeleton"],
     ["calendario/page.tsx", "CalendarSettingsSkeleton"],
   ]) {
-    const code = source(base + path);
+    const code = source(path === "turmas/page.tsx" ? "components/escola/settings/CurriculumConfigurationWorkspace.tsx" : base + path);
     assert.ok(code.includes(`<${name}`), path);
     assert.ok(code.includes("loading ? ("), path);
   }

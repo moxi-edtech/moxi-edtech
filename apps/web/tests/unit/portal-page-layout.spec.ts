@@ -68,7 +68,10 @@ test("principal operational pages use the same inset", () => {
     "app/secretaria/(portal-secretaria)/admissoes/page.tsx",
   ];
   for (const file of standardized) {
-    assert.match(source(file), /PORTAL_PAGE_INSET/, file);
+    const content=source(file);
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
+    assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
   for (const file of [
     "app/escola/[id]/(portal)/professores/page.tsx",
@@ -117,7 +120,7 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
     "app/secretaria/(portal-secretaria)/admissoes/nova/page.tsx",
     "app/secretaria/(portal-secretaria)/alertas/page.tsx",
     "app/secretaria/(portal-secretaria)/acesso-alunos/page.tsx",
-    "app/secretaria/(portal-secretaria)/calendario/page.tsx",
+    "components/academico/SchoolCalendarAgenda.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/page.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/sanidade/page.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/cockpit/page.tsx",
@@ -150,7 +153,10 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
   ];
 
   for (const file of fullPageModules) {
-    assert.match(source(file), /PORTAL_PAGE_INSET/, file);
+    const content=source(file);
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
+    assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
 
   const adminSettings = source("app/escola/[id]/(portal)/admin/configuracoes/page.tsx");
@@ -190,8 +196,9 @@ test("delegated Secretaria headers align without adding an extra page inset to t
 });
 
 test("production settings loading fix stays intact through the page-gutter rollout", () => {
-  const screen = source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx");
+  assert.match(source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx"),/<CurriculumConfigurationWorkspace/);
+  const screen = source("components/escola/settings/CurriculumConfigurationWorkspace.tsx");
   assert.match(screen, /rawToast\(\{\s*variant: "error"/);
-  assert.ok(screen.includes("}, [rawToast, escolaId, escolaParam]);"));
+  assert.ok(screen.includes("}, [academicOnly, rawToast, escolaId, escolaParam]);"));
   assert.doesNotMatch(screen, /\}, \[error, escolaId, escolaParam\]\);/);
 });

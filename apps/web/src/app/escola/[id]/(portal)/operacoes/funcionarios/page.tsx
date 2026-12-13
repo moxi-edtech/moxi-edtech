@@ -1,4 +1,3 @@
-import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { notFound } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveSchoolStaffAccess } from "@/lib/auth/resolve-school-staff-access";
@@ -12,6 +11,6 @@ export default async function OperacoesFuncionariosPage({ params }: { params: Pr
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) notFound();
   const access = await resolveSchoolStaffAccess(supabase as any, user.id, id);
-  if (!access || !canManageSchoolSecretaries(access.papel)) notFound();
-  return <FuncionariosPage embedded secretaryOnly />;
+  if (!access || !access.directorGeneral) notFound();
+  return <FuncionariosPage embedded directorGeneral />;
 }

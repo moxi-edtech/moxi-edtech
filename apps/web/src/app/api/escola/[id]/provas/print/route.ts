@@ -20,6 +20,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
  if(!access.ok)return fail("Acesso não autorizado.",access.status);
  const q=new URL(req.url).searchParams,id=q.get("prova");
  const mode=q.get("modo");
+ if(access.reviewOnly&&mode!=="conferencia")return fail("Apenas conferência pedagógica.",403);
  if(mode==="folha_generica"){
   // No recipient, assessment or client-provided school data may enter this path.
   if(Array.from(q.keys()).length!==1)return fail("Selecção inválida.",400);

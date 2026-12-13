@@ -99,7 +99,7 @@ test("dedicated Connect routes and tenant navigation are wired", async()=>{
  const {sidebarConfig}=await import("../../src/lib/sidebarNav");
  assert.ok(sidebarConfig.superadmin?.some(x=>x.href==="/super-admin/klasse-connect"));
  assert.ok(sidebarConfig.operacoes?.some(x=>x.href==="/escola/[escolaId]/operacoes/comunicacao/sms"));
- assert.ok(sidebarConfig.admin?.some(x=>x.href==="/escola/[escolaId]/admin/comunicacao/sms"));
+ assert.ok(!sidebarConfig.admin?.some(x=>x.href==="/escola/[escolaId]/admin/comunicacao/sms"));
  assert.equal(communicationAccess("admin_financeiro","formacao").smsManagement,false);
  assert.equal(communicationAccess("admin_secretaria","k12").smsManagement,false);
  const root="../../src/";

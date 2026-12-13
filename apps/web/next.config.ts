@@ -64,12 +64,7 @@ const nextConfig = {
       { source: "/mudar-senha", destination: "/reset-password", permanent: false },
       {
         source: "/escola/:id/admin",
-        destination: "/escola/:id/operacoes/dashboard",
-        permanent: false,
-      },
-      {
-        source: "/escola/:id/admin/dashboard",
-        destination: "/escola/:id/operacoes/dashboard",
+        destination: "/escola/:id/admin/dashboard",
         permanent: false,
       },
       {
@@ -77,13 +72,13 @@ const nextConfig = {
         destination: "/escola/:id/operacoes/academico/:path*",
         permanent: false,
       },
+      { source: "/escola/:id/admin/relatorios", destination: "/escola/:id/operacoes/relatorios", permanent: false },
       ...[
         "alunos",
         "professores",
         "turmas",
         "avisos",
         "comunicacao",
-        "relatorios",
         "documentos-oficiais",
         "configuracoes",
       ].map((segment) => ({

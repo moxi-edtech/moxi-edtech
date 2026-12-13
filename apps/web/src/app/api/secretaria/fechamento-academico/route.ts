@@ -4,9 +4,9 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
-import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { executarValidacoesFechamento } from "./validacoes/engine";
-import { approvedClosureCriticalKeys, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
+import { approvedClosureCriticalKeys, assertTrustedClosureRequest, isTrustedClosureJob, parseTrustedClosureReservation, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
@@ -100,6 +100,28 @@ async function dispatchAcademicClosureOrFail(
   }
 }
 
+function trustedReservationError(error:{code?:string}) {
+  const status=error.code==="42501"?403:error.code==="22023"?422:409;
+  return NextResponse.json({ok:false,code:error.code,error:status===403?"Sem âmbito para o fecho escolar.":
+    status===422?"O fecho pedagógico exige todas as turmas do ano.":"O fecho não pôde ser reservado ou recuperado. Confira o estado do job."},{status});
+}
+
+async function dispatchTrustedReservation(value:unknown,escolaId:string,actor:string,token:string) {
+  const result=parseTrustedClosureReservation(value);
+  if(result.estado===ESTADOS.FAILED) return NextResponse.json({ok:false,run_id:result.run_id,estado:result.estado,
+    code:"ACADEMIC_CLOSURE_RETRY_REQUIRED",error:"O fecho anterior falhou. Utilize a recuperação do próprio job."},{status:409});
+  if(result.dispatch) {
+    try { await dispatchAsyncRun({run_id:result.run_id,escola_id:escolaId,executor_user_id:actor,executor_access_token:token}); }
+    catch {
+      // Delivery may have succeeded despite a network failure. Never mark the
+      // reservation failed from the human endpoint; same run can be dispatched again.
+      return NextResponse.json({ok:false,run_id:result.run_id,estado:result.estado,
+        code:"ACADEMIC_CLOSURE_DISPATCH_UNCONFIRMED",error:"Envio à fila não confirmado. Tente novamente; a reserva será mantida."},{status:503});
+    }
+  }
+  return NextResponse.json({ok:true,run_id:result.run_id,estado:result.estado,queued:result.dispatch},{status:result.dispatch?202:200});
+}
+
 async function getExecutorAccessToken(supabase: any) {
   const { data: { session } } = await supabase.auth.getSession();
   return session?.access_token ?? null;
@@ -142,14 +164,35 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, payload.data.escola_id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
 
-    const { error: roleError } = await requireRoleInSchool({ supabase, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro"] });
-    if (roleError) return roleError;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
 
     // A MED calendar may be reconciled while its academic year is closed.
     // Closure is a write: never select a historical or another school's year.
     await resolveAcademicYearScope(supabase as any, {
       escolaId, requestedAcademicYearId: payload.data.ano_letivo_id, operation: "WRITE",
     });
+
+    if (access.pedagogical) {
+      assertTrustedClosureRequest({
+        async:payload.data.executar_assincrono, enrollmentCount:payload.data.matricula_ids?.length ?? 0,
+        criticalOverride:payload.data.permitir_excecao_critica, reopenedOverride:payload.data.permitir_reaberto_override,
+      });
+      // Never approve client-supplied exceptions on this path. The worker
+      // reruns the canonical preflight before claiming any business result.
+      const report=await executarValidacoesFechamento({supabase,escolaId,acao:payload.data.acao,
+        anoLetivoId:payload.data.ano_letivo_id,periodoLetivoId:payload.data.periodo_letivo_id,
+        turmaIds:payload.data.turma_ids,allowReabertoOverride:false,strict:true});
+      if(!report.ok) return NextResponse.json({ok:false,error:"Preflight bloqueado",relatorio:report},{status:422});
+      const token=await getExecutorAccessToken(supabase);
+      if(!token) return NextResponse.json({ok:false,error:"Sessão do executor expirada."},{status:401});
+      const {data,error}=await (supabase as any).rpc("klasse_pedagogical_closure_reserve_v1",{
+        p_school:escolaId,p_year:payload.data.ano_letivo_id,p_kind:payload.data.acao,p_period:payload.data.periodo_letivo_id??null,
+        p_turmas:payload.data.turma_ids??[],p_motivo:payload.data.motivo??null,
+      });
+      if(error) return trustedReservationError(error);
+      return dispatchTrustedReservation(data,escolaId,user.id,token);
+    }
 
     const { data: activeRun } = await supabase
       .from("fechamento_academico_jobs")
@@ -303,10 +346,14 @@ export async function GET(req: Request) {
 
     let q = supabase.from("fechamento_academico_jobs").select("*").eq("escola_id", escolaId).order("created_at", { ascending: false }).limit(20);
     if (runId) q = q.eq("run_id", runId);
-    const { data: jobs } = await q;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin","admin_escola","staff_admin","admin_financeiro","secretaria","diretor"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para consultar o fecho académico."},{status:403});
+    const { data: jobs, error: jobsError } = await q;
+    if(jobsError)throw jobsError;
 
     const runIds = (jobs ?? []).map(j => j.run_id);
-    const { data: steps } = await supabase.from("fechamento_academico_job_steps").select("*").in("run_id", runIds).order("created_at", { ascending: true });
+    const { data: steps, error: stepsError } = await supabase.from("fechamento_academico_job_steps").select("*").eq("escola_id",escolaId).in("run_id", runIds).order("created_at", { ascending: true }).order("id", {ascending:true});
+    if(stepsError)throw stepsError;
 
     return NextResponse.json({
       ok: true,
@@ -333,13 +380,22 @@ export async function PATCH(req: Request) {
 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
-    const { error: roleError } = await requireRoleInSchool({
-      supabase, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro"],
-    });
-    if (roleError) return roleError;
+    const access = await authorizePedagogicalOperation(supabase, escolaId, user.id, "academic.close", ["admin", "admin_escola", "staff_admin", "admin_financeiro"]);
+    if (!access.allowed) return NextResponse.json({ok:false,error:"Sem competência para o fecho académico."},{status:403});
+    if(access.pedagogical) {
+      assertTrustedClosureRequest({async:payload.data.executar_assincrono,enrollmentCount:payload.data.matricula_ids?.length??0,
+        criticalOverride:!payload.data.retry_failed_only||Boolean(payload.data.turma_ids?.length),reopenedOverride:Boolean(payload.data.motivo_reabertura)});
+      const token=await getExecutorAccessToken(supabase);
+      if(!token) return NextResponse.json({ok:false,error:"Sessão do executor expirada."},{status:401});
+      const {data,error}=await (supabase as any).rpc("klasse_pedagogical_closure_retry_v1",{p_school:escolaId,p_run:payload.data.run_id});
+      if(error) return trustedReservationError(error);
+      return dispatchTrustedReservation(data,escolaId,user.id,token);
+    }
     const { data: job } = await supabase.from("fechamento_academico_jobs")
       .select("*").eq("escola_id", escolaId).eq("run_id", payload.data.run_id).maybeSingle();
     if (!job) return NextResponse.json({ ok: false, error: "Não encontrado" }, { status: 404 });
+    if(isTrustedClosureJob(job.parametros)) return NextResponse.json({ok:false,code:"ACADEMIC_CLOSURE_TRUSTED_RECOVERY_REQUIRED",
+      error:"A recuperação deve ser feita pelo executor original da fila pedagógica."},{status:409});
     await resolveAcademicYearScope(supabase as any, {
       escolaId, requestedAcademicYearId: job.ano_letivo_id, operation: "WRITE",
     });

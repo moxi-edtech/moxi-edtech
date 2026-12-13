@@ -1,8 +1,9 @@
 // @kf2 allow-scan
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { requireRoleInSchool } from "@/lib/authz";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
+import { BackendContractUnavailableError } from "@/lib/institutional-access/backend-contract.server";
 import { InvalidAlunoFiltersError, listAllAlunos, listAlunos, parseAlunoListFilters } from "@/lib/services/alunos.service";
 import { NextResponse } from "next/server";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
@@ -23,25 +24,26 @@ export async function GET(req: Request) {
     const user = userRes.user;
 
     const url = new URL(req.url);
-    const context = await resolveAcademicYearContext(supabase as any, {
-      userId: user.id,
-      requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
-      operation: "READ",
-    });
     const requestedEscolaId = url.searchParams.get("escolaId") || url.searchParams.get("escola_id");
     const escolaId = await resolveEscolaIdForUser(supabase, user.id, requestedEscolaId);
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Usuário não vinculado a nenhuma escola" }, { status: 403 });
     }
 
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
-      escolaId,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (roleError) return roleError;
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "students.read", K12_SECRETARIA_OPERACIONAL_ROLE_GROUP);
+    if (!operation.allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const filters = parseAlunoListFilters(url);
+    const context = await resolveAcademicYearContext(supabase, {
+      userId: user.id, requestedEscolaId: escolaId,
+      requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
+      requestedYear: filters.ano, operation: "READ",
+    });
+    if (operation.pedagogical) {
+      const result = await listAlunos(supabase, escolaId, filters, { academicOnly: true, academicYearId: context.anoLetivoId });
+      return NextResponse.json({ ok: true, data: result.items, items: result.items, page: result.page, context },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
     const includeResumo = filters.includeResumo;
 
     if (filters.orderBy === "nome_asc") {
@@ -99,6 +101,9 @@ export async function GET(req: Request) {
       context,
     });
   } catch (e: any) {
+    if (e instanceof BackendContractUnavailableError) {
+      return NextResponse.json({ ok: false, error: e.message }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
     if (e instanceof InvalidAlunoFiltersError) {
       return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
     }

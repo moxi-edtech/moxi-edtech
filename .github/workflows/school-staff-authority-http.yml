@@ -6,6 +6,10 @@ on:
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/ops/candidates/20280128000000_institutional_membership_authority.sql'
       - 'supabase/ops/candidates/institutional_director_staff_lifecycle.sql'
+      - 'supabase/ops/candidates/director_general_staff_authority.sql'
+      - 'supabase/ops/candidates/institutional_staff_global_rollout.sql'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
       - 'apps/web/src/lib/auth/institutional-staff.ts'
       - 'apps/web/tests/unit/institutional-staff-provision.spec.ts'
       - 'apps/web/src/app/escola/**/funcionarios/**'
@@ -34,6 +38,12 @@ on:
       - 'apps/web/src/app/api/secretaria/alunos/**'
       - 'apps/web/src/app/api/escolas/**/usuarios/**'
       - 'apps/web/src/lib/auth/resolve-school-staff-access.ts'
+      - 'apps/web/src/lib/auth/school-staff-*.server.ts'
+      - 'apps/web/src/app/api/super-admin/users/institutional/**'
+      - 'apps/web/src/lib/phone/angola.ts'
+      - 'apps/web/tests/unit/angolan-phone.spec.ts'
+      - 'apps/web/tests/unit/pedagogical-modules-parity.spec.tsx'
+      - 'apps/web/src/components/institutional-access/**'
       - '.github/workflows/school-staff-authority-http.yml'
   workflow_dispatch:
 permissions:
@@ -74,6 +84,8 @@ jobs:
           done
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access
         run: |

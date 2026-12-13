@@ -14,6 +14,10 @@ on:
       - 'apps/web/src/app/api/escolas/**/horarios/**'
       - 'apps/web/src/app/escola/**/horarios/**'
       - 'apps/web/tests/unit/horarios-operational-flow.spec.ts'
+      - 'apps/web/tests/unit/timetable-draft-persistence.spec.ts'
+      - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
+      - 'apps/web/src/lib/horarios/timetable-draft-journal.ts'
+      - 'apps/web/src/lib/offline/**'
       - 'apps/web/src/app/api/escola/**/admin/setup/auto-resolve/route.ts'
       - 'apps/web/src/app/api/escola/**/admin/curriculo/publish/route.ts'
       - 'apps/web/src/app/api/escolas/**/onboarding/core/finalize/route.ts'
@@ -135,7 +139,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Testar contratos de horários
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts tests/unit/school-timetable-planning.spec.ts
+        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts tests/unit/school-timetable-planning.spec.ts tests/unit/timetable-draft-persistence.spec.ts
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096

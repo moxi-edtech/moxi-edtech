@@ -109,22 +109,45 @@ test("horários: Excel rejeita disciplina desconhecida, intervalo e células dup
 
 test("horários: validação é anterior à criação da versão e nunca chama a RPC de escrita",()=>{
   const route=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
+  const cas=route.indexOf("if(parsed.data.expected_revision!==undefined){");
   const validation=route.indexOf("if (mode === 'validate') {");
   const create=route.indexOf("supabase.rpc('ensure_horario_versao'");
-  const write=route.indexOf(".rpc('upsert_quadro_horarios_versao_atomic'");
-  assert.ok(validation>=0&&create>validation&&write>create);
+  assert.ok(cas>=0&&validation>cas&&create>validation);
+  const casBranch=route.slice(cas,route.indexOf("// This delegation does not include draft overwrite",cas));
+  const modeGuard=casBranch.indexOf("if(!['draft','publish'].includes(parsed.data.mode??'')");
+  const casWrite=casBranch.indexOf("supabase.rpc('upsert_quadro_horarios_versao_atomic'");
+  assert.ok(modeGuard>=0&&casWrite>modeGuard);
+  assert.match(casBranch.slice(modeGuard,casWrite),/return NextResponse\.json\(\{ok:false,error:'Contexto de edição inválido.'/);
+  const legacy=route.slice(validation);
+  const legacyWrite=legacy.indexOf(".rpc('upsert_quadro_horarios_versao_atomic'");
+  assert.ok(legacyWrite>create-validation);
   assert.match(route.slice(validation,create),/return NextResponse\.json\(\{ ok: true, validated: true/);
 });
 
-test("horários: entrada consolidada não cria rascunhos; sugestões mantêm aulas locais",()=>{
+test("horários: entrada consolidada não cria rascunhos; regeneração integral confirmada preserva o horário oficial",()=>{
   const overview=readFileSync("src/app/api/escolas/[id]/horarios/overview/route.ts","utf8");
   const page=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
   const auto=readFileSync("src/app/api/escolas/[id]/horarios/auto/route.ts","utf8");
   assert.match(overview,/\.eq\("ano_letivo_id", year\.id\)/);
-  assert.doesNotMatch(overview,/\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
-  assert.match(page,/overwrite_unlocked: false/);
-  assert.match(page,/current_items: currentItems/);
-  assert.match(page,/if \(!slotKey \|\| nextGrid\[slotKey\]/);
+  assert.doesNotMatch(overview,/\.(?:insert|update|upsert|delete)\s*\(/);
+  // The delegated copy lookup may use only the existing read-only scoped
+  // snapshot RPC. Reject unknown or dynamic RPCs, not just known writers.
+  assert.equal([...overview.matchAll(/\.rpc\s*\(/g)].length,1);
+  assert.match(overview,/\.rpc\("pedagogical_timetable_editor_v1",\{p_escola_id:escolaId,p_turma_id:copyFor,p_ano_letivo_id:year\.id\}\)/);
+  assert.match(overview,/hasPedagogicalCapability\(supabase,escolaId,"schedules.manage",auth.user.id\)/);
+  assert.match(overview,/if\(scopeError\|\|!scope\)return NextResponse\.json/);
+  const shared=readFileSync("src/lib/horarios/generate-timetable-draft.ts","utf8");
+  assert.match(shared,/overwrite_unlocked:false/);
+  assert.match(shared,/current_items:\[\]/);
+  assert.match(shared,/dry_run:true/);
+  const generate=page.slice(page.indexOf("const handleAutoCompletar ="),page.indexOf("const requestTeacherAssignment="));
+  assert.ok(generate.indexOf("await confirm(")>=0&&generate.indexOf("await confirm(")<generate.indexOf("await generateTimetableDraft("));
+  assert.match(generate,/filledSlots > 0/);
+  assert.doesNotMatch(generate,/filledSlots >= totalSlots/);
+  assert.ok(generate.indexOf("if (!proposal.items.length)")<generate.indexOf("editGrid(proposal.grid,resources)"));
+  assert.doesNotMatch(auto,/\.insert\(|\.update\(|\.delete\(/);
+  assert.match(auto,/quadroRows\[i\]\.turma_id===body\.turma_id/);
+  assert.match(shared,/if\(!key\|\|grid\[key\]/);
   assert.match(auto,/\.eq\("status","publicada"\)/);
   assert.match(page,/if \(ok\) editGrid\(\{\}\)/);
   assert.match(page,/horario\/pdf\?inline=1/);
@@ -169,7 +192,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
  const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
  assert.match(board,/new ResizeObserver\(measure\)/);
- assert.match(board,/node.clientWidth < 1100/);
+ assert.match(board,/node.clientWidth < 960/);
  assert.match(board,/layout === "day" \|\| \(layout === "auto" && compact\)/);
  assert.match(board,/aria-label="Dia da semana"/);
  assert.match(board,/aria-pressed=\{activeDay===dia\}/);
@@ -181,7 +204,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  assert.match(board,/\(conflictReasons\[key\] \?\? \[\]\).join/);
  assert.match(editor,/h-\[100dvh\] w-screen/);
  assert.match(editor,/<SchedulerBoard\s+externalActions/);
- assert.match(editor,/<footer className="shrink-0[\s\S]*?onClick=\{\(\)=>void handleSalvar\(grid\)\}[\s\S]*?onClick=\{\(\)=>void handlePublicar\(grid\)\}/);
+ assert.match(editor,/<TimetableActionBar>[\s\S]*?onSave=\{\(\)=>void handleSalvar\(grid\)\}[\s\S]*?onPublish=\{\(\)=>void handlePublicar\(grid\)\}/);
  assert.match(editor,/aria-label="Selecionar turma"/);
  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
  assert.match(workspace,/space-y-2 p-2 md:hidden/);
@@ -228,14 +251,16 @@ test("horários: keep full name and errors visible outside collapsed options",()
   const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
   assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
   assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
-  assert.match(editor,/\{formatHorarioTurmaNome\(t\)\}/);
+  assert.match(editor,/nome:formatHorarioTurmaNome\(t\)/);
   assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
   assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
   const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
-  const options=editor.indexOf(">Mais opções</summary>");
-  const end=editor.indexOf("</details>",options);
+  const options=editor.indexOf("<TimetableMoreOptions>");
+  const end=editor.indexOf("</TimetableMoreOptions>",options);
   assert.ok(errors>=0&&errors<options&&end>options);
-  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
+  const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+  assert.ok(editor.slice(options,end).includes("<TimetableEditingTools"));
+  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(tools.includes(action));
   assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
 });
 
@@ -275,4 +300,24 @@ test("setup preview returns before canonical write and stale plans are rejected"
   assert.match(quadro,/p_only_unpublished:true/);
 
   assert.match(ui,/Aguarda professores/);
+});
+
+test("horários: both portals reuse compact chrome without changing writer contracts",()=>{
+ const dg=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+ const dp=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+ const chrome=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+ const pending=readFileSync("src/components/escola/horarios/TimetablePendingActions.tsx","utf8");
+ for(const portal of [dg,dp]){
+  for(const component of ["TimetableSummary","TimetableMoreOptions","TimetableActionBar","TimetablePendingActions","SchedulerBoard","TimetableEditorActions"])assert.ok(portal.includes("<"+component),component);
+  assert.match(portal,/saveTimetableRevision/);
+  assert.match(portal,/useTimetableDraftPersistence/);
+ }
+ assert.match(chrome,/role="status"/);
+ assert.match(chrome,/sticky bottom-0/);
+ assert.match(chrome,/<details className="group/);
+ assert.match(pending,/<details className="group"/);
+ assert.ok(pending.indexOf("{issue&&<div")<pending.indexOf("<details"));
+ assert.match(pending,/max-h-60.*overflow-y-auto/);
+ assert.match(dg,/onRequestTurmaSala=\{inlineContext\|\|quickOpen \? undefined : \(\)=>void openQuickRoom\(\)\}/);
+ assert.doesNotMatch(dp,/onRequestTurmaSala=|onAssignTurmaSala=/);
 });

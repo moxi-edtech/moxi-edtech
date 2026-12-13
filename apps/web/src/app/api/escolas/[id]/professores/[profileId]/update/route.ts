@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { isTeacherBiValid, normalizeTeacherBi } from '@/lib/escola/teacher-bi'
 import { createRouteClient } from '@/lib/supabase/route-client'
@@ -37,6 +38,11 @@ const BodySchema = z.object({
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string; profileId: string }> }) {
   const { id: escolaId, profileId } = await context.params
+  const requestId = randomUUID()
+  const conflict = (code: string, error: string, status = 409) => {
+    console.warn({ event: 'academico.professor_update', request_id: requestId, error_code: code, http_status: status })
+    return NextResponse.json({ ok: false, error, code, requestId }, { status, headers: { 'Cache-Control': 'private, no-store' } })
+  }
   if (!UUID.safeParse(escolaId).success || !UUID.safeParse(profileId).success) {
     return NextResponse.json({ ok: false, error: 'Identificador inválido' }, { status: 400 })
   }
@@ -71,7 +77,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         .select('id').eq('escola_id', escolaId).in('id', uniqueSkills)
       if (skillsError) return NextResponse.json({ ok: false, error: 'Não foi possível validar as disciplinas' }, { status: 500 })
       if (validSkills?.length !== uniqueSkills.length) {
-        return NextResponse.json({ ok: false, error: 'Uma das disciplinas selecionadas não pertence à escola.' }, { status: 409 })
+        return conflict('INVALID_SKILLS', 'Uma das disciplinas selecionadas não pertence à escola.')
       }
     }
 
@@ -80,7 +86,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         .select('id').eq('escola_id', escolaId).eq('numero_bi', body.numero_bi)
         .neq('profile_id', profileId).limit(1)
       if (biError) return NextResponse.json({ ok: false, error: 'Não foi possível validar o BI.' }, { status: 503 })
-      if (duplicate?.length) return NextResponse.json({ ok: false, code: 'BI_ALREADY_REGISTERED', error: 'Já existe um professor com este BI nesta escola.' }, { status: 409 })
+      if (duplicate?.length) return conflict('BI_ALREADY_REGISTERED', 'Já existe um professor com este BI nesta escola.')
     }
 
     // E-mail de acesso pertence ao Auth, não à tabela operacional.
@@ -89,7 +95,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const previousEmail = body.email_atual?.toLowerCase()
     const needsEmailChange = Boolean(newEmail && newEmail !== previousEmail)
     if (needsEmailChange && !previousEmail) {
-      return NextResponse.json({ ok: false, error: 'Recarregue o professor antes de alterar o e-mail.' }, { status: 409 })
+      return conflict('EMAIL_BASELINE_MISSING', 'Recarregue o professor antes de alterar o e-mail.')
     }
     if (needsEmailChange) {
       try {
@@ -98,11 +104,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Falha ao alterar e-mail'
-        const friendly = message.includes('EMAIL_SHARED_IDENTITY')
-          ? 'Este professor pertence a mais de uma escola. O e-mail de acesso não pode ser alterado por uma escola isolada.'
-          : message.includes('EMAIL_STALE') ? 'O e-mail foi alterado. Atualize a lista e tente novamente.'
-          : message.includes('EMAIL_IN_USE') ? 'Este e-mail já pertence a outro utilizador.' : message
-        return NextResponse.json({ ok: false, error: friendly, code: message.includes('EMAIL_RECONCILIATION_REQUIRED') ? 'EMAIL_RECONCILIATION_REQUIRED' : undefined }, { status: message.includes('EMAIL_RECONCILIATION_REQUIRED') ? 500 : 409 })
+        if (message.includes('EMAIL_SHARED_IDENTITY')) return conflict('EMAIL_SHARED_IDENTITY', 'Este professor pertence a mais de uma escola. O e-mail de acesso não pode ser alterado por uma escola isolada.')
+        if (message.includes('EMAIL_STALE')) return conflict('EMAIL_STALE', 'O e-mail foi alterado. Actualize a lista e tente novamente.')
+        if (message.includes('EMAIL_IN_USE')) return conflict('EMAIL_IN_USE', 'Este e-mail já pertence a outro utilizador.')
+        if (message.includes('EMAIL_RECONCILIATION_REQUIRED')) return conflict('EMAIL_RECONCILIATION_REQUIRED', 'É necessária reconciliação administrativa do e-mail.', 500)
+        return conflict('EMAIL_UPDATE_UNCONFIRMED', 'Não foi possível confirmar a alteração do e-mail. Actualize a lista antes de repetir.', 503)
       }
     }
 
@@ -128,21 +134,17 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
             actorId, escolaId, userId: profileId, email: previousEmail, expectedEmail: newEmail,
           })
         } catch {
-          return NextResponse.json({ ok: false, error: 'O e-mail foi alterado, mas os restantes dados não foram guardados. É necessária reconciliação administrativa.', code: 'EMAIL_RECONCILIATION_REQUIRED' }, { status: 500 })
+          return conflict('EMAIL_RECONCILIATION_REQUIRED', 'O e-mail foi alterado, mas os restantes dados não foram guardados. É necessária reconciliação administrativa.', 500)
         }
       }
       const msg = String(error.message || '')
       const status = msg.includes('FORBIDDEN') ? 403
         : msg.includes('NOT_FOUND') ? 404
         : error.code === '23505' || msg.includes('INVALID_SKILLS') ? 409 : 400
-      return NextResponse.json({
-        ok: false,
-        error: msg.includes('INVALID_SKILLS')
-          ? 'Uma das disciplinas selecionadas já não pertence à escola.'
-          : error.code === '23505' && msg.includes('teachers_escola_numero_bi_uidx')
-            ? 'Já existe um professor com este BI nesta escola.'
-            : msg,
-      }, { status })
+      if (msg.includes('INVALID_SKILLS')) return conflict('INVALID_SKILLS', 'Uma das disciplinas selecionadas já não pertence à escola.')
+      if (error.code === '23505' && msg.includes('teachers_escola_numero_bi_uidx')) return conflict('BI_ALREADY_REGISTERED', 'Já existe um professor com este BI nesta escola.')
+      if (status === 409) return conflict('TEACHER_UPDATE_CONFLICT', 'Os dados do professor conflituam com outro registo. Actualize a lista.')
+      return conflict(status === 403 ? 'FORBIDDEN' : status === 404 ? 'TEACHER_NOT_FOUND' : 'TEACHER_UPDATE_REJECTED', 'Não foi possível guardar os dados do professor.', status)
     }
 
     await recordAuditServer({
@@ -152,6 +154,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     })
     return NextResponse.json({ ok: true })
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : 'Erro ao atualizar professor' }, { status: 500 })
+    return conflict('TEACHER_UPDATE_UNCONFIRMED', 'Não foi possível confirmar a actualização. Actualize a lista antes de repetir.', 500)
   }
 }

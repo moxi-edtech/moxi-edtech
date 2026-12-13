@@ -2,7 +2,8 @@
 import { NextResponse } from "next/server"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalDocumentArtifact, streamPedagogicalDocument, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { readNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
 
 export const dynamic = "force-dynamic"
@@ -19,12 +20,22 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,user.id,"documents.academic.read",[])
+    const authz = operation.pedagogical?operation:await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
     const { id: jobId } = await ctx.params
+    if(operation.pedagogical){
+      if(!/^[0-9a-f-]{36}$/i.test(jobId))return NextResponse.json({ok:false,error:"Lote inválido"},{status:400})
+      if(new URL(req.url).searchParams.get("format")==="json"){
+        await readPedagogicalDocumentArtifact(supabase,escolaId,jobId)
+        return NextResponse.json({ok:true,download_url:`/api/secretaria/documentos-oficiais/lote/${jobId}/download`,expires_at:null},{headers:{"Cache-Control":"private, no-store"}})
+      }
+      const file=await streamPedagogicalDocument(supabase,escolaId,jobId)
+      return new Response(file.body,{headers:{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="documentos_academicos.zip"',"Cache-Control":"private, no-store","X-Artifact-Checksum":file.checksum}})
+    }
     const { data: job, error } = await supabase
       .from("pautas_lote_jobs")
       .select("zip_path, manifest_path, zip_checksum_sha256, status, documento_tipo, idempotency_key")
@@ -81,6 +92,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     response.headers.set("X-Link-Expires-At", expiresAt)
     return response
   } catch (e) {
+    if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

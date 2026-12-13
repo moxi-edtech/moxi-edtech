@@ -32,7 +32,7 @@ export const CreateEscolaBodySchema = z.object({
       email: z.string().email("Email do administrador inválido").optional().nullable(),
       telefone: z.string().trim().optional().nullable(),
       nome: z.string().trim().optional().nullable(),
-      papel: papelEscolaSchema.optional().nullable(),
+      papel: papelEscolaSchema.refine(p => p !== "diretor_pedagogico", {message:"Utilize o provisionamento institucional de funcionários."}).optional().nullable(),
     })
     .optional()
     .nullable(),
@@ -99,6 +99,7 @@ export async function createSchoolCore(
 
 
 export async function beginSchoolProvisioning(supabase: RouteSupabase, body: CreateEscolaBody, operationId: string, requestId: string | null) {
+  if(String(body.admin?.papel??"")==="diretor_pedagogico")throw new CreateSchoolError("Utilize o provisionamento institucional de funcionários.",403);
   const { data, error } = await (supabase as any).rpc("school_provisioning_begin", {
     p_operation_id: operationId, p_request_id: requestId, p_nome: body.nome,
     p_nif: body.nif?.replace(/\D/g, "") || null, p_endereco: body.endereco || null,

@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import {selectQuickAssignmentProposals,quickAssignmentRequest} from "../../src/lib/professores/quick-assignment";
+
+const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
+const candidate={professorId:"p",profileId:"u",name:"Professor"};
+const unassigned={matrixId:"math",subject:"Matemática",weeklyPeriods:4,candidates:[candidate]};
+const assigned={matrixId:"bio",subject:"Biologia",weeklyPeriods:3,currentProfessorId:"old",candidates:[candidate]};
+const data={ok:true,turmaId:"class",yearId:"year",items:[unassigned],assignedItems:[assigned]};
+
+test("quick picker isolates the requested subject and existing capability",()=>{
+ assert.deepEqual(selectQuickAssignmentProposals(data,{...scope,matrixId:"math"}),[unassigned]);
+ assert.deepEqual(selectQuickAssignmentProposals(data,{...scope,matrixId:"bio"}),[]);
+ assert.deepEqual(selectQuickAssignmentProposals(data,{...scope,canAssign:false,canReplace:true}),[assigned]);
+ assert.deepEqual(selectQuickAssignmentProposals(data,{...scope,canAssign:false}),[]);
+ assert.throws(()=>selectQuickAssignmentProposals({...data,turmaId:"other"},scope),/consultar/);
+ assert.throws(()=>selectQuickAssignmentProposals({...data,yearId:"other"},scope),/consultar/);
+ assert.throws(()=>selectQuickAssignmentProposals({...data,items:[unassigned,unassigned]},scope),/confirmar a disciplina/);
+});
+test("quick assignment uses existing initial proposal and guarded replacement contracts",()=>{
+ assert.deepEqual(quickAssignmentRequest(scope,unassigned,"u"),{url:"/api/escolas/school/turmas/class/atribuir-professor",body:{curso_matriz_id:"math",professor_user_id:"u",replace_existing:false,proposal_year_id:"year"}});
+ assert.throws(()=>quickAssignmentRequest(scope,assigned,"u"),/já não está disponível/);
+ assert.throws(()=>quickAssignmentRequest({...scope,matrixId:"other"},unassigned,"u"),/já não está disponível/);
+ assert.throws(()=>quickAssignmentRequest(scope,unassigned,"not-eligible"),/já não está disponível/);
+ assert.deepEqual(quickAssignmentRequest({...scope,canReplace:true},assigned,"u"),{url:"/api/escolas/school/professores/trocar-atribuicao",body:{turma_id:"class",curso_matriz_id:"bio",professor_anterior_id:"old",professor_novo_user_id:"u"}});
+});
+test("both timetable editors mount the compact picker; full class assignment remains outside schedules",()=>{
+ const source=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+ for(const editor of [source("components/escola/horarios/HorarioEditor.tsx"),source("components/institutional-access/DirectorTimetableEditor.tsx")]){
+  assert.match(editor,/<TeacherAssignmentQuickPicker/);
+  assert.match(editor,/onRequestProfessor=/);
+  assert.doesNotMatch(editor,/<TurmaAtribuirProfessoresModal/);
+ }
+ const host=source("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ assert.match(host,/area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
+ assert.match(host,/canAssignTeachers=\{assignmentPermissions\?\.assign===true\}/);
+ assert.match(host,/canReplaceTeachers=\{assignmentPermissions\?\.replace===true\}/);
+});

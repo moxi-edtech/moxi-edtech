@@ -21,17 +21,29 @@ REQUIRED_BINDINGS = {
     "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
     "landing": {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
 }
+INSTITUTIONAL_FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "KLASSE_INSTITUTIONAL_PORTAL"}
 ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
 # Code-only releases are allowed; infrastructure expansion requires a separate,
-# explicitly approved change. Do not allow new bindings or provisioning.
+# explicitly approved change. Only the two approved non-resource flags on Web are allowed.
 def check_cost_policy(cfg):
     allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
                "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}
-    if set(cfg) - allowed or set(cfg.get("env", {})) - {"ASSETS"}:
+    permitted = {"ASSETS"} | (INSTITUTIONAL_FLAGS if cfg.get("name") == "klasse-app" else set())
+    if set(cfg) - allowed or set(cfg.get("env", {})) - permitted:
         raise RuntimeError("Unapproved Cloudflare infrastructure configuration")
+    if cfg.get("name") == "klasse-app":
+        for name in INSTITUTIONAL_FLAGS:
+            binding = cfg.get("env", {}).get(name)
+            # cf prebuilt metadata may encode a literal or a text binding;
+            # neither resource bindings nor arbitrary values are allowed.
+            if binding != "true" and binding not in (
+                {"type":"text","value":"true"}, {"type":"text","text":"true"},
+                {"type":"plain_text","text":"true"}, {"type":"plain_text","value":"true"},
+            ):
+                raise RuntimeError("Invalid institutional runtime flag: " + name)
     if cfg.get("limits", {}).get("cpuMs", 1000) > 1000 or cfg.get("limits", {}).get("subrequests", 100) > 100:
         raise RuntimeError("Unapproved Worker resource limit increase")
 
@@ -113,15 +125,28 @@ def rollback_worker(worker, previous, attempted, sha):
     wait_for_deployment(worker, previous, attempted or versions, deployment_id=rollback_id)
 
 
-def verify_bindings(app):
+def verify_bindings(app, version, previous=None, require_flags=False):
+    """Read exact immutable version metadata, not eventually consistent script settings."""
     worker, _ = APPS[app]
-    bindings = api("/workers/scripts/" + worker + "/settings")["bindings"]
-    actual = {b["name"] for b in bindings if b.get("type") == "secret_text"}
-    if not REQUIRED_BINDINGS[app] <= actual:
-        raise RuntimeError("Required encrypted bindings missing on " + worker)
-    if app == "auth" and "SUPABASE_SERVICE_ROLE_KEY" in {b["name"] for b in bindings}:
-        raise RuntimeError("Privileged key must not be present on Auth")
-    return actual
+    required = REQUIRED_BINDINGS[app] | (previous or set())
+    for attempt in range(ACTIVATION_ATTEMPTS):
+        result = api("/workers/scripts/" + worker + "/versions/" + version)
+        if result.get("id") != version:
+            raise RuntimeError("Unexpected Worker version metadata: " + worker)
+        bindings = result.get("resources", {}).get("bindings", [])
+        actual = {b["name"] for b in bindings if b.get("type") == "secret_text"}
+        if app == "auth" and "SUPABASE_SERVICE_ROLE_KEY" in {b["name"] for b in bindings}:
+            raise RuntimeError("Privileged key must not be present on Auth")
+        flags_ok = not require_flags or all(
+            any(b.get("name") == name and b.get("type") == "plain_text" and b.get("text") == "true"
+                for b in bindings) for name in INSTITUTIONAL_FLAGS
+        )
+        if required <= actual and flags_ok:
+            return actual
+        if attempt + 1 < ACTIVATION_ATTEMPTS:
+            time.sleep(ACTIVATION_DELAY)
+    raise RuntimeError("Required encrypted bindings or approved flags missing on " + worker)
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -201,7 +226,7 @@ def deploy():
             if not any(d.get("hostname")==hostname and d.get("service")==worker and d.get("enabled") and not d.get("previews_enabled") for d in domains):
                 raise RuntimeError("Domain ownership changed: "+hostname)
         previous[worker] = get_versions(worker)
-        previous_bindings[app] = verify_bindings(app)
+        previous_bindings[app] = verify_bindings(app, previous[worker][0]["version_id"])
     touched = []
     attempted = {}
     try:
@@ -217,8 +242,9 @@ def deploy():
             if not attempted[worker] or attempted[worker] == previous[worker]:
                 raise RuntimeError("No distinct CLI version ID: "+worker)
             wait_for_deployment(worker, attempted[worker], previous[worker])
-            if not previous_bindings[app] <= verify_bindings(app):
-                raise RuntimeError("Encrypted bindings lost: "+worker)
+            verify_bindings(app, attempted[worker][0]["version_id"], previous_bindings[app], require_flags=(app == "web"))
+            if get_versions(worker) != attempted[worker]:
+                raise RuntimeError("Active version changed after binding verification: "+worker)
             for attempt in range(4):
                 try:
                     smoke(app)
@@ -227,7 +253,9 @@ def deploy():
                     if attempt == 3:
                         raise
                     time.sleep(5)
-        for app in APPS:
+        for app, (worker, _) in APPS.items():
+            if get_versions(worker) != attempted[worker]:
+                raise RuntimeError("Active version changed before final smoke: "+worker)
             smoke(app)
     except Exception:
         for worker in reversed(touched):

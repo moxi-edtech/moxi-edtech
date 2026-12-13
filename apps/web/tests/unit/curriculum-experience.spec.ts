@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const page = readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", "utf8");
+const page = readFileSync("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx", "utf8");
 const editor = readFileSync("src/components/escola/settings/_components/DisciplinaModal.tsx", "utf8");
 test("curriculum prioritizes courses and preserves contextual route and batch gate",()=>{
  assert.match(page,/Personalizar disciplinas/);
@@ -28,7 +28,8 @@ test("curriculum uses compact shell and both portals retain direct contextual ac
  assert.match(page,/embedded\s+compact/);
  assert.match(shell,/compactWorkspace \? \(embedded \? "w-full min-w-0 space-y-3"/);
  assert.match(shell,/Opções de configuração/);
- for(const portal of ["admin","operacoes"]) assert.ok(navigation.includes('/'+portal+'/configuracoes/turmas", label: "Turmas e currículo"'));
+ assert.match(navigation, /href: "\/escola\/\[escolaId\]\/admin\/configuracoes\/turmas",[^\n]*label: "Currículos"/);
+ assert.match(navigation, /href: "\/escola\/\[escolaId\]\/operacoes\/configuracoes\/turmas",\s*label: "Turmas e currículo"/);
  assert.match(page,/ctx\?\.classesBase\?\.find/);
 });
 
