@@ -42,3 +42,20 @@ test("scarcity-first retry fills feasible schedule without moving existing lesso
  assert.equal(result.assignments.find(a=>a.disciplina_id==="scarce")?.slot_id,"first");
  assert.equal(result.assignments.find(a=>a.disciplina_id==="fixed")?.slot_id,"fixed");
 });
+
+test("individual generation fills unassigned lessons only after confirmed teachers, preserving room reservations",()=>{
+ const slots=[slot("a",1,1,"08:00","09:00"),slot("b",1,2,"09:00","10:00"),slot("c",1,3,"10:00","11:00")];
+ const result=generateTimetable({turmaId:"a",slots,allSlots:slots,disciplinaNeeds:[{disciplina_id:"vacant",nome:"Vacant",entra_no_horario:true,carga_semanal:1,professor_id:null,sala_id:"r"},{disciplina_id:"confirmed",nome:"Confirmed",entra_no_horario:true,carga_semanal:1,professor_id:"p",sala_id:"r"}],quadroRows:[{turma_id:"b",slot_id:"c",disciplina_id:"other",sala_id:"r"}],overwriteUnlocked:false,allowUnassigned:true,professorDisponibilidadeMap:buildDisponibilidadeMap([{professor_id:"p",dia_semana:1,periodo_inicio:"09:00",periodo_fim:"11:00",tipo:"indisponivel"}])});
+ assert.equal(result.assignments.length,2);
+ assert.equal(result.assignments.find(a=>a.disciplina_id==="confirmed")?.slot_id,"a");
+ assert.equal(result.assignments.find(a=>a.disciplina_id==="vacant")?.slot_id,"b");
+ assert.equal(result.assignments.find(a=>a.disciplina_id==="vacant")?.professor_id,null);
+ assert.ok(result.assignments.every(a=>a.sala_id==="r"&&a.slot_id!=="c"));
+ assert.deepEqual(result.unmet.map(a=>[a.reason,a.missing]),[["SEM_PROF",0]]);
+});
+test("daily diversity preference does not leave an eighth feasible lesson empty",()=>{
+ const slots=Array.from({length:8},(_,i)=>slot("s"+i,1,i+1,String(i+8).padStart(2,"0")+":00",String(i+9).padStart(2,"0")+":00"));
+ const needs=slots.map((_,i)=>({disciplina_id:"d"+i,nome:"D"+i,entra_no_horario:true,carga_semanal:1,professor_id:"p"+i}));
+ const result=generateTimetable({turmaId:"a",slots,allSlots:slots,disciplinaNeeds:needs,quadroRows:[],overwriteUnlocked:false,professorDisponibilidadeMap:buildDisponibilidadeMap([])});
+ assert.equal(result.assignments.length,8);assert.equal(result.unmet.length,0);
+});
