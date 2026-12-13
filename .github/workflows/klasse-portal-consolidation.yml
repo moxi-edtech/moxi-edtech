@@ -20,6 +20,12 @@ on:
       - 'supabase/ops/candidates/pedagogical_*.sql'
       - 'supabase/ops/tests/pedagogical_*'
       - 'supabase/ops/tests/run_pedagogical_*.sh'
+      - 'supabase/ops/candidates/professor_attendance_*.sql'
+      - 'supabase/ops/tests/professor_attendance_*'
+      - 'supabase/ops/tests/run_professor_attendance_*.sh'
+      - 'apps/web/src/lib/offline/**'
+      - 'apps/web/src/app/api/professor/presencas/**'
+      - 'apps/web/src/components/professor/ProfessorFrequenciasWorkspace.tsx'
       - 'supabase/ops/candidates/professor_lesson_plan_*.sql'
       - 'supabase/ops/tests/professor_lesson_plan_*'
       - 'supabase/ops/tests/run_professor_lesson_plan_*.sh'
@@ -77,6 +83,8 @@ jobs:
             bash supabase/ops/tests/run_pedagogical_private_read_activation.sh
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_professor_lesson_plan_lifecycle.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_professor_attendance_atomic.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

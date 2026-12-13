@@ -1,3 +1,4 @@
+import { ATTENDANCE_TYPE, type AttendanceScope, type AttendanceStatus } from "./attendance";
 import type { Json } from "~types/supabase";
 
 const DB_NAME = "klasse-offline";
@@ -21,6 +22,7 @@ export type OfflineQueueItem = {
   body: string | null;
   type: string;
   createdAt: string;
+  attendanceScope?: AttendanceScope;
 
   // V2 Fields
   mutationId: string | null;
@@ -73,16 +75,18 @@ async function withStore<T>(
 
     transaction.oncomplete = () => {
       db.close();
+      resolve(request.result);
     };
     transaction.onabort = () => {
       db.close();
+      reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
     };
     transaction.onerror = () => {
-      db.close();
+      reject(transaction.error ?? new Error("IndexedDB transaction failed"));
     };
 
     request.onerror = () => reject(request.error ?? new Error("IndexedDB error"));
-    request.onsuccess = () => resolve(request.result);
+
   });
 }
 
@@ -111,10 +115,86 @@ export async function readSnapshot<T>(key: string): Promise<SnapshotRecord<T> | 
 }
 
 export async function enqueueAction(item: OfflineQueueItem) {
-  if (!isBrowser()) return;
+  if (!isBrowser()) throw new Error("Armazenamento offline indisponível.");
   await withStore(QUEUE_STORE, "readwrite", (store) => store.put(item));
 }
 
+// One immutable pending submission per attendance context. IndexedDB add is
+// atomic across tabs; a second click cannot overwrite an in-flight operation.
+export type AttendanceDraft = { revision: string; marks: Record<string, AttendanceStatus> };
+const attendanceDraftKey = (id: string) => "draft:" + id;
+export async function readAttendanceDraft(id: string): Promise<AttendanceDraft | null> {
+  const record = await withStore<SnapshotRecord<AttendanceDraft> | undefined>(SNAPSHOT_STORE, "readonly", store => store.get(attendanceDraftKey(id)));
+  return record?.payload ?? null;
+}
+// Compare-and-set keeps two tabs from silently overwriting each other's draft.
+export async function writeAttendanceDraft(id: string, expectedRevision: string | null, marks: Record<string, AttendanceStatus>): Promise<AttendanceDraft> {
+  const db = await openDb();
+  const draft = { revision: crypto.randomUUID(), marks };
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([SNAPSHOT_STORE, QUEUE_STORE], "readwrite");
+    const snapshots = tx.objectStore(SNAPSHOT_STORE);
+    const queueRequest = tx.objectStore(QUEUE_STORE).get(id);
+    let conflict = false;
+    queueRequest.onsuccess = () => {
+      if (queueRequest.result) { conflict = true; tx.abort(); return; }
+      const current = snapshots.get(attendanceDraftKey(id));
+      current.onsuccess = () => {
+        if ((current.result?.payload?.revision ?? null) !== expectedRevision) { conflict = true; tx.abort(); return; }
+        snapshots.put({ key: attendanceDraftKey(id), payload: draft, updatedAt: new Date().toISOString() });
+      };
+    };
+    tx.oncomplete = () => { db.close(); resolve(draft); };
+    tx.onabort = () => { db.close(); reject(new Error(conflict ? "A chamada mudou noutro separador. Reveja o rascunho guardado." : "Não foi possível guardar o rascunho neste dispositivo.")); };
+  });
+}
+// Queue and draft transition commit together. Never overwrite a pending item.
+export async function addAttendanceAction(item: OfflineQueueItem, expectedRevision?: string | null) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([SNAPSHOT_STORE, QUEUE_STORE], "readwrite");
+    const store = tx.objectStore(QUEUE_STORE);
+    const snapshots = tx.objectStore(SNAPSHOT_STORE);
+    const current = snapshots.get(attendanceDraftKey(item.id));
+    current.onsuccess = () => {
+      if (expectedRevision !== undefined && (current.result?.payload?.revision ?? null) !== expectedRevision) { tx.abort(); return; }
+      store.add(item);
+      snapshots.delete(attendanceDraftKey(item.id));
+    };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(new Error("A chamada já foi guardada ou mudou noutro separador. Consulte o estado local.")); };
+  });
+}
+export async function readAttendanceAction(id: string): Promise<OfflineQueueItem | null> {
+  return (await withStore<OfflineQueueItem | undefined>(QUEUE_STORE, "readonly", store => store.get(id))) ?? null;
+}
+export async function retryAttendanceAction(id: string) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(QUEUE_STORE, "readwrite");
+    const store = tx.objectStore(QUEUE_STORE);
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const item = request.result as OfflineQueueItem | undefined;
+      if (item?.type === ATTENDANCE_TYPE && item.status === "failed") {
+        store.put({ ...item, status: "pending", retryCount: 0, nextRetryAt: null, lastError: null });
+      }
+    };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Não foi possível retomar a sincronização.")); };
+  });
+}
+export async function acknowledgeAttendanceReceipt(id: string) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(QUEUE_STORE, "readwrite");
+    const store = tx.objectStore(QUEUE_STORE);
+    const request = store.get(id);
+    request.onsuccess = () => { if (request.result?.status === "synced") store.delete(id); };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Falha ao confirmar recibo local.")); };
+  });
+}
 export async function listActions(): Promise<OfflineQueueItem[]> {
   if (!isBrowser()) return [];
   try {
@@ -146,15 +226,26 @@ export async function removeAction(id: string) {
 
 export async function clearOfflineData(): Promise<void> {
   if (!isBrowser()) return;
+  const db = await openDb();
   return new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(DB_NAME);
-    request.onsuccess = () => {
-      console.log("[IndexedDB] Offline database deleted successfully.");
-      resolve();
+    const tx = db.transaction([SNAPSHOT_STORE, QUEUE_STORE], "readwrite");
+    const snapshotCursor = tx.objectStore(SNAPSHOT_STORE).openCursor();
+    snapshotCursor.onsuccess = () => {
+      const row = snapshotCursor.result;
+      if (!row) return;
+      if (typeof row.key !== "string" || !row.key.startsWith("draft:attendance:") || !row.value?.payload?.revision) row.delete();
+      row.continue();
     };
-    request.onerror = () => {
-      console.error("[IndexedDB] Error deleting offline database:", request.error);
-      reject(request.error ?? new Error("Failed to delete offline database"));
+    const cursor = tx.objectStore(QUEUE_STORE).openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const item = row.value as OfflineQueueItem;
+      if (item.type !== ATTENDANCE_TYPE || !item.attendanceScope || item.status === "synced") row.delete();
+      row.continue();
     };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Offline cleanup failed")); };
+    tx.onerror = () => reject(tx.error ?? new Error("Offline cleanup failed"));
   });
 }

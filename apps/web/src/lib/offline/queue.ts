@@ -1,4 +1,5 @@
-import { enqueueAction, listActions, removeAction, type OfflineQueueItem } from "./store";
+import { ATTENDANCE_TYPE, sameAttendanceScope, type AttendanceScope } from "./attendance";
+import { addAttendanceAction, enqueueAction, listActions, removeAction, type OfflineQueueItem } from "./store";
 
 function createId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -25,11 +26,13 @@ export async function enqueueOfflineAction(
     mutationId?: string | null;
     baseVersion?: number | null;
     payloadHash?: string | null;
+    attendanceContextId?: string;
+    expectedDraftRevision?: string | null;
   }
 ): Promise<OfflineQueueItem> {
   const queued: OfflineQueueItem = {
     ...item,
-    id: createId(),
+    id: item.attendanceContextId ?? createId(),
     createdAt: new Date().toISOString(),
     mutationId: item.mutationId ?? null,
     baseVersion: item.baseVersion ?? null,
@@ -41,17 +44,40 @@ export async function enqueueOfflineAction(
     lastError: null,
     conflictData: null,
   };
-  await enqueueAction(queued);
+  if (queued.type === ATTENDANCE_TYPE) {
+    if (!queued.attendanceScope || !item.attendanceContextId) throw new Error("Contexto offline inválido.");
+    await addAttendanceAction(queued, item.expectedDraftRevision);
+  } else await enqueueAction(queued);
   return queued;
 }
 
-export async function processOfflineQueue() {
+let activeSync: Promise<void> | null = null;
+export function processOfflineQueue() {
+  if (activeSync) return activeSync;
+  activeSync = (async () => {
+    // No unsafe cross-tab fallback for attendance on browsers without Web Locks.
+    if (typeof navigator !== "undefined" && navigator.locks) {
+      await navigator.locks.request("klasse-offline-sync", { ifAvailable: true }, async lock => { if (lock) await syncQueue(true); });
+    } else await syncQueue(false);
+  })().finally(() => { activeSync = null; });
+  return activeSync;
+}
+
+async function syncQueue(attendanceAllowed: boolean) {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
   const queue = await listActions();
+  let attendanceScope: AttendanceScope | undefined;
+  if (attendanceAllowed && queue.some(item => item.type === ATTENDANCE_TYPE && item.attendanceScope && (item.status === "pending" || item.status === "syncing") && (!item.nextRetryAt || new Date(item.nextRetryAt) <= new Date()))) {
+    try {
+      const response = await fetch("/api/professor/presencas", { cache: "no-store" });
+      if (response.ok) attendanceScope = (await response.json()).scope;
+    } catch { /* no verified scope: leave attendance untouched */ }
+  }
 
   // Filter items: only process items that are pending, and have reached their nextRetryAt time
   const eligible = queue.filter((item) => {
+    if (item.type === ATTENDANCE_TYPE && !sameAttendanceScope(item.attendanceScope, attendanceScope)) return false;
     if (item.status === "conflict" || item.status === "synced" || item.status === "failed") {
       return false;
     }
@@ -77,8 +103,18 @@ export async function processOfflineQueue() {
       });
 
       if (res.ok) {
-        // Success
-        await removeAction(item.id);
+        if (item.type === ATTENDANCE_TYPE) {
+          const result = await res.json().catch(() => null);
+          if (!result?.ok) throw new Error("Confirmação de sincronização inválida.");
+          // Keep the verified context and marks locally until correction or logout.
+          await enqueueAction({ ...item, status: "synced", lastError: null });
+        } else await removeAction(item.id);
+      } else if (item.type === ATTENDANCE_TYPE && (res.status === 401 || res.status === 403)) {
+        // Account/school may have changed between scope verification and POST.
+        item.status = res.status === 401 ? "pending" : "conflict";
+        item.lastError = "A sessão ou a atribuição da chamada mudou.";
+        await enqueueAction(item);
+        continue;
       } else if (res.status === 409) {
         // 409 Conflict - Stop processing queue to prevent out-of-order execution and wait for resolution
         item.status = "conflict";
@@ -90,6 +126,7 @@ export async function processOfflineQueue() {
           item.conflictData = { message: "Erro 409: Conflito no servidor" };
         }
         await enqueueAction(item);
+        if (item.type === ATTENDANCE_TYPE) continue;
         break;
       } else {
         // Server or other error (5xx, 400, etc.)

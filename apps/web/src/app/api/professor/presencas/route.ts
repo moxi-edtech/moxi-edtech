@@ -16,18 +16,32 @@ import type { Database } from '~types/supabase'
 const Body = z.object({
   turma_id: z.string().uuid(),
   disciplina_id: z.string().uuid(),
-  data: z.string(), // ISO date yyyy-mm-dd
-  presencas: z.array(z.object({ aluno_id: z.string().uuid(), status: z.enum(['presente','falta','atraso']) })),
-  ano_letivo_id: z.string().uuid().optional(),
+  actor_id: z.string().uuid(),
+  escola_id: z.string().uuid(),
+  professor_id: z.string().uuid(),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ISO date yyyy-mm-dd
+  presencas: z.array(z.object({ aluno_id: z.string().uuid(), status: z.enum(['presente','falta','atraso']) })).min(1).max(1000),
+  ano_letivo_id: z.string().uuid(),
 })
+
+// Scope verification is independent of queued client payloads. Never cache.
+export async function GET() {
+  try {
+    const supabase = await supabaseServerTyped<Database>()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth.user) return NextResponse.json({ ok: false }, { status: 401 })
+    const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, operation: 'WRITE' })
+    const { data: professor, error } = await supabase.from('professores').select('id').eq('escola_id', context.escolaId).eq('profile_id', auth.user.id).maybeSingle()
+    if (error || !professor?.id) return NextResponse.json({ ok: false }, { status: 403 })
+    return NextResponse.json({ ok: true, scope: { actorId: auth.user.id, escolaId: context.escolaId, professorId: professor.id, anoLetivoId: context.anoLetivoId } }, { headers: { 'Cache-Control': 'no-store' } })
+  } catch { return NextResponse.json({ ok: false }, { status: 403 }) }
+}
 
 export async function POST(req: Request) {
   let supabase: Awaited<ReturnType<typeof supabaseServerTyped<Database>>> | null = null
   const outboxEventId: string | null = null
   let escolaId: string | null = null
   let idempotencyKey: string | null = null
-  let mutationCommitted = false
-  let idempotencyReserved = false
 
   try {
     supabase = await supabaseServerTyped<Database>()
@@ -36,16 +50,19 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
     idempotencyKey = req.headers.get('idempotency-key')
-    if (!idempotencyKey) {
+    if (!idempotencyKey || idempotencyKey.length > 200) {
       return NextResponse.json({ ok: false, error: 'Idempotency-Key header is required' }, { status: 400 })
     }
 
     const parsed = Body.safeParse(await req.json().catch(()=>({})))
     if (!parsed.success) return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     const body = parsed.data
+    if (body.actor_id !== user.id || new Set(body.presencas.map(p => p.aluno_id)).size !== body.presencas.length) return NextResponse.json({ ok: false, error: 'Identidade ou lista de alunos inválida.' }, { status: 403 })
 
     escolaId = await resolveEscolaIdForUser(supabase, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
+
+    if (body.escola_id !== escolaId) return NextResponse.json({ ok: false, error: 'Contexto da escola alterado.' }, { status: 403 })
 
     // Validação de contexto académico para escrita (P0 - Frequências)
     let academicContext
@@ -77,47 +94,7 @@ export async function POST(req: Request) {
       allowAssessmentSubject: true, requireActiveYear: true })
     if (!assignment) return NextResponse.json({ ok: false, error: 'Professor não atribuído à disciplina' }, { status: 403 })
 
-    const { data: existingIdempotency } = await supabase
-      .from('idempotency_keys')
-      .select('result')
-      .eq('escola_id', escolaId)
-      .eq('scope', 'professor_presencas')
-      .eq('key', idempotencyKey)
-      .maybeSingle()
-
-    if (existingIdempotency) {
-      if (existingIdempotency.result) {
-        return NextResponse.json(existingIdempotency.result, { status: 200 })
-      }
-      return NextResponse.json({ ok: false, error: 'Uma requisição idêntica está em andamento.' }, { status: 409 })
-    }
-
-    const { error: lockError } = await supabase
-      .from('idempotency_keys')
-      .insert({
-        escola_id: escolaId,
-        scope: 'professor_presencas',
-        key: idempotencyKey,
-        result: null
-      })
-
-    if (lockError) {
-      const { data: retryCheck } = await supabase
-        .from('idempotency_keys')
-        .select('result')
-        .eq('escola_id', escolaId)
-        .eq('scope', 'professor_presencas')
-        .eq('key', idempotencyKey)
-        .maybeSingle()
-
-      if (retryCheck?.result) {
-        return NextResponse.json(retryCheck.result, { status: 200 })
-      }
-      return NextResponse.json({ ok: false, error: 'Uma requisição idêntica está em andamento.' }, { status: 409 })
-    }
-
-    idempotencyReserved = true
-
+    if (assignment.professorId !== body.professor_id || academicContext.escolaId !== body.escola_id || academicContext.anoLetivoId !== body.ano_letivo_id) return NextResponse.json({ ok: false, error: 'Contexto da chamada alterado.' }, { status: 403 })
     const { data: professor } = await supabase
       .from('professores')
       .select('id')
@@ -182,22 +159,27 @@ export async function POST(req: Request) {
       p_turma_id: body.turma_id,
       p_disciplina_id: canonicalDisciplinaId,
       p_data: body.data,
-      p_presencas: body.presencas,
+      // The existing SQL writer persists the receipt and the attendance in the
+      // same transaction. Deploy only with the approved atomic candidate.
+      p_presencas: {
+        mutation_id: idempotencyKey, actor_id: user.id, professor_id: assignment.professorId,
+        ano_letivo_id: academicContext.anoLetivoId, turma_disciplina_id: assignment.turmaDisciplinaId,
+        periodo_letivo_id: verifiedPeriod.id, presencas: body.presencas,
+      },
     });
 
     if (error) {
       console.error('Error calling upsert_frequencias_batch RPC:', error);
-      await supabase
-        .from('idempotency_keys')
-        .delete()
-        .eq('escola_id', escolaId)
-        .eq('scope', 'professor_presencas')
-        .eq('key', idempotencyKey)
       const normalized = error.message || 'Não foi possível registar as presenças.'
-      const status = /AUTH:|Permissão negada|Professor não atribuído/i.test(normalized) ? 403 : /fechado|não encontrada|inválid/i.test(normalized) ? 409 : 500
+      const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 500
       return NextResponse.json({ ok: false, error: normalized, code: error.code ?? null }, { status });
     }
-    mutationCommitted = true
+    const result = data as { ok?: boolean; inserted?: number; updated?: number; replayed?: boolean } | null
+    if (!result?.ok || typeof result.replayed !== 'boolean' || (result.inserted ?? 0) + (result.updated ?? 0) !== body.presencas.length) {
+      return NextResponse.json({ ok: false, error: 'Contrato de confirmação da chamada indisponível.' }, { status: 409 })
+    }
+    const responsePayload = { ok: true, data }
+    if (result.replayed) return NextResponse.json(responsePayload)
 
     recordAuditServer({
       escolaId,
@@ -212,18 +194,6 @@ export async function POST(req: Request) {
         total: body.presencas.length,
       },
     }).catch(() => null)
-
-    const responsePayload = { ok: true, data };
-
-    await supabase.from('idempotency_keys').upsert(
-      {
-        escola_id: escolaId,
-        scope: 'professor_presencas',
-        key: idempotencyKey,
-        result: responsePayload,
-      },
-      { onConflict: 'escola_id,scope,key' }
-    )
 
     const faltas = body.presencas.filter((p) => p.status === 'falta')
     if (faltas.length > 0) {
@@ -289,18 +259,6 @@ export async function POST(req: Request) {
     return NextResponse.json(responsePayload);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    if (supabase && escolaId && idempotencyKey && idempotencyReserved && !mutationCommitted) {
-      try {
-        await supabase
-          .from('idempotency_keys')
-          .delete()
-          .eq('escola_id', escolaId)
-          .eq('scope', 'professor_presencas')
-          .eq('key', idempotencyKey)
-      } catch (err) {
-        console.error('Error clearing idempotency key on catch:', err)
-      }
-    }
     if (supabase) {
       await markOutboxEventFailed(supabase, outboxEventId, message).catch(() => null)
     }
