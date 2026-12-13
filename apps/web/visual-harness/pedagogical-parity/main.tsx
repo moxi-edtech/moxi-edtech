@@ -3,6 +3,7 @@ import {FeedbackProvider} from "../../src/components/feedback/FeedbackSystem.tsx
 import {ProfCard,ProfDetailDrawer} from "../../src/components/professores/TeacherDirectoryPresentation.tsx";
 import "../../src/app/globals.css";
 const modules={
+dashboard:React.lazy(()=>import("./dashboard.tsx")),
 docencia:React.lazy(()=>import("../../src/components/secretaria/TurmaAtribuirProfessoresModal.tsx")),
 curriculo:React.lazy(()=>import("../../src/components/escola/settings/CurriculumConfigurationWorkspace.tsx")),
 turmas:React.lazy(()=>import("../../src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx")),
@@ -26,6 +27,8 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
  const respond=(body:any,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
  if(fail||(qs.get("failure")==="write"&&m!=="GET")||(qs.get("failure")==="once"&&m!=="GET"&&!failedOnce&&(failedOnce=true)))return respond({ok:false,error:"503 fictício: operação não confirmada."},503);
  if(m!=="GET"){if(!["fechar-periodo","carga-lectiva","planos-aula","avaliacao-frequencia","atomic-edit","disciplinas","docencia-turma","trocar-atribuicao","atribuir-professor","atribuicoes-em-massa","generate","lote"].some(s=>p.endsWith(s))&&!p.endsWith("/turmas/"+id)&&!p.endsWith("/fechamento-academico")&&!p.endsWith("/calendario-avaliacoes")&&!p.includes("/disciplinas/"))return respond({ok:false,error:"Escritor sem contrato na fixture: "+p},503);if(m==="DELETE"&&p.includes("/disciplinas/"))assigned=false;if(p.endsWith("atribuir-professor"))assigned=true;if(p.endsWith("fechar-periodo"))closed=true;if(p.endsWith("planos-aula"))reviewed=true;return respond({ok:true,item:{unidade:"tempos",limite:24,tempos_atribuidos:8,minutos_atribuidos:360},data:{turmas:[{id}]} });}
+ if(p.endsWith("/aulas"))return respond({ok:true,items:[{id:grade,data:"2026-12-12",status:"agendada",turma_nome:"10.ª A",disciplina_nome:"Matemática",professor_nome:"Ana Fictícia",inicio_previsto:"08:00",fim_previsto:"09:00"}],summary:{agendada:1,aguardando_confirmacao:0}});
+ if(p.endsWith("/notas/reabertura"))return respond({ok:true,escolaId:id,userId:"fixture",items:[],total:0});
  if(p.includes("carga"))return respond({ok:true,item:{unidade:"tempos",limite:20,contratual_minutos:2400,tempos_atribuidos:8,minutos_atribuidos:360}});
  if(p.endsWith("fechar-periodo"))return respond({ok:true,closed});
  if(p.endsWith("periodos-letivos"))return respond({ok:true,context:{anoLetivoId:year},ano_letivo:{id:year,ano:2026},periodos:periods});

@@ -5,18 +5,20 @@ import {canAccessDirectorArea,directorRouteAlias,pedagogicalNavigation,pedagogic
 import type {InstitutionalAuthority} from "../../src/lib/institutional-access/authority-contract";
 const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
 const base:InstitutionalAuthority={userId:"u",schoolId:"s",membershipRole:"diretor_pedagogico",portal:"operacoes",approvedRouteTemplates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
-test("calendar route requires explicit live calendar.read capability, never calendar configuration or writes",()=>{
+test("agenda read authority does not authorize the independent calendar settings workspace",()=>{
  assert.equal(canAccessDirectorArea(base,"calendario"),false);
  const auth:InstitutionalAuthority={...base,capabilities:[...base.capabilities,"calendar.read"]};
  assert.equal(canAccessDirectorArea(auth,"calendario"),true);
  assert.equal(directorRouteAlias("/operacoes/calendario","diretor_pedagogico"),"calendario");
- assert.equal(directorRouteAlias("/admin/configuracoes/calendario","diretor_pedagogico"),null);
+ assert.equal(directorRouteAlias("/admin/configuracoes/calendario","diretor_pedagogico"),"configuracao-calendario");
+ assert.equal(canAccessDirectorArea(auth,"configuracao-calendario"),false);
+ assert.ok(!pedagogicalNavigation(auth,"s","u",true,new Set(["configuracao-calendario"])).flatMap(i=>[i,...(i.children??[])]).some(i=>i.href.endsWith("/configuracoes/calendario")));
  assert.equal(pedagogicalActiveHref("s","calendario"),"/escola/s/operacoes/calendario");
  assert.ok(pedagogicalNavigation(auth,"s","u",true).some(i=>i.href==="/escola/s/operacoes/calendario"));
  assert.ok(!pedagogicalNavigation(base,"s","u",true).some(i=>i.href==="/escola/s/operacoes/calendario"));
  const route=src("app/escola/[id]/direccao/page.tsx");
  assert.match(route,/showCalendar&&\(!exactPedagogical\|\|!canAccessDirectorArea\(authority,"calendario"\)\)/);
- assert.match(route,/<SchoolCalendarAgenda[^>]+schoolId=\{escolaId\} readOnly embedded/);
+ assert.match(route,/<SchoolCalendarAgenda[^>]+schoolId=\{escolaId\} readOnly=\{!authority.capabilities.includes\("calendar.manage"\)\} embedded/);
  const agenda=src("components/academico/SchoolCalendarAgenda.tsx");
  assert.match(agenda,/actions=\{readOnly\?undefined:/);
  assert.match(agenda,/\{!readOnly&&<ModalShell/);
@@ -25,7 +27,7 @@ test("calendar route requires explicit live calendar.read capability, never cale
  assert.match(agenda,/json.context.escolaId !== schoolId/);
  const api=src("app/api/secretaria/calendario/route.ts");
  assert.match(api,/operation.pedagogical && requestedEscolaId && requestedEscolaId !== escolaId/);
- assert.match(api,/operation.pedagogical \? Promise.resolve\(\{ data: \[\]/);
+ assert.match(api,/operation.pedagogical \? readPedagogicalAgenda\(supabase,escolaId,selectedYear.id\)/);
 });
 test("both academic dashboards render exactly one canonical metric grid, operations reuse its dialog",()=>{
  const general=src("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
@@ -47,11 +49,11 @@ test("both academic dashboards render exactly one canonical metric grid, operati
 });
 test("pending queues are capability-gated and missing counts never become zero",()=>{
  const director=src("components/institutional-access/DirectorAcademicDashboard.tsx");
- assert.match(director,/canReopen\?db.from\("excecoes_pauta"\)/);
- assert.match(director,/canExams\?db.from\("provas_pedagogicas"\)/);
- assert.match(director,/eq\("escola_id",schoolId\).eq\("status","PENDENTE"\)/);
+ assert.match(director,/<OperacoesPainelHub[^>]+academicOnly/);
+ assert.doesNotMatch(director,/db.from\("excecoes_pauta"\)/);
+ assert.match(director,/canExams\?await db.from\("provas_pedagogicas"\)/);
  assert.match(director,/eq\("escola_id",schoolId\).eq\("estado","em_revisao"\)/);
- assert.match(director,/reopen&&!reopen.error\?count\(reopen.count\):null/);
+ assert.match(director,/exams&&!exams.error\?count\(exams.count\):null/);
  assert.match(director,/evento_hoje_nome:canCalendar\?calendar.data.evento_hoje_nome:null/);
  const ui=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
  assert.match(ui,/item.count===null\|\|item.count>0/);

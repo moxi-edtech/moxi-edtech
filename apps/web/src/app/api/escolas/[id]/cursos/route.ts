@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { resolveStructureCatalogueActor, readPedagogicalStructurePage } from "@/lib/institutional-access/structure-catalogue.server";
+import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 import { canManageEscolaResources } from "../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
@@ -39,6 +41,9 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
+    const actor=await resolveStructureCatalogueActor(supabase as any,userEscolaId,user.id);
+    if(actor==="denied")return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+    if(actor==="pedagogical")return readPedagogicalStructurePage(supabase as any,userEscolaId,"courses",null,cursor,limit);
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
@@ -170,7 +175,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 });
     }
 
-    const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
+    const allowed = (await authorizeDisciplinaManage(supabase as any,userEscolaId,user.id)).allowed;
     if (!allowed) return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));

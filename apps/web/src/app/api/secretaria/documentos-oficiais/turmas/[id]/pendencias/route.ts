@@ -2,7 +2,9 @@
 import { NextResponse } from "next/server"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalDocumentPages, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -19,11 +21,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "documents.academic.read", [])
+    const authz = operation.pedagogical ? operation : await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    if(operation.pedagogical){
+      const year=await resolveAcademicYearScope(supabase,{escolaId,requestedAcademicYearId:new URL(_req.url).searchParams.get("ano_letivo_id"),operation:"READ"})
+      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_pending_v1",{p_school:escolaId,p_year:year.id,p_turma:turmaId})
+      return NextResponse.json({ok:true,items,resumo:{total_pendencias:items.length}},{headers:{"Cache-Control":"private, no-store"}})
+    }
     const { data, error } = await supabase
       .from("vw_professor_pendencias")
       .select(
@@ -67,6 +75,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       },
     })
   } catch (e) {
+    if (e instanceof PedagogicalDocumentError) return NextResponse.json({ok:false,error:e.message},{status:e.status})
+    if (e instanceof AcademicYearContextError) return NextResponse.json({ok:false,error:e.message,code:e.code},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
