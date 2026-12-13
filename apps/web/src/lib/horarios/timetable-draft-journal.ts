@@ -1,6 +1,6 @@
 import type {PedagogicalLesson} from "./pedagogical-scheduler-adapter";
 import type {TimetableEditorSnapshot,TimetableScope} from "./timetable-editor-contract";
-import {compareAndSwapSnapshot,readSnapshotStrict} from "@/lib/offline/store";
+import {compareAndSwapSnapshot,readSnapshotStrict,listTimetableSnapshots} from "@/lib/offline/store";
 
 export type DraftCheckpoint={token:string;revision:string;base:PedagogicalLesson[];items:PedagogicalLesson[]};
 export function timetableDraftKey(scope:TimetableScope,snapshot:TimetableEditorSnapshot){
@@ -19,11 +19,17 @@ export function makeDraftCheckpoint(snapshot:TimetableEditorSnapshot,items:reado
 function validRows(rows:unknown):rows is PedagogicalLesson[]{
  return Array.isArray(rows)&&rows.length<=500&&new Set(rows.map(row=>row?.slot_id)).size===rows.length&&rows.every(r=>r&&typeof r.slot_id==="string"&&typeof r.disciplina_id==="string"&&(r.professor_id===null||typeof r.professor_id==="string")&&(r.sala_id===null||typeof r.sala_id==="string"));
 }
-export async function readTimetableCheckpoint(key:string):Promise<DraftCheckpoint|null>{
- const stored=await readSnapshotStrict<DraftCheckpoint>(key);
- if(!stored)return null;
- const p=stored.payload;
+function validateCheckpoint(p:DraftCheckpoint):DraftCheckpoint{
  if(!p||typeof p.token!=="string"||!/^[a-f0-9]{32}$/.test(p.revision)||!validRows(p.base)||!validRows(p.items))throw new Error("Não foi possível confirmar o rascunho local.");
  return p;
+}
+export async function readTimetableCheckpoint(key:string):Promise<DraftCheckpoint|null>{
+ const stored=await readSnapshotStrict<DraftCheckpoint>(key);
+ return stored?validateCheckpoint(stored.payload):null;
+}
+export type ScopedCheckpoint={key:string;record:DraftCheckpoint};
+export async function listTimetableCheckpoints(prefix:string):Promise<ScopedCheckpoint[]>{
+ const rows=await listTimetableSnapshots<DraftCheckpoint>(prefix);
+ return rows.filter(row=>row.key===prefix||row.key.startsWith(prefix+":")).sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt)||a.key.localeCompare(b.key)).map(row=>({key:row.key,record:validateCheckpoint(row.payload)}));
 }
 export const writeTimetableCheckpoint=(key:string,expected:string|null,record:DraftCheckpoint|null)=>compareAndSwapSnapshot(key,expected,record);
