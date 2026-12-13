@@ -3,9 +3,11 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $guard$
 BEGIN
- IF to_regprocedure('public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid)') IS NOT NULL
- OR to_regprocedure('public.school_daily_execution_v1(uuid,uuid,date,boolean)') IS NOT NULL
+ IF to_regprocedure('public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid,uuid)') IS NOT NULL
+ OR to_regprocedure('public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid)') IS NOT NULL
  OR to_regprocedure('klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid)') IS NOT NULL
+ OR to_regprocedure('public.school_daily_execution_v1(uuid,uuid,date,boolean)') IS NOT NULL
+ OR to_regprocedure('klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid,uuid)') IS NOT NULL
  OR to_regprocedure('internal.matricula_curricular_eligible_v1(uuid,uuid,uuid)') IS NULL
  OR to_regprocedure('internal.student_private_access_v1(uuid)') IS NULL
  OR to_regprocedure('klasse_private.assert_pedagogical_student_projection(uuid)') IS NULL
@@ -22,7 +24,7 @@ END $guard$;
 -- Narrow private academic projection: the raw matriculas/alunos fences remain
 -- intact. Reuses canonical eligibility, institutional authority and student
 -- projection guard; no write access and no generic identity/roster endpoint.
-CREATE FUNCTION klasse_private.school_attendance_coverage_v1(p_school uuid,p_year uuid,p_day date,p_detail_aula uuid DEFAULT NULL)
+CREATE FUNCTION klasse_private.school_attendance_coverage_v1(p_school uuid,p_year uuid,p_day date,p_detail_aula uuid DEFAULT NULL,p_teacher uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $coverage$
 DECLARE a jsonb; role_name text; result jsonb; can_names boolean:=false;
 BEGIN
@@ -64,7 +66,7 @@ BEGIN
  ), occurrences AS MATERIALIZED (
   SELECT l.id,l.turma_disciplina_id,o.turma_id FROM public.aulas l
   JOIN scoped_offerings o ON o.id=l.turma_disciplina_id
-  WHERE l.escola_id=p_school AND l.data=p_day AND l.status NOT IN ('cancelada','nao_realizada')
+  WHERE l.escola_id=p_school AND l.data=p_day AND (p_teacher IS NULL OR l.professor_id=p_teacher) AND l.status NOT IN ('cancelada','nao_realizada')
    AND (p_detail_aula IS NULL OR l.id=p_detail_aula)
  ), roster AS MATERIALIZED (
   SELECT o.turma_disciplina_id,m.id AS matricula_id,m.aluno_id
@@ -103,10 +105,10 @@ BEGIN
  INTO result;
  RETURN result;
 END $coverage$;
-REVOKE ALL ON FUNCTION klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_private.school_attendance_coverage_v1(uuid,uuid,date,uuid,uuid) TO authenticated;
 
-CREATE FUNCTION public.school_daily_execution_v1(p_school uuid,p_year uuid,p_day date,p_summary_only boolean DEFAULT false,p_detail_aula uuid DEFAULT NULL)
+CREATE FUNCTION public.school_daily_execution_v1(p_school uuid,p_year uuid,p_day date,p_summary_only boolean DEFAULT false,p_detail_aula uuid DEFAULT NULL,p_teacher uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $read$
 DECLARE
  authority jsonb;
@@ -127,7 +129,7 @@ BEGIN
  THEN RAISE EXCEPTION 'DAILY_EXECUTION_DENIED' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_school)
  THEN RAISE EXCEPTION 'DAILY_EXECUTION_YEAR_DENIED' USING ERRCODE='42501'; END IF;
- coverage_result:=klasse_private.school_attendance_coverage_v1(p_school,p_year,p_day,p_detail_aula);
+ coverage_result:=klasse_private.school_attendance_coverage_v1(p_school,p_year,p_day,p_detail_aula,p_teacher);
  IF p_detail_aula IS NOT NULL THEN
   IF coverage_result->'detail' IS NULL OR coverage_result->'detail'='null'::jsonb THEN
    RAISE EXCEPTION 'ATTENDANCE_DETAIL_UNAVAILABLE' USING ERRCODE='42501'; END IF;
@@ -170,7 +172,7 @@ BEGIN
    count(DISTINCT f.matricula_id) FILTER(WHERE f.status='presente') AS presentes,
    count(DISTINCT f.matricula_id) FILTER(WHERE f.status='falta') AS faltas,
    count(DISTINCT f.matricula_id) FILTER(WHERE f.status='atraso') AS atrasos
-  FROM actual a JOIN public.frequencias f ON f.aula_id=a.id AND f.escola_id=p_school AND f.data=p_day GROUP BY f.aula_id
+  FROM actual a JOIN public.frequencias f ON f.aula_id=a.id AND f.escola_id=p_school AND f.data=p_day WHERE p_teacher IS NULL OR a.professor_id=p_teacher GROUP BY f.aula_id
  ), linked AS (
   -- Only an exact offering/slot matches. Daily slotless marks are NOT spread
   -- over multiple lessons, and a mismatched assignment stays visible separately.
@@ -184,7 +186,7 @@ BEGIN
  ), rows AS MATERIALIZED (
   SELECT l.row_id AS id,l.aula_id,l.planned,l.turma_id,l.disciplina_id,l.slot_id,t.classe_id,t.turno,
    t.nome AS turma_nome,c.nome AS classe_nome,d.nome AS disciplina_nome,pr.nome AS professor_nome,
-   coalesce(l.professor_id,l.planned_professor_id) AS professor_id,l.inicio AS inicio_previsto,l.fim AS fim_previsto,l.inicio_real,l.fim_real,
+   l.planned_professor_id, l.professor_id AS actual_professor_id, coalesce(l.professor_id,l.planned_professor_id) AS professor_id,l.inicio AS inicio_previsto,l.fim AS fim_previsto,l.inicio_real,l.fim_real,
    CASE WHEN l.aula_id IS NOT NULL THEN l.status WHEN l.td_id IS NULL THEN 'contexto_inconsistente'
      WHEN l.fim <= (statement_timestamp() AT TIME ZONE 'Africa/Luanda')::time THEN 'sem_registo' ELSE 'agendada' END AS status,
    CASE WHEN l.aula_id IS NULL THEN 'sem_ocorrencia' ELSE coalesce(coverage_result->'coverage'->l.aula_id::text->>'state','indisponivel') END AS attendance_state,
@@ -199,27 +201,28 @@ BEGIN
   LEFT JOIN public.professores pr ON pr.id=coalesce(l.professor_id,l.planned_professor_id) AND pr.escola_id=p_school
   LEFT JOIN marks m ON m.aula_id=l.aula_id
   LEFT JOIN LATERAL (SELECT p.id,p.status,p.tema FROM public.planos_aula p WHERE NOT p_summary_only AND p.escola_id=p_school AND p.aula_id=l.aula_id ORDER BY p.updated_at DESC,p.id LIMIT 1) p ON true
+  WHERE p_teacher IS NULL OR l.professor_id=p_teacher OR l.planned_professor_id=p_teacher
  )
  SELECT jsonb_build_object('ok',true,'data',p_day,'schedule_available',plan_available,
  'coverage_available',coverage_result->'available',
  'items',CASE WHEN p_summary_only THEN '[]'::jsonb ELSE coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.inicio_previsto NULLS LAST,r.turma_nome,r.id) FROM rows r),'[]'::jsonb) END,
- 'summary',jsonb_build_object('previstas', (SELECT count(*) FROM rows WHERE planned),
- 'registadas',(SELECT count(*) FROM rows WHERE aula_id IS NOT NULL),
- 'sem_registo',(SELECT count(*) FROM rows WHERE status='sem_registo'),
- 'contexto_inconsistente',(SELECT count(*) FROM rows WHERE status='contexto_inconsistente'),
- 'agendada',(SELECT count(*) FROM rows WHERE status='agendada'),
- 'aguardando_confirmacao',(SELECT count(*) FROM rows WHERE status='aguardando_confirmacao'),
- 'em_andamento',(SELECT count(*) FROM rows WHERE status='em_andamento'),
- 'finalizada',(SELECT count(*) FROM rows WHERE status='finalizada'),
- 'nao_realizada',(SELECT count(*) FROM rows WHERE status='nao_realizada'),
- 'cancelada',(SELECT count(*) FROM rows WHERE status='cancelada'),
- 'chamadas_sem_registo',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE attendance_attention AND attendance_state='sem_registo') END,
- 'chamadas_parciais',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE attendance_attention AND attendance_state='parcial') END,
- 'chamadas_completas',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE attendance_state='completa') END,
- 'chamadas_indisponiveis',(SELECT count(*) FROM rows WHERE aula_id IS NOT NULL AND status NOT IN ('cancelada','nao_realizada') AND attendance_state='indisponivel')))
+ 'summary',jsonb_build_object('previstas', (SELECT count(*) FROM rows WHERE planned AND (p_teacher IS NULL OR planned_professor_id=p_teacher)),
+ 'registadas',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND aula_id IS NOT NULL),
+ 'sem_registo',(SELECT count(*) FROM rows WHERE status='sem_registo' AND (p_teacher IS NULL OR professor_id=p_teacher)),
+ 'contexto_inconsistente',(SELECT count(*) FROM rows WHERE status='contexto_inconsistente' AND (p_teacher IS NULL OR professor_id=p_teacher)),
+ 'agendada',(SELECT count(*) FROM rows WHERE status='agendada' AND (p_teacher IS NULL OR professor_id=p_teacher)),
+ 'aguardando_confirmacao',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND status='aguardando_confirmacao'),
+ 'em_andamento',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND status='em_andamento'),
+ 'finalizada',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND status='finalizada'),
+ 'nao_realizada',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND status='nao_realizada'),
+ 'cancelada',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND status='cancelada'),
+ 'chamadas_sem_registo',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND attendance_attention AND attendance_state='sem_registo') END,
+ 'chamadas_parciais',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND attendance_attention AND attendance_state='parcial') END,
+ 'chamadas_completas',CASE WHEN (coverage_result->>'available')::boolean THEN (SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND attendance_state='completa') END,
+ 'chamadas_indisponiveis',(SELECT count(*) FROM rows WHERE (p_teacher IS NULL OR actual_professor_id=p_teacher) AND aula_id IS NOT NULL AND status NOT IN ('cancelada','nao_realizada') AND attendance_state='indisponivel')))
  INTO result;
  RETURN result;
 END $read$;
-REVOKE ALL ON FUNCTION public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.school_daily_execution_v1(uuid,uuid,date,boolean,uuid,uuid) TO authenticated;
 COMMIT;

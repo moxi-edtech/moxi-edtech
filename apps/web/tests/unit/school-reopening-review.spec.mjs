@@ -6,8 +6,8 @@ const sql=readFileSync(new URL("../../../../supabase/ops/candidates/school_reope
 test("approval requires current whole-scope evidence and uses existing conditional update",()=>{
  const route=src("app/api/secretaria/notas/reabertura/route.ts");
  assert.match(route,/if\(!parsed.data.review_revision\)/);
- assert.match(route,/review.revision!==parsed.data.review_revision/);
- assert.match(route,/!review.can_approve/);
+ assert.match(route,/approve_reviewed_reopening_v1/);
+ assert.match(route,/p_revision:parsed.data.review_revision/);
  assert.match(route,/\.eq\("status", parsed.data.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"\)/);
  assert.match(route,/\.neq\("user_id",auth.user.id\)\.gt\("expira_em"/);
  assert.match(sql,/a->'capabilities' \?& ARRAY\['grades.read','grades.reopen'\]/);

@@ -51,3 +51,14 @@ SET test.role='admin'; SET test.live='yes'; SET test.student_scope='yes';
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'state')='completa','last eligible mark completes call');
 SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),false,fid(21))->'detail'->>'missing')::int=0,'excluded optional student is not pending');
 RESET ROLE;
+
+RESET ROLE;
+INSERT INTO public.professores VALUES(fid(199),fid(1),'Professor de teste');
+UPDATE public.aulas SET professor_id=fid(199) WHERE id=fid(21);
+SET ROLE authenticated;
+SET test.uid='10000000-0000-4000-8000-000000000009'; SET test.school='10000000-0000-4000-8000-000000000001';
+SET test.role='admin'; SET test.live='yes'; SET test.polo='yes'; SET test.cap='yes'; SET test.scope='yes'; SET test.student_scope='yes'; SET test.holiday='no';
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true,NULL,fid(199))->'summary'->>'finalizada')::int=1,'actual substitute gets completed lesson');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true,NULL,fid(199))->'summary'->>'previstas')::int=0,'substitute not attributed original schedule');
+SELECT public.assert_true((public.school_daily_execution_v1(fid(1),fid(2),today_luanda(),true,NULL,fid(99))->'summary'->>'registadas')::int=0,'foreign teacher no local occurrences');
+RESET ROLE;

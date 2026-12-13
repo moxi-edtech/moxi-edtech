@@ -90,8 +90,12 @@ export async function PATCH(req: Request) {
   }
   if(parsed.data.status==="APROVADO"){
     if(!parsed.data.review_revision)return NextResponse.json({ok:false,error:"Abra a pauta antes de aprovar."},{status:409});
-    const {data:review,error:reviewError}=await supabase.rpc("school_reopening_review_v1",{p_school:escolaId,p_request:parsed.data.id,p_offset:0}).abortSignal(req.signal);
-    if(reviewError||!review?.ok||!review.can_approve||review.revision!==parsed.data.review_revision)return NextResponse.json({ok:false,error:"A pauta ou o pedido mudou, ou o contexto já não permite aprovação. Consulte novamente."},{status:409});
+    const {data:item,error}=await supabase.rpc("approve_reviewed_reopening_v1",{
+      p_school:escolaId,p_request:parsed.data.id,p_revision:parsed.data.review_revision,
+      p_reason:parsed.data.motivo_decisao,p_hours:parsed.data.duracao_horas??24
+    });
+    if(error||!item?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Não tem autorização para esta decisão.":"A pauta ou o pedido mudou, ou está a ser actualizado. Consulte novamente."},{status:error?.code==="42501"?403:409});
+    return NextResponse.json({ok:true,item},{headers:{"Cache-Control":"private, no-store"}});
   }
   const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao, expira_em: parsed.data.status === "APROVADO" ? new Date(Date.now() + (parsed.data.duracao_horas ?? 24) * 60 * 60 * 1000).toISOString() : new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").neq("user_id",auth.user.id).gt("expira_em",new Date().toISOString()).select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
   if (error) { console.error("[reabertura] decision failed", error); return NextResponse.json({ok:false,error:error.code === "42501" ? "Não tem autorização para esta decisão ou o pedido já não é válido." : "Não foi possível guardar a decisão. Actualize a lista antes de repetir."},{status:error.code === "42501" ? 403 : 500}); }

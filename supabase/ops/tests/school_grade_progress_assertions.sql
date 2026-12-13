@@ -52,3 +52,8 @@ SET ROLE authenticated;
 SELECT public.assert_true((public.school_grade_progress_v1(fid(1),fid(2),fid(42))->'items'->0->>'estado')='indisponivel','official publication without receipt is not recalculated');
 SELECT public.assert_true((public.school_grade_progress_v1(fid(1),fid(2),fid(42))->'items'->0->'missing')='null'::jsonb,'no invented missing count for published records');
 RESET ROLE;
+
+SET ROLE authenticated;
+SELECT public.assert_true((public.school_grade_progress_v1(fid(1),fid(2),fid(41),'','todos',0,fid(9))->>'total')::int=1,'exact selected teacher');
+SELECT public.assert_true((public.school_grade_progress_v1(fid(1),fid(2),fid(41),'','todos',0,fid(99))->>'total')::int=0,'foreign teacher never joins local offerings');
+RESET ROLE;

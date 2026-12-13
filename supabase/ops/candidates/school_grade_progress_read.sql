@@ -7,6 +7,8 @@ BEGIN
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM 'ad7b3c46843a1bd7cbebfbdf39a3ee4c'
  OR to_regprocedure('public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer)') IS NOT NULL
  OR to_regprocedure('klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer)') IS NOT NULL
+ OR to_regprocedure('public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid)') IS NOT NULL
+ OR to_regprocedure('klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid)') IS NOT NULL
  OR to_regprocedure('internal.matricula_curricular_eligible_v1(uuid,uuid,uuid)') IS NULL
  OR to_regprocedure('klasse_private.pedagogical_grade_allowed(uuid,text)') IS NULL
  OR to_regprocedure('cc_security.allowed_turma(uuid,uuid,integer)') IS NULL
@@ -99,7 +101,7 @@ REVOKE ALL ON FUNCTION klasse_private.school_grade_required_components(uuid,uuid
 
 -- Narrow private projection of aggregate counts only. The raw student privacy
 -- fence stays in place. No student names, grades, identifiers or financial data.
-CREATE FUNCTION klasse_private.school_grade_progress_v1(p_school uuid,p_year uuid,p_period uuid,p_q text,p_state text,p_offset integer)
+CREATE FUNCTION klasse_private.school_grade_progress_v1(p_school uuid,p_year uuid,p_period uuid,p_q text,p_state text,p_offset integer,p_teacher uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $read$
 DECLARE a jsonb; role_name text; term integer; year_number integer; result jsonb;
 BEGIN
@@ -139,7 +141,7 @@ BEGIN
   LEFT JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=p_school
   LEFT JOIN public.professores pr ON pr.id=td.professor_id AND pr.escola_id=p_school
   LEFT JOIN public.pauta_conclusoes pc ON pc.escola_id=p_school AND pc.turma_disciplina_id=td.id AND pc.periodo_letivo_id=p_period
-  WHERE td.escola_id=p_school AND cc_security.allowed_turma(p_school,t.id,year_number)
+  WHERE td.escola_id=p_school AND (p_teacher IS NULL OR td.professor_id=p_teacher) AND cc_security.allowed_turma(p_school,t.id,year_number)
     AND (pc.id IS NOT NULL OR (cm.ativo AND cc.status='published'))
     AND (pc.id IS NOT NULL OR coalesce(array_length(td.periodos_ativos,1),0)=0 OR term=ANY(td.periodos_ativos))
     AND (p_q='' OR strpos(lower(concat_ws(' ',t.nome,t.turno,dc.nome,pr.nome)),lower(p_q))>0)
@@ -193,13 +195,13 @@ BEGIN
  INTO result;
  RETURN result;
 END $read$;
-REVOKE ALL ON FUNCTION klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer) TO authenticated;
-CREATE FUNCTION public.school_grade_progress_v1(p_school uuid,p_year uuid,p_period uuid,p_q text DEFAULT '',p_state text DEFAULT 'todos',p_offset integer DEFAULT 0)
+REVOKE ALL ON FUNCTION klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid) TO authenticated;
+CREATE FUNCTION public.school_grade_progress_v1(p_school uuid,p_year uuid,p_period uuid,p_q text DEFAULT '',p_state text DEFAULT 'todos',p_offset integer DEFAULT 0,p_teacher uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT klasse_private.school_grade_progress_v1(p_school,p_year,p_period,p_q,p_state,p_offset)
+ SELECT klasse_private.school_grade_progress_v1(p_school,p_year,p_period,p_q,p_state,p_offset,p_teacher)
 $$;
-REVOKE ALL ON FUNCTION public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;

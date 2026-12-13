@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const src=p=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+test("selected academic teacher profile uses canonical readers and capabilities independently",()=>{
+ const api=src("app/api/escolas/[id]/professores/[profileId]/situacao-operacional/route.ts");
+ assert.match(api,/resolveEscolaIdForUser\(db,auth.user.id,school\)!==school/);
+ assert.match(api,/permission\("teachers.read"\)/);
+ assert.match(api,/readTeacherAssignments\(db,profileId/);
+ assert.match(api,/p_teacher:professor/g);
+ assert.match(api,/permission\("attendance.read"\),permission\("grades.read"\),permission\("lessons.review"\),permission\("grades.reopen"\)/);
+ assert.match(api,/readVerifiedAcademicTrimesters/);
+ assert.match(api,/\.eq\("professor_id",professor\)/);
+ assert.match(api,/private, no-store/);
+ assert.doesNotMatch(api,/mv_professor_pendencias|service_role/);
+ const panel=src("components/professores/TeacherOperationalSituation.tsx");
+ assert.match(panel,/body.profileId!==profileId/);
+ assert.match(panel,/a.turmaId/);
+ assert.match(panel,/coverage_available\?data.daily.summary.chamadas_completas:null/);
+ assert.doesNotMatch(panel,/setInterval|\.channel\(/);
+ assert.match(src("components/professores/TeacherDirectoryPresentation.tsx"),/academicOnly && <TeacherOperationalSituation/);
+});
+test("atomic review retains transition guard and protects direct writes",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/ops/candidates/school_reopening_review_atomic.sql",import.meta.url),"utf8");
+ assert.match(sql,/validar_transicao_excecao_pauta/);
+ assert.match(sql,/pg_try_advisory_xact_lock_shared/);
+ assert.match(sql,/pg_try_advisory_xact_lock\(/);
+ assert.match(sql,/BEFORE INSERT OR UPDATE OR DELETE/);
+ assert.match(sql,/CREATE TRIGGER zz_reopening_review_fence BEFORE UPDATE/);
+ assert.match(sql,/school_reopening_review_v1\(OLD.escola_id,OLD.id,0\)/);
+ assert.match(sql,/evidence->>'revision' IS DISTINCT FROM expected/);
+ assert.match(sql,/VOLATILE SECURITY INVOKER/);
+ assert.doesNotMatch(sql,/DROP POLICY|CREATE OR REPLACE FUNCTION public.validar_transicao/);
+});
