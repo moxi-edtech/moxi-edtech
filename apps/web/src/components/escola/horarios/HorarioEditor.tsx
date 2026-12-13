@@ -114,6 +114,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [pending,setPending]=useState<TimetablePending[]>([]);
   const [generationIssue,setGenerationIssue]=useState<{code?:string;message:string}|null>(null);
   const [teacherResolution,setTeacherResolution]=useState<{id:string}|null>(null);
+  const [roomResolution,setRoomResolution]=useState(false);
+  const [roomChoice,setRoomChoice]=useState("");
+  const [roomSaving,setRoomSaving]=useState(false);
   const teacherChanged=useRef(false);
   const [horarioStatus, setHorarioStatus] = useState<TimetablePublicationState>("sem_horario");
   const [turmaId, setTurmaId] = useState<string | null>(initialTurmaId ?? null);
@@ -800,7 +803,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   const switchTurma = async (nextTurmaId: string | null) => {
     if(nextTurmaId&&pendingIds&&!contextualTurmas.some(t=>t.id===nextTurmaId))return;
-    if (nextTurmaId === turmaId || recovering || teacherResolution || saving || publishing || validating || autoScheduling || adjustingSlots || generatingContraturno || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || showWizard || modalClosingRef.current) return;
+    if (nextTurmaId === turmaId || recovering || teacherResolution || roomResolution || saving || publishing || validating || autoScheduling || adjustingSlots || generatingContraturno || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || showWizard || modalClosingRef.current) return;
     if (autoDraftDirty) {
       modalClosingRef.current = true;
       try { if (!(await confirm({ title: "Alterações por guardar", message: "Pretende sair sem guardar as alterações deste horário?", confirmLabel: "Sair sem guardar" }))) return; }
@@ -1561,7 +1564,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {versionError&&!revisionSnapshot&&<Button variant="outline" disabled={baseLoading} onClick={refreshTurmaData}>Tentar novamente</Button>}
       <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?id=>{teacherChanged.current=false;setTeacherResolution({id:aulas.find(a=>a.id===id)?.cursoMatrizId??""});}:undefined}
         onCurriculum={id=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar o currículo.");return;}setCurriculoSelectedId(id||null);setCurriculoModalOpen(true);}}
-        onSetup={openSetup} onRegenerate={()=>void handleAutoCompletar()} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
+        onSetup={openSetup} onRoom={!inlineContext?()=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar a sala.");return;}if(!salas.length){openSetup();return;}setRoomChoice("");setRoomResolution(true);}:undefined} onRegenerate={()=>void handleAutoCompletar()} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
 
       <details className="mb-2 rounded-xl border border-border bg-card">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
@@ -1869,6 +1872,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </div>
         </DialogContent>
       </Dialog>)}
+      {roomResolution&&<Dialog open={roomResolution} onOpenChange={open=>{if(!open&&!roomSaving)setRoomResolution(false);}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Definir sala da turma</DialogTitle><DialogDescription>Seleccione a sala padrão para a geração do horário.</DialogDescription></DialogHeader><label className="text-sm">Sala<select className="mt-1 block w-full rounded-xl border border-border bg-card p-3" value={roomChoice} disabled={roomSaving} onChange={e=>setRoomChoice(e.target.value)}><option value="">Seleccione uma sala</option>{salas.map(sala=><option key={sala.id} value={sala.id}>{sala.nome}</option>)}</select></label><DialogFooter><Button variant="outline" disabled={roomSaving} onClick={()=>setRoomResolution(false)}>Cancelar</Button><Button tone="gold" disabled={!roomChoice||roomSaving} loading={roomSaving} onClick={async()=>{setRoomSaving(true);try{if(await handleAssignTurmaSala(roomChoice)){setGenerationIssue(null);setRoomResolution(false);}}finally{setRoomSaving(false);}}}>Guardar sala</Button></DialogFooter></DialogContent></Dialog>}
       {teacherResolution&&selectedTurma&&<TurmaAtribuirProfessoresModal escolaId={escolaId} turma={selectedTurma} isOpen={true} initialDisciplinaId={teacherResolution.id||null} onUpdated={()=>{teacherChanged.current=true;}} onClose={()=>{setTeacherResolution(null);if(teacherChanged.current){teacherChanged.current=false;void recoverRevision();}}}/>}
       {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={historyLoading} error={historyError} versions={versionHistory} sourceId={versaoId}/>}
       {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={next=>editGrid(next,{scope:versionScope,rows:new Map()})} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
