@@ -39,5 +39,5 @@ export default async function DirectorAcademicDashboard({db,schoolId,authority,c
  return <PedagogicalDashboardPresentation description={[schoolName,year!==null?`Ano lectivo ${year}`:null].filter(Boolean).join(" · ")}
  estado={estado} calendarHref={canCalendar?`/escola/${schoolId}/operacoes/calendario`:undefined}
  metrics={<AcademicDashboardMetrics counts={counts} scoped scope={schoolId+":"+authority.userId+":"+year} links={{alunos:canStudents?base+"?area=alunos":undefined,turmas:canAssign?base+"?area=turmas":undefined,professores:canAssign?base+"?area=professores":undefined,avaliacoes:canGrades?`/escola/${schoolId}/admin/notas`:undefined}}/>}
- links={links} pending={pending} activity={<OperacoesPainelHub escolaId={schoolId} academicOnly academicPanels={{aulas:authority.capabilities.includes("attendance.read"),planos:canAccessDirectorArea(authority,"planos"),reabertura:canAccessDirectorArea(authority,"reaberturas")}}/>}/>;
+ links={links} pending={pending} activity={<OperacoesPainelHub escolaId={schoolId} academicOnly dashboardLayout academicPanels={{aulas:authority.capabilities.includes("attendance.read"),planos:canAccessDirectorArea(authority,"planos"),reabertura:canAccessDirectorArea(authority,"reaberturas")}}/>}/>;
 }

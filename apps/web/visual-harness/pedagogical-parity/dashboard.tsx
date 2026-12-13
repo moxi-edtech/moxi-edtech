@@ -11,6 +11,6 @@ export default function DashboardFixture({academicOnly}:{academicOnly:boolean}){
   <PedagogicalDashboardPresentation description="Escola fictícia · Ano lectivo 2026" estado={null}
    metrics={<AcademicDashboardMetrics counts={{turmas:22,alunos:564,professores:31,avaliacoes:240}} links={{turmas:"#turmas",alunos:"#alunos",professores:"#professores",avaliacoes:"#notas"}} scope="fixture" scoped={academicOnly}/>}
    links={academicDashboardLinks(school,academicOnly?()=>true:undefined)}
-   activity={<OperacoesPainelHub escolaId={school} academicOnly/>}/>
+   activity={<OperacoesPainelHub escolaId={school} academicOnly dashboardLayout/>}/>
  </AcademicActionContext.Provider>;
 }
