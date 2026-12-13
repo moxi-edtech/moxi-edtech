@@ -33,3 +33,12 @@ test("monodocência and unknown availability fail closed",()=>{
  assert.equal(planSchool(s).staffing.length,0);
  s.availability[0].periodo_fim="07:00";assert.throws(()=>planSchool(s),/Disponibilidade/);
 });
+
+test("scarcity-first retry fills feasible schedule without moving existing lessons",()=>{
+ const slots=[slot("first",1,1,"08:00","09:00"),slot("second",1,2,"09:00","10:00"),slot("third",1,3,"10:00","11:00"),slot("fixed",1,4,"11:00","12:00")];
+ const needs=[{disciplina_id:"flex",nome:"Flex",entra_no_horario:true,carga_semanal:2,professor_id:"p"},{disciplina_id:"scarce",nome:"Scarce",entra_no_horario:true,carga_semanal:1,professor_id:"q"},{disciplina_id:"fixed",nome:"Fixed",entra_no_horario:true,carga_semanal:1,professor_id:"r"}];
+ const result=generateTimetable({turmaId:"a",slots,allSlots:slots,disciplinaNeeds:needs,quadroRows:[{turma_id:"a",slot_id:"fixed",disciplina_id:"fixed",professor_id:"r"}],overwriteUnlocked:false,professorDisponibilidadeMap:buildDisponibilidadeMap([{professor_id:"q",dia_semana:1,periodo_inicio:"09:00",periodo_fim:"12:00",tipo:"indisponivel"}])});
+ assert.equal(result.assignments.length,4);assert.equal(result.unmet.length,0);
+ assert.equal(result.assignments.find(a=>a.disciplina_id==="scarce")?.slot_id,"first");
+ assert.equal(result.assignments.find(a=>a.disciplina_id==="fixed")?.slot_id,"fixed");
+});
