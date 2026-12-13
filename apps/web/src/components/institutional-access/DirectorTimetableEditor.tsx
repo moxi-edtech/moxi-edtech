@@ -17,7 +17,7 @@ const days:Record<number,string>={1:"Segunda-feira",2:"Terça-feira",3:"Quarta-f
 const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
 
-export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,onResolveTeachers,onResolveCurriculum}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;onResolveTeachers?:(id:string)=>void;onResolveCurriculum?:(id:string)=>void}){
+export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,onResolveTeachers,onResolveCurriculum,assignmentRevision=0}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;onResolveTeachers?:(id:string)=>void;onResolveCurriculum?:(id:string)=>void;assignmentRevision?:number}){
  const [open,setOpen]=useState(false);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [items,setItems]=useState<Lesson[]>([]);
@@ -41,6 +41,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [history,setHistory]=useState<TimetableHistoryEntry[]>([]);
  const [historyError,setHistoryError]=useState<string|null>(null);
  const lock=useRef(false);
+ const appliedAssignmentRevision=useRef(assignmentRevision);
  const scope={schoolId,turmaId,yearId};
  async function load(preserve=false){
    if(lock.current)return;
@@ -60,6 +61,11 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
  }
+ useEffect(()=>{
+   if(assignmentRevision===appliedAssignmentRevision.current||busy||lock.current)return;
+   appliedAssignmentRevision.current=assignmentRevision;
+   if(open)void load(true);
+ },[assignmentRevision,busy,open]);
  useEffect(()=>{
    if(!dirty)return;
    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
