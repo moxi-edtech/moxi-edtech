@@ -1112,6 +1112,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     } catch (err) {
       if(err instanceof TimetableEditorError&&err.code==="STALE_REVISION")setRevisionStale(true);
       const message = err instanceof Error ? err.message : "Falha ao salvar quadro";
+      if(err instanceof TimetableEditorError)setGenerationIssue({code:err.code,message});
       setSaveError(message);
       error(message);
       return false;
@@ -1560,7 +1561,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {versionError&&!revisionSnapshot&&<Button variant="outline" disabled={baseLoading} onClick={refreshTurmaData}>Tentar novamente</Button>}
       <TimetablePendingActions pending={pending} issue={generationIssue} busy={recovering||saving||publishing||validating||autoScheduling} onTeachers={!inlineContext?id=>{teacherChanged.current=false;setTeacherResolution({id:aulas.find(a=>a.id===id)?.cursoMatrizId??""});}:undefined}
         onCurriculum={id=>{if(autoDraftDirty){warning("Guarde a edição antes de alterar o currículo.");return;}setCurriculoSelectedId(id||null);setCurriculoModalOpen(true);}}
-        onSetup={openSetup} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
+        onSetup={openSetup} onRegenerate={()=>void handleAutoCompletar()} onRefresh={()=>{if(revisionMode&&revisionSnapshot)void recoverRevision();else if(!autoDraftDirty)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
 
       <details className="mb-2 rounded-xl border border-border bg-card">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
