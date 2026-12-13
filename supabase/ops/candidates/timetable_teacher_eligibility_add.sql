@@ -5,7 +5,9 @@ DECLARE
   v_def text;
   v_input text := $old$  IF p_details IS NULL OR jsonb_typeof(p_details) <> 'object'$old$;
   v_mode text := $new$  IF p_details ? 'eligibility_add' THEN
-    IF p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+    IF current_setting('role',true) IS DISTINCT FROM 'authenticated'
+       OR public.klasse_auth_session_live() IS DISTINCT FROM true
+       OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
        OR jsonb_typeof(p_details) <> 'object'
        OR (SELECT count(*) FROM jsonb_object_keys(p_details)) <> 4
        OR p_details->>'eligibility_add' IS DISTINCT FROM 'true'
@@ -32,6 +34,10 @@ DECLARE
       JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=tu.escola_id
       WHERE tu.escola_id=p_escola_id AND tu.id=(p_details->>'turma_id')::uuid
        AND a.id=(p_details->>'year_id')::uuid AND cm.id=(p_details->>'matrix_id')::uuid
+       AND tu.ano_letivo_id=a.id AND tu.ano_letivo=a.ano AND a.arquivado_em IS NULL
+       AND tu.status_validacao='ativo' AND tu.status_fecho='ABERTO'
+       AND cc_security.allowed_turma(p_escola_id,tu.id,tu.ano_letivo)
+       AND cm.ativo IS TRUE AND cm.entra_no_horario IS TRUE
       FOR SHARE OF tu,td,cm,cc,a;
       IF v_shift IS NULL OR v_catalog IS NULL THEN RAISE EXCEPTION 'UPDATE_TEACHER_INVALID_INPUT'; END IF;
       -- Add only the confirmed academic competency and shift. No identity,
