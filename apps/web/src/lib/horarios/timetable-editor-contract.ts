@@ -34,3 +34,34 @@ export async function saveTimetableRevision(scope:TimetableScope,revision:string
  return body.data;
 }
 export const timetableSource=(snapshot:TimetableRevision)=>snapshot.source_id===undefined?(snapshot.draft_id??snapshot.official_id):snapshot.source_id;
+
+/** Copy only a compatible official distribution, never staff/room identities. */
+export async function copyTimetableDistribution(scope:TimetableScope,sourceId:string,slotLookup:Record<string,string>,subjectIds:readonly string[]){
+ if(!sourceId||sourceId===scope.turmaId)throw new Error("Seleccione outra turma.");
+ const source=await readTimetableEditor({...scope,turmaId:sourceId});
+ if(!source.official_id)throw new Error("A turma de origem não tem um horário publicado.");
+ const params=new URLSearchParams({turma_id:sourceId,ano_letivo_id:scope.yearId,versao_id:source.official_id});
+ const response=await fetch(endpoint(scope)+"?"+params,{cache:"no-store"});
+ const body=await response.json().catch(()=>null);
+ if(!response.ok||body?.ok!==true||body.versao_id!==source.official_id||!Array.isArray(body.items)||!body.items.length)
+  throw new Error(body?.error||"A turma de origem não tem um horário publicado.");
+ return mapCopiedDistribution(body.items,slotLookup,subjectIds);
+}
+
+export function mapCopiedDistribution(items:readonly {slot_id:string;disciplina_id:string}[],slotLookup:Record<string,string>,subjectIds:readonly string[]){
+ const reverse=new Map(Object.entries(slotLookup).map(([key,id])=>[id,key]));
+ const subjects=new Set(subjectIds),grid:Record<string,string|null>={};
+ for(const item of items){
+  const key=reverse.get(item.slot_id);
+  if(!key||!subjects.has(item.disciplina_id)||grid[key])throw new Error("A distribuição da origem não é compatível com os tempos ou disciplinas desta turma.");
+  grid[key]=item.disciplina_id;
+ }
+ return grid;
+}
+export async function readTimetableCopyCandidates(scope:TimetableScope):Promise<{id:string;nome:string}[]>{
+ const params=new URLSearchParams({copy_for:scope.turmaId,ano_letivo_id:scope.yearId});
+ const response=await fetch(`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/overview?`+params,{cache:"no-store"});
+ const body=await response.json().catch(()=>null);
+ if(!response.ok||body?.ok!==true||!Array.isArray(body.items)||body.year?.id!==scope.yearId)throw new Error(body?.error||"Não foi possível consultar horários compatíveis.");
+ return body.items.filter((t:any)=>t.id!==scope.turmaId&&t.horario_status==="publicado").map((t:any)=>({id:t.id,nome:t.nome??"Turma"}));
+}
