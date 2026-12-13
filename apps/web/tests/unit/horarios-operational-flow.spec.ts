@@ -124,14 +124,23 @@ test("horários: validação é anterior à criação da versão e nunca chama a
   assert.match(route.slice(validation,create),/return NextResponse\.json\(\{ ok: true, validated: true/);
 });
 
-test("horários: entrada consolidada não cria rascunhos; sugestões mantêm aulas locais",()=>{
+test("horários: entrada consolidada não cria rascunhos; regeneração integral confirmada preserva o horário oficial",()=>{
   const overview=readFileSync("src/app/api/escolas/[id]/horarios/overview/route.ts","utf8");
   const page=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
   const auto=readFileSync("src/app/api/escolas/[id]/horarios/auto/route.ts","utf8");
   assert.match(overview,/\.eq\("ano_letivo_id", year\.id\)/);
   assert.doesNotMatch(overview,/\.insert\(|\.update\(|\.delete\(|\.rpc\(/);
   assert.match(page,/overwrite_unlocked: false/);
-  assert.match(page,/current_items: currentItems/);
+  assert.match(page,/current_items: \[\]/);
+  const generate=page.slice(page.indexOf("const handleAutoCompletar ="),page.indexOf("const handleAssignProfessor ="));
+  assert.ok(generate.indexOf("await confirm(")<generate.indexOf("await fetch("));
+  assert.match(generate,/filledSlots > 0/);
+  assert.doesNotMatch(generate,/filledSlots >= totalSlots/);
+  assert.match(generate,/const nextGrid: Record<string, string \| null> = \{\}/);
+  assert.ok(generate.indexOf("if (!generated)")<generate.indexOf("editGrid(nextGrid,resources)"));
+  assert.match(generate,/dry_run: true/);
+  assert.doesNotMatch(auto,/\.insert\(|\.update\(|\.delete\(/);
+  assert.match(auto,/quadroRows\[i\]\.turma_id===body\.turma_id/);
   assert.match(page,/if \(!slotKey \|\| nextGrid\[slotKey\]/);
   assert.match(auto,/\.eq\("status","publicada"\)/);
   assert.match(page,/if \(ok\) editGrid\(\{\}\)/);
