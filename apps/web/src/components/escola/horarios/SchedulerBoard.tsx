@@ -391,7 +391,7 @@ const ActionButtons = React.memo(({
       className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-amber text-white text-sm font-bold shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:cursor-not-allowed disabled:opacity-70"
     >
       <Wand2 className="w-4 h-4" />
-      {autoCompleting ? "A gerar proposta..." : "Preencher tempos livres"}
+      {autoCompleting ? "A gerar proposta..." : "Gerar horário automático"}
     </button>
     <button
       type="button"
