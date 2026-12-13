@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours} from "../../src/components/escola/horarios/SchedulerBoard";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
 const slots=[
@@ -71,4 +71,14 @@ test("page queries are bounded and deterministic, all mutations remain in existi
  assert.match(source("components/escola/settings/CurriculumConfigurationWorkspace.tsx"),/<CurriculumStatusIdentity/);
  const pagination=renderToStaticMarkup(<OperationalCursorPagination page={2} visibleCount={20} hasMore onPageChange={()=>{}}/>);
  assert.match(pagination,/Página 2 · 20 registos nesta página/);
+});
+
+test("shared board distinguishes disciplines consistently regardless of input order",()=>{
+ const ids=Array.from({length:12},(_,i)=>"subject-"+i);
+ const colours=timetableSubjectColours(ids);
+ assert.equal(new Set(colours.values()).size,12);
+ assert.deepEqual([...colours],[...timetableSubjectColours([...ids].reverse())]);
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-white",temposTotal:s.carga,temposAlocados:0}))}/>);
+ for(const colour of timetableSubjectColours(subjects.map(s=>s.id)).values())assert.ok(markup.includes(colour));
 });
