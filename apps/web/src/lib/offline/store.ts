@@ -175,3 +175,9 @@ export async function hasPendingTimetableDrafts():Promise<boolean>{
  const keys=await withStore<IDBValidKey[]>(SNAPSHOT_STORE,"readonly",store=>store.getAllKeys());
  return keys.some(key=>typeof key==="string"&&key.startsWith("timetable-draft:v1:"));
 }
+
+/** Critical draft recovery must distinguish absence from an unreadable store. */
+export async function readSnapshotStrict<T>(key:string):Promise<SnapshotRecord<T>|null>{
+ const result=await withStore<SnapshotRecord<T>|undefined>(SNAPSHOT_STORE,"readonly",store=>store.get(key));
+ return result??null;
+}
