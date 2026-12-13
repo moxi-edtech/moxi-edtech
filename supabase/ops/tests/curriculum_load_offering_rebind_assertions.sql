@@ -28,18 +28,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(703) AND curso_matriz_id=target AND professor_id=batch_id(780) AND carga_horaria_semanal=4)
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=(SELECT turma_id FROM public.turma_disciplinas WHERE id=batch_id(703)))<>1
  THEN RAISE EXCEPTION 'OFFER_NOT_REBOUND_IN_PLACE'; END IF;
- -- A new load that would change the current RAA absence threshold cannot
- -- overwrite this explicit academic load retrospectively.
- BEGIN
-  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(311),target,official,2,NULL,NULL,NULL,NULL,'load',jsonb_build_object('actorId',batch_id(55)));
-  RAISE EXCEPTION 'ATTENDANCE_THRESHOLD_CHANGE_ACCEPTED';
- EXCEPTION WHEN check_violation THEN
-  IF SQLERRM<>'CURRICULUM_OFFERING_REVIEW_REQUIRED' THEN RAISE; END IF;
- END;
- IF (SELECT status FROM public.curso_curriculos WHERE id=official) IS DISTINCT FROM 'published'
- OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(311) AND status='draft')
- OR NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(703) AND curso_matriz_id=target AND carga_horaria_semanal=4)
- THEN RAISE EXCEPTION 'THRESHOLD_ROLLBACK_FAILED'; END IF;
+ -- A legitimate correction across the RAA threshold must now succeed.
+ r:=public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(311),target,official,2,NULL,NULL,NULL,NULL,'load',jsonb_build_object('actorId',batch_id(55)));
+ official:=(r->>'publishedId')::uuid;
+ IF r->>'ok' IS DISTINCT FROM 'true' OR official IS NULL THEN RAISE EXCEPTION 'THRESHOLD_LOAD_NOT_APPLIED %',r; END IF;
+ SELECT id INTO STRICT target FROM public.curso_matriz WHERE curso_curriculo_id=official AND disciplina_id=batch_id(320);
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(703) AND curso_matriz_id=target AND professor_id=batch_id(780) AND carga_horaria_semanal=2)
+ OR (SELECT CASE WHEN carga_horaria_semanal<=1 THEN 3 WHEN carga_horaria_semanal=2 THEN 4 ELSE 5 END FROM public.turma_disciplinas WHERE id=batch_id(703)) IS DISTINCT FROM 4
+ THEN RAISE EXCEPTION 'CORRECTED_ATTENDANCE_THRESHOLD_NOT_APPLIED'; END IF;
  -- The generic edit may not smuggle a change in academic semantics.
  BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(311),target,official,5,ARRAY[1,2],true,true,'core','edit','{}');
@@ -62,4 +58,4 @@ BEGIN
 END $evidence$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
-SELECT 'PASS: in-place load rebind, full academic evidence and assessment snapshot preserved, threshold/semantic change rollback';
+SELECT 'PASS: in-place load rebind, full academic evidence and assessment snapshot preserved, threshold change allowed, semantic change rollback';
