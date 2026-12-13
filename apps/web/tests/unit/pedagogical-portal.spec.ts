@@ -91,8 +91,10 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  assert.match(workspace,/<TurmaAtribuirProfessoresModal/);
  assert.match(workspace,/permissions=\{assignmentPermissions\}/);
  assert.match(workspace,/area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor/);
- assert.match(dashboard,/if\(canAssign\)\{\s*links.push\(\{label:"Turmas"/);
- assert.match(dashboard,/links.push\(\{label:"Professores"/);
+ assert.match(dashboard,/academicDashboardLinks\(schoolId,area=>canAccessDirectorArea\(authority,area\)/);
+ const actions=src("components/layout/escola-admin/academic-dashboard-actions.ts");
+ assert.match(actions,/\["turmas","Turmas"/);
+ assert.match(actions,/\["professores","Professores"/);
  assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<DashboardHeader title="Visão académica"/);
 });
 

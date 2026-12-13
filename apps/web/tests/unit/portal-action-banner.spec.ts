@@ -48,7 +48,7 @@ test("one upper banner uses existing workspaces, no history or new Realtime chan
   assert.match(shell, /<ReaberturaWorkspace[\s\S]*escolaId=\{activeAcademicModal.escolaId\}/);
   assert.match(shell, /<PlanosWorkspace[\s\S]*pendingOnly/);
   assert.match(shell, /<AcademicActionContext.Provider value=\{academic\}/);
-  assert.match(hub, /if \(managed && onlyReopen\) return/);
+  assert.match(hub, /if \(\(academicOnly && \(!managed \|\| !wantsLessons\)\) \|\| \(managed && onlyReopen\)\) return/);
   assert.match(hub, /if \(managed\) \{\s*const aulas = await read/);
   assert.match(hook, /state\?\.scope === scope/);
   assert.match(hook, /controller\.abort\(\)/);

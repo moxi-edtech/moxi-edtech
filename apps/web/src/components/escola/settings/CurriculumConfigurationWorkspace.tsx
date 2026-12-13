@@ -30,7 +30,8 @@ import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLo
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
-import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
+import { classDefinitionDraft, prepareClassDefinitionBatch, saveClassDefinitionBatch, ClassDefinitionSaveError, type ClassDefinitionDraft } from "@/lib/academico/class-definition-batch";
+import { fetchAcademicCataloguePages, AcademicCatalogueReadError, fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
 import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
 import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
@@ -101,13 +102,7 @@ type CursoContext = {
   disciplinas?: DisciplinaItem[];
 };
 
-type ClassDraft = {
-  id: string;
-  nome: string;
-  turno?: string | null;
-  isNew?: boolean;
-  isDirty?: boolean;
-};
+type ClassDraft = ClassDefinitionDraft;
 
 type GenerateRow = {
   classId: string;
@@ -125,19 +120,20 @@ const getDefaultTurno = (turno?: string | null): "M" | "T" | "N" => {
   return "M";
 };
 
-const ModalShell = ({title, subtitle, children, footer, onClose}: {
+const ModalShell = ({title, subtitle, children, footer, onClose, closeDisabled=false}: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   onClose: () => void;
+  closeDisabled?: boolean;
 }) => (
-  <SharedModalShell open title={title} description={subtitle} onClose={onClose} footer={footer} mobileFullscreen>
+  <SharedModalShell open title={title} description={subtitle} onClose={onClose} footer={footer} closeDisabled={closeDisabled} mobileFullscreen>
     <div className="space-y-4">{children}</div>
   </SharedModalShell>
 );
 
-export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;polos?:{id:string;nome:string}[]}={}) {
+export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,canEditClassDefinitions=false,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;canEditClassDefinitions?:boolean;polos?:{id:string;nome:string}[]}={}) {
   const params = useParams() as { id?: string };
   const escolaId = schoolId ?? params?.id;
   const { escolaSlug } = useEscolaId();
@@ -176,6 +172,9 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   const [publishIdempotencyKey, setPublishIdempotencyKey] = useState<string | null>(null);
   const [activeReadinessBlocker, setActiveReadinessBlocker] = useState<ReadinessBlocker | null>(null);
 
+  const classDefinitionLock=useRef(false);
+  const [classDefinitionRefreshRequired,setClassDefinitionRefreshRequired]=useState(false);
+  const classDefinitionEditable=!academicOnly||(canManageClasses&&canEditClassDefinitions);
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
@@ -211,9 +210,9 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setLoading(true);
     setLoadError("");
     try {
-      const [cursosRes, classesRes, curriculoRes, impactRes, setupRes] = await Promise.all([
-        fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
-        fetch(`/api/escolas/${escolaId}/classes`, { cache: "no-store" }),
+      const [cursosRows, classesRows, curriculoRes, impactRes, setupRes] = await Promise.all([
+        fetchAcademicCataloguePages<Curso>(`/api/escolas/${escolaId}/cursos`),
+        fetchAcademicCataloguePages<Classe>(`/api/escolas/${escolaId}/classes`),
         fetch(`/api/escola/${escolaParam}/admin/curriculo/status`, { cache: "no-store" }),
         academicOnly ? Promise.resolve(null) : fetch(`/api/escola/${escolaParam}/admin/setup/impact`, {
           method: "POST",
@@ -221,18 +220,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         }),
         academicOnly ? Promise.resolve(null) : fetch(`/api/escola/${escolaParam}/admin/setup/status`, { cache: "no-store" }),
       ]);
-      if ([cursosRes, classesRes, curriculoRes, impactRes, setupRes].some((res) => res?.status === 401)) {
+      if ([curriculoRes, impactRes, setupRes].some((res) => res?.status === 401)) {
         setAuthRequired(true);
         return;
       }
       setAuthRequired(false);
-      if([cursosRes,classesRes,curriculoRes].some(res=>!res.ok))throw new Error("Não foi possível carregar os dados académicos.");
-
-      const cursosJson = await cursosRes.json().catch(() => null);
-      if (cursosRes.ok) setCursos(cursosJson?.data ?? []);
-
-      const classesJson = await classesRes.json().catch(() => null);
-      if (classesRes.ok) setClasses(classesJson?.data ?? []);
+      if(!curriculoRes.ok)throw new Error("Não foi possível carregar os dados académicos.");
+      setCursos(cursosRows);
+      setClasses(classesRows);
 
       const curriculoJson = await curriculoRes.json().catch(() => null);
       if (curriculoRes.ok) {
@@ -254,6 +249,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         setSetupReadiness(setupJson.data ?? null);
       }
     } catch (e) {
+      if(e instanceof AcademicCatalogueReadError&&e.status===401){setAuthRequired(true);return;}
       setLoadError(e instanceof Error?e.message:"Não foi possível carregar os dados académicos.");
       console.error(e);
       rawToast({
@@ -272,14 +268,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const fetchCourseClasses = useCallback(
     async (cursoId: string): Promise<Classe[]> => {
-      const res = await fetch(`/api/escolas/${escolaId}/classes?curso_id=${cursoId}&limit=50`, {
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao carregar classes base.");
-      }
-      return json?.data ?? [];
+      return fetchAcademicCataloguePages<Classe>(`/api/escolas/${escolaId}/classes?curso_id=${encodeURIComponent(cursoId)}`);
     },
     [escolaId]
   );
@@ -366,7 +355,8 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   );
 
   const closeModal = () => {
-    if (batchBusy) return;
+    if (batchBusy || classDefinitionLock.current) return;
+    setClassDefinitionRefreshRequired(false);
     setBatch(null);
     setPublicationFollowUp(null);
     setModal(null);
@@ -382,7 +372,8 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   };
 
   const openModal = async (cursoId: string, key: ModalKey, requestedClassId?: string) => {
-    if (!escolaId || ((key === "classes" || key === "generate") && !canManageClasses)) return;
+    if (!escolaId || classDefinitionLock.current || (key === "generate" && !canManageClasses)) return;
+    setClassDefinitionRefreshRequired(false);
     const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
     setModal(key);
@@ -411,11 +402,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
       if (classesBase) {
         setClassesDrafts(
-          classesBase.map((c) => ({
-            id: c.id,
-            nome: c.nome,
-            turno: c.turno ?? "M",
-          }))
+          classesBase.map(c=>classDefinitionDraft(c,academicOnly))
         );
         setGenerateRows(
           classesBase.map((c) => ({
@@ -595,11 +582,18 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   };
 
   const handleSaveClasses = async () => {
-    if (!escolaId || !selectedCursoId) return;
+    if (!classDefinitionEditable || !escolaId || !selectedCursoId || modalLoading || classDefinitionRefreshRequired || classDefinitionLock.current) return;
+    const updates=classesDrafts.filter(row=>row.isNew||row.isDirty);
+    if(!updates.length)return;
+    const batch=academicOnly?prepareClassDefinitionBatch(selectedCursoId,updates):null;
+    if(batch&&!batch.success){error(batch.error.issues[0]?.message||"Dados inválidos.");return;}
+    classDefinitionLock.current=true;
     setModalActionLoading(true);
     try {
-      const updates = classesDrafts.filter((row) => row.isNew || row.isDirty);
-      await Promise.all(
+      if(batch?.success){
+        await saveClassDefinitionBatch(escolaId,batch.data);
+        invalidateSetupStateCache(escolaId);
+      }else await Promise.all(
         updates.map(async (row) => {
           if (row.isNew) {
             const res = await fetch(`/api/escolas/${escolaId}/classes`, {
@@ -629,22 +623,30 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         })
       );
 
-      const classesBase = await fetchCourseClasses(selectedCursoId);
+      if(academicOnly)success("Classes guardadas.");
+      let classesBase:Classe[];
+      try{classesBase=await fetchCourseClasses(selectedCursoId);}
+      catch{
+        if(academicOnly){setClassDefinitionRefreshRequired(true);error("Classes guardadas. Actualize a listagem antes de editar novamente.");return;}
+        throw new Error("Actualize as classes.");
+      }
       setCtx((prev) => (prev ? { ...prev, classesBase } : prev));
       setClasses((prev) => prev.filter((c) => c.curso_id !== selectedCursoId).concat(classesBase));
       setClassesDrafts(
-        classesBase.map((c) => ({ id: c.id, nome: c.nome, turno: c.turno ?? "M" }))
+        classesBase.map(c=>classDefinitionDraft(c,academicOnly))
       );
-      success("Classes base salvas.");
+      if(!academicOnly)success("Classes base guardadas.");
     } catch (e: any) {
-      error(e?.message || "Falha ao salvar classes.");
+      if(e instanceof ClassDefinitionSaveError&&e.refreshRequired)setClassDefinitionRefreshRequired(true);
+      error(e?.message || "Falha ao guardar classes.");
     } finally {
+      classDefinitionLock.current=false;
       setModalActionLoading(false);
     }
   };
 
   const handleDeleteClass = async (id: string) => {
-    if (!escolaId) return;
+    if (!escolaId || classDefinitionLock.current || !classDefinitionEditable || classDefinitionRefreshRequired) return;
     const draft = classesDrafts.find((row) => row.id === id);
     if (!draft || (academicOnly&&!draft.isNew)) return;
     if (draft.isNew) {
@@ -1202,7 +1204,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                       </button>
                       <button
                         type="button"
-                        disabled={!canManageClasses} onClick={() => openModal(curso.id, "classes")}
+                        onClick={() => openModal(curso.id, "classes")}
                         className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
                       >
                         Classes
@@ -1421,17 +1423,19 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       {modal === "classes" && (
         <ModalShell
           title="Classes base do curso"
-          subtitle="Cadastre as classes base que alimentam o gerador."
+          subtitle={classDefinitionEditable?"Gerir as classes base do curso.":"Consulte as classes base do curso."}
           onClose={closeModal}
+          closeDisabled={modalActionLoading}
           footer={
             <div className="flex items-center justify-between">
-              <button
+              {classDefinitionEditable&&<button
                 type="button"
+                disabled={modalLoading||modalActionLoading||classDefinitionRefreshRequired}
                 onClick={() =>
                   setClassesDrafts((prev) => [
                     ...prev,
                     {
-                      id: `new-${Date.now()}`,
+                      id: crypto.randomUUID(),
                       nome: "",
                       turno: "M",
                       isNew: true,
@@ -1442,15 +1446,15 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
               >
                 <Plus className="h-4 w-4" /> Nova classe
-              </button>
-              <button
+              </button>}
+              {classDefinitionEditable&&<button
                 type="button"
                 onClick={handleSaveClasses}
-                disabled={modalActionLoading}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                disabled={modalActionLoading||modalLoading||classDefinitionRefreshRequired||!classesDrafts.some(row=>row.isNew||row.isDirty)}
+                className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
               >
-                {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Salvar mudanças"}
-              </button>
+                {modalActionLoading ? <><RefreshCw className="h-4 w-4 animate-spin" /> A guardar…</> : "Guardar alterações"}
+              </button>}
             </div>
           }
         >
@@ -1460,10 +1464,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             </div>
           ) : (
             <div className="space-y-3">
+              {classDefinitionRefreshRequired&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Actualize as classes antes de continuar.</span><button type="button" disabled={modalActionLoading} onClick={()=>selectedCursoId&&void openModal(selectedCursoId,"classes")} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3"><RefreshCw size={16}/> Actualizar</button></div>}
               {classesDrafts.map((row) => (
                 <div key={row.id} className="flex flex-wrap items-center gap-2">
                   <input
+                    aria-label="Nome da classe"
                     value={row.nome}
+                    disabled={!classDefinitionEditable||modalActionLoading||classDefinitionRefreshRequired}
                     onChange={(e) =>
                       setClassesDrafts((prev) =>
                         prev.map((item) =>
@@ -1477,7 +1484,9 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                     placeholder="Ex: 10ª Classe"
                   />
                   <select
-                    value={row.turno ?? "M"}
+                    aria-label={"Turno de "+(row.nome||"nova classe")}
+                    value={row.turno ?? ""}
+                    disabled={!classDefinitionEditable||modalActionLoading||classDefinitionRefreshRequired}
                     onChange={(e) =>
                       setClassesDrafts((prev) =>
                         prev.map((item) =>
@@ -1489,12 +1498,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                     }
                     className="rounded-xl border border-border px-3 py-2 text-sm"
                   >
+                    <option value="" disabled>Seleccionar turno</option>
                     <option value="M">Manhã</option>
                     <option value="T">Tarde</option>
                     <option value="N">Noite</option>
                   </select>
-                  {(!academicOnly||row.isNew)&&<button
+                  {classDefinitionEditable&&(!academicOnly||row.isNew)&&<button
                     type="button"
+                    disabled={modalActionLoading||classDefinitionRefreshRequired}
                     aria-label={"Remover "+row.nome}
                     onClick={() => handleDeleteClass(row.id)}
                     className="rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground hover:text-red-600"

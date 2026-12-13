@@ -33,13 +33,22 @@ test("direct query-tab cannot re-open administrative slots",()=>{
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/open&&<HistoricalDisciplineResultsPanel/);
 });
-test("shared academic overview does not mount operational preparation or query document jobs in pedagogical context",()=>{
+test("shared academic overview uses exact authority and bounded private readers, never mixed raw job tables",()=>{
  const page=src("app/secretaria/(portal-secretaria)/operacoes-academicas/page.tsx");
  assert.match(page,/K12_ADMIN_ROLE_GROUP.some/);
- assert.match(page,/selectedTipo=pedagogical\?"fechamento"/);
- assert.match(page,/pedagogical\|\|selectedTipo==="fechamento"\?Promise.resolve\(null\):documents/);
+ assert.match(page,/readInstitutionalAuthority\(s,escolaId,auth.user!.id\)/);
+ assert.match(page,/canAccessDirectorArea\(authority,"visao-academica"\)/);
+ assert.match(page,/const legacyReaders=\(\)=>/);
+ assert.match(page,/exactPedagogical\?await Promise.all/);
+ assert.match(page,/canClose&&selectedTipo!=="documentos"\?scopedClosure/);
+ assert.match(page,/canDocs&&selectedTipo!=="fechamento"\?scopedDocuments/);
+ assert.match(page,/klasse_pedagogical_closure_overview_v1/);
+ assert.match(page,/klasse_pedagogical_job_metadata_v1/);
+ assert.match(page,/!backend\?\.privacy\|\|!backend.documentJobsYear/);
  assert.match(page,/!pedagogical && <NextYearFlowCard/);
- assert.match(page,/filter\(action=>!pedagogical\|\|action.href!==docsHref\)/);
+ assert.match(page,/!exactPedagogical && <section/);
+ assert.match(page,/!exactPedagogical&&!failedRead&&total/);
+ assert.match(src("app/escola/[id]/direccao/page.tsx"),/<OperacoesAcademicasPage/);
 });
 test("pedagogical shell mounts only capability-gated academic search",()=>{
  const bar=src("components/layout/klasse/Topbar.tsx");

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -27,11 +28,17 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,user.id,"documents.academic.issue",[])
+    const authz = operation.pedagogical?operation:await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    if(operation.pedagogical){
+      const {error}=await supabase.rpc("klasse_pedagogical_document_job_action_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_action:"cancel"})
+            if(error)documentRpcError(error)
+            return NextResponse.json({ok:true,status:"CANCEL_REQUESTED"})
+    }
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
       .select("id, status")
@@ -57,6 +64,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, status: "CANCEL_REQUESTED" })
   } catch (e) {
+    if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

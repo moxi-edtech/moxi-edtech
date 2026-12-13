@@ -156,11 +156,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             cursoId,
             presetKey,
           );
-          if (offering.error) {
+          if (offering.error || !offering.offeringId) {
             return NextResponse.json({
               ...orchestrated,
-              error: `Curso encontrado, mas o calendário não foi associado: ${offering.error}`,
+              ok: false,
+              code: 'COURSE_OFFERING_NOT_CONFIRMED',
+              error: 'Curso existente, mas a associação ao calendário não foi confirmada.',
               step: 'calendar_setup',
+              offering_pending: true,
             }, { status: 409 });
           }
         }
@@ -195,7 +198,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       if (!cursoId) {
         return NextResponse.json({
           ...orchestrated,
-          error: 'Instalação concluída sem curso resolvido para associar a oferta educativa.',
+          ok: false,
+          partial_failed: true,
+          installation_committed: true,
+          offering_pending: true,
+          code: 'COURSE_OFFERING_NOT_CONFIRMED',
+          error: 'Instalação concluída sem curso resolvido para associar a oferta educativa. Consulte o currículo antes de repetir.',
           step: 'calendar_setup',
         }, { status: 409 });
       }
@@ -206,10 +214,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         cursoId,
         presetKey,
       );
-      if (offering.error) {
+      if (offering.error || !offering.offeringId) {
         return NextResponse.json({
           ...orchestrated,
-          error: `Curso instalado, mas o calendário não foi associado: ${offering.error}`,
+          ok: false,
+          partial_failed: true,
+          installation_committed: true,
+          offering_pending: true,
+          code: 'COURSE_OFFERING_NOT_CONFIRMED',
+          error: 'Curso instalado, mas a associação ao calendário não foi confirmada. Consulte o currículo antes de repetir.',
           step: 'calendar_setup',
         }, { status: 409 });
       }

@@ -9,21 +9,26 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes";
+export type DirectorArea = "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
   ["/admin/turmas", "turmas"], ["/operacoes/turmas", "turmas"],
+  ["/operacoes/turmas?status=pendente", "turmas"],
+  ["/operacoes/turmas/ocupacao", "ocupacao"],
+  ["/operacoes/turmas/preparar", "preparar-turmas"], ["/admin/turmas/preparar", "preparar-turmas"],
   ["/admin/professores", "professores"], ["/operacoes/professores", "professores"], ["/professores", "professores"],
   ["/horarios/quadro", "horarios"], ["/operacoes/horarios/quadro", "horarios"],
   ["/operacoes/calendario", "calendario"],
+  ["/operacoes/academico", "visao-academica"], ["/admin/operacoes-academicas", "visao-academica"],
   ["/operacoes/academico/planos-aula", "planos"],
   ["/operacoes/academico/frequencia", "frequencia"],
   ["/operacoes/academico/fechamento-academico", "fechos"],
   ["/operacoes/academico/fechamento-academico/cockpit","fechos-cockpit"],
   ["/operacoes/academico/fechamento-academico/sanidade","fechos-sanidade"],
+  ["/operacoes/academico/sanidade","fechos-sanidade"],
   ["/admin/operacoes-academicas/fechamento-academico/cockpit","fechos-cockpit"],
   ["/admin/operacoes-academicas/fechamento-academico/sanidade","fechos-sanidade"],
   ["/admin/operacoes-academicas/fechamento-academico", "fechos"],
@@ -35,7 +40,10 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
 const areaCapabilities = {
+  "visao-academica": ["academic.summary"],
+  "preparar-turmas": ["classes.read","classes.create","classes.edit","curriculum.manage"],
   dashboard: ["dashboard.read"], notas: ["grades.read"],
+  ocupacao:["classes.read"],
   provas: ["exams.review", "exams.approve"],
   docencia: ["classes.read", "teachers.read", "teachers.assign"],
   turmas: ["classes.read", "teachers.read", "teachers.assign"],
@@ -123,6 +131,9 @@ export function pedagogicalNavigation(
 export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
   const base = "/escola/" + schoolId;
   switch (area) {
+    case "preparar-turmas":return base+"/operacoes/turmas/preparar";
+    case "visao-academica":return base+"/operacoes/academico";
+    case "ocupacao":return base+"/operacoes/turmas/ocupacao";
     case "planos": return base+"/operacoes/academico/planos-aula";
     case "frequencia": return base+"/operacoes/academico/frequencia";
     case "fechos-cockpit":return base+"/operacoes/academico/fechamento-academico/cockpit";
