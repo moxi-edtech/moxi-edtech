@@ -6,6 +6,8 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
 import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions} from "../../src/components/escola/horarios/SchedulerBoard";
+import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
+import {TimetableEditingTools} from "../../src/components/escola/horarios/TimetableEditingTools";
 import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
@@ -64,7 +66,8 @@ test("page queries are bounded and deterministic, all mutations remain in existi
  assert.match(host,/<HorariosWorkspace/);
  assert.match(host,/<OperationalCursorPagination/);
  assert.match(editor,/<SchedulerBoard externalActions/);
- assert.match(editor,/expected_revision:snapshot.revision/);
+ assert.match(editor,/saveTimetableRevision\(scope,snapshot.revision,items/);
+ assert.match(source("lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
  assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=/);
  assert.match(editor,/<TimetableEditorActions/);
  assert.match(editor,/await generateTimetableDraft\(/);
@@ -107,4 +110,26 @@ test("shared toolbar exposes only explicitly provided actions",()=>{
  assert.doesNotMatch(readOnly,/Gerar horário automático|Guardar rascunho|Publicar horário/);
  const editable=renderToStaticMarkup(<TimetableEditorActions onGenerate={()=>{}} onSave={()=>{}} onPublish={()=>{}} canPublish={true}/>);
  assert.match(editable,/Gerar horário automático/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
+});
+
+test("both roles mount the same editing tools and immutable revision transport",()=>{
+ const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
+ for(const editor of [dg,dp]){
+  for(const component of ["TimetableEditingTools","TimetableCopyDialog","TimetableHistoryDialog","ImportHorarioDialog"])assert.ok(editor.includes("<"+component),component);
+  assert.match(editor,/await readTimetableEditor\(/);
+  assert.match(editor,/await saveTimetableRevision\(/);
+  assert.match(editor,/await copyTimetableDistribution\(/);
+ }
+ const markup=renderToStaticMarkup(<TimetableEditingTools onUndo={()=>{}} onRedo={()=>{}} onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canUndo canRedo canClear/>);
+ for(const label of ["Desfazer","Refazer","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ const readOnly=renderToStaticMarkup(<TimetableEditingTools onHistory={()=>{}}/>);assert.doesNotMatch(readOnly,/Importar Excel|Limpar edição|Copiar de outra turma/);
+});
+test("copy strips source resources, rejects duplicated or incompatible slots and leaves revision payload explicit",()=>{
+ const rows=[{slot_id:"a",disciplina_id:"math",professor_id:"source-teacher",sala_id:"source-room"}];
+ assert.deepEqual(mapCopiedDistribution(rows,{"Segunda-1":"a"},["math"]),{"Segunda-1":"math"});
+ assert.throws(()=>mapCopiedDistribution([...rows,...rows],{"Segunda-1":"a"},["math"]),/compatível/);
+ assert.throws(()=>mapCopiedDistribution(rows,{"Segunda-1":"b"},["math"]),/compatível/);
+ const scope={schoolId:"s",turmaId:"t",yearId:"y"};
+ assert.deepEqual(timetableRevisionPayload(scope,"rev",[],"draft"),{turma_id:"t",ano_letivo_id:"y",expected_revision:"rev",items:[],mode:"draft"});
+ assert.equal(timetableSource({revision:"rev",official_id:"official",draft_id:"placeholder",source_id:"official",items:[]}),"official");
 });
