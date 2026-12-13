@@ -3560,3 +3560,7 @@ Um predicado incorrecto pode permitir descarga fora do âmbito. A instalação �
 AGENTS.md, Agent 3: “Alteração de política RLS | Impacto de segurança” exige PENDING_APPROVAL com o diff e APPROVE antes da execução. Esta extensão de arquivo não está coberta pela aprovação a867 dos jobs.
 
 Aprovar: `APPROVE: f8670000-0000-4000-8000-000000000001`.
+
+
+## Aprovação f867 recebida
+Mensagem exacta do utilizador: APPROVE: f8670000-0000-4000-8000-000000000001. Autoriza exclusivamente o diff do arquivo acima; não constitui aplicação, activação, homologação, merge ou deploy.

@@ -2,7 +2,7 @@
 
 run_id: f8670000-0000-4000-8000-000000000001
 Base: aa68e1005a66d7b7751e4d581db588250b840113.
-Estado: proposta; não aplicada nem executada em fixture.
+Estado: aprovado pela mensagem APPROVE f8670000-0000-4000-8000-000000000001; ainda não aplicado nem executado em fixture.
 
 A fronteira aprovada a867/d667 admite artefactos associados aos jobs pedagógicos verificados. O percurso canónico do Arquivo também abre pautas antigas publicadas fora desses jobs. A API legada usa createSignedUrl, operação que a fronteira pedagógica recusa deliberadamente. A integração deverá utilizar download autenticado, nunca conceder assinatura de URLs.
 
@@ -101,4 +101,4 @@ Um predicado incorrecto pode permitir descarga fora do âmbito. A instalação �
 
 AGENTS.md, Agent 3: “Alteração de política RLS | Impacto de segurança” exige PENDING_APPROVAL com o diff e APPROVE antes da execução. Esta extensão de arquivo não está coberta pela aprovação a867 dos jobs.
 
-Aprovar: `APPROVE: f8670000-0000-4000-8000-000000000001`.
+Aprovação recebida: `APPROVE: f8670000-0000-4000-8000-000000000001`.
