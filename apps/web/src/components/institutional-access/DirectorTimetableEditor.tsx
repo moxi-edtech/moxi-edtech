@@ -67,11 +67,6 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
  }
- useEffect(()=>{
-   if(!dirty)return;
-   const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
-   window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);
- },[dirty]);
  const lessons=new Map(items.map(i=>[i.slot_id,i]));
  const subjects=new Map(snapshot?.subjects.map(s=>[s.id,s])??[]);
  const unavailable=!!snapshot&&items.some(i=>!snapshot.slots.some(s=>s.id===i.slot_id)||!subjects.has(i.disciplina_id)||!!i.sala_id&&!snapshot.rooms.some(r=>r.id===i.sala_id));
@@ -165,6 +160,11 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const persistence=useTimetableDraftPersistence({scope:open?scope:null,snapshot:open?snapshot:null,dirty,items,online,
    blocked:busy||stale||unavailable||!!teacherResolution||importOpen||copyOpen||historyOpen||lock.current,
    saveDraft:()=>save(false,true)});
+ useEffect(()=>{
+   if(!dirty||persistence.durable)return;
+   const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
+   window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard);
+ },[dirty,persistence.durable]);
  async function restoreLocalDraft(){
    if(!snapshot||!persistence.recovery||lock.current)return;
    lock.current=true;setBusy(true);
@@ -173,7 +173,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      const recovered=recoverTimetableEdits(record.base,record.items,snapshot);
      if(recovered.conflicts.length&&!(await confirm({title:"Rever alterações concorrentes?",message:recovered.conflicts.length+" tempo(s) foram alterados também no servidor. Manter as suas alterações?",confirmLabel:"Manter as minhas alterações"})))return;
      if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) estão fora da configuração actual. Retirar apenas essas aulas?",confirmLabel:"Recuperar quadro"})))return;
-     setItems(recovered.items);setDirty(recovered.dirty);setUndo([]);setRedo([]);persistence.acceptRecovery();
+     setItems(recovered.items);setDirty(recovered.dirty);setUndo([]);setRedo([]);persistence.acceptRecovery(!recovered.dirty);
    }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível recuperar o rascunho.");}
    finally{lock.current=false;setBusy(false);}
  }
@@ -209,13 +209,13 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        {board&&snapshot.slots.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          aulas={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null}))}
          existingAssignments={items} salas={snapshot.rooms} onRequestProfessor={canResolveTeachers?aula=>requestTeacherAssignment(aula.id):undefined} busy={busy||stale||unavailable||!!teacherResolution||!persistence.ready}
-         onGridChange={grid=>{if(busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}/></div>}
+         onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}/></div>}
        {items.length>0&&<details className="rounded-xl border border-border p-3 text-sm">
          <summary className="cursor-pointer font-medium">Salas por tempo lectivo</summary>
          <div className="mt-3 space-y-2">{snapshot.slots.filter(slot=>lessons.has(slot.id)).map(slot=>{
            const lesson=lessons.get(slot.id)!;
            return <label key={slot.id} className="grid gap-2 sm:grid-cols-2 sm:items-center"><span>{days[slot.dia_semana]} · {slot.inicio.slice(0,5)}–{slot.fim.slice(0,5)} · {subjects.get(lesson.disciplina_id)?.nome??"—"}</span>
-             <select aria-label={days[slot.dia_semana]+" "+slot.inicio+" sala"} className={field} disabled={busy||stale||unavailable||!!teacherResolution||!persistence.ready} value={lesson.sala_id??""} onChange={e=>{editItems(items.map(i=>i.slot_id===slot.id?{...i,sala_id:e.target.value||null}:i));}}><option value="">Sem sala</option>{snapshot.rooms.map(room=><option key={room.id} value={room.id}>{room.nome}</option>)}</select></label>;
+             <select aria-label={days[slot.dia_semana]+" "+slot.inicio+" sala"} className={field} disabled={busy||stale||unavailable||!!teacherResolution||!persistence.ready} value={lesson.sala_id??""} onChange={e=>{if(lock.current)return;editItems(items.map(i=>i.slot_id===slot.id?{...i,sala_id:e.target.value||null}:i));}}><option value="">Sem sala</option>{snapshot.rooms.map(room=><option key={room.id} value={room.id}>{room.nome}</option>)}</select></label>;
          })}</div>
        </details>}
        <details className="text-sm"><summary className="cursor-pointer font-medium">Distribuição da carga lectiva</summary><div className="mt-2 space-y-1">{snapshot.subjects.map(s=><p key={s.id}>{s.nome}: {items.filter(i=>i.disciplina_id===s.id).length} / {s.carga??"—"} tempos</p>)}</div></details>
