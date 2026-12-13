@@ -5,11 +5,11 @@ import {UserCheck} from "lucide-react";
 import {Button} from "@/components/ui/Button";
 
 import {selectQuickAssignmentProposals,quickAssignmentRequest,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
-type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void};
+type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void;onResolveEligibility?:(matrixId:string)=>void};
 const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
 /** Contextual, single-subject assignment. All eligibility and writes use existing institutional contracts. */
-export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,canAssign,canReplace,onClose,onSaved}:Props){
+export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,canAssign,canReplace,onClose,onSaved,onResolveEligibility}:Props){
  const [rows,setRows]=useState<Proposal[]>([]);
  const [chosen,setChosen]=useState(matrixId??"");
  const [teacher,setTeacher]=useState("");
@@ -66,6 +66,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
      {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">A atribuição actualizará os vínculos do horário oficial, mantendo os tempos e salas, se não houver conflitos.</p>}
     </>}
    </>}
+   {!loading&&!error&&!candidates.length&&onResolveEligibility&&(row?.matrixId||matrixId)&&<Button size="sm" variant="outline" disabled={saving} onClick={()=>onResolveEligibility(row?.matrixId??matrixId!)}>Confirmar competência e turno</Button>}
    <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>{error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}<Button tone="gold" loading={saving} disabled={loading||saving||!selected} onClick={()=>void save()}>{row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button></div>
  </section>;
 }
