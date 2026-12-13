@@ -17,7 +17,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const parsed = StatusSchema.safeParse(await req.json().catch(() => ({})));
   if (!escolaId || !professor?.id || !parsed.success) return NextResponse.json({ ok: false, error: "Dados inválidos" }, { status: 400 });
   const { id } = await params;
-  const { data, error } = await supabase.from("planos_aula").update({ status: parsed.data.status, submitted_at: parsed.data.status === "enviado" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", id).eq("escola_id", escolaId).eq("professor_id", professor.id).select("*").single();
+  const { data, error } = await supabase.from("planos_aula").update({ status: parsed.data.status, submitted_at: parsed.data.status === "enviado" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", id).eq("escola_id", escolaId).eq("professor_id", professor.id).in("status", ["rascunho", "devolvido"]).select("*").maybeSingle();
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+  if (!data) return NextResponse.json({ ok: false, error: "O plano já não está disponível para edição." }, { status: 409 });
   return NextResponse.json({ ok: true, item: data });
 }

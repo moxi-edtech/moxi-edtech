@@ -62,8 +62,8 @@ test("the scoped review does not include returned plans and guards concurrent ap
   const route = source("app/api/secretaria/planos-aula/route.ts");
   assert.match(route, /actor !== auth\.user\.id/);
   assert.match(route, /pending"\) === "1" \? \["enviado"\] : \["enviado", "devolvido"\]/);
-  assert.match(route, /pendingOnly \? update\.eq\("status", "enviado"\) : update/);
-  assert.match(route, /pendingOnly \? 409 : 404/);
+  assert.match(route, /update\.eq\("status", "enviado"\)/);
+  assert.match(route, /status: 409/);
   const reopen = source("app/api/secretaria/notas/reabertura/route.ts");
   assert.equal((reopen.match(/actor !== auth\.user\.id/g) ?? []).length, 2);
   assert.match(reopen, /\.eq\("status", parsed.data.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"\)/);

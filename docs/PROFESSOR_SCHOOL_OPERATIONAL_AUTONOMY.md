@@ -18,3 +18,10 @@ Objectivo: completar ciclos existentes, sem novo portal, sem escritores paralelo
 7. P2 reutilização de materiais, planos e provas.
 ## Critérios de aceitação
 JWT real professor/revisor/outra escola, escopo turma/disciplina, estado anterior, concorrência, isolamento entre separadores e contas, falhas de rede, mobile, CI e homologação. Sem merge/deploy enquanto os bloqueios de segurança não estiverem resolvidos.
+
+## Incremento 02 — fronteira de escrita
+- O candidato incremental `supabase/ops/candidates/professor_lesson_plan_lifecycle_guard.sql` depende da autoridade pedagógica anterior, não a substitui. Não é migração aplicada.
+- Professor: titular activo, currículo publicado, contexto/polo autorizado, sessão viva, apenas rascunho/devolvido; identidade e vínculo de aula preservados. Revisor: apenas enviado, escopo autorizado, sem autoaprovação nem alteração do conteúdo, motivo obrigatório para devolução, metadados definidos no banco. Exclusão directa negada aos autenticados.
+- PATCH alternativo e revisão legada também verificam o estado anterior na operação de escrita.
+- Testes PG17 em schema sintético e suite anterior executada separadamente; não representam catálogo instalado, JWT real ou compatibilidade combinada.
+- Antes de promover: confirmar hashes/ACL/policies e colunas instaladas, reconciliar papel docente em multi-role (PR #550) e DP (#667), verificar RLS de leitura (incluindo consumidor aluno), revogação concorrente da atribuição, conflito entre edições de rascunho, eventuais escritores privilegiados e política de retenção. Validar candidato com guard predecessor real e JWT real. Nenhuma migração remota executada.

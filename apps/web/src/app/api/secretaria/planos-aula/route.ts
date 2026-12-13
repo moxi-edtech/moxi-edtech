@@ -51,9 +51,8 @@ export async function PATCH(req: Request) {
   if (!z.string().uuid().safeParse(id).success || !parsed.success) return NextResponse.json({ ok: false, error: "Informe o plano e um estado válido" }, { status: 400 });
   if (parsed.data.status === "devolvido" && !parsed.data.returned_reason) return NextResponse.json({ ok: false, error: "Informe o motivo da devolução" }, { status: 400 });
   const update = supabase.from("planos_aula").update({ status: parsed.data.status, returned_reason: parsed.data.status === "devolvido" ? parsed.data.returned_reason : null, approved_by: parsed.data.status === "aprovado" ? user.id : null, approved_at: parsed.data.status === "aprovado" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", id).eq("escola_id", escolaId);
-  const pendingOnly = authz.pedagogical || new URL(req.url).searchParams.get("pending") === "1";
-  const { data, error } = await (pendingOnly ? update.eq("status", "enviado") : update).select("id, status, returned_reason, approved_at, updated_at").maybeSingle();
+  const { data, error } = await update.eq("status", "enviado").select("id, status, returned_reason, approved_at, updated_at").maybeSingle();
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-  if (!data) return NextResponse.json({ ok: false, error: pendingOnly ? "Plano não encontrado ou já decidido." : "Plano não encontrado" }, { status: pendingOnly ? 409 : 404 });
+  if (!data) return NextResponse.json({ ok: false, error: "Plano não encontrado ou já decidido." }, { status: 409 });
   return NextResponse.json({ ok: true, item: data });
 }

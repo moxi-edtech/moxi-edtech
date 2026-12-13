@@ -20,6 +20,11 @@ on:
       - 'supabase/ops/candidates/pedagogical_*.sql'
       - 'supabase/ops/tests/pedagogical_*'
       - 'supabase/ops/tests/run_pedagogical_*.sh'
+      - 'supabase/ops/candidates/professor_lesson_plan_*.sql'
+      - 'supabase/ops/tests/professor_lesson_plan_*'
+      - 'supabase/ops/tests/run_professor_lesson_plan_*.sh'
+      - 'apps/web/src/app/api/professor/planos-aula/**'
+      - 'apps/web/src/components/professor/ProfessorPlanosWorkspace.tsx'
       - '.github/workflows/klasse-portal-consolidation.yml'
 permissions:
   contents: read
@@ -70,6 +75,8 @@ jobs:
             bash supabase/ops/tests/run_pedagogical_operations.sh
           gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
             bash supabase/ops/tests/run_pedagogical_private_read_activation.sh
+          gosu postgres env "PATH=$PATH" PG17_BIN=/usr/lib/postgresql/17/bin \
+            bash supabase/ops/tests/run_professor_lesson_plan_lifecycle.sh
   targeted-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
