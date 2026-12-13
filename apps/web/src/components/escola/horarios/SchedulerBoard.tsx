@@ -85,7 +85,7 @@ const subjectPalette = [
   "bg-fuchsia-500/15 border-fuchsia-500/50",
   "bg-sky-500/15 border-sky-500/50",
   "bg-purple-500/15 border-purple-500/50",
-  "bg-slate-500/15 border-slate-500/50",
+  "bg-muted border-border",
 ] as const;
 
 export function timetableSubjectColours(ids: readonly string[]) {
