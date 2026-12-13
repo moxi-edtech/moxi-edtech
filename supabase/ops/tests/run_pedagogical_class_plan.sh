@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 pg="${PG17_BIN:-/usr/local/opt/postgresql@17/bin}"
 tmp="$(mktemp -d /tmp/klasse-class-plan.XXXXXX)"
 trap '"$pg/pg_ctl" -D "$tmp/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
-"$pg/initdb" -D "$tmp/data" -A trust --no-locale >/dev/null
+"$pg/initdb" -D "$tmp/data" -A trust --no-locale --encoding=UTF8 >/dev/null
 "$pg/pg_ctl" -D "$tmp/data" -l "$tmp/log" -o "-k $tmp -p 55449 -c listen_addresses=''" start >/dev/null
 sql=("$pg/psql" -X -qAt -v ON_ERROR_STOP=1 -h "$tmp" -p 55449 -d postgres)
 python3 - "$root" "$tmp" <<'PYINNER'
@@ -19,6 +19,9 @@ p=(r/'supabase/migrations/20271022142000_cc003_canonical_polo_rls.sql').read_tex
 (tmp/'polo.sql').write_text(p[p.index('CREATE OR REPLACE FUNCTION cc_security.is_school_admin'):p.index('-- A student is visible')])
 p=(c/'operational_governance_class_integration.sql').read_text()
 (tmp/'baseline.sql').write_text(p[p.index('ALTER TABLE public.school_next_year_class_plans'):p.index('CREATE FUNCTION public.klasse_materialize_next_year_class_plan_v1')])
+p=(r/'supabase/migrations/20271029140000_global_academic_class_metadata_contract.sql').read_text()
+(tmp/'class_identity.sql').write_text(p[p.index('CREATE OR REPLACE FUNCTION public.klasse_class_number_from_name_v1'):p.index('-- Preflight:')]+p[p.index('CREATE OR REPLACE FUNCTION public.klasse_guard_class_identity_v1'):p.index('CREATE OR REPLACE FUNCTION public.klasse_guard_turma_class_binding_v1')])
+
 PYINNER
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_plan_fixture.sql"
 "${sql[@]}" -f "$tmp/authority.sql" -f "$tmp/polo.sql"
@@ -36,3 +39,11 @@ grep -q PEDAGOGICAL_CLASS_PLAN_BASELINE_CHANGED "$tmp/replay.log"
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_plan_assertions.sql"
 PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/supabase/ops/tests/pedagogical_class_plan_concurrency.py"
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_plan_final_assertions.sql"
+
+# Exact approved c667 candidate; only on this disposable cluster.
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_definition_fixture.sql" -f "$tmp/class_identity.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_class_definition_writer.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_definition_assertions.sql"
+
+PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/supabase/ops/tests/pedagogical_class_definition_concurrency.py"
+"${sql[@]}" -c "DO \$\$ BEGIN IF (SELECT turno FROM public.classes WHERE id='40000000-0000-4000-8000-000000000003') IS DISTINCT FROM 'T' OR (SELECT count(*) FROM public.audit_logs WHERE action='CLASS_DEFINITION_UPDATED')<>2 THEN RAISE EXCEPTION 'class definition CAS/audit mismatch'; END IF; END \$\$;"
