@@ -314,7 +314,7 @@ export function mapTurnoId(turno?: string | null) {
 }
 
 function blockedByAvailability(slot:Slot, professor:string|null|undefined, ranges:Map<string,DisponibilidadeRange[]>){
- if(!professor)return true;
+ if(!professor)return false;
  const start=timeToSeconds(slot.start),end=timeToSeconds(slot.end);
  return !Number.isFinite(start)||!Number.isFinite(end)||start>=end||(ranges.get(professor)??[]).some(r=>r.day===slot.day&&r.tipo==="indisponivel"&&start<r.end&&end>r.start);
 }
@@ -355,7 +355,7 @@ function pickSlot({
     if (slot.is_intervalo) continue;
     if (occupiedByTurma.has(slot.id)) continue;
     if (constraints.dias_bloqueados.includes(slot.day)) continue;
-    if (!canUseDayForDiscipline({
+    if (phase === "strict" && !canUseDayForDiscipline({
       dayDisciplines,
       day: slot.day,
       disciplinaId: disciplina.disciplina_id,
@@ -387,7 +387,7 @@ function pickSlot({
     const isFirst = slotsForDay.length > 0 && slot.ordem === slotsForDay[0].ordem;
     const isLast = slotsForDay.length > 0 && slot.ordem === slotsForDay[slotsForDay.length - 1].ordem;
 
-    if (disciplina.is_science && wouldExceedScienceRun({
+    if (phase === "strict" && disciplina.is_science && wouldExceedScienceRun({
       dayAssignments,
       slotsByDay,
       slot,
@@ -403,6 +403,8 @@ function pickSlot({
     }
 
     let score = 0;
+    if (!canUseDayForDiscipline({dayDisciplines,day:slot.day,disciplinaId:disciplina.disciplina_id})) score -= 12;
+    if (disciplina.is_science && wouldExceedScienceRun({dayAssignments,slotsByDay,slot,disciplinaId:disciplina.disciplina_id})) score -= 12;
     let availabilityPenalty = 0;
     if (prof) {
       const ranges = professorDisponibilidade.get(prof) || [];
@@ -451,7 +453,7 @@ function pickSlot({
 export type OccupiedAssignment=ExistingAssignment&{turma_id:string};
 type TimetableInput = {
  turmaId:string;slots:Slot[];allSlots:Slot[];disciplinaNeeds:DisciplinaNeed[];quadroRows:OccupiedAssignment[];
- overwriteUnlocked:boolean;professorDisponibilidadeMap:Map<string,DisponibilidadeRange[]>;disciplinaSemTurno?:Set<string>;
+ overwriteUnlocked:boolean;professorDisponibilidadeMap:Map<string,DisponibilidadeRange[]>;disciplinaSemTurno?:Set<string>;allowUnassigned?:boolean;
 };
 
 // Preserve the existing solution when equally complete. Retry a partial result
@@ -465,7 +467,7 @@ export function generateTimetable(input:TimetableInput):AutoScheduleResult {
  return missing(alternative)<missing(baseline)?alternative:baseline;
 }
 
-function generateTimetablePass({turmaId,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked,professorDisponibilidadeMap,disciplinaSemTurno=new Set<string>()}:TimetableInput,scarceFirst:boolean):AutoScheduleResult{
+function generateTimetablePass({turmaId,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked,professorDisponibilidadeMap,disciplinaSemTurno=new Set<string>(),allowUnassigned=false}:TimetableInput,scarceFirst:boolean):AutoScheduleResult{
     const { slotById, slotsByDay } = buildSlotIndex(slots);
     const occupiedByProfessor = new Map<string, Set<string>>();
     const occupiedBySala = new Map<string, Set<string>>();
@@ -668,7 +670,7 @@ function generateTimetablePass({turmaId,slots,allSlots,disciplinaNeeds,quadroRow
     const attemptPhase = (phase: "strict" | "relax") => {
       for (const disciplina of sorted) {
         const missing = missingByDisc.get(disciplina.disciplina_id) || 0;
-        if (missing <= 0 || !disciplina.professor_id) continue;
+        if (missing <= 0 || (!disciplina.professor_id && !allowUnassigned)) continue;
         const perDay = perDiscDayCount.get(disciplina.disciplina_id) || new Map<number, number>();
         perDiscDayCount.set(disciplina.disciplina_id, perDay);
 
@@ -725,6 +727,9 @@ function generateTimetablePass({turmaId,slots,allSlots,disciplinaNeeds,quadroRow
 
     for (const disciplina of disciplinaNeeds) {
       const missing = missingByDisc.get(disciplina.disciplina_id) || 0;
+      if (allowUnassigned && !disciplina.professor_id && disciplina.carga_semanal > missing && disciplina.carga_semanal > 0) {
+        unmet.push({disciplina_id:disciplina.disciplina_id,disciplina_nome:disciplina.nome,missing:0,reason:disciplinaSemTurno.has(disciplina.disciplina_id)?"PROF_TURNO":"SEM_PROF"});
+      }
       if (missing > 0) {
         unmet.push({
           disciplina_id: disciplina.disciplina_id,
