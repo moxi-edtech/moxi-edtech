@@ -134,7 +134,7 @@ const ModalShell = ({title, subtitle, children, footer, onClose, closeDisabled=f
   </SharedModalShell>
 );
 
-export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,canEditClassDefinitions=false,canInstallCourses=false,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;canEditClassDefinitions?:boolean;canInstallCourses?:boolean;polos?:{id:string;nome:string}[]}={}) {
+export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=false,canManageClasses=true,canEditClassDefinitions=false,canInstallCourses=false,installationOnly=false,polos=[]}:{schoolId?:string;academicOnly?:boolean;canManageClasses?:boolean;canEditClassDefinitions?:boolean;canInstallCourses?:boolean;installationOnly?:boolean;polos?:{id:string;nome:string}[]}={}) {
   const params = useParams() as { id?: string };
   const escolaId = schoolId ?? params?.id;
   const { escolaSlug } = useEscolaId();
@@ -175,7 +175,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const classDefinitionLock=useRef(false);
   const [classDefinitionRefreshRequired,setClassDefinitionRefreshRequired]=useState(false);
-  const classDefinitionEditable=!academicOnly||(canManageClasses&&canEditClassDefinitions);
+  const classDefinitionEditable=!installationOnly&&(!academicOnly||(canManageClasses&&canEditClassDefinitions));
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
@@ -376,7 +376,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   };
 
   const openModal = async (cursoId: string, key: ModalKey, requestedClassId?: string) => {
-    if (!escolaId || classDefinitionLock.current || (key === "generate" && !canManageClasses)) return;
+    if (installationOnly || !escolaId || classDefinitionLock.current || (key === "generate" && !canManageClasses)) return;
     setClassDefinitionRefreshRequired(false);
     const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
@@ -430,7 +430,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   };
 
   useEffect(()=>{
-    if (autoOpen.current || loading || !anoLetivo?.id) return;
+    if (installationOnly || autoOpen.current || loading || !anoLetivo?.id) return;
     const query = new URLSearchParams(window.location.search);
     const editCourse=query.get("editarCurso");
     const editClass=query.get("editarClasse");
@@ -443,7 +443,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     if (!requested || !cursos.some(c=>c.id===requested)) return;
     autoOpen.current=true;
     void openModal(requested,"generate");
-  },[loading,anoLetivo?.id,cursos]);
+  },[installationOnly,loading,anoLetivo?.id,cursos]);
 
   const selectedCurso = useMemo(
     () => cursos.find((curso) => curso.id === selectedCursoId) ?? null,
@@ -1105,7 +1105,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             <input aria-label="Pesquisar cursos" value={courseSearch} onChange={e=>setCourseSearch(e.target.value)} placeholder="Pesquisar curso" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
           </label>
         </div>
-        {selectedCursoId && pendingPublishedClasses.length > 0 && (
+        {!installationOnly && selectedCursoId && pendingPublishedClasses.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <p className="font-semibold">Classes sem currículo publicado</p>
             <p className="text-xs text-amber-700 mt-1">
@@ -1159,6 +1159,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             </button>
           </div>
         )}
+        {installationOnly&&<p className="text-sm text-muted-foreground">Instalação de novos cursos em rascunho. A edição e publicação do currículo permanecem indisponíveis neste âmbito.</p>}
         {loadError?<div role="alert" className="rounded-xl border border-border p-4 text-sm"><p>{loadError}</p><button type="button" className="mt-2 min-h-11 underline" onClick={()=>void loadData()}>Tentar novamente</button></div>:loading ? (
           <CoursesSettingsSkeleton />
         ) : cursos.length === 0 ? (
@@ -1199,7 +1200,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                   <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                     <CurriculumStatusIdentity name={curso.nome} status={status} detail={classesDoCurso+" classes"}/>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    {!installationOnly&&<div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => { setDisciplineSearch(""); void openModal(curso.id, "disciplinas"); }}
@@ -1233,7 +1234,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                           Gerar turmas
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 </div>
               );
@@ -1312,13 +1313,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
           </details>
         )}
 
-        <Link
+        {!installationOnly&&<Link
           href={portalHref("/admin/turmas")}
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted sm:w-auto"
         >
           <span>Gerenciar turmas manualmente</span>
           <ArrowRight className="h-4 w-4" />
-        </Link>
+        </Link>}
       </div>
 
       {activeReadinessBlocker && (
