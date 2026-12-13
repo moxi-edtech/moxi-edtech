@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if(turmaRow.sala){
       const {data:rooms,error:roomError}=await supabase.from("salas").select("id").eq("escola_id",escolaIdResolved).eq("nome",turmaRow.sala).limit(2);
       if(roomError)return NextResponse.json({ok:false,error:"Não foi possível confirmar a sala da turma."},{status:503});
-      if(rooms?.length!==1)return NextResponse.json({ok:false,error:"A sala da turma precisa de ser identificada nas configurações."},{status:409});
+      if(rooms?.length!==1)return NextResponse.json({ok:false,code:"ROOM_UNRESOLVED",error:"A sala da turma precisa de ser identificada nas configurações."},{status:409});
       roomId=rooms[0].id;
     }
     const slotsQuery = supabase
@@ -95,7 +95,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     const slots=allSlots.filter(s=>s.turno===turnoId);
     if (!slots.some(slot=>!slot.is_intervalo)) {
-      return NextResponse.json({ok:false,error:"Configure os tempos lectivos do turno antes de gerar o horário."},{status:409});
+      return NextResponse.json({ok:false,code:"SLOTS_MISSING",error:"Configure os tempos lectivos do turno antes de gerar o horário."},{status:409});
     }
 
     const slotIds = allSlots.map((slot) => slot.id);
@@ -169,7 +169,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const divergentSubjects=new Set<string>();
     for(const row of subjects){
       const id=row.curso_matriz?.disciplina_id;
-      if(!id||seenSubjects.has(id))return NextResponse.json({ok:false,error:"Disciplinas da turma por reconciliar."},{status:409});
+      if(!id||seenSubjects.has(id))return NextResponse.json({ok:false,code:"SUBJECTS_DIVERGENT",error:"Disciplinas da turma por reconciliar."},{status:409});
       seenSubjects.add(id);
       const legacy=legacyBySubject.get(id);
       if((row.professor_id||legacy?.size)&&(!row.professor_id||legacy?.size!==1||!legacy.has(row.professor_id))){
