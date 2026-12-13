@@ -582,7 +582,7 @@ export default async function EscolaAdminDashboardData({
 
     return (
       <EscolaAdminDashboardContent
-        escolaId={escolaId}
+        escolaId={validId}
         mode={mode}
         escolaNome={escolaNome ?? escolaNomeResult.data?.nome ?? undefined}
         anoLetivo={anoLetivo}

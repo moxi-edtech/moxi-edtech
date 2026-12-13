@@ -232,8 +232,8 @@ export default function QuickActionsSection({
         onClose={closeOperationalModal}
         footer={closeWarning ? <div role="status" className="flex items-center justify-between gap-3 text-sm"><p>Conclua ou cancele a operação aberta antes de fechar.</p><Button type="button" variant="outline" onClick={() => setCloseWarning(false)}>Continuar</Button></div> : undefined}>
         {!academicActions && activeAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
-        {activeAction?.key === "horarios" && scopedTimetable && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef}/>}
-        {activeAction?.key === "horarios" && !scopedTimetable && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
+        {activeAction?.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} advancedHref={!scopedTimetable?buildPortalHref(escolaParam,"/operacoes/horarios/quadro"):undefined}/>}
+        {activeAction?.key === "horarios" && portalBase !== "operacoes" && !scopedTimetable && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
       </ModalShell>
 
       {activeAction?.key === "provas" && <ProvasModal escolaId={escolaId} onClose={closeOperationalModal} />}

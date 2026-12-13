@@ -25,7 +25,7 @@ test("restricted shortcuts reuse modal shell and the existing CAS writer, never 
  assert.match(director,/link.area==="horarios"\|\|link.area==="provas"/);
  assert.match(ui,/<QuickActionsSection/);
  assert.match(quick,/!academicActions && <ExpedienteDashboardCard/);
- assert.match(quick,/activeAction\?\.key === "horarios" && scopedTimetable && <ScopedHorarioWorkspace/);
+ assert.match(quick,/activeAction\?\.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace/);
  assert.match(quick,/!academicActions && activeAction\?\.key === "recebimentos"/);
  assert.match(workspace,/<HorariosWorkspace/);
  assert.match(workspace,/<DirectorTimetableEditor/);
@@ -45,4 +45,22 @@ test("notification dispatchers no longer use an anonymous fallback",()=>{
   assert.match(d,/!supabase && !\(await client.auth.getUser\(\)\).data.user/);
   assert.doesNotMatch(d,/getSupabaseServerClient|service_role/);
  }
+});
+
+test("shared atomic timetable editor uses exact current authority for both directors",()=>{
+ const route=src("app/api/escolas/[id]/horarios/quadro/route.ts");
+ assert.match(route,/readInstitutionalAuthority\(supabase, schoolId, actor\)/);
+ assert.match(route,/authority.capabilities.includes\('schedules.manage'\)/);
+ assert.match(route,/authority.membershipRole\)/);
+ assert.equal((route.match(/!await canUseAtomicTimetableEditor\(supabase,escolaIdResolved,user.id\)/g)??[]).length,2);
+ const quick=src("components/layout/escola-admin/QuickActionsSection.tsx");
+ assert.match(quick,/advancedHref=\{!scopedTimetable\?/);
+});
+
+test("grade HTTP path has one atomic call and no direct idempotency-table access",()=>{
+ const api=src("app/api/professor/notas/route.ts");
+ assert.match(api,/atomicClient.rpc\('lancar_notas_batch'/);
+ assert.match(api,/p_request_key: idempotencyKey/);
+ assert.match(api,/p_ano_letivo_id: academicContext.anoLetivoId/);
+ assert.doesNotMatch(api,/\.from\('idempotency_keys'\)|ownsIdempotencyLock|mutationCommitted/);
 });

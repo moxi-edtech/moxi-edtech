@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {useCallback,useEffect,useState,type MutableRefObject} from "react";
 import {HorariosWorkspace} from "@/components/escola/horarios/HorariosWorkspace";
 import DirectorTimetableEditor from "./DirectorTimetableEditor";
@@ -6,7 +7,7 @@ import type {ComponentProps} from "react";
 
 type Roster=ComponentProps<typeof HorariosWorkspace>["turmas"];
 type Snapshot={year:{id:string};items:Roster};
-export default function DirectorTimetableModalWorkspace({escolaId,closeGuardRef}:{escolaId:string;closeGuardRef:MutableRefObject<(()=>boolean)|null>}){
+export default function DirectorTimetableModalWorkspace({escolaId,closeGuardRef,advancedHref}:{escolaId:string;advancedHref?:string;closeGuardRef:MutableRefObject<(()=>boolean)|null>}){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [error,setError]=useState<string|null>(null);
  const [loading,setLoading]=useState(true);
@@ -30,5 +31,8 @@ export default function DirectorTimetableModalWorkspace({escolaId,closeGuardRef}
   <h3 className="text-base font-semibold">{turma.nome??turma.turma_nome??"Turma"}</h3>
   <DirectorTimetableEditor key={snapshot.year.id+":"+turma.id} schoolId={escolaId} yearId={snapshot.year.id} turmaId={turma.id} closeGuardRef={closeGuardRef} onSaved={reload} initialOpen/>
  </div>;
- return <HorariosWorkspace turmas={snapshot?.items??[]} loading={loading} error={error} onRefresh={reload} onOpen={setSelected}/>;
+ return <div className="space-y-4">
+  {advancedHref && <Link href={advancedHref} className="inline-flex rounded-xl border border-border px-3 py-2 text-sm font-medium">Configuração e ferramentas de horários</Link>}
+  <HorariosWorkspace turmas={snapshot?.items??[]} loading={loading} error={error} onRefresh={reload} onOpen={setSelected}/>
+ </div>;
 }
