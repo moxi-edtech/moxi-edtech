@@ -5,7 +5,8 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard,timetableSubjectColours} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions} from "../../src/components/escola/horarios/SchedulerBoard";
+import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
 const slots=[
@@ -83,4 +84,27 @@ test("shared board distinguishes disciplines consistently regardless of input or
  const board=pedagogicalSchedulerAdapter(slots,lessons);
  const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-white",temposTotal:s.carga,temposAlocados:0}))}/>);
  for(const colour of timetableSubjectColours(subjects.map(s=>s.id)).values())assert.ok(markup.includes(colour));
+});
+
+test("shared generation replaces only the local proposal and preserves returned resources",async t=>{
+ const request={schoolId:"school",turmaId:"class",slotLookup:{"Segunda-tempo-1":"a"},subjectIds:["math"]};
+ const lesson={slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:"room"};
+ let sent:Record<string,unknown>|null=null;
+ const mockFetch=t.mock.method(globalThis,"fetch",async (_url:RequestInfo|URL,init?:RequestInit)=>{
+  sent=JSON.parse(String(init?.body));return new Response(JSON.stringify({ok:true,assignments:[lesson],unmet:[]}));
+ });
+ const proposal=await generateTimetableDraft(request);
+ assert.deepEqual(proposal.items,[lesson]);
+ assert.deepEqual(proposal.grid,{"Segunda-tempo-1":"math"});
+ assert.deepEqual(sent,{turma_id:"class",strategy:"v1",overwrite_unlocked:false,current_items:[],dry_run:true});
+ mockFetch.mock.mockImplementation(async()=>new Response(JSON.stringify({ok:true,assignments:[lesson,lesson],unmet:[]})));
+ await assert.rejects(()=>generateTimetableDraft(request),/tempos ou disciplinas inválidos/);
+ mockFetch.mock.mockImplementation(async()=>new Response(JSON.stringify({ok:false,error:"Sem permissão"}),{status:403}));
+ await assert.rejects(()=>generateTimetableDraft(request),/Sem permissão/);
+});
+test("shared toolbar exposes only explicitly provided actions",()=>{
+ const readOnly=renderToStaticMarkup(<TimetableEditorActions/>);
+ assert.doesNotMatch(readOnly,/Gerar horário automático|Guardar rascunho|Publicar horário/);
+ const editable=renderToStaticMarkup(<TimetableEditorActions onGenerate={()=>{}} onSave={()=>{}} onPublish={()=>{}} canPublish={true}/>);
+ assert.match(editable,/Gerar horário automático/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
 });
