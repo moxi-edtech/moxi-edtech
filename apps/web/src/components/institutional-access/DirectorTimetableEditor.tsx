@@ -1,14 +1,15 @@
 "use client";
 
 import {useEffect,useRef,useState,type MutableRefObject} from "react";
-import {CalendarDays,Check,Save,RefreshCw} from "lucide-react";
-import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
+import {CalendarDays,RefreshCw} from "lucide-react";
+import {SchedulerBoard,TimetableEditorActions} from "@/components/escola/horarios/SchedulerBoard";
+import {generateTimetableDraft,regenerateConfirmation} from "@/lib/horarios/generate-timetable-draft";
+import {useConfirm} from "@/components/feedback/FeedbackSystem";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalSlot as Slot,type PedagogicalSubject as Subject,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 
 type Snapshot={revision:string;official_id:string|null;draft_id:string|null;slots:Slot[];subjects:Subject[];rooms:{id:string;nome:string}[];items:Lesson[]};
 const days:Record<number,string>={1:"Segunda-feira",2:"Terça-feira",3:"Quarta-feira",4:"Quinta-feira",5:"Sexta-feira",6:"Sábado",7:"Domingo"};
 const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
-const primary="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white hover:brightness-95 disabled:opacity-50";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
 
 export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>}){
@@ -16,6 +17,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [items,setItems]=useState<Lesson[]>([]);
  const [busy,setBusy]=useState(false);
+ const [generating,setGenerating]=useState(false);
+ const [publishing,setPublishing]=useState(false);
+ const confirm=useConfirm();
  const [message,setMessage]=useState("");
  const [failed,setFailed]=useState(false);
  const [stale,setStale]=useState(false);
@@ -49,11 +53,27 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const subjects=new Map(snapshot?.subjects.map(s=>[s.id,s])??[]);
  const unavailable=!!snapshot&&items.some(i=>!snapshot.slots.some(s=>s.id===i.slot_id)||!subjects.has(i.disciplina_id));
  const board=snapshot?pedagogicalSchedulerAdapter(snapshot.slots,items):null;
+ async function generate(){
+   if(lock.current||!snapshot||!board||stale||unavailable||!snapshot.slots.length||!snapshot.subjects.length)return;
+   lock.current=true;setBusy(true);setGenerating(true);
+   try{
+     if(items.length&&!(await confirm(regenerateConfirmation)))return;
+     const proposal=await generateTimetableDraft({schoolId,turmaId,slotLookup:board.slotLookup,subjectIds:snapshot.subjects.map(s=>s.id)});
+     setFailed(false);
+     if(!proposal.items.length){setMessage("Não foi encontrada uma distribuição. O quadro anterior foi mantido.");return;}
+     const roomIds=new Set(snapshot.rooms.map(room=>room.id));
+     if(proposal.items.some(item=>item.sala_id&&!roomIds.has(item.sala_id)))throw new Error("A proposta contém uma sala não disponível. O quadro anterior foi mantido.");
+     setItems(proposal.items);setDirty(true);
+     setMessage(proposal.unmet.length?"Horário gerado com pendências: "+proposal.detail:proposal.items.length+" tempo(s) gerado(s). Reveja e publique quando estiver pronto.");
+   }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível gerar o horário.");}
+   finally{lock.current=false;setBusy(false);setGenerating(false);}
+ }
  async function save(publish:boolean){
    if(lock.current||!snapshot||stale||unavailable||publish&&!items.length)return;
-   if(publish&&!window.confirm(snapshot.official_id?"Publicar a nova versão e arquivar o horário oficial anterior?":"Publicar o horário desta turma?"))return;
-   lock.current=true;setBusy(true);setMessage("");setFailed(false);
+   lock.current=true;setBusy(true);setPublishing(publish);
    try{
+     if(publish&&!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível nos portais.",confirmLabel:"Publicar horário"})))return;
+     setMessage("");setFailed(false);
      const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({turma_id:turmaId,ano_letivo_id:yearId,expected_revision:snapshot.revision,items,mode:publish?"publish":"draft"})});
      const body=await response.json();
      if(!response.ok||body.ok!==true||!body.data||typeof body.data.revision!=="string"||!Array.isArray(body.data.items)){
@@ -63,7 +83,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      setSnapshot(old=>old?{...old,revision:body.data.revision,official_id:body.data.official_id,draft_id:body.data.draft_id,items:body.data.items}:null);
      setItems(body.data.items);setDirty(false);setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();
    }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível guardar.");}
-   finally{lock.current=false;setBusy(false);}
+   finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
  return <section className="space-y-3 rounded-xl border border-border p-3">
    <div className="flex flex-wrap items-center justify-between gap-2">
@@ -92,10 +112,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          })}</div>
        </details>}
        <details className="text-sm"><summary className="cursor-pointer font-medium">Distribuição da carga lectiva</summary><div className="mt-2 space-y-1">{snapshot.subjects.map(s=><p key={s.id}>{s.nome}: {items.filter(i=>i.disciplina_id===s.id).length} / {s.carga??"—"} tempos</p>)}</div></details>
-       <div className="flex flex-wrap gap-2">
-         <button type="button" disabled={busy||stale||unavailable||!dirty} className={secondary} onClick={()=>void save(false)}><Save size={16}/>Guardar rascunho</button>
-         <button type="button" disabled={busy||stale||unavailable||!items.length} className={primary} onClick={()=>void save(true)}><Check size={16}/>{snapshot.official_id?"Republicar horário":"Publicar horário"}</button>
-       </div>
+       <TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable} generating={generating} publishing={publishing} canSave={dirty} canPublish={items.length>0} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/>
      </>}
      <button type="button" disabled={busy} className={secondary} onClick={()=>{if(!dirty||window.confirm("Descartar alterações locais e recarregar?"))void load();}}><RefreshCw size={16}/>Actualizar quadro</button>
    </>}
