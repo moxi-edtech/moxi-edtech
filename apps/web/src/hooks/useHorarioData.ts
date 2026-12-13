@@ -287,6 +287,7 @@ export function useHorarioTurmaData({
   slotLookup,
   refreshToken,
   revisionSnapshot,
+  recoveredGrid,
 }: {
   escolaId?: string;
   turmaId?: string | null;
@@ -294,6 +295,7 @@ export function useHorarioTurmaData({
   slotLookup: Record<string, string>;
   refreshToken?: number;
   revisionSnapshot?: TimetableEditorSnapshot | null;
+  recoveredGrid?: {revision:string;nonce:number;grid:Record<string,string|null>} | null;
 }) {
   const revisionMode=revisionSnapshot!==undefined;
   // Separate read lifecycles: a version or slot-map change must not reload subjects.
@@ -381,23 +383,25 @@ export function useHorarioTurmaData({
     const allowed = new Set(currentSubjects.aulas.map(aula => aula.id));
     return currentQuadro.items.some(item => !allowed.has(item.disciplina_id));
   }, [currentSubjects, currentQuadro]);
+  const recovery=revisionMode&&recoveredGrid&&recoveredGrid.revision===revisionSnapshot?.revision&&currentSubjects&&Object.entries(recoveredGrid.grid).every(([key,id])=>!id||(!!slotLookup[key]&&currentSubjects.aulas.some(aula=>aula.id===id)))?recoveredGrid:null;
   const loading = disciplinasLoading || quadroLoading;
   const error = currentSubjects?.error || currentQuadro?.error ||
-    (!loading && (mapped.unmapped || missingDiscipline) ? "O horário contém aulas fora dos tempos ou disciplinas carregados. Reveja a turma." : null);
+    (!loading && (mapped.unmapped || missingDiscipline) && !recovery ? "O horário contém aulas fora dos tempos ou disciplinas carregados. Reveja a turma." : null);
   // Local edits are bound to the exact version, refresh and slot map. Recomputing
   // the slot map does not trigger another network request.
-  const editScope = JSON.stringify([quadroKey, slotLookup]);
+  const editScope = JSON.stringify([quadroKey, slotLookup, recovery?.nonce??null]);
   const editGeneration = useReadGeneration(editScope);
   const editKey = JSON.stringify([editScope, editGeneration]);
   const [edited, setEdited] = useState<{ key: string; grid: Record<string,string|null> } | null>(null);
-  const grid = edited?.key === editKey ? edited.grid : mapped.grid;
+  const displayGrid=recovery?.grid??mapped.grid;
+  const grid = edited?.key === editKey ? edited.grid : displayGrid;
   const setAulas = (updater: (prev: SchedulerAula[]) => SchedulerAula[]) => {
     if(revisionMode)return; // The shared reader is refreshed after confirmed metadata changes.
     setSubjects(prev => prev?.key === subjectKey && !prev.error ? { ...prev, aulas: updater(prev.aulas) } : prev);
   };
   const setGrid = (updater: Record<string,string|null> | ((prev: Record<string,string|null>) => Record<string,string|null>)) => {
     if (!currentSubjects || !currentQuadro || loading || error) return;
-    setEdited(prev => ({ key: editKey, grid: typeof updater === "function" ? updater(prev?.key === editKey ? prev.grid : mapped.grid) : updater }));
+    setEdited(prev => ({ key: editKey, grid: typeof updater === "function" ? updater(prev?.key === editKey ? prev.grid : displayGrid) : updater }));
   };
   return { aulas, grid, existingAssignments: currentQuadro?.items ?? [], loading, quadroLoading, disciplinasLoading, disciplinasError: currentSubjects?.error ?? null, error, setAulas, setGrid };
 }
