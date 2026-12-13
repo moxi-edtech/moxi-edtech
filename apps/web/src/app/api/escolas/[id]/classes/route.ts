@@ -1,3 +1,6 @@
+import { classDefinitionBatchSchema } from "@/lib/academico/class-definition-batch";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import { academicReadError } from "@/lib/academic-year/read-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -336,5 +339,39 @@ export async function POST(
       },
       { status: 500 }
     );
+  }
+}
+
+// PATCH: one authenticated, atomic class-definition batch for the exact DP role.
+// The approved writer rechecks institutional/polo scope, CAS and references in SQL.
+export async function PATCH(req:NextRequest,context:{params:Promise<{id:string}>}){
+  const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
+  try{
+    const {id:school}=await context.params;
+    if(!z.string().uuid().safeParse(school).success)return reply({ok:false,error:"Escola inválida."},400);
+    const db=await createRouteClient();
+    const {data:auth,error:authError}=await db.auth.getUser();
+    if(authError||!auth?.user)return reply({ok:false,error:"Sessão expirada."},401);
+    const schoolId=await resolveEscolaIdForUser(db as any,auth.user.id,school);
+    if(schoolId!==school)return reply({ok:false,error:"Sem permissão."},403);
+    const authority=await readInstitutionalAuthority(db as any,schoolId,auth.user.id);
+    if(!canUsePedagogicalClassDefinitions(authority))return reply({ok:false,error:"Edição de classes indisponível."},403);
+    const parsed=classDefinitionBatchSchema.safeParse(await req.json().catch(()=>null));
+    if(!parsed.success)return reply({ok:false,error:parsed.error.issues[0]?.message||"Dados inválidos."},400);
+    const {data,error}=await db.rpc("klasse_pedagogical_class_definitions_save_v1" as never,{
+      p_school:schoolId,p_course:parsed.data.curso_id,p_rows:parsed.data.rows,
+    } as never);
+    if(error){
+      if(error.code==="42501")return reply({ok:false,error:"Sem permissão para alterar a estrutura da escola."},403);
+      if(error.code==="PT409"||error.code==="23505"||error.code==="40001")return reply({ok:false,error:"As classes foram alteradas ou já têm vínculos. Actualize a listagem."},409);
+      if(error.code==="22023"||error.code==="22P02"||error.code==="23514")return reply({ok:false,error:"Classe ou turno inválido para o curso."},400);
+      return reply({ok:false,error:"Não foi possível confirmar a gravação."},503);
+    }
+    const result=data as unknown as {ok?:boolean;data?:unknown[]}|null;
+    if(result?.ok!==true||!Array.isArray(result.data)||result.data.length!==parsed.data.rows.length)
+      return reply({ok:false,error:"Não foi possível confirmar a gravação."},503);
+    return reply(result);
+  }catch{
+    return reply({ok:false,error:"Não foi possível confirmar a gravação."},503);
   }
 }

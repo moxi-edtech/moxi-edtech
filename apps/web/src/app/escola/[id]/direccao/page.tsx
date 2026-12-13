@@ -1,3 +1,4 @@
+import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import Link from "next/link";
 import NextYearClassPlan from "@/components/escola-admin/NextYearClassPlan";
 import OperacoesAcademicasPage from "@/app/secretaria/(portal-secretaria)/operacoes-academicas/page";
@@ -182,7 +183,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
-        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
+        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>
           <p className="text-sm text-muted-foreground">A consulta académica de alunos está temporariamente indisponível.</p>
