@@ -60,3 +60,11 @@ PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/s
 "${sql[@]}" -c "INSERT INTO auth.sessions VALUES ('11000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001')"
 PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/supabase/ops/tests/pedagogical_course_install_concurrency.py"
 "${sql[@]}" -c "DO \$\$ BEGIN IF (SELECT count(*) FROM public.cursos WHERE curriculum_key='test_offering_race')<>1 OR (SELECT count(*) FROM public.school_education_offerings o JOIN public.cursos c ON c.id=o.course_id WHERE c.curriculum_key='test_offering_race')<>1 OR (SELECT count(*) FROM public.audit_logs WHERE action='PEDAGOGICAL_COURSE_INSTALLED')<>2 THEN RAISE EXCEPTION 'installer race completeness/audit mismatch'; END IF; END \$\$;"
+
+# Approved 7067 candidate, forward-only after 0667, in this private cluster.
+# No hosted changes. Verify exact baseline, denial, atomic installation and
+# revocation while waiting for the canonical lock.
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_course_install_polo_fixture.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_course_install_polo_scope.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_course_install_polo_assertions.sql"
+PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/supabase/ops/tests/pedagogical_course_install_polo_revocation.py"
