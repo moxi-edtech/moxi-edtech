@@ -118,7 +118,7 @@ export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProp
         );
         return;
       }
-      success(`${actionLabel(action)} executado com sucesso.`);
+      success(action === "submeter" ? "Submissão autorizada. Envio à AGT ainda não confirmado." : `${actionLabel(action)} executado com sucesso.`);
     } catch (err: any) {
       error(`Erro ao ${action}`, err.message || "Erro inesperado.");
     } finally {
@@ -223,7 +223,7 @@ export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProp
               onClick={() => setAction("submeter")}
               size="sm"
             >
-              <Send className="h-3.5 w-3.5" /> Submeter
+              <Send className="h-3.5 w-3.5" /> Autorizar submissão
             </Button>
             <Button
               type="button"

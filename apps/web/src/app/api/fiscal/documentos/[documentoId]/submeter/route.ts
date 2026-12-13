@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { recordAuditServer } from "@/lib/audit";
 import {
   fiscalDocumentoActionSchema,
   type FiscalDocumentoActionInput,
@@ -9,7 +8,7 @@ import {
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { requireFiscalAccessByCompanyOrSchool } from "@/lib/server/fiscalAccess";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import type { Database, Json } from "~types/supabase";
+import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -103,7 +102,6 @@ export async function POST(
     }
 
     const escolaId = await resolveEscolaIdForUser(supabase, user.id);
-    const auditEscolaId = escolaId;
     const access = await requireFiscalAccessByCompanyOrSchool({
       supabase,
       userId: user.id,
@@ -118,24 +116,18 @@ export async function POST(
       });
     }
 
-    const payload: Database["public"]["Tables"]["fiscal_documentos_eventos"]["Insert"] = {
-      empresa_id: documento.empresa_id,
-      documento_id: documento.id,
-      tipo_evento: "SUBMETIDO",
-      created_by: user.id,
-      payload: {
-        motivo: body.motivo,
-        metadata: body.metadata ?? {},
-        status_documento: documento.status,
-      } as Json,
-    };
+    type SubmissionAuthorization = { id: string; documento_id: string; tipo_evento: "SUBMISSAO_AUTORIZADA"; transmission_status: "not_confirmed" };
+    const authorize = supabase.rpc.bind(supabase) as unknown as (
+      name: "fiscal_autorizar_submissao_sod",
+      args: { p_documento_id: string; p_empresa_id: string; p_motivo: string }
+    ) => Promise<{ data: SubmissionAuthorization | null; error: { code?: string; message?: string } | null }>;
+    const { data: event, error: eventError } = await authorize("fiscal_autorizar_submissao_sod", {
+      p_documento_id: documento.id, p_empresa_id: documento.empresa_id, p_motivo: body.motivo,
+    });
 
-    const { data: event, error: eventError } = await supabase
-      .from("fiscal_documentos_eventos")
-      .insert(payload)
-      .select("id, documento_id, tipo_evento, created_at")
-      .single();
-
+    if (eventError?.code === "42501") return jsonError(403, "FISCAL_SUBMISSION_FORBIDDEN", "A autorização exige um responsável diferente do emissor, com acesso fiscal válido.", { request_id: requestId });
+    if (eventError?.code === "23505") return jsonError(409, "FISCAL_SUBMISSION_ALREADY_RECORDED", "Já existe um registo de submissão para este documento.", { request_id: requestId });
+    if (eventError?.code === "23514") return jsonError(409, "FISCAL_SUBMISSION_STATE_INVALID", "O documento não pode ser autorizado neste estado.", { request_id: requestId });
     if (eventError || !event) {
       return jsonError(
         500,
@@ -145,27 +137,13 @@ export async function POST(
       );
     }
 
-    if (auditEscolaId) {
-      recordAuditServer({
-        escolaId: auditEscolaId,
-        portal: "financeiro",
-        acao: "FISCAL_DOCUMENTO_SUBMETIDO",
-        entity: "fiscal_documentos_eventos",
-        entityId: event.id,
-        details: {
-          request_id: requestId,
-          documento_id: documento.id,
-          empresa_id: documento.empresa_id,
-          motivo: body.motivo,
-          tipo_evento: event.tipo_evento,
-        },
-      }).catch(() => null);
-    }
-
+    // The immutable fiscal event is the transactionally persisted audit.
+    // This endpoint does not transmit a document or receive an AGT receipt.
     return NextResponse.json(
       {
         ok: true,
         data: event,
+        transmission_status: "not_confirmed",
         request_id: requestId,
       },
       { status: 201 }

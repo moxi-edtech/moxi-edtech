@@ -10,6 +10,7 @@ on:
       - 'supabase/ops/tests/manual_receiving_installed_*.sql'
       - 'supabase/ops/candidates/identity_payment_separation.sql'
       - 'supabase/ops/tests/identity_payment_separation*.sql'
+      - 'supabase/ops/tests/identity_financial_alternatives*.sql'
       - 'supabase/ops/tests/manual_receiving_hash_concurrency.sh'
       - 'apps/web/src/features/financeiro/actions.ts'
       - '.github/workflows/manual-receiving-incremental.yml'
@@ -99,5 +100,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_bootstrap.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280109000000_manual_payment_receiving_v2.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_payment_separation_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_financial_alternatives_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_payment_separation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_payment_separation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_financial_alternatives.sql

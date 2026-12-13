@@ -77,6 +77,15 @@ DO $$ BEGIN
   RAISE EXCEPTION 'REASONLESS_REJECTION_ALLOWED';
  EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_REJECTION_REASON_REQUIRED' THEN RAISE; END IF; END;
 END $$;
+SELECT set_config('fixture.fail_audit','yes',true);
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'AUDIT_FAILURE_DID_NOT_ROLL_BACK';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'FIXTURE_AUDIT_FAILURE' THEN RAISE; END IF; END;
+ IF NOT EXISTS(SELECT 1 FROM public.servico_pedidos WHERE id='50000000-0000-0000-0000-000000000001' AND status='blocked') THEN RAISE EXCEPTION 'DECISION_SURVIVED_AUDIT_FAILURE'; END IF;
+END $$;
+SELECT set_config('fixture.fail_audit','no',true);
 UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
 UPDATE public.servico_pedidos SET status='canceled',reason_code='SECRETARIA_DIGITAL_REJECTED',reason_detail='Motivo' WHERE id='50000000-0000-0000-0000-000000000002';
 DO $$ BEGIN
@@ -89,6 +98,7 @@ END $$;
 UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000004';
 RESET ROLE;
 DO $$ BEGIN
+ IF (SELECT count(*) FROM public.test_document_decisions WHERE actor_id='10000000-0000-0000-0000-000000000003')<>2 OR (SELECT count(*) FROM public.test_document_decisions)<>2 THEN RAISE EXCEPTION 'AUDIT_COUNT_OR_ACTOR_WRONG'; END IF;
  IF (SELECT count(*) FROM public.servico_pedidos WHERE status='granted')<>3 THEN RAISE EXCEPTION 'APPROVAL_OR_OUT_OF_SCOPE_FAILED'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.servico_pedidos WHERE status='canceled' AND reason_detail='Motivo') THEN RAISE EXCEPTION 'REJECTION_FAILED'; END IF;
 END $$;

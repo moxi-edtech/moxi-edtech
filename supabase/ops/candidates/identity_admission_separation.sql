@@ -39,6 +39,11 @@ BEGIN
    END IF;
    IF v_actor IS NOT NULL AND public.klasse_auth_session_live() IS TRUE THEN
      NEW.approval_maker_ids:=ARRAY[v_actor];
+   ELSIF current_user='service_role' AND v_actor IS NULL
+     AND NEW.source='online' AND NEW.status IN ('submetida','lista_espera','pre_candidatura','rascunho') THEN
+     -- Verified transport, NOT verified person. Empty array means public
+     -- intake awaiting an authenticated institutional maker, never approval.
+     NEW.approval_maker_ids:=ARRAY[]::uuid[];
    END IF;
    RETURN NEW;
  END IF;
@@ -83,9 +88,16 @@ BEGIN
  END IF;
  -- All authenticated authors preparing or submitting the operation remain
  -- excluded. A staff edit cannot turn unknown origin into verified origin.
- IF v_material OR (NEW.status='submetida' AND OLD.status IS DISTINCT FROM NEW.status) THEN
+ IF v_material OR (NEW.status IN ('submetida','em_analise') AND OLD.status IS DISTINCT FROM NEW.status) THEN
    IF OLD.approval_maker_ids IS NOT NULL THEN
-     IF v_actor IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true THEN
+     IF cardinality(OLD.approval_maker_ids)=0 AND current_user='service_role'
+        AND v_actor IS NULL AND NEW.source='online' THEN
+       -- Public resubmission prior to institutional intake keeps empty origin.
+       RETURN NEW;
+     END IF;
+     IF v_actor IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
+       OR public.current_tenant_escola_id() IS DISTINCT FROM OLD.escola_id
+       OR public.user_has_role_in_school(OLD.escola_id,ARRAY['secretaria','diretor','admin','admin_escola','staff_admin','financeiro']) IS DISTINCT FROM true THEN
        RAISE EXCEPTION 'AUTH: SOD_PROVENANCE_UNVERIFIED' USING ERRCODE='42501';
      END IF;
      NEW.approval_maker_ids:=ARRAY(SELECT DISTINCT x FROM unnest(OLD.approval_maker_ids||ARRAY[v_actor]) x ORDER BY x);

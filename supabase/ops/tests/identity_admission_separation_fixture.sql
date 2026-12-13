@@ -247,3 +247,12 @@ BEGIN
 END;
 $$;
 GRANT EXECUTE ON FUNCTION public.admissao_submit(uuid,uuid,text), public.admissao_approve(uuid,uuid,text) TO authenticated;
+
+-- Same contract, stable synthetic price ID across preparation/finalization.
+CREATE OR REPLACE FUNCTION public.financeiro_resolver_preco_v1(uuid,integer,uuid,uuid)
+RETURNS TABLE(id uuid,curso_id uuid,classe_id uuid,valor_matricula numeric,valor_mensalidade numeric,dia_vencimento integer)
+LANGUAGE sql AS $$SELECT '70000000-0000-0000-0000-000000000001'::uuid,$3,$4,4000::numeric,30000::numeric,5$$;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+GRANT USAGE ON SCHEMA public,auth TO service_role;
+GRANT INSERT,SELECT ON public.candidaturas TO service_role;
+GRANT EXECUTE ON FUNCTION auth.uid(),public.klasse_auth_session_live() TO service_role;

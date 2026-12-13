@@ -5,6 +5,7 @@ SET LOCAL lock_timeout='5s';
 DO $$ BEGIN
  IF to_regprocedure('public.documentos_aprovacoes_pagina(uuid,integer,text)') IS NULL
  OR to_regprocedure('public.klasse_auth_session_live()') IS NULL
+ OR to_regprocedure('public.create_audit_event(uuid,text,text,text,jsonb,jsonb,text,jsonb)') IS NULL
  THEN RAISE EXCEPTION 'IDENTITY_SOD_REQUIRES_DOCUMENT_QUEUE'; END IF;
 END $$;
 ALTER TABLE public.servico_pedidos ADD COLUMN approval_maker_ids uuid[];
@@ -81,4 +82,22 @@ REVOKE ALL ON FUNCTION internal.guard_free_document_separation() FROM PUBLIC,ano
 CREATE TRIGGER zz_identity_free_document_separation
  BEFORE INSERT OR UPDATE OR DELETE ON public.servico_pedidos
  FOR EACH ROW EXECUTE FUNCTION internal.guard_free_document_separation();
+-- Use the existing audit writer in the same database transaction, including
+-- direct RLS-authorized updates. Audit failure aborts the decision.
+CREATE FUNCTION internal.audit_free_document_decision() RETURNS trigger
+LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+ IF OLD.status='blocked' AND OLD.approval_maker_ids IS NOT NULL
+ AND NEW.status IN ('granted','canceled') AND NEW.status IS DISTINCT FROM OLD.status THEN
+   PERFORM public.create_audit_event(OLD.escola_id,
+     CASE WHEN NEW.status='granted' THEN 'DOCUMENTO_GRATUITO_APROVADO' ELSE 'DOCUMENTO_GRATUITO_REJEITADO' END,
+     'servico_pedidos',OLD.id::text,jsonb_build_object('status',OLD.status),
+     jsonb_build_object('status',NEW.status),'secretaria',
+     jsonb_build_object('aluno_id',OLD.aluno_id,'servico_codigo',OLD.servico_codigo,'motivo',NEW.reason_detail));
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION internal.audit_free_document_decision() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_identity_free_document_audit AFTER UPDATE ON public.servico_pedidos
+ FOR EACH ROW EXECUTE FUNCTION internal.audit_free_document_decision();
 COMMIT;
