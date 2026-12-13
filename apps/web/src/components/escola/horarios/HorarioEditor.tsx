@@ -145,6 +145,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const generatedResources = useRef<GeneratedResources>({scope:"",rows:new Map()});
   const [autoProposalSummary, setAutoProposalSummary] = useState<{ filled: number; total: number; unmet: number } | null>(null);
   const [turmaRefreshToken, setTurmaRefreshToken] = useState(0);
+  const regenerateAfterRefresh=useRef<{scope:string;after:number}|null>(null);
   const [adjustingSlots, setAdjustingSlots] = useState(false);
   const [generatingContraturno, setGeneratingContraturno] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -808,6 +809,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setAutoDraftDirty(false); setValidated(false); setUndoStack([]); setRedoStack([]); setImportOpen(false); setCopyOpen(false);  setHistoryOpen(false); setVersionHistory([]); setCurriculoModalOpen(false);
     generatedResources.current={scope:"",rows:new Map()};
     setAutoProposalSummary(null); setConflictSlots({}); setConflictReasons({}); setSaveError(null);
+    regenerateAfterRefresh.current=null;
     setVersion(null); setRevisionState(null); setRevisionStale(false); setRecoveredGrid(null); setPending([]); setGenerationIssue(null); setHasSavedDraft(false); setVersionError(null); setHorarioStatus("sem_horario");
     if (nextTurmaId && !turmaId) editorTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (embedded && nextTurmaId === null) { onClose?.(); return; }
@@ -1137,7 +1139,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
 
   const handleAutoConfigurar = async (options?: { rerunAutoComplete?: boolean }) => {
-    if (!escolaId || !turmaId) return;
+    if (!escolaId || !turmaId || autoConfiguring || recovering) return;
+    if(autoDraftDirty){warning("Guarde a edição antes de configurar as cargas.");return;}
     setAutoConfiguring(true);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/horarios/cargas/auto`, {
@@ -1151,14 +1154,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         if (selectedTurma?.curso_id) {
           await loadCurriculoDisciplinas(selectedTurma.curso_id, { force: true }).catch(() => null);
         }
+        if(options?.rerunAutoComplete&&Number(json?.data?.updated??0)>0)regenerateAfterRefresh.current={scope:versionScope,after:turmaRefreshToken};
         refreshTurmaData();
-        if (options?.rerunAutoComplete) {
-          success("Referências actualizadas","Gere o horário quando o quadro actualizado estiver disponível.");
-        }
       } else {
         error(json?.error || "Falha ao configurar cargas");
       }
-    } finally {
+    } catch(err){error(err instanceof Error?err.message:"Não foi possível configurar as cargas.");}
+    finally {
       setAutoConfiguring(false);
     }
   };
@@ -1302,6 +1304,15 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       setAutoScheduling(false);
     }
   };
+
+  useEffect(()=>{
+    const request=regenerateAfterRefresh.current;
+    if(!request)return;
+    if(request.scope!==versionScope||versionError||turmaError){regenerateAfterRefresh.current=null;return;}
+    if(turmaRefreshToken<=request.after||!versionReady||isLoading||autoConfiguring||autoScheduling||recovering)return;
+    regenerateAfterRefresh.current=null;
+    void handleAutoCompletar();
+  },[versionScope,turmaRefreshToken,versionReady,isLoading,autoConfiguring,autoScheduling,recovering,versionError,turmaError]);
 
   const handleAssignProfessor = async (aula: (typeof aulas)[number], professorUserId: string) => {
     if (!turmaId || saving || publishing || validating || autoScheduling) return false;
@@ -1499,6 +1510,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       return;
     }
 
+    if(autoDraftDirty){warning("Guarde a edição antes de alterar a referência curricular.");return;}
+    if(!selectedTurma?.classe_id){error("Não foi possível identificar a classe.");return;}
     await handleSaveCurriculoDisciplina({
       id: target.id,
       nome: target.nome,
@@ -1518,13 +1531,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       programa_texto: null,
       periodos_ativos: target.periodos_ativos?.length ? target.periodos_ativos : [1, 2, 3],
       periodo_mode: target.periodos_ativos?.length ? "custom" : "ano",
-      class_ids: target.class_ids ?? [],
-      apply_scope: "all",
+      class_ids: selectedTurma?.classe_id?[selectedTurma.classe_id]:[],
+      apply_scope: "selected",
     });
-    if (options?.rerunAutoComplete) {
-      // The updated curriculum must be read before generating again.
-      success("Referências actualizadas","Gere o horário depois de actualizar o quadro.");
-    }
+    // The edited curriculum must be published before generating against it.
   };
 
   const editorBody=turmaId?<>{/* Shared timetable body; no second main dialog in Sistema. */}
