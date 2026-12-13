@@ -221,28 +221,31 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
       <ModalShell
         open={aberto === "aulas"}
         onClose={fechar}
-        title="Aulas de hoje"
-        description="Acompanhamento académico do dia em tempo real"
+        title="Acompanhamento diário"
+        size="wide"
+        description="Horário publicado, execução e registos de frequência"
       >
-        {aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} pollOnly={academicOnly} />}
+        {aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} />}
       </ModalShell>
 
       <ModalShell
         open={aberto === "planos"}
         onClose={fechar}
         title="Revisão de planos de aula"
+        size="wide"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
+        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
         open={aberto === "reabertura"}
         onClose={fechar}
         title="Reabertura de notas"
+        size="wide"
         description="Pedidos de professores a aguardar decisão"
       >
-        {aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />}
+        {aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell

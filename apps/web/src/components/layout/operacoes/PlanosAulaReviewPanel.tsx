@@ -1,57 +1,121 @@
 "use client";
 
 import { academicDecisionQuery } from "@/lib/portal-actions/academic";
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckCircle2, ChevronLeft, Eye, RefreshCw, RotateCcw } from "lucide-react";
 
-type ReviewPlan = { id: string; data: string; status: string; tema: string; objetivos: string | null; returned_reason: string | null };
+import LessonPlanDocument, {type LessonPlanDocumentData,lessonPlanStatus as statusLabels,formatLessonPlanDate as formatDate} from "./LessonPlanDocument";
+type ReviewPlan = LessonPlanDocumentData & {can_review:boolean};
+const buttonClass="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
+type Props={escolaId?:string;userId?:string;pendingOnly?:boolean;requestId?:string};
 
-export default function PlanosAulaReviewPanel({ escolaId, userId, pendingOnly = false, requestId }: { escolaId?: string; userId?: string; pendingOnly?: boolean; requestId?: string } = {}) {
-  const scopeQuery = academicDecisionQuery(escolaId, userId, pendingOnly).toString();
-  const [items, setItems] = useState<ReviewPlan[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [returningId, setReturningId] = useState<string | null>(null);
-  const [actingId, setActingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const readQuery = new URLSearchParams(scopeQuery);
-      if (requestId) readQuery.set("requestId", requestId);
-      const response = await fetch(`/api/secretaria/planos-aula?${readQuery}`, { cache: "no-store" });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível carregar os planos.");
-      setItems(payload.items ?? []);
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
-    finally { setLoading(false); }
-  }, [scopeQuery, requestId]);
-  useEffect(() => {
+export default function PlanosAulaReviewPanel(props:Props={}) {
+  return <ScopedReview key={JSON.stringify([props.escolaId,props.userId,props.pendingOnly,props.requestId])} {...props}/>;
+}
+function ScopedReview({escolaId,userId,pendingOnly=false,requestId}:Props) {
+  const scopeQuery=academicDecisionQuery(escolaId,userId,pendingOnly).toString();
+  const [items,setItems]=useState<ReviewPlan[]>([]);
+  const [total,setTotal]=useState(0);
+  const [page,setPage]=useState(1);
+  const [next,setNext]=useState(false);
+  const [status,setStatus]=useState("enviado");
+  const [detail,setDetail]=useState<ReviewPlan|null>(null);
+  const [selected,setSelected]=useState<string|null>(requestId??null);
+  const [message,setMessage]=useState<string|null>(null);
+  const [loadError,setLoadError]=useState<string|null>(null);
+  const [detailError,setDetailError]=useState<string|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [detailLoading,setDetailLoading]=useState(false);
+  const [acting,setActing]=useState(false);
+  const [returning,setReturning]=useState(false);
+  const [reason,setReason]=useState("");
+  const [retry,setRetry]=useState(0);
+  const writeLock=useRef(false);
+  const listRequest=useRef<AbortController|null>(null);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const load=useCallback(async()=>{
+    listRequest.current?.abort();
+    const controller=new AbortController();listRequest.current=controller;
+    const timeout=window.setTimeout(()=>controller.abort(),15000);
+    setLoading(true);setLoadError(null);
+    try{
+      const params=new URLSearchParams(scopeQuery);params.set("page",String(page));params.set("status",status);
+      const response=await fetch("/api/secretaria/planos-aula?"+params,{cache:"no-store",signal:controller.signal});
+      const payload=await response.json();
+      if(!response.ok||!payload.ok||!Array.isArray(payload.items)||!Number.isSafeInteger(payload.total))throw new Error(payload.error??"Planos indisponíveis.");
+      if(listRequest.current!==controller||controller.signal.aborted)return;
+      if(page>1&&!payload.items.length){setPage(p=>Math.max(1,p-1));return;}
+      setItems(payload.items);setTotal(payload.total);setNext(payload.page?.nextOffset!=null);
+    }catch(cause){if(listRequest.current===controller){setItems([]);setLoadError(controller.signal.aborted?"A consulta excedeu o tempo limite.":cause instanceof Error?cause.message:"Consulta indisponível.");}}
+    finally{window.clearTimeout(timeout);if(listRequest.current===controller){listRequest.current=null;setLoading(false);}}
+  },[scopeQuery,page,status]);
+  useEffect(()=>{
+    if(selected)return;
     void load();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      void load();
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
-  const review = async (id: string, status: "aprovado" | "devolvido") => {
-    if (actingId) return;
-    const reviewReason = status === "devolvido" ? reason.trim() : null;
-    if (status === "devolvido" && !reviewReason) { setMessage("Informe o motivo da devolução."); return; }
-    setActingId(id);
-    try {
-    const response = await fetch(`/api/secretaria/planos-aula?id=${encodeURIComponent(id)}${scopeQuery ? `&${scopeQuery}` : ""}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, returned_reason: reviewReason }) });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload?.ok) { setMessage(payload?.error ?? "Não foi possível atualizar o plano."); return; }
-    setMessage(status === "aprovado" ? "Plano aprovado." : "Plano devolvido para ajustes."); setReturningId(null); setReason(""); await load();
-    window.dispatchEvent(new Event("klasse:plano-aula-atualizado"));
-    } catch { setMessage("Não foi possível atualizar o plano."); } finally { setActingId(null); }
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible"&&!writeLock.current&&!listRequest.current)void load();},120000);
+    return()=>{window.clearInterval(timer);const old=listRequest.current;listRequest.current=null;old?.abort();};
+  },[load,selected]);
+  useEffect(()=>{
+    if(!selected)return;
+    const controller=new AbortController();let active=true;
+    const timeout=window.setTimeout(()=>controller.abort(),15000);
+    setDetail(null);setDetailError(null);setDetailLoading(true);
+    const params=new URLSearchParams(scopeQuery);params.set("requestId",selected);params.set("detail","1");
+    void(async()=>{
+      try{
+        const response=await fetch("/api/secretaria/planos-aula?"+params,{cache:"no-store",signal:controller.signal});
+        const payload=await response.json();
+        if(!response.ok||!payload.ok||payload.items?.length!==1||payload.items[0].id!==selected)throw new Error(payload.error??"Plano indisponível.");
+        if(active&&!controller.signal.aborted)setDetail(payload.items[0]);
+      }catch(cause){if(active)setDetailError(controller.signal.aborted?"A consulta excedeu o tempo limite.":cause instanceof Error?cause.message:"Plano indisponível.");}
+      finally{window.clearTimeout(timeout);if(active)setDetailLoading(false);}
+    })();
+    return()=>{active=false;controller.abort();window.clearTimeout(timeout);};
+  },[scopeQuery,selected,retry]);
+  const open=(id:string)=>{setMessage(null);setReturning(false);setReason("");setDetail(null);setSelected(id);};
+  const back=()=>{if(writeLock.current)return;setSelected(null);setDetail(null);setReturning(false);setReason("");setDetailError(null);};
+  const review=async(decision:"aprovado"|"devolvido")=>{
+    if(!detail||!detail.can_review||detail.status!=="enviado"||writeLock.current)return;
+    const reviewReason=decision==="devolvido"?reason.trim():null;
+    if(decision==="devolvido"&&!reviewReason){setMessage("Informe o motivo da devolução.");return;}
+    writeLock.current=true;setActing(true);setMessage(null);
+    try{
+      const params=new URLSearchParams(scopeQuery);params.set("id",detail.id);
+      const response=await fetch("/api/secretaria/planos-aula?"+params,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:decision,returned_reason:reviewReason,expected_updated_at:detail.updated_at})});
+      const payload=await response.json().catch(()=>null);
+      if(!mounted.current)return;
+      if(!response.ok||!payload?.ok){
+        setMessage(payload?.error??"Não foi possível confirmar a decisão.");
+        if(response.status===409){setDetail(null);setReturning(false);setRetry(v=>v+1);}
+        return;
+      }
+      setMessage(decision==="aprovado"?"Plano aprovado.":"Plano devolvido para ajustes.");
+      setDetail(prev=>prev?{...prev,...payload.item,can_review:false}:prev);
+      setReturning(false);setReason("");
+      window.dispatchEvent(new Event("klasse:plano-aula-atualizado"));
+    }catch{if(mounted.current){setMessage("Não foi possível confirmar a decisão. Consulte novamente o plano.");setDetail(null);setRetry(v=>v+1);}}
+    finally{writeLock.current=false;if(mounted.current)setActing(false);}
   };
-  if (loading) return <section className="space-y-3"><div className="h-5 w-56 animate-pulse rounded bg-muted" /><div className="h-12 animate-pulse rounded-xl bg-muted" /></section>;
-  if (loadError) return <section className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><p className="font-black">Não foi possível carregar a revisão de planos.</p><p className="mt-1">{loadError}</p><button type="button" onClick={() => void load()} className="mt-3 rounded-lg bg-rose-700 px-3 py-2 text-xs font-black text-white">Tentar novamente</button></section>;
-  // Dentro do modal, o vazio precisa de se explicar — antes a secção desaparecia.
-  if (!items.length) return <p className="text-sm text-muted-foreground">Nenhum plano pendente de revisão neste momento.</p>;
-  // Título e descrição vivem no ModalShell — aqui fica só a lista e as acções.
-  return <section className="space-y-2"><div className="space-y-2">{items.map((item) => <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3"><div className="min-w-[180px] flex-1"><p className="font-bold text-foreground">{item.tema}</p><p className="text-xs text-muted-foreground">{item.data} · {item.status}</p>{item.returned_reason && <p className="mt-1 text-xs text-rose-600">{item.returned_reason}</p>}</div>{returningId === item.id ? <div className="flex min-w-[240px] flex-1 items-center gap-2"><input autoFocus value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo da devolução" className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-xs" /><button type="button" disabled={Boolean(actingId)} onClick={() => void review(item.id, "devolvido")} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-60">{actingId === item.id ? "A guardar..." : "Confirmar"}</button><button type="button" disabled={Boolean(actingId)} onClick={() => { setReturningId(null); setReason(""); }} className="text-xs font-bold text-muted-foreground disabled:opacity-60">Cancelar</button></div> : <><button type="button" disabled={Boolean(actingId)} onClick={() => { setReturningId(item.id); setReason(""); }} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold text-foreground/80 disabled:cursor-not-allowed disabled:opacity-60"><RotateCcw className="h-3.5 w-3.5" /> Devolver</button><button type="button" disabled={Boolean(actingId)} onClick={() => void review(item.id, "aprovado")} className="inline-flex items-center gap-1 rounded-lg bg-emerald px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"><CheckCircle2 className="h-3.5 w-3.5" /> {actingId === item.id ? "A guardar..." : "Aprovar"}</button></>}</div>)}</div>{message && <p className="mt-3 text-xs font-bold text-foreground/80">{message}</p>}</section>;
+  if(selected){
+    return <section className="min-w-0 space-y-4">
+      {!requestId&&<button type="button" disabled={acting} className={buttonClass} onClick={back}><ChevronLeft size={16}/>Voltar aos planos</button>}
+      {message&&<p role="status" className="rounded-xl bg-muted p-3 text-sm">{message}</p>}
+      {detailLoading?<p role="status" className="text-sm text-muted-foreground">A carregar plano completo…</p>:detailError?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{detailError}<button type="button" className="ml-3 font-medium text-klasse-green" onClick={()=>setRetry(v=>v+1)}>Consultar novamente</button></div>:detail&&<>
+        <LessonPlanDocument key={detail.id+":"+detail.updated_at} plan={detail} disabled={acting}/>
+        {detail.can_review&&detail.status==="enviado"?<section className="space-y-3 border-t border-border pt-3">
+          {returning?<><label className="block text-sm font-medium">Motivo da devolução<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={2000} rows={4} className="mt-1 block w-full rounded-xl border border-border bg-card p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" disabled={acting}/></label><div className="flex flex-wrap gap-2"><button className={buttonClass} type="button" disabled={acting||!reason.trim()} onClick={()=>void review("devolvido")}>Confirmar devolução</button><button className={buttonClass} type="button" disabled={acting} onClick={()=>setReturning(false)}>Cancelar</button></div></>:<div className="flex flex-wrap justify-end gap-2"><button className={buttonClass} type="button" disabled={acting} onClick={()=>setReturning(true)}><RotateCcw size={16}/>Devolver para ajustes</button><button className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-[#020617] disabled:opacity-50" type="button" disabled={acting} onClick={()=>void review("aprovado")}><CheckCircle2 size={16}/>{acting?"A guardar…":"Aprovar plano"}</button></div>}
+        </section>:detail.status==="enviado"?<p className="text-sm text-muted-foreground">Decisão indisponível para este plano ou contexto.</p>:null}
+      </>}
+    </section>;
+  }
+  return <section className="min-w-0 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <label className="text-sm">Estado <select value={status} disabled={pendingOnly} onChange={e=>{setPage(1);setStatus(e.target.value);}} className="ml-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">{Object.entries(statusLabels).filter(([id])=>!pendingOnly||id==="enviado").map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <button type="button" className={buttonClass} disabled={loading} onClick={()=>void load()}><RefreshCw size={16}/>Actualizar</button>
+    </div>
+    {message&&<p role="status" className="text-sm">{message}</p>}
+    {loading?<p role="status" className="py-4 text-sm text-muted-foreground">A carregar planos…</p>:loadError?<p role="alert" className="text-sm text-rose-700">{loadError}</p>:items.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhum plano neste estado.</p>:<div className="space-y-2">{items.map(plan=><div key={plan.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{plan.tema}</p><p className="text-xs text-muted-foreground">{[plan.professor_nome,plan.turma_nome,plan.disciplina_nome,plan.turno].filter(Boolean).join(" · ")||"Contexto por reconciliar"}</p><p className="text-xs text-muted-foreground">{formatDate(plan.data)} · {statusLabels[plan.status]??plan.status}</p></div><button type="button" className={buttonClass} onClick={()=>open(plan.id)}><Eye size={16}/>Abrir plano</button></div>)}</div>}
+    {!loading&&!loadError&&<footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span>{total} planos · Página {page}</span><div className="flex gap-2"><button type="button" className={buttonClass} disabled={page===1} onClick={()=>setPage(p=>p-1)}>Anterior</button><button type="button" className={buttonClass} disabled={!next} onClick={()=>setPage(p=>p+1)}>Seguinte</button></div></footer>}
+  </section>;
 }

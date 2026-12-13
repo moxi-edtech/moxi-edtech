@@ -19,7 +19,7 @@ export function useOfflineQueueStatus() {
 
     async function checkQueue() {
       try {
-        const queue = await listActions();
+        const queue = (await listActions()).filter(item => item.type !== "professor_presencas");
         if (!active) return;
 
         const counts = {

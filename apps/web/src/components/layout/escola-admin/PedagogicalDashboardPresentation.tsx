@@ -1,4 +1,5 @@
 import Link from "next/link";
+import GradeProgressCard from "../operacoes/GradeProgressCard";
 import AcademicDashboardAction from "./AcademicDashboardAction";
 import { AlertCircle, ChevronRight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,7 +10,7 @@ import type { EstadoVital } from "./dashboard.types";
 
 export type AcademicPending={key:string;count:number|null;label:string;description:string;href:string};
 export type AcademicQuickLink={label:string;description:string;href:string;icon:LucideIcon;action?:{kind:"provas";schoolId:string}};
-export default function PedagogicalDashboardPresentation({description,estado,calendarHref,metrics,links,pending,activity}:{description:string;estado:EstadoVital|null;calendarHref?:string;metrics:ReactNode;links:AcademicQuickLink[];pending?:AcademicPending[];activity?:ReactNode}){
+export default function PedagogicalDashboardPresentation({description,estado,calendarHref,metrics,links,pending,activity,gradeSchoolId}:{description:string;estado:EstadoVital|null;calendarHref?:string;metrics:ReactNode;links:AcademicQuickLink[];pending?:AcademicPending[];activity?:ReactNode;gradeSchoolId?:string}){
  return <div className="min-w-0 space-y-6 pb-8" data-testid="pedagogical-dashboard">
   <DashboardHeader title="Visão académica" description={description} largeDesktopTitle/>
   {estado ? <EstadoVitalBanner estado={estado} compact showSignature calendarHref={calendarHref}/> : <section aria-label="Identidade institucional" className="klasse-welcome-card min-w-0 overflow-hidden rounded-xl"><div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm font-medium"><span>Acompanhamento académico</span>{calendarHref&&<Link href={calendarHref} className="inline-flex min-h-6 items-center gap-1 text-xs font-medium underline-offset-4 hover:underline">Calendário académico <ChevronRight size={14} aria-hidden="true"/></Link>}</div><PortalCulturalSignature/></section>}
@@ -18,6 +19,7 @@ export default function PedagogicalDashboardPresentation({description,estado,cal
     {metrics}
   </section>
   {activity}
+  {gradeSchoolId&&<GradeProgressCard escolaId={gradeSchoolId}/>}
   {!!links.length&&<section aria-labelledby="pedagogical-workspaces" className="space-y-3">
     <h2 id="pedagogical-workspaces" className="text-sm font-semibold text-foreground">Acesso rápido</h2>
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">

@@ -56,7 +56,7 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
 
   // O docente não pode decidir, nem mesmo se conhece o UUID do pedido.
   const teacherDecision = await teacher.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
   });
   expect(teacherDecision.status()).toBe(403);
 
@@ -68,7 +68,7 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
   await foreignPage.locator('button[type="submit"]').click();
   await foreignPage.waitForURL(/\/redirect|\/escola\/|\/professor|\/secretaria/, { timeout: 30_000 });
   const foreignDecision = await foreign.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
   });
   expect([403, 409]).toContain(foreignDecision.status());
   const foreignList = await foreign.request.get("/api/secretaria/notas/reabertura?status=PENDENTE");
@@ -81,8 +81,21 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
   await directorPage.locator("#senha").fill(config.TEST_AUDIT_DIRECTOR_PASSWORD);
   await directorPage.locator('button[type="submit"]').click();
   await directorPage.waitForURL(/\/redirect|\/escola\/|\/professor|\/secretaria/, { timeout: 30_000 });
+  const withoutReview = await director.request.patch("/api/secretaria/notas/reabertura", {
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
+  });
+  expect(withoutReview.status()).toBe(409);
+  const review = await director.request.get("/api/secretaria/notas/reabertura?detail=1&requestId="+pedido.id);
+  expect(review.status(), await review.text()).toBe(200);
+  const evidence = (await review.json()).review;
+  expect(evidence.can_approve).toBe(true);
+  expect(evidence.revision).toMatch(/^[a-f0-9]{32}$/);
+  const stale = await director.request.patch("/api/secretaria/notas/reabertura", {
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética", review_revision: "0".repeat(32) },
+  });
+  expect(stale.status()).toBe(409);
   const decision = await director.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Rectificação sintética revista", review_revision: evidence.revision },
   });
   expect(decision.status(), await decision.text()).toBe(200);
 

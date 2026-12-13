@@ -65,7 +65,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicO
     if (!silent) setRefreshing(true);
     try {
       if (onlyReopen) {
-        const response = await fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`, { cache: "no-store", signal: controller.signal });
         if (inFlight.current !== controller) return;
         if (response.status === 403 || response.status === 401) {
           retryAfter.current = Date.now() + 300_000;
@@ -97,7 +97,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicO
         return payload;
       };
       if (managed) {
-        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}&escola_id=${encodeURIComponent(escolaId??"")}`);
+        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`);
         if (inFlight.current !== controller || controller.signal.aborted) return;
         const counts = aulas.summary ?? {};
         setSummary({ ...EMPTY, aulasAguardando: counts.aguardando_confirmacao ?? 0,
@@ -109,9 +109,9 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicO
         return;
       }
       const [aulas, planos, reaberturas] = await Promise.allSettled([
-        read<AulaResponse>(`/api/secretaria/aulas?data=${date}&escola_id=${encodeURIComponent(escolaId??"")}`),
-        read<CountResponse>("/api/secretaria/planos-aula"),
-        read<CountResponse>("/api/secretaria/notas/reabertura"),
+        read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
+        read<CountResponse>(`/api/secretaria/planos-aula?pending=1&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
+        read<CountResponse>(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`),
       ]);
       if (inFlight.current !== controller) return;
       const results = [aulas, planos, reaberturas];
@@ -132,7 +132,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicO
         aulasAguardando: aulaSummary.aguardando_confirmacao ?? 0,
         aulasAndamento: aulaSummary.em_andamento ?? 0,
         relatoriosRecebidos: aulaSummary.finalizada ?? 0,
-        planosRevisao: planos.status === "fulfilled" ? planos.value.items?.length ?? 0 : 0,
+        planosRevisao: planos.status === "fulfilled" ? planos.value.total ?? planos.value.items?.length ?? 0 : 0,
         reaberturasNotas: reaberturas.status === "fulfilled" ? reaberturas.value.total ?? reaberturas.value.items?.length ?? 0 : 0,
       });
       setAvailable(valid);

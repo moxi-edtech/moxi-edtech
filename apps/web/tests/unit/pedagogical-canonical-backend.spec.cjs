@@ -516,14 +516,40 @@ test('operation bridge revalidates exact actor, preserves legacy inheritance and
 test('plan review API always uses pending CAS for DP and reports stale decisions',()=>portalEnabled(async()=>{
   const c=operationClient(['lessons.review'],()=>({data:null,error:null}));
   const route=api(c,'app/api/secretaria/planos-aula/route.ts');
-  const response=await route.PATCH(new Request('https://example.invalid/api/secretaria/planos-aula?id=20000000-0000-4000-8000-000000000001',{method:'PATCH',body:JSON.stringify({status:'aprovado'})}));
+  const response=await route.PATCH(new Request('https://example.invalid/api/secretaria/planos-aula?id=20000000-0000-4000-8000-000000000001',{method:'PATCH',body:JSON.stringify({status:'aprovado',expected_updated_at:'2026-12-13T12:00:00Z'})}));
   assert.equal(response.status,409);
   const update=c.calls.find(([name])=>name==='from')[2];
   assert.ok(update.steps.some(([name,key,value])=>name==='eq'&&key==='status'&&value==='enviado'));
+  assert.ok(update.steps.some(([name,key,value])=>name==='eq'&&key==='updated_at'&&value==='2026-12-13T12:00:00Z'));
   assert.ok(update.steps.some(([name,key,value])=>name==='eq'&&key==='escola_id'&&value===school));
   c.state.revoked=true;c.calls.length=0;
   assert.equal((await route.GET(new Request('https://example.invalid/api/secretaria/planos-aula'))).status,403);
   assert.ok(!c.calls.some(([name])=>name==='from'));
+}));
+test('school plan review separates list from full detail and counts all pages',()=>portalEnabled(async()=>{
+  const planId='20000000-0000-4000-8000-000000000001',teacherId='20000000-0000-4000-8000-000000000002',offeringId='20000000-0000-4000-8000-000000000003',classId='20000000-0000-4000-8000-000000000004',matrixId='20000000-0000-4000-8000-000000000005',subjectId='20000000-0000-4000-8000-000000000006';
+  let owner=false;
+  const c=operationClient(['lessons.review'],q=>{
+    const fields=q.steps.find(step=>step[0]==='select')?.[1]??'';
+    if(q.table==='planos_aula')return {count:51,error:null,data:[{id:planId,tema:'Funções',status:'enviado',professor_id:teacherId,turma_disciplina_id:offeringId,created_by:owner?actor:'other',updated_at:'2026-12-13T12:00:00Z',...(fields.includes('metodologia')?{metodologia:'Exercícios',anotacoes_alunos_avaliados:'Nota interna'}:{})}]};
+    if(q.table==='escolas')return {data:{nome:'Escola Teste',logo_url:null},error:null};
+    const records={professores:[{id:teacherId,nome:'Professor Teste',profile_id:owner?actor:'other'}],turma_disciplinas:[{id:offeringId,turma_id:classId,curso_matriz_id:matrixId}],turmas:[{id:classId,nome:'10.ª A',turno:'M'}],curso_matriz:[{id:matrixId,disciplina_id:subjectId}],disciplinas_catalogo:[{id:subjectId,nome:'Matemática'}]};
+    return {data:records[q.table]??[],error:null};
+  });
+  const route=api(c,'app/api/secretaria/planos-aula/route.ts');
+  const url='https://example.invalid/api/secretaria/planos-aula?school='+school;
+  const list=await route.GET(new Request(url+'&pending=1'));
+  assert.equal(list.status,200);assert.equal(list.body.total,51);assert.equal(list.body.page.nextOffset,50);
+  assert.equal(list.body.items[0].metodologia,undefined);assert.equal(list.body.items[0].created_by,undefined);assert.equal(list.body.items[0].can_review,false);
+  const full=await route.GET(new Request(url+'&requestId='+planId+'&detail=1'));
+  assert.equal(full.status,200);assert.equal(full.body.items[0].professor_nome,'Professor Teste');assert.equal(full.body.items[0].turma_nome,'10.ª A');assert.equal(full.body.items[0].disciplina_nome,'Matemática');assert.equal(full.body.items[0].metodologia,'Exercícios');assert.equal(full.body.items[0].escola_nome,'Escola Teste');assert.equal(full.body.items[0].can_review,true);
+  owner=true;
+  const own=await route.GET(new Request(url+'&requestId='+planId+'&detail=1'));
+  assert.equal(own.body.items[0].can_review,false);
+  const withoutVersion=await route.PATCH(new Request(url+'&id='+planId,{method:'PATCH',body:JSON.stringify({status:'aprovado'})}));
+  assert.equal(withoutVersion.status,400);
+  const withoutReason=await route.PATCH(new Request(url+'&id='+planId,{method:'PATCH',body:JSON.stringify({status:'devolvido',expected_updated_at:'2026-12-13T12:00:00Z'})}));
+  assert.equal(withoutReason.status,400);
 }));
 test('student academic reader passes all academic filters and sorting to SQL before pagination',async()=>{
   const service=loader()('lib/services/alunos.service.ts');

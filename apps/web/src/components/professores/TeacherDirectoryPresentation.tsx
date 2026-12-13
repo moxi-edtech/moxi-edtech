@@ -2,6 +2,7 @@
 import React,{useState} from "react";
 import {UserCheck,UserX,X,CheckCircle2,RefreshCw,Eye,Pencil,KeyRound} from "lucide-react";
 import type {PendenciaTipo,PendenciasResponse} from "~types/pendencia";
+import TeacherOperationalSituation from "./TeacherOperationalSituation";
 import TeacherCardIdentity from "./TeacherCardIdentity";
 import TeacherWorkloadEditor,{type TeacherWorkloadConfig} from "./TeacherWorkloadEditor";
 import {ModalShell} from "@/components/ui/ModalShell";
@@ -205,6 +206,8 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
             {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
           </section>
 
+          {academicOnly && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
+
           {/* Dados pessoais + formação */}
           <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
@@ -224,7 +227,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
           </section>
 
           {/* Turmas atribuídas */}
-          <section>
+          {!academicOnly && <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
               Turmas e disciplinas {(!academicOnly || prof.atribuicoes!==undefined) && "("+atribuicoes.length+")"}
             </h3>
@@ -249,7 +252,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                 ))}
               </div>
             )}
-          </section>
+          </section>}
 
           {/* Pendências de pauta */}
           {!academicOnly && <section>
@@ -309,6 +312,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
               </div>
             )}
           </section>}
+
         </div>
 
         {/* ── Footer actions ───────────────────────────────────────────────── */}

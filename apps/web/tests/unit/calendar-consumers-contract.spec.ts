@@ -132,7 +132,7 @@ test("Indirect calendar consumers use the scoped MED trimester reader", () => {
   }
   const attendance = read("app/api/professor/presencas/route.ts");
   assert.match(attendance, /verifiedTrimesterForDate/);
-  assert.match(attendance, /idempotencyReserved/);
+  assert.match(attendance, /mutation_id: idempotencyKey/);
   assert.match(read("app/api/secretaria/operacoes-academicas/virada/gerar-pautas-lote/route.ts"),
     /requireVerifiedTrimester\(verifiedPeriods, \{ numero: 3 \}\)/);
   const report = read("app/api/secretaria/relatorios/mapa-aproveitamento/route.ts");

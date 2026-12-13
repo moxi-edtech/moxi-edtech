@@ -2,8 +2,10 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import React, { useEffect, useMemo, useState } from 'react'
-import { enqueueOfflineAction } from '@/lib/offline/queue'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { attendanceBatch, attendanceContextKey, sameAttendanceScope, type AttendanceScope } from '@/lib/offline/attendance'
+import { readAttendanceAction, acknowledgeAttendanceReceipt, readAttendanceDraft, writeAttendanceDraft, retryAttendanceAction, reviewAttendanceConflict, type QueueItemStatus } from '@/lib/offline/store'
+import { enqueueOfflineAction, processOfflineQueue } from '@/lib/offline/queue'
 import { createIdempotencyKey } from '@/lib/idempotency'
 import { useOfflineStatus } from '@/hooks/useOfflineStatus'
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
@@ -53,6 +55,22 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   const [assignmentsRefresh, setAssignmentsRefresh] = useState(0)
   const [rosterRefresh, setRosterRefresh] = useState(0)
   const [loadedRosterKey, setLoadedRosterKey] = useState("")
+  const [attendanceScope, setAttendanceScope] = useState<AttendanceScope>()
+  const [readyQueueContext, setReadyQueueContext] = useState<string | null>(null)
+  const [queued, setQueued] = useState(false)
+  const [queueItemStatus, setQueueItemStatus] = useState<QueueItemStatus | null>(null)
+  const [draftBusy, setDraftBusy] = useState(false)
+  const [draftError, setDraftError] = useState<string | null>(null)
+  const draftContext = useRef<string | null>(null)
+  const draftRevision = useRef<string | null>(null)
+  const baseVersion = useRef<string | null>(null)
+  const [officialReview,setOfficialReview] = useState<{base_version:string;marks:Record<string,AttendanceStatus>;closed:boolean;mutation?:string;localRevision?:string}|null>(null)
+  const [officialClosed,setOfficialClosed] = useState(false)
+  const [snapshotError,setSnapshotError] = useState<string|null>(null)
+  const draftMarks = useRef<Record<string, AttendanceStatus>>({})
+  const draftWrites = useRef<Promise<void>>(Promise.resolve())
+  const draftFailure = useRef(false)
+  const draftPending = useRef(0)
   const [statusMap, setStatusMap] = useState<Record<string, 'presente'|'falta'|'atraso'>>({})
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle')
   const [reportMonth, setReportMonth] = useState(() => (new Date().getMonth() + 1).toString().padStart(2, '0'))
@@ -99,6 +117,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   useEffect(() => {
     const controller = new AbortController()
     setAlunos([])
+    setAttendanceScope(undefined)
     setLoadedRosterKey("")
     setStudentsError(null)
     setStudentsLoading(Boolean(turmaId && disciplinaId))
@@ -107,7 +126,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
       try {
       const params = new URLSearchParams({ disciplina_id: disciplinaId })
       if (academicYearId) params.set(ACADEMIC_YEAR_PARAM, academicYearId)
-      const res = await (read ? read(`/api/professor/turmas/${turmaId}/alunos?${params.toString()}`, { signal: controller.signal }) : fetch(`/api/professor/turmas/${turmaId}/alunos?${params.toString()}`, { cache: 'no-store', signal: controller.signal }))
+      const res = await fetch(`/api/professor/turmas/${turmaId}/alunos?${params.toString()}`, { cache: 'no-store', signal: controller.signal })
       const json = await res.json().catch(()=>null)
       if (controller.signal.aborted) return
       if (!res.ok || !json?.ok) {
@@ -115,6 +134,8 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
         setStudentsError(json?.message || json?.error || 'Não foi possível carregar os alunos desta turma.')
         return
       }
+      if (!json.attendanceScope?.actorId || !json.attendanceScope?.professorId || !json.attendanceScope?.escolaId || json.attendanceScope?.anoLetivoId !== academicYearId) throw new Error('Contexto da chamada não confirmado.')
+      setAttendanceScope(json.attendanceScope)
       setAlunos((json.items as AlunoApi[] || []).map((r) => ({ id: r.id || r.aluno_id || r.profile_id || '', nome: r.nome || r.aluno_nome || 'Aluno', matriculaId: r.matricula_id ?? null })).filter((r) => r.id))
       setLoadedRosterKey(JSON.stringify([turmaId, disciplinaId, academicYearId]))
       } catch (cause) {
@@ -129,7 +150,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   useEffect(() => {
     setSubmitStatus('idle')
     setStatusMap({})
-  }, [turmaId, disciplinaId, data, academicYearId])
+  }, [turmaId, disciplinaId, data, academicYearId, attendanceScope?.actorId, attendanceScope?.escolaId, attendanceScope?.professorId])
 
   const atribsByTurma = useMemo(() => atribs.reduce((acc, a) => {
     const arr = acc.get(a.turma.id) || []
@@ -138,9 +159,95 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
     return acc
   }, new Map<string, Atrib[]>()), [atribs])
 
+  const contextId = attendanceScope && turmaId && disciplinaId && data && attendanceScope.anoLetivoId === academicYearId
+    ? attendanceContextKey({ ...attendanceScope, turmaId, disciplinaId, data }) : null
+  const loadOfficial = async () => {
+    if (!attendanceScope || !contextId) throw new Error('Contexto não confirmado.')
+    const query = new URLSearchParams({turma_id:turmaId,disciplina_id:disciplinaId,data,ano_letivo_id:academicYearId})
+    const response = await fetch('/api/professor/presencas?'+query,{cache:'no-store'})
+    const result = await response.json()
+    if (!response.ok || !sameAttendanceScope(result.scope,attendanceScope) || !/^[a-f0-9]{64}$/.test(result.snapshot?.base_version ?? '')) throw new Error(result.error || 'Não foi possível consultar a versão da chamada.')
+    return result.snapshot as {base_version:string;marks:Record<string,AttendanceStatus>;closed:boolean}
+  }
+  useEffect(() => {
+    let active = true
+    setReadyQueueContext(null)
+    setQueued(false)
+    setQueueItemStatus(null)
+    setDraftError(null)
+    setDraftBusy(false)
+    draftContext.current = contextId
+    draftRevision.current = null
+    baseVersion.current = null
+    setOfficialReview(null)
+    setSnapshotError(null)
+    setOfficialClosed(false)
+    draftMarks.current = {}
+    draftFailure.current = false
+    draftPending.current = 0
+    draftWrites.current = Promise.resolve()
+    let initialized = false
+    let reading = false
+    let nextSnapshotAttempt = 0
+    if (!contextId || !attendanceScope) return
+    const refresh = async () => {
+      if (reading) return
+      reading = true
+      try {
+        const item = await readAttendanceAction(contextId)
+        if (!active) return
+        if (item && sameAttendanceScope(item.attendanceScope, attendanceScope)) {
+          setQueued(true)
+          setQueueItemStatus(item.status)
+          if (item.body) {
+            const payload = JSON.parse(item.body)
+            const marks = Object.fromEntries(payload.presencas.map((p: { aluno_id: string; status: AttendanceStatus }) => [p.aluno_id, p.status]))
+            draftMarks.current = marks
+            baseVersion.current = payload.base_version ?? null
+            setStatusMap(marks)
+          }
+          setSubmitStatus(item.status === 'synced' ? 'saved' : item.status === 'failed' || item.status === 'conflict' ? 'failed' : 'pending')
+        } else {
+          setQueued(false)
+          setQueueItemStatus(null)
+          if (!initialized) {
+            const draft = await readAttendanceDraft(contextId)
+            if (!active) return
+            if (draft?.baseVersion) {
+              draftRevision.current = draft.revision
+              baseVersion.current = draft.baseVersion
+              draftMarks.current = draft.marks
+            } else if (draft) {
+              // Old local drafts have no trusted server version: preserve, require review.
+              draftRevision.current = draft.revision
+              draftMarks.current = draft.marks
+              setSnapshotError('Rascunho anterior sem versão oficial. Reveja antes de finalizar.')
+            } else {
+              if (Date.now() < nextSnapshotAttempt) return
+              nextSnapshotAttempt = Date.now()+30000
+              const snapshot = await loadOfficial()
+              if (!active) return
+              setOfficialClosed(snapshot.closed)
+              setSnapshotError(snapshot.closed ? 'Período fechado para frequência.' : null)
+              baseVersion.current = snapshot.base_version
+              draftMarks.current = snapshot.marks
+            }
+            setStatusMap(draftMarks.current)
+          }
+        }
+        initialized = true
+        setReadyQueueContext(contextId)
+      } catch (cause) { if (active) {setReadyQueueContext(null);setSnapshotError(cause instanceof Error ? cause.message : 'Consulta indisponível.')} } finally { reading = false }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 1500)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [contextId, attendanceScope])
+  const queueReady = !!contextId && readyQueueContext === contextId && (!!baseVersion.current || queued)
+  const readOnlyCall = historical || officialClosed
   const attendanceDirty = Object.keys(statusMap).length > 0 && submitStatus !== 'saved' && submitStatus !== 'pending'
-  const contextLocked = saving || attendanceDirty
-  usePortalDrawerGuard(attendanceDirty, saving)
+  const contextLocked = saving || draftBusy || !!draftError
+  usePortalDrawerGuard(!!draftError, saving || draftBusy)
   const rosterReady = loadedRosterKey === JSON.stringify([turmaId, disciplinaId, academicYearId]) && !studentsLoading && !studentsError
 
   const filteredAlunos = useMemo(() => {
@@ -157,45 +264,139 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
     let presentes = 0;
     let faltas = 0;
     let atrasos = 0;
+    let pendentes = 0;
     for (const a of alunos) {
-      const st = statusMap[a.id] || 'presente';
+      const st = statusMap[a.id];
       if (st === 'presente') presentes++;
       else if (st === 'falta') faltas++;
       else if (st === 'atraso') atrasos++;
+      else pendentes++;
     }
-    return { presentes, faltas, atrasos, total: alunos.length };
+    return { presentes, faltas, atrasos, pendentes, total: alunos.length };
   }, [alunos, statusMap]);
 
+  const persistMarks = (next: Record<string, AttendanceStatus>) => {
+    if (!contextId || !queueReady || queued || readOnlyCall || draftFailure.current) return
+    const context = contextId
+    draftMarks.current = next
+    setStatusMap(next)
+    setSubmitStatus('idle')
+    draftPending.current++
+    setDraftBusy(true)
+    draftWrites.current = draftWrites.current.then(async () => {
+      if (draftContext.current !== context || draftFailure.current) return
+      try {
+        const saved = await writeAttendanceDraft(context, draftRevision.current, next, baseVersion.current ?? undefined)
+        if (draftContext.current === context) draftRevision.current = saved.revision
+      } catch (cause) {
+        if (draftContext.current === context) {
+          draftFailure.current = true
+          setDraftError(cause instanceof Error ? cause.message : 'Não foi possível guardar o rascunho.')
+        }
+      }
+    }).finally(() => {
+      if (draftContext.current === context) {
+        draftPending.current--
+        if (draftPending.current === 0) setDraftBusy(false)
+      }
+    })
+  }
   const handleMarcarTodosPresentes = () => {
-    const next: Record<string, 'presente'> = {};
-    for (const a of alunos) next[a.id] = 'presente';
-    setStatusMap(next);
-    setSubmitStatus('idle');
-    success("Presença em Lote", "Todos os alunos foram marcados como Presentes.");
-  };
-
+    const next: Record<string, AttendanceStatus> = {}
+    for (const a of alunos) next[a.id] = 'presente'
+    persistMarks(next)
+  }
   const handleMarcarTodosFaltas = () => {
-    const next: Record<string, 'falta'> = {};
-    for (const a of alunos) next[a.id] = 'falta';
-    setStatusMap(next);
-    setSubmitStatus('idle');
-  };
+    const next: Record<string, AttendanceStatus> = {}
+    for (const a of alunos) next[a.id] = 'falta'
+    persistMarks(next)
+  }
+  const handleResetStatus = () => persistMarks({})
+  const restoreDraft = async () => {
+    if (!contextId) return
+    try {
+      const item = await readAttendanceAction(contextId)
+      const draft = await readAttendanceDraft(contextId)
+      if (draftContext.current !== contextId) return
+      if (item) {
+        setQueued(true)
+        setQueueItemStatus(item.status)
+        setSubmitStatus(item.status === 'synced' ? 'saved' : item.status === 'failed' || item.status === 'conflict' ? 'failed' : 'pending')
+        const payload = item.body ? JSON.parse(item.body) : null
+        baseVersion.current = payload?.base_version ?? null
+        draftMarks.current = Object.fromEntries((payload?.presencas ?? []).map((p:{aluno_id:string;status:AttendanceStatus})=>[p.aluno_id,p.status]))
+      } else if (draft) {
+        setQueued(false)
+        draftRevision.current = draft.revision
+        baseVersion.current = draft.baseVersion ?? null
+        draftMarks.current = draft.marks
+      } else {
+        const snapshot = await loadOfficial()
+        if (draftContext.current !== contextId) return
+        setQueued(false)
+        draftRevision.current = null
+        baseVersion.current = snapshot.base_version
+        draftMarks.current = snapshot.marks
+        setOfficialClosed(snapshot.closed)
+      }
+      setStatusMap(draftMarks.current)
+      draftFailure.current = false
+      setDraftError(null)
+    } catch { setDraftError('Não foi possível recuperar o rascunho.') }
+  }
 
-  const handleResetStatus = () => {
-    setSubmitStatus('idle');
-    setStatusMap({});
-  };
-
+  const inspectConflict = async () => {
+    if (!contextId) return
+    try {
+      const item = await readAttendanceAction(contextId)
+      if (item?.status !== 'conflict') throw new Error('A chamada já mudou.')
+      const snapshot = await loadOfficial()
+      if (draftContext.current !== contextId) return
+      setOfficialReview({...snapshot,mutation:item.headers['idempotency-key']})
+    } catch (cause) { error('Não foi possível consultar',cause instanceof Error ? cause.message : 'Tente novamente.') }
+  }
+  const inspectLocalDraft = async () => {
+    if (!contextId || queued) return
+    try {
+      const draft = await readAttendanceDraft(contextId)
+      if (!draft || draft.baseVersion) throw new Error('Não existe rascunho anterior para rever.')
+      const snapshot = await loadOfficial()
+      if (draftContext.current !== contextId) return
+      setOfficialReview({...snapshot,localRevision:draft.revision})
+    } catch (cause) { error('Não foi possível consultar',cause instanceof Error ? cause.message : 'Tente novamente.') }
+  }
+  const acceptReview = async () => {
+    if (!contextId || !officialReview || officialReview.closed) return
+    try {
+      const draft = officialReview.mutation
+        ? await reviewAttendanceConflict(contextId,officialReview.mutation,officialReview.base_version,officialReview.marks)
+        : await writeAttendanceDraft(contextId,officialReview.localRevision ?? null,officialReview.marks,officialReview.base_version,true)
+      if (draftContext.current !== contextId) return
+      draftRevision.current = draft.revision
+      baseVersion.current = draft.baseVersion ?? null
+      draftMarks.current = draft.marks
+      setStatusMap(draft.marks)
+      setQueued(false)
+      setQueueItemStatus(null)
+      setSubmitStatus('idle')
+      setOfficialReview(null)
+      setSnapshotError(null)
+      draftFailure.current = false
+      setDraftError(null)
+      setRosterRefresh(value=>value+1)
+    } catch (cause) { error('Conflito',cause instanceof Error ? cause.message : 'Tente novamente.') }
+  }
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (historical || saving) return
+    if (readOnlyCall || saving || queued || !queueReady || draftBusy || draftFailure.current || draftPending.current > 0) return
     setSaving(true)
     try {
       if (!turmaId || !disciplinaId) throw new Error('Selecione turma e disciplina.')
       if (!rosterReady || alunos.length === 0) throw new Error('Aguarde a lista de alunos válida antes de guardar.')
       if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Seleccione uma data válida.')
       if (!academicYearId) throw new Error('Ano letivo ativo não identificado. Atualize a página e tente novamente.')
-      const presencas = alunos.map(a => ({ aluno_id: a.id, status: statusMap[a.id] || 'presente' }))
+      if (!attendanceScope || !contextId || !baseVersion.current) throw new Error('Identidade ou versão da chamada não confirmada.')
+      const presencas = attendanceBatch(alunos.map(a => a.id), statusMap)
       const idempotencyKey = createIdempotencyKey(`presencas-${turmaId}-${disciplinaId}-${data}`)
       const request = {
         url: '/api/professor/presencas',
@@ -204,30 +405,25 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
           'Content-Type': 'application/json',
           'idempotency-key': idempotencyKey,
         },
-        body: JSON.stringify({ turma_id: turmaId, disciplina_id: disciplinaId, data, presencas, ano_letivo_id: academicYearId }),
+        attendanceScope, attendanceContextId: contextId, expectedDraftRevision: draftRevision.current,
+        body: JSON.stringify({ actor_id: attendanceScope.actorId, escola_id: attendanceScope.escolaId, professor_id: attendanceScope.professorId, turma_id: turmaId, disciplina_id: disciplinaId, data, presencas, ano_letivo_id: academicYearId, base_version:baseVersion.current }),
         type: 'professor_presencas',
       }
 
-      if (!online) {
-        await enqueueOfflineAction(request)
-        setSubmitStatus('pending')
-        warning("Modo offline", "As presenças foram guardadas localmente e serão sincronizadas quando recuperar a ligação à internet.")
-        return
+      // Persist first, even online: a dropped response must retry the same operation.
+      await enqueueOfflineAction(request)
+      setQueued(true)
+      setSubmitStatus('pending')
+      if (!online) warning("Modo offline", "Chamada guardada neste dispositivo. Será sincronizada quando recuperar a ligação.")
+      else {
+        await processOfflineQueue()
+        const receipt = await readAttendanceAction(contextId)
+        if (receipt?.status === 'synced') {
+          setSubmitStatus('saved')
+          navigation?.notifyChanged("/api/professor/frequencias")
+          success("Presenças guardadas", "O registo de frequências foi actualizado com sucesso.")
+        }
       }
-
-      const res = await fetch(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.body,
-      })
-      const json = await res.json().catch(()=>null)
-      if (!res.ok || !json?.ok) {
-        setSubmitStatus('failed')
-        throw new Error(json?.error || 'Falha ao salvar presença')
-      }
-      setSubmitStatus('saved')
-      navigation?.notifyChanged("/api/professor/frequencias");
-      success("Presenças guardadas", "O registo de frequências foi actualizado com sucesso.")
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setSubmitStatus('failed')
@@ -313,15 +509,21 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
               {contextControls}
             </PortalSheet>
           </> : <div className="space-y-3 rounded-xl border border-border bg-card p-4"><h2 className="text-sm font-semibold">{fixedAssignment ? "Data da chamada" : "Turma e disciplina"}</h2>{contextControls}</div>}
-          {attendanceDirty && <p className="text-xs text-muted-foreground">Guarda ou limpa a chamada antes de mudar de contexto.</p>}
+          {attendanceDirty && !queued && !draftError && <p className="text-xs text-muted-foreground">{draftBusy ? 'A guardar rascunho neste dispositivo…' : 'Rascunho guardado neste dispositivo.'}</p>}
+          {draftError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>{draftError}</p><button type="button" disabled={draftBusy} className="mt-2 rounded-xl border border-amber-300 px-3 py-2 font-semibold" onClick={restoreDraft}>Carregar rascunho guardado</button></div>}
           {studentsLoading && <p role="status" className="text-sm text-muted-foreground">A carregar alunos…</p>}
 
           {/* Status da Sincronização */}
           <div className="rounded-xl border border-border bg-card p-4 space-y-2 text-xs font-semibold text-muted-foreground ">
             <div className="font-black uppercase tracking-wider text-muted-foreground text-[10px]">Status da Chamada</div>
             {submitStatus === 'saved' && <div className="flex items-center gap-1.5 text-emerald-700 font-bold"><CheckCircle2 size={16} /> Presenças sincronizadas com a escola.</div>}
-            {submitStatus === 'pending' && <div className="flex items-center gap-1.5 text-amber-700 font-bold"><Clock size={16} /> Salvo offline (sincronizará ao reconectar).</div>}
-            {submitStatus === 'failed' && <div className="flex flex-wrap items-center gap-2 text-rose-600 font-bold"><XCircle size={16} /> <span>Falha ao sincronizar.</span><button type="submit" className="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-black uppercase text-rose-700 hover:bg-rose-200">Tentar novamente</button></div>}
+            {snapshotError && <div className="space-y-2"><p role="status" className="text-amber-700">{snapshotError}</p>{!queued && !baseVersion.current && draftRevision.current && <button type="button" disabled={!online} className="rounded-xl border border-border px-3 py-2" onClick={inspectLocalDraft}>Rever rascunho anterior</button>}{!queued && !baseVersion.current && !draftRevision.current && <button type="button" disabled={!online} className="rounded-xl border border-border px-3 py-2" onClick={()=>setRosterRefresh(value=>value+1)}>Consultar novamente</button>}</div>}
+            {!queueReady && turmaId && disciplinaId && !studentsLoading && <p role="status">A verificar armazenamento local e identidade da chamada.</p>}
+            {submitStatus === 'pending' && <div className="flex items-center gap-1.5 text-amber-700 font-bold"><Clock size={16} /> Guardado neste dispositivo. Aguarda sincronização.</div>}
+            {submitStatus === 'saved' && queued && contextId && <button type="button" className="rounded-xl border border-border px-3 py-2" onClick={async () => { try { await acknowledgeAttendanceReceipt(contextId); setQueued(false); setSubmitStatus('idle'); setRosterRefresh(value=>value+1); } catch { error('Erro', 'Não foi possível iniciar a correcção.'); } }}>Corrigir chamada</button>}
+            {submitStatus === 'failed' && queued && <div className="space-y-2"><p>Registo preservado neste dispositivo.</p>{queueItemStatus === 'failed' && contextId ? <button type="button" disabled={saving || !online} className="rounded-xl border border-border px-3 py-2" onClick={async () => { try { await retryAttendanceAction(contextId); await processOfflineQueue(); } catch { error('Erro', 'Não foi possível retomar a sincronização.'); } }}>Tentar sincronizar novamente</button> : <button type="button" disabled={!online} className="rounded-xl border border-border px-3 py-2" onClick={inspectConflict}>Comparar com registo da escola</button>}</div>}
+            {submitStatus === 'failed' && !queued && <div className="flex flex-wrap items-center gap-2 text-rose-600 font-bold"><XCircle size={16} /> <span>Falha ao sincronizar.</span><button type="submit" className="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-black uppercase text-rose-700 hover:bg-rose-200">Tentar novamente</button></div>}
+            {officialReview && <div className="space-y-2 rounded-xl border border-border p-3"><p className="font-semibold">Comparar chamada</p><p>A escola tem uma versão diferente. O registo local será preservado ao iniciar a correcção.</p>{alunos.filter(a=>statusMap[a.id]!==officialReview.marks[a.id]).map(a=><div key={a.id} className="border-b border-border py-2"><p>{a.nome}</p><p>Local: {statusMap[a.id]??'Por marcar'} · Escola: {officialReview.marks[a.id]??'Por marcar'}</p></div>)}{officialReview.closed ? <p>Período fechado. Não é possível corrigir.</p> : <button type="button" className="rounded-xl bg-klasse-gold px-3 py-2 text-slate-900" onClick={acceptReview}>Usar registo da escola e corrigir</button>}<button type="button" className="block rounded-xl border border-border px-3 py-2" onClick={()=>setOfficialReview(null)}>Cancelar</button></div>}
             {submitStatus === 'idle' && !turmaId && <div className="text-muted-foreground">Selecione a turma para iniciar o diário.</div>}
           </div>
 
@@ -367,7 +569,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
 
           <button
             type="submit"
-            disabled={historical || saving || !rosterReady || alunos.length === 0 || !turmaId || !disciplinaId || !data}
+            disabled={readOnlyCall || saving || queued || !queueReady || draftBusy || !!draftError || stats.pendentes > 0 || !rosterReady || alunos.length === 0 || !turmaId || !disciplinaId || !data}
             className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider text-white  transition-all active:scale-95 disabled:opacity-50 ${submitStatus === 'failed' ? 'bg-rose-600 hover:bg-rose-700' : submitStatus === 'saved' ? 'bg-emerald-700 hover:bg-emerald-800' : submitStatus === 'pending' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
           >
             {saving ? 'A Guardar Chamada...' : submitStatus === 'saved' ? <><CheckCircle2 className="h-4 w-4" /> Chamada Guardada</> : submitStatus === 'pending' ? 'Chamada Guardada Offline' : submitStatus === 'failed' ? 'Tentar Novamente' : 'Finalizar & Guardar Chamada'}
@@ -391,7 +593,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={saving || historical} onClick={handleMarcarTodosPresentes}
+                    disabled={saving || readOnlyCall || queued || !queueReady || !!draftError} onClick={handleMarcarTodosPresentes}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black  transition-all active:scale-95 cursor-pointer"
                   >
                     <UserCheck size={16} />
@@ -400,7 +602,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
 
                   <button
                     type="button"
-                    disabled={saving || historical} onClick={handleMarcarTodosFaltas}
+                    disabled={saving || readOnlyCall || queued || !queueReady || !!draftError} onClick={handleMarcarTodosFaltas}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/70 text-xs font-bold transition-all active:scale-95 cursor-pointer"
                   >
                     <XCircle size={15} />
@@ -409,7 +611,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
 
                   <button
                     type="button"
-                    disabled={saving || historical} onClick={handleResetStatus}
+                    disabled={saving || readOnlyCall || queued || !queueReady || !!draftError} onClick={handleResetStatus}
                     className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-muted hover:bg-muted text-muted-foreground text-xs font-semibold transition-colors"
                     title="Resetar Seleções"
                   >
@@ -418,7 +620,8 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
                 </div>
 
                 {/* Badges de Resumo em Tempo Real */}
-                <div className="flex items-center gap-2 text-xs font-black">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                  {stats.pendentes > 0 && <span className="rounded-full bg-muted px-2.5 py-1 text-muted-foreground">{stats.pendentes} Por marcar</span>}
                   <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700 border border-emerald-100">
                     ✅ {stats.presentes} Presentes
                   </span>
@@ -463,7 +666,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
             ) : (
               <div className="divide-y divide-border">
                 {filteredAlunos.map((a) => {
-                  const current = statusMap[a.id] || 'presente';
+                  const current = statusMap[a.id];
                   const number = studentNumbers.get(a.id);
                   const actionsOpen = openActionsId === a.id;
                   return (
@@ -471,10 +674,10 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
                       <div className="flex min-w-0 items-start justify-between gap-2">
                         <div className="flex min-w-0 flex-1 items-start gap-2.5">
                           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-muted-foreground" aria-label={'Aluno número ' + number}>{number}</span>
-                          <p className="min-w-0 flex-1 break-words pt-0.5 text-sm font-semibold leading-snug text-foreground">{a.nome}</p>
+                          <p className="min-w-0 flex-1 break-words pt-0.5 text-sm font-semibold leading-snug text-foreground">{a.nome}{!current && <span className="block text-xs font-normal text-muted-foreground">Por marcar</span>}</p>
                         </div>
                         {a.matriculaId && turmaId && (
-                          <button type="button" disabled={saving || historical}
+                          <button type="button" disabled={saving || readOnlyCall || queued || !queueReady || !!draftError}
                             onClick={() => setOpenActionsId((value) => value === a.id ? null : a.id)}
                             aria-expanded={actionsOpen} aria-controls={'opcoes-aluno-' + a.id}
                             aria-label={'Outras ações para ' + a.nome}
@@ -492,10 +695,9 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
                           const Icon = opt.icon;
                           const active = current === opt.value;
                           return (
-                            <button key={opt.value} type="button" disabled={saving || historical} aria-pressed={active}
+                            <button key={opt.value} type="button" disabled={saving || readOnlyCall || queued || !queueReady || !!draftError} aria-pressed={active}
                               onClick={() => {
-                                setStatusMap((previous) => ({ ...previous, [a.id]: opt.value }));
-                                setSubmitStatus('idle');
+                                persistMarks({ ...draftMarks.current, [a.id]: opt.value });
                               }}
                               className={'inline-flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-xl border px-1 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-klasse-gold sm:gap-1.5 sm:px-3 ' + (active ? opt.selected : 'border-border bg-card text-muted-foreground hover:bg-muted')}>
                               <Icon size={15} className="shrink-0" aria-hidden="true" /><span>{opt.label}</span>

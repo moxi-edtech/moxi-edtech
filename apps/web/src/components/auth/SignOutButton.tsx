@@ -71,7 +71,8 @@ export default function SignOutButton({
         navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_DATA_CACHE' })
       }
 
-      // Clear IndexedDB Offline Data with a 1s timeout to prevent database locks from blocking logout
+      // Explicit logout purges shared-device offline data.
+      // A 1s timeout prevents local storage locks from blocking logout.
       try {
         await Promise.race([
           clearOfflineData(),

@@ -6,6 +6,7 @@ import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignment
 import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { LESSON_PLAN_FIELDS as planFields } from "@/lib/professor/lesson-plan-fields";
 import { PlanSchema } from "@/lib/professor/lesson-plan-schema";
 import { FileText, Send, Save, Pencil } from "lucide-react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -15,20 +16,10 @@ import { ProfessorPlanosAulaSkeleton, ProfessorPlanosListSkeleton } from "@/comp
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 type Assignment = { turma_id: string; disciplina_id: string; turma_nome: string; disciplina_nome: string };
-type Plan = { id: string; data: string; status: string; tema: string; subtema: string | null; objetivos: string | null; competencias: string | null; conteudos: string | null; metodologia: string | null; recursos: string | null; atividades: string | null; avaliacao: string | null; tarefa_casa: string | null; anotacoes_alunos_avaliados: string | null; observacoes: string | null; arquivo_url: string | null; turma_disciplina_id: string; turma_id: string | null; disciplina_id: string | null };
+type Plan = { id: string; updated_at: string; data: string; status: string; returned_reason?: string | null; tema: string; subtema: string | null; objetivos: string | null; competencias: string | null; conteudos: string | null; metodologia: string | null; recursos: string | null; atividades: string | null; avaliacao: string | null; tarefa_casa: string | null; anotacoes_alunos_avaliados: string | null; observacoes: string | null; arquivo_url: string | null; turma_disciplina_id: string; turma_id: string | null; disciplina_id: string | null };
 
 const emptyForm = { turma_id: "", disciplina_id: "", data: new Date().toISOString().slice(0, 10), tema: "", subtema: "", objetivos: "", competencias: "", conteudos: "", metodologia: "", recursos: "", atividades: "", avaliacao: "", tarefa_casa: "", anotacoes_alunos_avaliados: "", observacoes: "", arquivo_url: "" };
-const planFields = [
-  ["objetivos", "Sumário"],
-  ["competencias", "Objetivo"],
-  ["conteudos", "Conteúdo e palavras-chave"],
-  ["metodologia", "Objetivo (metodologia)"],
-  ["recursos", "Procedimento"],
-  ["atividades", "Meio de ensino"],
-  ["avaliacao", "Motivação"],
-  ["tarefa_casa", "Conteúdo e palavras-chave (tarefa para casa)"],
-  ["anotacoes_alunos_avaliados", "Anotações de alunos avaliados"],
-] as const;
+
 
 export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", initialAgenda }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; initialAgenda?: readonly AgendaAssignment[] }) {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -43,6 +34,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   const [message, setMessage] = useState<string | null>(null);
   const [messageIsError, setMessageIsError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
+  const [editingVersion,setEditingVersion] = useState<string|undefined>();
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,6 +67,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   useEffect(() => { void load(); return cancel; }, [load, cancel]);
   usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving, Boolean(embedded && requestedTurmaId && requestedDisciplinaId));
 
+  const editingPlan = plans.find(plan => plan.id === editingPlanId);
   const selectedAssignment = useMemo(() => assignments.find((item) => item.turma_id === form.turma_id && item.disciplina_id === form.disciplina_id), [assignments, form.disciplina_id, form.turma_id]);
   const clearFieldErrors = (...keys: string[]) => setFieldErrors((current) => {
     const next = { ...current };
@@ -87,7 +80,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   const save = async (status: "rascunho" | "enviado") => {
     setSaving(true); setMessage(null); setMessageIsError(false); setFieldErrors({});
     try {
-      const parsed = PlanSchema.safeParse({ ...form, id: editingPlanId ?? undefined, status });
+      const parsed = PlanSchema.safeParse({ ...form, id: editingPlanId ?? undefined, expected_updated_at:editingPlanId ? editingVersion : undefined, status });
       if (!parsed.success) {
         setFieldErrors(parsed.error.flatten().fieldErrors);
         throw new Error("Verifique os campos assinalados. O plano ainda não foi enviado.");
@@ -100,7 +93,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
       }
       navigation?.notifyChanged("/api/professor/planos-aula");
       setMessage(status === "enviado" ? "Plano enviado para revisão." : "Rascunho guardado.");
-      setForm(emptyForm); setEditingPlanId(null); setDirty(false); await load(true);
+      setForm(emptyForm); setEditingPlanId(null); setEditingVersion(undefined); setDirty(false); await load(true);
     } catch (error) { setMessageIsError(true); setMessage(error instanceof Error ? error.message : "Não foi possível guardar o plano."); }
     finally { setSaving(false); }
   };
@@ -111,9 +104,10 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
     {loading && assignments.length === 0 && plans.length === 0 && !loadError ? <ProfessorPlanosAulaSkeleton /> : <div className={embedded ? "grid gap-4" : "grid gap-4 lg:grid-cols-[1.4fr_0.8fr] lg:gap-6"}>
       <section className="rounded-xl border border-border bg-card p-4 sm:p-6 max-md:p-3">
         <fieldset disabled={saving}>
-        <div className="mb-5 flex items-center gap-3"><FileText className="h-5 w-5 text-primary" /><div><h2 className="font-semibold text-foreground">Novo plano</h2><p className="text-xs text-muted-foreground">Preenche o plano para esta turma.</p></div></div>
+        <div className="mb-5 flex items-center gap-3"><FileText className="h-5 w-5 text-primary" /><div><h2 className="font-semibold text-foreground">{editingPlanId ? "Editar plano" : "Novo plano"}</h2><p className="text-xs text-muted-foreground">Preenche o plano para esta turma.</p></div></div>
+        {editingPlan?.status === "devolvido" && editingPlan.returned_reason?.trim() && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"><p className="font-semibold">Motivo da devolução</p><p className="mt-1 whitespace-pre-wrap break-words">{editingPlan.returned_reason}</p></div>}
         <div className="grid gap-4 sm:grid-cols-2 max-md:gap-3">
-          {!(embedded && requestedTurmaId && requestedDisciplinaId) && <label className={fieldLabelClass}>Turma<select aria-invalid={Boolean(assignmentError)} aria-describedby={assignmentError ? "plan-assignment-error" : undefined} value={form.turma_id + ":" + form.disciplina_id} onChange={(event) => { const [turma_id, disciplina_id] = event.target.value.split(":"); setDirty(true); clearFieldErrors("turma_id", "disciplina_id"); setForm((current) => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} disabled={loading || saving} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`}><option value=":" disabled>Selecione a turma e disciplina</option>{assignments.map((item) => <option key={`${item.turma_id}:${item.disciplina_id}`} value={`${item.turma_id}:${item.disciplina_id}`}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select>{assignmentError && <span id="plan-assignment-error" className="mt-1 block text-xs text-destructive">{assignmentError}</span>}</label>}
+          {!(embedded && requestedTurmaId && requestedDisciplinaId) && <label className={fieldLabelClass}>Turma<select aria-invalid={Boolean(assignmentError)} aria-describedby={assignmentError ? "plan-assignment-error" : undefined} value={form.turma_id + ":" + form.disciplina_id} onChange={(event) => { const [turma_id, disciplina_id] = event.target.value.split(":"); setDirty(true); clearFieldErrors("turma_id", "disciplina_id"); setForm((current) => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} disabled={loading || saving || editingPlanId !== null} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`}><option value=":" disabled>Selecione a turma e disciplina</option>{assignments.map((item) => <option key={`${item.turma_id}:${item.disciplina_id}`} value={`${item.turma_id}:${item.disciplina_id}`}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select>{assignmentError && <span id="plan-assignment-error" className="mt-1 block text-xs text-destructive">{assignmentError}</span>}</label>}
           <label className={fieldLabelClass}>Data<input aria-invalid={Boolean(fieldErrors.data?.[0])} aria-describedby={fieldErrors.data?.[0] ? "plan-date-error" : undefined} type="date" value={form.data} onChange={(event) => update("data", event.target.value)} disabled={loading || saving} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`} />{fieldErrors.data?.[0] && <span id="plan-date-error" className="mt-1 block text-xs text-destructive">{fieldErrors.data[0]}</span>}</label>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 max-md:gap-3">
@@ -128,7 +122,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
         {message && <p role={messageIsError ? "alert" : "status"} className={`mt-3 text-sm font-semibold ${messageIsError ? "text-destructive" : "text-muted-foreground"}`}>{message}</p>}
         </fieldset>
       </section>
-        <section className="rounded-xl border border-border bg-card p-4 sm:p-6 max-md:p-3"><h2 className="font-black text-foreground">Os meus planos</h2><p className="mb-4 mt-1 text-xs text-muted-foreground">Acompanhe o estado de cada preparação.</p>{loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><p>{loadError}</p><button type="button" onClick={() => void load(true)} className="mt-3 rounded-xl bg-rose-700 px-3 py-2 text-xs font-black text-white">Tentar novamente</button></div> : loading ? <ProfessorPlanosListSkeleton /> : <div className="space-y-3">{plans.length === 0 ? <div className="rounded-xl border border-dashed border-border p-5 text-center"><p className="text-sm font-bold text-foreground">Ainda não há planos.</p><button type="button" onClick={() => document.getElementById("plan-tema")?.focus()} className="mt-2 text-xs font-black text-emerald-700 hover:underline">Criar o primeiro plano</button></div> : plans.map((plan) => <div key={plan.id} className="rounded-xl border border-border p-4"><div className="flex items-start justify-between gap-2"><div><p className="font-bold text-foreground">{plan.tema}</p><p className="text-xs text-muted-foreground">{plan.data}</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold uppercase text-muted-foreground">{plan.status}</span>{plan.status !== "aprovado" && plan.status !== "arquivado" && <button type="button" disabled={saving} onClick={() => { if (dirty && !window.confirm("Descartar alterações do plano actual?")) return; setEditingPlanId(plan.id); setDirty(false); setFieldErrors({}); setMessage(null); setForm({ turma_id: plan.turma_id ?? "", disciplina_id: plan.disciplina_id ?? "", data: plan.data, tema: plan.tema, subtema: plan.subtema ?? "", objetivos: plan.objetivos ?? "", competencias: plan.competencias ?? "", conteudos: plan.conteudos ?? "", metodologia: plan.metodologia ?? "", recursos: plan.recursos ?? "", atividades: plan.atividades ?? "", avaliacao: plan.avaliacao ?? "", tarefa_casa: plan.tarefa_casa ?? "", anotacoes_alunos_avaliados: plan.anotacoes_alunos_avaliados ?? "", observacoes: plan.observacoes ?? "", arquivo_url: plan.arquivo_url ?? "" }); if (embedded) document.getElementById("plan-tema")?.focus(); else window.scrollTo({ top: 0, behavior: "smooth" }); }} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Editar plano"><Pencil className="h-3.5 w-3.5" /></button>}</div></div>{plan.objetivos && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{plan.objetivos}</p>}</div>)}</div>}</section>
+        <section className="rounded-xl border border-border bg-card p-4 sm:p-6 max-md:p-3"><h2 className="font-black text-foreground">Os meus planos</h2><p className="mb-4 mt-1 text-xs text-muted-foreground">Acompanhe o estado de cada preparação.</p>{loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><p>{loadError}</p><button type="button" onClick={() => void load(true)} className="mt-3 rounded-xl bg-rose-700 px-3 py-2 text-xs font-black text-white">Tentar novamente</button></div> : loading ? <ProfessorPlanosListSkeleton /> : <div className="space-y-3">{plans.length === 0 ? <div className="rounded-xl border border-dashed border-border p-5 text-center"><p className="text-sm font-bold text-foreground">Ainda não há planos.</p><button type="button" onClick={() => document.getElementById("plan-tema")?.focus()} className="mt-2 text-xs font-black text-emerald-700 hover:underline">Criar o primeiro plano</button></div> : plans.map((plan) => <div key={plan.id} className="rounded-xl border border-border p-4"><div className="flex items-start justify-between gap-2"><div><p className="font-bold text-foreground">{plan.tema}</p><p className="text-xs text-muted-foreground">{plan.data}</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold uppercase text-muted-foreground">{plan.status}</span>{(plan.status === "rascunho" || plan.status === "devolvido") && <button type="button" disabled={saving} onClick={() => { if (dirty && !window.confirm("Descartar alterações do plano actual?")) return; setEditingPlanId(plan.id); setEditingVersion(plan.updated_at); setDirty(false); setFieldErrors({}); setMessage(null); setForm({ turma_id: plan.turma_id ?? "", disciplina_id: plan.disciplina_id ?? "", data: plan.data, tema: plan.tema, subtema: plan.subtema ?? "", objetivos: plan.objetivos ?? "", competencias: plan.competencias ?? "", conteudos: plan.conteudos ?? "", metodologia: plan.metodologia ?? "", recursos: plan.recursos ?? "", atividades: plan.atividades ?? "", avaliacao: plan.avaliacao ?? "", tarefa_casa: plan.tarefa_casa ?? "", anotacoes_alunos_avaliados: plan.anotacoes_alunos_avaliados ?? "", observacoes: plan.observacoes ?? "", arquivo_url: plan.arquivo_url ?? "" }); if (embedded) document.getElementById("plan-tema")?.focus(); else window.scrollTo({ top: 0, behavior: "smooth" }); }} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Editar plano"><Pencil className="h-3.5 w-3.5" /></button>}</div></div>{plan.objetivos && <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{plan.objetivos}</p>}{plan.status === "devolvido" && <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><p className="font-semibold">Motivo da devolução</p><p className="mt-1 whitespace-pre-wrap break-words">{plan.returned_reason?.trim() || "Motivo não disponível."}</p></div>}</div>)}</div>}</section>
     </div>}
   </div></PortalPullToRefresh>;
 }
