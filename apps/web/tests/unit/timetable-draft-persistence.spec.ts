@@ -56,5 +56,16 @@ test("revision payload binds actor and school and autosaves only drafts",()=>{
  assert.match(hook,/if\(!online\)attempted.current=null/);
  assert.doesNotMatch(hook,/setInterval|publish\(/);
  const queue=source("lib/offline/queue.ts");
- assert.match(queue,/item.type==='horarios_quadro'[\s\S]*?item.status='conflict'[\s\S]*?continue;/);
+ assert.match(queue,/candidate.type==='horarios_quadro'[\s\S]*?candidate.status='conflict'[\s\S]*?await enqueueAction\(candidate\);continue;/);
+});
+
+test("confirmed teacher updates preserve draft slots, rooms and unrelated subjects",async()=>{
+ const {rebindConfirmedTeachers}=await import("../../src/lib/horarios/recover-timetable-edits");
+ const subject={id:"math",nome:"Matemática",professor_id:"chosen",professor:"Professor",carga:4};
+ const unknown={...other,disciplina_id:"unknown",professor_id:"untouched"};
+ const {items,changed}=rebindConfirmedTeachers([row,other,unknown],[subject]);
+ assert.equal(changed,true);
+ assert.deepEqual(items,[{...row,professor_id:"chosen"},{...other,professor_id:"chosen"},unknown]);
+ assert.equal(rebindConfirmedTeachers(items,[subject]).changed,false);
+ assert.deepEqual(rebindConfirmedTeachers(items,[{...subject,professor_id:null}]).items,[row,other,unknown]);
 });

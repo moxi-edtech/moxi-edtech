@@ -17,7 +17,7 @@ const BodySchema = z.object({
   current_items: z.array(z.object({slot_id:z.string().uuid(),disciplina_id:z.string().uuid(),professor_id:z.string().uuid().nullable().optional(),sala_id:z.string().uuid().nullable().optional()})).max(500).optional(),
 });
 
-import {generateTimetable,buildDisponibilidadeMap,mapTurnoId,mapTurnoLabel,isPracticalDiscipline,isScienceDiscipline,type Slot,type DisciplinaNeed,type DisponibilidadeRow} from "@/lib/horarios/auto-schedule";
+import {generateTimetable,buildDisponibilidadeMap,mapTurnoId,isPracticalDiscipline,isScienceDiscipline,type Slot,type DisciplinaNeed,type DisponibilidadeRow} from "@/lib/horarios/auto-schedule";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -140,7 +140,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (discError||discCount!==(disciplinasRows??[]).length) return NextResponse.json({ok:false,error:"Não foi possível confirmar todas as disciplinas."},{status:503});
 
     const subjects=(disciplinasRows??[]).map(row=>{const matrix=Array.isArray(row.curso_matriz)?row.curso_matriz[0]:row.curso_matriz;return {...row,curso_matriz:matrix?{...matrix,disciplina:Array.isArray(matrix.disciplina)?matrix.disciplina[0]:matrix.disciplina}:null};});
-    const turnoLabel = mapTurnoLabel(turnoId);
     const disciplinaCatalogIds = Array.from(
       new Set(
         subjects
@@ -241,7 +240,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
     }
 
-    const disciplinaSemTurno = new Set<string>();
     const professorIdsValidos = new Set(Array.from(professorProfileMap.keys()));
 
     const disciplinaNeeds: DisciplinaNeed[] = subjects
@@ -256,15 +254,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (professorId && (!professorIdsValidos.has(professorId)||!professorTurnosMap.has(professorProfileMap.get(professorId)??""))) {
           professorId = null;
         }
-        if (professorId && turnoLabel) {
-          const profileId = professorProfileMap.get(professorId) || null;
-          const availableTurnos = profileId ? professorTurnosMap.get(profileId) || [] : [];
-          const normalizeShift=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
-          if (availableTurnos.length > 0 && !availableTurnos.some(s=>[turnoLabel,turnoId,turmaRow.turno].filter((v):v is string=>typeof v==="string").some(v=>normalizeShift(v)===normalizeShift(s)))) {
-            disciplinaSemTurno.add(disciplinaId);
-            professorId = null;
-          }
-        }
+        // The school has confirmed this teacher. Declared shift preference
+        // is not an authorization or scheduling constraint. Actual time
+        // unavailability and overlapping lessons are still enforced.
         return {
           disciplina_id: disciplinaId,
           nome,
@@ -286,7 +278,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .filter((disc) => disc.entra_no_horario !== false);
 
     if(body.current_items?.some(item=>!disciplinaNeeds.some(d=>d.disciplina_id===item.disciplina_id)))return NextResponse.json({ok:false,error:"Disciplina inválida na edição actual."},{status:409});
-    const result=generateTimetable({turmaId:body.turma_id,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked:body.overwrite_unlocked,professorDisponibilidadeMap,disciplinaSemTurno,allowUnassigned:true});
+    const result=generateTimetable({turmaId:body.turma_id,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked:body.overwrite_unlocked,professorDisponibilidadeMap,allowUnassigned:true});
     return NextResponse.json({...result,unmet:result.unmet.map(row=>divergentSubjects.has(row.disciplina_id)&&row.reason==="SEM_PROF"?{...row,reason:"ATRIBUICAO_DIVERGENTE"}:row)});
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

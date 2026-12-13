@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { buildProfessorNotificacao, type ProfessorNotificacaoKey } from "./professores";
-import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
 
 type ProfessorRecipient = {
   user_id: string;
@@ -51,8 +51,8 @@ export async function dispatchProfessorNotificacao({
   actorRole = null,
   agrupamentoTTLHoras = 24,
 }: DispatchParams) {
-  const client = supabase ?? getSupabaseServerClient();
-  if (!client) {
+  const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
+  if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
     console.warn("[dispatchProfessorNotificacao] Supabase client indisponível.");
     return { ok: false, reason: "client_unavailable" };
   }

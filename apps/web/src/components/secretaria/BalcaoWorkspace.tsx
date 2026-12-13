@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CommandCenterPanel } from "@/components/secretaria/command-center/CommandCenterPanel";
@@ -12,16 +13,21 @@ import { CommandCenterStudentPicker } from "@/components/secretaria/command-cent
 import { useCommandCenterStudent } from "@/components/secretaria/command-center/useCommandCenterStudent";
 import type { BalcaoActionId } from "@/lib/balcao/action-registry";
 
+const CommandCenterStudentDossier = dynamic(() => import("@/components/secretaria/command-center/CommandCenterStudentDossier").then(m=>m.CommandCenterStudentDossier), {ssr:false,loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar ficha académica…</p>});
+
 type Student = { id: string; label: string };
 
 type Props = {
   open: boolean;
+  academicOnly?: boolean;
+  academicYearId?: string;
+  variant?: "modal" | "page";
   escolaId: string;
   userScope?: string | null;
   poloScope?: string;
   aluno: Student;
   actionId?: BalcaoActionId;
-  onClose: () => void;
+  onClose?: () => void;
   onSuccess?: () => void;
 };
 
@@ -141,7 +147,7 @@ function ScopedBalcaoWorkspace({
     // o Workspace também não pode perder trabalho pendente nessas abas.
     if ((activeAction === "enrollment" ? otherTabsDirty : hasUnsavedWorkRef.current) &&
       !window.confirm("Fechar atendimento? Existem alterações ainda não guardadas noutras operações.")) return;
-    onClose();
+    onClose?.();
   }, [activeAction, confirmLeavingEnrollment, onClose, otherTabsDirty]);
 
   const handleSuccess = useCallback((originAction: BalcaoActionId, newAlunoId?: string) => {
@@ -239,10 +245,20 @@ function ScopedBalcaoWorkspace({
 /** Changing the selected external pupil remounts the entire operation.
  * Drafts within the SAME pupil continue to be preserved in this component.
  * No reset-of-props effect or previously loaded learner data is carried over. */
+function AcademicBalcaoWorkspace({open,escolaId,userScope,aluno,academicYearId,variant="modal",onClose}:Props) {
+  const [student,setStudent]=useState<{id:string;label:string;subtitle?:string|null}>(aluno);
+  const updateStudent=useCallback((next:{id:string;label:string;subtitle?:string|null})=>setStudent(next),[]);
+  if(!open || !userScope) return null;
+  return <CommandCenterShell variant={variant} escolaId={escolaId} student={student}
+    activeAction="profile" onActionChange={()=>{}} academicOnly
+    onClose={onClose}>
+    <CommandCenterStudentDossier escolaId={escolaId} alunoId={aluno.id} academicOnly academicYearId={academicYearId} onAcademicStudent={updateStudent}/>
+  </CommandCenterShell>;
+}
 export function BalcaoWorkspace(props: Props) {
   const key = [props.userScope ?? "-", props.escolaId, props.poloScope ?? "-", props.aluno.id, props.aluno.label,
-    props.actionId ?? "desk"].join(":");
-  return <ScopedBalcaoWorkspace key={key} {...props} />;
+    props.actionId ?? "desk",props.academicOnly?"academic":"operations",props.academicYearId??"-",props.variant??"modal"].join(":");
+  return props.academicOnly ? <AcademicBalcaoWorkspace key={key} {...props}/> : <ScopedBalcaoWorkspace key={key} {...props} />;
 }
 
 export default BalcaoWorkspace;

@@ -165,13 +165,13 @@ export default async function EscolaAdminDashboardData({
       const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number" || !Number.isSafeInteger(pending.data.pendentes_total) || pending.data.pendentes_total<0
         ? null : pending.data.pendentes_total;
       const academicLinks = academicDashboardLinks(escolaId);
-      return <PedagogicalDashboardPresentation
+      return <PedagogicalDashboardPresentation schoolId={validId}
         description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
         estado={isEstadoVital(estado)?estado:null}
         calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
         metrics={<AcademicDashboardMetrics counts={available?stats:null} scope={validId+":"+access.user.id+":"+(activeYear.data?.id??"")} links={{turmas:`/escola/${escolaId}/admin/turmas`,alunos:`/escola/${escolaId}/admin/alunos`,professores:`/escola/${escolaId}/admin/professores`,avaliacoes:`/escola/${escolaId}/admin/notas`}}/>}
         links={academicLinks} gradeSchoolId={validId}
-        activity={<OperacoesPainelHub escolaId={validId} academicOnly/>}
+        activity={<OperacoesPainelHub escolaId={validId} academicOnly dashboardLayout/>}
         pending={[{key:"turmas",count:pendingCount,label:"Turmas pendentes",description:"Aguardam regularização",href:`/escola/${escolaId}/admin/turmas?status=pendente`}]}/>;
     }
 
@@ -582,7 +582,7 @@ export default async function EscolaAdminDashboardData({
 
     return (
       <EscolaAdminDashboardContent
-        escolaId={escolaId}
+        escolaId={validId}
         mode={mode}
         escolaNome={escolaNome ?? escolaNomeResult.data?.nome ?? undefined}
         anoLetivo={anoLetivo}

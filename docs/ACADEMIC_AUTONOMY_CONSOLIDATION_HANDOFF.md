@@ -59,3 +59,9 @@ Cinco valores diferem das constantes da migração #641; o deparse depende de se
 
 ## 7. Próxima acção
 Rever catálogo, fechar incompatibilidades dos escritores/documentos e autorização, validar CI no HEAD publicado. Nenhuma promoção autorizada por esta integração. Manter PRs originais abertas até prova de paridade.
+
+## 8. Validação da autonomia docente com guard curricular instalado
+- PG17 descartável UTF-8, oito suites de preparação e CAS partilhado aprovados. O fixture teacher_assignment_autonomy_catalog_fixture.sql reproduz os cinco corpos base capturados no catálogo de produção, o contexto privado e o guard curricular exacto (MD5 0fb63e716f5716137a60f305a486a69e), três triggers activos e ACL privada. Preflight original do candidato preservado; sem replay remoto.
+- teacher_assignment_autonomy_assertions.sql: PASS listagem acima de três candidatos, ausência de competência/preferência de turno, exclusão de suspenso, recusa de escola/polo externos, primeira publicação com rascunho preservado, substituição com versão oficial anterior arquivada, contexto privado inacessível e esvaziado, recusa de escrita directa sem contexto. Sessão e dados sintéticos: não equivale a JWT alojado.
+- Suite incorporada ao workflow School setup resolution (incremental PG17). 149/149 testes dirigidos da integração passaram antes das pequenas correcções de tipagem. Typecheck anterior detectou três erros de código corrigidos e dependências locais ausentes (mathlive, tiptap, katex); CI completo ainda não confirmado.
+- Limite: este teste combina a cadeia de atribuição, currículo e horários, não toda a base alojada nem todas as outras migrações da integração. NO-GO produção até CI e homologação real.

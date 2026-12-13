@@ -217,18 +217,19 @@ function ScopedTopbar({
       </header>
       {passwordOpen && <ChangePasswordDrawer onClose={() => setPasswordOpen(false)} onRestoreFocus={() => accountMenuRef.current?.focus()} />}
 
-      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (portal === "operacoes" || portal === "secretaria") ? createPortal(
+      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (searchMode === "academic" || (searchMode === "legacy" && (portal === "operacoes" || portal === "secretaria"))) ? createPortal(
         <BalcaoWorkspace
           key={`${userScope}:${escolaId}:${poloScope}:${selectedSearchStudent.id}`}
           userScope={userScope}
           poloScope={poloScope}
+          academicOnly={searchMode === "academic"}
           open
           escolaId={escolaId}
           aluno={selectedSearchStudent}
           onClose={() => {
             setSelectedSearchStudent(null);
             // UX-00: reabrir explorador se havia contexto guardado ao sair para o Balcão
-            setRestoreExplorerOnOpen(true);
+            setRestoreExplorerOnOpen(searchMode !== "academic");
             setPaletteOpen(true);
           }}
         />,

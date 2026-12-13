@@ -22,7 +22,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import ChartsSection from "@/components/layout/escola-admin/ChartsSection";
 import OperationalFeedSection from "@/components/layout/escola-admin/OperationalFeedSection";
-import OperationalFocusSection from "@/components/layout/escola-admin/OperationalFocusSection";
+import OperationalFocusSection, {type AcademicFocusItem} from "@/components/layout/escola-admin/OperationalFocusSection";
 import type { DashboardCharts, OperationalSnapshot } from "@/components/layout/escola-admin/dashboard.types";
 import AulasOperacionaisPanel from "./AulasOperacionaisPanel";
 import PlanosAulaReviewPanel from "./PlanosAulaReviewPanel";
@@ -42,6 +42,9 @@ type Props = {
   inlineReopen?: boolean;
   /** Conteúdo entre os contadores e os painéis secundários; mantém um só hub. */
   afterCounters?: ReactNode;
+  /** Visual layout only; never confers an operational capability. */
+  dashboardLayout?: boolean;
+  academicFocus?: AcademicFocusItem[];
   onRefreshDashboard?: () => void;
   dashboardRefreshing?: boolean;
 };
@@ -50,15 +53,15 @@ type PainelId = "aulas" | "planos" | "reabertura" | "foco" | "graficos";
 
 export default function OperacoesPainelHub(props: Props) {
   const shared = useSharedAcademicActions();
-  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${Boolean(props.academicOnly)}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
+  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}:${Boolean(props.academicOnly)}:${props.academicPanels?.aulas !== false}:${props.academicPanels?.planos !== false}:${props.academicPanels?.reabertura !== false}:${shared?.managed ? shared.scope ?? "waiting" : "legacy"}`} {...props} />;
 }
 
-function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, academicOnly = false, academicPanels, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
+function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, academicOnly = false, academicPanels, onlyReopen = false, inlineReopen = false, afterCounters, dashboardLayout = false, academicFocus, onRefreshDashboard, dashboardRefreshing = false }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen, escolaId, academicOnly, academicPanels });
   const sharedAcademic = useSharedAcademicActions();
-  const academicScope = sharedAcademic?.managed && sharedAcademic.counts && (sharedAcademic.counts.escolaId === escolaId || sharedAcademic.school === escolaId) ? sharedAcademic.counts : null;
+  const academicScope = sharedAcademic?.managed && sharedAcademic.counts && (academicOnly ? sharedAcademic.counts.escolaId === escolaId && sharedAcademic.counts.userId === sharedAcademic.userId : sharedAcademic.counts.escolaId === escolaId || sharedAcademic.school === escolaId) ? sharedAcademic.counts : null;
   const [aberto, setAberto] = useState<PainelId | null>(null);
 
   const counterTrigger = useRef<HTMLButtonElement | null>(null);
@@ -73,6 +76,9 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
     onRefreshDashboard?.();
   };
 
+  const compactDashboard = dashboardLayout;
+  const canShowCounter = (id: PainelId) => (!onlyReopen || id === "reabertura") &&
+    (!academicOnly || !academicPanels || (id === "aulas" ? academicPanels.aulas !== false : id === "planos" ? academicPanels.planos : id === "reabertura" && academicPanels.reabertura));
   const contadores: Array<{
     id: PainelId;
     icon: LucideIcon;
@@ -83,38 +89,45 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
     {
       id: "aulas",
       icon: Activity,
-      label: afterCounters ? "Aulas por confirmar" : "Aulas de hoje",
+      label: compactDashboard ? "Aulas por confirmar" : "Aulas de hoje",
       value: summary.aulasAguardando,
       tone: summary.aulasAguardando > 0 ? "warning" : "default",
     },
     {
       id: "planos",
       icon: FileText,
-      label: afterCounters ? "Planos por rever" : "Planos de aula",
+      label: compactDashboard ? "Planos por rever" : "Planos de aula",
       value: summary.planosRevisao,
-      tone: afterCounters && summary.planosRevisao > 0 ? "warning" : "default",
+      tone: compactDashboard && summary.planosRevisao > 0 ? "warning" : "default",
     },
     {
       id: "reabertura",
       icon: ClipboardCheck,
       label: "Reabertura de notas",
       value: summary.reaberturasNotas,
-      tone: afterCounters && summary.reaberturasNotas > 0 ? "warning" : "default",
+      tone: compactDashboard && summary.reaberturasNotas > 0 ? "warning" : "default",
     },
   ];
 
-  if (academicOnly && academicPanels && !academicPanels.planos && !academicPanels.reabertura && academicPanels.aulas===false) return null;
+  const focusItems = academicFocus?.map(item=>item.key==="planos"||item.key==="reabertura"
+    ? {...item,count:available.includes(item.key)?(item.key==="planos"?summary.planosRevisao:summary.reaberturasNotas):null}
+    : item.key==="documentos"||item.key==="fechos"
+    ? {...item,count:academicScope?.[item.key]??null}
+    : item);
+  const canOpenFocus = !onlyReopen && (academicOnly ? Boolean(focusItems?.length) : Boolean(operationalSnapshot));
+  const visibleCounters = contadores.filter(({id}) => canShowCounter(id));
+  if (!visibleCounters.length && !canOpenFocus) return onlyReopen ? null : <>{afterCounters}</>;
   if (onlyReopen && !authorized) return null;
 
   const embeddedReopen = onlyReopen && inlineReopen;
 
   return (
-    <section aria-label={academicOnly ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"} className={embeddedReopen ? "min-w-0" : afterCounters ? "operations-dashboard-flow min-w-0" : "space-y-5 min-[1700px]:space-y-8"}>
+    <section aria-label={academicOnly || compactDashboard ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"} className={embeddedReopen ? "min-w-0" : compactDashboard ? "operations-dashboard-flow min-w-0" : "space-y-5 min-[1700px]:space-y-8"}>
       <div>
         {!embeddedReopen && <div className="flex flex-wrap items-center justify-between gap-3">
-          {afterCounters ? <h2 className="text-base font-semibold text-foreground">Acompanhamento diário</h2> : <SecaoLabel>{academicOnly ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"}</SecaoLabel>}
+          {compactDashboard ? <h2 className="text-base font-semibold text-foreground">Acompanhamento diário</h2> : <SecaoLabel>{academicOnly ? "Acompanhamento diário" : onlyReopen ? "Solicitações académicas" : "Operação"}</SecaoLabel>}
           <div className="flex items-center gap-2">
-            {operationalSnapshot && !onlyReopen && (
+            {canOpenFocus && (
               <button
                 type="button"
                 onClick={() => setAberto("foco")}
@@ -145,13 +158,13 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
           </div>
         )}
         {(!error || available.length > 0) && (
-          <div className={embeddedReopen ? "grid min-w-0" : afterCounters ? "operations-daily-grid mt-4 grid" : "mt-3 grid grid-cols-2 gap-3 min-[1280px]:grid-cols-3 min-[1700px]:mt-4 min-[1700px]:gap-4"}>
+          <div className={embeddedReopen ? "grid min-w-0" : compactDashboard ? "operations-daily-grid mt-4 grid" : "mt-3 grid grid-cols-2 gap-3 min-[1280px]:grid-cols-3 min-[1700px]:mt-4 min-[1700px]:gap-4"}>
             {loading
-              ? (onlyReopen ? [0] : [0, 1, 2]).map((i) => (
-                  (afterCounters || embeddedReopen) ? <OperationalMetricSkeleton key={i} /> : <div key={i} className="h-[104px] motion-safe:animate-pulse rounded-xl border border-border bg-card" />
+              ? visibleCounters.map((_,i) => (
+                  (compactDashboard || embeddedReopen) ? <OperationalMetricSkeleton key={i} /> : <div key={i} className="h-[104px] motion-safe:animate-pulse rounded-xl border border-border bg-card" />
                 ))
-              : contadores.filter(({ id }) => (!onlyReopen || id === "reabertura") && available.includes(id)).map(({ id, icon: Icon, label, value, tone }) => (
-                  (afterCounters || embeddedReopen) ? (
+              : visibleCounters.filter(({ id }) => available.includes(id)).map(({ id, icon: Icon, label, value, tone }) => (
+                  (compactDashboard || embeddedReopen) ? (
                     <OperationalMetricCard
                       key={id}
                       label={label}
@@ -174,35 +187,35 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
         )}
       </div>
 
+      {!onlyReopen && afterCounters}
       {!onlyReopen && !academicOnly && (<>
-      {afterCounters}
       <div>
-        {afterCounters ? <h2 className="text-base font-semibold text-foreground">Financeiro</h2> : <SecaoLabel>Financeiro</SecaoLabel>}
-        <div className={afterCounters ? "operations-actions-grid mt-4 grid" : "mt-3 grid grid-cols-2 gap-3 min-[1280px]:grid-cols-4 min-[1700px]:mt-4 min-[1700px]:gap-4"}>
+        {compactDashboard ? <h2 className="text-base font-semibold text-foreground">Financeiro</h2> : <SecaoLabel>Financeiro</SecaoLabel>}
+        <div className={compactDashboard ? "operations-actions-grid mt-4 grid" : "mt-3 grid grid-cols-2 gap-3 min-[1280px]:grid-cols-4 min-[1700px]:mt-4 min-[1700px]:gap-4"}>
           <AcaoRapidaCard
-            dashboardCompact={Boolean(afterCounters)}
+            dashboardCompact={compactDashboard}
             icon={<TrendingUp className="h-5 w-5" />}
             label="Inadimplência"
-            needsAttention={Boolean(afterCounters) && operationalSnapshot?.mensalidadesStatusDisponivel !== false && (operationalSnapshot?.mensalidadesInadimplentes ?? 0) > 0}
+            needsAttention={compactDashboard && operationalSnapshot?.mensalidadesStatusDisponivel !== false && (operationalSnapshot?.mensalidadesInadimplentes ?? 0) > 0}
             sublabel="Radar de cobranças"
             href={buildPortalHref(escolaParam, "/operacoes/radar")}
           />
           <AcaoRapidaCard
-            dashboardCompact={Boolean(afterCounters)}
+            dashboardCompact={compactDashboard}
             icon={<Wallet className="h-5 w-5" />}
-            label={afterCounters ? "Recebimentos completos" : "Recebimentos"}
-            sublabel={afterCounters ? undefined : "Validação de pagamentos"}
+            label={compactDashboard ? "Recebimentos completos" : "Recebimentos"}
+            sublabel={compactDashboard ? undefined : "Validação de pagamentos"}
             href={buildPortalHref(escolaParam, "/operacoes/recebimentos")}
           />
           <AcaoRapidaCard
-            dashboardCompact={Boolean(afterCounters)}
+            dashboardCompact={compactDashboard}
             icon={<BarChart3 className="h-5 w-5" />}
             label="Gráficos"
             sublabel="Evolução e pagamentos"
             onClick={() => setAberto("graficos")}
           />
           <AcaoRapidaCard
-            dashboardCompact={Boolean(afterCounters)}
+            dashboardCompact={compactDashboard}
             icon={<Inbox className="h-5 w-5" />}
             label="Turmas e alunos"
             sublabel="Matriz financeira por turma"
@@ -219,47 +232,45 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
       </>)}
 
       <ModalShell
-        open={aberto === "aulas"}
+        open={canShowCounter("aulas") && aberto === "aulas"}
         onClose={fechar}
         title="Acompanhamento diário"
         size="wide"
         description="Horário publicado, execução e registos de frequência"
       >
-        {aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} />}
+        {canShowCounter("aulas") && aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} />}
       </ModalShell>
 
       <ModalShell
-        open={aberto === "planos"}
+        open={canShowCounter("planos") && aberto === "planos"}
         onClose={fechar}
         title="Revisão de planos de aula"
         size="wide"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        {aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
+        {canShowCounter("planos") && aberto === "planos" && (!sharedAcademic?.managed || academicScope?.planos != null) && <PlanosAulaReviewPanel key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
       <ModalShell
-        open={aberto === "reabertura"}
+        open={canShowCounter("reabertura") && aberto === "reabertura"}
         onClose={fechar}
         title="Reabertura de notas"
         size="wide"
         description="Pedidos de professores a aguardar decisão"
       >
-        {aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
+        {canShowCounter("reabertura") && aberto === "reabertura" && (!sharedAcademic?.managed || academicScope?.reabertura != null) && <NotasReaberturaPanel onDecided={refresh} key={academicScope?.escolaId ?? "legacy"} escolaId={academicScope?.escolaId??escolaId} userId={academicScope?.userId} />}
       </ModalShell>
 
-      <ModalShell
+      {canOpenFocus && <ModalShell
         open={aberto === "foco"}
         onClose={fechar}
         title="Foco da operação"
         description="Filas e bloqueios que movem a escola no dia-a-dia"
       >
-        {operationalSnapshot && (
-          <OperationalFocusSection escolaId={escolaId} snapshot={operationalSnapshot} />
-        )}
-      </ModalShell>
+        {aberto==="foco" && (academicOnly ? <OperationalFocusSection escolaId={escolaId} academicItems={focusItems??[]}/> : operationalSnapshot ? <OperationalFocusSection escolaId={escolaId} snapshot={operationalSnapshot}/> : null)}
+      </ModalShell>}
 
-      <ModalShell open={aberto === "graficos"} onClose={fechar} title="Gráficos" description="Evolução de alunos e pagamentos">
+      {!academicOnly && !onlyReopen && <ModalShell open={aberto === "graficos"} onClose={fechar} title="Gráficos" description="Evolução de alunos e pagamentos">
         <ChartsSection
           meses={charts?.meses}
           alunosPorMes={charts?.alunosPorMes}
@@ -267,7 +278,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
           pagamentosValores={charts?.pagamentosValores}
           mode="operacoes"
         />
-      </ModalShell>
+      </ModalShell>}
     </section>
   );
 }

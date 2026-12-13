@@ -24,6 +24,7 @@ const actions:readonly DashboardAction[] = [
 ];
 export function academicDashboardLinks(schoolId:string,allow?:(area:DirectorArea)=>boolean):AcademicQuickLink[]{
  return actions.filter(([area])=>!allow||allow(area)).map(([area,label,description,path,icon])=>({
+  area,
   label,description,icon,href:allow?pedagogicalActiveHref(schoolId,area):"/escola/"+schoolId+path,
   ...(area==="provas"?{action:{kind:"provas" as const,schoolId}}:{}),
  }));

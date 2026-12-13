@@ -75,7 +75,8 @@ export function ComplianceBadge({ status }: { status: string }) {
     ? { label: "Crítico",  dot: "bg-rose-500",     text: "text-rose-600",    ring: "ring-rose-200" }
     : s === "PENDING_MAC"
     ? { label: "Pendente", dot: "bg-amber-400",    text: "text-amber-600",   ring: "ring-amber-200" }
-    : { label: "OK",       dot: "bg-klasse-green",   text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
+    : s === "OK" ? { label: "OK",       dot: "bg-klasse-green",   text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
+    : { label: "Indisponível", dot: "bg-muted-foreground", text: "text-muted-foreground", ring: "ring-border" }
 
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${cfg.ring} ${cfg.text}`}>
@@ -171,7 +172,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                       : <><UserX size={9} /> Pendente</>
                     }
                   </span>
-                  <ComplianceBadge status={prof.compliance_status ?? "OK"} />
+                  <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />
                 </div>}
               </div>
             </div>
@@ -358,7 +359,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
         <button onClick={onView} className="flex items-center gap-3 min-w-0 text-left hover:opacity-80 transition-opacity">
           <TeacherCardIdentity name={prof.nome} subtitle={academicOnly ? prof.area_formacao : prof.email} initialFallback={academicOnly ? undefined : prof.email}/>
         </button>
-        {!academicOnly && <ComplianceBadge status={prof.compliance_status ?? "OK"} />}
+        {!academicOnly && <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />}
       </div>
 
       {/* Carga horária */}

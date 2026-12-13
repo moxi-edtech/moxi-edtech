@@ -90,13 +90,15 @@ async function readPrivateAcademicDossier(supabase:Awaited<ReturnType<typeof sup
     matricula_id:m.id,ano_letivo:m.ano_letivo,status:m.status,numero_matricula:m.numero_matricula,
     turma:m.turma,turma_codigo:m.turma_codigo,turno:m.turno,classe:m.classe,curso:m.curso,curso_codigo:m.curso_codigo
   }));
-  const aluno=normalizeDossier(student,{perfil:{id:student,escola_id:school,nome:p.nome,nome_completo:p.nome_completo,status:p.status,numero_processo:p.numero_processo},historico,financeiro:{}},selectedYear);
+  const aluno=normalizeDossier(student,{perfil:{id:student,escola_id:school,nome:p.nome,nome_completo:p.nome_completo,status:p.status,numero_processo:p.numero_processo},historico,financeiro:{}},selectedYear??data.ano_letivo_ativo??null);
   if(!aluno)return null;
+  aluno.matricula_atual=aluno.historico.find(m=>m.matricula_id===data.matricula_ativa?.id)??null;
   aluno.pendencias=aluno.pendencias.filter(p=>p.tipo==="sem_historico_matricula");
   const years=new Map<number,AcademicDossierYear>();
   for(const m of historico)if(Number.isInteger(m.ano_letivo)&&!years.has(m.ano_letivo))
     years.set(m.ano_letivo,{ano:m.ano_letivo,matriculaId:m.matricula_id,media:null,resultado:null,frequencia:null});
-  return {aluno,servicos:[],academicYears:[...years.values()].filter(y=>selectedYear==null||y.ano===selectedYear).sort((a,b)=>b.ano-a.ano)};
+  return {aluno,servicos:[],academicYears:[...years.values()].filter(y=>selectedYear==null||y.ano===selectedYear).sort((a,b)=>b.ano-a.ano),
+    academicEnrollments:data.historico.flatMap((m:any)=>typeof m.id==="string"&&typeof m.turma_id==="string"&&Number.isInteger(m.ano_letivo)?[{id:m.id,turmaId:m.turma_id,year:m.ano_letivo as number}]:[]) as {id:string;turmaId:string;year:number}[]};
 }
 
 export async function loadAlunoDossierData({

@@ -45,7 +45,7 @@ export async function GET(req: Request) {
   if(detail&&!rows.length)return NextResponse.json({ok:false,error:"Pedido indisponível."},{status:404});
   if(count===null)return NextResponse.json({ok:false,error:"Contagem indisponível."},{status:503});
   if(scope.get("summary")==="1"&&!detail)return NextResponse.json({ok:true,total:count,items:[]},{headers:{"Cache-Control":"private, no-store"}});
-  let review=null;
+  let review:Record<string,unknown>|null=null;
   if(detail){
     const projection=await supabase.rpc("school_reopening_review_v1",{p_school:escolaId,p_request:requestId,p_offset:(page.data-1)*50}).abortSignal(req.signal);
     if(projection.error||!projection.data?.ok||projection.data.request_id!==requestId){
@@ -97,7 +97,7 @@ export async function PATCH(req: Request) {
     if(error||!item?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Não tem autorização para esta decisão.":"A pauta ou o pedido mudou, ou está a ser actualizado. Consulte novamente."},{status:error?.code==="42501"?403:409});
     return NextResponse.json({ok:true,item},{headers:{"Cache-Control":"private, no-store"}});
   }
-  const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao, expira_em: parsed.data.status === "APROVADO" ? new Date(Date.now() + (parsed.data.duracao_horas ?? 24) * 60 * 60 * 1000).toISOString() : new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").neq("user_id",auth.user.id).gt("expira_em",new Date().toISOString()).select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
+  const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao, expira_em: new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").neq("user_id",auth.user.id).gt("expira_em",new Date().toISOString()).select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
   if (error) { console.error("[reabertura] decision failed", error); return NextResponse.json({ok:false,error:error.code === "42501" ? "Não tem autorização para esta decisão ou o pedido já não é válido." : "Não foi possível guardar a decisão. Actualize a lista antes de repetir."},{status:error.code === "42501" ? 403 : 500}); }
   if (!data) return NextResponse.json({ ok: false, error: "Solicitação não encontrada ou já decidida." }, { status: 409 });
   return NextResponse.json({ ok: true, item: data },{headers:{"Cache-Control":"private, no-store"}});

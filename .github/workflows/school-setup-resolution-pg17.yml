@@ -17,6 +17,8 @@ on:
       - 'supabase/ops/tests/*pedagogical_timetable*'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
       - 'supabase/ops/tests/*pedagogical_assignment_changes*'
+      - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
+      - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -69,3 +71,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.horario_versoes ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()'
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/timetable_shared_revision_contract.sql
           python3 supabase/ops/tests/pedagogical_timetable_shared_concurrency.py
+
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_assignment_autonomy.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_assertions.sql

@@ -274,7 +274,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
         : atribuicaoFilter === "com" ? hasAtrib : !hasAtrib
-      const cs = (p.compliance_status ?? "OK").toUpperCase()
+      const cs = (p.compliance_status ?? "UNAVAILABLE").toUpperCase()
       const matchCompliance =
         complianceFilter === "todos" ? true
         : complianceFilter === "ok" ? cs === "OK"
@@ -1271,7 +1271,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                             <PendenciasResumoBadge total={p.pendencias_total ?? 0} />
                           </td>
                           <td className="px-5 py-4">
-                            <ComplianceBadge status={p.compliance_status ?? "OK"} />
+                            <ComplianceBadge status={p.compliance_status ?? "UNAVAILABLE"} />
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">

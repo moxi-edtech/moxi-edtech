@@ -1,11 +1,11 @@
 "use client";
 
+import { AcademicAssessmentRows, AcademicGradeValue } from "./AcademicAssessmentRows";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { ChevronRight, Download, Eye, EyeOff, FileText, Loader2, LockKeyhole } from "lucide-react";
 import {
-  formatPublishedGrade,
   isSubjectOffered,
   periodAssessments,
   subjectsInTrimester,
@@ -48,7 +48,7 @@ function TermValue({ subject, term, locked, showGrades }: {
   </span>;
   if (!showGrades) return <span aria-label="Notas ocultadas"><EyeOff aria-hidden="true" className="inline h-4 w-4 text-muted-foreground" /></span>;
   const final = trimesterClassification(subject, term);
-  if (final) return <span className="inline-flex min-w-10 items-center justify-center rounded-lg px-1 py-1 text-lg font-semibold tabular-nums text-klasse-green">{formatPublishedGrade(final.nota!)}</span>;
+  if (final) return <span className="inline-flex min-w-10 items-center justify-center rounded-lg px-1 py-1 text-lg font-semibold tabular-nums text-klasse-green"><AcademicGradeValue value={final.nota}/></span>;
   if (trimesterStatus(subject, term) === "pendente") return <span className="text-xs text-muted-foreground">Em apuramento</span>;
   return <span className="text-xs text-muted-foreground" aria-label="Sem classificação">—</span>;
 }
@@ -96,18 +96,9 @@ export function BoletimGradeGrid({
       {locked ? <p className="text-sm text-muted-foreground">Consulta o estado do boletim para aceder às notas.</p>
         : !showGrades ? <p className="text-sm text-muted-foreground">Seleciona «Exibir notas» para consultar os detalhes.</p>
         : entries.length === 0 ? <p className="text-sm text-muted-foreground">Sem avaliações publicadas.</p>
-        : <ul className="space-y-2">
-          {entries.map((grade, index) => <li key={`${grade.trimestre}-${grade.nome}-${index}`}
-            className="flex items-start justify-between gap-3 border-b border-border px-1 py-2 text-sm last:border-b-0">
-            <span className="min-w-0">
-              <span className="block break-words font-medium text-foreground">{grade.nome}</span>
-              {selectedTerm === null && <span className="text-xs text-muted-foreground">{grade.trimestre}.º trimestre</span>}
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums text-foreground" aria-label={`Nota ${formatPublishedGrade(grade.nota)}`}>
-              {formatPublishedGrade(grade.nota)}
-            </span>
-          </li>)}
-        </ul>}
+        : <AcademicAssessmentRows variant="list" showTerm={selectedTerm===null} rows={entries.map((grade,index)=>({
+            id:`${grade.trimestre}-${grade.nome}-${index}`,name:grade.nome,type:grade.tipo,term:grade.trimestre,value:grade.nota
+          }))}/>}
       {!locked && showGrades && entries.length > 0 && !historicalRead && (
         <div className="flex flex-wrap gap-2">
           {onReapreciacao && <button type="button" onClick={() => onReapreciacao(subject)}

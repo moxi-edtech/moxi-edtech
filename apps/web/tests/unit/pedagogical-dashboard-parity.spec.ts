@@ -59,3 +59,21 @@ test("pending queues are capability-gated and missing counts never become zero",
  assert.match(ui,/item.count===null\|\|item.count>0/);
  assert.match(ui,/item.count\?\?"—"/);
 });
+
+test("institutional dashboards share heading, overview, card grid and daily order",()=>{
+ const general=src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx");
+ const pedagogical=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
+ const director=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+ const hub=src("components/layout/operacoes/OperacoesPainelHub.tsx");
+ for(const ui of [general,pedagogical]){
+  assert.match(ui,/<OperationsDashboardHeading/);
+  assert.match(ui,/<OperationsDashboardOverview/);
+  assert.match(ui,/operations-dashboard-flow min-w-0 pb-10/);
+ }
+ assert.ok(pedagogical.indexOf("{activity}")<pedagogical.indexOf("<QuickActionsSection"));
+ assert.ok(pedagogical.indexOf("<QuickActionsSection")<pedagogical.indexOf("<OperationsDashboardOverview"));
+ assert.match(director,/academicOnly dashboardLayout/);
+ assert.match(hub,/const compactDashboard = dashboardLayout;/);
+ assert.match(hub,/!academicOnly && !onlyReopen && <ModalShell open=\{aberto === "graficos"\}/);
+ assert.match(pedagogical,/<QuickActionsSection/);
+});
