@@ -32,3 +32,12 @@ test("exact pedagogical catalogue branch precedes legacy read and structural wri
  assert.match(src("lib/institutional-access/structure-catalogue.server.ts"),/klasse_pedagogical_structure_page_v1/);
  assert.match(src("components/escola/settings/CurriculumConfigurationWorkspace.tsx"),/fetchAcademicCataloguePages/);
 });
+
+test("a committed curriculum with missing MED offering is never represented as a successful install",()=>{
+ const route=src("app/api/escola/[id]/admin/curriculo/install-preset/route.ts");
+ const part=route.slice(route.indexOf("if (!orchestratedError) {"),route.indexOf("if (orchestratedError && isMissingOrchestratorFunction"));
+ assert.equal((part.match(/if \(offering\.error \|\| !offering\.offeringId\)/g)??[]).length,2);
+ assert.equal((part.match(/ok: false,\s*partial_failed: true,\s*installation_committed: true,\s*offering_pending: true/g)??[]).length,2);
+ assert.match(part,/offering_id: offering.offeringId/);
+ assert.match(src("lib/escola/disciplinas.ts"),/if \(operation === "install"\) return denied\(\)/);
+});
