@@ -3,9 +3,11 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 pg="${PG17_BIN:-/usr/local/opt/postgresql@17/bin}"
+# Exact installer baseline has owner postgres; use this bootstrap role even on macOS.
+export PGUSER=postgres
 tmp="$(mktemp -d /tmp/klasse-class-plan.XXXXXX)"
 trap '"$pg/pg_ctl" -D "$tmp/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
-"$pg/initdb" -D "$tmp/data" -A trust --no-locale --encoding=UTF8 >/dev/null
+"$pg/initdb" -D "$tmp/data" -U postgres -A trust --no-locale --encoding=UTF8 >/dev/null
 "$pg/pg_ctl" -D "$tmp/data" -l "$tmp/log" -o "-k $tmp -p 55449 -c listen_addresses=''" start >/dev/null
 sql=("$pg/psql" -X -qAt -v ON_ERROR_STOP=1 -h "$tmp" -p 55449 -d postgres)
 python3 - "$root" "$tmp" <<'PYINNER'
@@ -47,3 +49,10 @@ PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/s
 
 PGHOST="$tmp" PGPORT=55449 PGDATABASE=postgres PATH="$pg:$PATH" python3 "$root/supabase/ops/tests/pedagogical_class_definition_concurrency.py"
 "${sql[@]}" -c "DO \$\$ BEGIN IF (SELECT turno FROM public.classes WHERE id='40000000-0000-4000-8000-000000000003') IS DISTINCT FROM 'T' OR (SELECT count(*) FROM public.audit_logs WHERE action='CLASS_DEFINITION_UPDATED')<>2 THEN RAISE EXCEPTION 'class definition CAS/audit mismatch'; END IF; END \$\$;"
+
+# Approved 0667 SQL, exact baseline, private disposable cluster only.
+# Session and audit sink fixtures are synthetic; this is not hosted/JWT evidence.
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_course_install_baseline.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_course_install_fixture.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_course_install_atomic.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_course_install_assertions.sql"
