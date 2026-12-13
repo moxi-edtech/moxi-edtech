@@ -76,7 +76,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { searchParams } = new URL(req.url)
     if (searchParams.get('editor') === '1') {
-      if (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage')) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if (!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage'))) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       const parsed=z.object({turma:z.string().uuid(),year:z.string().uuid()}).safeParse({turma:searchParams.get('turma_id'),year:searchParams.get('ano_letivo_id')})
       if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
       const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
@@ -159,7 +159,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // The DP editor submits one complete revision to the same canonical writer,
     // under the PostgreSQL CAS and global locks. No split ensure/upsert requests.
     if(parsed.data.expected_revision!==undefined){
-      if(escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage')) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if(!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage'))) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       if(!['draft','publish'].includes(parsed.data.mode??'')||parsed.data.versao_id||parsed.data.sync_missing_teachers||parsed.data.only_unpublished)
         return NextResponse.json({ok:false,error:'Contexto de edição inválido.'},{status:400})
       const {data,error}=await supabase.rpc('upsert_quadro_horarios_versao_atomic',{
