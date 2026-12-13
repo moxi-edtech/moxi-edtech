@@ -1,7 +1,8 @@
 import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedagogical-scheduler-adapter";
 
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
-export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[]};
+export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
+export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[]};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
