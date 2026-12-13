@@ -58,6 +58,7 @@ type SchedulerBoardProps = {
   onAssignProfessor?: (aula: SchedulerAula, professorUserId: string) => Promise<boolean | void> | boolean | void;
   onRequestProfessor?: (aula: SchedulerAula) => void;
   turmaSala?: string | null;
+  onRequestTurmaSala?: () => void;
   onAssignTurmaSala?: (salaId: string) => Promise<boolean | void> | boolean | void;
   onAutoConfigurarCargas?: () => void;
   autoConfiguring?: boolean;
@@ -125,6 +126,7 @@ export function SchedulerBoard({
   onRequestProfessor,
   turmaSala,
   onAssignTurmaSala,
+  onRequestTurmaSala,
   onPublicar,
   canPublicar = true,
   publishDisabledReason,
@@ -147,7 +149,7 @@ export function SchedulerBoard({
   useEffect(() => {
     const node = boardRef.current;
     if (!node) return;
-    const measure = () => setCompact(node.clientWidth < 1100);
+    const measure = () => setCompact(node.clientWidth < 960);
     measure();
     if (typeof ResizeObserver === "undefined") {
       window.addEventListener("resize",measure);
@@ -240,9 +242,9 @@ export function SchedulerBoard({
   }, [turmaSala, existingAssignments, salas]);
 
   const shouldShowTurmaSalaWarning = useMemo(() => {
-    if (effectiveTurmaSala || !onAssignTurmaSala) return false;
+    if (effectiveTurmaSala || (!onAssignTurmaSala&&!onRequestTurmaSala)) return false;
     return Object.values(currentGrid).some((value) => Boolean(value));
-  }, [effectiveTurmaSala, onAssignTurmaSala, currentGrid]);
+  }, [effectiveTurmaSala, onAssignTurmaSala, onRequestTurmaSala, currentGrid]);
 
   // --- RENDERING ---
   const overlayItem = useMemo(() => {
@@ -270,9 +272,9 @@ export function SchedulerBoard({
     <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveId(null)}>
       <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-card font-sora rounded-xl border border-border overflow-hidden">
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
-          <StatusAlerts conflictCount={conflictCount} shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala)} onSetAssigningTurmaSala={()=>{if(!busy)setAssigningTurmaSala(true);}}/>
-          <div role="group" aria-label="Dia da semana" className="grid grid-cols-5 gap-1">
-            {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
+          <StatusAlerts conflictCount={conflictCount} shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala||onRequestTurmaSala)} onSetAssigningTurmaSala={()=>{if(!busy){if(onRequestTurmaSala)onRequestTurmaSala();else setAssigningTurmaSala(true);}}}/>
+          <div role="group" aria-label="Dia da semana" className="flex flex-wrap gap-1">
+            {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 flex-1 basis-10 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
           </div>
           <h3 className="font-semibold text-foreground">{activeDay}</h3>
           {quadroUnavailable ? <p role="alert" className="text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <div className="space-y-2" role="status"><p className="text-sm text-muted-foreground">A carregar horário…</p>{!disciplinasLoading && estoque.length>0 && <ul className="divide-y divide-border rounded-xl border border-border">{estoque.map(aula=><li key={aula.id} className="px-3 py-2 text-sm">{aula.disciplina}</li>)}</ul>}</div> : <div className="space-y-2">
@@ -292,7 +294,7 @@ export function SchedulerBoard({
           <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex min-w-0 items-center gap-2 break-words"><span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-2 ${aula.cor}`}/>{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
-        <div className="w-full xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
+        <div className="w-full xl:w-48 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
           <div className="mb-3 space-y-2">
             <h2 className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
             <input aria-label="Pesquisar disciplinas" placeholder="Pesquisar..." value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
@@ -301,8 +303,8 @@ export function SchedulerBoard({
 
           <StatusAlerts
             conflictCount={conflictCount}
-            shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala)}
-            onSetAssigningTurmaSala={() => { if (!busy) setAssigningTurmaSala(true); }}
+            shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala||onRequestTurmaSala)}
+            onSetAssigningTurmaSala={() => { if (!busy){if(onRequestTurmaSala)onRequestTurmaSala();else setAssigningTurmaSala(true);} }}
           />
 
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 max-h-64 lg:max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
@@ -405,10 +407,10 @@ const StatusAlerts = React.memo(({
 StatusAlerts.displayName = "StatusAlerts";
 
 export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
-  return <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-    {onGenerate&&<Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={busy||generating||publishing} onClick={onGenerate}><Wand2 size={16}/>{generating?"A gerar…":"Gerar horário automático"}</Button>}
-    {onSave&&<Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing||!canSave} onClick={onSave}><Save size={16}/>Guardar rascunho</Button>}
+  return <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+    {onGenerate&&<Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing} onClick={onGenerate}><Wand2 size={16}/>{generating?"A gerar…":"Gerar horário"}</Button>}
     {onPublish&&<Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing||!canPublish} title={!canPublish?publishDisabledReason:undefined} onClick={onPublish}><Check size={16}/>{publishing?"A publicar…":publishLabel}</Button>}
+    {onSave&&<Button type="button" variant="ghost" className="col-span-2 min-h-10 whitespace-normal text-muted-foreground sm:order-first" disabled={busy||generating||publishing||!canSave} onClick={onSave}><Save size={16}/>Guardar rascunho</Button>}
   </div>;
 }
 
@@ -418,7 +420,7 @@ const GridHeader = React.memo(({ diasSemana }: { diasSemana: string[] }) => (
       Horário
     </div>
     {diasSemana.map((dia) => (
-      <div key={dia} className="p-3 text-sm font-bold text-foreground text-center border-r border-border last:border-r-0">
+      <div key={dia} className="p-2 text-sm font-semibold text-foreground text-center border-r border-border last:border-r-0">
         {dia}
       </div>
     ))}
@@ -449,7 +451,7 @@ const GridRow = React.memo(({
   const hasDifferentTimes = uniqueRanges.length > 1;
 
   return (
-    <div className={"grid border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[84px]")} style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
+    <div className={"grid border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[72px]")} style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
       <div className="p-2 border-r border-border bg-muted/30 flex flex-col justify-center items-center text-xs">
         <span className="font-bold text-foreground mb-1">{defaultRange[0] || "—"}</span>
         <span className="text-muted-foreground text-[10px]">{defaultRange[1] || ""}</span>
@@ -652,7 +654,7 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled }: any) => {
     <div
       ref={setNodeRef}
       className={`
-        p-1 border-r border-border transition-all h-full min-h-[84px] flex flex-col
+        p-1 border-r border-border transition-all h-full min-h-[72px] flex flex-col
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}
         ${hasConflict ? "bg-rose-50 ring-2 ring-inset ring-rose-200" : ""}
         ${!children && !isOver ? "hover:bg-muted" : ""}
