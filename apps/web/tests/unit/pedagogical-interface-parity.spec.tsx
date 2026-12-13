@@ -107,9 +107,9 @@ test("shared generation replaces only the local proposal and preserves returned 
 });
 test("shared toolbar exposes only explicitly provided actions",()=>{
  const readOnly=renderToStaticMarkup(<TimetableEditorActions/>);
- assert.doesNotMatch(readOnly,/Gerar horário automático|Guardar rascunho|Publicar horário/);
+ assert.doesNotMatch(readOnly,/Gerar horário|Guardar rascunho|Publicar horário/);
  const editable=renderToStaticMarkup(<TimetableEditorActions onGenerate={()=>{}} onSave={()=>{}} onPublish={()=>{}} canPublish={true}/>);
- assert.match(editable,/Gerar horário automático/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
+ assert.match(editable,/Gerar horário/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
 });
 
 test("both roles mount the same editing tools and immutable revision transport",()=>{
