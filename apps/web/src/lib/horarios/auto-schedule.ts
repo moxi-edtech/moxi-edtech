@@ -449,10 +449,23 @@ function pickSlot({
 
 
 export type OccupiedAssignment=ExistingAssignment&{turma_id:string};
-export function generateTimetable({turmaId,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked,professorDisponibilidadeMap,disciplinaSemTurno=new Set<string>()}:{
+type TimetableInput = {
  turmaId:string;slots:Slot[];allSlots:Slot[];disciplinaNeeds:DisciplinaNeed[];quadroRows:OccupiedAssignment[];
  overwriteUnlocked:boolean;professorDisponibilidadeMap:Map<string,DisponibilidadeRange[]>;disciplinaSemTurno?:Set<string>;
-}):AutoScheduleResult{
+};
+
+// Preserve the existing solution when equally complete. Retry a partial result
+// with scarce subjects first, without reserving preferred double blocks up front.
+// Bounded to two passes; both use the same resource and availability guards.
+export function generateTimetable(input:TimetableInput):AutoScheduleResult {
+ const baseline=generateTimetablePass(input,false);
+ if(!baseline.unmet.some(row=>row.missing>0))return baseline;
+ const alternative=generateTimetablePass(input,true);
+ const missing=(result:AutoScheduleResult)=>result.unmet.reduce((sum,row)=>sum+row.missing,0);
+ return missing(alternative)<missing(baseline)?alternative:baseline;
+}
+
+function generateTimetablePass({turmaId,slots,allSlots,disciplinaNeeds,quadroRows,overwriteUnlocked,professorDisponibilidadeMap,disciplinaSemTurno=new Set<string>()}:TimetableInput,scarceFirst:boolean):AutoScheduleResult{
     const { slotById, slotsByDay } = buildSlotIndex(slots);
     const occupiedByProfessor = new Map<string, Set<string>>();
     const occupiedBySala = new Map<string, Set<string>>();
@@ -536,6 +549,15 @@ export function generateTimetable({turmaId,slots,allSlots,disciplinaNeeds,quadro
     }
 
     const sorted = sortDisciplines(disciplinaNeeds, missingByDisc);
+    if (scarceFirst) {
+      const options=new Map(sorted.map(d=>[d.disciplina_id,slots.filter(s=>!s.is_intervalo&&!occupiedByTurma.has(s.id)
+        &&!prepareConstraints(d).dias_bloqueados.includes(s.day)
+        &&!blockedByAvailability(s,d.professor_id,professorDisponibilidadeMap)
+        &&(!d.professor_id||!occupiedByProfessor.get(s.id)?.has(d.professor_id))
+        &&(!d.sala_id||!occupiedBySala.get(s.id)?.has(d.sala_id))).length]));
+      const slack=(d:DisciplinaNeed)=>(options.get(d.disciplina_id)??0)-(missingByDisc.get(d.disciplina_id)??0);
+      sorted.sort((a,b)=>slack(a)-slack(b)||a.disciplina_id.localeCompare(b.disciplina_id));
+    }
 
     const placeAssignment = (assignment: ExistingAssignment) => {
       const slot = slotById.get(assignment.slot_id);
@@ -641,13 +663,14 @@ export function generateTimetable({turmaId,slots,allSlots,disciplinaNeeds,quadro
 
     const newAssignments: ExistingAssignment[] = [];
 
-    placeDoubleBlocks();
+    if (!scarceFirst) placeDoubleBlocks();
 
     const attemptPhase = (phase: "strict" | "relax") => {
       for (const disciplina of sorted) {
         const missing = missingByDisc.get(disciplina.disciplina_id) || 0;
         if (missing <= 0 || !disciplina.professor_id) continue;
         const perDay = perDiscDayCount.get(disciplina.disciplina_id) || new Map<number, number>();
+        perDiscDayCount.set(disciplina.disciplina_id, perDay);
 
         for (let i = 0; i < missing; i += 1) {
           const slot = pickSlot({
