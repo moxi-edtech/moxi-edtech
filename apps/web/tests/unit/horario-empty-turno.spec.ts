@@ -17,7 +17,7 @@ test("curriculum is readable for a class without slots or timetable version", ()
 });
 test("no synthetic timetable slots or edits before configuration", () => {
   assert.match(editor, /const horariosDisponiveis = slots;/);
-  assert.match(editor, /busy=\{[^\n]+!versionReady \|\| !totalSlots/);
+  assert.match(editor, /busy=\{[^\n]+!versionReady \|\| \(revisionMode&&!persistence.ready\) \|\| !totalSlots/);
   assert.match(hook, /mapped\.unmapped \|\| missingDiscipline/);
 });
 test("invalid discipline or grid responses are errors, not empty success", () => {
