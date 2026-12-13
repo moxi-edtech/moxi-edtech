@@ -22,6 +22,10 @@ p=(c/'operational_governance_class_integration.sql').read_text()
 PYINNER
 "${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_class_plan_fixture.sql"
 "${sql[@]}" -f "$tmp/authority.sql" -f "$tmp/polo.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_structure_catalogue_fixture.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/pedagogical_structure_catalogue.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/pedagogical_structure_catalogue_assertions.sql"
+
 "${sql[@]}" -f "$root/supabase/ops/candidates/operational_next_year_class_plan.sql" -f "$tmp/baseline.sql"
 candidate="$root/supabase/ops/candidates/pedagogical_class_plan_authority.sql"
 "${sql[@]}" -f "$candidate"

@@ -30,7 +30,7 @@ import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLo
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
-import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
+import { fetchAcademicCataloguePages, AcademicCatalogueReadError, fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
 import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
 import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
@@ -211,9 +211,9 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setLoading(true);
     setLoadError("");
     try {
-      const [cursosRes, classesRes, curriculoRes, impactRes, setupRes] = await Promise.all([
-        fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
-        fetch(`/api/escolas/${escolaId}/classes`, { cache: "no-store" }),
+      const [cursosRows, classesRows, curriculoRes, impactRes, setupRes] = await Promise.all([
+        fetchAcademicCataloguePages<Curso>(`/api/escolas/${escolaId}/cursos`),
+        fetchAcademicCataloguePages<Classe>(`/api/escolas/${escolaId}/classes`),
         fetch(`/api/escola/${escolaParam}/admin/curriculo/status`, { cache: "no-store" }),
         academicOnly ? Promise.resolve(null) : fetch(`/api/escola/${escolaParam}/admin/setup/impact`, {
           method: "POST",
@@ -221,18 +221,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         }),
         academicOnly ? Promise.resolve(null) : fetch(`/api/escola/${escolaParam}/admin/setup/status`, { cache: "no-store" }),
       ]);
-      if ([cursosRes, classesRes, curriculoRes, impactRes, setupRes].some((res) => res?.status === 401)) {
+      if ([curriculoRes, impactRes, setupRes].some((res) => res?.status === 401)) {
         setAuthRequired(true);
         return;
       }
       setAuthRequired(false);
-      if([cursosRes,classesRes,curriculoRes].some(res=>!res.ok))throw new Error("Não foi possível carregar os dados académicos.");
-
-      const cursosJson = await cursosRes.json().catch(() => null);
-      if (cursosRes.ok) setCursos(cursosJson?.data ?? []);
-
-      const classesJson = await classesRes.json().catch(() => null);
-      if (classesRes.ok) setClasses(classesJson?.data ?? []);
+      if(!curriculoRes.ok)throw new Error("Não foi possível carregar os dados académicos.");
+      setCursos(cursosRows);
+      setClasses(classesRows);
 
       const curriculoJson = await curriculoRes.json().catch(() => null);
       if (curriculoRes.ok) {
@@ -254,6 +250,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         setSetupReadiness(setupJson.data ?? null);
       }
     } catch (e) {
+      if(e instanceof AcademicCatalogueReadError&&e.status===401){setAuthRequired(true);return;}
       setLoadError(e instanceof Error?e.message:"Não foi possível carregar os dados académicos.");
       console.error(e);
       rawToast({
@@ -272,14 +269,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const fetchCourseClasses = useCallback(
     async (cursoId: string): Promise<Classe[]> => {
-      const res = await fetch(`/api/escolas/${escolaId}/classes?curso_id=${cursoId}&limit=50`, {
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao carregar classes base.");
-      }
-      return json?.data ?? [];
+      return fetchAcademicCataloguePages<Classe>(`/api/escolas/${escolaId}/classes?curso_id=${encodeURIComponent(cursoId)}`);
     },
     [escolaId]
   );
@@ -595,7 +585,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   };
 
   const handleSaveClasses = async () => {
-    if (!escolaId || !selectedCursoId) return;
+    if (academicOnly || !escolaId || !selectedCursoId) return;
     setModalActionLoading(true);
     try {
       const updates = classesDrafts.filter((row) => row.isNew || row.isDirty);
@@ -1421,11 +1411,11 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       {modal === "classes" && (
         <ModalShell
           title="Classes base do curso"
-          subtitle="Cadastre as classes base que alimentam o gerador."
+          subtitle={academicOnly?"Consulte as classes base que alimentam o gerador.":"Cadastre as classes base que alimentam o gerador."}
           onClose={closeModal}
           footer={
             <div className="flex items-center justify-between">
-              <button
+              {!academicOnly&&<button
                 type="button"
                 onClick={() =>
                   setClassesDrafts((prev) => [
@@ -1442,15 +1432,15 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
               >
                 <Plus className="h-4 w-4" /> Nova classe
-              </button>
-              <button
+              </button>}
+              {!academicOnly&&<button
                 type="button"
                 onClick={handleSaveClasses}
                 disabled={modalActionLoading}
                 className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Salvar mudanças"}
-              </button>
+              </button>}
             </div>
           }
         >
@@ -1464,6 +1454,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 <div key={row.id} className="flex flex-wrap items-center gap-2">
                   <input
                     value={row.nome}
+                    disabled={academicOnly}
                     onChange={(e) =>
                       setClassesDrafts((prev) =>
                         prev.map((item) =>
@@ -1478,6 +1469,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                   />
                   <select
                     value={row.turno ?? "M"}
+                    disabled={academicOnly}
                     onChange={(e) =>
                       setClassesDrafts((prev) =>
                         prev.map((item) =>
