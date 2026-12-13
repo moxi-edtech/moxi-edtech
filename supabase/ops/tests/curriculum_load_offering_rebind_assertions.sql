@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 BEGIN;
+\ir curriculum_load_offering_closed_read_fixture.sql
 -- Capture the complete evidence rows as the fixture owner, then run the
 -- actual writer with a synthetic authenticated institutional session.
 CREATE TEMP TABLE evidence_before AS SELECT
@@ -56,6 +57,29 @@ BEGIN
  OR (SELECT to_jsonb(x) FROM public.curso_matriz x WHERE id=batch_id(361)) IS DISTINCT FROM b.matrix
  THEN RAISE EXCEPTION 'ACADEMIC_EVIDENCE_CHANGED'; END IF;
 END $evidence$;
+-- After the real writer changes the live load and threshold, the official
+-- individual read is unchanged for closed students in the same open turma.
+DO $frozen$
+DECLARE b record;
+BEGIN
+ SELECT * INTO STRICT b FROM closed_evidence_before;
+ IF (SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM public.historico_anos h) IS DISTINCT FROM b.history
+ OR (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM public.historico_snapshot_locks l) IS DISTINCT FROM b.locks
+ OR (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.matriculas m) IS DISTINCT FROM b.enrollments
+ OR EXISTS(SELECT result FROM closed_read_before EXCEPT SELECT to_jsonb(v) FROM public.v_student_lifecycle_status_v2 v WHERE matricula_id IN(batch_id(982),batch_id(983),batch_id(984),batch_id(985)))
+ THEN RAISE EXCEPTION 'CLOSED_INDIVIDUAL_RESULT_CHANGED'; END IF;
+END $frozen$;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(980),'escola_id',batch_id(1))::text,true);
+SET LOCAL ROLE authenticated;
+DO $read$
+BEGIN
+ IF (SELECT resultado_oficial FROM public.v_student_lifecycle_status_v2 WHERE matricula_id=batch_id(982)) IS DISTINCT FROM 'aprovado'
+ OR (SELECT resultado_oficial FROM public.v_student_lifecycle_status_v2 WHERE matricula_id=batch_id(983)) IS DISTINCT FROM 'reprovado'
+ OR EXISTS(SELECT 1 FROM public.v_student_lifecycle_status_v2 WHERE matricula_id IN(batch_id(984),batch_id(985)) AND resultado_oficial IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM public.v_student_lifecycle_status_v2 WHERE matricula_id=batch_id(986))
+ THEN RAISE EXCEPTION 'CLOSED_READ_AFTER_LOAD_INVALID'; END IF;
+END $read$;
+RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
-SELECT 'PASS: in-place load rebind, full academic evidence and assessment snapshot preserved, threshold change allowed, semantic change rollback';
+SELECT 'PASS: in-place load rebind, full academic evidence and assessment snapshot preserved, threshold change allowed, closed individual reads unchanged, semantic change rollback';
