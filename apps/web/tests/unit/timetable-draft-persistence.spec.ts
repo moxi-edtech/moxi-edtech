@@ -49,8 +49,10 @@ test("revision payload binds actor and school and autosaves only drafts",()=>{
  assert.doesNotMatch(dg,/enqueueOfflineAction\(/);
  const hook=source("hooks/useTimetableDraftPersistence.ts");
  assert.match(hook,/TIMETABLE_AUTOSAVE_DELAY=1500/);
- assert.match(hook,/ctx.tail=ctx.tail.then/);
- assert.match(hook,/lessonsFingerprint\(snapshot.items\)!==lessonsFingerprint\(ctx.record.items\)/);
+ const manager=source("lib/horarios/timetable-draft-session.ts");
+ assert.match(manager,/this.tail=this.tail.then/);
+ assert.match(manager,/lessonsFingerprint\(snapshot.items\)!==lessonsFingerprint\(this.record!.items\)/);
+ assert.match(manager,/this.key=prefix\+":"\+crypto.randomUUID\(\)/);
  assert.match(hook,/if\(!online\)attempted.current=null/);
  assert.doesNotMatch(hook,/setInterval|publish\(/);
  const queue=source("lib/offline/queue.ts");
