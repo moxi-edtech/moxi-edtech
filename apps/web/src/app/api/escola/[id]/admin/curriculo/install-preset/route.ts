@@ -73,7 +73,7 @@ async function executePedagogicalInstall(db:InstallClient,school:string,body:unk
   if(error){
     if(error.code==="42501")return reply({ok:false,error:"Sem permissão para instalar a oferta formativa."},403);
     if(error.code==="PT409"||error.code==="23505"||error.code==="40001")return reply({ok:false,error:"Curso já existente ou configuração alterada. Actualize a listagem."},409);
-    if(error.code==="22023"||error.code==="23514")return reply({ok:false,error:"Modelo ou classes incompatíveis com a instalação."},400);
+    if(error.code==="22023"||error.code==="23514"||(error.code==="P0001"&&/^DATA: (Classe seleccionada sem disciplinas activas|Nenhuma disciplina\/classe ativa para aplicar|Preset inválido)/.test(error.message??"")))return reply({ok:false,error:"Modelo ou classes incompatíveis com a instalação."},400);
     if(error.code==="P0001"&&/^OFFICIAL_CALENDAR_PROFILE_NOT_UNIQUE|^CURRICULUM_CALENDAR_MAPPING_REQUIRED|^ACADEMIC_YEAR_NOT_CONFIGURED/.test(error.message??""))
       return reply({ok:false,error:"O calendário MED do ano lectivo não está disponível ou é ambíguo. Nenhum curso foi instalado."},409);
     return reply({ok:false,error:"Não foi possível confirmar a instalação."},503);
@@ -84,7 +84,7 @@ async function executePedagogicalInstall(db:InstallClient,school:string,body:unk
   return reply(confirmed);
 }
 
-// Preview exact active grade labels and school overrides from the same catalogue
+// Preview exact active official grade labels from the same catalogue
 // used by the SQL installer. No fallback to compiled presets or service role.
 export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
   try{
@@ -113,24 +113,11 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
     if(!Array.isArray(subjects.data)||subjects.count!==subjects.data.length||subjects.data.length>500)
       return reply({ok:false,error:"Catálogo incompleto. Instalação indisponível."},503);
     type Subject={id:string;name:string;grade_level:string;weekly_hours:number};
-    type Override={preset_subject_id:string;custom_name:string|null;custom_weekly_hours:number|null;is_active:boolean|null};
-    const rows=subjects.data as Subject[];
-    const overrides=new Map<string,Override>();
-    // Bound each IN query to avoid long REST URLs.
-    for(let offset=0;offset<rows.length;offset+=50){
-      const ids=rows.slice(offset,offset+50).map(r=>r.id);
-      const result=await catalogue.from("school_subjects").select("preset_subject_id,custom_name,custom_weekly_hours,is_active",{count:"exact"}).eq("escola_id",school).in("preset_subject_id",ids);
-      if(result.error||!Array.isArray(result.data)||result.count!==result.data.length)return reply({ok:false,error:"Não foi possível consultar o currículo escolar."},503);
-      for(const row of result.data as Override[]){
-        if(!ids.includes(row.preset_subject_id)||overrides.has(row.preset_subject_id))return reply({ok:false,error:"Catálogo escolar inconsistente."},409);
-        overrides.set(row.preset_subject_id,row);
-      }
-    }
-    const active=rows.flatMap(row=>{
-      const override=overrides.get(row.id);
-      if(override?.is_active===false)return [];
-      return [{id:row.id,name:(override?.custom_name||row.name||"").trim(),grade:row.grade_level.trim(),hours:override?.custom_weekly_hours??row.weekly_hours??0}];
-    });
+    // Display the official catalogue, not an inferred school-specific overlay.
+    // school_subjects legacy SELECT is profile-scoped; an empty result could
+    // conceal overrides in multi-school sessions. The restricted SQL writer
+    // applies the real overrides and checks all selected grades transactionally.
+    const active=(subjects.data as Subject[]).map(row=>({id:row.id,name:(row.name??"").trim(),grade:(row.grade_level??"").trim(),hours:row.weekly_hours??0}));
     const classes=[...new Set(active.map(r=>r.grade))].sort((a,b)=>a.localeCompare(b,"pt",{numeric:true}));
     const preview=officialCoursePreviewSchema.safeParse({presetKey:presetKey.data,label:preset.data.name,yearId:year.data,classes,subjects:active});
     if(!preview.success)return reply({ok:false,error:"O modelo não tem classes e disciplinas activas válidas."},409);
