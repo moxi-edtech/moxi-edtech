@@ -1,6 +1,17 @@
 -- Isolated load correction: one explicit operation, one transaction.
 -- Apply only against the installed canonical writer. No historical replay.
 BEGIN;
+-- Existing authorized migration principal may SET ROLE; never change ownership.
+DO $owner_preflight$
+BEGIN
+ IF (SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE oid='public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb)'::regprocedure) IS DISTINCT FROM 'klasse_curriculum_writer'
+ OR NOT pg_has_role(current_user,'klasse_curriculum_writer','SET')
+ OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname='klasse_curriculum_writer' AND (rolcanlogin OR rolbypassrls OR rolsuper))
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'CURRICULUM_WRITER_INSTALL_AUTHORITY_MISMATCH'; END IF;
+END $owner_preflight$;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 DO $patch$
 DECLARE
  v_def text;
@@ -91,6 +102,8 @@ BEGIN
  v_def:=replace(v_def,v_anchor,v_branch||v_anchor);
  EXECUTE v_def;
 END $patch$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
 
 -- No caller receives new grants. Only the existing NOLOGIN curriculum writer
 -- can advance a draft version, without changing its identity or state.
