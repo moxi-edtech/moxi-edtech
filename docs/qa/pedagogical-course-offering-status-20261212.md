@@ -21,3 +21,12 @@ O HTTP do instalador existente deixa de devolver ok:true quando a associação �
 
 ## Limitações
 Máquina de desenvolvimento não respondeu (timeout). Publicação feita directamente no GitHub, sem teste local de TypeScript ou PostgreSQL do novo incremento HTTP. Não houve alteração de RLS, instalação de SQL, merge ou deploy. Nenhuma nova aprovação é solicitada sem diff SQL exacto.
+
+
+## Incremento de integração (2026-12-13)
+- Aprovação 0667 registada; SQL original preservado. CI do SHA e7cfee5a: 26/26, PG17 descartável com atomicidade, falhas MED, concorrência e legado draft. Não é prova hosted.
+- `CurriculumConfigurationWorkspace` expõe Instalar curso no mesmo contexto curricular DP, por flag server-only `KLASSE_PEDAGOGICAL_COURSE_INSTALL_ENABLED`, desligada por omissão, e gate curricular existente.
+- Reutiliza o catálogo de presets e `CourseCreateModal` em modo oficial: classes reais activas, prévia das disciplinas oficiais (não promete ler as adaptações escolares se a policy legada depende de profiles), sem novo curso manual, nome custom, publicação ou geração automática. O escritor SQL preserva os overrides escolares.
+- GET do endpoint existente devolve a prévia exacta do modelo/ano, sem service role. POST DP estrito invoca exclusivamente `klasse_pedagogical_course_install_v1`. Sucesso só com oferta UUID, curso UUID, preset/ano esperados e rascunho. Não chama associador legado fora da transacção.
+- Um pedido por clique; conflito/resultado incerto exige actualizar a lista antes de repetir. A leitura existente de status DP passa a percorrer páginas limitadas do ano activo e seleccionar a versão mais recente por curso/classe, evitando ocultar o novo curso por truncagem a 50.
+- Testes unitários novos e CI publicados. Máquina local não respondeu; TypeScript, UI autenticada, HTTP e novo CI não confirmados neste incremento. Flag permanece fechada; pré-requisitos SQL hosted e suporte a polos enforced pendentes. Nenhum SQL alojado aplicado, merge ou deploy.
