@@ -96,7 +96,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         return payload;
       };
       if (managed) {
-        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}`);
+        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`);
         if (inFlight.current !== controller || controller.signal.aborted) return;
         const counts = aulas.summary ?? {};
         setSummary({ ...EMPTY, aulasAguardando: counts.aguardando_confirmacao ?? 0,
@@ -108,7 +108,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         return;
       }
       const [aulas, planos, reaberturas] = await Promise.allSettled([
-        read<AulaResponse>(`/api/secretaria/aulas?data=${date}`),
+        read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
         read<CountResponse>("/api/secretaria/planos-aula"),
         read<CountResponse>("/api/secretaria/notas/reabertura"),
       ]);
@@ -159,7 +159,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         setRefreshing(false);
       }
     }
-  }, [onlyReopen, managed]);
+  }, [onlyReopen, managed, escolaId]);
 
   useEffect(() => {
     failures.current = 0;

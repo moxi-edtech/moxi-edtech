@@ -218,10 +218,11 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
       <ModalShell
         open={aberto === "aulas"}
         onClose={fechar}
-        title="Aulas de hoje"
-        description="Acompanhamento académico do dia em tempo real"
+        title="Acompanhamento diário"
+        size="wide"
+        description="Horário publicado, execução e registos de frequência"
       >
-        <AulasOperacionaisPanel escolaId={escolaId} />
+        {aberto === "aulas" && <AulasOperacionaisPanel escolaId={escolaId} />}
       </ModalShell>
 
       <ModalShell
