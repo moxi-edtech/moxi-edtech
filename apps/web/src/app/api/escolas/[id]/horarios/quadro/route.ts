@@ -30,6 +30,7 @@ const BodySchema = z.object({
   sync_missing_teachers: z.literal(true).optional(),
   only_unpublished: z.literal(true).optional(),
   expected_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  expected_actor_id: z.string().uuid().optional(),
 })
 
 type PublishWarning = {
@@ -81,7 +82,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
       const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
       if(error||!data)return NextResponse.json({ok:false,error:error?.code==='42501'?'Sem permissão.':'Não foi possível abrir o quadro. Verifique o contexto académico.'},{status:error?.code==='42501'?403:error?.code==='PT409'?409:503})
-      return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
+      return NextResponse.json({ok:true,data:{...data,actor_id:user.id,school_id:escolaIdResolved}},{headers:{'Cache-Control':'private, no-store'}})
     }
     const versaoId = searchParams.get('versao_id')
     const turmaId = searchParams.get('turma_id')
@@ -155,6 +156,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
+
+    if(parsed.data.expected_actor_id!==undefined&&(parsed.data.expected_actor_id!==user.id||parsed.data.expected_revision===undefined))
+      return NextResponse.json({ok:false,code:'ACTOR_CHANGED',error:'A sessão mudou. Volte a abrir o quadro com a sua conta.'},{status:403})
 
     // The DP editor submits one complete revision to the same canonical writer,
     // under the PostgreSQL CAS and global locks. No split ensure/upsert requests.
