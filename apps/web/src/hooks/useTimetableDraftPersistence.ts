@@ -25,7 +25,7 @@ export function useTimetableDraftPersistence(params:Params){
   ref.current=ctx;signal(ctx);
   void readTimetableCheckpoint(key).then(record=>{
    ctx.record=record;
-   ctx.recovery=record;
+   ctx.recovery=record&&snapshot&&lessonsFingerprint(record.items)===lessonsFingerprint(snapshot.items)?null:record;
   }).catch(e=>{ctx.error=e instanceof Error?e.message:"Não foi possível abrir o rascunho local.";})
    .finally(()=>{ctx.loaded=true;signal(ctx);});
   return ()=>{if(ref.current===ctx)ref.current=null;};
@@ -61,6 +61,7 @@ export function useTimetableDraftPersistence(params:Params){
  const durable=!!ctx?.record&&!!fingerprint&&checkpointFingerprint(ctx.record.revision,ctx.record.items)===fingerprint&&!ctx.error;
  const attempted=useRef<string|null>(null);
  const attemptKey=key+":"+fingerprint+":"+retry+":"+online;
+ useEffect(()=>{if(!online)attempted.current=null;},[online]);
  useEffect(()=>{
   if(!ready||!dirty||!durable||blocked||!online||ctx?.error||attempted.current===attemptKey)return;
   const timer=window.setTimeout(()=>{
@@ -74,5 +75,5 @@ export function useTimetableDraftPersistence(params:Params){
  return {ready,durable,recovery:ctx?.recovery??null,error:ctx?.error??(!key&&snapshot?"Não foi possível confirmar a identidade para guardar neste dispositivo.":null),
   acceptRecovery:()=>{if(ctx?.recovery){ctx.recovery=null;ctx.requested=null;signal(ctx);}},
   retry:()=>setRetry(n=>n+1),
-  status:!ready?"A recuperar…":dirty?durable?"Por sincronizar":"A guardar neste dispositivo…":"Guardado"};
+  status:!ready?"A recuperar…":dirty?durable?"Por sincronizar":ctx?.error?"Por guardar":"A guardar neste dispositivo…":snapshot?.draft_id||snapshot?.official_id?"Guardado":"Sem alterações"};
 }
