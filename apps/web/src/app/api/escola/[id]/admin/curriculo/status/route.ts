@@ -1,3 +1,4 @@
+import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { readLatestCurriculumStatusPages } from "@/lib/academico/curriculum-status-pages";
 import { authorizeCurriculumOperation } from "@/lib/escola/disciplinas";
@@ -25,10 +26,11 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const authz = await authorizeCurriculumOperation(supabase as any, userEscolaId, user.id, "read");
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: "Sem permissão para esta operação curricular." }, { status: 403 });
-
     const authority=await readInstitutionalAuthority(supabase as any,userEscolaId,user.id);
+    const authz = await authorizeCurriculumOperation(supabase as any, userEscolaId, user.id, "read");
+    const installStatusRead=!authz.allowed&&authority?.membershipRole==="diretor_pedagogico"&&
+      userEscolaId===escolaId&&await canUsePedagogicalCourseInstallScope(supabase as any,authority,userEscolaId);
+    if (!authz.allowed&&!installStatusRead) return NextResponse.json({ ok: false, error: "Sem permissão para esta operação curricular." }, { status: 403 });
     if(authority?.membershipRole==="diretor_pedagogico"){
       const db=supabase as any;
       const {data:years,error:yearError}=await db.from("anos_letivos").select("id,ano").eq("escola_id",userEscolaId).eq("ativo",true).is("arquivado_em",null).limit(2);
