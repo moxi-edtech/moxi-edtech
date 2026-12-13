@@ -28,8 +28,8 @@ test("subjects and version requests have independent dependencies and stale resp
   const end=hook.indexOf("const currentSubjects");
   const reads=hook.slice(start,end);
   assert.doesNotMatch(reads,/Promise\.all/);
-  assert.match(reads,/\[escolaId, turmaId, subjectKey\]/);
-  assert.match(reads,/\[escolaId, turmaId, versaoId, quadroKey\]/);
+  assert.match(reads,/\[escolaId, turmaId, subjectKey, revisionMode\]/);
+  assert.match(reads,/\[escolaId, turmaId, versaoId, quadroKey, revisionMode\]/);
   assert.match(reads,/id !== subjectRequest\.current/);
   assert.match(reads,/id !== quadroRequest\.current/);
   assert.match(hook,/subjectScope = JSON.stringify\(\[escolaId, turmaId, refreshToken\]\)/);
@@ -38,6 +38,7 @@ test("subjects and version requests have independent dependencies and stale resp
   assert.match(hook,/subjects\?\.key === subjectKey/);
   assert.match(hook,/quadro\?\.key === quadroKey/);
   assert.match(hook,/useReadGeneration\(editScope\)/);
+  assert.match(hook,/quadroScope = JSON.stringify\(\[subjectKey, versaoId, revisionSnapshot\?\.revision \?\? null, revisionMode\]\)/);
   assert.match(editor,/version\?\.scope === versionScope/);
 });
 
