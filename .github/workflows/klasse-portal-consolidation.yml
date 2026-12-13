@@ -106,6 +106,7 @@ jobs:
             tests/unit/academic-year-context.spec.ts \
             tests/unit/pedagogical-structure-catalogue.spec.ts \
             tests/unit/pedagogical-class-definition-ui.spec.ts \
+            tests/unit/pedagogical-course-install-ui.spec.ts \
             tests/unit/k12-role-inheritance.spec.ts \
             tests/unit/super-admin-role-assignment.spec.ts \
             tests/unit/aluno-boletim-scope.spec.mjs \
