@@ -16,6 +16,7 @@ for(let i=0;i<40;i++){if(await run('!!document.querySelector("[data-lesson-plan-
 assert(await run('document.querySelector("#app article").textContent.includes("Sumário de teste") && document.querySelector("#app article").textContent.includes("FIM DO PLANO")'),'full content including canonical labels and long final field');
 assert(await run('document.querySelector("#app article").textContent.includes("Manhã") && document.querySelector("#app article").textContent.includes("Escola de teste")'),'school and academic context');
 assert(await run('document.querySelector("#app article a")===null'),'unsafe attachment link rejected');
+assert(await run('document.querySelector("#app article footer").textContent.includes("Documento gerado pelo KLASSE · klasse.ao")'),'system attribution in preview');
 assert(await run('window.printCalls===0 && getComputedStyle(document.querySelector("[data-lesson-plan-print-root]")).display==="none"'),'no automatic print and hidden print root');
 await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
 assert(await run('document.documentElement.scrollWidth<=window.innerWidth'),'mobile document without horizontal overflow');
@@ -24,6 +25,16 @@ assert(await run('window.printCalls===1 && document.body.classList.contains("pri
 await send('Emulation.setEmulatedMedia',{media:'print'});
 assert(await run('getComputedStyle(document.querySelector("#app")).display==="none" && getComputedStyle(document.querySelector("[data-lesson-plan-print-root]")).display==="block"'),'only selected document visible in print');
 assert(await run('document.querySelector("[data-lesson-plan-print-root]").textContent.includes("FIM DO PLANO") && getComputedStyle(document.querySelector("[data-lesson-plan-print-root]")).overflowY==="visible"'),'long document retains content, no clipping');
+// Verify actual generated multipage PDF text, when Poppler is installed.
+const pdf=await send('Page.printToPDF',{preferCSSPageSize:true,displayHeaderFooter:false,printBackground:true});
+if(!pdf.result?.data)throw Error("PDF rendering failed");
+const pdfPath=join(bundleDir,"plan-test.pdf");writeFileSync(pdfPath,Buffer.from(pdf.result.data,"base64"));
+try {
+ const pages=execFileSync(process.env.PDFTOTEXT_BIN||"pdftotext",["-layout",pdfPath,"-"],{encoding:"utf8"}).split("\f").filter(page=>page.trim());
+ assert(pages.length>1,"actual PDF spans multiple pages");
+ assert(pages.every(page=>page.includes("Documento gerado pelo KLASSE · klasse.ao")),"attribution on every printed page");
+ assert(pages.at(-1).includes("FIM DO PLANO")&&pages.every(page=>!page.includes("NÃO IMPRIMIR PAINEL")),"PDF preserves final content and isolates school document");
+} catch(cause) { if(cause.code==="ENOENT")console.log("SKIP: pdftotext unavailable");else throw cause; }
 await run('window.dispatchEvent(new Event("afterprint"))');
 assert(await run('!document.body.classList.contains("printing-lesson-plan") && !document.querySelector("[data-print-active]")'),'afterprint restores UI');
 await send('Emulation.setEmulatedMedia',{media:'screen'});

@@ -27,9 +27,20 @@
 .field a { color: #1f6b3b; text-decoration: underline; }
 .footer { padding-top: 12px; font-size: 10px; color: #475569; overflow-wrap: anywhere; }
 .footer p { margin: 3px 0; }
+.footer .attribution { margin-top: 12px; padding-top: 8px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 10px; color: #64748b; }
 .printRoot { display: none; }
 @media print {
-  @page lessonPlan { size: A4; margin: 12mm; }
+  @page lessonPlan {
+    size: A4;
+    margin: 12mm 12mm 16mm;
+    @bottom-center {
+      content: "Documento gerado pelo KLASSE · klasse.ao";
+      font: 8pt Arial, sans-serif;
+      color: #64748b;
+      vertical-align: middle;
+    }
+  }
+  .printRoot .attribution { display: none; }
   :global(body.printing-lesson-plan) { margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; background: white !important; }
   :global(body.printing-lesson-plan) > :not([data-lesson-plan-print-root][data-print-active="true"]) { display: none !important; }
   :global(body.printing-lesson-plan) > .printRoot[data-print-active="true"] { page: lessonPlan; display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; }
