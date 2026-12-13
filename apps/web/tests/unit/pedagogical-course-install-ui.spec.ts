@@ -76,7 +76,7 @@ test("polo installation readiness is distinct from generic curricular authority"
  assert.doesNotMatch(gate,/curriculo_self_service_allowed_v1/);
  const page=source("app/escola/[id]/direccao/page.tsx");
  assert.match(page,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
- assert.match(page,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum\)/);
+ assert.match(page,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
  const workspace=source("components/escola/settings/CurriculumConfigurationWorkspace.tsx");
  assert.match(workspace,/if \(installationOnly \|\| !escolaId \|\| classDefinitionLock.current/);
  assert.match(workspace,/if \(installationOnly \|\| autoOpen.current/);

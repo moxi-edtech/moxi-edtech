@@ -1,6 +1,9 @@
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import Link from "next/link";
+import CalendarSettingsPage from "@/app/escola/[id]/(portal)/admin/configuracoes/calendario/page";
+import { canUsePedagogicalCalendarSettings } from "@/lib/institutional-access/calendar-settings-release.server";
+import type { DirectorArea } from "@/lib/institutional-access/director-routes";
 import NextYearClassPlan from "@/components/escola-admin/NextYearClassPlan";
 import OperacoesAcademicasPage from "@/app/secretaria/(portal-secretaria)/operacoes-academicas/page";
 import OccupancyPage from "@/app/secretaria/(portal-secretaria)/turmas/ocupacao/page";
@@ -59,6 +62,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const courseInstallAllowed=await canUsePedagogicalCourseInstallScope(db,authority,escolaId);
   const canOpenCurriculum=canManage||courseInstallAllowed;
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
+  const calendarSettingsAllowed=await canUsePedagogicalCalendarSettings(db,authority,escolaId);
+  const availableAreas=new Set<DirectorArea>(calendarSettingsAllowed?["configuracao-calendario"]:[]);
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
   const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&(await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null))?.students===true;
@@ -67,6 +72,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(showStudent&&query.aluno!==undefined&&!studentId)notFound();
   const studentState=academicAlunoListState(query);
   if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
+  if(query.area==="configuracao-calendario"&&!calendarSettingsAllowed)notFound();
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
   if(showExams&&!canReview)notFound();
@@ -173,11 +179,11 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
   const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
-  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum):items;
+  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
-        {query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
+        {query.area==="configuracao-calendario"?<CalendarSettingsPage key={authority.userId+":"+escolaId} params={Promise.resolve({id:escolaId})} academicOnly/>:query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
         :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>

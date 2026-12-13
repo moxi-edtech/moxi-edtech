@@ -5,12 +5,14 @@ import {canAccessDirectorArea,directorRouteAlias,pedagogicalNavigation,pedagogic
 import type {InstitutionalAuthority} from "../../src/lib/institutional-access/authority-contract";
 const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
 const base:InstitutionalAuthority={userId:"u",schoolId:"s",membershipRole:"diretor_pedagogico",portal:"operacoes",approvedRouteTemplates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
-test("calendar route requires explicit live calendar.read capability, never calendar configuration or writes",()=>{
+test("agenda read authority does not authorize the independent calendar settings workspace",()=>{
  assert.equal(canAccessDirectorArea(base,"calendario"),false);
  const auth:InstitutionalAuthority={...base,capabilities:[...base.capabilities,"calendar.read"]};
  assert.equal(canAccessDirectorArea(auth,"calendario"),true);
  assert.equal(directorRouteAlias("/operacoes/calendario","diretor_pedagogico"),"calendario");
- assert.equal(directorRouteAlias("/admin/configuracoes/calendario","diretor_pedagogico"),null);
+ assert.equal(directorRouteAlias("/admin/configuracoes/calendario","diretor_pedagogico"),"configuracao-calendario");
+ assert.equal(canAccessDirectorArea(auth,"configuracao-calendario"),false);
+ assert.ok(!pedagogicalNavigation(auth,"s","u",true,new Set(["configuracao-calendario"])).flatMap(i=>[i,...(i.children??[])]).some(i=>i.href.endsWith("/configuracoes/calendario")));
  assert.equal(pedagogicalActiveHref("s","calendario"),"/escola/s/operacoes/calendario");
  assert.ok(pedagogicalNavigation(auth,"s","u",true).some(i=>i.href==="/escola/s/operacoes/calendario"));
  assert.ok(!pedagogicalNavigation(base,"s","u",true).some(i=>i.href==="/escola/s/operacoes/calendario"));
