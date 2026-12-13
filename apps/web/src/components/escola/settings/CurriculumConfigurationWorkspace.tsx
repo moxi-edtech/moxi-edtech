@@ -1451,7 +1451,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 type="button"
                 onClick={handleSaveClasses}
                 disabled={modalActionLoading||modalLoading||classDefinitionRefreshRequired||!classesDrafts.some(row=>row.isNew||row.isDirty)}
-                className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60"
               >
                 {modalActionLoading ? <><RefreshCw className="h-4 w-4 animate-spin" /> A guardar…</> : "Guardar alterações"}
               </button>}
