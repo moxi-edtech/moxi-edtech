@@ -322,3 +322,10 @@ export async function listTimetableSnapshots<T>(prefix:string):Promise<SnapshotR
  const bounds=IDBKeyRange.bound(prefix,prefix+"\uffff");
  return withStore<SnapshotRecord<T>[]>(SNAPSHOT_STORE,"readonly",store=>store.getAll(bounds));
 }
+
+/** Explicit logout must warn about any unsynchronised local academic work. */
+export async function hasPendingAttendanceWork():Promise<boolean>{
+ if(!isBrowser())return false;
+ const [keys,actions]=await Promise.all([withStore<IDBValidKey[]>(SNAPSHOT_STORE,"readonly",store=>store.getAllKeys()),listActions()]);
+ return keys.some(key=>typeof key==="string"&&key.startsWith("draft:attendance:"))||actions.some(item=>item.type===ATTENDANCE_TYPE&&item.status!=="synced");
+}

@@ -785,3 +785,4 @@ END $$;
 REVOKE ALL ON FUNCTION public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text) TO authenticated;
 NOTIFY pgrst,'reload schema';
+

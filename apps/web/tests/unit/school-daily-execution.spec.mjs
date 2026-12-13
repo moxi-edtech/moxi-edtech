@@ -31,5 +31,13 @@ test("summary counters and the shared panel preserve honest attendance semantics
   assert.match(src("components/layout/operacoes/useOperacoesPendencias.ts"),/summary=1/);
   assert.match(src("components/layout/operacoes/OperacoesPainelHub.tsx"),/aberto === "aulas" && <AulasOperacionaisPanel/);
   assert.match(src("components/layout/operacoes/DailyExecutionCard.tsx"),/open&&<AulasOperacionaisPanel/);
-  assert.match(src("components/institutional-access/DirectorAcademicDashboard.tsx"),/dailySchoolId=\{authority.capabilities.includes\("attendance.read"\)/);
+  const director=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+  const admin=src("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
+  const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
+  assert.match(director,/aulas:authority.capabilities.includes\("attendance.read"\)/);
+  assert.match(director,/activity=\{<OperacoesPainelHub escolaId=\{schoolId\} academicOnly/);
+  assert.match(admin,/activity=\{<OperacoesPainelHub escolaId=\{validId\} academicOnly/);
+  assert.match(presentation,/\{activity\}/);
+  assert.doesNotMatch(presentation,/DailyExecutionCard|dailySchoolId/);
+  assert.match(presentation,/gradeSchoolId&&<GradeProgressCard/);
 });

@@ -880,35 +880,29 @@ test('missing job metadata RPC fails closed without raw table fallback',()=>port
  assert.ok(!c.calls.some(([m,t])=>m==='from'&&['pautas_lote_jobs','pautas_lote_itens'].includes(t)));
 }));
 
-test('daily lessons use the live attendance competence and class RLS scope before paging',()=>portalEnabled(async()=>{
+test('daily lessons delegate exact school/year and attendance authority to canonical RPC',()=>portalEnabled(async()=>{
   for(const [role,caps,expected] of [
     ['diretor_pedagogico',[...oldPedagogicalCaps,'students.read','attendance.read'],200],
-    ['diretor_pedagogico',[],403],
-    ['admin_financeiro',[],200],
+    ['diretor_pedagogico',[],403],['admin_financeiro',[],200],
   ]){
-    const c=client(role,caps),reads=[];
-    c.from=table=>{
-      const calls=[];reads.push({table,calls});
-      const q={};
-      for(const method of ['select','eq','is','order','limit'])q[method]=(...args)=>{calls.push([method,...args]);return q;};
-      q.maybeSingle=async()=>({data:{id:'year'},error:null});
-      q.then=(resolve,reject)=>Promise.resolve({data:[],error:null}).then(resolve,reject);
-      return q;
+    const c=client(role,caps),reads=[];const rpc=c.rpc;
+    c.rpc=(name,args)=>{
+      if(name!=='school_daily_execution_v1')return rpc(name,args);
+      reads.push(args);
+      return {abortSignal:async()=>({data:{ok:true,items:[],summary:{}},error:null})};
     };
     const route=loader({
       '@/lib/supabaseServer':{supabaseServerTyped:async()=>c},
       '@/lib/tenant/resolveEscolaIdForUser':{resolveEscolaIdForUser:async()=>school},
+      '@/lib/academic-year/context':{resolveAcademicYearScope:async(_db,input)=>{assert.equal(input.escolaId,school);return {id:'year'}},AcademicYearContextError:class extends Error{}},
     })('app/api/secretaria/aulas/route.ts');
-    const response=await route.GET(new Request('http://localhost/api/secretaria/aulas?data=2026-12-12'));
+    const response=await route.GET(new Request('http://localhost/api/secretaria/aulas?data=2026-12-12&escola_id='+school+'&summary=1'));
     assert.equal(response.status,expected);
     if(expected===403){assert.deepEqual(reads,[]);continue;}
     assert.equal((await response.json()).ok,true);
-    const lessons=reads.find(x=>x.table==='aulas');
-    const projection=lessons.calls.find(x=>x[0]==='select')[1];
-    assert.doesNotMatch(projection,/numero_bi|carga_contratual|telefone|email/);
-    if(role==='diretor_pedagogico'){
-      assert.match(projection,/turma_disciplinas!inner\(turma_id,turmas!inner/);
-      for(const column of ['turma_disciplinas.escola_id','turma_disciplinas.turmas.escola_id','turma_disciplinas.turmas.session_id','turma_disciplinas.turmas.ano_letivo_id'])assert.ok(lessons.calls.some(x=>x[0]==='eq'&&x[1]===column),column);
-    }else assert.doesNotMatch(projection,/!inner/);
+    assert.deepEqual(reads,[{p_school:school,p_year:'year',p_day:'2026-12-12',p_summary_only:true,p_detail_aula:null}]);
+    const foreign=await route.GET(new Request('http://localhost/api/secretaria/aulas?school='+school+'&escola_id=foreign'));
+    assert.equal(foreign.status,403);
+    assert.equal(reads.length,1);
   }
 }));

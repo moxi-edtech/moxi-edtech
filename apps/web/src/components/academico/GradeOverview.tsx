@@ -101,12 +101,12 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   const [turmas, classes, disciplines, teachers] = await Promise.all([
     loadOptions((start, end) => db.from('turmas').select('id,nome,turno,ano_letivo,session_id,classe_id')
       .eq('escola_id', escola).order('ano_letivo', { ascending: false }).order('nome').order('id').range(start, end)),
-    loadOptions((start, end) => db.from('classes').select('id,nome,numero').eq('escola_id', escola)
+    institutionalRead ? Promise.resolve({data:[],error:null}) : loadOptions((start, end) => db.from('classes').select('id,nome,numero').eq('escola_id', escola)
       .order('numero').order('nome').order('id').range(start, end)),
     loadOptions((start, end) => db.from('disciplinas_catalogo').select('id,nome,curso_matriz!curso_matriz_disciplina_id_fkey!inner(escola_id)')
       .eq('escola_id', escola).eq('curso_matriz.escola_id', escola).order('nome').order('id')
       .limit(1, { referencedTable: 'curso_matriz' }).range(start, end)),
-    loadOptions((start, end) => db.from('professores').select('id,apelido,profiles!professores_profile_id_fkey(nome)')
+    institutionalRead ? Promise.resolve({data:[],error:null}) : loadOptions((start, end) => db.from('professores').select('id,apelido,profiles!professores_profile_id_fkey(nome)')
       .eq('escola_id', escola).order('id').range(start, end)),
   ]);
   // Keep old-year cohorts selectable and distinguish identical names from different years.
@@ -125,7 +125,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
   const invalidParent = (!turmas.error && ano !== undefined && !years.includes(ano))
     || (!turmas.error && !classes.error && !!classe && !classOptions.some(row => row.id === classe))
     || (!turmas.error && !!turma && !turmaOptions.some(row => row.id === turma));
-  const [offerings, legacyLinks] = await Promise.all([
+  const [offerings, legacyLinks] = institutionalRead ? [{data:[],error:null},{data:[],error:null}] : await Promise.all([
     loadOptions((start, end) => {
       let query = db.from('turma_disciplinas')
         .select('id,turma_id,professor_id,turmas!inner(escola_id,classe_id,ano_letivo),curso_matriz!inner(escola_id,disciplina_id)')
@@ -149,7 +149,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
     id: row.id, turma_id: row.turma_id, professor_id: row.professor_id,
     disciplina_id: row.curso_matriz?.disciplina_id,
   })), legacyLinks.data ?? [], disciplina, professor);
-  const disciplineOptions = (disciplines.data ?? []).filter(row => optionScope.disciplines.has(row.id));
+  const disciplineOptions = (disciplines.data ?? []).filter(row => institutionalRead || optionScope.disciplines.has(row.id));
   const teacherOptions = [...teachersById].filter(([id]) => optionScope.teachers.has(id)).sort((a, b) => a[1].localeCompare(b[1], 'pt'));
   const scopeError = Boolean(turmas.error || classes.error || disciplines.error || teachers.error || offerings.error || legacyLinks.error);
   const invalidScope = invalidParent || (!scopeError && !!disciplina && !disciplineOptions.some(row => row.id === disciplina))

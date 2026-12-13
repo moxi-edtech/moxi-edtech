@@ -2,7 +2,7 @@ import { createServer } from 'node:http';import { readFileSync,writeFileSync,mkd
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
 const buildDir=mkdtempSync(join(tmpdir(),'klasse-attendance-bundle-'));
 const base=join(root,'apps/web/src/lib/offline');
-const imports=`import { readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,claimAttendanceAttempt,finishAttendanceAttempt } from ${JSON.stringify(join(base,'store'))};\nimport { attendanceContextKey } from ${JSON.stringify(join(base,'attendance'))};\nimport { enqueueOfflineAction,processOfflineQueue } from ${JSON.stringify(join(base,'queue'))};\nObject.assign(window,{attendanceTest:{readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,claimAttendanceAttempt,finishAttendanceAttempt,attendanceContextKey,enqueueOfflineAction,processOfflineQueue}});`;
+const imports=`import { readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,hasPendingAttendanceWork,claimAttendanceAttempt,finishAttendanceAttempt } from ${JSON.stringify(join(base,'store'))};\nimport { attendanceContextKey } from ${JSON.stringify(join(base,'attendance'))};\nimport { enqueueOfflineAction,processOfflineQueue } from ${JSON.stringify(join(base,'queue'))};\nObject.assign(window,{attendanceTest:{readAttendanceDraft,writeAttendanceDraft,readAttendanceAction,clearOfflineData,hasPendingAttendanceWork,claimAttendanceAttempt,finishAttendanceAttempt,attendanceContextKey,enqueueOfflineAction,processOfflineQueue}});`;
 writeFileSync(join(buildDir,'entry.ts'),imports);
 execFileSync(process.env.ESBUILD_BIN||join(root,'node_modules/.bin/esbuild'),[join(buildDir,'entry.ts'),'--bundle','--platform=browser','--outfile='+join(buildDir,'bundle.js')],{stdio:'inherit'});
 const scope={actorId:'a',escolaId:'s',professorId:'p',anoLetivoId:'y'},wrong={...scope,actorId:'b'};let active=scope,posts=0;
@@ -23,7 +23,7 @@ const submit='attendanceTest.enqueueOfflineAction('+JSON.stringify(request)+').t
 const submitted=await Promise.all([a.run(submit),b.run(submit)]);
 assert(submitted.filter(Boolean).length===1,'atomic draft-to-queue prevents duplicate across tabs');
 assert(await b.run('attendanceTest.readAttendanceDraft('+k+')')===null,'draft removed only after committed queue write');
-await a.run('attendanceTest.clearOfflineData()');assert((await b.run('attendanceTest.readAttendanceAction('+k+')')).status==='pending','pending preserved after logout cleanup');
+assert(await a.run('attendanceTest.hasPendingAttendanceWork()'),'logout detects unsynchronised attendance');
 active=wrong;await Promise.all([a.run('attendanceTest.processOfflineQueue()'),b.run('attendanceTest.processOfflineQueue()')]);assert(posts===0,'other authenticated account cannot replay scoped item');
 active=scope;await Promise.all([a.run('attendanceTest.processOfflineQueue()'),b.run('attendanceTest.processOfflineQueue()')]);assert(posts===1,'Web Locks permit one replay across tabs');
 assert((await a.run('attendanceTest.readAttendanceAction('+k+')')).status==='synced','server receipt persisted');
@@ -45,5 +45,6 @@ assert(old.syncAttemptId!==newer.syncAttemptId,'expired lease permits a new fenc
 await b.run('attendanceTest.finishAttendanceAttempt('+JSON.stringify({...newer,status:'synced'})+')');
 await a.run('attendanceTest.finishAttendanceAttempt('+JSON.stringify({...old,status:'failed'})+')');
 assert((await a.run('attendanceTest.readAttendanceAction('+k3+')')).status==='synced','stale attempt cannot overwrite new receipt');
+await a.run('attendanceTest.clearOfflineData()');assert(await b.run('attendanceTest.readAttendanceAction('+k+')')===null,'explicit logout purges local attendance');
 a.ws.close();b.ws.close();c.ws.close();
 }finally{chrome.kill();server.close();setTimeout(()=>{try{rmSync(dir,{recursive:true,force:true});rmSync(buildDir,{recursive:true,force:true})}catch{}},500)}

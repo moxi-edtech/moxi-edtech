@@ -200,7 +200,7 @@ BEGIN
   LEFT JOIN public.disciplinas_catalogo d ON d.id=l.disciplina_id AND d.escola_id=p_school
   LEFT JOIN public.professores pr ON pr.id=coalesce(l.professor_id,l.planned_professor_id) AND pr.escola_id=p_school
   LEFT JOIN marks m ON m.aula_id=l.aula_id
-  LEFT JOIN LATERAL (SELECT p.id,p.status,p.tema FROM public.planos_aula p WHERE NOT p_summary_only AND p.escola_id=p_school AND p.aula_id=l.aula_id ORDER BY p.updated_at DESC,p.id LIMIT 1) p ON true
+  LEFT JOIN LATERAL (SELECT p.id,p.status,p.tema FROM public.planos_aula p WHERE NOT p_summary_only AND (role_name<>'diretor_pedagogico' OR (authority->'capabilities') ? 'lessons.review') AND p.escola_id=p_school AND p.aula_id=l.aula_id ORDER BY p.updated_at DESC,p.id LIMIT 1) p ON true
   WHERE p_teacher IS NULL OR l.professor_id=p_teacher OR l.planned_professor_id=p_teacher
  )
  SELECT jsonb_build_object('ok',true,'data',p_day,'schedule_available',plan_available,
