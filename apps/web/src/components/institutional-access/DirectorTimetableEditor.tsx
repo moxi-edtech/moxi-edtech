@@ -156,7 +156,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      const data=await saveTimetableRevision(scope,snapshot.revision,items,publish?"publish":"draft");
      setSnapshot(old=>old?{...old,...data}:null);
      setItems(data.items);setUndo([]);setRedo([]);setDirty(false);setPending([]);setIssue(null);setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();
-   }catch(e){if(e instanceof TimetableEditorError&&e.code==="STALE_REVISION")setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível guardar.");}
+   }catch(e){if(e instanceof TimetableEditorError){if(e.code==="STALE_REVISION")setStale(true);setIssue({code:e.code,message:e.message});setMessage("");}else setMessage(e instanceof Error?e.message:"Não foi possível guardar.");setFailed(true);}
    finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
  return <section className="space-y-3 rounded-xl border border-border p-3">
@@ -173,7 +173,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      {snapshot&&<>
        {!snapshot.slots.length&&<p role="alert" className="text-sm text-muted-foreground">A Direcção-Geral precisa de configurar os tempos deste turno. Depois, actualize o quadro.</p>
        {!snapshot.subjects.length&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>Não existem disciplinas publicadas para o horário.</span>{onResolveCurriculum&&<button type="button" className={secondary} disabled={busy} onClick={()=>{if(dirty){setMessage("Guarde a edição antes de alterar o currículo.");return;}onResolveCurriculum("");}}>Rever currículo</button>}</div>}
-       <TimetablePendingActions pending={pending} issue={issue} busy={busy} onTeachers={onResolveTeachers?id=>onResolveTeachers(snapshot.subjects.find(s=>s.id===id)?.curso_matriz_id??""):undefined} onCurriculum={onResolveCurriculum?id=>{if(dirty){setMessage("Guarde a edição antes de alterar o currículo.");return;}onResolveCurriculum(id);}:undefined} onRefresh={()=>void load(true)} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
+       <TimetablePendingActions pending={pending} issue={issue} busy={busy} onTeachers={onResolveTeachers?id=>onResolveTeachers(snapshot.subjects.find(s=>s.id===id)?.curso_matriz_id??""):undefined} onCurriculum={onResolveCurriculum?id=>{if(dirty){setMessage("Guarde a edição antes de alterar o currículo.");return;}onResolveCurriculum(id);}:undefined} onRefresh={()=>void load(true)} onRegenerate={()=>void generate()} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
        {onResolveTeachers&&snapshot.subjects.some(s=>!s.professor_id)&&<button type="button" className={secondary} disabled={busy} onClick={()=>onResolveTeachers("")}>Atribuir docentes pendentes</button>}
        <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Mais opções</summary><div className="mt-3">
          <TimetableEditingTools busy={busy} canEdit={canEdit} canUndo={undo.length>0} canRedo={redo.length>0} canClear={items.length>0}
