@@ -5,6 +5,7 @@ SET LOCAL lock_timeout='5s';
 DO $preflight$ BEGIN
  IF to_regprocedure('klasse_private.guard_pedagogical_closure_queue_write()') IS NULL
  OR to_regprocedure('klasse_private.pedagogical_closure_scope(uuid,uuid,uuid[],uuid[])') IS NULL
+ OR to_regprocedure('klasse_private.trusted_closure_classes(uuid,uuid)') IS NULL
  OR to_regprocedure('public.klasse_pedagogical_closure_reserve_v1(uuid,uuid,text,uuid,uuid[],text)') IS NOT NULL
  OR EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN
  ('pedagogical_closure_jobs_insert','pedagogical_closure_jobs_update','pedagogical_closure_steps_insert'))
@@ -76,12 +77,6 @@ CREATE TRIGGER trg_02_guard_trusted_closure_concurrency BEFORE INSERT OR UPDATE 
 
 -- Authoritative class set, including rows hidden by caller RLS. A worker
 -- cannot turn a partial visible projection into an entire-school result.
-CREATE FUNCTION klasse_private.trusted_closure_classes(p_school uuid,p_year uuid)
-RETURNS uuid[] LANGUAGE sql STABLE SET search_path='' AS $f$
- SELECT coalesce(array_agg(t.id ORDER BY t.id),'{}'::uuid[]) FROM public.turmas t
- WHERE t.escola_id=p_school AND t.session_id=p_year
-$f$;
-REVOKE ALL ON FUNCTION klasse_private.trusted_closure_classes(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 -- The existing unique key represents the entire school period, not a subset.
 -- User may request the entire scope explicitly or omit turmas. No arbitrary
 -- params, critical exceptions, actor, state, or matrícula list can be supplied.
@@ -99,12 +94,10 @@ BEGIN
  OR length(coalesce(p_motivo,''))>500 OR coalesce(cardinality(p_turmas),0)>1000
  OR array_position(p_turmas,NULL::uuid) IS NOT NULL
  THEN RAISE EXCEPTION 'TRUSTED_CLOSURE_REQUEST_INVALID' USING ERRCODE='22023'; END IF;
- IF coalesce(cardinality(p_turmas),0)>0 AND (
-  EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.session_id=p_year AND NOT(t.id=ANY(p_turmas)))
-  OR EXISTS(SELECT 1 FROM unnest(p_turmas) v WHERE NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=v AND t.escola_id=p_school AND t.session_id=p_year))
- ) THEN RAISE EXCEPTION 'TRUSTED_CLOSURE_FULL_SCOPE_REQUIRED' USING ERRCODE='22023'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('academic_closure_queue:'||p_school::text,0));
  v_classes:=klasse_private.trusted_closure_classes(p_school,p_year);
+ IF coalesce(cardinality(p_turmas),0)>0 AND ARRAY(SELECT x FROM unnest(p_turmas) x ORDER BY x) IS DISTINCT FROM v_classes
+ THEN RAISE EXCEPTION 'TRUSTED_CLOSURE_FULL_SCOPE_REQUIRED' USING ERRCODE='22023'; END IF;
  IF cardinality(v_classes) NOT BETWEEN 1 AND 1000 OR EXISTS(SELECT 1 FROM public.matriculas m
    WHERE m.escola_id=p_school AND m.session_id=p_year AND (m.turma_id IS NULL OR NOT(m.turma_id=ANY(v_classes))))
  THEN RAISE EXCEPTION 'TRUSTED_CLOSURE_INCOMPLETE_SCOPE' USING ERRCODE='23514'; END IF;

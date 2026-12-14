@@ -73,7 +73,7 @@ const resolveTipoValue = (row: StudentGradeRow, tipo: string) => {
   return null
 }
 
-const calculateMT = (
+export const calculateMT = (
   row: StudentGradeRow,
   pesoPorTipo?: Record<string, number>,
   componentesAtivos?: string[]

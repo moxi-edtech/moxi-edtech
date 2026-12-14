@@ -67,6 +67,9 @@ BEGIN
       AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) IN ('past','locked')
   ) THEN RAISE EXCEPTION 'ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED' USING ERRCODE='23514'; END IF;
 
+
+  -- Exclusive period fence, shared by every canonical attendance write.
+  PERFORM pg_advisory_xact_lock(hashtextextended('attendance-period:'||v_escola_id::text||':'||p_turma_id::text||':'||p_periodo_letivo_id::text,0));
   INSERT INTO public.frequencia_status_periodo (
     escola_id, turma_id, periodo_letivo_id, aluno_id, matricula_id,
     aulas_previstas, presencas, faltas, atrasos, percentual_presenca,
