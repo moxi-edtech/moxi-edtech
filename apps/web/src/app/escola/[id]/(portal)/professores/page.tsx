@@ -194,6 +194,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
   const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
   const [resetTarget, setResetTarget] = useState<Professor | null>(null)
+  const [requireChangeTarget, setRequireChangeTarget] = useState<Professor | null>(null)
   const [resettingTeacher, setResettingTeacher] = useState(false)
   const resetFlight = useRef(false)
   const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string; accepted: boolean } | null>(null)
@@ -748,6 +749,26 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   const handleResetPassword = (prof: Professor) => {
     if (!resetFlight.current) setResetTarget(prof)
+  }
+
+  const confirmTeacherPasswordChange = async () => {
+    const prof = requireChangeTarget
+    if (!prof || resetFlight.current) return
+    resetFlight.current = true
+    setResettingTeacher(true)
+    try {
+      const res = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/require-password-change`, {
+        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: prof.user_id }),
+      })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a alteração.")
+      setRequireChangeTarget(null)
+      showToast("O professor terá de alterar a senha no próximo acesso.", "success")
+    } catch (e) {
+      setRequireChangeTarget(null)
+      showToast(e instanceof Error ? e.message : "Não foi possível concluir a alteração.", "error")
+    } finally { resetFlight.current = false; setResettingTeacher(false) }
   }
 
   const confirmTeacherPasswordReset = async () => {
@@ -1376,6 +1397,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
           onEdit={() => openEdit(detailTarget)}
           onRecovery={() => void handleResendInvite(detailTarget)}
           onResetPassword={() => handleResetPassword(detailTarget)}
+          onRequirePasswordChange={() => { if (!resetFlight.current) setRequireChangeTarget(detailTarget) }}
         />
       )}
 
@@ -1535,6 +1557,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         loading={resettingTeacher}
         onConfirm={confirmTeacherPasswordReset}
         onCancel={() => { if (!resetFlight.current) setResetTarget(null) }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(requireChangeTarget)}
+        message="Pedir ao professor para alterar a senha no próximo acesso? A senha actual não muda agora. As sessões abertas serão terminadas."
+        loading={resettingTeacher}
+        onConfirm={confirmTeacherPasswordChange}
+        onCancel={() => { if (!resetFlight.current) setRequireChangeTarget(null) }}
       />
 
       {/* ── Toast ───────────────────────────────────────────────────────────── */}
