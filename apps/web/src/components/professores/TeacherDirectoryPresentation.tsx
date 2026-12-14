@@ -160,7 +160,7 @@ export function PendenciaBadge({ status, label, count, total }: {
 }
 
 
-export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRecovery, onResetPassword, escolaId, onWorkloadSaved, academicOnly=false, canManageWorkload=true }: {
+export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRecovery, onResetPassword, onRequirePasswordChange, escolaId, onWorkloadSaved, academicOnly=false, canManageWorkload=true }: {
   escolaId: string
   academicOnly?: boolean
   canManageWorkload?: boolean
@@ -171,6 +171,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
   onEdit:          () => void
   onRecovery?:     () => void
   onResetPassword?: () => void
+  onRequirePasswordChange?: () => void
 }) {
   const atribuicoes = prof.atribuicoes ?? []
   const [busy,setBusy]=useState(false)
@@ -249,11 +250,13 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
 
           {!academicOnly && <div className="space-y-2">
             <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>
-            {(onRecovery || onResetPassword) && <div className="flex flex-wrap gap-2">
+            {(onRecovery || onResetPassword || onRequirePasswordChange) && <div className="flex flex-wrap gap-2">
               {onRecovery && Boolean(prof.email) && <button type="button" disabled={busy} onClick={() => { if (close()) onRecovery(); }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><RefreshCw size={16}/> Enviar link para alterar senha</button>}
               {onResetPassword && <button type="button" disabled={busy} onClick={() => { if (close()) onResetPassword(); }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><KeyRound size={16}/> Redefinir palavra-passe</button>}
+              {onRequirePasswordChange && <button type="button" disabled={busy} onClick={() => { if (close()) onRequirePasswordChange(); }}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><KeyRound size={16}/> Pedir alteração da senha</button>}
             </div>}
           </div>}
 
