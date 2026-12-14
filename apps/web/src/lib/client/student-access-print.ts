@@ -1,7 +1,9 @@
 type PrintableAccess = { nome?: string | null; login?: string | null; senha?: string | null };
 
 /** Print only explicitly issued credentials; never print the surrounding student list. */
-export function printStudentAccessCredentials(items: PrintableAccess[]): boolean {
+export function printStudentAccessCredentials(items: PrintableAccess[], audience: "student" | "teacher" | "staff" = "student"): boolean {
+  const portal = audience === "teacher" ? "Portal do Professor" : audience === "staff" ? "Portal do Funcionário" : "Portal do Aluno";
+  const recipient = audience === "teacher" ? "Professor" : audience === "staff" ? "Funcionário" : "Aluno";
   const credentials = items.filter(item => item.login && item.senha);
   if (credentials.length === 0) return false;
   const popup = window.open("", "_blank", "width=900,height=750");
@@ -34,12 +36,12 @@ export function printStudentAccessCredentials(items: PrintableAccess[]): boolean
   };
   for (const item of credentials) {
     const slip = doc.createElement("article");
-    add(slip, "h1", "KLASSE · Portal do Aluno");
-    add(slip, "h2", item.nome || "Aluno");
+    add(slip, "h1", "KLASSE · " + portal);
+    add(slip, "h2", item.nome || recipient);
     add(slip, "p", "Utilizador: " + item.login, "credential");
     add(slip, "p", "Senha temporária: " + item.senha, "credential");
     add(slip, "p", "Aceda a app.klasse.ao e altere a senha no primeiro acesso.", "hint");
-    add(slip, "p", "Documento confidencial — entregar apenas ao aluno ou encarregado autorizado.", "hint");
+    add(slip, "p", audience === "student" ? "Documento confidencial — entregar apenas ao aluno ou encarregado autorizado." : "Documento confidencial — entregar apenas ao titular da conta.", "hint");
     main.append(slip);
   }
   doc.body.replaceChildren(main);
