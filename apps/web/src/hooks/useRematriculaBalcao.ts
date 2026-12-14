@@ -181,6 +181,7 @@ interface StatusResponse {
     can_cancel: boolean;
     reason: string;
     can_link_existing_enrollment?: boolean;
+    can_resume_paid_checkout?: boolean;
   } | null;
   cohort?: { codigo: string; nome: string; modo: string } | null;
   window?: {

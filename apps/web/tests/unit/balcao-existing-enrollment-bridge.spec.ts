@@ -112,3 +112,13 @@ test("verified absence-justification decisions provide an in-place action, witho
   assert.match(source,/requireRoleInSchool/);
   assert.match(source,/\.eq\("matricula_id", matriculaId\)/);
 });
+
+test("segregated checkout resumes original destination without opening academic overrides", () => {
+  const status = read("app/api/secretaria/balcao/rematriculas/status/route.ts");
+  const balc = read("components/secretaria/BalcaoAtendimento.tsx");
+  const route = read("app/api/secretaria/balcao/rematriculas/reconcile/route.ts");
+  assert.match(status, /can_resume_paid_checkout: true/);
+  assert.match(status, /pedidoPagamentoLiquidado && pedidoExistente.contexto\?\.ano_letivo_id === targetAnoLetivoId/);
+  assert.match(balc, /can_resume_paid_checkout\s*\? rematricula\.resolveReconciliation/);
+  assert.match(route, /if \(isDeferredBalcaoCheckout\(pedido\)\) return NextResponse.json/);
+});

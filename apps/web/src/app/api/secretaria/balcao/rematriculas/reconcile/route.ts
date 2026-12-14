@@ -71,6 +71,12 @@ export async function POST(request: Request) {
     }
 
     if (parsed.data.action === "cancel") {
+      // A checkout may be between order creation and its financial commit.
+      // Do not cancel a marked order using a stale, non-transactional read.
+      if (isDeferredBalcaoCheckout(pedido)) return NextResponse.json({
+        ok: false, code: "PAYMENT_ASSOCIATED",
+        error: "Retome o pedido original; a anulação exige revisão financeira."
+      }, { status: 409 });
       if (pedido.status !== "pending_payment") {
         return NextResponse.json({ ok: false, error: "Só é possível cancelar um pedido pendente", code: "PEDIDO_NOT_PENDING" }, { status: 409 });
       }

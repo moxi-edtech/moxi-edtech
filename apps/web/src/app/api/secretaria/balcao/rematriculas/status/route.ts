@@ -561,6 +561,10 @@ export async function GET(request: Request) {
     const pedidoPagoComReserva = pedidoExistente?.status === "granted" &&
       pedidoTemMatriculaDestino && !destinoConfirmado &&
       Boolean(pedidoExistente?.contexto?.recibo_doc_id);
+    const podeRetomarCheckoutPago = Boolean(pedidoExistente && isDeferredBalcaoCheckout(pedidoExistente)
+      && pedidoPagamentoLiquidado && pedidoExistente.contexto?.ano_letivo_id === targetAnoLetivoId
+      && pedidoExistente.contexto?.destino_turma_id && pedidoExistente.contexto?.origem_matricula_id
+      && status === "RECONCILIATION_REQUIRED");
     const podeAssociarMatriculaExistente = status === "RECONCILIATION_REQUIRED" &&
       (pedidoPagoComReserva || canLinkPaidOrderToExistingEnrollment({
         requestStatus: pedidoExistente?.status,
@@ -667,7 +671,10 @@ export async function GET(request: Request) {
             has_payment_intent: pedidoTemPagamentoAssociado,
           }
         : null,
-      reconciliation: pedidoLegado
+      reconciliation: podeRetomarCheckoutPago
+        ? { can_cancel: false, can_resume_paid_checkout: true, can_link_existing_enrollment: podeAssociarMatriculaExistente,
+            reason: "Pagamento confirmado; conclua o pedido original sem nova cobrança." }
+        : pedidoLegado
         ? {
             can_cancel: pedidoExistente?.status === "pending_payment",
             reason: "Pedido incompleto sem ano letivo identificado",
