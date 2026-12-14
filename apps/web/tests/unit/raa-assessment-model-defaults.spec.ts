@@ -84,7 +84,7 @@ test("RAA and bulletin SQL readers freeze formula and avoid mutable model joins 
 test("frozen exam period contract selects MAC only in T3; legacy remains unchanged", () => {
   const two = [{code:"MAC",peso:50},{code:"NPT",peso:50}];
   const one = [{code:"MAC",peso:100}];
-  const model = {tipo:"trimestral",componentes:two,regras:{},formula:{raa_106_26_periods:{"1":two,"2":two,"3":one}}};
+  const model = {tipo:"trimestral",componentes:two,regras:{raa_profile:"exam_class"},formula:{raa_106_26_periods:{"1":two,"2":two,"3":one}}};
   assert.deepEqual(resolvePeriodComponents(model,3).map(x=>x.code),["MAC"]);
   assert.deepEqual(resolvePeriodComponents(model,2).map(x=>x.code),["MAC","NPT"]);
   assert.equal(calculatePeriodComponentPreview(resolvePeriodComponents(model,1),{MAC:0,NPT:16,NPP:20}),8);

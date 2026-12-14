@@ -49,8 +49,8 @@ BEGIN
       ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
     WHERE a.id=NEW.avaliacao_id AND a.escola_id=NEW.escola_id
       AND td.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods'
-      AND NOT (CASE WHEN upper(trim(a.tipo))='PT' THEN 'NPT' ELSE upper(trim(a.tipo)) END
-        =ANY(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,a.trimestre)))
+      AND (CASE WHEN upper(trim(a.tipo))='PT' THEN 'NPT' ELSE upper(trim(a.tipo)) END
+        =ANY(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,a.trimestre))) IS DISTINCT FROM TRUE
   ) THEN RAISE EXCEPTION 'RAA_COMPONENT_NOT_ALLOWED_IN_PERIOD' USING ERRCODE='23514'; END IF;
   IF v.period_year_id IS DISTINCT FROM v.turma_year_id$s$;
   IF strpos(d,old_fragment)=0 THEN RAISE EXCEPTION 'RAA_WRITER_PATCH_MISSING'; END IF;

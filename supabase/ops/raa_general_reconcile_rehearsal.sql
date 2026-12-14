@@ -7,7 +7,7 @@ SET LOCAL lock_timeout='2s';
 -- Short, fail-fast maintenance fence. All evidence tables in the preflight
 -- must be locked before the plan is evaluated. Never run on live traffic.
 LOCK TABLE public.anos_letivos,public.turmas,public.turma_disciplinas,public.cursos,
- public.classes,public.avaliacoes,public.notas,public.lancamentos,public.notas_avaliacoes,
+ public.classes,public.school_education_offerings,public.avaliacoes,public.notas,public.lancamentos,public.notas_avaliacoes,
  public.pauta_conclusoes,public.exame_resultados,public.pautas_oficiais,
  public.historico_anos,public.historico_snapshot_locks,public.matriculas,public.periodos_letivos
  IN SHARE ROW EXCLUSIVE MODE NOWAIT;
@@ -49,7 +49,7 @@ WITH params AS (
       WHERE m.escola_id=s.escola_id AND m.turma_id=s.turma_id) AS historic_lock,
     EXISTS(SELECT 1 FROM public.periodos_letivos p WHERE p.escola_id=s.escola_id
       AND p.ano_letivo_id=s.ano_letivo_id AND p.tipo='TRIMESTRE'
-      AND (p.offering_id IS NULL OR p.offering_id=s.id)
+      AND (p.offering_id IS NULL OR EXISTS(SELECT 1 FROM public.school_education_offerings seo JOIN public.turmas t ON t.curso_id=seo.course_id AND t.escola_id=seo.escola_id WHERE seo.id=p.offering_id AND seo.escola_id=s.escola_id AND t.id=s.turma_id))
       AND p.trava_notas_em<=now()) AS grade_window_locked
   FROM scope s
 ), classified AS (

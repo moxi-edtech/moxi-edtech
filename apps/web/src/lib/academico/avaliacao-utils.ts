@@ -256,7 +256,12 @@ export function resolvePeriodComponents(model: ResolvedModelo, trimestre: number
     seen.add(item.code)
     components.push({ code: item.code, peso: item.peso, ativo: true })
   }
-  if (!seen.has("MAC") || (trimestre !== 3 && !seen.has("NPT"))) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  const profile = model.regras.raa_profile
+  if ((profile !== "transition" && profile !== "exam_class") || !seen.has("MAC") ||
+      ((trimestre !== 3 || profile === "transition") && !seen.has("NPT")) ||
+      (trimestre === 3 && profile === "exam_class" && seen.has("NPT"))) {
+    throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  }
   return components
 }
 

@@ -32,7 +32,7 @@ WITH params AS (
       WHERE m.escola_id=s.escola_id AND m.turma_id=s.turma_id) AS historic_lock,
     EXISTS(SELECT 1 FROM public.periodos_letivos p WHERE p.escola_id=s.escola_id
       AND p.ano_letivo_id=s.ano_letivo_id AND p.tipo='TRIMESTRE'
-      AND (p.offering_id IS NULL OR p.offering_id=s.id)
+      AND (p.offering_id IS NULL OR EXISTS(SELECT 1 FROM public.school_education_offerings seo JOIN public.turmas t ON t.curso_id=seo.course_id AND t.escola_id=seo.escola_id WHERE seo.id=p.offering_id AND seo.escola_id=s.escola_id AND t.id=s.turma_id))
       AND p.trava_notas_em<=now()) AS grade_window_locked
   FROM scope s
 ), classified AS (
