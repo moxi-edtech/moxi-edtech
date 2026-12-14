@@ -25,4 +25,5 @@ PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$ro
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_assignment_batch.sql"
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_legacy_role_revocation.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_role_controls.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_legacy_role_revocation.sql"
