@@ -1,0 +1,77 @@
+name: Finance Identity — signed browser sessions
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/finance_identity_checkout_*.sql'
+      - 'supabase/ops/candidates/finance_intent_provenance.sql'
+      - 'supabase/ops/tests/finance_identity_browser.mjs'
+      - '.github/workflows/finance-identity-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-identity-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fc0efd27fc671eb4304661d318243fcdec0292e2
+          path: .identity-source
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start empty disposable Supabase (never linked)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/finance-identity-http"
+          cd "$RUNNER_TEMP/finance-identity-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Install exact identity and session candidates, without ledger replay
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/finance-identity-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          case "$db" in postgresql://*@127.0.0.1:*|postgresql://*@localhost:*) ;; *) exit 1 ;; esac
+          source="$GITHUB_WORKSPACE/.identity-source"
+          test "$(git -C "$source" rev-parse HEAD)" = fc0efd27fc671eb4304661d318243fcdec0292e2
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$source/supabase/ops/tests/school_staff_authority_fixture.sql"
+          sed -n '/^CREATE OR REPLACE FUNCTION public.safe_auth_uid()/,/^\$\$;/p' "$GITHUB_WORKSPACE/supabase/migrations/20260310000024_update_safe_auth_uid.sql" | psql "$db" -X -v ON_ERROR_STOP=1
+          for m in 20271112060000_balcao_secretaria_role_aliases.sql 20280111000000_password_rotation_authority.sql 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000300_school_staff_session_guard.sql; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$m"
+          done
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$source/supabase/ops/tests/identity_core_http_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$source/supabase/ops/candidates/identity_core.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/finance_identity_checkout_gate.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE FUNCTION public.fixture_checkout_capability(p_school uuid,p_capability text)
+          RETURNS boolean LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=''
+          AS $$ SELECT klasse_identity.checkout_capability_allowed(p_school,p_capability) $$;
+          REVOKE ALL ON FUNCTION public.fixture_checkout_capability(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+          GRANT EXECUTE ON FUNCTION public.fixture_checkout_capability(uuid,text) TO authenticated;
+          NOTIFY pgrst,'reload schema';
+          SQL
+      - name: Install pinned browser
+        run: |
+          npm --prefix "$RUNNER_TEMP/finance-browser-tools" install --no-save playwright@1.57.0
+          "$RUNNER_TEMP/finance-browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Actual GoTrue login, independent Chromium contexts, grant/revocation and tenant isolation
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/finance-browser-tools/node_modules/playwright/index.mjs
+        run: |
+          cd "$RUNNER_TEMP/finance-identity-http"
+          node "$GITHUB_WORKSPACE/supabase/ops/tests/finance_identity_browser.mjs"
+      - name: Stop disposable services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/finance-identity-http"
+          supabase stop --no-backup
