@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Loader2, GraduationCap, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { EnrollmentPostAction } from "./EnrollmentPostActions";
-import { requiredGradeComponents, type Component } from "@/lib/academico/grade-completeness";
+import { resolveIndividualGradeContract, parseStoredGradeInput, type Component, type GradeAverageMode } from "@/lib/academico/grade-completeness";
 
 type GradePeriodOption = {
   numero: number;
@@ -44,7 +44,7 @@ export function EnrollmentPostActionModal({
   const [academicYearId, setAcademicYearId] = useState<string | null>(null);
   const [academicYearError, setAcademicYearError] = useState<string | null>(null);
   const [notaMaxima, setNotaMaxima] = useState<number | null>(null);
-  const [activeComponents, setActiveComponents] = useState<Component[]>([]);
+  const [loadedGradeContract, setLoadedGradeContract] = useState<{scope:string;components:Component[];mode:GradeAverageMode}|null>(null);
   const [notaContextError, setNotaContextError] = useState<string | null>(null);
   const [turmaDisciplinaId, setTurmaDisciplinaId] = useState("");
   const [periodo, setPeriodo] = useState("");
@@ -62,6 +62,8 @@ export function EnrollmentPostActionModal({
   const historicPautaReason = "Transcrição de nota conforme pauta física escolar";
   const [gradeReceipt, setGradeReceipt] = useState<{ disciplina: string; trimestre: number; tipo: string; valor: number } | null>(null);
   const [tipoAvaliacao, setTipoAvaliacao] = useState<"MAC" | "NPP" | "NPT">("MAC");
+  const gradeScope=JSON.stringify([open,action,escolaId,alunoId,turmaId,academicYearId,originAnoLetivoId,historicalMatriculaId,disciplinaId,turmaDisciplinaId,periodo]);
+  const activeComponents=loadedGradeContract?.scope===gradeScope ? loadedGradeContract.components : [];
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -224,7 +226,7 @@ export function EnrollmentPostActionModal({
   useEffect(() => {
     let active = true;
     setNotaMaxima(null);
-    setActiveComponents([]);
+    setLoadedGradeContract(null);
     setNotaContextError(null);
     if (!open || action !== "notas" || !academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId || !periodo) {
       return () => { active = false; };
@@ -246,16 +248,10 @@ export function EnrollmentPostActionModal({
         if (!response.ok || !payload.ok || !Array.isArray(payload.items)) {
           throw new Error(payload.error || "Não foi possível confirmar a pauta deste aluno.");
         }
-        if (!payload.items.some((row: { aluno_id?: string }) => row.aluno_id === alunoId)) {
-          throw new Error("Este aluno não pertence à pauta da turma selecionada.");
-        }
-        const max = payload.meta?.nota_maxima;
-        if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) {
-          throw new Error("Esta turma não possui escala quantitativa para lançamento.");
-        }
-        const components = requiredGradeComponents(payload.meta?.componentes_ativos);
-        if (!components) throw new Error("Componentes de avaliação indisponíveis.");
-        setActiveComponents(components);
+        const contract=resolveIndividualGradeContract(payload,{alunoId,turmaDisciplinaId,anoLetivoId:academicYearId,historicalMatriculaId});
+        if (!contract) throw new Error("Não foi possível confirmar a matrícula, a escala e as componentes da pauta de origem.");
+        const {components,max,mode}=contract;
+        setLoadedGradeContract({scope:gradeScope,components,mode});
         setTipoAvaliacao(previous => components.includes(previous) ? previous : components[0]);
         setNotaMaxima(max);
       })
@@ -263,20 +259,23 @@ export function EnrollmentPostActionModal({
         if (active) setNotaContextError(error instanceof Error ? error.message : "Não foi possível confirmar a pauta.");
       });
     return () => { active = false; };
-  }, [action, academicYearId, alunoId, disciplinaId, open, periodo, turmaDisciplinaId, turmaId, pautaRetry]);
+  }, [action, academicYearId, alunoId, disciplinaId, open, periodo, turmaDisciplinaId, turmaId, pautaRetry, gradeScope, historicalMatriculaId]);
 
   const lancarNota = async () => {
-    const selected = disciplinas.find((item) => item.disciplina?.id === disciplinaId);
+    const selected = disciplinas.find((item) => item.id === turmaDisciplinaId && item.disciplina?.id === disciplinaId);
     const selectedPeriod = periodos.find((item) => String(item.numero) === periodo);
     if (!turmaId || !selected?.disciplina?.id || !selected.id || !nota || !academicYearId || notaMaxima === null ||
       !activeComponents.includes(tipoAvaliacao) || !selectedPeriod || !selectedPeriod.disciplina_ativa || periodReadOnly || ["future", "unconfigured"].includes(selectedPeriod.estado)) {
       setResult({ error: "Selecione um trimestre válido para esta matrícula." });
       return;
     }
-    const valor = Number(nota);
-    if (!Number.isFinite(valor) || valor < 0 || valor > notaMaxima) {
-      setResult({ error: "A nota deve estar dentro da escala da turma." });
-      return;
+    let valor: number;
+    try {
+      const parsed=parseStoredGradeInput(nota,notaMaxima);
+      if(parsed===null)throw new Error("Introduza a nota.");
+      valor=parsed;
+    } catch(error) {
+      setResult({error:error instanceof Error?error.message:"Nota inválida."});return;
     }
     setLoading(true);
     setResult(null);
@@ -396,9 +395,9 @@ export function EnrollmentPostActionModal({
                   className="rounded-xl border border-border px-3 py-2 font-semibold">Tentar novamente</button>
               </div>
             )}
-            <select aria-label="Disciplina" value={disciplinaId} onChange={(event) => { setDisciplinaId(event.target.value); setTurmaDisciplinaId(disciplinas.find((item) => item.disciplina?.id === event.target.value)?.id ?? ""); setNota(""); setResult(null); }} className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm" disabled={!turmaId || loading || Boolean(gradeReceipt)}>
+            <select aria-label="Disciplina" value={turmaDisciplinaId} onChange={(event) => { setTurmaDisciplinaId(event.target.value); setDisciplinaId(disciplinas.find((item) => item.id === event.target.value)?.disciplina?.id ?? ""); setNota(""); setResult(null); }} className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm" disabled={!turmaId || loading || Boolean(gradeReceipt)}>
               <option value="">Selecionar disciplina</option>
-              {disciplinas.map((item) => <option key={item.id} value={item.disciplina?.id ?? ""}>{item.disciplina?.nome ?? "Disciplina"}</option>)}
+              {disciplinas.map((item) => <option key={item.id} value={item.id}>{item.disciplina?.nome ?? "Disciplina"}</option>)}
             </select>
             {periodLoading && <p role="status" className="text-xs text-muted-foreground">A confirmar o trimestre da matrícula...</p>}
             {periodError && (
@@ -441,7 +440,7 @@ export function EnrollmentPostActionModal({
                 {!activeComponents.length && <option value="">Avaliação indisponível</option>}
                 {activeComponents.map(code => <option key={code} value={code}>{code} · {code==="MAC"?"Avaliação contínua":code==="NPP"?"Prova do professor":"Prova trimestral"}</option>)}
               </select>
-              <input aria-label="Nota do aluno" type="number" min="0" max={notaMaxima ?? 20} step="0.1" value={nota} onChange={(event) => { setNota(event.target.value); setResult(null); }} placeholder="Nota" className="rounded-xl border border-border bg-background px-3 py-2 text-sm" disabled={loading || periodUnavailable || Boolean(gradeReceipt)} />
+              <input aria-label="Nota do aluno" type="number" min="0" max={notaMaxima ?? 20} step="0.01" value={nota} onChange={(event) => { setNota(event.target.value); setResult(null); }} placeholder="Nota" className="rounded-xl border border-border bg-background px-3 py-2 text-sm" disabled={loading || periodUnavailable || !activeComponents.includes(tipoAvaliacao) || Boolean(gradeReceipt)} />
             </div>
             {!periodLoading && !periodError && !periodReadOnly && periodos.length > 0 &&
               periodos.every((item) => !item.disciplina_ativa || ["future", "unconfigured"].includes(item.estado)) && (

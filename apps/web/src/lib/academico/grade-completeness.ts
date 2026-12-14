@@ -118,3 +118,23 @@ export function calculateGradePreview(
   if (averageMode === "period") return hasWeights ? roundPeriodWeightedGrade(entries) : null
   return Number.isFinite(sum / total) ? Number((sum / total).toFixed(1)) : null
 }
+
+/** A single-pupil grade form must bind the server-confirmed contract to the
+ * exact requested origin. Never expose components from a previous selection. */
+export function resolveIndividualGradeContract(payload: unknown, scope: {
+  alunoId: string; turmaDisciplinaId: string; anoLetivoId: string; historicalMatriculaId?: string | null;
+}): {components: Component[]; max: number; mode: GradeAverageMode} | null {
+  if (!payload || typeof payload !== "object") return null
+  const data=payload as {ok?: unknown; items?: unknown; meta?: Record<string,unknown>}
+  if (data.ok !== true || !Array.isArray(data.items) || data.items.length !== 1 || !data.meta) return null
+  const row=data.items[0]
+  if (!row || row.aluno_id !== scope.alunoId || typeof row.matricula_id !== "string" ||
+      (scope.historicalMatriculaId && row.matricula_id !== scope.historicalMatriculaId) || row.is_isento === true) return null
+  const meta=data.meta
+  if (meta.turma_disciplina_id !== scope.turmaDisciplinaId || meta.ano_letivo_id !== scope.anoLetivoId ||
+      meta.entrada_numerica_permitida !== true || typeof meta.nota_maxima !== "number" ||
+      !Number.isFinite(meta.nota_maxima) || meta.nota_maxima <= 0 ||
+      !["legacy","period","deferred"].includes(String(meta.media_modo))) return null
+  const components=requiredGradeComponents(meta.componentes_ativos as string[] | undefined)
+  return components ? {components,max:meta.nota_maxima,mode:parseGradeAverageMode(meta.media_modo)} : null
+}
