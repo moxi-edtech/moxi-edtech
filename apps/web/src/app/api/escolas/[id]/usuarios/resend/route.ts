@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
-import { createClient } from '@supabase/supabase-js'
+import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
@@ -80,10 +80,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return fail(403, 'ACTOR_REVALIDATION_FAILED', 'Sessão ou permissão inválida.')
     // Same recovery issuer as the Super Admin; no password mutation and no
     // inviteUserByEmail fallback for an account that already exists.
-    const recovery = createClient(url, key, {
-      auth: { flowType: 'implicit', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    })
-    const sent = await recovery.auth.resetPasswordForEmail(email, { redirectTo: new URL('/reset-password', req.url).toString() })
+    const sent = await requestPasswordRecovery(email, new URL(req.url).origin, { url, key })
       .catch(() => null)
     const accepted = !!sent && !sent.error
     await recordAuditServer({ escolaId: access.escolaId, portal: 'admin_escola',

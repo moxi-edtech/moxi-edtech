@@ -1,3 +1,4 @@
+import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 // apps/web/src/app/api/super-admin/users/create/route.ts
 import { NextResponse } from "next/server";
 import { normalizeAngolanPhone } from "@/lib/phone/angola";
@@ -284,8 +285,10 @@ export async function POST(request: Request) {
     // Preserve the explicit/manual credential option and the existing student workflow.
     const useRecoveryLink = effectiveRoleEnum !== "aluno";
     if ((createdNewAuthUser || forcedPasswordReset) && useRecoveryLink) {
-      const redirectTo = `${new URL(request.url).origin}/reset-password`;
-      const sent = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo }).catch(() => null);
+      const sent = await requestPasswordRecovery(email.trim().toLowerCase(), new URL(request.url).origin, {
+        url: process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+        key: process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+      }).catch(() => null);
       const ok = Boolean(sent && !sent.error);
       emailStatus = { attempted: true, ok, kind: "recovery", error: ok ? null : "Não foi possível enviar o link. Utilize a recuperação de senha para reenviar." };
     } else if (createdNewAuthUser || forcedPasswordReset) {
