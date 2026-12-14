@@ -352,7 +352,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
           throw new Error(json?.error || "Não foi possível carregar a lista completa de professores.")
         }
         for (const item of json.items) {
-          if (typeof item.user_id !== "string" || !item.user_id) throw new Error("Identidade de professor inválida.")
+          if (typeof item.user_id !== "string" || !item.user_id) throw new Error("Não foi possível confirmar o registo do professor.")
           byId.set(item.user_id, item)
         }
         if (!json.page.hasMore) return Array.from(byId.values())
@@ -741,7 +741,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
+      showToast("Pedido de recuperação aceite. Peça ao professor para verificar o e-mail.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao enviar recuperação", "error") }
     finally { recoveryFlight.current.delete(prof.user_id) }
   }
@@ -1206,7 +1206,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
               {[
                 { value: statusFilter, onChange: setStatusFilter, options: [
-                  ["todos","Login: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Histórico indisponível"]
+                  ["todos","Último acesso: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Último acesso indisponível"]
                 ]},
                 { value: atribuicaoFilter, onChange: setAtribuicaoFilter, options: [
                   ["todos","Atribuições: todas"],["com","Com turmas"],["sem","Sem turmas"]
@@ -1302,7 +1302,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                               p.last_login ? "ring-klasse-green/20 text-klasse-green dark:text-klasse-green-300" : "ring-amber-200 text-amber-600"
                             }`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${p.last_login ? "bg-klasse-green" : "bg-amber-400"}`} />
-                              {p.login_history_available === false ? "Histórico indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
+                              {p.login_history_available === false ? "Último acesso indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
                             </span>
                           </td>
                           <td className="px-5 py-4 text-xs text-muted-foreground">
@@ -1328,7 +1328,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                               {Boolean(p.email) && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
-                                  Enviar recuperação
+                                  Enviar link para alterar senha
                                 </button>
                               )}
                               <button onClick={() => handleResetPassword(p)}
@@ -1405,7 +1405,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                 <input className={inputCls} type="email" autoComplete="email" required maxLength={254}
                   value={editForm.email}
                   onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} />
-                <span className="block text-xs text-muted-foreground">Alterar o e-mail também altera o acesso do professor. Apenas contas exclusivas desta escola podem ter o acesso alterado aqui.</span>
+                <span className="block text-xs text-muted-foreground">Alterar o e-mail também altera o acesso do professor. Se o professor utilizar a mesma conta noutra escola ou função, peça-lhe para alterar o e-mail na própria conta.</span>
               </label>
               <div className="grid gap-4 md:grid-cols-2">
                 <select className={selectCls} value={editForm.genero}
