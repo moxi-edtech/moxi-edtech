@@ -42,7 +42,7 @@ BEGIN
  OR position('klasse_identity_legacy_role_allowed' IN definition)>0
  THEN RAISE EXCEPTION 'IDENTITY_ROLE_FENCE_BASELINE_DRIFT'; END IF;
  EXECUTE replace(definition,anchor,
- 'IF NOT public.klasse_identity_legacy_role_allowed(p_escola_id,''teacher'') THEN
+ 'IF EXISTS(SELECT 1 FROM unnest(coalesce(p_roles,ARRAY[]::text[])) AS requested(r) WHERE lower(trim(r))=''professor'')\n     AND NOT public.klasse_identity_legacy_role_allowed(p_escola_id,''teacher'') THEN
     p_roles := ARRAY(SELECT r FROM unnest(coalesce(p_roles,ARRAY[]::text[])) AS roles(r)
       WHERE lower(trim(r)) IS DISTINCT FROM ''professor'');
   END IF;
