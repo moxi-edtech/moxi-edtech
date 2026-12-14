@@ -71,58 +71,29 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       if (officialError) return NextResponse.json({ ok: false, error: "Não foi possível consultar a pauta" }, { status: 500 })
       if (!official?.id) return NextResponse.json({ ok: false, error: "Pauta oficial não disponível" }, { status: 404 })
       const { data: pdf, error: pdfError } = await supabase.storage
-        .from("pautas_oficiais_fechadas").createSignedUrl(official.pdf_path, 60 * 5)
-      if (pdfError || !pdf?.signedUrl) return NextResponse.json({ ok: false, error: "Não foi possível abrir o PDF" }, { status: 503 })
-      const response = NextResponse.redirect(pdf.signedUrl, 307)
-      response.headers.set("Cache-Control", "no-store")
-      response.headers.set("Referrer-Policy", "no-referrer")
-      return response
+        .from("pautas_oficiais_fechadas").download(official.pdf_path).asStream()
+      if (pdfError || !pdf) return NextResponse.json({ ok: false, error: "Não foi possível abrir o PDF" }, { status: 403 })
+      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":"inline","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}})
     }
 
     if (!job.zip_path || job.status !== "SUCCESS" || job.cancel_requested_at) {
       return NextResponse.json({ ok: false, error: "ZIP ainda não disponível" }, { status: 409 })
     }
 
-    const expiresInSec = 60 * 30
-    // O nome do objecto em Storage continua estável; o nome apresentado ao utilizador é legível.
-    // O download deve ser configurado no URL assinado, pois a resposta é um redirecionamento.
-    const nominalPrefs = job.documento_tipo === "lista_nominal"
-      ? readNominalBatchKey(job.idempotency_key)
-      : null
-    const nominalOrderLabel = nominalPrefs?.order === "nome_desc" ? "Z-A"
-      : nominalPrefs?.order === "nome_asc" ? "A-Z" : "Chamada"
-    const downloadOptions = job.documento_tipo === "lista_nominal"
-      ? { download: `Listas de Turmas - ${nominalOrderLabel}.zip` }
-      : undefined
-    const { data: signed, error: signError } = await supabase.storage
-      .from("pautas_zip")
-      .createSignedUrl(job.zip_path, expiresInSec, downloadOptions)
-
-    if (signError || !signed?.signedUrl) {
-      return NextResponse.json({ ok: false, error: signError?.message || "Falha ao gerar link" }, { status: 500 })
-    }
-
-    const expiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString()
-    await supabase
-      .from("pautas_lote_jobs")
-      .update({ signed_url_expires_at: expiresAt })
-      .eq("id", jobId)
-
+    if(!job.zip_path.startsWith(escolaId+"/"+jobId+"/")) return NextResponse.json({ok:false,error:"Artefacto inválido"},{status:403})
+    const nominalPrefs = job.documento_tipo === "lista_nominal" ? readNominalBatchKey(job.idempotency_key) : null
+    const nominalOrderLabel = nominalPrefs?.order === "nome_desc" ? "Z-A" : nominalPrefs?.order === "nome_asc" ? "A-Z" : "Chamada"
+    const filename = job.documento_tipo === "lista_nominal" ? `Listas de Turmas - ${nominalOrderLabel}.zip` : "documentos_academicos.zip"
     const wantsJson = new URL(req.url).searchParams.get("format") === "json"
     if (wantsJson) {
       return NextResponse.json({
-        ok: true,
-        download_url: signed.signedUrl,
-        expires_at: expiresAt,
-        checksum_sha256: job.zip_checksum_sha256,
-        manifest_path: job.manifest_path,
-      })
+        ok: true, download_url: `/api/secretaria/documentos-oficiais/lote/${jobId}/download`, expires_at:null,
+        checksum_sha256: job.zip_checksum_sha256, manifest_path: job.manifest_path,
+      },{headers:{"Cache-Control":"private, no-store"}})
     }
-
-    const response = NextResponse.redirect(signed.signedUrl, 307)
-    response.headers.set("X-Artifact-Checksum", String(job.zip_checksum_sha256 ?? ""))
-    response.headers.set("X-Link-Expires-At", expiresAt)
-    return response
+    const {data:body,error:downloadError}=await supabase.storage.from("pautas_zip").download(job.zip_path).asStream()
+    if(downloadError||!body)return NextResponse.json({ok:false,error:"Documento indisponível"},{status:403})
+    return new Response(body,{headers:{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Artifact-Checksum":String(job.zip_checksum_sha256??"")}})
   } catch (e) {
     if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)

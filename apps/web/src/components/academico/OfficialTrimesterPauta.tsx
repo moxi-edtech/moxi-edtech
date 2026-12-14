@@ -1,3 +1,4 @@
+import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 import { notFound } from 'next/navigation';
 import { PORTAL_PAGE_INSET } from '@/lib/layout/portal-page';
 import { buildPortalHref } from '@/lib/navigation';
@@ -96,9 +97,6 @@ export default async function OfficialTrimesterPauta({ escolaParam, search, port
     case 'failed': return render('A publicação da pauta oficial não foi concluída.', selected);
     case 'unavailable': return render('O PDF publicado não está disponível agora.', selected);
   }
-  if (!publication) return render('A pauta oficial deste trimestre ainda não foi publicada.', selected);
-  const { data: signed, error: signError } = await db.storage.from('pautas_oficiais_fechadas')
-    .createSignedUrl(publication.pdf_path, 300);
-  if (signError || !signed?.signedUrl) return render('Não foi possível abrir o PDF publicado.', selected);
-  return render('Pauta publicada.', { ...selected, pdf: signed.signedUrl });
+  if (!publication?.pdf_path) return render('A pauta oficial deste trimestre ainda não foi publicada.', selected);
+  return render('Pauta publicada.', { ...selected, pdf: schoolDocumentUrl('pautas_oficiais_fechadas', publication.pdf_path) });
 }

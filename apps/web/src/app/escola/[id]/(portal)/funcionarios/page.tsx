@@ -4,7 +4,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Plus, Users, ChevronLeft, ChevronRight, Pencil, ShieldCheck, ShieldOff, UserCheck } from "lucide-react";
+import { Plus, Users, ChevronLeft, ChevronRight, Pencil, ShieldCheck, ShieldOff, UserCheck, Mail, KeyRound } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import NovoFuncionarioPage from "./novo/page";
 import { Button } from "@/components/ui/Button";
@@ -35,7 +35,7 @@ type Funcionario = {
 const papelLabels: Record<string, string> = {
   ...SCHOOL_STAFF_DISPLAY_LABELS,
   admin: "Administrador",
-  staff_admin: "Staff Admin",
+  staff_admin: "Administrador",
   secretaria: "Secretaria",
   financeiro: "Financeiro",
   professor: "Professor",
@@ -51,7 +51,8 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [action, setAction] = useState<{ item: Funcionario; kind: "update" | "toggle"; role: string } | null>(null);
+  const [action, setAction] = useState<{ item: Funcionario; kind: "update" | "toggle" | "recovery" | "require-change"; role: string } | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const actionRef = useRef(false);
@@ -61,16 +62,22 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
     actionRef.current = true;
     setActionBusy(true);
     setActionError(null);
+    setActionNotice(null);
     try {
-      const response = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/${action.kind === "update" ? "update" : "toggle"}`, {
+      const response = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/${action.kind === "update" ? "update" : action.kind === "recovery" ? "resend" : action.kind === "require-change" ? "require-password-change" : "toggle"}`, {
         method: action.kind === "update" ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action.kind === "update"
           ? { email: action.item.email, papel: action.role }
-          : { email: action.item.email, papel: action.item.papel, ativo: action.item.active === false }),
+          : action.kind === "recovery"
+            ? { userId: action.item.user_id, email: action.item.email }
+            : action.kind === "require-change" ? { userId: action.item.user_id }
+            : { email: action.item.email, papel: action.item.papel, ativo: action.item.active === false }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.ok) throw new Error(data?.error || "Não foi possível alterar o acesso.");
+      if (action.kind === "recovery") setActionNotice("Pedido aceite. Peça ao funcionário para verificar o e-mail.");
+      if (action.kind === "require-change") setActionNotice("O funcionário terá de alterar a senha no próximo acesso.");
       setAction(null);
       setPage(1);
       setRevision(value => value + 1);
@@ -81,8 +88,9 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
       setActionBusy(false);
     }
   };
-  const startAction = (item: Funcionario, kind: "update" | "toggle") => {
+  const startAction = (item: Funcionario, kind: "update" | "toggle" | "recovery" | "require-change") => {
     setActionError(null);
+    setActionNotice(null);
     setAction({ item, kind, role: item.papel ?? "secretaria" });
   };
   const [page, setPage] = useState(1);
@@ -210,6 +218,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
           </div>
         </div>
 
+        {actionNotice && <p role="status" className="mb-3 rounded-xl border border-border bg-muted p-3 text-sm text-foreground">{actionNotice}</p>}
         {loading && <div className="text-sm text-muted-foreground">Carregando funcionários...</div>}
         {!loading && error && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -274,6 +283,8 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
                       ) : item.manageable === true ? (
                         <div className="flex flex-wrap gap-2">
                           {item.active !== false && <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "update")}><Pencil className="h-4 w-4" /> Alterar cargo</Button>}
+                          {item.active === true && item.email && <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "recovery")}><Mail className="h-4 w-4" /> Enviar link para alterar senha</Button>}
+                          {item.active === true && item.email && <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "require-change")}><KeyRound className="h-4 w-4" /> Pedir alteração da senha</Button>}
                           <Button type="button" variant="outline" tone="gray" onClick={() => startAction(item, "toggle")}>
                             {item.active === false ? <ShieldCheck className="h-4 w-4" /> : <ShieldOff className="h-4 w-4" />}
                             {item.active === false ? "Reactivar" : "Suspender"}
@@ -298,12 +309,12 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
           {open && <NovoFuncionarioPage embedded directorGeneral onBusyChange={setBusy} onClose={() => setOpen(false)}
             onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
         </ModalShell>
-        <ModalShell open={!!action} title={action?.kind === "update" ? "Alterar cargo" : action?.item.active === false ? "Reactivar acesso" : "Suspender acesso"} onClose={() => { if (!actionBusy) setAction(null); }} surfaceClassName="max-w-lg">
+        <ModalShell open={!!action} title={action?.kind === "update" ? "Alterar cargo" : action?.kind === "recovery" ? "Enviar link para alterar senha" : action?.kind === "require-change" ? "Pedir alteração da senha" : action?.item.active === false ? "Reactivar acesso" : "Suspender acesso"} onClose={() => { if (!actionBusy) setAction(null); }} surfaceClassName="max-w-lg">
           {action && <div className="space-y-4 text-sm">
             <p>{action.item.nome || action.item.email}</p>
             {action.kind === "update" ? <label className="block space-y-1"><span>Cargo</span><select value={action.role} onChange={event => setAction({ ...action, role: event.target.value })} disabled={actionBusy} className="w-full rounded-xl border border-border bg-background p-3">
               {DIRECTOR_GENERAL_STAFF_ROLES.map(role => <option key={role} value={role}>{papelLabels[role]}</option>)}
-            </select></label> : <p>{action.item.active === false ? "Reactivar o vínculo institucional existente." : "Suspender o acesso e revogar as sessões deste funcionário."}</p>}
+            </select></label> : action.kind === "recovery" ? <p>O funcionário receberá um link no seu e-mail. A senha actual não será alterada até que escolha outra.</p> : action.kind === "require-change" ? <p>A senha actual não muda agora. O funcionário terá de escolher outra no próximo acesso.</p> : <p>{action.item.active === false ? "Voltar a permitir o acesso deste funcionário." : "Suspender o acesso e terminar as sessões abertas."}</p>}
             {actionError && <p role="alert" className="text-red-600">{actionError}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" tone="gray" disabled={actionBusy} onClick={() => setAction(null)}>Cancelar</Button>

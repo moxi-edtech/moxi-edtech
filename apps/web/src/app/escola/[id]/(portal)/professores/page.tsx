@@ -1,7 +1,8 @@
 "use client"
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
-import {ProfCard,ProfDetailDrawer,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import { printStudentAccessCredentials } from "@/lib/client/student-access-print"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
 import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDraft } from "@/lib/professores/teacher-workload-form"
@@ -126,9 +127,10 @@ function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => voi
 
 // ─── Credentials banner ───────────────────────────────────────────────────────
 
-function CredentialsBanner({ creds, onCopy, onDismiss }: {
+function CredentialsBanner({ creds, onCopy, onPrint, onDismiss }: {
   creds: { email: string; senha: string }
   onCopy: () => void
+  onPrint: () => void
   onDismiss: () => void
 }) {
   return (
@@ -144,10 +146,13 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
           <X size={14} />
         </button>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2">
       <button onClick={onCopy}
         className="mt-3 rounded-lg border border-klasse-green/30 bg-card px-3 py-1.5 text-xs font-bold text-klasse-green dark:text-klasse-green-300 hover:bg-klasse-green/5 transition-colors">
         Copiar credenciais
       </button>
+      <button type="button" onClick={onPrint} className="mt-3 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground">Imprimir credenciais</button>
+      </div>
     </div>
   )
 }
@@ -189,6 +194,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
   const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
   const [resetTarget, setResetTarget] = useState<Professor | null>(null)
+  const [requireChangeTarget, setRequireChangeTarget] = useState<Professor | null>(null)
   const [resettingTeacher, setResettingTeacher] = useState(false)
   const resetFlight = useRef(false)
   const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string; accepted: boolean } | null>(null)
@@ -228,6 +234,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   // ── Gerenciar state ──────────────────────────────────────────────────────────
   const [search,            setSearch]            = useState("")
   const [statusFilter,      setStatusFilter]      = useState("todos")
+  const [accessFilter, setAccessFilter] = useState("todos")
   const [atribuicaoFilter,  setAtribuicaoFilter]  = useState("todos")
   const [complianceFilter,  setComplianceFilter]  = useState("todos")
   const [viewMode,          setViewMode]          = useState<"grid" | "list">("grid")
@@ -253,7 +260,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   // ── Derived ──────────────────────────────────────────────────────────────────
   const ativos    = professores.filter((p) => !!p.last_login).length
-  const pendentes = Math.max(0, professores.length - ativos)
+  const pendentes = professores.filter((p) => p.login_history_available !== false && !p.last_login).length
   const quickAssignTurma = useMemo(
     () => todasTurmas.find((turma) => turma.id === quickAssignTurmaId) ?? null,
     [todasTurmas, quickAssignTurmaId],
@@ -269,7 +276,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const matchStatus =
         statusFilter === "todos" ? true
         : statusFilter === "ativos" ? Boolean(p.last_login)
-        : !p.last_login
+        : statusFilter === "pendentes" ? p.login_history_available !== false && !p.last_login
+        : statusFilter === "indisponivel" ? p.login_history_available === false : false
+      const matchAccess = accessFilter === "todos" || (accessFilter === "change" ? p.password_change_required === true : (p.access_state ?? "unavailable") === accessFilter)
       const hasAtrib = (p.atribuicoes?.length ?? 0) > 0
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
@@ -280,9 +289,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         : complianceFilter === "ok" ? cs === "OK"
         : complianceFilter === "pendente" ? cs === "PENDING_MAC"
         : cs === "CRITICAL"
-      return matchSearch && matchStatus && matchAtrib && matchCompliance
+      return matchSearch && matchStatus && matchAccess && matchAtrib && matchCompliance
     })
-  }, [professores, search, statusFilter, atribuicaoFilter, complianceFilter])
+  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
 
   // ── Persist view / filters ──────────────────────────────────────────────────
   useEffect(() => {
@@ -294,7 +303,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     try {
       const parsed = JSON.parse(saved)
       if (parsed.search)            setSearch(parsed.search)
-      if (parsed.statusFilter)      setStatusFilter(parsed.statusFilter)
+      if (["todos", "ativos", "pendentes", "indisponivel"].includes(parsed.statusFilter)) setStatusFilter(parsed.statusFilter)
+      if (["todos","confirmed","blocked","unconfirmed","unavailable","change"].includes(parsed.accessFilter)) setAccessFilter(parsed.accessFilter)
       if (parsed.atribuicaoFilter)  setAtribuicaoFilter(parsed.atribuicaoFilter)
       if (parsed.complianceFilter)  setComplianceFilter(parsed.complianceFilter)
     } catch {}
@@ -308,9 +318,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   useEffect(() => {
     if (typeof window === "undefined") return
     window.localStorage.setItem("professoresFilters", JSON.stringify(
-      { search, statusFilter, atribuicaoFilter, complianceFilter }
+      { search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter }
     ))
-  }, [search, statusFilter, atribuicaoFilter, complianceFilter])
+  }, [search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
 
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
@@ -334,22 +344,42 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   const loadBootstrapData = useCallback(async () => {
     if (!escolaId) return
     const epoch = ++bootstrapEpoch.current
-    const [profRes, turmasRes, cursosRes] = await Promise.all([
-      fetch(`/api/secretaria/professores?cargo=professor&days=36500&pageSize=200&escola_id=${escolaId}`, { cache: "no-store" }),
+    const loadTeachers = async () => {
+      const byId = new Map<string, any>()
+      const pageSize = 50
+      for (let page = 1; page <= 201; page++) {
+        if (epoch !== bootstrapEpoch.current) return []
+        const params = new URLSearchParams({ cargo: "professor", days: "36500", pageSize: String(pageSize), page: String(page), escola_id: escolaId })
+        const response = await fetch(`/api/secretaria/professores?${params}`, { cache: "no-store" })
+        const json = await response.json().catch(() => null)
+        if (!response.ok || !json?.ok || !Array.isArray(json.items) || json.page?.limit !== pageSize || json.page?.offset !== (page - 1) * pageSize || typeof json.page?.hasMore !== "boolean") {
+          throw new Error(json?.error || "Não foi possível carregar a lista completa de professores.")
+        }
+        for (const item of json.items) {
+          if (typeof item.user_id !== "string" || !item.user_id) throw new Error("Não foi possível confirmar o registo do professor.")
+          byId.set(item.user_id, item)
+        }
+        if (!json.page.hasMore) return Array.from(byId.values())
+      }
+      throw new Error("A lista de professores excede o limite de consulta. Não foi apresentada uma lista parcial.")
+    }
+    const [profItems, turmasRes, cursosRes] = await Promise.all([
+      loadTeachers(),
       fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
       fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
     ])
 
-    const profJson   = await profRes.json().catch(() => null)
     const turmasJson = await turmasRes.json().catch(() => null)
     const cursosJson = await cursosRes.json().catch(() => null)
 
     if (epoch !== bootstrapEpoch.current) return
-    if (!profRes.ok || !profJson?.ok) throw new Error(profJson?.error || "Falha ao carregar professores")
 
-    const profs: Professor[] = (profJson?.items || []).map((pp: any) => ({
+    const profs: Professor[] = profItems.map((pp: any) => ({
       user_id: pp.user_id, email: pp.email || "", nome: pp.nome || "",
       last_login: pp.last_login ?? null,
+      access_state: ["confirmed","blocked","unconfirmed","unavailable"].includes(pp.access_state) ? pp.access_state : "unavailable",
+      password_change_required: typeof pp.password_change_required === "boolean" ? pp.password_change_required : null,
+      login_history_available: Object.prototype.hasOwnProperty.call(pp, "last_login"),
       disciplinas: Array.isArray(pp.disciplinas) ? pp.disciplinas : [],
       disciplinas_ids: Array.isArray(pp.disciplinas_ids) ? pp.disciplinas_ids : [],
       teacher_id: pp.teacher_id ?? null,
@@ -625,6 +655,13 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setRemoving(false) }
   }
 
+  const handlePrintCredentials = () => {
+    if (!lastCredentials || lastCredentials.escolaId !== escolaId) return
+    if (!printStudentAccessCredentials([{ login: lastCredentials.email, senha: lastCredentials.senha }], "teacher")) {
+      showToast("Permita a abertura da janela de impressão e tente novamente.", "error")
+    }
+  }
+
   const handleCopyCredentials = async () => {
     if (!lastCredentials || lastCredentials.escolaId !== escolaId) return
     try {
@@ -699,7 +736,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setEditSaving(false) }
   }
 
+  const recoveryFlight = useRef(new Set<string>())
   const handleResendInvite = async (prof: Professor) => {
+    if (recoveryFlight.current.has(prof.user_id)) return
+    recoveryFlight.current.add(prof.user_id)
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -707,12 +747,34 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
+      showToast("Pedido de recuperação aceite. Peça ao professor para verificar o e-mail.", "success")
+    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao enviar recuperação", "error") }
+    finally { recoveryFlight.current.delete(prof.user_id) }
   }
 
   const handleResetPassword = (prof: Professor) => {
     if (!resetFlight.current) setResetTarget(prof)
+  }
+
+  const confirmTeacherPasswordChange = async () => {
+    const prof = requireChangeTarget
+    if (!prof || resetFlight.current) return
+    resetFlight.current = true
+    setResettingTeacher(true)
+    try {
+      const res = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/usuarios/require-password-change`, {
+        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: prof.user_id }),
+      })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a alteração.")
+      setRequireChangeTarget(null)
+      showToast("O professor terá de alterar a senha no próximo acesso.", "success")
+      void loadBootstrapData()
+    } catch (e) {
+      setRequireChangeTarget(null)
+      showToast(e instanceof Error ? e.message : "Não foi possível concluir a alteração.", "error")
+    } finally { resetFlight.current = false; setResettingTeacher(false) }
   }
 
   const confirmTeacherPasswordReset = async () => {
@@ -796,7 +858,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   }
 
   const activeFilterCount = [
-    search.trim(), statusFilter !== "todos", atribuicaoFilter !== "todos", complianceFilter !== "todos"
+    search.trim(), statusFilter !== "todos", accessFilter !== "todos", atribuicaoFilter !== "todos", complianceFilter !== "todos"
   ].filter(Boolean).length
   const disciplinasDisponiveis = disciplinas.filter((disciplina) => !disciplina.professorNome && !disciplina.professorEmail)
   const disciplinasAtribuidas = disciplinas.filter((disciplina) => disciplina.professorNome || disciplina.professorEmail)
@@ -828,8 +890,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Total",     value: professores.length, icon: UsersIcon,      dark: true  },
-          { label: "Ativos",    value: ativos,              icon: UserCheck,      dark: false, green: true },
-          { label: "Pendentes", value: pendentes,           icon: UserX,          dark: false, amber: true },
+          { label: "Já entraram", value: ativos,              icon: UserCheck,      dark: false, green: true },
+          { label: "Nunca entraram", value: pendentes,           icon: UserX,          dark: false, amber: true },
           { label: "Cursos",    value: cursos.length,       icon: Cog6ToothIcon, dark: false },
         ].map(({ label, value, icon: Icon, dark, green, amber }) => (
           <div key={label} className={`
@@ -858,7 +920,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       <PillTabs active={tab} onChange={setTab} />
 
       {(tab === "gerenciar" || tab === "atribuir") && lastCredentials?.escolaId === escolaId && (
-        <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials}
+        <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials} onPrint={handlePrintCredentials}
           onDismiss={() => { setLastCredentials(null); localStorage.removeItem("lastTeacherCredentials") }} />
       )}
 
@@ -1171,7 +1233,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
               {[
                 { value: statusFilter, onChange: setStatusFilter, options: [
-                  ["todos","Status: todos"],["ativos","Ativos"],["pendentes","Pendentes"]
+                  ["todos","Último acesso: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Último acesso indisponível"]
+                ]},
+                { value: accessFilter, onChange: setAccessFilter, options: [
+                  ["todos","Conta: todas"],["confirmed","Sem bloqueio"],["blocked","Bloqueadas"],["unconfirmed","E-mail por confirmar"],["change","Alterar senha"],["unavailable","Estado indisponível"]
                 ]},
                 { value: atribuicaoFilter, onChange: setAtribuicaoFilter, options: [
                   ["todos","Atribuições: todas"],["com","Com turmas"],["sem","Sem turmas"]
@@ -1187,7 +1252,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
               ))}
 
               {activeFilterCount > 0 && (
-                <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
+                <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAccessFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">
                   <X size={13} /> Limpar ({activeFilterCount})
                 </button>
@@ -1267,8 +1332,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                               p.last_login ? "ring-klasse-green/20 text-klasse-green dark:text-klasse-green-300" : "ring-amber-200 text-amber-600"
                             }`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${p.last_login ? "bg-klasse-green" : "bg-amber-400"}`} />
-                              {p.last_login ? "Ativo" : "Pendente"}
+                              {p.login_history_available === false ? "Último acesso indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
                             </span>
+                            <div className="mt-1 text-xs text-muted-foreground">{teacherAccessLabel(p.access_state)}{p.password_change_required === true ? " · Alterar senha" : ""}</div>
                           </td>
                           <td className="px-5 py-4 text-xs text-muted-foreground">
                             {visible.join(" · ")}{remaining > 0 ? ` +${remaining}` : ""}
@@ -1290,10 +1356,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Editar
                               </button>
-                              {!p.last_login && (
+                              {Boolean(p.email) && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
-                                  Reenviar
+                                  Enviar link para alterar senha
                                 </button>
                               )}
                               <button onClick={() => handleResetPassword(p)}
@@ -1339,6 +1405,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
           pendenciasState={pendenciasByProfessor[detailTarget.user_id]}
           onClose={() => setDetailTarget(null)}
           onEdit={() => openEdit(detailTarget)}
+          onRecovery={() => void handleResendInvite(detailTarget)}
+          onResetPassword={() => handleResetPassword(detailTarget)}
+          onRequirePasswordChange={() => { if (!resetFlight.current) setRequireChangeTarget(detailTarget) }}
         />
       )}
 
@@ -1368,7 +1437,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                 <input className={inputCls} type="email" autoComplete="email" required maxLength={254}
                   value={editForm.email}
                   onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} />
-                <span className="block text-xs text-muted-foreground">Alterar o e-mail também altera o acesso do professor. Apenas contas exclusivas desta escola podem ter o acesso alterado aqui.</span>
+                <span className="block text-xs text-muted-foreground">Alterar o e-mail também altera o acesso do professor. Se o professor utilizar a mesma conta noutra escola ou função, peça-lhe para alterar o e-mail na própria conta.</span>
               </label>
               <div className="grid gap-4 md:grid-cols-2">
                 <select className={selectCls} value={editForm.genero}
@@ -1498,6 +1567,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         loading={resettingTeacher}
         onConfirm={confirmTeacherPasswordReset}
         onCancel={() => { if (!resetFlight.current) setResetTarget(null) }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(requireChangeTarget)}
+        message="Pedir ao professor para alterar a senha no próximo acesso? A senha actual não muda agora. As sessões abertas serão terminadas."
+        loading={resettingTeacher}
+        onConfirm={confirmTeacherPasswordChange}
+        onCancel={() => { if (!resetFlight.current) setRequireChangeTarget(null) }}
       />
 
       {/* ── Toast ───────────────────────────────────────────────────────────── */}

@@ -96,7 +96,7 @@ export async function GET(req: Request) {
     vincQuery = applyKf2ListInvariants(vincQuery, {
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      order: [{ column: 'created_at', ascending: false }],
+      order: [{ column: 'created_at', ascending: false }, { column: 'id', ascending: false }],
     })
 
     const { data: vinc, error: vincErr } = await vincQuery
@@ -104,7 +104,8 @@ export async function GET(req: Request) {
 
     const vincList = (vinc || []) as Array<{ id: string; user_id: string; created_at: string; papel: string }>
     const user_ids = vincList.map(v => v.user_id)
-    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0 })
+    const pagination = { limit: pageSize, offset: (page - 1) * pageSize, hasMore: vincList.length === pageSize }
+    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
 
     const { data: rows, error: rowsErr } = await queryClient
       .rpc('tenant_profiles_by_ids', { p_user_ids: user_ids })
@@ -120,6 +121,17 @@ export async function GET(req: Request) {
       created_at: string | null
       last_login: string | null
     }>
+
+    // One bounded lookup per page; never scan the global Auth directory.
+    const accountStates = new Map<string, { access_state: string; password_change_required: boolean | null }>()
+    if (cargo === 'professor') {
+      const { data: states, error: stateError } = await queryClient.rpc('school_teacher_access_directory_v1', {
+        p_school: escolaId, p_users: user_ids,
+      })
+      if (!stateError && Array.isArray(states)) {
+        for (const row of states) if (user_ids.includes(row.user_id)) accountStates.set(row.user_id, row)
+      }
+    }
 
     const profileIds = user_ids
     const teacherByProfile = new Map<string, string>()
@@ -430,6 +442,8 @@ export async function GET(req: Request) {
         cargo: mapPapelToCargo(vincData?.papel),
         created_at: vincData?.created_at || new Date().toISOString(),
         last_login: p.last_login ?? null,
+        access_state: accountStates.get(p.user_id)?.access_state ?? 'unavailable',
+        password_change_required: accountStates.get(p.user_id)?.password_change_required ?? null,
         disciplinas: disciplinasEntry?.nomes || [],
         disciplinas_ids: disciplinasEntry?.ids || [],
         teacher_id: meta?.id ?? null,
@@ -455,7 +469,7 @@ export async function GET(req: Request) {
       }
     })
     const total = filtered.length
-    return NextResponse.json({ ok: true, items, total })
+    return NextResponse.json({ ok: true, items, total, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return NextResponse.json({ ok: false, error: msg }, { status: err instanceof BackendContractUnavailableError ? 503 : 500 })

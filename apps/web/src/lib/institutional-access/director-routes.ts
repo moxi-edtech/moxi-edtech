@@ -86,6 +86,7 @@ export function directorRouteAlias(suffix: string, role: unknown): DirectorArea 
 }
 
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
+  if ((suffix === "/operacoes/gestao-acessos" && role === "diretor") || (suffix === "/admin/gestao-acessos" && role === "diretor_pedagogico")) return true;
   return directorRouteAlias(suffix, role) !== null ||
     suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
 }

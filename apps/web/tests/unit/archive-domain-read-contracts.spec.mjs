@@ -26,10 +26,11 @@ test("official historic pauta reads existing PDF with a fresh school-year author
   for (const check of [
     /authorizeAcademicArchiveRead/, /resolveEscolaIdForUser/, /requestedAcademicYearId/,
     /\.eq\("session_id", year\.id\)/, /\.eq\("ano_letivo_id", year\.id\)/,
-    /pautaRes\.data\.status !== "SUCCESS"/, /createSignedUrl/, /if \(!period\)/,
+    /pautaRes\.data\.status !== "SUCCESS"/, /\.download\(/, /if \(!period\)/,
   ]) assert.match(api, check);
   assert.doesNotMatch(api, /\.(?:insert|update|upsert|delete)\(/);
-  assert.match(api, /createSignedUrl\(pautaRes\.data\.pdf_path, 60\)/);
+  assert.match(api, /\.download\(pautaRes\.data\.pdf_path\)/);
+  assert.doesNotMatch(api,/createSignedUrl|NextResponse\.redirect/);
 });
 
 test("timetable version is checked against the turma before loading slots and disciplines", () => {
