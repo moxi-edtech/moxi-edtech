@@ -5,7 +5,7 @@ import { isRecoveryRateLimited, RECOVERY_RETRY_SECONDS, recoveryRetryRemaining }
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Loader2, Mail, AlertCircle } from "lucide-react";
-import { createClient } from "@/lib/supabaseClient";
+import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
@@ -40,10 +40,7 @@ export default function ForgotPasswordPage() {
     setMessage("");
 
     try {
-      const supabase = createClient();
-      const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(address, {
-        redirectTo: window.location.origin + "/reset-password",
-      });
+      const { error: recoveryError } = await requestPasswordRecovery(address, window.location.origin);
       // The same acknowledgement is used for known and unknown addresses.
       // Never expose provider messages or report an operational failure as success.
       if (isRecoveryRateLimited(recoveryError)) {

@@ -43,3 +43,10 @@ export function isRecoveryRateLimited(error: { status?: number; code?: string } 
 export function recoveryRetryRemaining(deadline: number, now: number): number {
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
+
+// An explicit provider error must never fall back to an unrelated browser session.
+export function hasRecoveryLinkError(search: string, hash: string): boolean {
+  const query = new URLSearchParams(search);
+  const fragment = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  return ["error", "error_code", "error_description"].some(key => query.has(key) || fragment.has(key));
+}
