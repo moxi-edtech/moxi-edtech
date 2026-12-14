@@ -44,7 +44,14 @@ function TeacherAuthAccess({ escolaId, profileId }: { escolaId: string; profileI
   </section>;
 }
 
+export type TeacherDirectoryAccess = "confirmed" | "blocked" | "unconfirmed" | "unavailable";
+export function teacherAccessLabel(state: TeacherDirectoryAccess | undefined) {
+  return state === "confirmed" ? "Conta sem bloqueio" : state === "blocked" ? "Acesso bloqueado" : state === "unconfirmed" ? "E-mail por confirmar" : "Estado indisponível";
+}
+
 export type Professor = {
+  access_state?: TeacherDirectoryAccess
+  password_change_required?: boolean | null
   user_id:              string
   nome:                 string
   email:                string
@@ -465,6 +472,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       )}
 
       </>}
+      {!academicOnly && <p className="mb-2 text-xs font-medium text-muted-foreground">{teacherAccessLabel(prof.access_state)}{prof.password_change_required === true ? " · Alterar senha no próximo acesso" : ""}</p>}
       {academicOnly && <p className="mb-3 text-xs text-muted-foreground">{prof.habilitacoes || "Habilitações por confirmar"} · {prof.turnos_disponiveis?.join(", ") || "Disponibilidade por confirmar"}</p>}
       {/* Actions — visible on hover */}
       <div className="flex items-center gap-1 pt-3 border-t border-border opacity-100 transition-opacity">
