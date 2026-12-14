@@ -1,7 +1,7 @@
 "use client"
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
-import {ProfCard,ProfDetailDrawer,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
 import { printStudentAccessCredentials } from "@/lib/client/student-access-print"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
@@ -234,6 +234,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   // ── Gerenciar state ──────────────────────────────────────────────────────────
   const [search,            setSearch]            = useState("")
   const [statusFilter,      setStatusFilter]      = useState("todos")
+  const [accessFilter, setAccessFilter] = useState("todos")
   const [atribuicaoFilter,  setAtribuicaoFilter]  = useState("todos")
   const [complianceFilter,  setComplianceFilter]  = useState("todos")
   const [viewMode,          setViewMode]          = useState<"grid" | "list">("grid")
@@ -277,6 +278,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         : statusFilter === "ativos" ? Boolean(p.last_login)
         : statusFilter === "pendentes" ? p.login_history_available !== false && !p.last_login
         : statusFilter === "indisponivel" ? p.login_history_available === false : false
+      const matchAccess = accessFilter === "todos" || (accessFilter === "change" ? p.password_change_required === true : (p.access_state ?? "unavailable") === accessFilter)
       const hasAtrib = (p.atribuicoes?.length ?? 0) > 0
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
@@ -287,9 +289,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         : complianceFilter === "ok" ? cs === "OK"
         : complianceFilter === "pendente" ? cs === "PENDING_MAC"
         : cs === "CRITICAL"
-      return matchSearch && matchStatus && matchAtrib && matchCompliance
+      return matchSearch && matchStatus && matchAccess && matchAtrib && matchCompliance
     })
-  }, [professores, search, statusFilter, atribuicaoFilter, complianceFilter])
+  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
 
   // ── Persist view / filters ──────────────────────────────────────────────────
   useEffect(() => {
@@ -302,6 +304,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const parsed = JSON.parse(saved)
       if (parsed.search)            setSearch(parsed.search)
       if (["todos", "ativos", "pendentes", "indisponivel"].includes(parsed.statusFilter)) setStatusFilter(parsed.statusFilter)
+      if (["todos","confirmed","blocked","unconfirmed","unavailable","change"].includes(parsed.accessFilter)) setAccessFilter(parsed.accessFilter)
       if (parsed.atribuicaoFilter)  setAtribuicaoFilter(parsed.atribuicaoFilter)
       if (parsed.complianceFilter)  setComplianceFilter(parsed.complianceFilter)
     } catch {}
@@ -315,9 +318,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   useEffect(() => {
     if (typeof window === "undefined") return
     window.localStorage.setItem("professoresFilters", JSON.stringify(
-      { search, statusFilter, atribuicaoFilter, complianceFilter }
+      { search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter }
     ))
-  }, [search, statusFilter, atribuicaoFilter, complianceFilter])
+  }, [search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
 
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
@@ -374,6 +377,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     const profs: Professor[] = profItems.map((pp: any) => ({
       user_id: pp.user_id, email: pp.email || "", nome: pp.nome || "",
       last_login: pp.last_login ?? null,
+      access_state: ["confirmed","blocked","unconfirmed","unavailable"].includes(pp.access_state) ? pp.access_state : "unavailable",
+      password_change_required: typeof pp.password_change_required === "boolean" ? pp.password_change_required : null,
       login_history_available: Object.prototype.hasOwnProperty.call(pp, "last_login"),
       disciplinas: Array.isArray(pp.disciplinas) ? pp.disciplinas : [],
       disciplinas_ids: Array.isArray(pp.disciplinas_ids) ? pp.disciplinas_ids : [],
@@ -765,6 +770,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a alteração.")
       setRequireChangeTarget(null)
       showToast("O professor terá de alterar a senha no próximo acesso.", "success")
+      void loadBootstrapData()
     } catch (e) {
       setRequireChangeTarget(null)
       showToast(e instanceof Error ? e.message : "Não foi possível concluir a alteração.", "error")
@@ -852,7 +858,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   }
 
   const activeFilterCount = [
-    search.trim(), statusFilter !== "todos", atribuicaoFilter !== "todos", complianceFilter !== "todos"
+    search.trim(), statusFilter !== "todos", accessFilter !== "todos", atribuicaoFilter !== "todos", complianceFilter !== "todos"
   ].filter(Boolean).length
   const disciplinasDisponiveis = disciplinas.filter((disciplina) => !disciplina.professorNome && !disciplina.professorEmail)
   const disciplinasAtribuidas = disciplinas.filter((disciplina) => disciplina.professorNome || disciplina.professorEmail)
@@ -1229,6 +1235,9 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                 { value: statusFilter, onChange: setStatusFilter, options: [
                   ["todos","Último acesso: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Último acesso indisponível"]
                 ]},
+                { value: accessFilter, onChange: setAccessFilter, options: [
+                  ["todos","Conta: todas"],["confirmed","Sem bloqueio"],["blocked","Bloqueadas"],["unconfirmed","E-mail por confirmar"],["change","Alterar senha"],["unavailable","Estado indisponível"]
+                ]},
                 { value: atribuicaoFilter, onChange: setAtribuicaoFilter, options: [
                   ["todos","Atribuições: todas"],["com","Com turmas"],["sem","Sem turmas"]
                 ]},
@@ -1243,7 +1252,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
               ))}
 
               {activeFilterCount > 0 && (
-                <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
+                <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAccessFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">
                   <X size={13} /> Limpar ({activeFilterCount})
                 </button>
@@ -1325,6 +1334,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                               <span className={`h-1.5 w-1.5 rounded-full ${p.last_login ? "bg-klasse-green" : "bg-amber-400"}`} />
                               {p.login_history_available === false ? "Último acesso indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
                             </span>
+                            <div className="mt-1 text-xs text-muted-foreground">{teacherAccessLabel(p.access_state)}{p.password_change_required === true ? " · Alterar senha" : ""}</div>
                           </td>
                           <td className="px-5 py-4 text-xs text-muted-foreground">
                             {visible.join(" · ")}{remaining > 0 ? ` +${remaining}` : ""}
