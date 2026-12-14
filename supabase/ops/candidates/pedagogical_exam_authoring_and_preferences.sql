@@ -175,19 +175,22 @@ DECLARE
   v_formula jsonb;
   v_config public.configuracoes_escola%ROWTYPE;
   v_policy public.configuracoes_pedagogicas%ROWTYPE;
+  v_pedagogical boolean;
 BEGIN
+  SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id
+    AND eu.user_id=v_actor AND eu.tenant_type='k12' AND eu.papel='diretor_pedagogico') INTO v_pedagogical;
   IF v_actor IS NULL OR p_escola_id IS NULL
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
     OR NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id=v_actor AND p.deleted_at IS NULL)
     OR NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id=v_actor AND (u.banned_until IS NULL OR u.banned_until<=now()))
     OR NOT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.user_id=v_actor
        AND s.id::text=auth.jwt()->>'session_id' AND (s.not_after IS NULL OR s.not_after>now()))
-    OR NOT (
+    OR NOT (CASE WHEN v_pedagogical THEN
       klasse_private.has_academic_capability(p_escola_id,'academic.settings.manage')
-      OR coalesce(public.raa_has_exact_school_role(p_escola_id,ARRAY['admin','staff_admin','admin_escola','secretaria','admin_financeiro']::text[]),false)
+      ELSE coalesce(public.raa_has_exact_school_role(p_escola_id,ARRAY['admin','staff_admin','admin_escola','secretaria','admin_financeiro']::text[]),false)
       OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id=v_actor AND p.deleted_at IS NULL AND p.role::text IN ('super_admin','global_admin'))
       OR EXISTS (SELECT 1 FROM public.escola_administradores a WHERE a.escola_id=p_escola_id AND a.user_id=v_actor)
-    )
+    END)
   THEN RAISE EXCEPTION 'ACADEMIC_PREFERENCES_FORBIDDEN' USING ERRCODE='42501'; END IF;
   v_status := public.klasse_password_rotation_status();
   IF coalesce((v_status->>'required')::boolean,true) OR coalesce((v_status->>'session_stale')::boolean,true)
@@ -211,6 +214,20 @@ BEGIN
     GROUP BY c->>'code' HAVING count(*)>1)
   THEN RAISE EXCEPTION 'ACADEMIC_COMPONENTS_INVALID' USING ERRCODE='22023'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('academic_preferences:'||p_escola_id::text,0));
+  -- These preferences affect the whole school, including poles with no classes.
+  -- Revalidate live capability and complete scope after the canonical writer lock.
+  IF v_pedagogical AND (
+    klasse_private.has_academic_capability(p_escola_id,'academic.settings.manage') IS DISTINCT FROM true
+    OR (cc_security.is_enforced(p_escola_id) IS DISTINCT FROM false AND (
+      NOT EXISTS(SELECT 1 FROM public.escola_polos p WHERE p.escola_id=p_escola_id AND p.ativo)
+      OR EXISTS(SELECT 1 FROM public.escola_polos p WHERE p.escola_id=p_escola_id AND p.ativo
+        AND NOT EXISTS(SELECT 1 FROM public.escola_user_polos u
+          WHERE u.escola_id=p_escola_id AND u.polo_id=p.id AND u.user_id=v_actor))
+      OR EXISTS(SELECT 1 FROM public.turmas t JOIN public.anos_letivos y
+        ON y.escola_id=t.escola_id AND y.id=t.session_id AND y.ativo AND y.arquivado_em IS NULL
+        WHERE t.escola_id=p_escola_id AND NOT coalesce(cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo),false))
+    ))
+  ) THEN RAISE EXCEPTION 'ACADEMIC_PREFERENCES_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF p_modelo_id IS NOT NULL THEN
     SELECT jsonb_build_object('tipo','ponderada','mt_formula',jsonb_agg(c->>'code' ORDER BY ord),
       'pesos',jsonb_object_agg(c->>'code',(c->>'peso')::integer))
