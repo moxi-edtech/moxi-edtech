@@ -30,7 +30,12 @@ try{
    await context.route("**/*",r=>r.request().url().startsWith(base+"/")?r.continue():r.abort());
    const page=await context.newPage();
    const errors=[];page.on("pageerror",e=>errors.push(e.message));
-   const row={width,role,modals:[],errors};results.push(row);
+   const diagnostics=[];
+   const record=message=>{if(diagnostics.length<80)diagnostics.push(message);};
+   page.on("console",message=>{if(message.type()==="error")record("console: "+message.text());});
+   page.on("response",response=>{if(response.status()>=400)record("HTTP "+response.status()+" "+response.url());});
+   page.on("requestfailed",request=>{if(request.url().startsWith(base+"/"))record("requestfailed: "+request.url()+" "+request.failure()?.errorText);});
+   const row={width,role,modals:[],errors,diagnostics};results.push(row);
    try {
     await page.goto(base+"/?module=dashboard&role="+role,{waitUntil:"domcontentloaded",timeout:45000});
     await page.getByRole("heading",{name:"Visão geral académica",exact:true}).waitFor({timeout:45000});
@@ -62,7 +67,13 @@ try{
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
     assert.deepEqual(errors,[],"browser runtime errors");
-   } catch(e){row.error=String(e);throw e;} finally {await context.close();}
+   } catch(e){
+    row.error=String(e);
+    row.body=await page.locator("body").innerText({timeout:2000}).then(body=>body.slice(0,2000)).catch(()=>null);
+    console.error("Dashboard fixture failure:",JSON.stringify(row));
+    await page.screenshot({path:dir+"/"+role+"-"+width+"-failure.png",animations:"disabled",timeout:3000}).catch(()=>{});
+    throw e;
+   } finally {await context.close();}
    console.log(JSON.stringify(row));
   }
   const [dg,dp]=results.filter(r=>r.width===width);
