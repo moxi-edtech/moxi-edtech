@@ -2,7 +2,7 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignments";
+import type { TeacherAcademicAssignment } from "@/lib/professor/select-canonical-assignments";
 import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -21,7 +21,7 @@ type Plan = { id: string; updated_at: string; data: string; status: string; retu
 const emptyForm = { turma_id: "", disciplina_id: "", data: new Date().toISOString().slice(0, 10), tema: "", subtema: "", objetivos: "", competencias: "", conteudos: "", metodologia: "", recursos: "", atividades: "", avaliacao: "", tarefa_casa: "", anotacoes_alunos_avaliados: "", observacoes: "", arquivo_url: "" };
 
 
-export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", initialAgenda }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; initialAgenda?: readonly AgendaAssignment[] }) {
+export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", requestedAcademicYearId = "" }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; requestedAcademicYearId?: string }) {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [form, setForm] = useState(emptyForm);
@@ -44,15 +44,19 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
     if (!controller) return;
     setLoading(true); setLoadError(null);
     try {
-      const [agendaItems, plansRes] = await Promise.all([loadAgendaAssignments(initialAgenda, controller.signal), (read ? read("/api/professor/planos-aula", { fresh, signal: controller.signal }) : fetch("/api/professor/planos-aula", { cache: "no-store", signal: controller.signal }))]);
+      const query = requestedAcademicYearId ? "?" + new URLSearchParams({ ano_letivo_id: requestedAcademicYearId }) : "";
+      const [assignmentRes, plansRes] = await Promise.all([fetch("/api/professor/atribuicoes" + query, { cache: "no-store", signal: controller.signal }), (read ? read("/api/professor/planos-aula", { fresh, signal: controller.signal }) : fetch("/api/professor/planos-aula", { cache: "no-store", signal: controller.signal }))]);
+      const assignmentData = await assignmentRes.json().catch(() => null);
       const planData = await plansRes.json().catch(() => null);
       if (!isCurrent(controller)) return;
+      if (!assignmentRes.ok || !assignmentData?.ok || !Array.isArray(assignmentData.items)) throw new Error(assignmentData?.message ?? assignmentData?.error ?? "Não foi possível carregar as atribuições docentes.");
+      if (assignmentData.context?.status !== "ACTIVE" || assignmentData.context?.mode !== "CURRENT" || assignmentData.context?.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") || (requestedAcademicYearId && assignmentData.context?.anoLetivoId !== requestedAcademicYearId)) throw new Error("Não foi possível confirmar o ano lectivo activo.");
       if (!plansRes.ok || !planData?.ok) throw new Error(planData?.error ?? "Não foi possível carregar os planos.");
       const map = new Map<string, Assignment>();
-      for (const item of agendaItems) {
-        if (!item.turma_id || !item.disciplina_id) continue;
-        const key = `${item.turma_id}:${item.disciplina_id}`;
-        if (!map.has(key)) map.set(key, { turma_id: item.turma_id, disciplina_id: item.disciplina_id, turma_nome: item.turma_nome ?? "Turma", disciplina_nome: item.disciplina_nome ?? "Disciplina" });
+      for (const item of assignmentData.items as TeacherAcademicAssignment[]) {
+        if (!item.turma?.id || !item.disciplina?.id) continue;
+        const key = `${item.turma.id}:${item.disciplina.id}`;
+        if (!map.has(key)) map.set(key, { turma_id: item.turma.id, disciplina_id: item.disciplina.id, turma_nome: item.turma.nome ?? "Turma", disciplina_nome: item.disciplina.nome ?? "Disciplina" });
       }
       const nextAssignments = Array.from(map.values()).filter(item => !embedded || ((!requestedTurmaId || item.turma_id === requestedTurmaId) && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId)));
       setAssignments(nextAssignments);
@@ -60,9 +64,9 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
       const matching = nextAssignments.filter((item) => item.turma_id === requestedTurmaId && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId));
       const requestedAssignment = matching.length === 1 ? matching[0] : undefined;
       if (requestedAssignment) setForm((current) => current.turma_id ? current : { ...current, turma_id: requestedAssignment.turma_id, disciplina_id: requestedAssignment.disciplina_id });
-    } catch (cause) { if (isCurrent(controller)) setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
+    } catch (cause) { if (isCurrent(controller)) { setAssignments([]); setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); } }
     finally { if (finish(controller)) setLoading(false); }
-  }, [embedded, requestedTurmaId, requestedDisciplinaId, initialAgenda, read, begin, isCurrent, finish]);
+  }, [embedded, requestedTurmaId, requestedDisciplinaId, requestedAcademicYearId, read, begin, isCurrent, finish]);
 
   useEffect(() => { void load(); return cancel; }, [load, cancel]);
   usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving, Boolean(embedded && requestedTurmaId && requestedDisciplinaId));
@@ -78,6 +82,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   const assignmentError = fieldErrors.turma_id?.[0] ?? fieldErrors.disciplina_id?.[0];
 
   const save = async (status: "rascunho" | "enviado") => {
+    if (loading || saving || loadError || !selectedAssignment) return;
     setSaving(true); setMessage(null); setMessageIsError(false); setFieldErrors({});
     try {
       const parsed = PlanSchema.safeParse({ ...form, id: editingPlanId ?? undefined, expected_updated_at:editingPlanId ? editingVersion : undefined, status });
@@ -106,8 +111,9 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
         <fieldset disabled={saving}>
         <div className="mb-5 flex items-center gap-3"><FileText className="h-5 w-5 text-primary" /><div><h2 className="font-semibold text-foreground">{editingPlanId ? "Editar plano" : "Novo plano"}</h2><p className="text-xs text-muted-foreground">Preenche o plano para esta turma.</p></div></div>
         {editingPlan?.status === "devolvido" && editingPlan.returned_reason?.trim() && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"><p className="font-semibold">Motivo da devolução</p><p className="mt-1 whitespace-pre-wrap break-words">{editingPlan.returned_reason}</p></div>}
+        {!loading && !loadError && assignments.length === 0 && <p role="status" className="mb-3 text-sm text-muted-foreground">Não há turmas e disciplinas atribuídas neste contexto. Confirme as atribuições docentes.</p>}
         <div className="grid gap-4 sm:grid-cols-2 max-md:gap-3">
-          {!(embedded && requestedTurmaId && requestedDisciplinaId) && <label className={fieldLabelClass}>Turma<select aria-invalid={Boolean(assignmentError)} aria-describedby={assignmentError ? "plan-assignment-error" : undefined} value={form.turma_id + ":" + form.disciplina_id} onChange={(event) => { const [turma_id, disciplina_id] = event.target.value.split(":"); setDirty(true); clearFieldErrors("turma_id", "disciplina_id"); setForm((current) => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} disabled={loading || saving || editingPlanId !== null} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`}><option value=":" disabled>Selecione a turma e disciplina</option>{assignments.map((item) => <option key={`${item.turma_id}:${item.disciplina_id}`} value={`${item.turma_id}:${item.disciplina_id}`}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select>{assignmentError && <span id="plan-assignment-error" className="mt-1 block text-xs text-destructive">{assignmentError}</span>}</label>}
+          {!(embedded && requestedTurmaId && requestedDisciplinaId) && <label className={fieldLabelClass}>Turma<select aria-invalid={Boolean(assignmentError)} aria-describedby={assignmentError ? "plan-assignment-error" : undefined} value={form.turma_id + ":" + form.disciplina_id} onChange={(event) => { const [turma_id, disciplina_id] = event.target.value.split(":"); setDirty(true); clearFieldErrors("turma_id", "disciplina_id"); setForm((current) => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} disabled={loading || saving || Boolean(loadError) || assignments.length === 0 || editingPlanId !== null} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`}><option value=":" disabled>Selecione a turma e disciplina</option>{assignments.map((item) => <option key={`${item.turma_id}:${item.disciplina_id}`} value={`${item.turma_id}:${item.disciplina_id}`}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select>{assignmentError && <span id="plan-assignment-error" className="mt-1 block text-xs text-destructive">{assignmentError}</span>}</label>}
           <label className={fieldLabelClass}>Data<input aria-invalid={Boolean(fieldErrors.data?.[0])} aria-describedby={fieldErrors.data?.[0] ? "plan-date-error" : undefined} type="date" value={form.data} onChange={(event) => update("data", event.target.value)} disabled={loading || saving} className={`mt-1 ${fieldControlClass} ${fieldFocusClass}`} />{fieldErrors.data?.[0] && <span id="plan-date-error" className="mt-1 block text-xs text-destructive">{fieldErrors.data[0]}</span>}</label>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 max-md:gap-3">
@@ -117,7 +123,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
         <div className="mt-4 grid gap-4 sm:grid-cols-2 max-md:gap-3">{planFields.map(([key, label]) => <TextArea key={key} label={label} error={fieldErrors[key]?.[0]} value={form[key]} onChange={(value) => update(key, value)} />)}</div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 max-md:gap-3"><TextArea label="Observações" error={fieldErrors.observacoes?.[0]} value={form.observacoes} onChange={(value) => update("observacoes", value)} /><Field label="Link do material/anexo (opcional)" error={fieldErrors.arquivo_url?.[0]} value={form.arquivo_url} onChange={(value) => update("arquivo_url", value)} /></div>
         {selectedAssignment && <p className="mt-4 text-xs text-muted-foreground">Plano para {selectedAssignment.turma_nome} · {selectedAssignment.disciplina_nome}</p>}
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap"><Button type="button" variant="outline" disabled={loading || saving} loading={saving} onClick={() => void save("rascunho")} className="min-h-11"><Save className="h-4 w-4" /> Guardar rascunho</Button><Button type="button" tone="gold" disabled={loading || saving} loading={saving} onClick={() => void save("enviado")} className="min-h-11"><Send className="h-4 w-4" /> Enviar para revisão</Button></div>
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap"><Button type="button" variant="outline" disabled={loading || saving || Boolean(loadError) || !selectedAssignment} loading={saving} onClick={() => void save("rascunho")} className="min-h-11"><Save className="h-4 w-4" /> Guardar rascunho</Button><Button type="button" tone="gold" disabled={loading || saving || Boolean(loadError) || !selectedAssignment} loading={saving} onClick={() => void save("enviado")} className="min-h-11"><Send className="h-4 w-4" /> Enviar para revisão</Button></div>
         {embedded && requestedTurmaId && requestedDisciplinaId && assignmentError && <p className="mt-2 text-xs text-destructive">{assignmentError}</p>}
         {message && <p role={messageIsError ? "alert" : "status"} className={`mt-3 text-sm font-semibold ${messageIsError ? "text-destructive" : "text-muted-foreground"}`}>{message}</p>}
         </fieldset>
