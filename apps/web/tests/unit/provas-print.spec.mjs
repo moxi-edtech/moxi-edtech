@@ -948,3 +948,20 @@ test("student identification has one writing line, without a duplicate header ru
   assert.doesNotMatch(anonymous,/Nome Completo do Aluno/);
  }
 });
+
+test("printed quarterly legacy titles do not repeat the academic header or browser title",()=>{
+ const proof={...base,tipo_prova:"trimestral",disciplina:"Língua Portuguesa",classe:"9.ª Classe",titulo:"Prova de Língua Portuguesa – I Trimestre"};
+ for(const title of [proof.titulo,"Prova de Língua Portuguesa - 1.º Trimestre","Prova Trimestral de Língua Portuguesa — I Trimestre","Prova de Língua Portuguesa"]){
+  const html=provaHtml({...proof,titulo:title},"Curtume",{nonce:"print"});
+  assert.equal((html.match(/Língua Portuguesa/g)||[]).length,1);
+  assert.match(html,/<h2 class="title">Prova Trimestral de Língua Portuguesa<\/h2>/);
+  assert.doesNotMatch(html,/<p class="subtitle">/);
+  assert.match(html,/<title>KLASSE<\/title>/);
+  assert.equal((html.match(/I Trimestre/g)||[]).length,1);
+  assert.match(html,/Desactive os cabeçalhos e rodapés do navegador/);
+ }
+ const contextual=provaHtml({...proof,titulo:"Compreensão e produção de texto"},"Curtume");
+ assert.match(contextual,/<p class="subtitle">Compreensão e produção de texto<\/p>/);
+ const differentTerm=provaHtml({...proof,titulo:"Prova de Língua Portuguesa – II Trimestre"},"Curtume");
+ assert.match(differentTerm,/<p class="subtitle">/,"do not silently suppress mismatched academic metadata");
+});
