@@ -31,8 +31,8 @@ function TeacherAuthAccess({ escolaId, profileId }: { escolaId: string; profileI
     return () => controller.abort();
   }, [key, escolaId, profileId, attempt]);
   const labels: Record<TeacherAccessState, string> = {
-    loading: "A consultar…", unavailable: "Estado indisponível", blocked: "Conta bloqueada no Auth",
-    confirmed: "E-mail confirmado · sem bloqueio no Auth", unconfirmed: "E-mail por confirmar",
+    loading: "A consultar…", unavailable: "Estado indisponível", blocked: "Acesso bloqueado",
+    confirmed: "E-mail confirmado · sem bloqueio na conta", unconfirmed: "E-mail por confirmar",
   };
   return <section className="rounded-xl border border-border p-4 space-y-2">
     <h3 className="text-sm font-semibold text-foreground">Estado da conta</h3>
@@ -207,7 +207,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
                       ? "bg-current/20 text-white"
                       : "bg-amber-400/20 text-amber-200"
                   }`}>
-                    {prof.login_history_available === false ? "Histórico indisponível" : prof.last_login
+                    {prof.login_history_available === false ? "Último acesso indisponível" : prof.last_login
                       ? <><UserCheck size={9} /> Já entrou</>
                       : <><UserX size={9} /> Nunca entrou</>
                     }
@@ -251,7 +251,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
             <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>
             {(onRecovery || onResetPassword) && <div className="flex flex-wrap gap-2">
               {onRecovery && Boolean(prof.email) && <button type="button" disabled={busy} onClick={() => { if (close()) onRecovery(); }}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><RefreshCw size={16}/> Enviar recuperação</button>}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><RefreshCw size={16}/> Enviar link para alterar senha</button>}
               {onResetPassword && <button type="button" disabled={busy} onClick={() => { if (close()) onResetPassword(); }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><KeyRound size={16}/> Redefinir palavra-passe</button>}
             </div>}
@@ -431,7 +431,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       {/* Status + pendências */}
       <div className="flex items-center justify-between text-xs mb-3">
         <div className="flex items-center gap-1.5">
-          {prof.login_history_available === false ? <span className="text-muted-foreground">Histórico indisponível</span> : prof.last_login
+          {prof.login_history_available === false ? <span className="text-muted-foreground">Último acesso indisponível</span> : prof.last_login
             ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Já entrou</span></>
             : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Nunca entrou</span></>
           }
@@ -474,7 +474,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           <Pencil size={14} />
         </button>
         {Boolean(prof.email) && (
-          <button onClick={onResend} title="Enviar recuperação" aria-label="Enviar recuperação"
+          <button onClick={onResend} title="Enviar link para alterar senha" aria-label="Enviar link para alterar senha"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
           </button>
