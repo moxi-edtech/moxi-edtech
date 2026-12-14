@@ -42,7 +42,7 @@ BEGIN
     RETURN NULL;
   END;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.current_tenant_escola_id()
  RETURNS uuid
@@ -163,7 +163,7 @@ BEGIN
 
   return null;
 end;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.is_super_admin()
  RETURNS boolean
@@ -172,7 +172,7 @@ CREATE OR REPLACE FUNCTION public.is_super_admin()
  SET search_path TO ''
 AS $function$
  SELECT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.role='super_admin' AND p.deleted_at IS NULL)
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION internal.klasse_grade_staff(p_escola uuid)
  RETURNS boolean
@@ -185,7 +185,7 @@ AS $function$
    select 1 from public.escola_users eu where eu.escola_id=p_escola and eu.user_id=(select auth.uid())
    and eu.papel::text in ('admin','admin_escola','staff_admin','diretor','diretor_pedagogico','secretaria','admin_secretaria','admin_secretario','admin_financeiro','secretaria_financeiro')
  ));
-$function$
+$function$;
 
 DO $$ BEGIN
  IF md5(pg_get_functiondef('internal.klasse_grade_staff(uuid)'::regprocedure))<>'af263dc1eb73324ab1b335dbdd411486'
