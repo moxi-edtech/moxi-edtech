@@ -6,6 +6,7 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import { POST as dispatchAuthAdminJob } from '@/app/api/jobs/auth-admin/route'
 import { recordAuditServer } from '@/lib/audit'
 
 const UUID = z.string().uuid()
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   const body = parse.data
   const uniqueSkills = [...new Set(body.disciplinas_habilitadas)]
+  let emailUpdated = false
   try {
     const supabase = await createRouteClient()
     const { data: auth } = await supabase.auth.getUser()
@@ -90,7 +92,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
 
     // E-mail de acesso pertence ao Auth, não à tabela operacional.
-    // Atualizar Auth + espelho do perfil antes da RPC, com compensação em caso de falha.
+    // Auth + espelho do perfil são atómicos. Nunca compensar uma alteração de
+    // identidade com uma segunda escrita que pode desfazer outra operação.
     const newEmail = body.email?.toLowerCase()
     const previousEmail = body.email_atual?.toLowerCase()
     const needsEmailChange = Boolean(newEmail && newEmail !== previousEmail)
@@ -101,10 +104,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       try {
         await callAuthAdminJob(req, 'updateTeacherEmail', {
           actorId, escolaId, userId: profileId, email: newEmail, expectedEmail: previousEmail,
-        })
+        }, dispatchAuthAdminJob)
+        emailUpdated = true
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Falha ao alterar e-mail'
-        if (message.includes('EMAIL_SHARED_IDENTITY')) return conflict('EMAIL_SHARED_IDENTITY', 'Este professor pertence a mais de uma escola. O e-mail de acesso não pode ser alterado por uma escola isolada.')
+        if (message.includes('EMAIL_SHARED_IDENTITY')) return conflict('EMAIL_SHARED_IDENTITY', 'Esta conta possui outro vínculo ou uma identidade por reconciliar. O e-mail de acesso está protegido.')
         if (message.includes('EMAIL_STALE')) return conflict('EMAIL_STALE', 'O e-mail foi alterado. Actualize a lista e tente novamente.')
         if (message.includes('EMAIL_IN_USE')) return conflict('EMAIL_IN_USE', 'Este e-mail já pertence a outro utilizador.')
         if (message.includes('EMAIL_RECONCILIATION_REQUIRED')) return conflict('EMAIL_RECONCILIATION_REQUIRED', 'É necessária reconciliação administrativa do e-mail.', 500)
@@ -128,14 +132,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     })
 
     if (error) {
-      if (needsEmailChange) {
-        try {
-          await callAuthAdminJob(req, 'updateTeacherEmail', {
-            actorId, escolaId, userId: profileId, email: previousEmail, expectedEmail: newEmail,
-          })
-        } catch {
-          return conflict('EMAIL_RECONCILIATION_REQUIRED', 'O e-mail foi alterado, mas os restantes dados não foram guardados. É necessária reconciliação administrativa.', 500)
-        }
+      if (emailUpdated) {
+        return conflict('EMAIL_UPDATED_DETAILS_FAILED', 'O e-mail de acesso foi actualizado, mas os restantes dados não foram guardados. Reabra o cadastro para continuar.')
       }
       const msg = String(error.message || '')
       const status = msg.includes('FORBIDDEN') ? 403
@@ -154,6 +152,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     })
     return NextResponse.json({ ok: true })
   } catch (error) {
+    if (emailUpdated) return conflict('EMAIL_UPDATED_DETAILS_FAILED', 'O e-mail de acesso foi actualizado. Confirme os restantes dados antes de repetir.')
     return conflict('TEACHER_UPDATE_UNCONFIRMED', 'Não foi possível confirmar a actualização. Actualize a lista antes de repetir.', 500)
   }
 }
