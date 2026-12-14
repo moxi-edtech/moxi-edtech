@@ -253,7 +253,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   // ── Derived ──────────────────────────────────────────────────────────────────
   const ativos    = professores.filter((p) => !!p.last_login).length
-  const pendentes = Math.max(0, professores.length - ativos)
+  const pendentes = professores.filter((p) => p.login_history_available !== false && !p.last_login).length
   const quickAssignTurma = useMemo(
     () => todasTurmas.find((turma) => turma.id === quickAssignTurmaId) ?? null,
     [todasTurmas, quickAssignTurmaId],
@@ -269,7 +269,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const matchStatus =
         statusFilter === "todos" ? true
         : statusFilter === "ativos" ? Boolean(p.last_login)
-        : !p.last_login
+        : statusFilter === "pendentes" ? p.login_history_available !== false && !p.last_login
+        : statusFilter === "indisponivel" ? p.login_history_available === false : false
       const hasAtrib = (p.atribuicoes?.length ?? 0) > 0
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
@@ -294,7 +295,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     try {
       const parsed = JSON.parse(saved)
       if (parsed.search)            setSearch(parsed.search)
-      if (parsed.statusFilter)      setStatusFilter(parsed.statusFilter)
+      if (["todos", "ativos", "pendentes", "indisponivel"].includes(parsed.statusFilter)) setStatusFilter(parsed.statusFilter)
       if (parsed.atribuicaoFilter)  setAtribuicaoFilter(parsed.atribuicaoFilter)
       if (parsed.complianceFilter)  setComplianceFilter(parsed.complianceFilter)
     } catch {}
@@ -334,22 +335,40 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   const loadBootstrapData = useCallback(async () => {
     if (!escolaId) return
     const epoch = ++bootstrapEpoch.current
-    const [profRes, turmasRes, cursosRes] = await Promise.all([
-      fetch(`/api/secretaria/professores?cargo=professor&days=36500&pageSize=200&escola_id=${escolaId}`, { cache: "no-store" }),
+    const loadTeachers = async () => {
+      const byId = new Map<string, any>()
+      const pageSize = 50
+      for (let page = 1; page <= 201; page++) {
+        if (epoch !== bootstrapEpoch.current) return []
+        const params = new URLSearchParams({ cargo: "professor", days: "36500", pageSize: String(pageSize), page: String(page), escola_id: escolaId })
+        const response = await fetch(`/api/secretaria/professores?${params}`, { cache: "no-store" })
+        const json = await response.json().catch(() => null)
+        if (!response.ok || !json?.ok || !Array.isArray(json.items) || json.page?.limit !== pageSize || json.page?.offset !== (page - 1) * pageSize || typeof json.page?.hasMore !== "boolean") {
+          throw new Error(json?.error || "Não foi possível carregar a lista completa de professores.")
+        }
+        for (const item of json.items) {
+          if (typeof item.user_id !== "string" || !item.user_id) throw new Error("Identidade de professor inválida.")
+          byId.set(item.user_id, item)
+        }
+        if (!json.page.hasMore) return Array.from(byId.values())
+      }
+      throw new Error("A lista de professores excede o limite de consulta. Não foi apresentada uma lista parcial.")
+    }
+    const [profItems, turmasRes, cursosRes] = await Promise.all([
+      loadTeachers(),
       fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
       fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
     ])
 
-    const profJson   = await profRes.json().catch(() => null)
     const turmasJson = await turmasRes.json().catch(() => null)
     const cursosJson = await cursosRes.json().catch(() => null)
 
     if (epoch !== bootstrapEpoch.current) return
-    if (!profRes.ok || !profJson?.ok) throw new Error(profJson?.error || "Falha ao carregar professores")
 
-    const profs: Professor[] = (profJson?.items || []).map((pp: any) => ({
+    const profs: Professor[] = profItems.map((pp: any) => ({
       user_id: pp.user_id, email: pp.email || "", nome: pp.nome || "",
       last_login: pp.last_login ?? null,
+      login_history_available: Object.prototype.hasOwnProperty.call(pp, "last_login"),
       disciplinas: Array.isArray(pp.disciplinas) ? pp.disciplinas : [],
       disciplinas_ids: Array.isArray(pp.disciplinas_ids) ? pp.disciplinas_ids : [],
       teacher_id: pp.teacher_id ?? null,
@@ -828,8 +847,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Total",     value: professores.length, icon: UsersIcon,      dark: true  },
-          { label: "Ativos",    value: ativos,              icon: UserCheck,      dark: false, green: true },
-          { label: "Pendentes", value: pendentes,           icon: UserX,          dark: false, amber: true },
+          { label: "Já entraram", value: ativos,              icon: UserCheck,      dark: false, green: true },
+          { label: "Nunca entraram", value: pendentes,           icon: UserX,          dark: false, amber: true },
           { label: "Cursos",    value: cursos.length,       icon: Cog6ToothIcon, dark: false },
         ].map(({ label, value, icon: Icon, dark, green, amber }) => (
           <div key={label} className={`
@@ -1171,7 +1190,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
               {[
                 { value: statusFilter, onChange: setStatusFilter, options: [
-                  ["todos","Status: todos"],["ativos","Ativos"],["pendentes","Pendentes"]
+                  ["todos","Login: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Histórico indisponível"]
                 ]},
                 { value: atribuicaoFilter, onChange: setAtribuicaoFilter, options: [
                   ["todos","Atribuições: todas"],["com","Com turmas"],["sem","Sem turmas"]
@@ -1267,7 +1286,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                               p.last_login ? "ring-klasse-green/20 text-klasse-green dark:text-klasse-green-300" : "ring-amber-200 text-amber-600"
                             }`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${p.last_login ? "bg-klasse-green" : "bg-amber-400"}`} />
-                              {p.last_login ? "Ativo" : "Pendente"}
+                              {p.login_history_available === false ? "Histórico indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
                             </span>
                           </td>
                           <td className="px-5 py-4 text-xs text-muted-foreground">
@@ -1290,7 +1309,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Editar
                               </button>
-                              {!p.last_login && (
+                              {p.login_history_available !== false && !p.last_login && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Reenviar
