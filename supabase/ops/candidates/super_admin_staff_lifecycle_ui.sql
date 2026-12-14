@@ -80,7 +80,7 @@ BEGIN
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  -- Lock by UUID and compare the expected email before delegating to the existing email-keyed writer.
  PERFORM 1 FROM auth.users u WHERE u.id=p_user AND u.deleted_at IS NULL AND lower(u.email)=lower(trim(p_email)) FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'STAFF_IDENTITY_STALE' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'STAFF_IDENTITY_STALE' USING ERRCODE='PT409'; END IF;
  PERFORM 1 FROM public.profiles p WHERE p.user_id=p_user FOR UPDATE;
  PERFORM 1 FROM public.escola_users m WHERE m.user_id=p_user FOR UPDATE;
  PERFORM 1 FROM klasse_presence_private.school_staff_suspensions s WHERE s.user_id=p_user FOR UPDATE;
@@ -91,7 +91,7 @@ BEGIN
  IF target.active=p_active THEN RETURN jsonb_build_object('userId',p_user,'papel',target.papel,'active',p_active); END IF;
  r:=public.school_staff_lifecycle_v1(actor,p_school,p_email,CASE WHEN p_active THEN 'activate' ELSE 'deactivate' END,target.papel);
  IF r->>'userId' IS DISTINCT FROM p_user::text OR r->>'active' IS DISTINCT FROM p_active::text
- THEN RAISE EXCEPTION 'STAFF_LIFECYCLE_UNCONFIRMED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'STAFF_LIFECYCLE_UNCONFIRMED' USING ERRCODE='PT409'; END IF;
  INSERT INTO public.audit_logs(escola_id,acao,action,entity,tabela,entity_id,registro_id,portal,actor_id,user_id,actor_role,details)
  VALUES(p_school,CASE WHEN p_active THEN 'SCHOOL_STAFF_ACTIVATED' ELSE 'SCHOOL_STAFF_DEACTIVATED' END,
  CASE WHEN p_active THEN 'SCHOOL_STAFF_ACTIVATED' ELSE 'SCHOOL_STAFF_DEACTIVATED' END,
