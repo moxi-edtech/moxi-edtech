@@ -1,3 +1,151 @@
+# Aprovação necessária — Agent 3
+run_id: e6620000-0000-4000-8000-000000000001
+timestamp: 2026-12-12 15:59:09 UTC
+estado: PENDENTE; proposta não aplicada
+remote_apply: false
+
+## Acção proposta
+
+Permitir que o Director Pedagógico reserve e execute os jobs dos fechos académicos através da competência academic.close, com actor actual e escopo de escola/ano/turma/polo.
+
+O catálogo instalado ainda reserva INSERT/UPDATE de jobs e INSERT de etapas aos papéis administrativos. A autoridade e os guards de API não substituem estas políticas. A aprovação d662 anterior não incluía estas duas tabelas.
+
+Acrescentar três políticas permissivas de escrita, duas restritivas de leitura e um trigger de integridade dos jobs. Preservar os ACLs, as políticas legadas e os guards de sessão. O trigger impede alteração do âmbito, saltos de estado e replay de etapas mutantes concluídas.
+
+Os helpers e escritores estão em pedagogical_closure_writers.sql; o escopo, o escritor de período, a projecção mínima e a revogação foram exercitados em PG17 descartável. As cinco políticas e o trigger abaixo ainda não foram executados, incluindo localmente.
+
+## Origem da confirmação
+
+AGENTS.md, Agent 3, linhas 568–574: “aguarda um commit com mensagem `APPROVE: [run_id]`” e “Alteração de política RLS | Impacto de segurança”.
+
+A aprovação autoriza incorporar e homologar este diff exacto, começando por PG17 descartável e homologação com dados fictícios. Não autoriza produção, merge/deploy, alteração de dados reais ou activação antecipada do perfil integral.
+
+## Diff
+
+```diff
+diff --git a/supabase/ops/candidates/pedagogical_closure_queue_authority.sql b/supabase/ops/candidates/pedagogical_closure_queue_authority.sql
+new file mode 100644
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_closure_queue_authority.sql
+@@ -0,0 +1,94 @@
++-- Proposed only. Do not install until APPROVE: e6620000-0000-4000-8000-000000000001.
++-- Adds scoped academic queue authority; preserves all existing policies and ACLs.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++DO $preflight$ BEGIN
++ IF to_regprocedure('klasse_private.pedagogical_closure_scope(uuid,uuid,uuid[],uuid[])') IS NULL
++ OR to_regprocedure('klasse_private.pedagogical_closure_job_scope(uuid,uuid,uuid[],uuid[])') IS NULL
++ OR EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN (
++  'pedagogical_closure_jobs_read_scope','pedagogical_closure_steps_read_scope',
++  'pedagogical_closure_jobs_insert','pedagogical_closure_jobs_update','pedagogical_closure_steps_insert'))
++ OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.fechamento_academico_jobs'::regclass,
++   'public.fechamento_academico_job_steps'::regclass) AND relrowsecurity)<>2
++ OR (SELECT count(*) FROM pg_policies WHERE schemaname='public'
++   AND tablename IN ('fechamento_academico_jobs','fechamento_academico_job_steps')
++   AND policyname='klasse_live_session_guard' AND permissive='RESTRICTIVE'
++   AND cmd='ALL' AND roles=ARRAY['authenticated']::name[])<>2
++ THEN RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_QUEUE_BASELINE_CHANGED'; END IF;
++END $preflight$;
++CREATE POLICY pedagogical_closure_jobs_read_scope
++ ON public.fechamento_academico_jobs AS RESTRICTIVE FOR SELECT TO authenticated
++ USING(CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN
++   klasse_private.pedagogical_closure_job_scope(escola_id,ano_letivo_id,turma_ids,matricula_ids)
++ ELSE true END);
++CREATE POLICY pedagogical_closure_steps_read_scope
++ ON public.fechamento_academico_job_steps AS RESTRICTIVE FOR SELECT TO authenticated
++ USING(CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN EXISTS(
++  SELECT 1 FROM public.fechamento_academico_jobs j WHERE j.run_id=fechamento_academico_job_steps.run_id
++   AND j.escola_id=fechamento_academico_job_steps.escola_id
++   AND klasse_private.pedagogical_closure_job_scope(j.escola_id,j.ano_letivo_id,j.turma_ids,j.matricula_ids)
++ ) ELSE true END);
++CREATE POLICY pedagogical_closure_jobs_insert
++ ON public.fechamento_academico_jobs FOR INSERT TO authenticated
++ WITH CHECK(executor_user_id=auth.uid() AND estado='PENDING_VALIDATION'
++  AND started_at IS NULL AND finished_at IS NULL
++  AND klasse_private.pedagogical_closure_scope(escola_id,ano_letivo_id,turma_ids,matricula_ids));
++CREATE POLICY pedagogical_closure_jobs_update
++ ON public.fechamento_academico_jobs FOR UPDATE TO authenticated
++ USING((executor_user_id=auth.uid() OR estado='FAILED')
++  AND klasse_private.pedagogical_closure_job_scope(escola_id,ano_letivo_id,turma_ids,matricula_ids))
++ WITH CHECK(executor_user_id=auth.uid()
++  AND klasse_private.pedagogical_closure_job_scope(escola_id,ano_letivo_id,turma_ids,matricula_ids));
++CREATE POLICY pedagogical_closure_steps_insert
++ ON public.fechamento_academico_job_steps FOR INSERT TO authenticated
++ WITH CHECK(executor_user_id=auth.uid() AND EXISTS(
++  SELECT 1 FROM public.fechamento_academico_jobs j WHERE j.run_id=fechamento_academico_job_steps.run_id
++   AND j.escola_id=fechamento_academico_job_steps.escola_id AND j.executor_user_id=auth.uid()
++   AND klasse_private.pedagogical_closure_job_scope(j.escola_id,j.ano_letivo_id,j.turma_ids,j.matricula_ids)
++ ));
++CREATE FUNCTION klasse_private.guard_pedagogical_closure_job()
++RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $guard$
++BEGIN
++ IF NOT (SELECT klasse_private.is_pedagogical_principal()) THEN RETURN NEW; END IF;
++ IF TG_OP='INSERT' THEN
++  IF NEW.executor_user_id IS DISTINCT FROM auth.uid() OR NEW.estado IS DISTINCT FROM 'PENDING_VALIDATION'
++    OR NEW.started_at IS NOT NULL OR NEW.finished_at IS NOT NULL THEN
++   RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_JOB_INITIAL_STATE_INVALID' USING ERRCODE='23514'; END IF;
++  RETURN NEW;
++ END IF;
++ IF (to_jsonb(NEW)-ARRAY['estado','executor_user_id','started_at','finished_at','updated_at',
++     'errors','counters','relatorio_preflight','matricula_ids'])
++  IS DISTINCT FROM
++    (to_jsonb(OLD)-ARRAY['estado','executor_user_id','started_at','finished_at','updated_at',
++     'errors','counters','relatorio_preflight','matricula_ids'])
++ THEN RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_SCOPE_IMMUTABLE' USING ERRCODE='23514'; END IF;
++ IF NEW.executor_user_id IS DISTINCT FROM OLD.executor_user_id
++   AND NOT(OLD.estado='FAILED' AND NEW.estado='PENDING_VALIDATION' AND NEW.executor_user_id=auth.uid()) THEN
++  RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_EXECUTOR_IMMUTABLE' USING ERRCODE='23514'; END IF;
++ IF NOT coalesce(OLD.estado=NEW.estado
++   OR (OLD.estado='PENDING_VALIDATION' AND NEW.estado IN ('CLOSING_PERIOD','FAILED'))
++   OR (OLD.estado='CLOSING_PERIOD' AND NEW.estado IN ('FINALIZING_ENROLLMENTS','DONE','FAILED'))
++   OR (OLD.estado='FINALIZING_ENROLLMENTS' AND NEW.estado IN ('GENERATING_HISTORY','FAILED'))
++   OR (OLD.estado='GENERATING_HISTORY' AND NEW.estado IN ('OPENING_NEXT_PERIOD','FAILED'))
++   OR (OLD.estado='OPENING_NEXT_PERIOD' AND NEW.estado IN ('DONE','FAILED'))
++   OR (OLD.estado='FAILED' AND NEW.estado='PENDING_VALIDATION'),false) THEN
++  RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_STATE_TRANSITION_INVALID' USING ERRCODE='23514'; END IF;
++ IF OLD.estado='FAILED' AND NEW.estado='PENDING_VALIDATION' AND EXISTS(
++   SELECT 1 FROM public.fechamento_academico_job_steps s
++    WHERE s.run_id=OLD.run_id AND s.escola_id=OLD.escola_id AND s.status='DONE'
++     AND s.etapa IN ('CLOSING_PERIOD','FINALIZING_ENROLLMENTS','GENERATING_HISTORY','OPENING_NEXT_PERIOD')
++ ) THEN RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_REPLAY_FORBIDDEN' USING ERRCODE='23514'; END IF;
++ IF NEW.matricula_ids IS DISTINCT FROM OLD.matricula_ids THEN
++  IF (coalesce(cardinality(OLD.matricula_ids),0)>0
++       AND (NEW.matricula_ids @> OLD.matricula_ids AND OLD.matricula_ids @> NEW.matricula_ids) IS DISTINCT FROM true)
++     OR NEW.estado NOT IN ('DONE','FAILED')
++     OR NOT klasse_private.pedagogical_closure_job_scope(OLD.escola_id,OLD.ano_letivo_id,OLD.turma_ids,NEW.matricula_ids)
++  THEN RAISE EXCEPTION 'PEDAGOGICAL_CLOSURE_ENROLLMENTS_IMMUTABLE' USING ERRCODE='23514'; END IF;
++ END IF;
++ RETURN NEW;
++END $guard$;
++REVOKE ALL ON FUNCTION klasse_private.guard_pedagogical_closure_job() FROM PUBLIC,anon,authenticated,service_role;
++CREATE TRIGGER trg_guard_pedagogical_closure_job BEFORE INSERT OR UPDATE
++ ON public.fechamento_academico_jobs FOR EACH ROW EXECUTE FUNCTION klasse_private.guard_pedagogical_closure_job();
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+
+Uma autorização incorrecta permitiria criar ou alterar a fila fora do âmbito do Director Pedagógico, ou apresentar um estado de fecho sem a execução esperada. Os helpers limitam o âmbito, o trigger protege a sequência e os escritores canónicos continuam a validar as operações reais. A homologação RLS/JWT permanece obrigatória.
+
+Não altera audit_logs, tabelas financeiras, dados pessoais, políticas de Storage ou permissões de matrículas administrativas.
+
+## Como aprovar
+
+Commit com mensagem: `APPROVE: e6620000-0000-4000-8000-000000000001`
+
+## Como rejeitar
+
+Commit com mensagem: `REJECT: e6620000-0000-4000-8000-000000000001 [motivo]`
+
+## Pendências fora desta aprovação
+
+Emissão/descarga de documentos, criação de eventos da agenda escolar, restantes destinos académicos da sidebar, cadeia anual integral e homologação autenticada. O perfil completo recusa instalação enquanto os contratos prévios não estiverem presentes. Não há declaração de paridade integral.
+
+---
+
+## Histórico preservado da aprovação d662
+
 # Aprovação recebida e executada localmente — Agent 3
 run_id: d6620000-0000-4000-8000-000000000001
 timestamp: 2026-12-11T21:24:23.251Z
@@ -3231,3 +3379,342 @@ Commit com mensagem: `APPROVE: e582e56b-728f-4a1c-a99c-881011c5d92a`
 
 ## Como rejeitar
 Commit com mensagem: `REJECT: e582e56b-728f-4a1c-a99c-881011c5d92a [motivo]`
+
+---
+
+# Aprovação necessária — Agent 3
+run_id: f6670000-0000-4000-8000-000000000001
+timestamp: 2026-12-12
+estado: PENDENTE; proposta não aplicada
+remote_apply: false
+
+## Acção proposta
+
+Substituir a proposta histórica e662 (reprovada na homologação) por duas
+políticas restritivas de SELECT da fila. Nenhuma política permissiva de
+escrita nova: reserva/recuperação por RPC autenticada estrita, metadados
+pelo executor de máquina e operações académicas pelo actor original.
+O âmbito respeita o vínculo por escola e o polo actual, incluindo leitura
+de jobs concluídos quando o ano já não está activo.
+
+## Diff
+
+```diff
+diff --git a/supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql b/supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql
+new file mode 100644
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql
+@@ -0,0 +1,31 @@
++-- PROPOSAL ONLY: f6670000-0000-4000-8000-000000000001.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++DO $preflight$ BEGIN
++ IF to_regprocedure('klasse_private.pedagogical_domain_restricted(uuid)') IS NULL
++ OR to_regprocedure('klasse_private.pedagogical_closure_job_scope(uuid,uuid,uuid[],uuid[])') IS NULL
++ OR to_regprocedure('public.klasse_trusted_closure_queue_write_v1(uuid,uuid,uuid,text,jsonb)') IS NULL
++ OR (SELECT count(*) FROM pg_policies WHERE schemaname='public'
++  AND tablename IN ('fechamento_academico_jobs','fechamento_academico_job_steps')
++  AND policyname='klasse_live_session_guard' AND permissive='RESTRICTIVE'
++  AND cmd='ALL' AND roles=ARRAY['authenticated']::name[])<>2
++ OR EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN
++ ('pedagogical_closure_jobs_read_scope','pedagogical_closure_steps_read_scope',
++ 'pedagogical_closure_jobs_insert','pedagogical_closure_jobs_update','pedagogical_closure_steps_insert'))
++ THEN RAISE EXCEPTION 'TRUSTED_CLOSURE_READ_BASELINE_CHANGED'; END IF;
++END $preflight$;
++CREATE POLICY pedagogical_closure_jobs_read_scope
++ ON public.fechamento_academico_jobs AS RESTRICTIVE FOR SELECT TO authenticated
++ USING(CASE WHEN klasse_private.pedagogical_domain_restricted(escola_id) THEN
++   klasse_private.pedagogical_closure_job_scope(escola_id,ano_letivo_id,turma_ids,matricula_ids)
++ ELSE true END);
++CREATE POLICY pedagogical_closure_steps_read_scope
++ ON public.fechamento_academico_job_steps AS RESTRICTIVE FOR SELECT TO authenticated
++ USING(CASE WHEN klasse_private.pedagogical_domain_restricted(escola_id) THEN EXISTS(
++  SELECT 1 FROM public.fechamento_academico_jobs j
++  WHERE j.run_id=fechamento_academico_job_steps.run_id
++   AND j.escola_id=fechamento_academico_job_steps.escola_id
++   AND klasse_private.pedagogical_closure_job_scope(j.escola_id,j.ano_letivo_id,j.turma_ids,j.matricula_ids)
++ ) ELSE true END);
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+
+A política antiga permite leitura de metadados de toda a escola pelo
+papel legado. Aplicação incorrecta pode expor turmas de outro polo ou
+impedir leitura legítima. Validar com JWTs reais, incluindo vínculos
+múltiplos e revogação. Não autoriza produção, merge, deploy ou e662.
+
+## Como aprovar
+
+Commit com mensagem: `APPROVE: f6670000-0000-4000-8000-000000000001`
+
+## Como rejeitar
+
+Commit com mensagem: `REJECT: f6670000-0000-4000-8000-000000000001 [motivo]`
+
+
+---
+
+# Arquivo académico — extensão de leitura de Storage proposta
+
+run_id: f8670000-0000-4000-8000-000000000001
+Base: aa68e1005a66d7b7751e4d581db588250b840113.
+Estado: proposta; não aplicada nem executada em fixture.
+
+A fronteira aprovada a867/d667 admite artefactos associados aos jobs pedagógicos verificados. O percurso canónico do Arquivo também abre pautas antigas publicadas fora desses jobs. A API legada usa createSignedUrl, operação que a fronteira pedagógica recusa deliberadamente. A integração deverá utilizar download autenticado, nunca conceder assinatura de URLs.
+
+O diff abaixo altera duas políticas SELECT de storage.objects. Acrescenta apenas pautas publicadas de ano anterior, caminho da escola/turma/período, hash, âmbito institucional e polo válidos. Não abre ZIPs legados, metadados pessoais, escrita, buckets públicos ou outras escolas. Mantém os perfis legados e as fences de PII e DML.
+
+Os fingerprints da fronteira anterior foram obtidos executando exclusivamente as fixtures/candidatos já aprovados de a867/d667 no PG17 descartável; não foram deduzidos por nomes de políticas. A instalação recusa deriva e depende dos incrementos anteriores. Os testes de Storage com JWT real e negação de assinatura/uploads continuam obrigatórios após aprovação.
+
+## Diff exacto
+
+```diff
++-- PROPOSED ONLY: APPROVE f8670000-0000-4000-8000-000000000001.
++-- Requires the already-approved a867/d667 Storage boundary; no historical replay.
++BEGIN;
++SET LOCAL lock_timeout='5s';
++SET LOCAL search_path='';
++DO $preflight$ BEGIN
++ IF klasse_private.pedagogical_read_boundary_ready() IS DISTINCT FROM true
++ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_private.pedagogical_read_boundary_ready()')) IS DISTINCT FROM 'cee7c8dfc92c1698708e78af0bbec186'
++ OR NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='storage.objects'::regclass AND polname='pedagogical_artifact_read_fence'
++   AND NOT polpermissive AND polcmd='r' AND md5(pg_get_expr(polqual,polrelid))='364ab65436cb4d207437f7a8d7ae4d9e')
++ OR NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='storage.objects'::regclass AND polname='pedagogical_artifact_scoped_read'
++   AND polpermissive AND polcmd='r' AND md5(pg_get_expr(polqual,polrelid))='114cddda22c8b1d94f36c9053ca4e0ae')
++ OR to_regprocedure('klasse_private.pedagogical_archive_storage_scope(text,text)') IS NOT NULL
++ THEN RAISE EXCEPTION 'PEDAGOGICAL_ARCHIVE_STORAGE_BASELINE_CHANGED'; END IF;
++END $preflight$;
++
++CREATE FUNCTION klasse_private.pedagogical_archive_storage_scope(p_bucket text,p_name text)
++RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $archive$
++ SELECT coalesce(p_bucket='pautas_oficiais_fechadas'
++ AND p_name IS NOT NULL AND split_part(p_name,'/',1)=public.current_tenant_escola_id()::text
++ AND klasse_private.has_academic_capability(public.current_tenant_escola_id(),'documents.academic.read')
++ AND EXISTS(
++   SELECT 1 FROM public.pautas_oficiais p
++   JOIN public.periodos_letivos period ON period.id=p.periodo_letivo_id AND period.escola_id=p.escola_id
++   JOIN public.anos_letivos y ON y.id=period.ano_letivo_id AND y.escola_id=p.escola_id
++   JOIN public.turmas t ON t.id=p.turma_id AND t.escola_id=p.escola_id AND t.session_id=y.id
++   WHERE p.escola_id=public.current_tenant_escola_id() AND p.pdf_path=p_name AND p.status='SUCCESS'
++    AND p.tipo IN ('trimestral','anual') AND p.hash ~ '^[0-9a-f]{64}$'
++    AND y.ativo IS FALSE AND y.data_inicio<=(clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date
++    AND p_name LIKE p.escola_id::text||'/'||p.turma_id::text||'/'||p.periodo_letivo_id::text||'/%'
++    AND klasse_private.pedagogical_document_turma_scope(p.escola_id,y.id,p.turma_id,'documents.academic.read',false)
++ ),false)
++$archive$;
++REVOKE ALL ON FUNCTION klasse_private.pedagogical_archive_storage_scope(text,text) FROM PUBLIC, anon, service_role;
++GRANT EXECUTE ON FUNCTION klasse_private.pedagogical_archive_storage_scope(text,text) TO authenticated;
++
++ALTER POLICY pedagogical_artifact_read_fence ON storage.objects
++ USING(bucket_id NOT IN ('pautas_zip','pautas_oficiais_fechadas')
++ OR NOT klasse_private.is_pedagogical_principal()
++ OR (storage.allow_any_operation(ARRAY['object.get_authenticated','object.get_authenticated_info']::text[])
++     AND (klasse_private.pedagogical_document_storage_scope(bucket_id,name)
++       OR klasse_private.pedagogical_archive_storage_scope(bucket_id,name))));
++ALTER POLICY pedagogical_artifact_scoped_read ON storage.objects
++ USING(klasse_private.is_pedagogical_principal() AND
++   (klasse_private.pedagogical_document_storage_scope(bucket_id,name)
++     OR klasse_private.pedagogical_archive_storage_scope(bucket_id,name)));
++
++-- Pin only these exact new expressions and the new helper. Existing raw-PII,
++-- INSERT/UPDATE/DELETE fences, operation checks and existing helper pins remain.
++DO $attest$
++DECLARE def text; policy_row record; old_hash text; new_hash text;
++BEGIN
++ SELECT pg_get_functiondef('klasse_private.pedagogical_read_boundary_ready()'::regprocedure) INTO def;
++ PERFORM set_config('search_path','',true);
++ FOR policy_row IN SELECT * FROM (VALUES
++   ('pedagogical_artifact_read_fence','364ab65436cb4d207437f7a8d7ae4d9e'),
++   ('pedagogical_artifact_scoped_read','114cddda22c8b1d94f36c9053ca4e0ae')) x(policy,old_fingerprint)
++ LOOP
++  old_hash:=policy_row.old_fingerprint;
++  IF (length(def)-length(replace(def,old_hash,'')))/length(old_hash)<>1
++   THEN RAISE EXCEPTION 'PEDAGOGICAL_ARCHIVE_ATTESTATION_CHANGED'; END IF;
++  SELECT md5(pg_get_expr(polqual,polrelid)) INTO new_hash FROM pg_policy
++   WHERE polrelid='storage.objects'::regclass AND polname=policy_row.policy;
++  def:=replace(def,old_hash,new_hash);
++ END LOOP;
++ IF (length(def)-length(replace(def,'AND NOT EXISTS(SELECT 1 FROM storage.buckets','')))/length('AND NOT EXISTS(SELECT 1 FROM storage.buckets')<>1
++ THEN RAISE EXCEPTION 'PEDAGOGICAL_ARCHIVE_ATTESTATION_CHANGED'; END IF;
++ def:=replace(def,'AND NOT EXISTS(SELECT 1 FROM storage.buckets',
++   format('AND (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=%L::regprocedure)=%L AND NOT EXISTS(SELECT 1 FROM storage.buckets',
++     'klasse_private.pedagogical_archive_storage_scope(text,text)',
++     (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid='klasse_private.pedagogical_archive_storage_scope(text,text)'::regprocedure)));
++ EXECUTE def;
++ IF klasse_private.pedagogical_read_boundary_ready() IS DISTINCT FROM true
++ THEN RAISE EXCEPTION 'PEDAGOGICAL_ARCHIVE_ATTESTATION_FAILED'; END IF;
++END $attest$;
++NOTIFY pgrst,'reload schema';
++COMMIT;
++
+```
+
+## Risco e recuperação
+
+Um predicado incorrecto pode permitir descarga fora do âmbito. A instalação é transaccional, valida fingerprints e a atestação final, sem activar flags. O rollback aprovado deverá repor os dois predicados e a atestação anteriores; não executar DROP nem alterar dados reais.
+
+## Aprovação exigida
+
+AGENTS.md, Agent 3: “Alteração de política RLS | Impacto de segurança” exige PENDING_APPROVAL com o diff e APPROVE antes da execução. Esta extensão de arquivo não está coberta pela aprovação a867 dos jobs.
+
+Aprovar: `APPROVE: f8670000-0000-4000-8000-000000000001`.
+
+
+## Aprovação f867 recebida
+Mensagem exacta do utilizador: APPROVE: f8670000-0000-4000-8000-000000000001. Autoriza exclusivamente o diff do arquivo acima; não constitui aplicação, activação, homologação, merge ou deploy.
+
+
+# Aprovação necessária — Agent 3
+run_id: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d
+timestamp: 2026-12-14T01:55:43.833Z
+
+## Acção proposta
+M05 · Proposta para homologação isolada. Criar uma vista de leitura dos finalistas pendentes com proprietário sem login e sem bypass de RLS. Validar ownership, privilégios efectivos, isolamento dos dois polos, revogação, matrícula e plano de execução antes da activação. Não autoriza resolver, arquivar, matricular ou publicar em produção.
+
+## Diff
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_finalists_pending.sql
+@@ -0,0 +1,47 @@
++BEGIN;
++SET LOCAL lock_timeout='3s';
++CREATE ROLE klasse_finalists_reader NOLOGIN NOINHERIT NOBYPASSRLS;
++GRANT USAGE ON SCHEMA public TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,ano,ativo,data_inicio,data_fim,arquivado_em)
++ ON public.anos_letivos TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,matricula_id,aluno_id,origem_turma_id,destino_turma_id,
++ origem_session_id,destino_session_id,tipo,status)
++ ON public.matricula_reclassificacoes TO klasse_finalists_reader;
++CREATE POLICY finalist_year_scope_v1 ON public.anos_letivos
++ FOR SELECT TO klasse_finalists_reader
++ USING (escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live());
++CREATE POLICY finalist_pending_scope_v1 ON public.matricula_reclassificacoes
++ FOR SELECT TO klasse_finalists_reader USING (
++   escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
++   AND status='aguardando_destino'
++   AND cc_security.allowed_aluno(escola_id,aluno_id)
++   AND public.klasse_institutional_membership_authority(escola_id) @>
++     jsonb_build_object('membership_role','diretor_pedagogico','school_id',escola_id,
++       'user_id',auth.uid(),'capabilities',jsonb_build_array('students.read','classes.read','grades.read'))
++   AND public.klasse_pedagogical_backend_contract_v1(escola_id) @>
++     jsonb_build_object('version',1,'school_id',escola_id,'actor_id',auth.uid(),
++       'worker',false,'privacy',true,'students',true)
++ );
++CREATE VIEW public.vw_pedagogical_finalists_pending_v1 WITH (security_barrier=true) AS
++ SELECT r.id,r.escola_id,r.matricula_id,r.aluno_id,r.origem_turma_id AS turma_id,
++        r.origem_session_id,r.destino_session_id,r.tipo
++ FROM public.matricula_reclassificacoes r
++ JOIN public.anos_letivos y ON y.escola_id=r.escola_id AND y.id=r.destino_session_id
++ JOIN public.anos_letivos p ON p.escola_id=y.escola_id AND p.id=r.origem_session_id
++ WHERE y.ativo AND y.arquivado_em IS NULL AND y.data_inicio <= (now() AT TIME ZONE 'Africa/Luanda')::date
++   AND NOT EXISTS (SELECT FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND a.ativo AND a.arquivado_em IS NULL AND a.id<>y.id)
++   AND p.id=(SELECT a.id FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND NOT a.ativo AND a.ano<y.ano AND a.data_fim<=y.data_inicio
++     AND a.data_fim<(now() AT TIME ZONE 'Africa/Luanda')::date
++     ORDER BY a.ano DESC,a.id LIMIT 1)
++   AND r.origem_turma_id IS NOT NULL AND r.destino_turma_id IS NOT NULL
++   AND cc_security.allowed_turma(r.escola_id,r.origem_turma_id,p.ano)
++   AND cc_security.allowed_turma(r.escola_id,r.destino_turma_id,y.ano);
++REVOKE ALL ON public.vw_pedagogical_finalists_pending_v1 FROM PUBLIC,anon,authenticated,service_role;
++GRANT SELECT ON public.vw_pedagogical_finalists_pending_v1 TO authenticated;
++GRANT CREATE ON SCHEMA public TO klasse_finalists_reader;
++ALTER VIEW public.vw_pedagogical_finalists_pending_v1 OWNER TO klasse_finalists_reader;
++REVOKE CREATE ON SCHEMA public FROM klasse_finalists_reader;
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+Uma política inadequada pode expor vínculos de matrícula de outra escola ou polo. Verificar as políticas existentes, o papel proprietário sem membros operacionais e os privilégios de execução das funções. Não activar se a sessão sem vínculo obtiver linhas ou se a sessão autorizada receber uma lista vazia indevida.
+
+## Como aprovar
+Commit com mensagem `APPROVE: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d`
+
+## Como rejeitar
+Commit com mensagem `REJECT: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d [motivo]`
+
+## Resultado da aprovação 9fd6d41b-8c53-438d-b0be-7f37c4d0296d
+
+Aprovação recebida do utilizador. No Supabase de homologação, o ensaio transaccional do SQL aprovado falhou com `42501: must be able to SET ROLE "klasse_finalists_reader"`. O catálogo confirmou a ausência do papel e da vista depois do rollback. A auditoria de ACL confirmou também que o proprietário precisa de privilégios específicos para executar as funções usadas pelas políticas.
+
+# Aprovação necessária — Agent 3
+run_id: b75156fb-cd4e-43d1-9838-c0e4ac4295be
+timestamp: 2026-12-14T08:41:24.879Z
+
+## Acção proposta
+Aplicar em homologação o incremento de leitura M05 com transferência de ownership e privilégios limitados do papel da vista. O ensaio no PostgreSQL 17.12 completou o DDL, confirmou SELECT para authenticated, ausência de escrita para authenticated, ausência de leitura para anon e service_role, remoção da permissão de SET ROLE para postgres e zero linhas numa consulta sem sessão válida. O ensaio terminou em rollback. A homologação tem zero sessões e zero registos de finalistas. O teste de isolamento por escola e polo com sessões reais e dados sintéticos continua pendente.
+
+## Diff
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_finalists_pending.sql
+@@ -0,0 +1,56 @@
++BEGIN;
++SET LOCAL lock_timeout='3s';
++CREATE ROLE klasse_finalists_reader NOLOGIN NOINHERIT NOBYPASSRLS;
++GRANT USAGE ON SCHEMA public, auth, cc_security, klasse_private TO klasse_finalists_reader;
++GRANT EXECUTE ON FUNCTION auth.uid(),
++ cc_security.allowed_aluno(uuid,uuid), cc_security.allowed_turma(uuid,uuid,integer),
++ public.current_tenant_escola_id(), public.klasse_auth_session_live(),
++ public.klasse_institutional_membership_authority(uuid),
++ klasse_private.institutional_membership_authority(uuid),
++ public.klasse_pedagogical_backend_contract_v1(uuid)
++ TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,ano,ativo,data_inicio,data_fim,arquivado_em)
++ ON public.anos_letivos TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,matricula_id,aluno_id,origem_turma_id,destino_turma_id,
++ origem_session_id,destino_session_id,tipo,status)
++ ON public.matricula_reclassificacoes TO klasse_finalists_reader;
++CREATE POLICY finalist_year_scope_v1 ON public.anos_letivos
++ FOR SELECT TO klasse_finalists_reader
++ USING (escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live());
++CREATE POLICY finalist_pending_scope_v1 ON public.matricula_reclassificacoes
++ FOR SELECT TO klasse_finalists_reader USING (
++   escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
++   AND status='aguardando_destino'
++   AND cc_security.allowed_aluno(escola_id,aluno_id)
++   AND public.klasse_institutional_membership_authority(escola_id) @>
++     jsonb_build_object('membership_role','diretor_pedagogico','school_id',escola_id,
++       'user_id',auth.uid(),'capabilities',jsonb_build_array('students.read','classes.read','grades.read'))
++   AND public.klasse_pedagogical_backend_contract_v1(escola_id) @>
++     jsonb_build_object('version',1,'school_id',escola_id,'actor_id',auth.uid(),
++       'worker',false,'privacy',true,'students',true)
++ );
++CREATE VIEW public.vw_pedagogical_finalists_pending_v1 WITH (security_barrier=true) AS
++ SELECT r.id,r.escola_id,r.matricula_id,r.aluno_id,r.origem_turma_id AS turma_id,
++        r.origem_session_id,r.destino_session_id,r.tipo
++ FROM public.matricula_reclassificacoes r
++ JOIN public.anos_letivos y ON y.escola_id=r.escola_id AND y.id=r.destino_session_id
++ JOIN public.anos_letivos p ON p.escola_id=y.escola_id AND p.id=r.origem_session_id
++ WHERE y.ativo AND y.arquivado_em IS NULL AND y.data_inicio <= (now() AT TIME ZONE 'Africa/Luanda')::date
++   AND NOT EXISTS (SELECT FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND a.ativo AND a.arquivado_em IS NULL AND a.id<>y.id)
++   AND p.id=(SELECT a.id FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND NOT a.ativo AND a.ano<y.ano AND a.data_fim<=y.data_inicio
++     AND a.data_fim<(now() AT TIME ZONE 'Africa/Luanda')::date
++     ORDER BY a.ano DESC,a.id LIMIT 1)
++   AND r.origem_turma_id IS NOT NULL AND r.destino_turma_id IS NOT NULL
++   AND cc_security.allowed_turma(r.escola_id,r.origem_turma_id,p.ano)
++   AND cc_security.allowed_turma(r.escola_id,r.destino_turma_id,y.ano);
++REVOKE ALL ON public.vw_pedagogical_finalists_pending_v1 FROM PUBLIC,anon,authenticated,service_role;
++GRANT SELECT ON public.vw_pedagogical_finalists_pending_v1 TO authenticated;
++GRANT CREATE ON SCHEMA public TO klasse_finalists_reader;
++GRANT klasse_finalists_reader TO postgres WITH INHERIT FALSE, SET TRUE;
++ALTER VIEW public.vw_pedagogical_finalists_pending_v1 OWNER TO klasse_finalists_reader;
++REVOKE SET OPTION FOR klasse_finalists_reader FROM postgres;
++REVOKE CREATE ON SCHEMA public FROM klasse_finalists_reader;
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+O papel novo recebe acesso a funções de autorização e a colunas específicas das tabelas base. As políticas verificam a sessão, escola, competências e âmbito. O ensaio confirmou a remoção da capacidade temporária de assumir o papel. Validar a leitura positiva, o isolamento e o plano de execução antes de activar o menu.
+
+## Como aprovar
+Commit com mensagem `APPROVE: b75156fb-cd4e-43d1-9838-c0e4ac4295be`
+
+## Como rejeitar
+Commit com mensagem `REJECT: b75156fb-cd4e-43d1-9838-c0e4ac4295be [motivo]`

@@ -87,5 +87,9 @@ test("a revogação reutiliza EXPIRADO e exige estado anterior APROVADO", () => 
   assert.match(staff, /z\.enum\(\["APROVADO", "REJEITADO", "EXPIRADO"\]\)/);
   assert.match(staff, /parsed\.data\.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"/);
   assert.match(staff, /motivo_decisao/);
-  assert.match(staff, /expira_em: parsed\.data\.status === "APROVADO"/);
+  assert.match(staff, /if\(parsed.data.status==="APROVADO"\)/);
+  assert.match(staff, /approve_reviewed_reopening_v1/);
+  assert.match(staff, /p_revision:parsed.data.review_revision/);
+  assert.match(staff, /expira_em: new Date\(\)\.toISOString\(\)/);
+  assert.match(staff, /\.neq\("user_id",auth.user.id\)/);
 });

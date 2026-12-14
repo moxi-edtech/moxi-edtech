@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { track } from '@vercel/analytics'
 
 import type { PricingPlan } from '../../../data/landing'
 import { pricingPlans } from '../../../data/landing'
@@ -99,9 +98,7 @@ function PricingPlanCard({ plan, appUrl, billing }: {
         </div>
       )}
       {premium && students === null ? <button type="button" disabled className={styles.cta}>{plan.cta}</button> : (
-        <a href={planHref} className={styles.cta} onClick={() => track('pricing_click', {
-          section: 'pricing', plan: plan.slug, target: 'cta', billing,
-        })}>{plan.cta}</a>
+        <a href={planHref} className={styles.cta}>{plan.cta}</a>
       )}
       <ul className={styles.features}>
         <li>{plan.capacity.alunos === null ? 'Escala acima de ' + format(PREMIUM_INCLUDED_STUDENTS) + ' alunos' : 'Até ' + format(plan.capacity.alunos) + ' alunos'}</li>

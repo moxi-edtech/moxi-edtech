@@ -1,0 +1,18 @@
+SET ROLE authenticated;
+SET test.school='20000000-0000-0000-0000-000000000001';
+SET test.uid='30000000-0000-0000-0000-000000000010';
+SET test.role='aluno'; SET test.live='yes'; SET test.polo='yes'; SET test.curricular='yes'; SET test.scope='no';
+SELECT public.assert_true((SELECT count(*)=0 FROM public.planos_aula),'student cannot read raw plans');
+SELECT public.assert_true(jsonb_array_length(public.student_lesson_plan_projection(public.current_tenant_escola_id(),'e0000000-0000-0000-0000-000000000001',ARRAY['f0000000-0000-0000-0000-000000000001'::uuid]))=1,'authorized published projection');
+SELECT public.assert_true(NOT ((public.student_lesson_plan_projection(public.current_tenant_escola_id(),'e0000000-0000-0000-0000-000000000001',ARRAY['f0000000-0000-0000-0000-000000000001'::uuid])->0) ? 'anotacoes_alunos_avaliados'),'private columns excluded');
+SET test.curricular='no';
+SELECT public.assert_true(jsonb_array_length(public.student_lesson_plan_projection(public.current_tenant_escola_id(),'e0000000-0000-0000-0000-000000000001',ARRAY['f0000000-0000-0000-0000-000000000001'::uuid]))=0,'curricular exclusion');
+SET test.uid='30000000-0000-0000-0000-000000000011';
+SELECT public.reject($$SELECT public.student_lesson_plan_projection(public.current_tenant_escola_id(),'e0000000-0000-0000-0000-000000000001',ARRAY['f0000000-0000-0000-0000-000000000001'::uuid])$$,'42501');
+SET test.role='professor'; SET test.uid='30000000-0000-0000-0000-000000000002';
+SELECT public.assert_true((SELECT count(*)=0 FROM public.planos_aula),'other teacher cannot read plan');
+SET test.uid='30000000-0000-0000-0000-000000000001';
+SELECT public.assert_true((SELECT count(*)>=1 FROM public.planos_aula),'teacher reads own plan');
+SET test.polo='no';
+SELECT public.assert_true((SELECT count(*)=0 FROM public.planos_aula),'polo restriction');
+RESET ROLE;

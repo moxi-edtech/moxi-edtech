@@ -93,7 +93,13 @@ test("portal do aluno compacta cabeçalho, dashboard e notas sem perder ações"
     read("components/aluno/tabs/TabNotas.tsx"),
     read("app/(portal-aluno)/aluno/AlunoLayoutClient.tsx"),
   ]);
-  assert.match(header, /<details className="group relative">/);
+  assert.match(header, /const menuRef = useRef<HTMLDetailsElement>\(null\)/);
+  assert.match(header, /<details ref=\{menuRef\} className="group relative">/);
+  assert.match(header, /<summary[^>]*aria-label="Menu da conta do aluno"/);
+  assert.match(header, /<ChangePasswordMenuItem onClick=\{\(\) => \{ if \(menuRef\.current\) menuRef\.current\.open = false; setPasswordOpen\(true\); \}\} \/>/);
+  assert.match(header, /<\/details>[\s\S]*?<\/header>[\s\S]*?\{passwordOpen && <ChangePasswordDrawer onClose=\{\(\) => setPasswordOpen\(false\)\} onRestoreFocus=\{\(\) => menuRef\.current\?\.querySelector\("summary"\)\?\.focus\(\)\}/);
+  assert.match(header, /<LockScreenButton/);
+  assert.match(header, /requestSessionConfig\(\)/);
   assert.match(header, /<SignOutButton/);
   assert.match(dashboard, /AcaoRapidaCard dashboardCompact mobileCompact/);
   assert.doesNotMatch(dashboard, /O que precisas de saber hoje|id="school-links"/);

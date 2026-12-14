@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { loadAcademicResults, AcademicResultsReadError, readAcademicResultsAccess, resolveStaffAcademicEnrollment } from "@/lib/aluno/academic-results.server";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -38,6 +40,66 @@ export async function GET(
   const escolaId = await resolveEscolaIdForUser(supabase, user.id, requestedEscolaId);
   if (!escolaId) {
     return NextResponse.json({ ok: false, error: "Escola não identificada." }, { status: 403 });
+  }
+
+  // Academic mode uses the installed private projection. Never fall back to the
+  // operational dossier, student lifecycle, financial enrichment or raw student tables.
+  const query = new URL(request.url).searchParams;
+  // Staff use the exact same grade presentation, with their own live RLS reader.
+  // A grade-only request cannot fall through to the operational/financial dossier.
+  if(query.get("section")==="grades"&&query.get("context")!=="academic"){
+    const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    if(requestedEscolaId!==escolaId||await readAcademicResultsAccess(supabase,escolaId,user.id)!=="staff")return reply({ok:false,error:"Acesso não autorizado."},403);
+    const parsed=z.object({matricula:z.string().uuid(),page:z.coerce.number().int().min(1).max(1000),term:z.coerce.number().int().min(1).max(3).nullable(),year:z.coerce.number().int().min(1900).max(2200).nullable()}).safeParse({matricula:query.get("matricula_id"),page:query.get("page")??1,term:query.get("term"),year:query.get("ano")});
+    if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
+    try{
+      const enrollment=await resolveStaffAcademicEnrollment(supabase,escolaId,alunoId,parsed.data.matricula,parsed.data.year);
+      if(!enrollment)return reply({ok:false,error:"Matrícula não encontrada."},404);
+      const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term,access:"staff"});
+      return reply({ok:true,academicOnly:true,studentId:alunoId,schoolId:escolaId,...results});
+    }catch(error){
+      const status=error instanceof AcademicResultsReadError?error.status:503;
+      return reply({ok:false,error:status===403?"Acesso não autorizado.":"Resultados académicos indisponíveis."},status);
+    }
+  }
+  if (query.get("context") === "academic") {
+    const reply = (body:unknown,status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    if (!requestedEscolaId || requestedEscolaId !== escolaId) return reply({ok:false,error:"Escola não autorizada."},403);
+    const authority = await readInstitutionalAuthority(supabase,escolaId,user.id);
+    if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || authority?.membershipRole !== "diretor_pedagogico" || !authority.capabilities.includes("students.read")) {
+      return reply({ok:false,error:"Acesso não autorizado."},403);
+    }
+    const yearId = query.get("ano_letivo_id");
+    let selectedYear:number|null=null;
+    if (yearId) {
+      if (!z.string().uuid().safeParse(yearId).success) return reply({ok:false,error:"Ano lectivo inválido."},400);
+      const {data:year,error} = await supabase.from("anos_letivos").select("ano").eq("escola_id",escolaId).eq("id",yearId).maybeSingle();
+      if (error || !year || typeof year.ano !== "number") return reply({ok:false,error:"Ano lectivo indisponível."},404);
+      selectedYear=year.ano;
+    }
+    if(!yearId&&query.has("ano")){
+      const parsed=z.coerce.number().int().min(1900).max(2200).safeParse(query.get("ano"));
+      if(!parsed.success)return reply({ok:false,error:"Ano lectivo inválido."},400);
+      selectedYear=parsed.data;
+    }
+    try {
+      const result=await loadAlunoDossierData({supabase,escolaId,alunoId,selectedYear,pedagogical:true});
+      if(!result) return reply({ok:false,error:"Ficha académica não encontrada."},404);
+      if(query.get("section")==="grades"){
+        if(!authority.capabilities.includes("grades.read"))return reply({ok:false,error:"Acesso não autorizado."},403);
+        const parsed=z.object({matricula:z.string().uuid(),page:z.coerce.number().int().min(1).max(1000),term:z.coerce.number().int().min(1).max(3).nullable()}).safeParse({
+          matricula:query.get("matricula_id"),page:query.get("page")??1,term:query.get("term")});
+        if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
+        const enrollment="academicEnrollments" in result?result.academicEnrollments?.find(m=>m.id===parsed.data.matricula):null;
+        if(!enrollment||(selectedYear!==null&&enrollment.year!==selectedYear))return reply({ok:false,error:"Matrícula não encontrada."},404);
+        const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term});
+        return reply({ok:true,academicOnly:true,studentId:alunoId,schoolId:escolaId,...results});
+      }
+      return reply({ok:true,academicOnly:true,aluno:result.aluno,canReadAttendance:authority.capabilities.includes("attendance.read"),canReadGrades:authority.capabilities.includes("grades.read")});
+    } catch (error) {
+      const status=error instanceof DossierReadError||error instanceof AcademicResultsReadError?error.status:503;
+      return reply({ok:false,error:status===403?"Acesso não autorizado.":"Ficha académica temporariamente indisponível."},status);
+    }
   }
 
   const authorization = await requireRoleInSchool({
@@ -91,9 +153,10 @@ export async function GET(
     const canManageBolsaForStudent = !memberError && Boolean(aluno)
       && result.aluno.perfil.escola_id === escolaId
       && canManageBolsa(member?.papel);
+    const canReadGrades=await readAcademicResultsAccess(supabase,escolaId,user.id)==="staff";
     const cicloVida = await carregarCicloVidaAluno(supabase, escolaId, alunoId).catch(() => null);
     return NextResponse.json(
-      { ok: true, ...result, canEditNome, canManageBolsa: canManageBolsaForStudent, cicloVida, cicloVidaIndisponivel: cicloVida === null },
+      { ok: true, ...result, canReadGrades, canEditNome, canManageBolsa: canManageBolsaForStudent, cicloVida, cicloVidaIndisponivel: cicloVida === null },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
   } catch (error) {

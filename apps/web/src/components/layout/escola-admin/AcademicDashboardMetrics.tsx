@@ -6,8 +6,8 @@ type MetricKey=keyof AcademicCounts;
 export type AcademicMetricLinks=Partial<Record<MetricKey,string>>;
 export default function AcademicDashboardMetrics({counts,links,scope,scoped=false}:{counts:AcademicCounts|null;links:AcademicMetricLinks;scope:string;scoped?:boolean}){
  const items=[
-  {key:"turmas",label:"Turmas",icon:UsersRound,description:scoped?"Turmas activas no âmbito autorizado":"Em operação este ano"},
   {key:"alunos",label:"Alunos",icon:Users,description:scoped?"Alunos com matrícula activa":"Matrículas confirmadas"},
+  {key:"turmas",label:"Turmas",icon:UsersRound,description:scoped?"Turmas activas no âmbito autorizado":"Em operação este ano"},
   {key:"professores",label:"Professores",icon:UserCheck,description:scoped?"Docentes atribuídos às turmas autorizadas":"Corpo docente activo"},
   {key:"avaliacoes",label:"Registos de notas",icon:ClipboardCheck,description:"Registos do ano lectivo activo"},
  ] as const;

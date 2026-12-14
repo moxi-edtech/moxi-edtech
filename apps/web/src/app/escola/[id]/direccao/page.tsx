@@ -1,4 +1,19 @@
+import { readTransitionYears } from "@/lib/institutional-access/academic-transition.server";
+import TransitionReview from "@/components/institutional-access/TransitionReview";
+import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
+import { canRegisterPedagogicalTeacher } from "@/lib/institutional-access/teacher-registration-release.server";
+import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
+import ClassesListClient from "@/components/secretaria/ClassesListClient";
+import ClasseDetailClient from "@/components/secretaria/ClasseDetailClient";
 import Link from "next/link";
+import AcademicArchiveHub from "@/components/academico/AcademicArchiveHub";
+import { canUsePedagogicalArchive } from "@/lib/institutional-access/archive-release.server";
+import CalendarSettingsPage from "@/app/escola/[id]/(portal)/admin/configuracoes/calendario/page";
+import { canUsePedagogicalCalendarSettings } from "@/lib/institutional-access/calendar-settings-release.server";
+import type { DirectorArea } from "@/lib/institutional-access/director-routes";
+import NextYearClassPlan from "@/components/escola-admin/NextYearClassPlan";
+import OperacoesAcademicasPage from "@/app/secretaria/(portal-secretaria)/operacoes-academicas/page";
+import OccupancyPage from "@/app/secretaria/(portal-secretaria)/turmas/ocupacao/page";
 import CurriculumConfigurationWorkspace from "@/components/escola/settings/CurriculumConfigurationWorkspace";
 import PlanosAulaReviewPanel from "@/components/layout/operacoes/PlanosAulaReviewPanel";
 import AcademicClosingReadinessWorkspace from "@/components/academico/AcademicClosingReadinessWorkspace";
@@ -27,7 +42,7 @@ import ProvasPortalPage from "@/components/provas/ProvasPortalPage";
 import DirectorCurriculumWorkspace from "@/components/institutional-access/DirectorCurriculumWorkspace";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import AppShell from "@/components/layout/klasse/AppShell";
-import AlunoPerfilPage from "@/components/aluno/AlunoPerfilPage";
+import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
 import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
@@ -36,7 +51,7 @@ import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalN
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; ano_letivo_id?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; classe?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -60,15 +75,46 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const allowed = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
     ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
   const canManage = allowed?.data === true && !allowed.error;
+  const courseInstallAllowed=await canUsePedagogicalCourseInstallScope(db,authority,escolaId);
+  const canOpenCurriculum=canManage||courseInstallAllowed;
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
+  const calendarSettingsAllowed=await canUsePedagogicalCalendarSettings(db,authority,escolaId);
+  const availableAreas=new Set<DirectorArea>(calendarSettingsAllowed?["configuracao-calendario"]:[]);
+  const archiveAllowed=await canUsePedagogicalArchive(db,authority,escolaId);
+  if(courseInstallAllowed)availableAreas.add("oferta");
+  if(archiveAllowed)availableAreas.add("arquivo");
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
-  const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&(await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null))?.students===true;
+  const contract=exactPedagogical && (authority.capabilities.includes("students.read") || authority.capabilities.includes("documents.academic.read"))
+    ? await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null) : null;
+  const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&contract?.students===true;
+  const reviewAllowed=academicSearch&&canAccessDirectorArea(authority,"historicos");
+  const annualAllowed=canAccessDirectorArea(authority,"virada");
+  const years=reviewAllowed||annualAllowed ? await readTransitionYears(db,escolaId,reviewAllowed) : null;
+  if(annualAllowed && years?.expired)availableAreas.add("virada");
+  if(contract?.privacy && contract.documentJobsYear && canAccessDirectorArea(authority,"documentos")){
+    availableAreas.add("declaracoes");
+    availableAreas.add("exportacoes");
+  }
+  if(reviewAllowed && years?.previous){
+    availableAreas.add("historicos");
+    availableAreas.add("pos-virada");
+    if(process.env.KLASSE_PEDAGOGICAL_FINALISTS_READ_ENABLED==="true")availableAreas.add("finalistas");
+  }
+  const reviewArea=query.area==="historicos"||query.area==="finalistas"||query.area==="pos-virada"?query.area:null;
+  if((reviewArea || query.area==="virada" || query.area==="declaracoes" || query.area==="exportacoes") &&
+     !availableAreas.has(query.area as DirectorArea))notFound();
   const showStudent=query.area==="alunos";
+  const classDetailId=typeof query.classe==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.classe)?query.classe:null;
+  if(query.area==="classes"&&query.classe!==undefined&&!classDetailId)notFound();
   const studentId=typeof query.aluno==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.aluno)?query.aluno:null;
   if(showStudent&&query.aluno!==undefined&&!studentId)notFound();
   const studentState=academicAlunoListState(query);
   if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
+  if(query.area==="configuracao-calendario"&&!calendarSettingsAllowed)notFound();
+  if(query.area==="oferta"&&!courseInstallAllowed)notFound();
+  if(query.area==="classes"&&!exactPedagogical)notFound();
+  if(query.area==="arquivo"&&!archiveAllowed)notFound();
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
   if(showExams&&!canReview)notFound();
@@ -82,23 +128,34 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showTimetables=query.area==="horarios";
   if(showTimetables&&!canReadTimetables)notFound();
   const showClasses=query.area==="turmas";
+  const classStatus=showClasses&&query.status==="pendente"?"pendente":"ativo";
   const showTeachers=query.area==="professores";
+  const teacherRegistrationAllowed=showTeachers&&await canRegisterPedagogicalTeacher(db,authority,escolaId);
   const showAttendance=query.area==="frequencia";
   const showAssignments=query.area==="docencia"||showClasses||showTeachers||showTimetables||showAttendance;
   const showCalendar=query.area==="calendario";
   if(showCalendar&&(!exactPedagogical||!canAccessDirectorArea(authority,"calendario")))notFound();
   const showDashboard=exactPedagogical&&(query.area===undefined||query.area==="dashboard");
-  if(exactPedagogical&&query.area==="curriculo"&&!canManage)notFound();
+  if(exactPedagogical&&query.area==="curriculo"&&!canOpenCurriculum)notFound();
   if(showAssignments&&!canAssign)notFound();
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
+  const classYear = query.area==="classes" && classDetailId
+    ? await db.from("anos_letivos").select("id").eq("escola_id",escolaId)
+        .eq("ativo",true).is("arquivado_em",null).limit(2).maybeSingle()
+    : null;
+  const publishedClass = classDetailId && classYear?.data && !classYear.error
+    ? await db.from("curso_curriculos").select("id,curso_id,ano_letivo_id")
+        .eq("escola_id",escolaId).eq("classe_id",classDetailId)
+        .eq("ano_letivo_id",classYear.data.id).eq("status","published").maybeSingle()
+    : null;
   const rosterPage=typeof query.turma_page==="string"&&/^\d{1,3}$/.test(query.turma_page)?Math.min(500,Math.max(1,Number(query.turma_page))):1;
   const rosterPaged=showClasses||showTimetables;
   const rosterSize=rosterPaged?20:200;
   const requestedClass=typeof query.turma==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.turma);
   const assignmentClasses=assignmentYear?.data ? await (()=>{
-    let rows=db.from("turmas").select("id,nome,sala,capacidade_maxima,updated_at,turno,turma_codigo,curso_id,classe_id").eq("escola_id",escolaId).eq("session_id",assignmentYear.data.id).eq("ano_letivo_id",assignmentYear.data.id).eq("status_validacao","ativo").eq("status_fecho","ABERTO").order("nome").order("id");
+    let rows=db.from("turmas").select("id,nome,sala,capacidade_maxima,updated_at,turno,turma_codigo,curso_id,classe_id").eq("escola_id",escolaId).eq("session_id",assignmentYear.data.id).eq("ano_letivo_id",assignmentYear.data.id).eq("status_validacao",classStatus).eq("status_fecho","ABERTO").order("nome").order("id");
     if(typeof query.turma==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.turma))rows=rows.eq("id",query.turma);
     else if(!showTeachers&&typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
     else if(showTeachers&&typeof query.turma_q==="string"&&query.turma_q.trim())rows=rows.ilike("nome",gradeNamePattern(query.turma_q.trim().slice(0,80)));
@@ -174,11 +231,15 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
   const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
-  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canManage):items;
+  const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
-        {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
-        {query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
+        {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")} canRegister={teacherRegistrationAllowed}/>}
+        {reviewArea && years?.previous ? <TransitionReview db={db} school={escolaId} previous={years.previous} current={years.current.id} area={reviewArea} page={query.page} finalists={availableAreas.has("finalistas")}/>
+        :query.area==="virada"?<AcademicClosingWorkspace key={escolaId+":annual"} schoolId={escolaId} embedded academicOnly annualOnly/>
+        :query.area==="declaracoes"||query.area==="exportacoes"?<DocumentosOficiaisBatchClient key={escolaId+":"+query.area} schoolId={escolaId} embedded academicOnly declarationsOnly={query.area==="declaracoes"} downloadsOnly={query.area==="exportacoes"} canIssue={query.area==="declaracoes"&&authority.capabilities.includes("documents.academic.issue")}/>
+        :query.area==="arquivo"?<AcademicArchiveHub key={authority.userId+":"+escolaId} schoolId={escolaId} academicOnly/>:query.area==="configuracao-calendario"?<CalendarSettingsPage key={authority.userId+":"+escolaId} params={Promise.resolve({id:escolaId})} academicOnly/>:query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
+        :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>
@@ -186,22 +247,29 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
-        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
+        :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>
+        :query.area==="classes"?classDetailId?<div className="space-y-3">
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline" href={pedagogicalActiveHref(escolaId,"classes")}>Voltar às classes</Link>
+          {publishedClass?.data?.curso_id && !publishedClass.error && classYear?.data
+            ? <ClasseDetailClient key={escolaId+":"+classDetailId+":"+publishedClass.data.id} classeId={classDetailId} published={{school:escolaId,course:publishedClass.data.curso_id,year:classYear.data.id,curriculum:publishedClass.data.id}}/>
+            : <p role="status">{!publishedClass||publishedClass.error?"Não foi possível confirmar o currículo da classe.":"Sem currículo publicado disponível para esta classe no ano activo."}</p>}
+        </div>:<ClassesListClient operations editHref={canManage&&canUsePedagogicalClassDefinitions(authority)?pedagogicalActiveHref(escolaId,"curriculo"):undefined}/>
+        :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId+":"+(canManage?"manage":"install")} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={courseInstallAllowed} installationOnly={!canManage} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>
           <p className="text-sm text-muted-foreground">A consulta académica de alunos está temporariamente indisponível.</p>
           <Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center font-semibold text-klasse-green underline">Tentar novamente</Link>
-        </section> : studentId ? <div className="space-y-4"><Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline">Voltar aos alunos</Link><AlunoPerfilPage key={studentId} escolaId={escolaId} alunoId={studentId} role="admin" embedded/></div>
-        : <AlunosListClient key={authority.userId+":"+escolaId+":"+JSON.stringify(studentState)} escolaId={escolaId} academicOnly embedded academicState={studentState}
+        </section> : studentId ? <div className="space-y-4"><Link href={academicAlunoListHref(escolaId,studentState)} className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline">Voltar aos alunos</Link><BalcaoWorkspace key={studentId} open academicOnly variant="page" userScope={authority.userId} escolaId={escolaId} aluno={{id:studentId,label:"Aluno"}} academicYearId={studentState.yearId||undefined}/></div>
+        : <AlunosListClient key={authority.userId+":"+escolaId+":"+JSON.stringify(studentState)} escolaId={escolaId} academicOnly embedded academicUserScope={authority.userId} academicState={studentState}
           academicYears={(studentYears?.data??[]).flatMap(y=>typeof y.ano==="number"?[{id:y.id,ano:y.ano}]:[])}
           academicFilterError={Boolean(studentYears?.error||studentTurmas?.error||(studentTurmas?.data?.length??0)>50)}
           initialTurmas={(studentTurmas?.error?[]:studentTurmas?.data??[]).slice(0,50).map(t=>({
             id:t.id,nome:t.nome??"Turma",turma_codigo:t.turma_codigo,ano_letivo:t.ano_letivo,
             classe_id:t.classe_id,turno:t.turno,classe_nome:(Array.isArray(t.classes)?t.classes[0]:t.classes)?.nome??null,
-          }))}/> : showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} canReadStudents={academicSearch} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={rosterRows.map(t=>({id:t.id,nome:t.nome??"Turma",sala:t.sala??null,capacity:t.capacidade_maxima??null,updatedAt:t.updated_at??null,courseId:t.curso_id,gradeId:t.classe_id,turno:t.turno,turma_codigo:t.turma_codigo,classe:rosterNames?.[0].data?.find(c=>c.id===t.classe_id)??null,curso:rosterNames?.[1].data?.find(c=>c.id===t.curso_id)??null,horario_status:showTimetables?rosterStatus(t.id):undefined}))} rosterPage={rosterPage} rosterHasMore={(assignmentClasses.data?.length??0)>rosterSize&&rosterPage<500} selected={selectedClass??""} teacherQuery={typeof query.q==="string"?query.q:""} teacherPage={typeof query.page==="string"?query.page:""} classQuery={showTeachers?(typeof query.turma_q==="string"?query.turma_q:""):(typeof query.q==="string"?query.q:"")} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showAttendance?"frequencia":showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canReadTimetables={canReadTimetables} canManageCurriculum={canManage} canCloseAttendance={authority.capabilities.includes("academic.close")} assignmentPermissions={{assign:authority.capabilities.includes("teachers.assign"),replace:authority.capabilities.includes("teachers.replace"),remove:authority.capabilities.includes("teachers.remove"),regime:authority.capabilities.includes("teachers.regime.manage")}} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={!rosterPaged&&(assignmentClasses.data?.length??0)>rosterSize} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata,canCreate:canManage}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
+          }))}/> : showDashboard ? <DirectorAcademicDashboard db={db} schoolId={escolaId} authority={authority} canManage={canManage} canReadStudents={academicSearch} schoolName={school.error?null:school.data?.nome??null}/> : showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={rosterRows.map(t=>({id:t.id,nome:t.nome??"Turma",sala:t.sala??null,capacity:t.capacidade_maxima??null,updatedAt:t.updated_at??null,courseId:t.curso_id,gradeId:t.classe_id,turno:t.turno,turma_codigo:t.turma_codigo,classe:rosterNames?.[0].data?.find(c=>c.id===t.classe_id)??null,curso:rosterNames?.[1].data?.find(c=>c.id===t.curso_id)??null,horario_status:showTimetables?rosterStatus(t.id):undefined}))} classStatus={classStatus} rosterPage={rosterPage} rosterHasMore={(assignmentClasses.data?.length??0)>rosterSize&&rosterPage<500} selected={selectedClass??""} teacherQuery={typeof query.q==="string"?query.q:""} teacherPage={typeof query.page==="string"?query.page:""} classQuery={showTeachers?(typeof query.turma_q==="string"?query.turma_q:""):(typeof query.q==="string"?query.q:"")} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showAttendance?"frequencia":showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canReadTimetables={canReadTimetables} canManageCurriculum={canManage} canCloseAttendance={authority.capabilities.includes("academic.close")} assignmentPermissions={{assign:authority.capabilities.includes("teachers.assign"),replace:authority.capabilities.includes("teachers.replace"),remove:authority.capabilities.includes("teachers.remove"),regime:authority.capabilities.includes("teachers.regime.manage")}} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={!rosterPaged&&(assignmentClasses.data?.length??0)>rosterSize} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata,canCreate:canManage}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : showGrades ? ((query.turma_id!==undefined||query.avaliacao_id!==undefined||query.trimestre!==undefined)
           ? <ActivityPautaPreview escolaParam={escolaId} search={query} portalBase="admin"/>
           : <GradeOverview escolaParam={escolaId} search={query} portalBase="admin"/>)
-          : showCalendar ? <SchoolCalendarAgenda key={authority.userId+":"+escolaId} schoolId={escolaId} readOnly embedded/>
+          : showCalendar ? <SchoolCalendarAgenda key={authority.userId+":"+escolaId} schoolId={escolaId} readOnly={!authority.capabilities.includes("calendar.manage")} embedded/>
           : showReopening ? <NotasReaberturaPanel escolaId={escolaId} userId={authority.userId}/>
           : showExams ? <ProvasPortalPage escolaParam={escolaId} portal="admin"/> : canManage && data && !data.some(r=>r.error) ? <DirectorCurriculumWorkspace schoolId={escolaId}
           years={(data[0].data??[]).flatMap(y=>typeof y.ano==="number"?[{id:y.id,ano:y.ano}]:[])}

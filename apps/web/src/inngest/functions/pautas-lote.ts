@@ -1,5 +1,5 @@
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
-import { createClient } from "@supabase/supabase-js"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { createHash } from "crypto"
 import archiver from "archiver"
 import fs from "fs"
@@ -18,6 +18,7 @@ type PautaLoteTipo = "trimestral" | "anual" | "boletim_trimestral" | "certificad
 type PautasLoteEventData = {
   job_id: string
   actor_id?: string
+  executor_access_token?: string
   escola_id: string
   turma_ids: string[]
   tipo: PautaLoteTipo
@@ -42,21 +43,49 @@ const getSupabaseAdmin = () => {
 
 export const pautasLote = inngest.createFunction(
   { id: "pautas-lote", concurrency: [{ limit: 2 }, { limit: 1, key: "event.data.job_id" }], triggers: [{ event: "docs/pautas-lote.requested" }] },
-  async ({ event, step }) => {
+  async ({ event, step, runId }) => {
     const supabase = getSupabaseAdmin()
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
 
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
     const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
+    let actorClient:SupabaseClient<Database>|undefined
+    let mayWriteFailure=false
+    const verifyActorClass=async(turmaId:string)=>{
+      if(!actorClient)return
+      const {data,error}=await (actorClient as any).rpc("klasse_pedagogical_document_verify_v1",{p_school:escola_id,p_job:job_id,p_turma:turmaId})
+      if(error||data!==true)throw new Error("DOCUMENT_ACTOR_SCOPE_REVOKED")
+    }
 
+    // Use the existing FAILED terminal contract for cancelled batches. Never
+    // revoke an official artifact already committed by its canonical writer.
+    const finishRequestedCancellation = async () => {
+      const { data, error } = await (supabase as any).rpc("pautas_lote_cancel_v1", {
+        p_job_id: job_id, p_escola_id: escola_id, p_request: false,
+      })
+      if (error) throw error
+      return data?.status === "CANCELLED"
+    }
+    const finishItem = async (turmaId: string, success: boolean, pdfPath: string | null, checksum: string | null, message: string | null) => {
+      const { data, error } = await (supabase as any).rpc("pautas_lote_finish_item_v1", {
+        p_job_id: job_id, p_escola_id: escola_id, p_turma_id: turmaId, p_run: runId,
+        p_success: success, p_pdf_path: pdfPath, p_checksum: checksum,
+        p_expires_at: success ? new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString() : null,
+        p_error: message,
+      })
+      if (error) throw error
+      return data === true
+    }
+
+    let scopeVerified = false
     try {
       // The attestation is metadata only; the existing worker keeps its legacy
       // contract when the optional schema has not been installed.
       const { readPedagogicalBackendContract } = await import("@/lib/institutional-access/backend-contract.server")
       const backend = await readPedagogicalBackendContract(supabase, escola_id, null, true)
       const jobQuery = backend.documentJobsYear
-        ? supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,ano_letivo_id")
-        : supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by");
+        ? supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,ano_letivo_id,idempotency_key,periodo_letivo_id")
+        : supabase.from("pautas_lote_jobs").select("id,status,cancel_requested_at,escola_id,tipo,created_by,idempotency_key,periodo_letivo_id");
       const { data: currentJob } = await jobQuery
         .eq("id", job_id)
         .maybeSingle()
@@ -65,15 +94,36 @@ export const pautasLote = inngest.createFunction(
       if (currentJob.escola_id !== escola_id || currentJob.tipo !== tipo) {
         throw new Error("Lote fora do âmbito autorizado")
       }
+      const pedagogical=currentJob.idempotency_key?.startsWith("pedagogical-doc-v1:")===true
+      if(!pedagogical)mayWriteFailure=true
+      if(pedagogical){
+        mayWriteFailure=false
+        const token=event.data.executor_access_token
+        const url=(process.env.SUPABASE_URL??process.env.NEXT_PUBLIC_SUPABASE_URL??"").trim()
+        const key=(process.env.SUPABASE_ANON_KEY??process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY??"").trim()
+        if(!token||!url||!key||!["trimestral","anual","boletim_trimestral","certificado"].includes(tipo))throw new Error("DOCUMENT_ACTOR_REQUIRED")
+        actorClient=createClient<Database>(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}})
+        const {data,error}=await actorClient.auth.getUser(token)
+        if(error||!data.user||data.user.id!==currentJob.created_by||data.user.id!==event.data.actor_id)
+          throw new Error("DOCUMENT_ACTOR_MISMATCH")
+        if((currentJob.periodo_letivo_id??null)!==(periodo_letivo_id??null))throw new Error("DOCUMENT_PERIOD_IMMUTABLE")
+        if((tipo==="trimestral"||tipo==="anual")&&!officialBatch)throw new Error("DOCUMENT_CANONICAL_CUTOVER_REQUIRED")
+        if(currentJob.status!=="PROCESSING")return {ok:true,skipped:true}
+      }
       const scopedYear = backend.documentJobsYear && "ano_letivo_id" in currentJob &&
         typeof currentJob.ano_letivo_id === "string" ? currentJob.ano_letivo_id : null
       // Mesmo usando service_role, confirmar os itens autorizados na escola do job.
       // Consultas agrupadas, não uma consulta extra por turma.
       const { data: registered, error: registeredError } = await supabase
-        .from("pautas_lote_itens").select("turma_id").eq("job_id", job_id)
+        .from("pautas_lote_itens").select("turma_id,status").eq("job_id", job_id)
       const permitted = new Set((registered ?? []).map(item => item.turma_id))
       if (registeredError || turma_ids.some(id => !permitted.has(id))) {
         throw new Error("Turmas não autorizadas neste lote")
+      }
+      if(pedagogical && (turma_ids.length===0 || turma_ids.length>1000 ||
+        new Set(turma_ids).size!==turma_ids.length ||
+        (registered??[]).some(item=>["QUEUED","PROCESSING"].includes(item.status)&&!turma_ids.includes(item.turma_id)))){
+        throw new Error("DOCUMENT_DISPATCH_INCOMPLETE")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
         .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
@@ -85,16 +135,20 @@ export const pautasLote = inngest.createFunction(
         turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
         throw new Error("Turmas fora do ano lectivo do lote")
       }
+      if(pedagogical){
+        if(!scopedYear)throw new Error("DOCUMENT_ACADEMIC_YEAR_REQUIRED")
+        if(!currentJob.cancel_requested_at)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+        mayWriteFailure=true
+      }
+      scopeVerified = true
       if (currentJob.cancel_requested_at) {
-        await supabase.from("pautas_lote_jobs").update({ status: "FAILED", error_message: "Cancelado pelo usuário" }).eq("id", job_id)
-        return { ok: false }
+        const cancelled = await finishRequestedCancellation()
+        return { ok: false, cancelled, processing: !cancelled }
       }
 
-      if (currentJob.status !== "PROCESSING") {
-        // Official reprocessing is dispatched only after the existing API starts the job.
-        if (officialBatch) return { ok: false, skipped: true }
-        await supabase.from("pautas_lote_jobs").update({ status: "PROCESSING", error_message: null }).eq("id", job_id)
-      }
+      // Only the human-facing start/reprocess API may open a job. Old events
+      // must never resurrect a terminal cancelled batch.
+      if (currentJob.status !== "PROCESSING") return { ok: false, skipped: true }
 
       const periodoContext = await step.run("resolve-periodo", async () => {
         if (tipo === "trimestral") {
@@ -160,15 +214,16 @@ export const pautasLote = inngest.createFunction(
         turma_ids.map((turmaId) =>
           step.run(`turma-${turmaId}`, async () => {
             let pdfPath = ""
-            let currentRetryCount = 0
+            let claimed = false
             try {
-              const { data: item } = await supabase
-                .from("pautas_lote_itens")
-                .upsert({ job_id, turma_id: turmaId, status: "PROCESSING" }, { onConflict: "job_id,turma_id" })
-                .select("id,retry_count")
-                .maybeSingle()
-              if (!item?.id) throw new Error("Falha ao iniciar item")
-              currentRetryCount = item.retry_count ?? 0
+              await verifyActorClass(turmaId)
+              const { data: item, error: claimError } = await (supabase as any).rpc("pautas_lote_claim_item_v1", {
+                p_job_id: job_id, p_escola_id: escola_id, p_turma_id: turmaId, p_tipo: tipo, p_run: runId,
+              })
+              if (claimError) throw claimError
+              if (item?.status === "BUSY") return { turmaId, ok: false, deferred: true as const }
+              if (item?.status !== "CLAIMED") return { turmaId, ok: false, skipped: true as const }
+              claimed = true
 
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
@@ -184,7 +239,7 @@ export const pautasLote = inngest.createFunction(
                 }
                 const { publishBatchPauta } = await import("@/lib/pedagogico/pauta-lote-publication")
                 const official = await publishBatchPauta({supabase, jobId: job_id, escolaId: escola_id, turmaId,
-                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id})
+                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id,authorityClient:actorClient})
                 pdfBuffer = official.pdf
                 pdfPath = official.path
                 filePrefix = tipo === "anual" ? "pauta_anual" : "pauta_geral"
@@ -203,10 +258,10 @@ export const pautasLote = inngest.createFunction(
                 })
                 filePrefix = tipo
               } else if (tipo === "boletim_trimestral") {
-                pdfBuffer = await renderBoletimPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id })
+                pdfBuffer = await renderBoletimPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id,emissionClient:actorClient })
                 filePrefix = "boletim"
               } else {
-                pdfBuffer = await renderCertificadoPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id })
+                pdfBuffer = await renderCertificadoPdfBuffer({ supabase, escolaId: escola_id, turmaId, jobId: job_id,emissionClient:actorClient })
                 filePrefix = "certificado"
               }
 
@@ -221,28 +276,22 @@ export const pautasLote = inngest.createFunction(
                 if (uploadError) throw new Error(uploadError.message)
               }
 
-              await supabase.from("pautas_lote_itens").update({
-                status: "SUCCESS",
-                pdf_path: pdfPath,
-                checksum_sha256: checksum,
-                artifact_expires_at: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString(),
-                error_message: null,
-              }).eq("job_id", job_id).eq("turma_id", turmaId)
-
-              await supabase.rpc("increment_pautas_lote_job", { p_job_id: job_id, p_success: true, p_failed: false })
+              if (!await finishItem(turmaId, true, pdfPath, checksum, null)) {
+                return { turmaId, ok: false, skipped: true as const }
+              }
               return { turmaId, ok: true, pdfPath, checksum, nominalRows }
             } catch (err) {
               // Another execution owns this exact item. Do not mark its
               // claim or the job failed; its owner will reconcile the ZIP.
               if (officialBatch && err && typeof err === "object" && "message" in err &&
                 err.message === "DOCUMENT_BATCH_ITEM_IN_PROGRESS") return { turmaId, ok: false, deferred: true as const }
-              const message = err instanceof Error && err.message.startsWith("DOCUMENT_BATCH_") ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
-              await supabase.from("pautas_lote_itens").update({
-                status: "FAILED",
-                error_message: message,
-                retry_count: currentRetryCount + 1,
-              }).eq("job_id", job_id).eq("turma_id", turmaId)
-              await supabase.rpc("increment_pautas_lote_job", { p_job_id: job_id, p_success: false, p_failed: true })
+              const { code, isDomainError } = classifyBatchFailure(err)
+              console.error("[documents-batch] item generation failed", { jobId: job_id, turmaId, tipo, code, officialBatch })
+              const message = isDomainError ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
+              if (!claimed) throw err
+              if (!await finishItem(turmaId, false, null, null, message)) {
+                return { turmaId, ok: false, skipped: true as const }
+              }
               return { turmaId, ok: false, error: message }
             }
           })
@@ -293,10 +342,11 @@ export const pautasLote = inngest.createFunction(
         .select("turma_id,status,pdf_path,checksum_sha256")
         .eq("job_id", job_id)
       if (stateError || !allItems) throw new Error("Falha ao reconciliar o lote")
-      if (officialBatch && results.some(item => "deferred" in item && item.deferred)) {
+      if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
+      if (results.some(item => "deferred" in item && item.deferred)) {
         return { ok: false, processing: true }
       }
-      if (officialBatch && allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
+      if (allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
         return { ok: false, processing: true }
       }
       const metrics = progressoLote(allItems)
@@ -327,13 +377,15 @@ export const pautasLote = inngest.createFunction(
       }
 
       if (successItems.length === 0) {
-        await supabase.from("pautas_lote_jobs").update({
+        const { data: failed, error: emptyError } = await supabase.from("pautas_lote_jobs").update({
           status: "FAILED",
           error_message: "Nenhum ficheiro válido gerado",
           processed: metrics.processed,
           success_count: 0,
           failed_count: failedItems.length,
-        }).eq("id", job_id)
+        }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null).select("id").maybeSingle()
+        if (emptyError) throw emptyError
+        if (!failed) await finishRequestedCancellation()
         return { ok: false }
       }
 
@@ -409,6 +461,9 @@ export const pautasLote = inngest.createFunction(
       }
 
       const zipChecksum = createHash("sha256").update(zipBuffer).digest("hex")
+      // Revalidate after rendering/packing as well; a revoked actor cannot
+      // publish the final protected artifact from an earlier successful step.
+      if(pedagogical)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
       const zipPath = `${escola_id}/${job_id}/documentos_oficiais_${tipo}.zip`
       const manifestPath = `${escola_id}/${job_id}/manifest.json`
 
@@ -424,7 +479,7 @@ export const pautasLote = inngest.createFunction(
       })
       if (manifestUploadError) throw new Error(manifestUploadError.message)
 
-      await supabase.from("pautas_lote_jobs").update({
+      const { data: completed, error: completionError } = await supabase.from("pautas_lote_jobs").update({
         status: statusFinalLote(successItems.length),
         error_message: parcialLote(successItems.length, failedItems.length) ? "Lote parcial: consulte as turmas que falharam" : null,
         zip_path: zipPath,
@@ -433,17 +488,37 @@ export const pautasLote = inngest.createFunction(
         processed: metrics.processed,
         success_count: successItems.length,
         failed_count: failedItems.length,
-      }).eq("id", job_id)
+      }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null).select("id").maybeSingle()
+      if (completionError) throw completionError
+      if (!completed) {
+        const cancelled = await finishRequestedCancellation()
+        return { ok: false, cancelled, skipped: !cancelled }
+      }
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {
-      await supabase.from("pautas_lote_jobs").update({
-        status: "FAILED", error_message: "Não foi possível concluir o lote",
-      }).eq("id", job_id)
+      if (scopeVerified && mayWriteFailure) {
+        if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
+        const { error: failError } = await supabase.from("pautas_lote_jobs").update({
+          status: "FAILED", error_message: "Não foi possível concluir o lote",
+        }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null)
+        if (failError) console.error("[documents-batch] failure state update failed", { jobId: job_id, code: failError.code })
+      }
       throw new Error("Não foi possível concluir o lote")
     }
   }
 )
+
+// Do not include exception details, document contents, names, or secrets in logs.
+export function classifyBatchFailure(err: unknown): { code: string; isDomainError: boolean } {
+  const message = err && typeof err === "object" && "message" in err ? err.message : null
+  const rawCode = err && typeof err === "object" && "code" in err ? err.code : null
+  const domainCode = typeof message === "string" && /^(DOCUMENT_BATCH_[A-Z_]{1,80}|PAUTA_SOURCE_CHANGED|ACADEMIC_PUBLICATION_FILE_MISSING|LEGACY_PAUTA_PUBLICATION_DISABLED)$/.test(message) ? message : null
+  return {
+    code: domainCode ?? (typeof rawCode === "string" && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : "UNCLASSIFIED"),
+    isDomainError: Boolean(domainCode?.startsWith("DOCUMENT_BATCH_")),
+  }
+}
 
 export function resolveDocumentoTipoForLote(tipo: PautaLoteTipo) {
   if (tipo === "trimestral") return "pauta_trimestral"

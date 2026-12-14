@@ -138,6 +138,7 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
           <p className="font-bold text-klasse-green dark:text-klasse-green-300 text-xs uppercase tracking-wide">Credenciais geradas</p>
           <p className="text-foreground">Email: <span className="font-mono font-semibold">{creds.email}</span></p>
           <p className="text-foreground">Senha: <span className="font-mono font-semibold">{creds.senha}</span></p>
+          <p className="text-xs text-muted-foreground">Copie agora. A credencial fica visível por até cinco minutos.</p>
         </div>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground flex-shrink-0">
           <X size={14} />
@@ -187,7 +188,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   }[]>([])
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
   const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
-  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string } | null>(null)
+  const [resetTarget, setResetTarget] = useState<Professor | null>(null)
+  const [resettingTeacher, setResettingTeacher] = useState(false)
+  const resetFlight = useRef(false)
+  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string; accepted: boolean } | null>(null)
   const courseSelectRef = useRef<HTMLSelectElement>(null)
   const focusAssignmentRef = useRef(false)
 
@@ -270,7 +274,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
         : atribuicaoFilter === "com" ? hasAtrib : !hasAtrib
-      const cs = (p.compliance_status ?? "OK").toUpperCase()
+      const cs = (p.compliance_status ?? "UNAVAILABLE").toUpperCase()
       const matchCompliance =
         complianceFilter === "todos" ? true
         : complianceFilter === "ok" ? cs === "OK"
@@ -311,7 +315,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
     if (!lastCredentials) return
-    const t = setTimeout(() => setLastCredentials(null), 15000)
+    const t = setTimeout(() => setLastCredentials(null), 300000)
     return () => clearTimeout(t)
   }, [lastCredentials])
 
@@ -688,30 +692,45 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setEditSaving(false) }
   }
 
-  const handleResendInvite = async (email: string) => {
+  const handleResendInvite = async (prof: Professor) => {
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Convite reenviado.", "success")
+      showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
   }
 
-  const handleResetPassword = async (prof: Professor) => {
+  const handleResetPassword = (prof: Professor) => {
+    if (!resetFlight.current) setResetTarget(prof)
+  }
+
+  const confirmTeacherPasswordReset = async () => {
+    const prof = resetTarget
+    if (!prof || resetFlight.current) return
+    resetFlight.current = true
+    setResettingTeacher(true)
+    setLastCredentials(null)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST" })
+      const res = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST", cache: "no-store" })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao gerar senha")
-      const senhaTemp = json?.senha_temp as string | null
-      if (senhaTemp) {
-        const creds = { email: prof.email, senha: senhaTemp, escolaId }
-        setLastCredentials(creds)
+      if (!res.ok || !json?.ok || json.mustChange !== true || typeof json.senha_temp !== "string" || typeof json.email !== "string") {
+        const message = json?.error || "Não foi possível confirmar a nova senha."
+        const reference = typeof json?.requestId === "string" && /^[0-9a-f-]{36}$/i.test(json.requestId)
+          ? ` (Ref.: ${json.requestId})` : ""
+        throw new Error(message + reference)
       }
-      showToast("Senha temporária gerada.", "success")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao gerar senha", "error") }
+      setLastCredentials({ email: json.email, senha: json.senha_temp, escolaId })
+      setTab("gerenciar")
+      setResetTarget(null)
+      showToast("Senha redefinida. Copie e entregue a nova credencial ao professor.", "success")
+    } catch (e) {
+      setResetTarget(null)
+      showToast(e instanceof Error ? e.message : "Não foi possível confirmar a redefinição.", "error")
+    } finally { resetFlight.current = false; setResettingTeacher(false) }
   }
 
   const loadPendencias = (profileId: string) => {
@@ -743,8 +762,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   const handleTeacherCreated = async (credentials: { email: string; senha: string } | null, delivered: boolean, userId: string | null) => {
     setLastCredentials(credentials ? { ...credentials, escolaId } : null)
-    setLastCreatedTeacher(userId ? { escolaId, userId } : null)
-    showToast(delivered ? "Professor registado." : "Professor registado. Confirme a entrega do acesso.", "success")
+    setLastCreatedTeacher(userId ? { escolaId, userId, accepted: delivered } : null)
+    showToast(delivered ? "Professor registado. Envio aceite." : "Professor registado. Confirme a entrega do acesso.", "success")
     setTab("gerenciar")
     try {
       await loadBootstrapData()
@@ -838,7 +857,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
       {tab === "gerenciar" && createdTeacher && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-          <p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+          <div className="space-y-1" role="status"><p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+            <p className="text-xs text-muted-foreground">{lastCreatedTeacher?.accepted ? "Envio de e-mail aceite. Entrega não confirmada." : "Envio de credenciais não confirmado. Copie a senha ou gere uma nova sem repetir o cadastro."}</p>
+            {!lastCreatedTeacher?.accepted && <button type="button" onClick={() => handleResetPassword(createdTeacher)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium"><KeyRound size={16}/> Nova senha</button>}
+          </div>
           <button type="button" onClick={startNewTeacherAssignment}
             className="inline-flex min-h-11 items-center rounded-xl bg-klasse-green px-4 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Atribuir turma
@@ -1192,7 +1214,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                   <ProfCard key={p.user_id} prof={p}
                     onView={() => openDetail(p)}
                     onEdit={() => openEdit(p)}
-                    onResend={() => handleResendInvite(p.email)}
+                    onResend={() => handleResendInvite(p)}
                     onReset={() => handleResetPassword(p)} />
                 ))}
                 {filteredProfessores.length === 0 && (
@@ -1249,7 +1271,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                             <PendenciasResumoBadge total={p.pendencias_total ?? 0} />
                           </td>
                           <td className="px-5 py-4">
-                            <ComplianceBadge status={p.compliance_status ?? "OK"} />
+                            <ComplianceBadge status={p.compliance_status ?? "UNAVAILABLE"} />
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">
@@ -1262,7 +1284,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 Editar
                               </button>
                               {!p.last_login && (
-                                <button onClick={() => handleResendInvite(p.email)}
+                                <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Reenviar
                                 </button>
@@ -1461,6 +1483,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         loading={removing}
         onConfirm={handleRemoveAtribuicao}
         onCancel={() => setConfirmRemove(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        message="Redefinir a senha deste professor? As sessões anteriores serão encerradas. Entregue a nova senha temporária ao professor por um canal seguro."
+        loading={resettingTeacher}
+        onConfirm={confirmTeacherPasswordReset}
+        onCancel={() => { if (!resetFlight.current) setResetTarget(null) }}
       />
 
       {/* ── Toast ───────────────────────────────────────────────────────────── */}

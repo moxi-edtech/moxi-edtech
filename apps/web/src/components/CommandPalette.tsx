@@ -217,7 +217,11 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
   const runCommand = React.useCallback((command: () => unknown) => { handleOpenChange(false); command(); }, [handleOpenChange]);
   const selectResult = React.useCallback((item: MinimalSearchResult) => {
     if(academicOnly){
-      if(item.type==="aluno"&&escolaId){handleOpenChange(false);setQuery("");router.push(buildPortalHref(escolaId,"/direccao?area=alunos&aluno="+encodeURIComponent(item.id)));}
+      if(item.type==="aluno"&&escolaId){
+        handleOpenChange(false);setQuery("");
+        if(onStudentSelect)onStudentSelect({id:item.id,label:item.label});
+        else router.push(buildPortalHref(escolaId,"/direccao?area=alunos&aluno="+encodeURIComponent(item.id)));
+      }
       return;
     }
     const selection = resolveCommandCenterSelection(item.type, portal, {

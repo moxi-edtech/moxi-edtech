@@ -43,6 +43,18 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     });
     if (year.status !== "CLOSED") return deny("O ano solicitado não pertence ao arquivo.", 409);
 
+    if(permission.pedagogical) {
+      const {data,error}=await supabase.rpc("klasse_pedagogical_archive_pauta_v1",{p_school:escolaId,p_year:year.id,p_turma:parsed.data.turma_id,p_pauta:parsed.data.id});
+      if(error)return deny("Não foi possível abrir a pauta deste ano e turma.",error.code==="42501"?403:503);
+      if(data?.id!==parsed.data.id||data.school_id!==escolaId||data.year_id!==year.id||data.turma_id!==parsed.data.turma_id||typeof data.path!=="string"||!data.path.startsWith(escolaId+"/"))
+        return deny("O contrato do documento está indisponível.",503);
+      // A fresh authenticated download repeats live session/polo scope in Storage.
+      // No reusable signed URL, service client or raw PII projection.
+      const downloaded=await supabase.storage.from("pautas_oficiais_fechadas").download(data.path);
+      if(downloaded.error||!downloaded.data)return deny("Documento indisponível para este utilizador.",403);
+      if(downloaded.data.size>25*1024*1024)return deny("O documento excede o limite de descarga.",413);
+      return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition": 'inline; filename="pauta-' + parsed.data.id + '.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
     const [turmaRes, pautaRes] = await Promise.all([
       supabase.from("turmas").select("id").eq("escola_id", escolaId)
         .eq("session_id", year.id).eq("id", parsed.data.turma_id).maybeSingle(),

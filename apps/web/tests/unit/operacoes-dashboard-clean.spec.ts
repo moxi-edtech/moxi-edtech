@@ -9,12 +9,14 @@ test("Operações promotes daily workflows before management indicators without 
   const dashboard = source("components/layout/escola-admin/EscolaAdminDashboardContent.tsx");
   const hub = source("components/layout/operacoes/OperacoesPainelHub.tsx");
   const slot = dashboard.slice(dashboard.indexOf("afterCounters={"), dashboard.indexOf("      {/* ── 5. CHARTS"));
-  assert.ok(slot.indexOf("<QuickActionsSection") < slot.indexOf("Visão geral da escola"));
-  assert.ok(slot.indexOf("Visão geral da escola") < slot.indexOf("Recebido neste mês"));
-  assert.match(hub, /\{afterCounters\}/);
+  assert.ok(slot.indexOf("<OperationsDashboardAcademicSections") < slot.indexOf('title="Propinas"'));
+  assert.ok(slot.indexOf('title="Propinas"') < slot.indexOf("Recebido neste mês"));
+  assert.match(slot, /quickActions=\{<QuickActionsSection/);
+  assert.match(slot, /metrics=\{<AcademicDashboardMetrics/);
+  assert.match(hub, /\{!onlyReopen && afterCounters\}/);
   assert.match(hub, /Aulas por confirmar/);
   assert.match(dashboard, /\{!isOperacoes && <motion.div variants=\{itemVariants\}>\s*<OperacoesPainelHub/);
-  assert.equal((hub.match(/useOperacoesPendencias\(\{ onlyReopen, escolaId \}\)/g) ?? []).length, 1);
+  assert.equal((hub.match(/useOperacoesPendencias\(\{ onlyReopen, escolaId, academicOnly, academicPanels \}\)/g) ?? []).length, 1);
 });
 
 test("academic context retains blocking and event details and finance does not invent a target", () => {
@@ -80,7 +82,7 @@ test("Operações preserves branded green icon containers and exactly five daily
   assert.ok(list);
   assert.deepEqual([...list[1].matchAll(/key: "([^"]+)"/g)].map((match) => match[1]), ["recebimentos", "horarios", "provas", "criar_aviso"]);
   assert.match(list[1], /key: "provas",\s*label: "Central de provas",\s*opensModal: true,\s*icon: ClipboardCheck,\s*href: buildPortalHref\(escolaParam, "\/operacoes\/provas"\)/);
-  assert.match(quick, /selectedAction\?\.key === "provas" && <ProvasModal/);
+  assert.match(quick, /activeAction\?\.key === "provas" && <ProvasModal/);
   assert.doesNotMatch(list[1], /Nova Matrícula|Nova Admissão|Importar Alunos/);
   assert.match(quick, /<ExpedienteDashboardCard escolaId=\{escolaId\} portal=\{portalBase\}/);
   assert.match(quick, /Novo Funcionário/);
@@ -129,7 +131,7 @@ test("operational card families share column thresholds and aligned metric rows"
   assert.match(metric, /className="operations-metric-value"/);
   assert.match(css, /\.operations-metric-size \{ min-height: 7\.5rem; \}/);
   assert.doesNotMatch(css, /\.operations-metric-(daily|summary)\s*\{/);
-  assert.equal((hub.match(/dashboardCompact=\{Boolean\(afterCounters\)\}/g) ?? []).length, 4);
+  assert.equal((hub.match(/dashboardCompact=\{compactDashboard\}/g) ?? []).length, 4);
   assert.match(action, /h-full min-h-\[88px\]/);
 });
 
@@ -144,7 +146,7 @@ test("operations dashboard uses a consistent breathing rhythm without changing t
   assert.match(css, /\.operations-dashboard-flow \{ gap: 2rem; \}/);
   assert.match(css, /grid-auto-rows: 1fr;\s*align-items: stretch;\s*gap: 1rem;/);
   assert.match(dashboard, /isOperacoes \? "operations-dashboard-flow min-w-0 pb-10" : "min-w-0 space-y-5/);
-  assert.match(hub, /afterCounters \? "operations-dashboard-flow min-w-0"/);
+  assert.match(hub, /compactDashboard \? "operations-dashboard-flow min-w-0"/);
   assert.match(quick, /mb-4 text-base font-semibold text-foreground">Ações rápidas/);
   assert.match(kpi, /return <OperationalMetricCard/);
   assert.match(source("components/shared/OperationalMetricCard.tsx"), /operations-metric-size rounded-xl border border-border bg-card p-4/);

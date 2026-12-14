@@ -35,7 +35,7 @@ export function planSchool(snapshot:PlanningSnapshot){
  const targets=snapshot.classes.filter(c=>c.eligible&&!c.protected).sort((a,b)=>a.id.localeCompare(b.id));
  const roomFor=(c:PlanningClass)=>{const matches=snapshot.rooms.filter(r=>r.name===c.sala);return matches.length===1?matches[0].id:null;};
  const validSlots=(c:PlanningClass)=>snapshot.slots.filter(s=>s.turno===mapTurnoId(c.turno));
- const teacherFor=(n:PlanningNeed,c:PlanningClass)=>{const f=n.professor_id?faculty.get(n.professor_id):null;return f&&shiftOK(f,c)?f.id:null;};
+ const teacherFor=(n:PlanningNeed,c:PlanningClass)=>{const f=n.professor_id?faculty.get(n.professor_id):null;return f?f.id:null;};
  function relevant(rows:OccupiedAssignment[],c:PlanningClass,teachers:Set<string>,room:string|null){
   return rows.filter(r=>r.turma_id===c.id||(r.professor_id&&teachers.has(r.professor_id))||(room&&r.sala_id===room));
  }

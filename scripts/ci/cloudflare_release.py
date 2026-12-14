@@ -21,13 +21,14 @@ REQUIRED_BINDINGS = {
     "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
     "landing": {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
 }
-INSTITUTIONAL_FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "KLASSE_INSTITUTIONAL_PORTAL"}
+INSTITUTIONAL_FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "KLASSE_INSTITUTIONAL_PORTAL",
+    "NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE", "KLASSE_PEDAGOGICAL_COURSE_INSTALL_ENABLED", "KLASSE_PEDAGOGICAL_CLASS_DEFINITIONS_ENABLED", "KLASSE_PEDAGOGICAL_CALENDAR_SETTINGS_ENABLED"}
 ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
 # Code-only releases are allowed; infrastructure expansion requires a separate,
-# explicitly approved change. Only the two approved non-resource flags on Web are allowed.
+# explicitly approved change. Only named academic/institutional non-resource flags on Web are allowed.
 def check_cost_policy(cfg):
     allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
                "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}

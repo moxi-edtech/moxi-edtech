@@ -16,6 +16,7 @@ function load(relative) {
  const requireLocal=name=>{
   if(name==="next/link")return {__esModule:true,default:({children,...props})=>React.createElement("a",props,children)};
   if(name==="next/navigation")return{usePathname:()=>"/escola/"+school+"/admin/dashboard",useRouter:()=>({push(){}})};
+  if(name==="@/components/secretaria/BalcaoWorkspace")return{BalcaoWorkspace:()=>{throw Error("Unexpected mounted workspace")}};
   if(name==="@/hooks/useEscolaId")return{useEscolaId:()=>({escolaId:school,escolaSlug:null})};
   if(name==="@/components/feedback/FeedbackSystem")return{useToast:()=>({success(){},error(){}})};
   if(name==="@/lib/services/alunosExportDownload.client")return{downloadAlunosExport:async()=>{throw Error("Unexpected export")}};

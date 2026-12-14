@@ -1140,7 +1140,7 @@ export default function TurmaDetailClient({
 
   const handleBulkAssignSelectedProfessor = useCallback(async (professorUserId: string, disciplinasPendentes: TurmaData["disciplinas"]) => {
     if (!professorUserId) {
-      setToast({ message: "Selecione um professor para aplicar nas compatíveis.", type: "error" });
+      setToast({ message: "Seleccione um professor.", type: "error" });
       return;
     }
 
@@ -1150,13 +1150,10 @@ export default function TurmaDetailClient({
       return;
     }
 
-    const compativeis = disciplinasPendentes.filter((disciplina) => {
-      const ranked = rankProfessoresForDisciplina(disciplina, "", [professor]);
-      return ranked[0]?._meta.rank <= 1;
-    });
+    const compativeis = disciplinasPendentes.filter(disciplina=>Boolean(disciplina.curso_matriz_id));
 
     if (compativeis.length === 0) {
-      setToast({ message: "Nenhuma disciplina compatível encontrada para este professor.", type: "error" });
+      setToast({ message: "Nenhuma disciplina disponível para atribuição.", type: "error" });
       return;
     }
 
@@ -1274,10 +1271,7 @@ export default function TurmaDetailClient({
   });
   const bulkProfessorOption = professoresDisponiveis.find((professor) => professor.user_id === bulkProfessorUserId) ?? null;
   const bulkProfessorDisciplinasCompativeis = bulkProfessorOption
-    ? disciplinasPendentes.filter((disciplina) => {
-        const ranked = rankProfessoresForDisciplina(disciplina, "", [bulkProfessorOption]);
-        return ranked[0]?._meta.rank <= 1;
-      })
+    ? disciplinasPendentes.filter(disciplina=>Boolean(disciplina.curso_matriz_id))
     : [];
   const selectedProfessorStatus = selectedProfessorOption
     ? selectedProfessorOption._meta.rank === 0
@@ -1285,7 +1279,7 @@ export default function TurmaDetailClient({
       : !selectedProfessorOption._meta.disciplinaMatch
           ? "Esta disciplina não está marcada entre as recomendadas do professor."
           : !selectedProfessorOption._meta.turnoMatch
-            ? "O professor não atende ao turno desta turma."
+            ? "Turno diferente do registado como preferência."
             : "Atribuição possível com ressalvas."
     : null;
   const assignPreviewConflictSample = assignPreview?.conflicting_items.slice(0, 2) ?? [];
@@ -1641,7 +1635,7 @@ export default function TurmaDetailClient({
                       >
                         {bulkAssigningProfessor
                           ? "Aplicando professor…"
-                          : `Aplicar nas compatíveis (${bulkProfessorDisciplinasCompativeis.length})`}
+                          : `Aplicar nas pendentes (${bulkProfessorDisciplinasCompativeis.length})`}
                       </button>
                     </div>
                   </div>

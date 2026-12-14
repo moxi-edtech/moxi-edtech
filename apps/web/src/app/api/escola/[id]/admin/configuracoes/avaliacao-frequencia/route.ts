@@ -2,13 +2,26 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
-import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAndPermissions';
+import { authorizePedagogicalOperation } from '@/lib/escola/disciplinas';
+import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import type { Database } from '~types/supabase';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+async function authorizeAcademicPreferences({client,userId,requestedEscolaId}: {
+  client: SupabaseClient<Database>; userId: string; requestedEscolaId: string;
+  allowedPapels: ReadonlyArray<string>; route: string;
+}) {
+  const escolaId = await resolveEscolaIdForUser(client, userId, requestedEscolaId);
+  const allowed = escolaId === requestedEscolaId && (await authorizePedagogicalOperation(
+    client, escolaId, userId, 'academic.settings.manage', PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
+  )).allowed;
+  return allowed ? {ok:true as const,escolaId:requestedEscolaId}
+    : {ok:false as const,status:403,error:'Sem permissão',code:'ACADEMIC_PREFERENCES_FORBIDDEN'};
+}
 
 const avaliacaoComponentSchema = z.object({
   code: z.string().min(1),
@@ -120,7 +133,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       return withNoStore(NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 }), start);
     }
 
-    const access = await assertEscolaAccessAndPermissions({
+    const access = await authorizeAcademicPreferences({
       client: supabase,
       userId: user.id,
       requestedEscolaId,
@@ -200,7 +213,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return withNoStore(NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 }), start);
     }
 
-    const access = await assertEscolaAccessAndPermissions({
+    const access = await authorizeAcademicPreferences({
       client: supabase,
       userId: user.id,
       requestedEscolaId,

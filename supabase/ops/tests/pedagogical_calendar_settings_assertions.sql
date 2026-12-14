@@ -1,0 +1,46 @@
+SET request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000011","app_metadata":{"escola_id":"00000000-0000-4000-8000-000000000001"}}';
+SET test.live='true'; SET test.capable='true';
+SET ROLE authenticated;
+DO $test$
+DECLARE payload jsonb; event jsonb; before_count integer; outcome jsonb;
+BEGIN
+ IF public.klasse_pedagogical_calendar_settings_allowed_v1(public.aid(1)) IS DISTINCT FROM true THEN RAISE EXCEPTION 'full scope denied'; END IF;
+ IF public.klasse_pedagogical_calendar_settings_allowed_v1(public.aid(2)) IS DISTINCT FROM false THEN RAISE EXCEPTION 'foreign scope allowed'; END IF;
+ SELECT jsonb_build_array(jsonb_build_object('id',id,'ano_letivo_id',ano_letivo_id,'offering_id',offering_id,'tipo',tipo,'numero',numero,'data_inicio',data_inicio,'data_fim',data_fim,'peso',peso,'expected_updated_at',updated_at,'trava_notas_em','2026-12-20T12:00:00Z','motivo','Calendário pedagógico de teste')) INTO payload FROM public.periodos_letivos WHERE id=public.aid(401);
+ outcome:=public.upsert_bulk_periodos_letivos(public.aid(1),payload);
+ IF (outcome->'data'->0->>'trava_notas_em')::timestamptz IS DISTINCT FROM '2026-12-20T12:00:00Z'::timestamptz THEN RAISE EXCEPTION 'deadline not saved'; END IF;
+ BEGIN PERFORM public.upsert_bulk_periodos_letivos(public.aid(1),payload); RAISE EXCEPTION 'stale CAS accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ payload:=jsonb_set(payload,'{0,data_fim}','"2026-12-14"');
+ BEGIN PERFORM public.upsert_bulk_periodos_letivos(public.aid(1),payload); RAISE EXCEPTION 'MED date changed'; EXCEPTION WHEN check_violation THEN NULL; END;
+ event:=jsonb_build_object('id',public.aid(501),'nome','Conselho pedagógico','tipo','EVENTO_ESCOLA','data_inicio','2026-10-10','data_fim','2026-10-10');
+ outcome:=public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'create',event,'Reunião pedagógica de teste');
+ IF outcome->>'id' IS DISTINCT FROM public.aid(501)::text THEN RAISE EXCEPTION 'event not created'; END IF;
+ IF (SELECT count(*) FROM public.calendario_eventos WHERE id=public.aid(501))<>1 THEN RAISE EXCEPTION 'authorized calendar read denied'; END IF;
+ PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'create',event,'Repetição segura do pedido');
+ BEGIN PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'create',jsonb_set(event,'{nome}','"Outro evento"'),'Reutilização indevida'); RAISE EXCEPTION 'ID reused'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(102),'create',event,'Ano anterior'); RAISE EXCEPTION 'historical write allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_save_school_calendar_event_v1(public.aid(2),public.aid(101),'create',event,'Outra escola'); RAISE EXCEPTION 'tenant bypass'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'create',jsonb_set(event,'{tipo}','"EXAME_NACIONAL"'),'Alteração oficial'); RAISE EXCEPTION 'official event allowed'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN INSERT INTO public.calendario_eventos(id,escola_id,ano_letivo_id,tipo,nome,data_inicio,data_fim) VALUES(public.aid(502),public.aid(1),public.aid(101),'FERIADO','Bypass','2026-10-10','2026-10-10'); RAISE EXCEPTION 'raw write allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('test.live','false',true);
+ IF EXISTS(SELECT 1 FROM public.calendario_eventos) THEN RAISE EXCEPTION 'revoked calendar read allowed'; END IF;
+ BEGIN PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'delete',event,'Sessão revogada'); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('test.live','true',true);
+ PERFORM set_config('test.capable','false',true);
+ IF public.klasse_pedagogical_calendar_settings_allowed_v1(public.aid(1)) THEN RAISE EXCEPTION 'missing competence'; END IF;
+ PERFORM set_config('test.capable','true',true);
+ PERFORM public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'delete',event,'Remover evento de teste');
+END $test$;
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM public.audit_logs WHERE action='CALENDAR_EVENT_CREATED')<>1 OR (SELECT count(*) FROM public.audit_logs WHERE action='CALENDAR_EVENT_REMOVED')<>1 THEN RAISE EXCEPTION 'audit/idempotence failed'; END IF;
+END $$;
+DELETE FROM public.escola_user_polos WHERE user_id=public.aid(11) AND polo_id=public.aid(202);
+SET ROLE authenticated;
+DO $$ BEGIN IF public.klasse_pedagogical_calendar_settings_allowed_v1(public.aid(1)) THEN RAISE EXCEPTION 'partial poles allowed'; END IF; END $$;
+RESET ROLE;
+SET request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000012","app_metadata":{"escola_id":"00000000-0000-4000-8000-000000000001"}}';
+SET ROLE authenticated;
+SELECT public.klasse_save_school_calendar_event_v1(public.aid(1),public.aid(101),'create',jsonb_build_object('id',public.aid(503),'nome','Legacy administration','tipo','FERIADO','data_inicio','2026-11-01','data_fim','2026-11-01'),'Preservar administração');
+RESET ROLE;
+SELECT 'PASS calendar deadlines, MED, CAS, event writer, idempotence, tenant, year, polo, session, audit and legacy administrator';

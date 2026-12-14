@@ -1,0 +1,34 @@
+-- Disposable reduced schema; request context is simulated, not a signed JWT.
+CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role;
+CREATE SCHEMA auth; CREATE SCHEMA klasse_private; CREATE SCHEMA cc_security;
+CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.live',true)='yes' $$;
+CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.role',true)=ANY($2) $$;
+CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.polo',true)='yes' $$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.school',true),'')::uuid $$;
+CREATE FUNCTION public.klasse_institutional_membership_authority(s uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('user_id',auth.uid(),'school_id',s,'membership_role',current_setting('test.role',true)) $$;
+CREATE FUNCTION klasse_private.pedagogical_lesson_scope(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.scope',true)='yes' $$;
+CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,profile_id uuid);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ativo boolean,arquivado_em timestamptz);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,session_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid,status_fecho text,ano_letivo integer);
+CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,status text);
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,classe_id uuid,curso_curriculo_id uuid,disciplina_id uuid,ativo boolean);
+CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
+CREATE TABLE public.aulas(id uuid PRIMARY KEY,escola_id uuid,turma_disciplina_id uuid,professor_id uuid,data date);
+CREATE TABLE public.planos_aula(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,professor_id uuid NOT NULL,turma_disciplina_id uuid NOT NULL,aula_id uuid,data date NOT NULL,status text NOT NULL,tema text NOT NULL,created_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),submitted_at timestamptz,approved_at timestamptz,approved_by uuid,returned_reason text);
+ALTER TABLE public.planos_aula ENABLE ROW LEVEL SECURITY;
+CREATE POLICY legacy ON public.planos_aula FOR ALL TO authenticated USING(escola_id=public.current_tenant_escola_id()) WITH CHECK(escola_id=public.current_tenant_escola_id());
+-- Stand-in predecessor: the separate suite validates the real predecessor.
+CREATE FUNCTION klasse_private.guard_pedagogical_lesson_review() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+CREATE TRIGGER trg_guard_pedagogical_lesson_review BEFORE UPDATE ON public.planos_aula FOR EACH ROW EXECUTE FUNCTION klasse_private.guard_pedagogical_lesson_review();
+GRANT USAGE ON SCHEMA auth,klasse_private,cc_security TO authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT INSERT,UPDATE,DELETE ON public.planos_aula TO authenticated;
+INSERT INTO public.professores VALUES ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001'),('10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002');
+INSERT INTO public.anos_letivos VALUES ('40000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',true,NULL);
+INSERT INTO public.turmas VALUES ('50000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001','ABERTO',2026);
+INSERT INTO public.curso_curriculos VALUES ('80000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','published');
+INSERT INTO public.curso_matriz VALUES ('90000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',true);
+INSERT INTO public.turma_disciplinas VALUES ('b0000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001');
+CREATE FUNCTION public.assert_true(ok boolean, label text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL: %',label; END IF; END $$;
+CREATE FUNCTION public.reject(sql text, expected text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE sql; RAISE EXCEPTION 'accepted forbidden mutation'; EXCEPTION WHEN OTHERS THEN IF SQLSTATE<>expected THEN RAISE; END IF; END $$;

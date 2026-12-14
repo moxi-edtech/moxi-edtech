@@ -57,6 +57,15 @@ export async function GET(req: Request) {
     });
     if (year.status !== "CLOSED") return failed("Consulte o ano ativo no módulo operacional.", 409);
 
+    if(permission.pedagogical) {
+      const {data,error}=await supabase.rpc("klasse_pedagogical_archive_records_v1",{
+        p_school:escolaId,p_year:year.id,p_turma:turma_id,p_kind:tipo,p_version:versao_id??null,
+      });
+      if(error)return failed(error.code==="54000"?"Refine a consulta; o arquivo excede o limite de segurança.":"Não foi possível consultar os registos históricos.",error.code==="42501"?403:error.code==="54000"?409:503);
+      if(data?.ok!==true||data.context?.ano_letivo_id!==year.id||data.context?.turma_id!==turma_id||data.context?.tipo!==tipo)
+        return failed("O contrato dos registos está indisponível. Tente novamente.",503);
+      return response(data);
+    }
     const { data: turma, error: turmaError } = await supabase
       .from("turmas")
       .select("id, nome, classe_id, curso_id")

@@ -30,7 +30,7 @@ for (const [file, fragment] of [
   ['apps/web/tests/unit/council-minutes.spec.ts','assert.doesNotMatch(route,'],
   ['apps/web/tests/unit/setup-teacher-proposals.spec.ts','assert.doesNotMatch(preview,'],
 ]) {
-  const exact = readFileSync(join(root,file),'utf8').split('\n').find(line=>line.includes(fragment)&&(line.includes('PGURL:')||line.includes('service_'+'role')));
+  const exact = readFileSync(join(root,file),'utf8').split('\n').find(line=>line.includes(fragment)&&(line.includes('PGURL:')||line.includes('service_'+'role')||line.includes('service[_]role')))?.replace('service[_]role','service_'+'role');
   assert.ok(exact,file);
   cases.push(
     ['exact published fixture: '+file,file,exact,true],
@@ -38,6 +38,20 @@ for (const [file, fragment] of [
     ['fixture outside approved file: '+file,'docs/unapproved-fixture.txt',exact,false],
   );
 }
+const curricularAcl = 'REVOKE ALL ON TABLE internal.pedagogical_curricular_execution_context FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;';
+const installAcl = 'REVOKE ALL ON klasse_private.pedagogical_course_install_context FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;';
+const curricularFile = 'supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql';
+cases.push(
+  ['exact curricular ACL fixture', curricularFile, curricularAcl, true],
+  ['exact curricular ACL candidate', 'supabase/ops/candidates/pedagogical_curricular_execution_reconciliation.sql', curricularAcl, true],
+  ['exact install ACL', 'supabase/ops/candidates/pedagogical_course_install_polo_scope.sql', installAcl, true],
+  ['exact hosted install ACL', 'supabase/ops/candidates/pedagogical_course_install_polo_scope_hosted.sql', installAcl, true],
+  ['exact reviewed ACL diff', 'agents/outputs/PENDING_APPROVAL_70670000-0000-4000-8000-000000000001.md', '+' + installAcl, true],
+  ['ACL in another file', 'docs/other.sql', curricularAcl, false],
+  ['ACL with appended credential', curricularFile, curricularAcl + ' ghp_' + 'x'.repeat(36), false],
+  ['ACL with substituted role token', curricularFile, curricularAcl.replace('service_role,', 'service_role' + 'x'.repeat(40) + ','), false],
+  ['ACL with credential on next line', curricularFile, curricularAcl + '\n' + 'sb_secret_' + 'x'.repeat(40), false],
+);
 for (const [name, file, content, allowed] of cases) {
   test(name, () => {
     const dir = mkdtempSync(join(tmpdir(), 'klasse-secret-fixture-'));

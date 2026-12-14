@@ -5,7 +5,10 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions} from "../../src/components/escola/horarios/SchedulerBoard";
+import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
+import {TimetableEditingTools} from "../../src/components/escola/horarios/TimetableEditingTools";
+import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
 const slots=[
@@ -63,12 +66,70 @@ test("page queries are bounded and deterministic, all mutations remain in existi
  assert.match(host,/<HorariosWorkspace/);
  assert.match(host,/<OperationalCursorPagination/);
  assert.match(editor,/<SchedulerBoard externalActions/);
- assert.match(editor,/expected_revision:snapshot.revision/);
- assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=|onAutoCompletar=/);
+ assert.match(editor,/saveTimetableRevision\(\{\.\.\.scope,schoolId:snapshot.school_id\},snapshot.revision,items/);
+ assert.match(source("lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
+ assert.doesNotMatch(editor,/onAssignProfessor=|onAssignTurmaSala=/);
+ assert.match(editor,/<TimetableEditorActions/);
+ assert.match(editor,/await generateTimetableDraft\(/);
  assert.match(curriculum,/<CurriculumBatchEditor/);
  assert.match(curriculum,/<CurriculumStatusIdentity/);
  assert.match(source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx"),/<CurriculumConfigurationWorkspace/);
  assert.match(source("components/escola/settings/CurriculumConfigurationWorkspace.tsx"),/<CurriculumStatusIdentity/);
  const pagination=renderToStaticMarkup(<OperationalCursorPagination page={2} visibleCount={20} hasMore onPageChange={()=>{}}/>);
  assert.match(pagination,/Página 2 · 20 registos nesta página/);
+});
+
+test("shared board distinguishes disciplines consistently regardless of input order",()=>{
+ const ids=Array.from({length:12},(_,i)=>"subject-"+i);
+ const colours=timetableSubjectColours(ids);
+ assert.equal(new Set(colours.values()).size,12);
+ assert.deepEqual([...colours],[...timetableSubjectColours([...ids].reverse())]);
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-white",temposTotal:s.carga,temposAlocados:0}))}/>);
+ for(const colour of timetableSubjectColours(subjects.map(s=>s.id)).values())assert.ok(markup.includes(colour));
+});
+
+test("shared generation replaces only the local proposal and preserves returned resources",async t=>{
+ const request={schoolId:"school",turmaId:"class",slotLookup:{"Segunda-tempo-1":"a"},subjectIds:["math"]};
+ const lesson={slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:"room"};
+ let sent:Record<string,unknown>|null=null;
+ const mockFetch=t.mock.method(globalThis,"fetch",async (_url:RequestInfo|URL,init?:RequestInit)=>{
+  sent=JSON.parse(String(init?.body));return new Response(JSON.stringify({ok:true,assignments:[lesson],unmet:[]}));
+ });
+ const proposal=await generateTimetableDraft(request);
+ assert.deepEqual(proposal.items,[lesson]);
+ assert.deepEqual(proposal.grid,{"Segunda-tempo-1":"math"});
+ assert.deepEqual(sent,{turma_id:"class",strategy:"v1",overwrite_unlocked:false,current_items:[],dry_run:true});
+ mockFetch.mock.mockImplementation(async()=>new Response(JSON.stringify({ok:true,assignments:[lesson,lesson],unmet:[]})));
+ await assert.rejects(()=>generateTimetableDraft(request),/tempos ou disciplinas inválidos/);
+ mockFetch.mock.mockImplementation(async()=>new Response(JSON.stringify({ok:false,error:"Sem permissão"}),{status:403}));
+ await assert.rejects(()=>generateTimetableDraft(request),/Sem permissão/);
+});
+test("shared toolbar exposes only explicitly provided actions",()=>{
+ const readOnly=renderToStaticMarkup(<TimetableEditorActions/>);
+ assert.doesNotMatch(readOnly,/Gerar horário|Guardar rascunho|Publicar horário/);
+ const editable=renderToStaticMarkup(<TimetableEditorActions onGenerate={()=>{}} onSave={()=>{}} onPublish={()=>{}} canPublish={true}/>);
+ assert.match(editable,/Gerar horário/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
+});
+
+test("both roles mount the same editing tools and immutable revision transport",()=>{
+ const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
+ for(const editor of [dg,dp]){
+  for(const component of ["TimetableEditingTools","TimetableCopyDialog","TimetableHistoryDialog","ImportHorarioDialog"])assert.ok(editor.includes("<"+component),component);
+  assert.match(editor,/await readTimetableEditor\(/);
+  assert.match(editor,/await saveTimetableRevision\(/);
+  assert.match(editor,/await copyTimetableDistribution\(/);
+ }
+ const markup=renderToStaticMarkup(<TimetableEditingTools onUndo={()=>{}} onRedo={()=>{}} onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canUndo canRedo canClear/>);
+ for(const label of ["Desfazer","Refazer","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ const readOnly=renderToStaticMarkup(<TimetableEditingTools onHistory={()=>{}}/>);assert.doesNotMatch(readOnly,/Importar Excel|Limpar edição|Copiar de outra turma/);
+});
+test("copy strips source resources, rejects duplicated or incompatible slots and leaves revision payload explicit",()=>{
+ const rows=[{slot_id:"a",disciplina_id:"math",professor_id:"source-teacher",sala_id:"source-room"}];
+ assert.deepEqual(mapCopiedDistribution(rows,{"Segunda-1":"a"},["math"]),{"Segunda-1":"math"});
+ assert.throws(()=>mapCopiedDistribution([...rows,...rows],{"Segunda-1":"a"},["math"]),/compatível/);
+ assert.throws(()=>mapCopiedDistribution(rows,{"Segunda-1":"b"},["math"]),/compatível/);
+ const scope={schoolId:"s",turmaId:"t",yearId:"y"};
+ assert.deepEqual(timetableRevisionPayload(scope,"rev",[],"draft"),{turma_id:"t",ano_letivo_id:"y",expected_revision:"rev",items:[],mode:"draft"});
+ assert.equal(timetableSource({revision:"rev",official_id:"official",draft_id:"placeholder",source_id:"official",items:[]}),"official");
 });

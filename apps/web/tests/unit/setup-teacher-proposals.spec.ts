@@ -45,7 +45,7 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
  assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
  const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
- assert.match(post,/hasPedagogicalCapability\(supabase, escolaIdResolved, 'schedules.publish_initial'\)/);
+ assert.match(post,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.publish_initial',user.id\)/);
  assert.match(post,/parsed.data.mode !== 'publish' \|\| parsed.data.only_unpublished !== true \|\| parsed.data.sync_missing_teachers/);
  assert.doesNotMatch(reader.slice(reader.indexOf("export async function DELETE")),/hasPedagogicalCapability/);
  assert.match(post,/upsertError.code === 'PT409'/);
@@ -100,8 +100,11 @@ test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw 
  const ui=read("src/components/institutional-access/DirectorTimetableEditor.tsx");
  assert.match(route,/pedagogical_timetable_editor_v1/);
  assert.match(route,/p_expected_revision:parsed.data.expected_revision/);
- assert.match(route,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.manage'\)/);
- assert.match(ui,/expected_revision:snapshot.revision/);
+ assert.match(route,/canUseAtomicTimetableEditor\(supabase,escolaIdResolved,user.id\)/);
+ assert.match(route,/readInstitutionalAuthority\(supabase,\s*schoolId,\s*actor\)/);
+ assert.match(route,/authority.capabilities.includes\('schedules.manage'\)/);
+ assert.match(ui,/saveTimetableRevision\(\{\.\.\.scope,schoolId:snapshot.school_id\},snapshot.revision,items/);
+ assert.match(read("src/lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
  assert.match(ui,/setStale\(true\)/);
  assert.match(ui,/Republicar horário/);
 });

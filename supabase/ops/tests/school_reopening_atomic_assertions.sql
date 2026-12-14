@@ -1,0 +1,14 @@
+SET ROLE authenticated;
+SET test.uid='10000000-0000-4000-8000-000000000009'; SET test.school='10000000-0000-4000-8000-000000000001';
+SET test.role='admin'; SET test.live='yes'; SET test.polo='yes'; SET test.cap='yes';
+SELECT set_config('test.revision',public.school_reopening_review_v1(fid(1),fid(81),0)->>'revision',false);
+SELECT public.reject($$UPDATE public.excecoes_pauta SET status='APROVADO',aprovado_por=auth.uid() WHERE id=fid(81)$$,'42501');
+SELECT public.reject($$SELECT public.approve_reviewed_reopening_v1(fid(1),fid(81),repeat('0',32),'Motivo válido',24)$$,'40001');
+RESET ROLE;
+UPDATE public.notas SET valor=18 WHERE id=fid(60001);
+SET ROLE authenticated;
+SELECT public.reject($$SELECT public.approve_reviewed_reopening_v1(fid(1),fid(81),current_setting('test.revision'),'Motivo válido',24)$$,'40001');
+SELECT public.assert_true((SELECT status FROM public.excecoes_pauta WHERE id=fid(81))='PENDENTE','stale review cannot persist');
+SELECT set_config('test.revision',public.school_reopening_review_v1(fid(1),fid(81),0)->>'revision',false);
+SELECT public.assert_true((public.approve_reviewed_reopening_v1(fid(1),fid(81),current_setting('test.revision'),'Motivo válido',24)->>'status')='APROVADO','current review accepted by existing transition');
+SELECT public.reject($$SELECT public.approve_reviewed_reopening_v1(fid(1),fid(81),current_setting('test.revision'),'Motivo válido',24)$$,'40001');

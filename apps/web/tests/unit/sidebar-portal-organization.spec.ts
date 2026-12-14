@@ -52,7 +52,7 @@ test("direction dashboard and shell use the same visible institutional title", (
   const shell = read("components/layout/klasse/AppShell.tsx");
   assert.match(shell, /operacoes: \{ title: "Direcção-Geral"/);
   assert.match(shell, /directorPresentation \? \{ title: directorPresentation.title/);
-  assert.match(read("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"), /isOperacoes \? "Direção" : dashboardTitle/);
+  assert.match(read("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"), /isOperacoes \? <OperationsDashboardHeading title="Direção"/);
   assert.match(read("components/aluno/DossierHeader.tsx"), /\? "Direção"/);
 });
 

@@ -146,12 +146,14 @@ test("pedagogical exam capabilities are explicit and cannot introduce finance or
  assert.equal(parseInstitutionalAuthority({...base,membership_role:"diretor",portal:"admin"},"u","s"),null);
 });
 
-test("exam authority uses the existing review writer without inheriting distribution or scheduling",()=>{
+test("exam authority requires explicit authoring and distribution capabilities and preserves review-only guards",()=>{
  const root="src/";
  const source=(file:string)=>readFileSync(root+file,"utf8");
  const a=source("lib/provas/access.ts");
  assert.match(a,/readInstitutionalAuthority\(db,escolaId\)/);
- assert.match(a,/admin:true,author:false,distribute:false,reviewOnly:true/);
+ assert.match(a,/author=authority.capabilities.includes\("exams.author"\)/);
+ assert.match(a,/distribute=authority.capabilities.includes\("exams.distribute"\)/);
+ assert.match(a,/admin:true,author,distribute,reviewOnly:!author/);
  assert.match(source("app/api/escola/[id]/provas/route.ts"),/access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver"/);
  assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
  assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);
@@ -220,6 +222,7 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
   ["/admin/provas","provas"],["/operacoes/provas","provas"],["/admin/turmas","turmas"],
   ["/operacoes/turmas","turmas"],["/admin/professores","professores"],["/operacoes/professores","professores"],
   ["/professores","professores"],["/horarios/quadro","horarios"],["/operacoes/horarios/quadro","horarios"],
+  ["/operacoes/turmas/preparar","preparar-turmas"],["/admin/turmas/preparar","preparar-turmas"],
   ["/admin/configuracoes/turmas","curriculo"],["/operacoes/configuracoes/turmas","curriculo"],
  ] as const;
  for(const [path,area] of pairs){
@@ -233,7 +236,7 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
   if(area!=="dashboard")assert.deepEqual(query.getAll("area"),[area]);
   assert.equal(query.get("turma"),"t");
  }
- for(const path of ["/admin/financeiro","/admin/funcionarios","/operacoes/admissoes","/operacoes/recebimentos","/secretaria","/financeiro","/admin/configuracoes/financeiro","/operacoes/turmas/preparar","/admin/turmas/evil","/admin/relatorios","/admin/notas/print"]) assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
+ for(const path of ["/admin/financeiro","/admin/funcionarios","/operacoes/admissoes","/operacoes/recebimentos","/secretaria","/financeiro","/admin/configuracoes/financeiro","/admin/turmas/evil","/admin/relatorios","/admin/notas/print"]) assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
  const base={user_id:"u",school_id:"s",membership_role:"diretor_pedagogico",portal:"operacoes",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
  const minimal=parseInstitutionalAuthority(base,"u","s");
  assert.equal(canAccessDirectorArea(minimal,undefined),true);

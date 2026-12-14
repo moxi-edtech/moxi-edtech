@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { canManageEscolaResources } from "../../permissions";
+import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 
 // --- AUTH HELPER (Mantido igual) ---
 type AuthResult =
@@ -20,7 +20,7 @@ async function authorize(requestedEscolaId: string): Promise<AuthResult> {
     return { ok: false as const, status: 403, error: 'Sem permissão' };
   }
 
-  const allowed = await canManageEscolaResources(supabase as any, resolvedEscolaId, user.id);
+  const allowed = (await authorizeDisciplinaManage(supabase as any,resolvedEscolaId,user.id)).allowed;
   if (!allowed) return { ok: false as const, status: 403, error: 'Sem permissão' };
   return { ok: true as const, supabase, resolvedEscolaId };
 }

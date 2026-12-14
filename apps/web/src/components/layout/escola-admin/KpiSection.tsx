@@ -22,6 +22,7 @@ type Props = {
   financeiroHref?: string;
   portalBase?:     "admin" | "operacoes";
   alunoSeries?:    number[];
+  financialOnly?: boolean;
 };
 
 function toChartData(series?: number[]) {
@@ -53,8 +54,10 @@ export default function KpiSection({
   academicYearId,
   portalBase = "admin",
   alunoSeries,
+  financialOnly = false,
 }: Props) {
   const detailScope = JSON.stringify([escolaId, academicYearId, mode]);
+  const financePair = mode === "operacoes" && financialOnly;
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
 
@@ -75,7 +78,7 @@ export default function KpiSection({
   if (loading) {
     return (
       <div className={gridClasses}>
-        {Array.from({ length: 4 }).map((_, i) => <OperationalMetricSkeleton key={i} />)}
+        {Array.from({ length: financePair ? 2 : 4 }).map((_, i) => <OperationalMetricSkeleton key={i} />)}
       </div>
     );
   }
@@ -183,7 +186,7 @@ export default function KpiSection({
 
   return (
     <div className={gridClasses}>
-      {kpis.map((kpi) => mode === "operacoes" && (kpi.label === "Alunos" || kpi.label === "Turmas") ? (
+      {(financePair ? kpis.slice(2) : kpis).map((kpi) => mode === "operacoes" && (kpi.label === "Alunos" || kpi.label === "Turmas") ? (
         <DashboardMetricDialogCard key={detailScope+":"+kpi.label} label={kpi.label} value={kpi.value} icon={kpi.icon} description={kpi.description} href={kpi.href}/>
       ) : (
         <KpiCard
