@@ -1,8 +1,9 @@
 -- Candidate only. Explicit opt-in read plane, separate from shadow business decisions.
+-- platform_read_only: platform pilot; read_only: later explicitly delegated school consultation.
 BEGIN;
 ALTER TABLE klasse_identity.domain_transition DROP CONSTRAINT domain_transition_mode_check;
 ALTER TABLE klasse_identity.domain_transition ADD CONSTRAINT domain_transition_mode_check CHECK(
- (domain='identity_admin' AND mode IN ('legacy','read_only')) OR
+ (domain='identity_admin' AND mode IN ('legacy','platform_read_only','read_only')) OR
  (domain<>'identity_admin' AND mode IN ('legacy','shadow')));
 INSERT INTO klasse_identity.capabilities VALUES
  ('identity.directory_read','identity_admin'),('identity.academic_directory_read','identity_admin');
@@ -26,11 +27,14 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE member uuid; required_cap text;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.escolas e JOIN klasse_identity.domain_transition dt
-  ON dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode='read_only'
+  ON dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode IN ('platform_read_only','read_only')
   WHERE e.id=p_school AND e.tenant_type='k12' AND e.status='ativa') THEN RETURN NULL; END IF;
  IF p_portal='superadmin' THEN
    RETURN CASE WHEN klasse_identity.admin_global() THEN 'all' ELSE NULL END;
  END IF;
+ -- Pilot: global consultation must not also open the school directory.
+ IF NOT EXISTS(SELECT 1 FROM klasse_identity.domain_transition dt
+   WHERE dt.school_id=p_school AND dt.domain='identity_admin' AND dt.mode='read_only') THEN RETURN NULL; END IF;
  required_cap:=CASE p_portal WHEN 'operacoes' THEN 'identity.directory_read'
    WHEN 'admin' THEN 'identity.academic_directory_read' END;
  IF required_cap IS NULL THEN RETURN NULL; END IF;
@@ -80,7 +84,7 @@ BEGIN
  RETURN (
  WITH schools AS MATERIALIZED (
   SELECT e.id,e.nome FROM public.escolas e JOIN klasse_identity.domain_transition dt
-   ON dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode='read_only'
+   ON dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode IN ('platform_read_only','read_only')
   WHERE e.tenant_type='k12' AND e.status='ativa'
  ), members AS MATERIALIZED (
   SELECT m.id,m.user_id,st.state FROM public.escola_users m JOIN schools e ON e.id=m.escola_id
@@ -131,7 +135,7 @@ BEGIN
   SELECT eu.id,eu.user_id,eu.escola_id FROM public.escola_users eu
   JOIN public.profiles p ON p.user_id=eu.user_id AND p.deleted_at IS NULL
   JOIN public.escolas school ON school.id=eu.escola_id AND school.tenant_type='k12' AND school.status='ativa'
-  JOIN klasse_identity.domain_transition dt ON dt.school_id=school.id AND dt.domain='identity_admin' AND dt.mode='read_only'
+  JOIN klasse_identity.domain_transition dt ON dt.school_id=school.id AND dt.domain='identity_admin' AND dt.mode IN ('platform_read_only','read_only')
   WHERE eu.user_id=ANY(p_users) AND eu.tenant_type='k12' AND eu.papel NOT IN ('aluno','encarregado')
   ORDER BY eu.user_id,eu.id LIMIT 501
  ) m JOIN public.escolas e ON e.id=m.escola_id
@@ -202,7 +206,7 @@ BEGIN
   'state',x.state,'legacy_role',x.papel,'authority_read',x.authority_read) ORDER BY x.school_name,x.id) FROM (
     SELECT m.id,e.id school_id,e.nome school_name,coalesce(st.state,'unmanaged') state,m.papel,
       (e.status='ativa' AND EXISTS(SELECT 1 FROM klasse_identity.domain_transition dt
-        WHERE dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode='read_only')) AS authority_read
+        WHERE dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode IN ('platform_read_only','read_only'))) AS authority_read
     FROM public.escola_users m JOIN public.escolas e ON e.id=m.escola_id AND e.tenant_type='k12'
     LEFT JOIN klasse_identity.membership_state st ON st.membership_id=m.id
     WHERE m.user_id=p_user AND m.tenant_type='k12' ORDER BY e.nome,m.id LIMIT 501
