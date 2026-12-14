@@ -266,6 +266,15 @@ export async function POST(req: Request) {
         if (authErr || !authResult?.user?.email) {
           return NextResponse.json({ ok: false, error: "Teacher auth identity not found" }, { status: 404 });
         }
+        const identity = authResult.user;
+        if (!["professor", "encarregado"].includes(String(identity.app_metadata?.role ?? "professor")) ||
+            !["", "guest"].includes(String(identity.app_metadata?.global_role ?? "guest")) ||
+            !identity.email_confirmed_at || (identity.banned_until && Date.parse(identity.banned_until) > Date.now())) {
+          return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
+        }
+        const eligibility = await (admin as any).rpc("klasse_teacher_credentials_target_v1", { p_school: escolaId, p_user: userId });
+        if (eligibility.error) return NextResponse.json({ ok: false, error: "EMAIL_IDENTITY_AUTHORITY_UNAVAILABLE" }, { status: 503 });
+        if (eligibility.data !== true) return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
         const oldEmail = authResult.user.email.toLowerCase();
         if (oldEmail !== expectedEmail.trim().toLowerCase()) {
           return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
