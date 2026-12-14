@@ -24,6 +24,9 @@ on:
       - 'supabase/ops/tests/identity_installer.sql'
       - 'supabase/ops/tests/identity_legacy_revocation.sql'
       - 'supabase/ops/candidates/identity_legacy_revocation.sql'
+      - 'supabase/ops/candidates/identity_legacy_role_revocation.sql'
+      - 'supabase/ops/candidates/identity_teaching_policy_cutover.sql'
+      - 'supabase/ops/tests/identity_legacy_role_revocation.sql'
       - 'apps/web/src/lib/auth-admin-job.ts'
       - 'apps/web/src/lib/auth-admin-transport.ts'
       - 'apps/web/tests/unit/auth-admin-transport.spec.ts'
@@ -76,6 +79,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_assignment_batch.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_assignment_batch.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_legacy_role_revocation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_legacy_role_revocation.sql
       - run: pnpm install --frozen-lockfile --filter web...
       - name: Transport and portal composition
         run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts apps/web/tests/unit/identity-assignment.spec.ts
