@@ -16,7 +16,7 @@ CREATE FUNCTION public.school_require_password_change_v1(p_school uuid,p_user uu
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='5s' AS $body$
 DECLARE
  actor uuid:=auth.uid(); actor_role text; target_role text; target public.profiles%ROWTYPE;
- account auth.users%ROWTYPE; rotation jsonb; v_generation uuid; expected_role text;
+ account auth.users%ROWTYPE; rotation jsonb; v_generation uuid; expected_role text; student_id uuid; student_context jsonb;
 BEGIN
  IF actor IS NULL OR p_school IS NULL OR p_user IS NULL OR actor=p_user OR NOT public.klasse_auth_session_live()
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -25,12 +25,26 @@ BEGIN
  PERFORM 1 FROM public.escolas e WHERE e.id=p_school AND e.tenant_type='k12' AND e.status='ativa' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT m.papel INTO actor_role FROM public.escola_users m WHERE m.escola_id=p_school AND m.user_id=actor AND m.tenant_type='k12' FOR UPDATE;
- IF NOT FOUND OR actor_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro') OR EXISTS(
+ IF NOT FOUND OR actor_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro','secretaria','secretaria_financeiro') OR EXISTS(
    SELECT 1 FROM klasse_presence_private.school_staff_suspensions s WHERE s.user_id=actor)
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  rotation:=public.klasse_password_rotation_status();
  IF (rotation->>'required') IS DISTINCT FROM 'false' OR (rotation->>'session_stale') IS DISTINCT FROM 'false'
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ -- Student operations use the existing identity fence and bound record.
+ IF EXISTS(SELECT 1 FROM public.escola_users m WHERE m.user_id=p_user AND m.escola_id=p_school AND m.tenant_type='k12' AND m.papel='aluno') THEN
+   PERFORM internal.student_identity_fence(p_school);
+   SELECT a.id INTO student_id FROM public.alunos a
+   WHERE a.escola_id=p_school AND a.profile_id=p_user AND a.usuario_auth_id=p_user
+     AND a.deleted_at IS NULL AND a.status='ativo' AND a.acesso_liberado IS TRUE AND NOT coalesce(a.acesso_bloqueado,false)
+   FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'ACCOUNT_UNAVAILABLE' USING ERRCODE='42501'; END IF;
+   student_context:=public.student_access_identity_v1(p_school,student_id,NULL);
+   IF student_context->>'user_id' IS DISTINCT FROM p_user::text OR (student_context->>'bound') IS DISTINCT FROM 'true'
+   THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
+ ELSIF actor_role IN ('secretaria','secretaria_financeiro') THEN
+   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501';
+ END IF;
  SELECT * INTO account FROM auth.users u WHERE u.id=p_user AND u.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND OR account.email_confirmed_at IS NULL OR nullif(account.encrypted_password,'') IS NULL
  OR coalesce(account.banned_until>clock_timestamp(),false)
@@ -49,7 +63,11 @@ BEGIN
  IF NOT FOUND OR (SELECT count(*) FROM public.escola_users m WHERE m.user_id=p_user)<>1
  OR EXISTS(SELECT 1 FROM klasse_presence_private.school_staff_suspensions s WHERE s.user_id=p_user)
  THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
- IF target_role='professor' THEN
+ IF target_role='aluno' THEN
+   IF student_id IS NULL OR target.role::text<>'aluno' OR account.raw_app_meta_data->>'role' IS DISTINCT FROM 'aluno'
+   OR EXISTS(SELECT 1 FROM public.escola_usuarios m WHERE m.user_id=p_user AND (m.escola_id IS DISTINCT FROM p_school OR m.papel IS DISTINCT FROM 'aluno'))
+   THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
+ ELSIF target_role='professor' THEN
    IF NOT public.klasse_teacher_credentials_target_v1(p_school,p_user)
    OR coalesce(account.raw_app_meta_data->>'role','professor') NOT IN ('professor','encarregado')
    THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
@@ -67,7 +85,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.escola_administradores x WHERE x.user_id=p_user)
  OR EXISTS(SELECT 1 FROM public.escola_user_polos x WHERE x.user_id=p_user)
  OR EXISTS(SELECT 1 FROM public.fiscal_empresa_users x WHERE x.user_id=p_user)
- OR EXISTS(SELECT 1 FROM public.alunos x WHERE x.profile_id=p_user OR x.usuario_auth_id=p_user)
+ OR EXISTS(SELECT 1 FROM public.alunos x WHERE (x.profile_id=p_user OR x.usuario_auth_id=p_user) AND (student_id IS NULL OR x.id<>student_id))
  OR EXISTS(SELECT 1 FROM public.encarregados x WHERE
    nullif(lower(trim(x.email)),'') IN (nullif(lower(trim(target.email)),''),nullif(lower(trim(target.email_auth)),''),nullif(lower(trim(target.email_real)),''))
    OR nullif(regexp_replace(x.telefone,'[^0-9]','','g'),'')=nullif(regexp_replace(target.telefone,'[^0-9]','','g'),'')
