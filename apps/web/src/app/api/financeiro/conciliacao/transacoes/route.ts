@@ -3,6 +3,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
+import { requireRoleInSchool } from '@/lib/authz';
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,12 +16,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const { searchParams } = new URL(request.url);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, searchParams.get('escolaId'));
     if (!escolaId) {
       return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
     }
 
-    const { searchParams } = new URL(request.url);
+    const { error: roleError } = await requireRoleInSchool({ supabase, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP] });
+    if (roleError) return roleError;
+    const { data: tenantId, error: tenantError } = await supabase.rpc('current_tenant_escola_id');
+    if (tenantError || tenantId !== escolaId) return NextResponse.json({ ok: false, error: 'Contexto escolar inválido' }, { status: 403 });
     const statusFilter = searchParams.get('status') || 'pendente'; // Default to pending
 
     let query = (supabase as any)
@@ -40,7 +46,7 @@ export async function GET(request: Request) {
 
     const formattedTransactions = transactions.map((t: any) => {
       const details = t.aluno_match_details as
-        | { alunoMatch?: unknown; mensalidadesPendentes?: unknown[] }
+        | { alunoMatch?: unknown; alunoId?: string; alunoNome?: string; turma?: string; mensalidadesPendentes?: unknown[] }
         | null
         | undefined;
       return ({
@@ -55,7 +61,7 @@ export async function GET(request: Request) {
         status: t.status,
         matchConfianca: t.match_confianca,
         // alunoMatch and mensalidadesPendentes will be populated by matching logic later
-        alunoMatch: details?.alunoMatch || null,
+        alunoMatch: details?.alunoId ? { id: details.alunoId, nome: details.alunoNome ?? 'Aluno', turma: details.turma ?? '', mensalidadesPendentes: details.mensalidadesPendentes ?? [] } : details?.alunoMatch || null,
         mensalidadesPendentes: details?.mensalidadesPendentes || [],
       });
     });

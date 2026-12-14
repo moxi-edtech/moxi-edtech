@@ -54,13 +54,7 @@ interface TransacaoBancaria {
   matchConfianca: number; // 0-100
 }
 
-interface MatchSugerido {
-  transacaoId: string;
-  alunoId: string;
-  mensalidadeId?: string;
-  confianca: number;
-  razao: string;
-}
+
 
 type TransacaoBancariaApi = Omit<TransacaoBancaria, "data"> & {
   data: string | Date;
@@ -286,7 +280,7 @@ const ConciliacaoBancaria: React.FC = () => {
   const [bancoSelecionado, setBancoSelecionado] = useState<string>("BAI");
   const [contaSelecionada, setContaSelecionada] = useState<string>("");
   const [filtroStatus, setFiltroStatus] = useState<string>("pendente");
-  const [matchSugestoes, setMatchSugestoes] = useState<MatchSugerido[]>([]);
+  const matchSugestoes = useMemo(() => transacoes.filter((t) => t.status === 'pendente' && t.tipo === 'credito' && t.alunoMatch), [transacoes]);
   const [mostrarConfiguracoes, setMostrarConfiguracoes] = useState(false);
 
   const [processingUpload, setProcessingUpload] = useState(false);
@@ -404,18 +398,22 @@ const ConciliacaoBancaria: React.FC = () => {
   });
 
   // -------- Actions
-  const processarMatchingAutomatico = () => {
-    const sugestoes: MatchSugerido[] = transacoes.flatMap((t) =>
-      t.status === "pendente" && t.tipo === "credito" && t.alunoMatch
-        ? [{ transacaoId: t.id, alunoId: t.alunoMatch.id, confianca: t.matchConfianca, razao: "sugestao_registada" }]
-        : []
-    );
-    setMatchSugestoes(sugestoes);
-    // Suggestions are not settlements. Only a successful RPC changes status.
-    if (sugestoes.length === 0) {
-      rawToast({ variant: "info", title: "Não existem sugestões registadas para revisão." });
-    } else {
-      success("Sugestões disponíveis.", "Revise antes de confirmar.");
+  const processarMatchingAutomatico = async () => {
+    if (!escolaId) return;
+    setProcessingUpload(true);
+    try {
+      const response = await fetch(`/api/financeiro/conciliacao/matching?escolaId=${encodeURIComponent(escolaId)}`, { method: "POST", cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true) {
+        error(result.error || "Não foi possível processar as sugestões.");
+        return;
+      }
+      await fetchTransactions();
+      success("Sugestões actualizadas.", "Revise os movimentos antes de confirmar.");
+    } catch {
+      error("Não foi possível processar as sugestões.");
+    } finally {
+      setProcessingUpload(false);
     }
   };
 
@@ -888,7 +886,7 @@ const ConciliacaoBancaria: React.FC = () => {
 
                         <td className="px-6 py-4 align-top whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            {t.status === "pendente" && t.alunoMatch ? (
+                            {t.status === "pendente" && t.tipo === "credito" && t.alunoMatch ? (
                               <button
                                 onClick={() =>
                                   conciliarTransacao(
