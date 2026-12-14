@@ -66,7 +66,8 @@ test("app login uses live membership and cannot skip with a stale signed context
 });
 test("auth logout works after the app session is already cleared", () => {
   const source = fs.readFileSync(path.join(repoRoot, "apps/auth/middleware.ts"), "utf8");
-  assert.match(source, /pathname === "\/reset-password" \|\| pathname === "\/logout"/);
+  assert.match(source, /if \(request\.method === "GET" && pathname === "\/logout"\) return response;/);
+  assert.ok(source.indexOf('pathname === "/logout") return response') < source.indexOf("let hasSession = false"));
   const layout = fs.readFileSync(path.join(repoRoot, "apps/web/src/app/escola/[id]/(portal)/operacoes/layout.tsx"), "utf8");
   assert.match(layout, /if \(!user\) \{[\s\S]*?redirect\("\/login"\)/);
   assert.match(layout, /if \(!hasOperacoesAccess\) \{[\s\S]*?notFound\(\)/);

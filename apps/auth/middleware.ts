@@ -74,7 +74,10 @@ export async function middleware(request: NextRequest) {
   applyCorsHeaders(response, allowedOrigin);
 
   // Recovery is a public, credential-free redirect; never refresh or gate it.
-  if (request.method === "GET" && (pathname === "/reset-password" || pathname === "/logout")) return response;
+  if (request.method === "GET" && pathname === "/reset-password") return response;
+
+  // Logout must be reachable after the app origin already cleared the session.
+  if (request.method === "GET" && pathname === "/logout") return response;
 
   // Static assets must never refresh a browser session.
   if (request.method === "GET" && (pathname.startsWith("/_next/static/") || pathname === "/_next/image" || ["/favicon.ico", "/sw.js", "/manifest.json", "/offline.html"].includes(pathname) || (pathname.startsWith("/icons/") && PUBLIC_ASSET_PATTERN.test(pathname)))) return response;
