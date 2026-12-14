@@ -67,13 +67,28 @@ test("institutional dashboards share heading, overview, card grid and daily orde
  const hub=src("components/layout/operacoes/OperacoesPainelHub.tsx");
  for(const ui of [general,pedagogical]){
   assert.match(ui,/<OperationsDashboardHeading/);
-  assert.match(ui,/<OperationsDashboardOverview/);
+  assert.match(ui,/<OperationsDashboardAcademicSections/);
   assert.match(ui,/operations-dashboard-flow min-w-0 pb-10/);
  }
  assert.ok(pedagogical.indexOf("{activity}")<pedagogical.indexOf("<QuickActionsSection"));
- assert.ok(pedagogical.indexOf("<QuickActionsSection")<pedagogical.indexOf("<OperationsDashboardOverview"));
+ const composition=src("components/layout/escola-admin/OperationsDashboardSections.tsx");
+ assert.ok(composition.indexOf("{progress}")<composition.indexOf("{quickActions}"));
+ assert.ok(composition.indexOf("{quickActions}")<composition.indexOf('<OperationsDashboardOverview title="Visão geral académica">'));
+ assert.match(general,/<AcademicDashboardMetrics counts=\{error \|\| loading \? null : academicCounts \?\? null\}/);
+ assert.match(general,/financialOnly=\{isOperacoes\}/);
+ assert.match(general,/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
+ assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/academicCounts=\{academicCounts\}/);
+ assert.match(src("components/layout/escola-admin/KpiSection.tsx"),/financePair \? kpis.slice\(2\) : kpis/);
  assert.match(director,/academicOnly dashboardLayout/);
  assert.match(hub,/const compactDashboard = dashboardLayout;/);
  assert.match(hub,/!academicOnly && !onlyReopen && <ModalShell open=\{aberto === "graficos"\}/);
  assert.match(pedagogical,/<QuickActionsSection/);
+});
+
+
+test("dashboard dialog triggers preserve the exact opener in both contexts",()=>{
+ const hub=src("components/layout/operacoes/OperacoesPainelHub.tsx");
+ assert.match(hub,/counterTrigger.current = event.currentTarget; setAberto\("foco"\)/);
+ assert.match(hub,/aria-expanded=\{aberto === "foco"\}/);
+ assert.match(src("components/shared/DashboardMetricDialogCard.tsx"),/event.currentTarget.focus\(\{preventScroll:true\}\)/);
 });

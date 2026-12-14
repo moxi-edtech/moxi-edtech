@@ -233,3 +233,37 @@ M11 cobre apenas os lotes académicos recentes disponíveis ao utilizador, com d
 Validar com DG, DP e actor sem vínculo, incluindo tentativa noutra escola e polo, data limite em Luanda, ano futuro, dois anos activos, acesso por URL, trimestre de outro ano e revogação. Meta p95 das listas inferior a 300 ms. Sem instalação ou replay por esta alteração.
 
 Em 7e75c40c6, o CI validou os contratos dirigidos e PostgreSQL 17 em ambiente descartável. O incremento seguinte separa a lista de decisões pendentes dos históricos em aberto. A decisão de matrícula não é inferida de dívida ou de ausência de informação. O fecho anual passa a exigir motivo no formulário e no POST pedagógico. Antes de activar D12, reconciliar também a janela anual no escritor SQL e na repetição do pedido. Rascunhos de pautas não se aplicam a declarações nem a certificados.
+
+
+## 9. Composição do dashboard e auditoria comparativa · 14/12/2026
+
+Base funcional: 92d42ade7. Incremento exclusivamente UI/QA (sem SQL, grants, flags ou dados). A comparação anterior do harness era insuficiente: ambos os cargos montavam PedagogicalDashboardPresentation. O harness passa a montar EscolaAdminDashboardContent em mode=operacoes para DG e PedagogicalDashboardPresentation para DP, com o mesmo ano, estado académico e valores sintéticos. São componentes reais com respostas simuladas, não a aplicação Next.js autenticada.
+
+### Composição consolidada
+- OperationsDashboardAcademicSections é a composição partilhada após acompanhamento diário: conclusão de notas, acções rápidas e visão geral académica. AcademicDashboardMetrics é a única grelha académica para os dois contextos, na ordem Alunos, Turmas, Professores, Registos de notas. O DG deixa de misturar propinas nessa grelha; os dois indicadores financeiros permanecem numa secção própria, sem alterar a consulta financeira existente. DG usa os quatro campos já devolvidos pelo leitor canónico klasse_dashboard_core_v1; DP conserva pedagogical_dashboard_v1 e os links condicionados pelas competências. Valor ausente/inválido nunca é convertido em zero na grelha académica.
+- GradeProgressCard abre sob demanda a mesma consulta de conclusão nos dois portais, com ano/trimestre/turma/disciplina preservados no link de gestão de notas e destino próprio do cargo. Sem leitura nova ao montar a página; apenas quando o modal é aberto. Não altera o guard ou escritor de notas.
+- Foco da operação anuncia a abertura e devolve o foco ao botão exacto. DashboardMetricDialogCard preserva o opener antes de abrir o PortalSheet. Nenhum componente novo de modal, novo fetch automático, canal, tabela ou serviço.
+- Mantêm-se diferenças legítimas: DG conserva propinas, fecho de expediente, recebimentos, gráficos mistos, gestão de preços, avisos e feed operacional; DP não recebe o snapshot financeiro nem monta esses módulos. O Foco apresenta dados conforme o escopo (snapshot institucional no DG; itens académicos autorizados no DP), e o DG conserva o link de ferramentas avançadas do horário. A diferença de conteúdo não significa diferença de shell.
+
+### Matriz de diálogos do dashboard
+
+| Diálogo | Componente canónico | DG e DP · Chromium 1440 / 390 |
+|---|---|---|
+| Evento de hoje | EstadoVitalBanner / PortalSheet | 4/4 |
+| Aulas por confirmar | OperacoesPainelHub / AulasOperacionaisPanel | 4/4 |
+| Planos por rever | OperacoesPainelHub / PlanosAulaReviewPanel | 4/4 |
+| Reabertura de notas | OperacoesPainelHub / NotasReaberturaPanel | 4/4 |
+| Foco da operação | OperacoesPainelHub / OperationalFocusSection | 4/4 |
+| Conclusão das notas | GradeProgressCard / GradeProgressPanel | 4/4 |
+| Quadro de horários | QuickActionsSection / DirectorTimetableModalWorkspace | 4/4 |
+| Central de provas | QuickActionsSection / ProvasModal | 4/4 |
+| Alunos | AcademicDashboardMetrics / DashboardMetricDialogCard | 4/4 |
+| Turmas | AcademicDashboardMetrics / DashboardMetricDialogCard | 4/4 |
+| Professores | AcademicDashboardMetrics / DashboardMetricDialogCard | 4/4 |
+| Registos de notas | AcademicDashboardMetrics / DashboardMetricDialogCard | 4/4 |
+
+Resultado da execução local: 48/48 diálogos abriram com corpo esperado, exactamente um diálogo, larguras equivalentes do contentor do diálogo entre cargos, sem overflow horizontal do dashboard ou diálogo, fecharam com Escape e devolveram o foco ao trigger; zero pageerrors. Primeira execução identificou retorno de foco em Foco da operação e alguns indicadores; repetição após correcção e espera pelo ciclo de fecho do Radix aprovou todos. 52 capturas (4 dashboards e 48 diálogos) e results.json, gerados em /tmp/klasse-678-dashboard-audit/final. Teste reproduzível apps/web/scripts/visual/pedagogical-dashboard-parity.mjs; workflow portal-visual-fixtures passa a executá-lo e gerar também index.html com pares de capturas. Não fazer commit de PNGs de execução. Comando: iniciar Vite com apps/web/visual-harness/pedagogical-parity/vite.config.mjs em 127.0.0.1:4178, depois executar o script da raiz com PLAYWRIGHT_MODULE apontando para Playwright instalado.
+
+Unitários dirigidos: 31/31 após correcção de foco. Typecheck integral anterior às duas pequenas correcções de foco/script: exit 0. CI do novo SHA ainda necessário. Não é pixel diff nem revisão humana de cada captura; o teste compara presença, conteúdo representativo, geometria do contentor, ordem dos quatro indicadores, ausência de superfícies financeiras no DP e ciclo de abertura/fecho. Não executou todos os formulários de edição, decisões, detalhe interno ou publicação. A topbar/central de aprovações e os diálogos internos dos menus não foram exercitados por este teste. Vite acusou aviso de scan do módulo server-only, mas todos os caminhos de abertura acima correram sem pageerrors; isto não substitui Next.js real.
+
+UX-03 e UX-04: código e comparação sintética concluídos no âmbito dos 12 diálogos do dashboard; H/P continuam pendentes. UX-01/02/05/06 e P0.3: concluir sessões JWT alojadas, comparação integral (larguras/zoom/temas restantes), acções reais e validação dos modais de cada menu. Gates de produção permanecem como na auditoria anterior até homologação. Não declarar paridade integral, nem promover automaticamente por esta evidência.

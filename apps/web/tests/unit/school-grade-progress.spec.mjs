@@ -30,4 +30,6 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.doesNotMatch(panel,/\.channel\(|setInterval/);
  assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/gradeSchoolId&&<GradeProgressCard/);
  assert.match(src("components/institutional-access/DirectorAcademicDashboard.tsx"),/gradeSchoolId=\{canGrades\?schoolId:undefined\}/);
+ assert.match(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
+ assert.match(panel,/new URLSearchParams\(\{ano:String\(result.ano\),turma:row.turma_id,disciplina:row.disciplina_id,periodo:String\(result.trimestre\)\}\)/);
 });

@@ -11,7 +11,9 @@ import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
 import AcademicSection from "./AcademicSection";
 import PostWizardChecklist from "./PostWizardChecklist";
-import { OperationsDashboardHeading, OperationsDashboardOverview } from "./OperationsDashboardSections";
+import { OperationsDashboardHeading, OperationsDashboardOverview, OperationsDashboardAcademicSections } from "./OperationsDashboardSections";
+import AcademicDashboardMetrics, { type AcademicCounts } from "./AcademicDashboardMetrics";
+import GradeProgressCard from "../operacoes/GradeProgressCard";
 import QuickActionsSection from "./QuickActionsSection";
 import ChartsSection   from "./ChartsSection";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
@@ -50,6 +52,7 @@ type Props = {
   notices?:             Aviso[];
   charts?:              DashboardCharts;
   stats:                KpiStats;
+  academicCounts?:     AcademicCounts | null;
   pendingTurmasCount?:  number | null;
   operationalSnapshot?: OperationalSnapshot;
   curriculoPendencias?: CurriculoPendencias;
@@ -207,6 +210,7 @@ export default function EscolaAdminDashboardContent({
   notices = [],
   charts,
   stats,
+  academicCounts,
   pendingTurmasCount,
   operationalSnapshot,
   curriculoPendencias,
@@ -344,6 +348,7 @@ export default function EscolaAdminDashboardContent({
           financeiroHref={financeiroHref}
           portalBase={portalBase}
           alunoSeries={charts?.alunosPorMes}
+          financialOnly={isOperacoes}
         />
       </motion.div>
   );
@@ -520,8 +525,14 @@ export default function EscolaAdminDashboardContent({
           dashboardRefreshing={isRefreshing}
           afterCounters={
             <>
-              <QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />
-              <OperationsDashboardOverview title="Visão geral da escola" description="Propinas do ano activo · pendentes não vencidas">
+              <OperationsDashboardAcademicSections
+                progress={academicYearId && !error ? <GradeProgressCard escolaId={escolaId} portalBase="operacoes"/> : undefined}
+                quickActions={<QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />}
+                metrics={<AcademicDashboardMetrics counts={error || loading ? null : academicCounts ?? null}
+                  scope={JSON.stringify([escolaId, academicYearId, mode])}
+                  links={{alunos:buildPortalHref(escolaParam,"/operacoes/alunos"),turmas:buildPortalHref(escolaParam,"/operacoes/turmas"),professores:buildPortalHref(escolaParam,"/operacoes/professores"),avaliacoes:buildPortalHref(escolaParam,"/operacoes/notas")}}/>}
+              />
+              <OperationsDashboardOverview title="Propinas" description="Propinas do ano activo · pendentes não vencidas">
                 {kpiSection}
               </OperationsDashboardOverview>
               {hasMovimentoReceita && (

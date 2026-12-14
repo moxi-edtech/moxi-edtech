@@ -15,5 +15,5 @@ export default {
  {find:"react",replacement:path.resolve(dir,"../../node_modules/react")}
  ]},
  esbuild:{jsx:"automatic",jsxImportSource:"react"},css:{postcss:path.resolve(dir,"../..")},
- define:{"process.env.NODE_ENV":JSON.stringify("test")}
+ define:{"process.env.NODE_ENV":JSON.stringify("test"),"process.env.NEXT_PUBLIC_SUPABASE_URL":JSON.stringify("http://127.0.0.1:1"),"process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY":JSON.stringify("fixture-only"),"process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY":JSON.stringify("fixture-only"),"process.env.NEXT_PUBLIC_SUPABASE_REALTIME_ENABLED":JSON.stringify("false")}
 };

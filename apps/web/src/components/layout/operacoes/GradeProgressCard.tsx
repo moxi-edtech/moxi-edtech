@@ -10,7 +10,7 @@ type Row={id:string;turma_id:string;turma_nome:string|null;turno:string|null;dis
 type Result={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;periodos:{id:string;numero:number}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;items:Row[];page:number};
 const control="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20 outline-none";
 
-export default function GradeProgressCard({escolaId}:{escolaId:string}){
+export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaId:string;portalBase?:"admin"|"operacoes"}){
  const [open,setOpen]=useState(false);const trigger=useRef<HTMLButtonElement>(null);
  return <>
   <button ref={trigger} type="button" onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left hover:border-klasse-gold/50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
@@ -19,11 +19,11 @@ export default function GradeProgressCard({escolaId}:{escolaId:string}){
    <ChevronRight size={16} className="text-muted-foreground" aria-hidden="true"/>
   </button>
   <ModalShell open={open} onClose={()=>setOpen(false)} onRestoreFocus={()=>trigger.current?.focus()} title="Conclusão das notas" description="Acompanhamento por turma, disciplina, professor e trimestre" size="wide">
-   {open&&<GradeProgressPanel key={escolaId} escolaId={escolaId}/>}
+   {open&&<GradeProgressPanel key={escolaId+":"+portalBase} escolaId={escolaId} portalBase={portalBase}/>}
   </ModalShell>
  </>;
 }
-export function GradeProgressPanel({escolaId}:{escolaId:string}){
+export function GradeProgressPanel({escolaId,portalBase="admin"}:{escolaId:string;portalBase?:"admin"|"operacoes"}){
  const [result,setResult]=useState<Result|null>(null);
  const [period,setPeriod]=useState("");
  const context=useRef<{year:string;period:string}|null>(null);
@@ -76,7 +76,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string}){
    {result.items.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhuma pauta nesta selecção.</p>:<div className="space-y-2">{result.items.map(row=><article key={row.id} className="rounded-xl border border-border p-3">
     <div className="flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><p className="font-semibold text-sm">{row.turma_nome??"Turma"} · {row.disciplina_nome??"Disciplina"}</p><p className="text-xs text-muted-foreground">{row.professor_nome??"Sem professor atribuído"}</p></div><span className="text-sm font-medium">{labels[row.estado]}</span>{row.missing!=null&&<span className="text-sm tabular-nums">{row.missing} por lançar</span>}
     {row.componentes&&row.estado!=="indisponivel"&&<button type="button" aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?null:row.id)} className="rounded-xl border border-border px-3 py-2 text-sm">Componentes</button>}
-    <Link className="text-sm font-medium text-klasse-green" href={`/escola/${escolaId}/admin/notas?turma=${row.turma_id}&disciplina=${row.disciplina_id}&periodo=${result.trimestre}`}>Consultar notas</Link></div>
+    <Link className="text-sm font-medium text-klasse-green" href={`/escola/${escolaId}/${portalBase}/notas?`+new URLSearchParams({ano:String(result.ano),turma:row.turma_id,disciplina:row.disciplina_id,periodo:String(result.trimestre)})}>Consultar notas</Link></div>
     {row.motivo&&<p className="mt-2 text-xs text-muted-foreground">{row.motivo}</p>}
     {expanded===row.id&&row.componentes&&<div className="mt-3 space-y-2 border-t border-border pt-3">{row.componentes.map(c=><div key={c.tipo} className="flex justify-between gap-2 text-sm"><span>{c.tipo}</span><span className="tabular-nums">{c.registadas}/{c.total} lançadas · {c.pendentes} pendentes</span></div>)}</div>}
    </article>)}</div>}
