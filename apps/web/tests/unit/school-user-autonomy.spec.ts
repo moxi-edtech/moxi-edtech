@@ -78,3 +78,33 @@ test("teacher printing is isolated and uses only issued credentials", () => {
   assert.match(printer, /el\.textContent = value/);
   assert.doesNotMatch(printer, /innerHTML|document\.write|localStorage|sessionStorage/);
 });
+
+
+test("school password change is a scoped request, not a password reset", () => {
+  const api = read("../../src/app/api/escolas/[id]/usuarios/require-password-change/route.ts");
+  const sql = read("../../../../supabase/ops/candidates/school_require_password_change.sql");
+  const staff = read("../../src/app/escola/[id]/(portal)/funcionarios/page.tsx");
+  const teachers = read("../../src/app/escola/[id]/(portal)/professores/page.tsx");
+  assert.match(api, /userId: z.string\(\).uuid\(\)/);
+  assert.match(api, /p_school: access.escolaId, p_user: parsed.data.userId/);
+  assert.doesNotMatch(api, /SERVICE_ROLE|updateUserById|senha_temp/);
+  assert.match(sql, /actor uuid:=auth.uid\(\)/);
+  assert.match(sql, /klasse_teacher_credentials_target_v1\(p_school,p_user\)/);
+  assert.match(sql, /school_staff_authorized_v1\(actor,p_school,target_role,'update'\)/);
+  assert.match(sql, /password_rotation_id',v_generation/);
+  assert.match(sql, /DELETE FROM auth.sessions WHERE user_id=p_user/);
+  assert.match(sql, /FROM PUBLIC,anon,authenticated,service_role/);
+  assert.doesNotMatch(sql, /SET encrypted_password/);
+  assert.match(staff, /Pedir alteração da senha/);
+  assert.match(teachers, /A senha actual não muda agora/);
+});
+
+test("Director-General recovery follows the existing departmental authority", () => {
+  const api = read("../../src/app/api/escolas/[id]/usuarios/resend/route.ts");
+  const staff = read("../../src/app/escola/[id]/(portal)/funcionarios/page.tsx");
+  assert.match(api, /!access.directorGeneral/);
+  assert.match(api, /!canDirectorGeneralManageRole\(target.papel\)/);
+  assert.match(staff, /item.active === true && item.email/);
+  assert.match(staff, /\{ userId: action.item.user_id, email: action.item.email \}/);
+  assert.match(staff, /Pedido aceite. Peça ao funcionário para verificar o e-mail/);
+});
