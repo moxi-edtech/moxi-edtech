@@ -206,10 +206,10 @@ REVOKE ALL ON FUNCTION klasse_private.finance_gateway_evidence_allowed(uuid) FRO
 GRANT USAGE ON SCHEMA klasse_private TO service_role;
 GRANT EXECUTE ON FUNCTION klasse_private.finance_gateway_evidence_allowed(uuid) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.financeiro_settle_pagamento(p_escola_id uuid, p_pagamento_id uuid, p_settle_meta jsonb DEFAULT '{}'::jsonb)
+CREATE OR REPLACE FUNCTION klasse_private.financeiro_settle_pagamento_core(p_escola_id uuid, p_pagamento_id uuid, p_settle_meta jsonb, p_bank_tx_id uuid)
  RETURNS pagamentos
  LANGUAGE plpgsql
- SECURITY DEFINER
+ SECURITY INVOKER
  SET search_path TO 'pg_catalog', 'public', 'auth', 'extensions'
 AS $function$
 DECLARE
@@ -238,11 +238,10 @@ BEGIN
 
   END IF;
 
-  SELECT *
-    INTO v_row
-  FROM public.pagamentos
-  WHERE id=p_pagamento_id
-  FOR UPDATE;
+  SELECT * INTO v_row FROM public.pagamentos WHERE escola_id=p_escola_id AND id=p_pagamento_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'DATA: pagamento não encontrado'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('financeiro:student:'||v_row.escola_id::text||':'||v_row.aluno_id::text,0));
+  SELECT * INTO v_row FROM public.pagamentos WHERE escola_id=p_escola_id AND id=p_pagamento_id FOR UPDATE;
 
   IF NOT FOUND OR v_row.escola_id IS DISTINCT FROM p_escola_id THEN
     RAISE EXCEPTION 'DATA: pagamento não encontrado';
@@ -261,7 +260,7 @@ BEGIN
     -- supplied "confirmed_by" or origin flag is itself proof of segregation.
     IF NOT EXISTS (SELECT 1 FROM public.financeiro_transacoes_importadas t
        JOIN public.conciliacao_uploads u ON u.id=t.import_id AND u.escola_id=t.escola_id
-       WHERE t.escola_id=p_escola_id AND v_row.idempotency_key='conciliacao:transacao:'||t.id::text
+       WHERE t.escola_id=p_escola_id AND t.id=p_bank_tx_id AND v_row.idempotency_key='conciliacao:transacao:'||t.id::text
          AND t.status='pendente' AND t.tipo='credito' AND t.valor=v_row.valor_pago
          AND u.uploaded_by IS NOT NULL AND u.uploaded_by<>v_actor
          AND v_row.reference IS NOT DISTINCT FROM nullif(btrim(t.referencia),''))
@@ -305,6 +304,14 @@ BEGIN
   RETURN v_row;
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION klasse_private.financeiro_settle_pagamento_core(uuid,uuid,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.financeiro_settle_pagamento(p_escola_id uuid,p_pagamento_id uuid,p_settle_meta jsonb DEFAULT '{}'::jsonb)
+RETURNS public.pagamentos LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $settle$
+BEGIN
+ RETURN klasse_private.financeiro_settle_pagamento_core(p_escola_id,p_pagamento_id,p_settle_meta,NULL);
+END;
+$settle$;
 
 CREATE OR REPLACE FUNCTION public.validar_pagamento(p_pagamento_id uuid, p_aprovado boolean, p_mensagem_secretaria text DEFAULT NULL::text)
  RETURNS jsonb
@@ -813,8 +820,8 @@ BEGIN
     nullif(btrim(v_tx.referencia),''),v_proof,NULL,
     jsonb_build_object('origem','conciliacao','idempotency_key',v_key,'transacao_id',v_tx.id,'banco',v_tx.banco,'conta',v_tx.conta)
   );
-  SELECT * INTO v_payment FROM public.financeiro_settle_pagamento(
-    p_escola_id,v_payment.id,jsonb_build_object('origem','conciliacao','idempotency_key',v_key,'transacao_id',v_tx.id)
+  SELECT * INTO v_payment FROM klasse_private.financeiro_settle_pagamento_core(
+    p_escola_id,v_payment.id,jsonb_build_object('origem','conciliacao','idempotency_key',v_key,'transacao_id',v_tx.id),v_tx.id
   );
   IF v_payment.status IS DISTINCT FROM 'settled' THEN RAISE EXCEPTION 'STATE: liquidação não concluída'; END IF;
   UPDATE public.financeiro_transacoes_importadas
@@ -885,6 +892,16 @@ $gateway$;
 REVOKE EXECUTE ON FUNCTION public.finance_confirm_payment(uuid,text),public.appypay_confirm_payment(uuid),public.appypay_confirm_service_payment(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.finance_confirm_payment(uuid,text),public.appypay_confirm_payment(uuid),public.appypay_confirm_service_payment(uuid,text) TO service_role;
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.finance_payment_intents,public.payment_provider_events,public.payment_references,public.payment_provider_transactions,public.school_payment_providers FROM PUBLIC,anon,authenticated;
+-- Session reads are subject to the installed live institutional authority.
+-- Provider secrets are never exposed through a user JWT.
+CREATE POLICY finance_gateway_provider_read_fence ON public.school_payment_providers AS RESTRICTIVE FOR SELECT TO authenticated USING (klasse_private.finance_radar_view_allowed(school_id));
+CREATE POLICY finance_gateway_reference_read_fence ON public.payment_references AS RESTRICTIVE FOR SELECT TO authenticated USING (klasse_private.finance_radar_view_allowed(school_id));
+CREATE POLICY finance_gateway_event_read_fence ON public.payment_provider_events AS RESTRICTIVE FOR SELECT TO authenticated USING (klasse_private.finance_radar_view_allowed(school_id));
+CREATE POLICY finance_gateway_tx_read_fence ON public.payment_provider_transactions AS RESTRICTIVE FOR SELECT TO authenticated USING (klasse_private.finance_radar_view_allowed(school_id));
+CREATE POLICY finance_gateway_intent_read_fence ON public.finance_payment_intents AS RESTRICTIVE FOR SELECT TO authenticated USING (klasse_private.finance_radar_view_allowed(escola_id));
+REVOKE SELECT ON public.school_payment_providers FROM PUBLIC,anon,authenticated;
+GRANT SELECT(id,school_id,provider_type,status,environment,entity_code,products_enabled,created_at,updated_at,updated_by) ON public.school_payment_providers TO authenticated;
+
 -- No obsolete cash desk RPC may bypass the existing checkout batch.
 REVOKE EXECUTE ON FUNCTION public.realizar_pagamento_balcao(uuid,uuid,jsonb,text,numeric) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -896,6 +913,7 @@ BEGIN
  OR has_any_column_privilege('authenticated','public.payment_provider_events','INSERT')
  OR has_any_column_privilege('authenticated','public.finance_payment_intents','UPDATE')
  OR has_any_column_privilege('authenticated','public.payment_references','UPDATE')
+ OR has_column_privilege('authenticated','public.school_payment_providers','config','SELECT')
  OR has_function_privilege('authenticated','public.financeiro_aplicar_pagamento_existente(uuid,uuid)','EXECUTE')
  OR NOT has_function_privilege('service_role','public.finance_confirm_payment(uuid,text)','EXECUTE')
  THEN RAISE EXCEPTION 'FINANCE_WRITER_ACL_FAILED'; END IF;
