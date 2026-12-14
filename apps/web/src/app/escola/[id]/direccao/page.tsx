@@ -1,6 +1,7 @@
 import { readTransitionYears } from "@/lib/institutional-access/academic-transition.server";
 import TransitionReview from "@/components/institutional-access/TransitionReview";
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
+import { canRegisterPedagogicalTeacher } from "@/lib/institutional-access/teacher-registration-release.server";
 import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import ClassesListClient from "@/components/secretaria/ClassesListClient";
 import ClasseDetailClient from "@/components/secretaria/ClasseDetailClient";
@@ -120,6 +121,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showClasses=query.area==="turmas";
   const classStatus=showClasses&&query.status==="pendente"?"pendente":"ativo";
   const showTeachers=query.area==="professores";
+  const teacherRegistrationAllowed=showTeachers&&await canRegisterPedagogicalTeacher(db,authority,escolaId);
   const showAttendance=query.area==="frequencia";
   const showAssignments=query.area==="docencia"||showClasses||showTeachers||showTimetables||showAttendance;
   const showCalendar=query.area==="calendario";
@@ -223,7 +225,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
-        {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
+        {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")} canRegister={teacherRegistrationAllowed}/>}
         {reviewArea && years?.previous ? <TransitionReview db={db} school={escolaId} previous={years.previous} current={years.current.id} area={reviewArea} page={query.page} finalists={availableAreas.has("finalistas")}/>
         :query.area==="virada"?<AcademicClosingWorkspace key={escolaId+":annual"} schoolId={escolaId} embedded academicOnly annualOnly/>
         :query.area==="declaracoes"||query.area==="exportacoes"?<DocumentosOficiaisBatchClient key={escolaId+":"+query.area} schoolId={escolaId} embedded academicOnly declarationsOnly={query.area==="declaracoes"} downloadsOnly={query.area==="exportacoes"} canIssue={query.area==="declaracoes"&&authority.capabilities.includes("documents.academic.issue")}/>

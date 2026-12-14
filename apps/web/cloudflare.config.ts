@@ -24,6 +24,10 @@ export default defineConfig({
       ...(production ? {
         NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF: bindings.text("true"),
         KLASSE_INSTITUTIONAL_PORTAL: bindings.text("true"),
+        NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE: bindings.text("true"),
+        KLASSE_PEDAGOGICAL_COURSE_INSTALL_ENABLED: bindings.text("true"),
+        KLASSE_PEDAGOGICAL_CLASS_DEFINITIONS_ENABLED: bindings.text("true"),
+        KLASSE_PEDAGOGICAL_CALENDAR_SETTINGS_ENABLED: bindings.text("true"),
       } : {}),
     },
   }),

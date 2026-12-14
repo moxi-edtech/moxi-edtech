@@ -3,10 +3,11 @@ import {Search} from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {readAcademicTeachers} from "@/lib/professores/academic-read";
 import AcademicTeacherCards from "@/components/professores/AcademicTeacherCards";
+import PedagogicalTeacherRegistration from "@/components/professores/PedagogicalTeacherRegistration";
 import {OperationalTableEmptyState} from "@/components/ui/OperationalTableStates";
 
 const PAGE_SIZE=20;
-export default async function DirectorAcademicTeacherList({db,schoolId,query,pageParam,classQuery,canManageWorkload=false}:{db:SupabaseClient;schoolId:string;query:unknown;pageParam:unknown;classQuery:unknown;canManageWorkload?:boolean}) {
+export default async function DirectorAcademicTeacherList({db,schoolId,query,pageParam,classQuery,canManageWorkload=false,canRegister=false}:{db:SupabaseClient;schoolId:string;query:unknown;pageParam:unknown;classQuery:unknown;canManageWorkload?:boolean;canRegister?:boolean}) {
   const q=typeof query==="string"?query.trim().slice(0,80):"";
   const page=typeof pageParam==="string"&&/^\d{1,3}$/.test(pageParam)?Math.min(501,Math.max(1,Number(pageParam))):1;
   const base="/escola/"+schoolId+"/admin/dashboard";
@@ -15,6 +16,7 @@ export default async function DirectorAcademicTeacherList({db,schoolId,query,pag
   const result=await readAcademicTeachers(db,schoolId,{q,page,pageSize:PAGE_SIZE}).catch(()=>null);
   return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
     <header><h2 className="font-semibold text-klasse-green">Corpo docente</h2><p className="mt-1 text-sm text-muted-foreground">Formação, disponibilidade e limites de carga lectiva.</p></header>
+    {canRegister&&<PedagogicalTeacherRegistration key={schoolId} schoolId={schoolId}/>}
     <form method="GET" action={base} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="area" value="professores"/>
       {classSearch&&<input type="hidden" name="turma_q" value={classSearch}/>}
