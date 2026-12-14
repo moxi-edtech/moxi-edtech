@@ -7,7 +7,7 @@ export const capabilities = [
   "teachers.read", "teachers.assign", "teachers.replace", "teachers.remove", "schedules.read", "schedules.manage", "schedules.publish_initial", "schedules.sync_assignments",
   "documents.academic.read", "documents.academic.issue",
   "lessons.review", "exams.author", "exams.distribute", "exams.read", "exams.review", "exams.approve", "exams.print",
-  "grades.read", "grades.reopen", "academic.close", "attendance.read",
+  "grades.read", "grades.reopen", "grades.write", "academic.close", "attendance.read",
   "admissions.read", "admissions.create", "enrollments.read", "enrollments.create",
   "enrollments.exceptions", "transfers.manage", "documents.read", "documents.request", "documents.approve", "documents.issue",
   "desk.use", "staff.read", "staff.manage", "staff.attendance", "staff.workload",
