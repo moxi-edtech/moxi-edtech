@@ -905,6 +905,7 @@ export function useRematriculaBalcao(opts: {
     responsavelContato,
     pedido?.id,
     reconciliationMode,
+    fetchStatus,
   ]);
 
   // ────────────────────────────────────────────────────────────────────────

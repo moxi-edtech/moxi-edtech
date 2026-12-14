@@ -32,7 +32,9 @@ test("pending intents, mismatched year/turma and same origin cannot be reinterpr
 test("status response verifies settled payment and school-scoped existing enrollment before exposing bridge", () => {
   const api = read("app/api/secretaria/balcao/rematriculas/status/route.ts");
   assert.match(api, /pedidoPagamentoLiquidado = pagamentosDoPedido\.some/);
-  assert.match(api, /\.select\("id, status, meta"\)/);
+  assert.match(api, /\.select\("id,status,valor_pago,mensalidade_id,metodo,created_by,settled_by,settled_at,meta"\)/);
+  assert.match(api, /meta->>pedido_id\.eq\.\$\{pedidoExistente\.id\},meta->>servico_pedido_id\.eq\.\$\{pedidoExistente\.id\}/);
+  assert.match(api, /pedidoPagamentoLiquidado = inspectSettledRematriculaCheckout\(pedidoExistente, pagamentosDoPedido\)\.ready/);
   assert.match(api, /canLinkPaidOrderToExistingEnrollment\(/);
   assert.match(api, /can_link_existing_enrollment: podeAssociarMatriculaExistente/);
   assert.match(api, /\.eq\("escola_id", escolaId\)/);

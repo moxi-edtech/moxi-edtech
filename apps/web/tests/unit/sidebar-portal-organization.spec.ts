@@ -79,8 +79,13 @@ test("first academic year hides post-rollover tools without hiding historical re
   assert.equal(isAcademicSidebarItemVisible(wizard, true, false), true);
 });
 
-test("finance retains reconciliation and only intentional cross-portal access", () => {
+test("finance retains bank reconciliation; academic completion stays in Secretaria and Direcção", () => {
   const entries = sidebarConfig.financeiro!.flatMap(item => [item, ...(item.children ?? [])]);
   const external = entries.filter(item => !item.href.startsWith("/escola/[escolaId]/financeiro"));
-  assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
+  assert.deepEqual(external.map(item => item.href), []);
+  for (const destination of ["recebimentos","conciliacao","fecho-diario"]) assert.equal(entries.filter(item => item.href === "/escola/[escolaId]/financeiro/" + destination).length, 1);
+  for (const portal of ["secretaria", "operacoes"] as const) {
+    const items = sidebarConfig[portal]!.flatMap(item => [item, ...(item.children ?? [])]);
+    assert.equal(items.filter(item => item.href === "/escola/[escolaId]/" + portal + "/rematricula/reconciliacao").length, 1);
+  }
 });
