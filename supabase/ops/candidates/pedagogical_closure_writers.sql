@@ -6,6 +6,7 @@ DO $preflight$ BEGIN
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('get_pedagogico_prontidao_lancamentos(uuid,uuid,integer)')) IS DISTINCT FROM '8302f94cb4192551194688c01029f6e1'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('get_turma_notas_pendentes_detalhe(uuid,uuid,integer)')) IS DISTINCT FROM 'a345d60a7ca81162836c5f415cf74700'
  OR to_regprocedure('klasse_private.pedagogical_closure_scope(uuid,uuid,uuid[],uuid[])') IS NOT NULL
+ OR to_regprocedure('klasse_private.trusted_closure_classes(uuid,uuid)') IS NOT NULL
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('fechar_periodo_academico(uuid,uuid,uuid)')) IS DISTINCT FROM 'a52f5921e21e049482d7490e5b5d21ce'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('finalizar_matricula_blindada(uuid,uuid,text,boolean,text)')) IS DISTINCT FROM '29250993bdd8c3e473cea92ff9240a38'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('gerar_historico_anual(uuid)')) IS DISTINCT FROM 'd09612434c4428db671ec1d5945a1789'
@@ -15,6 +16,17 @@ DO $preflight$ BEGIN
  IF NOT klasse_private.pedagogical_read_boundary_ready() THEN RAISE EXCEPTION 'PEDAGOGICAL_PRIVATE_BOUNDARY_NOT_READY'; END IF;
 END $preflight$;
 
+-- One school-wide selector for scope, reservations, retries and worker verification.
+-- Exclude only empty archived classes; an archived class with any enrolment
+-- remains in scope and fails the normal active-class validation.
+CREATE FUNCTION klasse_private.trusted_closure_classes(p_school uuid,p_year uuid)
+RETURNS uuid[] LANGUAGE sql STABLE SET search_path='' AS $f$
+ SELECT coalesce(array_agg(t.id ORDER BY t.id),'{}'::uuid[]) FROM public.turmas t
+ WHERE t.escola_id=p_school AND t.session_id=p_year
+   AND NOT (t.status_validacao='arquivado' AND NOT EXISTS(
+     SELECT 1 FROM public.matriculas m WHERE m.escola_id=t.escola_id AND m.turma_id=t.id))
+$f$;
+REVOKE ALL ON FUNCTION klasse_private.trusted_closure_classes(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION klasse_private.pedagogical_closure_object_scope(p_school uuid,p_year uuid,p_turmas uuid[],p_matriculas uuid[],p_active boolean)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $scope$
 DECLARE v_year uuid:=p_year; v_turmas uuid[]:=nullif(p_turmas,ARRAY[]::uuid[]); v_matriculas uuid[]:=nullif(p_matriculas,ARRAY[]::uuid[]);
@@ -28,6 +40,10 @@ BEGIN
   ELSE RETURN false; END IF;
  END IF;
  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_school AND (NOT p_active OR (y.ativo AND y.arquivado_em IS NULL))) THEN RETURN false; END IF;
+ IF v_turmas IS NULL AND v_matriculas IS NULL THEN
+  v_turmas:=klasse_private.trusted_closure_classes(p_school,v_year);
+  IF cardinality(v_turmas)=0 THEN RETURN false; END IF;
+ END IF;
  IF v_turmas IS NOT NULL AND EXISTS(SELECT 1 FROM unnest(v_turmas) wanted WHERE NOT EXISTS(
    SELECT 1 FROM public.turmas t WHERE t.id=wanted AND t.escola_id=p_school AND t.session_id=v_year)) THEN RETURN false; END IF;
  IF v_matriculas IS NOT NULL AND EXISTS(SELECT 1 FROM unnest(v_matriculas) wanted WHERE NOT EXISTS(

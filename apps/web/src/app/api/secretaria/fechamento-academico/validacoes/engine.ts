@@ -40,16 +40,22 @@ export async function executarValidacoesFechamento(params: {
     : null;
   const requested=[...new Set(params.turmaIds??[])];
   const enrollmentRows=await readClosureEnrollments(supabase,{escolaId,anoLetivoId,turmaIds:requested});
-  let turmaQuery=supabase.from("turmas").select("id,curso_id",{count:"exact"}).eq("escola_id",escolaId)
+  let turmaQuery=supabase.from("turmas").select("id,curso_id,status_validacao",{count:"exact"}).eq("escola_id",escolaId)
     .eq("session_id",anoLetivoId).eq("ano_letivo_id",anoLetivoId);
   if(requested.length)turmaQuery=turmaQuery.in("id",requested);
   const {data:turmas,error:turmasError,count:turmasCount}=await turmaQuery.limit(1000);
   if(turmasError||turmasCount!==(turmas??[]).length||(requested.length&&requested.length!==(turmas??[]).length))
     throw new CanonicalPeriodReadError("Não foi possível confirmar todas as turmas do ano lectivo.");
-  const turmaIds=(turmas??[]).map((t:{id:string})=>t.id);
+  // Strict school-wide preflight uses the complete canonical enrollment projection.
+  // Never omit an explicitly requested class or archived enrollment evidence.
+  const enrolledClasses=new Set(enrollmentRows.map(m=>m.turma_id));
+  const eligibleTurmas=params.strict&&!requested.length
+    ?(turmas??[]).filter(t=>t.status_validacao!=="arquivado"||enrolledClasses.has(t.id))
+    :(turmas??[]);
+  const turmaIds=eligibleTurmas.map((t:{id:string})=>t.id);
   if(anoNumero>=2026){
-    if((turmas??[]).some((t:{curso_id:string|null})=>!t.curso_id))throw new CanonicalPeriodReadError("Existe uma turma sem curso oficial associado.");
-    const cursoIds=[...new Set<string>((turmas??[]).map((t:{curso_id:string})=>t.curso_id))];
+    if(eligibleTurmas.some((t:{curso_id:string|null})=>!t.curso_id))throw new CanonicalPeriodReadError("Existe uma turma sem curso oficial associado.");
+    const cursoIds=[...new Set<string>(eligibleTurmas.map((t:{curso_id:string})=>t.curso_id))];
     try {
       await readAnnualMedCalendarProfiles(supabase,{escolaId,anoLetivoId,yearBase:anoNumero,cursoIds,includeActivities:false});
     } catch {

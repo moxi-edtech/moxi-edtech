@@ -9,3 +9,5 @@ Base: 12c3daad05150640578cd79073510700051cce11.
 - Finalists: approval b75156fb-cd4e-43d1-9838-c0e4ac4295be was explicitly for homologation. View is installed there, not in production. No-login/no-bypass owner and exact SELECT projection must be validated with positive two-school/polo data, then specifically approved for production. Do not expose the menu until verified.
 
 No migration history replay; no portal redesign.
+
+Hosted Zinga scope check also identified one archived class with no enrollments or grades. The existing full-school selector now excludes only archived empty classes, rejects archived classes with enrollment evidence and rejects explicit archived selections. Strict preflight and trusted queue use the same eligibility semantics. No archived class reactivation or data modification.
