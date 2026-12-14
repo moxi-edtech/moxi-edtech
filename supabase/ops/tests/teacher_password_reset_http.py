@@ -117,3 +117,22 @@ assert location in (f"/escola/{school}/professor","/escola/synthetic-teacher-res
 assert sql(f"select count(*) from public.teachers where profile_id='{teacher}'")=="1"
 assert sql(f"select count(*) from public.escola_users where user_id='{teacher}' and papel='professor' and escola_id='{school}'")=="1"
 print("PASS admin_secretaria HTTP (secretaria denied): scoped reset, old session revoked, temporary login, compulsory rotation, new login and canonical professor route",flush=True)
+
+# The legacy guardian profile label alone is not proof of an actual guardian identity.
+legacy,legacy_email,legacy_pw=identity(school,"professor")
+sql(f"insert into public.professores(profile_id,escola_id) values('{legacy}','{school}'); update public.profiles set role='encarregado' where user_id='{legacy}'")
+assert sql(f"select public.klasse_teacher_credentials_target_v1('{school}','{legacy}')")=="t"
+code,result,_=app_req(reset_path(school,legacy),operator,"POST")
+assert code==200 and result.get("mustChange") is True,("exclusive legacy teacher reset",code,result.get("code"))
+assert login(legacy_email,legacy_pw)[0] in (400,401,403)
+assert login(legacy_email,result["senha_temp"])[0]==200
+assert sql(f"select role from public.profiles where user_id='{legacy}'")=="encarregado"
+shared,shared_email,shared_pw=identity(school,"professor")
+sql(f"insert into public.professores(profile_id,escola_id) values('{shared}','{school}'); update public.profiles set role='encarregado' where user_id='{shared}'; insert into public.encarregados(email) values('{shared_email}')")
+assert sql(f"select public.klasse_teacher_credentials_target_v1('{school}','{shared}')")=="f"
+code,result,_=app_req(reset_path(school,shared),operator,"POST")
+assert code==409 and result.get("code")=="RESET_TEACHER_SHARED_IDENTITY",("guardian conflict",code,result.get("code"))
+assert login(shared_email,shared_pw)[0]==200
+assert sql("select has_function_privilege('authenticated','public.klasse_teacher_credentials_target_v1(uuid,uuid)','EXECUTE')")=="f"
+assert sql("select has_function_privilege('anon','public.klasse_teacher_credentials_target_v1(uuid,uuid)','EXECUTE')")=="f"
+print("PASS exclusive legacy teacher and guardian conflict; no role rewrite",flush=True)
