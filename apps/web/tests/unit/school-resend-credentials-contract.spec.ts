@@ -12,7 +12,7 @@ test("school recovery uses exact account after live scoped authorization", () =>
   assert.ok(route.indexOf("const access = await authorize()") < route.indexOf("'getUserById'"));
   assert.match(route, /'getUserById', \{ userId \}, dispatchAuthAdminJob/);
   assert.match(route, /account\?\.id !== userId/);
-  assert.ok(route.indexOf("const revalidated = await authorize()") < route.indexOf("recovery.auth.resetPasswordForEmail"));
+  assert.ok(route.indexOf("const revalidated = await authorize()") < route.indexOf("await requestPasswordRecovery("));
   assert.doesNotMatch(route, /callAuthAdminJob\(req, ['"](?:listUsers|inviteUserByEmail|generateLink|updateUserById)['"]/);
 });
 test("school recovery never reports delivery on a failed request", () => {

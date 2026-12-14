@@ -1,3 +1,4 @@
+import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -96,9 +97,7 @@ export async function POST(request: Request) {
     if (contact !== email) return reply(409, { ok: false, error: 'O e-mail de contacto não coincide com a identidade.' })
     const anon = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     if (!anon) return reply(503, { ok: false, error: 'Serviço de recuperação indisponível.' })
-    const recovery = createClient(url, anon, { auth: { ...options.auth, flowType: 'implicit' } })
-    const redirectTo = 'https://app.klasse.ao/reset-password'
-    const { error } = await recovery.auth.resetPasswordForEmail(email, { redirectTo })
+    const { error } = await requestPasswordRecovery(email, new URL(request.url).origin, { url, key: anon })
     if (error) return reply(error.status === 429 ? 429 : 502, { ok: false, error: 'Não foi possível solicitar o link de recuperação.' })
     await recordAuditServer({ escolaId: school, portal: 'super_admin', acao: 'RESET_PASSWORD_SOLICITADO',
       entity: 'usuario', entityId: userId, details: { email } }).catch(() => null)
