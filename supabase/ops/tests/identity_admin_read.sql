@@ -38,11 +38,11 @@ SET LOCAL ROLE authenticated;
 SELECT public.test_assert(cardinality(public.klasse_identity_admin_portals(public.test_id(100)))=0,'pilot: no school portals');
 SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'operacoes'),'pilot: director general access denied');
 SELECT public.test_assert(NOT public.klasse_identity_admin_access(public.test_id(100),'admin'),'pilot: pedagogical access denied');
-DO $ BEGIN
+DO $$ BEGIN
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'operacoes'); RAISE EXCEPTION 'pilot director general read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'admin'); RAISE EXCEPTION 'pilot pedagogical read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'superadmin'); RAISE EXCEPTION 'pilot forged platform read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-END $;
+END $$;
 RESET ROLE;
 -- Later explicit delegation rollout preserves the existing school-read contract.
 UPDATE klasse_identity.domain_transition SET mode='read_only'
