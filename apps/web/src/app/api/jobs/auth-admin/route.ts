@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { executeSchoolStaffAdminAction } from "@/lib/auth/school-staff-admin.server";
 import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
 import { assertStudentAccessOperator } from "@/lib/student-integrity/operator-access";
@@ -237,13 +238,13 @@ export async function POST(req: Request) {
         const { actorId, escolaId, userId, email, expectedEmail } = payload as Record<string, unknown>;
         const isUuid = (v: unknown) => typeof v === "string" && /^[a-f0-9-]{36}$/i.test(v);
         const newEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-        if (!isUuid(actorId) || !isUuid(escolaId) || !isUuid(userId) ||
+        if (!isUuid(actorId) || !isUuid(escolaId) || !isUuid(userId) || actorId === userId ||
             !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail.length > 254 ||
             typeof expectedEmail !== "string") {
           return NextResponse.json({ ok: false, error: "Invalid teacher email payload" }, { status: 400 });
         }
         const { data: actorLinks, error: actorError } = await admin.from("escola_users")
-          .select("papel,role").eq("escola_id", escolaId as string).eq("user_id", actorId as string).limit(1);
+          .select("papel,role").eq("escola_id", escolaId as string).eq("user_id", actorId as string).eq("tenant_type", "k12").limit(1);
         if (actorError || !actorLinks?.some((row) =>
           ["admin", "admin_escola", "admin_secretaria", "admin_secretario", "admin_financeiro", "diretor", "staff_admin", "secretaria", "secretaria_financeiro"].includes(row.papel || row.role || ""))) {
           return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
@@ -266,6 +267,15 @@ export async function POST(req: Request) {
         if (authErr || !authResult?.user?.email) {
           return NextResponse.json({ ok: false, error: "Teacher auth identity not found" }, { status: 404 });
         }
+        const identity = authResult.user;
+        if (!["professor", "encarregado"].includes(String(identity.app_metadata?.role ?? "professor")) ||
+            !["", "guest"].includes(String(identity.app_metadata?.global_role ?? "guest")) ||
+            !identity.email_confirmed_at || (identity.banned_until && Date.parse(identity.banned_until) > Date.now())) {
+          return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
+        }
+        const eligibility = await (admin as any).rpc("klasse_teacher_credentials_target_v1", { p_school: escolaId, p_user: userId });
+        if (eligibility.error) return NextResponse.json({ ok: false, error: "EMAIL_IDENTITY_AUTHORITY_UNAVAILABLE" }, { status: 503 });
+        if (eligibility.data !== true) return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
         const oldEmail = authResult.user.email.toLowerCase();
         if (oldEmail !== expectedEmail.trim().toLowerCase()) {
           return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
@@ -274,7 +284,7 @@ export async function POST(req: Request) {
         const { data: profileBefore, error: profileBeforeError } = await admin.from("profiles")
           .select("user_id,email,email_auth,email_real")
           .eq("user_id", userId as string).maybeSingle();
-        if (profileBeforeError || !profileBefore || profileBefore.email?.toLowerCase() !== oldEmail) {
+        if (profileBeforeError || !profileBefore || profileBefore.email?.toLowerCase() !== oldEmail || (profileBefore.email_auth ?? profileBefore.email)?.toLowerCase() !== oldEmail) {
           return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
         }
         for (const field of ["email", "email_auth", "email_real"] as const) {
@@ -283,30 +293,36 @@ export async function POST(req: Request) {
           if (duplicateErr) return NextResponse.json({ ok: false, error: "Cannot check email uniqueness" }, { status: 500 });
           if (duplicate?.length) return NextResponse.json({ ok: false, error: "EMAIL_IN_USE" }, { status: 409 });
         }
-        // Auth Admin is the login authority; profile fields mirror that identity.
-        // Compensation is necessary because the Auth HTTP API and PostgREST are not one transaction.
+        // Auth row update and the profile mirror are one DB transaction.
+        // The deferred constraint validates the actual pre-write email under
+        // the Auth row lock, including when GoTrue writes metadata separately.
+        const ready = await (admin as any).rpc("klasse_teacher_email_receipt_v1", { p_user: userId, p_generation: null });
+        if (ready.error || ready.data !== true) return NextResponse.json({ ok: false, error: "EMAIL_IDENTITY_AUTHORITY_UNAVAILABLE" }, { status: 503 });
+        const generation = randomUUID();
+        const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
         const { error: changeErr } = await admin.auth.admin.updateUserById(userId as string, {
           email: newEmail, email_confirm: true,
+          app_metadata: {
+            teacher_email_generation: generation,
+            teacher_email_actor: actorId,
+            teacher_email_school: escolaId,
+            teacher_email_expected_hash: digest(oldEmail),
+            teacher_email_desired_hash: digest(newEmail),
+          },
         });
-        if (changeErr) return NextResponse.json({ ok: false, error: changeErr.message }, { status: 409 });
-        // Only synchronize existing aliases that actually followed Auth.
-        // email_real can be a separate contact address; never erase unrelated data.
-        const mirrorFields: { email: string; email_auth?: string; email_real?: string } = { email: newEmail };
-        if (profileBefore.email_auth?.toLowerCase() === oldEmail) mirrorFields.email_auth = newEmail;
-        if (profileBefore.email_real?.toLowerCase() === oldEmail) mirrorFields.email_real = newEmail;
-        const { data: mirrored, error: mirrorErr } = await admin.from("profiles")
-          .update(mirrorFields)
-          .eq("user_id", userId as string).eq("email", oldEmail)
-          .select("user_id,email").maybeSingle();
-        if (mirrorErr || mirrored?.email?.toLowerCase() !== newEmail) {
-          const { error: rollbackErr } = await admin.auth.admin.updateUserById(userId as string, {
-            email: oldEmail, email_confirm: true,
-          });
-          return NextResponse.json({
-            ok: false, error: rollbackErr ? "EMAIL_RECONCILIATION_REQUIRED" : "EMAIL_MIRROR_FAILED",
-          }, { status: 500 });
+        const receipt = await (admin as any).rpc("klasse_teacher_email_receipt_v1", { p_user: userId, p_generation: generation });
+        if (!receipt.error && receipt.data === true) {
+          return NextResponse.json({ ok: true, data: { email: newEmail } });
         }
-        return NextResponse.json({ ok: true, data: { email: newEmail } });
+        if (changeErr) {
+          const actual = await admin.auth.admin.getUserById(userId as string);
+          if (!actual.error && actual.data.user?.email?.toLowerCase() !== oldEmail) {
+            return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
+          }
+          if (!actual.error && !receipt.error) return NextResponse.json({ ok: false, error: "EMAIL_UPDATE_REJECTED" }, { status: 409 });
+        }
+        // Unknown outcome is never repaired by a second, blind Auth write.
+        return NextResponse.json({ ok: false, error: "EMAIL_UPDATE_UNCONFIRMED" }, { status: 503 });
       }
       case "schoolStaffLifecycle": {
         const result = await executeSchoolStaffAdminAction(admin, "schoolStaffLifecycle", payload);
