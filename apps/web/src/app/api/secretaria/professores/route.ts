@@ -122,6 +122,17 @@ export async function GET(req: Request) {
       last_login: string | null
     }>
 
+    // One bounded lookup per page; never scan the global Auth directory.
+    const accountStates = new Map<string, { access_state: string; password_change_required: boolean | null }>()
+    if (cargo === 'professor') {
+      const { data: states, error: stateError } = await queryClient.rpc('school_teacher_access_directory_v1', {
+        p_school: escolaId, p_users: user_ids,
+      })
+      if (!stateError && Array.isArray(states)) {
+        for (const row of states) if (user_ids.includes(row.user_id)) accountStates.set(row.user_id, row)
+      }
+    }
+
     const profileIds = user_ids
     const teacherByProfile = new Map<string, string>()
     const legacyProfessorByProfile = new Map<string, string>()
@@ -431,6 +442,8 @@ export async function GET(req: Request) {
         cargo: mapPapelToCargo(vincData?.papel),
         created_at: vincData?.created_at || new Date().toISOString(),
         last_login: p.last_login ?? null,
+        access_state: accountStates.get(p.user_id)?.access_state ?? 'unavailable',
+        password_change_required: accountStates.get(p.user_id)?.password_change_required ?? null,
         disciplinas: disciplinasEntry?.nomes || [],
         disciplinas_ids: disciplinasEntry?.ids || [],
         teacher_id: meta?.id ?? null,
