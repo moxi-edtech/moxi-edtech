@@ -1,6 +1,6 @@
 // UI preview only. PostgreSQL remains the authority for publication.
-const fields = { MAC: "mac1", NPP: "npp1", NPT: "npt1" } as const
-type Component = keyof typeof fields
+export const gradeComponentFields = { MAC: "mac1", NPP: "npp1", NPT: "npt1" } as const
+export type Component = keyof typeof gradeComponentFields
 export type GradeAverageMode = "legacy" | "period" | "deferred"
 
 export function parseGradeAverageMode(value: unknown): GradeAverageMode {
@@ -21,14 +21,14 @@ export function requiredGradeComponents(configured: readonly string[] | undefine
     return normalized === "PT" ? "NPT" : normalized
   })))
   // Do not invent a model or silently discard unsupported components.
-  if (codes.some(code => !Object.prototype.hasOwnProperty.call(fields, code))) return null
+  if (codes.some(code => !Object.prototype.hasOwnProperty.call(gradeComponentFields, code))) return null
   return codes as Component[]
 }
 
 export function missingGradeComponents(row: GradeRow, required: readonly Component[] | null): Component[] {
   if (!required) return []
   return required.filter(code => {
-    const value = row[fields[code]]
+    const value = row[gradeComponentFields[code]]
     return typeof value !== "number" || !Number.isFinite(value)
   })
 }
@@ -46,6 +46,32 @@ export function gradeCompleteness(rows: readonly GradeRow[], configured: readonl
     for (const code of absent) byComponent[code] = (byComponent[code] ?? 0) + 1
   })
   return { known: true, missing, incomplete: indices.length, indices, byComponent }
+}
+
+/** Exact decimal calculation for non-negative grades. PostgreSQL numeric
+ * round(x,0) rounds positive half ties upward. No binary floating-point tie
+ * drift; use the decimal representation received from JSON. This is only the
+ * candidate's rounding policy, not a certification of Annex III. */
+export function roundPeriodWeightedGrade(entries: readonly { value: number; weight: number }[]): number | null {
+  if (!entries.length || entries.some(({value,weight}) =>
+    !Number.isFinite(value) || value < 0 || value > 20 || !Number.isFinite(weight) || weight <= 0)) return null
+  const decimal = (n: number) => {
+    const [mantissa, exponent = "0"] = n.toString().split("e")
+    const [whole, fraction = ""] = mantissa.split(".")
+    const scale = fraction.length - Number(exponent)
+    return { coefficient: BigInt(whole + fraction) * (scale < 0 ? 10n ** BigInt(-scale) : 1n), scale: Math.max(scale, 0) }
+  }
+  const parts = entries.map(({value,weight}) => ({ value: decimal(value), weight: decimal(weight) }))
+  const weightScale = Math.max(...parts.map(p => p.weight.scale))
+  const valueScale = Math.max(...parts.map(p => p.value.scale))
+  let sum = 0n, weights = 0n
+  for (const p of parts) {
+    const w = p.weight.coefficient * 10n ** BigInt(weightScale - p.weight.scale)
+    sum += p.value.coefficient * 10n ** BigInt(valueScale - p.value.scale) * w
+    weights += w
+  }
+  const denominator = weights * 10n ** BigInt(valueScale)
+  return denominator > 0n ? Number((2n * sum + denominator) / (2n * denominator)) : null
 }
 
 /** Client preview only. The database remains authoritative for official grades.
@@ -71,11 +97,14 @@ export function calculateGradePreview(
   const hasWeights = normalizedWeights.size > 0
   let sum = 0
   let total = 0
+  const entries: { value: number; weight: number }[] = []
   for (const code of required) {
     const weight = hasWeights ? normalizedWeights.get(code) : 1
     if (weight == null || !Number.isFinite(weight) || weight <= 0) return null
-    sum += row[fields[code]]! * weight
+    entries.push({value: row[gradeComponentFields[code]]!, weight})
+    sum += row[gradeComponentFields[code]]! * weight
     total += weight
   }
-  return Number.isFinite(sum / total) ? Number((sum / total).toFixed(averageMode === "period" ? 2 : 1)) : null
+  if (averageMode === "period") return hasWeights ? roundPeriodWeightedGrade(entries) : null
+  return Number.isFinite(sum / total) ? Number((sum / total).toFixed(1)) : null
 }

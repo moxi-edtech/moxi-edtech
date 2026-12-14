@@ -79,7 +79,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { data: turma } = await supabase
       .from('turmas')
-      .select('id, curso_id, classe_id')
+      .select('id, curso_id, classe_id, ano_letivo')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
       .maybeSingle()
@@ -246,9 +246,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
-        .select('valor, is_isento, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
+        .select('valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
         .eq('escola_id', escolaId)
         .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
+        .eq('avaliacoes.ano_letivo', turma.ano_letivo)
         .in('matricula_id', matriculaIds)
 
       if (modelo.tipo === 'trimestral') {
@@ -347,6 +348,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         }))
       )
       return {
+        matricula_id: row.id,
         aluno_id: row.aluno_id,
         nome: row.alunos?.nome ?? 'Sem nome',
         foto: row.alunos?.profiles?.avatar_url ?? null,
@@ -366,6 +368,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       meta: {
         componentes_ativos: componentesAtivos,
         media_modo: averageMode,
+        turma_disciplina_id: turmaDisciplina.id,
+        ano_letivo_id: academicContext?.anoLetivoId ?? null,
+        academic_mode: academicContext?.mode ?? null,
         peso_por_tipo: Object.fromEntries(pesoPorTipo),
         escala: regime.escala,
         nota_maxima: notaMaxima,

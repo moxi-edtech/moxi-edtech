@@ -1,3 +1,4 @@
+import { roundPeriodWeightedGrade } from './grade-completeness'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~types/supabase'
 
@@ -271,14 +272,13 @@ export function calculatePeriodComponentPreview(
   values: Readonly<Record<string, number | null>>,
 ): number | null {
   if (!components.length) return null
-  let sum = 0
-  let weights = 0
+  const entries: {value: number; weight: number}[] = []
   for (const item of components) {
     const value = item.code ? values[item.code] : null
     if (typeof value !== "number" || !Number.isFinite(value) ||
         typeof item.peso !== "number" || !Number.isFinite(item.peso) || item.peso <= 0) return null
-    sum += value * item.peso
-    weights += item.peso
+    entries.push({value, weight: item.peso})
   }
-  return Number((sum / weights).toFixed(2))
+  // Exam MAC3 is a raw input; callers do not use this as MT3.
+  return roundPeriodWeightedGrade(entries)
 }

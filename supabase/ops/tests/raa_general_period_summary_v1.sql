@@ -5,6 +5,10 @@ DECLARE f jsonb:='{"raa_profile":"exam_class","raa_106_26_periods":{"1":[{"code"
 BEGIN
  r:=internal.raa_general_period_summary_v1(f,1,'{"MAC":0,"NPT":16,"NPP":20}');
  IF r->>'score'<>'8' OR r->>'expected'<>'2' OR r->>'missing'<>'0' OR r->'notes' ? 'NPP' THEN RAISE EXCEPTION 'RAA_SUMMARY_WRONG'; END IF;
+ r:=internal.raa_general_period_summary_v1(f,1,'{"MAC":10.1,"NPT":10.9}');
+ IF (r->>'score')::numeric IS DISTINCT FROM 11 THEN RAISE EXCEPTION 'RAA_ROUNDING_TIE_WRONG'; END IF;
+ r:=internal.raa_general_period_summary_v1(f,1,'{"MAC":10.1,"NPT":10.8}');
+ IF (r->>'score')::numeric IS DISTINCT FROM 10 THEN RAISE EXCEPTION 'RAA_ROUNDING_BELOW_TIE_WRONG'; END IF;
  r:=internal.raa_general_period_summary_v1(f,1,'{"MAC":10}');
  IF r->>'score' IS NOT NULL OR r->>'missing'<>'1' THEN RAISE EXCEPTION 'RAA_INCOMPLETE_SCORE'; END IF;
  r:=internal.raa_general_period_summary_v1(f,3,'{"MAC":12,"NPT":20,"NPP":20}');

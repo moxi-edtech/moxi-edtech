@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Loader2, GraduationCap, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { EnrollmentPostAction } from "./EnrollmentPostActions";
+import { requiredGradeComponents, type Component } from "@/lib/academico/grade-completeness";
 
 type GradePeriodOption = {
   numero: number;
@@ -43,6 +44,7 @@ export function EnrollmentPostActionModal({
   const [academicYearId, setAcademicYearId] = useState<string | null>(null);
   const [academicYearError, setAcademicYearError] = useState<string | null>(null);
   const [notaMaxima, setNotaMaxima] = useState<number | null>(null);
+  const [activeComponents, setActiveComponents] = useState<Component[]>([]);
   const [notaContextError, setNotaContextError] = useState<string | null>(null);
   const [turmaDisciplinaId, setTurmaDisciplinaId] = useState("");
   const [periodo, setPeriodo] = useState("");
@@ -222,6 +224,7 @@ export function EnrollmentPostActionModal({
   useEffect(() => {
     let active = true;
     setNotaMaxima(null);
+    setActiveComponents([]);
     setNotaContextError(null);
     if (!open || action !== "notas" || !academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId || !periodo) {
       return () => { active = false; };
@@ -250,6 +253,10 @@ export function EnrollmentPostActionModal({
         if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) {
           throw new Error("Esta turma não possui escala quantitativa para lançamento.");
         }
+        const components = requiredGradeComponents(payload.meta?.componentes_ativos);
+        if (!components) throw new Error("Componentes de avaliação indisponíveis.");
+        setActiveComponents(components);
+        setTipoAvaliacao(previous => components.includes(previous) ? previous : components[0]);
         setNotaMaxima(max);
       })
       .catch((error) => {
@@ -262,7 +269,7 @@ export function EnrollmentPostActionModal({
     const selected = disciplinas.find((item) => item.disciplina?.id === disciplinaId);
     const selectedPeriod = periodos.find((item) => String(item.numero) === periodo);
     if (!turmaId || !selected?.disciplina?.id || !selected.id || !nota || !academicYearId || notaMaxima === null ||
-      !selectedPeriod || !selectedPeriod.disciplina_ativa || periodReadOnly || ["future", "unconfigured"].includes(selectedPeriod.estado)) {
+      !activeComponents.includes(tipoAvaliacao) || !selectedPeriod || !selectedPeriod.disciplina_ativa || periodReadOnly || ["future", "unconfigured"].includes(selectedPeriod.estado)) {
       setResult({ error: "Selecione um trimestre válido para esta matrícula." });
       return;
     }
@@ -429,11 +436,10 @@ export function EnrollmentPostActionModal({
               </select>
               <select aria-label="Tipo de avaliação" value={tipoAvaliacao}
                 onChange={(event) => { setTipoAvaliacao(event.target.value as "MAC" | "NPP" | "NPT"); setNota(""); setResult(null); }}
-                disabled={loading || periodUnavailable || Boolean(gradeReceipt)}
+                disabled={loading || periodUnavailable || !activeComponents.length || Boolean(gradeReceipt)}
                 className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm">
-                <option value="MAC">MAC · Avaliação contínua</option>
-                <option value="NPP">NPP · Prova do professor</option>
-                <option value="NPT">NPT · Prova trimestral</option>
+                {!activeComponents.length && <option value="">Avaliação indisponível</option>}
+                {activeComponents.map(code => <option key={code} value={code}>{code} · {code==="MAC"?"Avaliação contínua":code==="NPP"?"Prova do professor":"Prova trimestral"}</option>)}
               </select>
               <input aria-label="Nota do aluno" type="number" min="0" max={notaMaxima ?? 20} step="0.1" value={nota} onChange={(event) => { setNota(event.target.value); setResult(null); }} placeholder="Nota" className="rounded-xl border border-border bg-background px-3 py-2 text-sm" disabled={loading || periodUnavailable || Boolean(gradeReceipt)} />
             </div>
@@ -477,7 +483,7 @@ export function EnrollmentPostActionModal({
             ) : (
               <button type="button" onClick={() => void lancarNota()}
                 disabled={loading || periodUnavailable || !turmaId || !academicYearId || Boolean(academicYearError) ||
-                  Boolean(notaContextError) || notaMaxima === null || !disciplinaId || !turmaDisciplinaId || !nota}
+                  Boolean(notaContextError) || notaMaxima === null || !activeComponents.includes(tipoAvaliacao) || !disciplinaId || !turmaDisciplinaId || !nota}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber px-4 py-3 text-sm font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {loading ? "A guardar nota…" : historicalMatriculaId ? "Guardar nota" : periodClosed ? "Guardar com autorização" : "Guardar nota"}

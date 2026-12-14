@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview, resolveGradeAverageMode, parseGradeAverageMode } from "../../src/lib/academico/grade-completeness.ts"
+import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview, resolveGradeAverageMode, parseGradeAverageMode, roundPeriodWeightedGrade } from "../../src/lib/academico/grade-completeness.ts"
 
 const complete = { mac1: 16, npp1: 12, npt1: 16 }
 const partial = { ...complete, npp1: null }
@@ -60,5 +60,14 @@ test("period model follows frozen offering and term, not year or a manual toggle
   assert.equal(calculateGradePreview({mac1:15,npp1:null,npt1:null}, {MAC:100}, ["MAC"], "deferred"), null)
   assert.equal(gradeCompleteness([{mac1:0,npp1:null,npt1:null}], ["MAC"]).missing, 0)
   assert.equal(calculateGradePreview({mac1:15,npp1:null,npt1:null}, {MAC:100}, ["MAC"]), 15)
-  assert.equal(calculateGradePreview({mac1:13.1,npp1:null,npt1:12.2}, {MAC:50,NPT:50}, ["MAC","NPT"], "period"), 12.65)
+  assert.equal(calculateGradePreview({mac1:13.1,npp1:null,npt1:12.2}, {MAC:50,NPT:50}, ["MAC","NPT"], "period"), 13)
+})
+
+test("marked preview uses PostgreSQL numeric half-up rounding, including exact decimal weights",()=>{
+  assert.equal(roundPeriodWeightedGrade([{value:10.1,weight:50},{value:10.9,weight:50}]),11)
+  assert.equal(roundPeriodWeightedGrade([{value:10.1,weight:0.1},{value:10.9,weight:0.1}]),11)
+  assert.equal(roundPeriodWeightedGrade([{value:10.1,weight:50},{value:10.8,weight:50}]),10)
+  assert.equal(roundPeriodWeightedGrade([{value:0,weight:100}]),0)
+  assert.equal(roundPeriodWeightedGrade([{value:21,weight:1}]),null)
+  assert.equal(calculateGradePreview({mac1:12,npp1:null,npt1:12}, undefined, ["MAC","NPT"], "period"),null)
 })
