@@ -22,7 +22,7 @@ test("last login is a history signal, not an account lifecycle state", () => {
   assert.match(ui, /statusFilter === "pendentes" \? p\.login_history_available !== false && !p\.last_login/);
   assert.match(ui, /"Já entraram"/);
   assert.match(ui, /"Nunca entraram"/);
-  assert.match(presentation, /"Histórico indisponível"/);
+  assert.match(presentation, /"Último acesso indisponível"/);
   assert.doesNotMatch(presentation, /<UserCheck size=9[^>]*> Ativo/);
 });
 
