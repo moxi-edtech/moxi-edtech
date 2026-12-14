@@ -116,5 +116,118 @@ begin
 end $$;
 
 REVOKE ALL ON FUNCTION klasse_auth_security.finish_admin_password_assignment() FROM PUBLIC,anon,authenticated;
+
+-- Auth may update its row in several statements in one transaction. Resolve
+-- the final state in a deferred constraint trigger; the first queued event
+-- retains the actual pre-write email, whether metadata or email came first.
+-- All school-managed email changes and their profile mirrors commit together.
+CREATE TABLE klasse_auth_security.teacher_email_receipts (
+ user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+ generation uuid NOT NULL,
+ write_tx xid8 NOT NULL,
+ actor_id uuid NOT NULL,
+ school_id uuid NOT NULL,
+ confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE klasse_auth_security.teacher_email_receipts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON klasse_auth_security.teacher_email_receipts FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_auth_security.finish_teacher_email_assignment()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $email$
+DECLARE
+ u auth.users%ROWTYPE;
+ p public.profiles%ROWTYPE;
+ gen uuid;
+ actor uuid;
+ school uuid;
+ expected text;
+ desired text;
+BEGIN
+ SELECT * INTO STRICT u FROM auth.users WHERE id=NEW.id;
+ IF (OLD.raw_app_meta_data->>'teacher_email_generation') IS NOT DISTINCT FROM
+    (u.raw_app_meta_data->>'teacher_email_generation') THEN RETURN NEW; END IF;
+ gen := (u.raw_app_meta_data->>'teacher_email_generation')::uuid;
+ actor := (u.raw_app_meta_data->>'teacher_email_actor')::uuid;
+ school := (u.raw_app_meta_data->>'teacher_email_school')::uuid;
+ expected := lower(trim(u.raw_app_meta_data->>'teacher_email_expected'));
+ desired := lower(trim(u.raw_app_meta_data->>'teacher_email_desired'));
+ IF gen IS NULL OR actor IS NULL OR school IS NULL OR actor=NEW.id
+    OR nullif(expected,'') IS NULL OR nullif(desired,'') IS NULL
+    OR expected=desired OR desired !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+
+
+    OR length(desired)>254 THEN
+   RAISE EXCEPTION 'EMAIL_ASSIGNMENT_INVALID' USING ERRCODE='42501';
+ END IF;
+ IF EXISTS (SELECT 1 FROM klasse_auth_security.teacher_email_receipts r
+   WHERE r.user_id=NEW.id AND r.generation=gen AND r.write_tx=pg_current_xact_id()) THEN RETURN NEW; END IF;
+ IF lower(trim(OLD.email)) IS DISTINCT FROM expected
+    OR lower(trim(u.email)) IS DISTINCT FROM desired THEN
+   RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001';
+ END IF;
+ PERFORM 1 FROM public.profiles a WHERE a.user_id=actor AND a.deleted_at IS NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'EMAIL_ACTOR_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM public.escolas s WHERE s.id=school AND s.tenant_type='k12' AND s.status='ativa' FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'EMAIL_ACTOR_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM public.escola_users m WHERE m.escola_id=school AND m.user_id=actor
+   AND m.tenant_type='k12' AND m.papel IN
+     ('admin','admin_escola','admin_secretaria','admin_secretario','admin_financeiro','diretor','staff_admin','secretaria','secretaria_financeiro')
+   FOR SHARE;
+ IF NOT FOUND OR EXISTS(SELECT 1 FROM klasse_presence_private.school_staff_suspensions x WHERE x.user_id IN (actor,NEW.id)) THEN
+   RAISE EXCEPTION 'EMAIL_ACTOR_OR_TARGET_FORBIDDEN' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO p FROM public.profiles WHERE user_id=NEW.id FOR UPDATE;
+ IF NOT FOUND OR lower(trim(p.email)) IS DISTINCT FROM expected
+    OR lower(trim(coalesce(p.email_auth,p.email))) IS DISTINCT FROM expected THEN
+   RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001';
+ END IF;
+ IF NOT public.klasse_teacher_credentials_target_v1(school,NEW.id)
+    OR u.deleted_at IS NOT NULL OR u.email_confirmed_at IS NULL
+    OR coalesce(u.banned_until>clock_timestamp(),false)
+    OR coalesce(u.raw_app_meta_data->>'role','professor') NOT IN ('professor','encarregado')
+    OR coalesce(u.raw_app_meta_data->>'global_role','guest') NOT IN ('','guest') THEN
+   RAISE EXCEPTION 'EMAIL_SHARED_IDENTITY' USING ERRCODE='42501';
+ END IF;
+ -- A new login email must not acquire another person's guardian access.
+ -- Auth and profiles retain their native uniqueness constraints.
+ PERFORM pg_advisory_xact_lock(hashtextextended('klasse:teacher-email:'||desired,0));
+ IF EXISTS(SELECT 1 FROM public.profiles x WHERE x.user_id<>NEW.id AND desired IN
+      (lower(trim(x.email)),lower(trim(x.email_auth)),lower(trim(x.email_real))))
+    OR EXISTS(SELECT 1 FROM public.encarregados x WHERE lower(trim(x.email))=desired)
+    OR EXISTS(SELECT 1 FROM public.alunos x WHERE lower(trim(x.encarregado_email))=desired) THEN
+   RAISE EXCEPTION 'EMAIL_IN_USE' USING ERRCODE='23505';
+ END IF;
+ UPDATE public.profiles SET email=desired,
+    email_auth=CASE WHEN lower(trim(email_auth))=expected THEN desired ELSE email_auth END,
+    email_real=CASE WHEN lower(trim(email_real))=expected THEN desired ELSE email_real END
+ WHERE user_id=NEW.id AND lower(trim(email))=expected;
+ IF NOT FOUND THEN RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001'; END IF;
+ INSERT INTO klasse_auth_security.teacher_email_receipts(user_id,generation,write_tx,actor_id,school_id)
+ VALUES(NEW.id,gen,pg_current_xact_id(),actor,school)
+ ON CONFLICT(user_id) DO UPDATE SET generation=EXCLUDED.generation,write_tx=EXCLUDED.write_tx,
+    actor_id=EXCLUDED.actor_id,school_id=EXCLUDED.school_id,confirmed_at=clock_timestamp();
+ -- Old JWTs can carry the previous email and guardian context.
+ DELETE FROM auth.sessions WHERE user_id=NEW.id;
+ DELETE FROM auth.one_time_tokens WHERE user_id=NEW.id AND token_type::text IN ('recovery_token','reauthentication_token');
+ RETURN NEW;
+END $email$;
+REVOKE ALL ON FUNCTION klasse_auth_security.finish_teacher_email_assignment() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER klasse_teacher_email_assignment_finish
+ AFTER UPDATE ON auth.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+ WHEN (OLD.email IS DISTINCT FROM NEW.email OR
+       (OLD.raw_app_meta_data->>'teacher_email_generation') IS DISTINCT FROM (NEW.raw_app_meta_data->>'teacher_email_generation'))
+ EXECUTE FUNCTION klasse_auth_security.finish_teacher_email_assignment();
+
+-- Receipt is boolean only, and callable solely by the trusted server.
+CREATE FUNCTION public.klasse_teacher_email_receipt_v1(p_user uuid,p_generation uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $receipt$
+ SELECT CASE WHEN p_generation IS NULL THEN EXISTS(
+   SELECT 1 FROM pg_trigger WHERE tgrelid='auth.users'::regclass
+    AND tgname='klasse_teacher_email_assignment_finish' AND tgenabled IN ('O','A')
+ ) ELSE EXISTS(SELECT 1 FROM klasse_auth_security.teacher_email_receipts r
+    WHERE r.user_id=p_user AND r.generation=p_generation) END;
+$receipt$;
+REVOKE ALL ON FUNCTION public.klasse_teacher_email_receipt_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.klasse_teacher_email_receipt_v1(uuid,uuid) TO service_role;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;
