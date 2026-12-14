@@ -32,18 +32,28 @@ export async function GET(req: Request) {
     const supabase = await supabaseServerTyped<Database>()
     const { data: auth } = await supabase.auth.getUser()
     if (!auth.user) return NextResponse.json({ ok: false }, { status: 401 })
-    const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, operation: 'WRITE' })
+    // Snapshot requests carry an explicit year; queue scope probes do not.
+    // A scope probe is read-only, but must never authorize a closed or ambiguous year.
+    const params = new URL(req.url).searchParams
+    const turmaId = params.get('turma_id'), disciplinaId = params.get('disciplina_id'), day = params.get('data')
+    const requestedAcademicYearId = params.get('ano_letivo_id')
+    const isSnapshot = turmaId !== null || disciplinaId !== null || day !== null
+    const parsed = isSnapshot ? z.object({ turmaId: z.string().uuid(), disciplinaId: z.string().uuid(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), year: z.string().uuid() }).safeParse({ turmaId, disciplinaId, day, year: requestedAcademicYearId }) : null
+    if ((parsed && !parsed.success) || (requestedAcademicYearId !== null && !z.string().uuid().safeParse(requestedAcademicYearId).success)) {
+      return NextResponse.json({ ok: false, error: 'Contexto inválido.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } })
+    }
+    const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, requestedAcademicYearId, operation: isSnapshot || requestedAcademicYearId !== null ? 'WRITE' : 'READ' })
+    if (context.status !== 'ACTIVE' || context.warnings?.includes('MULTIPLE_ACTIVE_ACADEMIC_YEARS')) {
+      return NextResponse.json({ ok: false, error: 'Ano letivo ativo inequívoco não confirmado.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } })
+    }
     const { data: professor, error } = await supabase.from('professores').select('id').eq('escola_id', context.escolaId).eq('profile_id', auth.user.id).maybeSingle()
     if (error) {
       console.warn('[professor/presencas] teacher identity lookup unavailable', { code: error.code })
       return NextResponse.json({ ok: false, error: 'Não foi possível identificar o professor.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
     }
     if (!professor?.id) return NextResponse.json({ ok: false, error: 'Professor não encontrado.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
-    const params = new URL(req.url).searchParams
-    const turmaId = params.get('turma_id'), disciplinaId = params.get('disciplina_id'), day = params.get('data')
-    if (turmaId || disciplinaId || day) {
-      const parsed = z.object({ turmaId: z.string().uuid(), disciplinaId: z.string().uuid(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), year: z.string().uuid() }).safeParse({ turmaId, disciplinaId, day, year: params.get('ano_letivo_id') })
-      if (!parsed.success || parsed.data.year !== context.anoLetivoId) return NextResponse.json({ ok:false, error:'Contexto inválido.' }, { status:409 })
+    if (parsed?.success) {
+      if (parsed.data.year !== context.anoLetivoId) return NextResponse.json({ ok:false, error:'Contexto inválido.' }, { status:409, headers: { 'Cache-Control': 'no-store' } })
       const assignment = await resolveProfessorAcademicContext({supabase, escolaId: context.escolaId, userId: auth.user.id, turmaId: parsed.data.turmaId, disciplinaId: parsed.data.disciplinaId, anoLetivoId: context.anoLetivoId, requireActiveYear:true, allowAssessmentSubject:true})
       if (!assignment || assignment.professorId !== professor.id) return NextResponse.json({ok:false,error:'Sem atribuição.'},{status:403})
       const periods = await readVerifiedAcademicTrimesters(supabase,{escolaId:context.escolaId,anoLetivoId:context.anoLetivoId,yearBase:Number(context.anoLetivoLabel.split('/')[0])})
