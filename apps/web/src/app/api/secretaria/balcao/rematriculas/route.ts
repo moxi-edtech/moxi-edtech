@@ -990,68 +990,25 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: paymentJson?.error || "Falha ao registar o pagamento.", code: "PAYMENT_REQUIRED" }, { status: 400 });
       }
 
-      // No balcão, dinheiro em numerário foi efetivamente recebido pela
-      // secretaria. A taxa não pode permanecer como pendente por ausência de
-      // callback externo; eventuais falhas posteriores são reconciliação de
-      // matrícula, nunca nova cobrança.
-      if (body.metodo === "cash") {
-        const paymentStatus = String(paymentJson?.data?.status ?? "").toLowerCase();
-        if (paymentStatus && !["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"].includes(paymentStatus)) {
-          await (supabase as any).from("servico_pedidos").update({
-            status: "canceled",
-            reason_code: "CASH_SETTLEMENT_FAILED",
-            reason_detail: "O recebimento em numerário não foi liquidado pelo financeiro.",
-          }).eq("id", pedido.id).eq("escola_id", escolaId);
-          return NextResponse.json({ ok: false, error: "O numerário não foi liquidado. Não prossiga sem confirmar o recebimento.", code: "CASH_SETTLEMENT_FAILED" }, { status: 409 });
-        }
-        await (supabase as any).from("servico_pedidos").update({
-          status: "granted",
-          reason_code: null,
-          reason_detail: null,
-        }).eq("id", pedido.id).eq("escola_id", escolaId).eq("status", "pending_payment");
-      }
-
-      // No Balcão, o método foi confirmado pela secretária. Métodos não-cash
-      // chegam inicialmente como pending na função financeira genérica, mas a
-      // rematrícula só pode concluir depois da liquidação e do recibo físico.
+      // The canonical checkout is the only writer. Every item must be
+      // settled before issuing documents or finalising the academic operation.
+      const pagamentos = Array.isArray(paymentJson?.pagamentos) ? paymentJson.pagamentos : [];
       const pagamentoId = String(paymentJson?.data?.id ?? "");
-      if (!pagamentoId) {
-        await (supabase as any).from("servico_pedidos").update({
-          status: "pending_payment",
+      if (!pagamentoId || pagamentos.length !== paymentItems.length ||
+          !pagamentos.every((row: any) => row?.id && row.status === "settled") ||
+          paymentJson?.data?.status !== "settled") {
+        const { error: pendingError } = await (supabase as any).from("servico_pedidos").update({
           reason_code: "PAYMENT_SETTLEMENT_REQUIRED",
-          reason_detail: "O pagamento foi registado sem identificador para liquidação.",
-        }).eq("id", pedido.id).eq("escola_id", escolaId);
+          reason_detail: "Aguarda confirmação financeira dos pagamentos registados.",
+        }).eq("id", pedido.id).eq("escola_id", escolaId).eq("status", "pending_payment");
+        if (pendingError) console.error("[REMATRICULA-BALCAO] pending checkout", pendingError.code);
         return NextResponse.json({
           ok: false,
-          error: "O pagamento precisa de confirmação financeira antes de concluir.",
+          status: "pending",
+          error: "Pagamento registado. Aguarde a confirmação nos Recebimentos antes de concluir, sem nova cobrança.",
           code: "PAYMENT_SETTLEMENT_REQUIRED",
           pedido_id: pedido.id,
-        }, { status: 409 });
-      }
-      if (String(paymentJson?.data?.status ?? "").toLowerCase() !== "settled") {
-        const { data: pagamentoLiquidado, error: liquidacaoError } = await (supabase as any).rpc("financeiro_settle_pagamento", {
-          p_escola_id: escolaId,
-          p_pagamento_id: pagamentoId,
-          p_settle_meta: {
-            origem: "rematricula_balcao",
-            confirmado_no_balcao: true,
-            confirmado_por: user.id,
-          },
-        });
-        if (liquidacaoError || !pagamentoLiquidado) {
-          await (supabase as any).from("servico_pedidos").update({
-            status: "pending_payment",
-            reason_code: "PAYMENT_SETTLEMENT_REQUIRED",
-            reason_detail: liquidacaoError?.message ?? "A liquidação não devolveu um pagamento válido.",
-          }).eq("id", pedido.id).eq("escola_id", escolaId);
-          return NextResponse.json({
-            ok: false,
-            error: "O pagamento foi registado, mas ainda não foi liquidado. Não é possível emitir os documentos.",
-            code: "PAYMENT_SETTLEMENT_REQUIRED",
-            pedido_id: pedido.id,
-          }, { status: 409 });
-        }
-        paymentJson.data = pagamentoLiquidado;
+        }, { status: 202 });
       }
 
       if (!paymentJson?.recibo?.ok || !paymentJson.recibo.print_url) {

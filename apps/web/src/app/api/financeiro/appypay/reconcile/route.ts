@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { gatewayDb } from '@/lib/server/payments/gateway-db';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { AppyPayClient, configForSchool, PaymentError, type Reference } from '@/lib/server/payments/providers/appypay/core';
 import { reconcileCharge } from '@/lib/server/payments/providers/appypay/service';
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
       .eq('id', body.referenceId).eq('school_id', escolaId).eq('provider_id', selected.id).maybeSingle();
     if (error) throw new PaymentError(503, 'Consulta indisponível');
     if (!data) throw new PaymentError(404, 'Referência não encontrada');
-    const result = await reconcileCharge(supabase, new AppyPayClient(config), data as Reference);
+    const result = await reconcileCharge(gatewayDb(), new AppyPayClient(config), data as Reference);
     return NextResponse.json({ ok: true, ...result }, { headers });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof PaymentError ? error.message : 'Falha ao reconciliar pagamento' },

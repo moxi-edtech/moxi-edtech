@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { gatewayDb } from '@/lib/server/payments/gateway-db';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { AppyPayClient, configForSchool, PaymentError, publicReference, sameAmount, type Reference } from '@/lib/server/payments/providers/appypay/core';
 import { issueReference, monthlyCollectionBlocked } from '@/lib/server/payments/providers/appypay/service';
@@ -61,7 +62,14 @@ export async function POST(request: Request) {
         typeof body.expectedAmount !== 'number' || !Number.isFinite(body.expectedAmount) || body.expectedAmount <= 0 ||
         Number(body.expectedAmount.toFixed(2)) !== body.expectedAmount ||
         Object.keys(body).some(key => !['obligationId', 'expectedAmount'].includes(key))) throw new PaymentError(400, 'Informe a mensalidade e o saldo apresentado na consulta.');
-    const reference = await issueReference(supabase, new AppyPayClient(config), escolaId, provider.id, body.obligationId, body.expectedAmount);
+    // Authorise the actual obligation with the caller's RLS before entering
+    // the machine-only writer. Keep the existing balance checks server-side.
+    const { data: obligation, error: obligationError } = await supabase.from('mensalidades').select('id,aluno_id,valor,valor_previsto,valor_pago_total,status').eq('id', body.obligationId).eq('escola_id', escolaId).maybeSingle();
+    if (obligationError) throw new PaymentError(503, 'Consulta indisponível');
+    if (!obligation) throw new PaymentError(404, 'Mensalidade não encontrada');
+    const outstanding = Math.round((Number(obligation.valor_previsto ?? obligation.valor) - Number(obligation.valor_pago_total ?? 0)) * 100) / 100;
+    if (!sameAmount(outstanding, body.expectedAmount)) throw new PaymentError(409, 'O saldo foi alterado. Consulte a mensalidade antes de emitir.');
+    const reference = await issueReference(gatewayDb(), new AppyPayClient(config), escolaId, provider.id, body.obligationId, body.expectedAmount);
     return NextResponse.json({ ok: true, reference }, { headers });
   } catch (error) { return failure(error); }
 }
