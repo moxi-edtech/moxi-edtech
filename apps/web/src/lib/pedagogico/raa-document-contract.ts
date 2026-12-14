@@ -14,6 +14,7 @@ export async function assertLegacyDocumentContract(
     if ((data ?? []).some((row: any) => row.avaliacao_modelo_snapshot?.formula?.raa_106_26_periods !== undefined)) {
       throw new Error("RAA_DOCUMENT_CONTRACT_PENDING: emissão oficial aguarda validação do contrato trimestral.")
     }
+    if (offset === 0 && offeringId && (data?.length ?? 0) !== 1) throw new Error("Oferta curricular não encontrada ou fora do escopo.")
     if ((data?.length ?? 0) < 250) return
     if (offset >= 9750) throw new Error("Oferta curricular excede o limite seguro de emissão.")
   }

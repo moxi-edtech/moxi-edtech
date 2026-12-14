@@ -12,6 +12,9 @@ DECLARE s jsonb; codes text[]; code text; item jsonb; v jsonb; legacy_pt jsonb;
   w numeric; note_value numeric; selected jsonb:='{}'::jsonb;
 BEGIN
  IF NOT coalesce(p_formula ? 'raa_106_26_periods',false) THEN RETURN NULL; END IF;
+ -- A LEFT JOIN placeholder for an offering without instruments is not a term.
+ -- Keep the existing missing-grade row, never fail the global refresh.
+ IF p_term IS NULL THEN RETURN NULL; END IF;
  s:=jsonb_build_object('tipo','trimestral','estado','resolvido',
    'regras',jsonb_build_object('raa_profile',p_formula->>'raa_profile'),'formula',p_formula);
  codes:=internal.raa_general_period_components_v1(s,p_term);
@@ -53,7 +56,7 @@ BEGIN
  WHERE oid='public.concluir_pauta_trimestral(uuid,uuid,uuid)'::regprocedure
    AND prosrc LIKE '%internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,v_trimestre)%'
    AND prosrc LIKE '%internal.matricula_curricular_eligible_v1%';
- IF completion_hash IS NULL THEN RAISE EXCEPTION 'RAA_COMPLETION_PREDECESSOR_REQUIRED'; END IF;
+ IF completion_hash IS DISTINCT FROM 'faec644fca446ffb7cd52edc49165304' THEN RAISE EXCEPTION 'RAA_COMPLETION_PREDECESSOR_REQUIRED'; END IF;
  v_old:='klasse_private.school_grade_required_components(p_school,td.id)';
  v_new:='coalesce(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,term),klasse_private.school_grade_required_components(p_school,td.id))';
  IF strpos(original_progress,v_old)=0 OR strpos(original_progress,'ad7b3c46843a1bd7cbebfbdf39a3ee4c')=0
