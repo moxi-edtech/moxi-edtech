@@ -62,4 +62,6 @@ for user,login_email,password,old_token in [(teacher,email,pw,old),(staff,staff_
     code,r=status(fresh)
     assert code==200 and r["required"] is True and not r["session_stale"],("next login",code,r)
     assert sql(f"select count(*) from public.audit_logs where entity_id='{user}' and acao='SCHOOL_PASSWORD_CHANGE_REQUIRED'")== "1"
+    assert sql(f"select count(*) from public.audit_logs where entity_id='{user}' and acao='SCHOOL_PASSWORD_CHANGE_REQUIRED' and action=acao and escola_id='{a}' and actor_id='{dg}' and user_id='{dg}' and entity='escola_users' and tabela=entity and registro_id=entity_id and portal='admin_escola' and actor_role='admin_financeiro' and details->>'generation'=(select generation::text from klasse_auth_security.password_rotations where user_id='{user}' and completed_at is null)")== "1"
+    assert sql(f"select count(*) from public.audit_logs where entity_id='{user}' and acao='SCHOOL_PASSWORD_CHANGE_REQUIRED' and escola_id is distinct from '{a}'::uuid")== "0"
 print("PASS signed school authority, other tenants and shared identities denied, password unchanged, old sessions ended, required next login, idempotent audit",flush=True)
