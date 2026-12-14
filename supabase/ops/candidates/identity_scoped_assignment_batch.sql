@@ -32,11 +32,11 @@ BEGIN
    OR (g->>'role') !~ '^[a-z][a-z_]{0,63}$'
    OR (g->>'operation_id') !~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
    OR (g->>'valid_until') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
-   OR NOT CASE g->>'geographic_scope'
+   OR NOT (CASE g->>'geographic_scope'
      WHEN 'organization' THEN jsonb_typeof(g->'polo_id') IS NOT DISTINCT FROM 'null'
      WHEN 'polo' THEN jsonb_typeof(g->'polo_id') IS NOT DISTINCT FROM 'string'
        AND coalesce((g->>'polo_id') ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',false)
-     ELSE false END
+     ELSE false END)
   THEN RAISE EXCEPTION 'IDENTITY_INVALID_SCOPED_BATCH' USING ERRCODE='22023'; END IF;
   role_code:=g->>'role'; op:=(g->>'operation_id')::uuid;
   expires:=(g->>'valid_until')::timestamptz; geography:=g->>'geographic_scope'; polo:=(g->>'polo_id')::uuid;
