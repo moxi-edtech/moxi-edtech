@@ -149,8 +149,8 @@ BEGIN
  gen := (u.raw_app_meta_data->>'teacher_email_generation')::uuid;
  actor := (u.raw_app_meta_data->>'teacher_email_actor')::uuid;
  school := (u.raw_app_meta_data->>'teacher_email_school')::uuid;
- expected := lower(trim(u.raw_app_meta_data->>'teacher_email_expected'));
- desired := lower(trim(u.raw_app_meta_data->>'teacher_email_desired'));
+ expected := lower(trim(OLD.email));
+ desired := lower(trim(u.email));
  IF gen IS NULL OR actor IS NULL OR school IS NULL OR actor=NEW.id
     OR nullif(expected,'') IS NULL OR nullif(desired,'') IS NULL
     OR expected=desired OR desired !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+
@@ -160,8 +160,8 @@ BEGIN
  END IF;
  IF EXISTS (SELECT 1 FROM klasse_auth_security.teacher_email_receipts r
    WHERE r.user_id=NEW.id AND r.generation=gen AND r.write_tx=pg_current_xact_id()) THEN RETURN NEW; END IF;
- IF lower(trim(OLD.email)) IS DISTINCT FROM expected
-    OR lower(trim(u.email)) IS DISTINCT FROM desired THEN
+ IF encode(sha256(convert_to(expected,'UTF8')),'hex') IS DISTINCT FROM (u.raw_app_meta_data->>'teacher_email_expected_hash')
+    OR encode(sha256(convert_to(desired,'UTF8')),'hex') IS DISTINCT FROM (u.raw_app_meta_data->>'teacher_email_desired_hash') THEN
    RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001';
  END IF;
  PERFORM 1 FROM public.profiles a WHERE a.user_id=actor AND a.deleted_at IS NULL FOR SHARE;
