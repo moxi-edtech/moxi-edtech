@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       p_user:userId,p_school:escolaId,p_email:email,p_active:ativo,
     })
     if(error) {
-      const status=error.code==='42501'?403:error.code==='40001'?409:503
+      const status=error.code==='42501'?403:error.code==='PT409'||error.code==='40001'?409:503
       return reply({ok:false,error:status===403?'Esta identidade não permite esta operação.':status===409?'A identidade mudou. Actualize a lista.':'Não foi possível confirmar a alteração. Actualize a lista antes de repetir.'},status)
     }
     if(data?.userId!==userId||data?.active!==ativo) return reply({ok:false,error:'Alteração não confirmada. Actualize a lista.'},503)
