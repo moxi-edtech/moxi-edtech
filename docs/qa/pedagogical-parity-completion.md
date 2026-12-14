@@ -15,8 +15,10 @@ Não é um novo portal, nem um refactor geral. Evoluir os componentes existentes
 - PR #667 mergeada em 13/12, 16:43:54 UTC, 66 checks success, 2 skipped.
 - PR #676 mergeada em 14/12, 00:10:30 UTC (13/12, 21:10 no Brasil), 112 success, 18 skipped. HEAD da main acima. O antigo `fix/pedagogical-dashboard-backlog` (fd82b88bb) está incluído na main. Não voltar a desenvolver nas branches já integradas; não cherry-pick novamente esses commits.
 - `director-routes.ts` projecta a sidebar de Operações sobre aliases exactos e competências; `direccao/page.tsx` usa AppShell. DP usa DirectorAcademicDashboard → PedagogicalDashboardPresentation; DG (mode=operacoes) usa EscolaAdminDashboardContent. Partilham OperationsDashboardHeading/Overview, EstadoVitalBanner, OperacoesPainelHub, QuickActionsSection e componentes de cartões/modais. Ainda são composições distintas. Não afirmar igualdade visual sem percorrer ambos os portais reais.
-- SELECT de catálogo e `klasse_presence_private.institutional_staff_rollout` em produção, na auditoria desta sessão: três escolas com master activo (Zinga, Curtume, Escola KLASSE), exactamente 9 gates de domínio verdadeiros e 12 falsos em cada uma. É estado da autorização, não prova de que todos os caminhos activos funcionam.
-- Não se verificou nesta auditoria o deployment Cloudflare activo, a sessão JWT de cada actor, nem a instalação/hashes de cada candidato. Os manifestos e notas anteriores são evidência histórica, não catálogo actual. CI anterior não prova homologação alojada ou autorização de activação.
+- Consulta read-only em produção e homologação confirmou `institutional_staff_rollout`: produção tem Zinga, Curtume e Escola KLASSE; cada uma tem master activo, 9 gates verdadeiros (classes, atribuições, alterações, horários, sincronização, editor, notas, reaberturas e provas) e 12 falsos. Homologação Alfa/Beta tem a mesma combinação. Isto é estado de rollout, não prova de funcionamento dos fluxos.
+- Cloudflare: `app.klasse.ao` está associado ao Worker `klasse-app`, ambiente `production`, domínio activo. A deployment 100% activa (ID `38f30cc7-a1ce-4553-be1a-1d199cb2a3fc`, versão `3979ee95-4c30-4f3e-8578-e1cd56777e06`) declara `GitHub main eae9db4b4b016efe1b0cf06ba02579451b29e4eb`, criada em 14/12 00:15 UTC.
+- A RPC `public.klasse_pedagogical_structure_page_v1` existe em produção e homologação com assinatura e `md5(pg_get_functiondef(...))` iguais (`5f85dba9262cb4718586cd7e916a37b0`), owner `klasse_curriculum_writer`, `SECURITY DEFINER`, ACL de execução para `authenticated` e `search_path` vazio em ambas. Esta leitura de metadados não substitui a auditoria completa de corpos, dependências e grants.
+- Não foram obtidas sessões JWT reais de DG/DP ou actor negativo. O workflow da PR #678 foi executado em `pull_request`; o job de deploy Cloudflare ficou `skipped`. Nenhum gate, grant, migration, dado ou deployment de produção foi alterado por esta branch.
 
 ## 3. Quadro mestre de execução
 
@@ -25,6 +27,7 @@ Marcar cada item somente com SHA, contrato instalado, ambiente, teste e resultad
 ### P0 — congelar o inventário e a verdade operacional
 - [ ] P0.1 Confirmar SHA servido e deployment Cloudflare, catálogos de homologação/produção, gates por escola, perfis e RPCs efectivamente instalados. Registar versão/owner/ACL/policies/grants/hash dos corpos e dependências; comparar com main. Identificar candidatos já instalados e supersedidos. Não reaplicar.
 - [ ] P0.2 Construir inventário de cada href, botão, modal, acção, leitor, escritor e capability da DG. Usar `sidebarNav.ts`, `director-routes.ts`, `direccao/page.tsx`, layouts e consumidores. Classificar académico, misto ou reservado; não deixar destinos sem classificação. Mapear query params, deep links, back/forward, escopo de escola/polo/ano e estados. Conservar condicionais sazonais da virada.
+  - Evidência parcial em `2d9b3781e262f4eb6af6ce876b48417196f19e33`: varredura estática de 68 hrefs no menu `operacoes`; `/operacoes/classes` e detalhe UUID passaram a ser suportados. O mapa ainda contém destinos académicos M02 e M04–M09 sem alias DP, além de rotas mistas/reservadas que exigem classificação.
 - [ ] P0.3 Obter sessões reais de teste DG/DP e actor negativo em homologação isolada (duas escolas, dois polos, dados sintéticos com turma, docentes, alunos, notas e períodos). Sem credenciais no repo, sem criar dados fictícios em produção; se não existir ambiente/actor autorizado, registar bloqueio explícito, não marcar H.
 
 ### P1 — experiência visual e navegação
@@ -65,7 +68,7 @@ Caminhos abaixo relativos a `/escola/[id]`, conforme DG em `sidebarNav.ts` e `di
 
 | ID | Destino DG | Lacuna/aceitação |
 |---|---|---|
-| M01 | /operacoes/classes | Sem alias dedicado DP. Reutilizar Classes e editor canónico; leitura, criação/edição protegidas, CAS, ano, polo, sem eliminação destrutiva. |
+| M01 | /operacoes/classes | Alias, lista e detalhe agora reutilizam `ClassesListClient` e `ClasseDetailClient`; edição/criação estrutural, CAS, ano/polo e homologação ainda não estão fechados. |
 | M02 | /operacoes/configuracoes/estrutura | Oferta formativa sem alias autónomo; já há instalação parcial no workspace curricular. Reutilizar catálogo oficial, associação MED/oferta atómica, rascunho e publicação/geração separadas. Confirmar flags e cobertura de todos os polos. |
 | M03 | /operacoes/academico/arquivo | Alias existe com gate de disponibilidade. Validar arquivo inteiro, ano e consulta/download autenticado; reconciliar deep links e referências. |
 | M04 | /operacoes/academico/reconciliacao-historica | Sem alias DP; distinguir consulta, correcção autorizada e decisão excepcional. Preservar snapshots, resultados oficiais e auditoria. |
@@ -113,11 +116,13 @@ Estes gates são verdadeiros no catálogo actual; ainda precisam de prova funcio
 ## 6. Referências e limites desta intervenção
 
 - `docs/security/pedagogical-full-academic-access-667.md`, `docs/qa/pedagogical-dashboard-production-backlog-20261213.md`, `docs/qa/pedagogical-{structure,class-plan,course-offering,documents-agenda,archive}-status-*.md` e manifestos: histórico de decisões e testes; reconciliar com catálogo actual, não sobrescrever nem interpretar notas antigas como estado actual.
-- Este commit é documentação de execução e handoff, não alteração funcional. Sem SQL, flags, dados, deploy, custo adicional ou migração. Não executa testes de funcionalidades; baseline confirmada por leitura do código GitHub e catálogo de produção, restante explícito como pendente.
-- Próxima acção concreta: P0.1–P0.3 e UX-01/UX-04 em sessão autenticada; usar a matriz para fechar D01 (pesquisa/dossier) com privacidade e depois os domínios restantes. Nunca substituir homologação por mais uma branch.
+- O commit `e439bfd96` estabelece o contrato/handoff; `2d9b3781e` implementa somente a rota académica Classes. Reutiliza os leitores paginados existentes e exige `classes.read` + `curriculum.read`; a RPC instalada é a mesma em produção/homologação. Nenhuma mudança de schema, gate, grant, dado ou deploy foi feita.
+- CI no SHA `2d9b3781e262f4eb6af6ce876b48417196f19e33`: 10 workflows concluídos em sucesso, incluindo suíte unitária completa, contratos pedagógicos PostgreSQL 17, integridade de rotas e builds das quatro aplicações. O job `deploy` de Cloudflare foi `skipped` por ser uma PR. A captura visual geral passou, mas não é comparação autenticada DG/DP.
+- Próximas acções: obter sessões homologadas DG/DP/actor negativo; completar edição estrutural de M01 com CAS; fechar inventário dos destinos M02/M04–M09 e reconciliar os restantes contratos antes de qualquer activação.
 
 ### Registo de evolução (preencher no mesmo commit de evidência)
 
 | ID | SHA/ficheiro | Contrato/ambiente | Evidência / resultado | Estado | Bloqueio / próxima acção |
 |---|---|---|---|---|---|
-| BASE | eae9db4b4 | main + catálogo prod | #667/#676 merged; 9/12 gates; navegação e composição verificadas | C parcial | P0.1–P0.3, sessão real e reconciliação de catálogos |
+| BASE | eae9db4b4 | main + catálogos prod/homologação + Cloudflare | #667/#676 merged; 9/12 gates por escola; `app.klasse.ao` servido pelo Worker em `eae9db4`; RPC de catálogo idêntica nas duas bases | C parcial | inventário integral de artefactos/permissões e sessões JWT reais |
+| M01 | 2d9b3781e · `director-routes.ts`, `direccao/page.tsx`, `middleware.ts` | PR #678, produção intocada | Lista/detalhe Classes via leitores canónicos; capabilities exactas e UUID; 10/10 workflows success no SHA; p95 alvo de grelha <300ms, não medido em homologação | C parcial | editor/criação/CAS, anos/polos, teste JWT real e comparação de ecrãs |
