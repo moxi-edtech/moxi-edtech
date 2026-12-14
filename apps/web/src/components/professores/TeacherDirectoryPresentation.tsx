@@ -1,5 +1,5 @@
 "use client";
-import React,{useState} from "react";
+import React,{useEffect,useState} from "react";
 import {UserCheck,UserX,X,CheckCircle2,RefreshCw,Eye,Pencil,KeyRound} from "lucide-react";
 import type {PendenciaTipo,PendenciasResponse} from "~types/pendencia";
 import TeacherOperationalSituation from "./TeacherOperationalSituation";
@@ -7,11 +7,56 @@ import TeacherCardIdentity from "./TeacherCardIdentity";
 import TeacherWorkloadEditor,{type TeacherWorkloadConfig} from "./TeacherWorkloadEditor";
 import {ModalShell} from "@/components/ui/ModalShell";
 
+type TeacherAccessState = "loading" | "unavailable" | "blocked" | "confirmed" | "unconfirmed";
+
+function TeacherAuthAccess({ escolaId, profileId }: { escolaId: string; profileId: string }) {
+  const [result, setResult] = useState<{ key: string; state: TeacherAccessState }>({ key: "", state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const key = escolaId + ":" + profileId;
+  const state = result.key === key ? result.state : "loading";
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult({ key, state: "loading" });
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/professores/${encodeURIComponent(profileId)}/access-status`, { cache: "no-store", signal: controller.signal });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || body?.ok !== true || !["blocked", "confirmed", "unconfirmed"].includes(body?.state)) throw new Error("Estado indisponível");
+        if (!controller.signal.aborted) setResult({ key, state: body.state });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key, state: "unavailable" });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [key, escolaId, profileId, attempt]);
+  const labels: Record<TeacherAccessState, string> = {
+    loading: "A consultar…", unavailable: "Estado indisponível", blocked: "Acesso bloqueado",
+    confirmed: "E-mail confirmado · sem bloqueio na conta", unconfirmed: "E-mail por confirmar",
+  };
+  return <section className="rounded-xl border border-border p-4 space-y-2">
+    <h3 className="text-sm font-semibold text-foreground">Estado da conta</h3>
+    <p role="status" className={state === "blocked" ? "text-sm text-red-600" : "text-sm text-muted-foreground"}>{labels[state]}</p>
+    <button type="button" disabled={state === "loading"} onClick={() => setAttempt(value => value + 1)}
+      className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border px-3 text-xs font-medium disabled:opacity-50">
+      <RefreshCw size={14} /> Actualizar estado
+    </button>
+  </section>;
+}
+
+export type TeacherDirectoryAccess = "confirmed" | "blocked" | "unconfirmed" | "unavailable";
+export function teacherAccessLabel(state: TeacherDirectoryAccess | undefined) {
+  return state === "confirmed" ? "Conta sem bloqueio" : state === "blocked" ? "Acesso bloqueado" : state === "unconfirmed" ? "E-mail por confirmar" : "Estado indisponível";
+}
+
 export type Professor = {
+  access_state?: TeacherDirectoryAccess
+  password_change_required?: boolean | null
   user_id:              string
   nome:                 string
   email:                string
   last_login:           string | null
+  login_history_available?: boolean
   disciplinas?:         string[]
   disciplinas_ids?:     string[]
   teacher_id?:          string | null
@@ -122,7 +167,7 @@ export function PendenciaBadge({ status, label, count, total }: {
 }
 
 
-export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escolaId, onWorkloadSaved, academicOnly=false, canManageWorkload=true }: {
+export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRecovery, onResetPassword, onRequirePasswordChange, escolaId, onWorkloadSaved, academicOnly=false, canManageWorkload=true }: {
   escolaId: string
   academicOnly?: boolean
   canManageWorkload?: boolean
@@ -131,6 +176,9 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
   pendenciasState: PendenciasState | undefined
   onClose:         () => void
   onEdit:          () => void
+  onRecovery?:     () => void
+  onResetPassword?: () => void
+  onRequirePasswordChange?: () => void
 }) {
   const atribuicoes = prof.atribuicoes ?? []
   const [busy,setBusy]=useState(false)
@@ -167,9 +215,9 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                       ? "bg-current/20 text-white"
                       : "bg-amber-400/20 text-amber-200"
                   }`}>
-                    {prof.last_login
-                      ? <><UserCheck size={9} /> Ativo</>
-                      : <><UserX size={9} /> Pendente</>
+                    {prof.login_history_available === false ? "Último acesso indisponível" : prof.last_login
+                      ? <><UserCheck size={9} /> Já entrou</>
+                      : <><UserX size={9} /> Nunca entrou</>
                     }
                   </span>
                   <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />
@@ -206,6 +254,18 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
             <p className="text-sm text-muted-foreground">{cargaLabel}</p>
             {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
           </section>
+
+          {!academicOnly && <div className="space-y-2">
+            <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>
+            {(onRecovery || onResetPassword || onRequirePasswordChange) && <div className="flex flex-wrap gap-2">
+              {onRecovery && Boolean(prof.email) && <button type="button" disabled={busy} onClick={() => { if (close()) onRecovery(); }}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><RefreshCw size={16}/> Enviar link para alterar senha</button>}
+              {onResetPassword && <button type="button" disabled={busy} onClick={() => { if (close()) onResetPassword(); }}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><KeyRound size={16}/> Redefinir palavra-passe</button>}
+              {onRequirePasswordChange && <button type="button" disabled={busy} onClick={() => { if (close()) onRequirePasswordChange(); }}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><KeyRound size={16}/> Pedir alteração da senha</button>}
+            </div>}
+          </div>}
 
           {academicOnly && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
 
@@ -381,9 +441,9 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       {/* Status + pendências */}
       <div className="flex items-center justify-between text-xs mb-3">
         <div className="flex items-center gap-1.5">
-          {prof.last_login
-            ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Ativo</span></>
-            : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Pendente</span></>
+          {prof.login_history_available === false ? <span className="text-muted-foreground">Último acesso indisponível</span> : prof.last_login
+            ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Já entrou</span></>
+            : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Nunca entrou</span></>
           }
           <span className="text-muted-foreground">·</span>
           <span className="text-muted-foreground">
@@ -412,6 +472,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       )}
 
       </>}
+      {!academicOnly && <p className="mb-2 text-xs font-medium text-muted-foreground">{teacherAccessLabel(prof.access_state)}{prof.password_change_required === true ? " · Alterar senha no próximo acesso" : ""}</p>}
       {academicOnly && <p className="mb-3 text-xs text-muted-foreground">{prof.habilitacoes || "Habilitações por confirmar"} · {prof.turnos_disponiveis?.join(", ") || "Disponibilidade por confirmar"}</p>}
       {/* Actions — visible on hover */}
       <div className="flex items-center gap-1 pt-3 border-t border-border opacity-100 transition-opacity">
@@ -423,8 +484,8 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
           <Pencil size={14} />
         </button>
-        {!prof.last_login && (
-          <button onClick={onResend} title="Reenviar convite"
+        {Boolean(prof.email) && (
+          <button onClick={onResend} title="Enviar link para alterar senha" aria-label="Enviar link para alterar senha"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
           </button>

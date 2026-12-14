@@ -1,3 +1,4 @@
+import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 // apps/web/src/app/api/secretaria/admissoes/save_for_later/route.ts
 import { NextResponse } from 'next/server'
@@ -80,10 +81,7 @@ export async function POST(request: Request) {
 
     // Idempotency / Race-condition prevention
     if (candAny.ficha_pdf_path && candAny.expires_at && new Date(candAny.expires_at) > new Date()) {
-      const { data: signedUrlData } = await supabase.storage
-        .from('fichas-inscricao')
-        .createSignedUrl(candAny.ficha_pdf_path, 3600);
-      return NextResponse.json({ ok: true, pdf_url: signedUrlData?.signedUrl, pdf_path: candAny.ficha_pdf_path, replay: true });
+      return NextResponse.json({ ok: true, pdf_url: schoolDocumentUrl('fichas-inscricao',candAny.ficha_pdf_path), pdf_path: candAny.ficha_pdf_path, replay: true });
     }
 
     if (status !== 'rascunho' && !candAny.ficha_pdf_path) {
@@ -196,15 +194,7 @@ export async function POST(request: Request) {
     } 
     // If 'claimed' is null, another request won the race. We just need to get the signed URL.
     
-    const { data: signedUrlData, error: signedUrlError } = await supabase.storage
-        .from('fichas-inscricao')
-        .createSignedUrl(pdfPath, 60 * 60);
-
-    if (signedUrlError) {
-        throw new Error(`Failed to create signed URL: ${signedUrlError.message}`);
-    }
-
-    return NextResponse.json({ ok: true, pdf_url: signedUrlData.signedUrl, pdf_path: pdfPath, replay: !claimed });
+    return NextResponse.json({ ok: true, pdf_url: schoolDocumentUrl('fichas-inscricao',pdfPath), pdf_path: pdfPath, replay: !claimed });
 
   } catch (error: any) {
     console.error('Error saving for later:', error)

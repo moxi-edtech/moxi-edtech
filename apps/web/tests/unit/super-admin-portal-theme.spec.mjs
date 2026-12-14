@@ -18,7 +18,7 @@ test("all super-admin page surfaces and owned components use semantic neutral to
 });
 
 test("Super Admin inherits the shared theme controls and preference provider", () => {
-  assert.match(read("app/super-admin/layout.tsx"), /<AppShell>/);
+  assert.match(read("app/super-admin/layout.tsx"), /<AppShell identityAdminReadEnabled=\{process\.env\.KLASSE_IDENTITY_ADMIN_READ === "true"\}>/);
   const topbar = read("components/layout/klasse/Topbar.tsx");
   assert.match(topbar, /portal !== "aluno" && portal !== "professor"/);
   assert.match(topbar, /showThemeControls && <ThemeToggle/);

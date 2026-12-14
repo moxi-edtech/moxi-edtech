@@ -1,4 +1,5 @@
 'use client'
+import { admissionDocumentPath, schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -1149,20 +1150,9 @@ export default function AdmissoesInboxClient({
     if (!trimmedPath) return;
 
     try {
-      // Se já for uma URL completa (ex: começa com http), usamos direto
-      if (trimmedPath.startsWith('http')) {
-        setViewingDoc({ name, url: trimmedPath });
-        return;
-      }
-
-      const { data, error } = await supabase.storage
-        .from('candidaturas')
-        .createSignedUrl(trimmedPath, 3600); // 1 hora de validade
-
-      if (error) throw error;
-      if (!data?.signedUrl) throw new Error('Signed URL empty');
-      
-      setViewingDoc({ name, url: data.signedUrl });
+      const objectPath = admissionDocumentPath(trimmedPath,process.env.NEXT_PUBLIC_SUPABASE_URL);
+      if(!objectPath)throw new Error("Documento sem caminho de Storage válido");
+      setViewingDoc({ name, url: schoolDocumentUrl("candidaturas",objectPath) });
     } catch (err: unknown) {
       console.error('[handleViewDoc] Error:', err);
       toastError('Erro ao visualizar', 'Não foi possível gerar um link seguro para este documento.');
