@@ -3,6 +3,7 @@ BEGIN;
 UPDATE klasse_identity.membership_state SET state='active',legacy_blocked=false,session_valid_after='-infinity' WHERE membership_id=public.test_id(102);
 UPDATE public.escola_users SET papel='secretaria' WHERE id=public.test_id(102);
 UPDATE public.profiles SET role='secretaria' WHERE user_id=public.test_id(2);
+UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=public.test_id(102) AND role_code='director_pedagogical' AND revoked_at IS NULL AND superseded_at IS NULL;
 UPDATE public.turma_disciplinas SET professor_id=public.test_id(400) WHERE id=public.test_id(902);
 INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id)
  VALUES(public.test_id(102),'secretary','school',public.test_id(1),public.test_id(4100));
