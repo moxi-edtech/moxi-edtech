@@ -297,7 +297,6 @@ const ConciliacaoBancaria: React.FC = () => {
     diasToleranciaVencimento: 5,
     usarNomeSimilar: true,
     confiancaMinima: 70,
-    autoConciliarAltaConfianca: true,
   });
 
   // -------- Fetch transactions
@@ -406,28 +405,18 @@ const ConciliacaoBancaria: React.FC = () => {
 
   // -------- Actions
   const processarMatchingAutomatico = () => {
-    const sugestoes: MatchSugerido[] = transacoes
-      .filter((t) => t.status === "pendente")
-      .map((t) => ({
-        transacaoId: t.id,
-        alunoId: "1",
-        confianca: t.matchConfianca,
-        razao: t.referencia ? "referencia_exata" : "valor_similar",
-      }));
-
+    const sugestoes: MatchSugerido[] = transacoes.flatMap((t) =>
+      t.status === "pendente" && t.tipo === "credito" && t.alunoMatch
+        ? [{ transacaoId: t.id, alunoId: t.alunoMatch.id, confianca: t.matchConfianca, razao: "sugestao_registada" }]
+        : []
+    );
     setMatchSugestoes(sugestoes);
-
-    if (configMatching.autoConciliarAltaConfianca) {
-      setTransacoes((prev) =>
-        prev.map((t) =>
-          t.status === "pendente" && t.matchConfianca >= configMatching.confiancaMinima
-            ? { ...t, status: "conciliado" as const }
-            : t
-        )
-      );
+    // Suggestions are not settlements. Only a successful RPC changes status.
+    if (sugestoes.length === 0) {
+      rawToast({ variant: "info", title: "Não existem sugestões registadas para revisão." });
+    } else {
+      success("Sugestões disponíveis.", "Revise antes de confirmar.");
     }
-
-    success("Matching processado.", "Revise as sugestões antes de confirmar.");
   };
 
   const conciliarTransacao = async (transacaoId: string, alunoId: string, mensalidadeId?: string) => {
@@ -436,7 +425,7 @@ const ConciliacaoBancaria: React.FC = () => {
     try {
       const response = await fetch("/api/financeiro/conciliacao/settle", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": `conciliacao:${transacaoId}` },
         cache: "no-store",
         body: JSON.stringify({
           escolaId,
@@ -463,8 +452,9 @@ const ConciliacaoBancaria: React.FC = () => {
   };
 
   const ignorarTransacao = (transacaoId: string) => {
-    setTransacoes((prev) => prev.map((t) => (t.id === transacaoId ? { ...t, status: "ignorado" } : t)));
-    rawToast({ variant: "info", title: "Transação marcada como ignorada." });
+    // No persisted ignore operation exists here. Do not claim a local change was saved.
+    void transacaoId;
+    rawToast({ variant: "info", title: "A transação permanece pendente." });
   };
 
   const resumo = useMemo(() => {
@@ -511,7 +501,7 @@ const ConciliacaoBancaria: React.FC = () => {
                 onClick={processarMatchingAutomatico}
                 disabled={!hasPendentes || processingUpload || loadingTransactions}
               >
-                Matching automático
+                Rever sugestões
               </SoftButton>
 
               <SoftButton
@@ -633,20 +623,7 @@ const ConciliacaoBancaria: React.FC = () => {
                 <span className="text-sm text-foreground">Usar matching por nome</span>
               </label>
 
-              <label className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-3">
-                <input
-                  type="checkbox"
-                  checked={configMatching.autoConciliarAltaConfianca}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({
-                      ...p,
-                      autoConciliarAltaConfianca: e.target.checked,
-                    }))
-                  }
-                  className="h-4 w-4 rounded border-border"
-                />
-                <span className="text-sm text-foreground">Auto-conciliar alta confiança</span>
-              </label>
+
             </div>
           </div>
         ) : null}

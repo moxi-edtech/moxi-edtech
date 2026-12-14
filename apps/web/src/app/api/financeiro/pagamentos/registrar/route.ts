@@ -114,6 +114,7 @@ export async function POST(req: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: parsed.data.ano_letivo_id,
       operation: "WRITE",
     });
@@ -169,6 +170,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe aluno ou mensalidade." }, { status: 400 });
     }
 
+    if (mensalidade && parsed.data.aluno_id && parsed.data.aluno_id !== mensalidade.aluno_id) {
+      return NextResponse.json({ ok: false, error: "Mensalidade não pertence ao aluno." }, { status: 409 });
+    }
     const alunoId = parsed.data.aluno_id ?? mensalidade?.aluno_id ?? null;
     if (!alunoId) {
       return NextResponse.json({ ok: false, error: "Aluno não identificado." }, { status: 400 });
@@ -203,15 +207,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Valor inválido." }, { status: 400 });
     }
 
-    const { data: existingPagamento } = await supabase
+    // Existing rows only determine the response path after the canonical RPC
+    // has checked that the key is bound to the same financial operation.
+    const { data: existingPagamento, error: existingError } = await supabase
       .from("pagamentos")
-      .select("id, status, meta")
+      .select("id")
       .eq("escola_id", escolaId)
-      .contains("meta", { idempotency_key: idempotencyKey })
+      .eq("idempotency_key", idempotencyKey)
       .maybeSingle();
-    if (existingPagamento) {
-      return NextResponse.json({ ok: true, data: existingPagamento, idempotent: true });
-    }
+    if (existingError) return NextResponse.json({ ok: false, error: "Não foi possível verificar a operação." }, { status: 503 });
 
     const { data: pagamento, error } = await supabase.rpc("financeiro_registrar_pagamento_secretaria", {
       p_escola_id: escolaId,
@@ -232,6 +236,10 @@ export async function POST(req: Request) {
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    }
+
+    if (existingPagamento) {
+      return NextResponse.json({ ok: true, data: pagamento, idempotent: true });
     }
 
     const origin = new URL(req.url).origin;
