@@ -15,7 +15,7 @@ export function resolveGradeAverageMode(hasPeriodContract: boolean, profile: unk
 type GradeRow = { mac1: number | null; npp1: number | null; npt1: number | null }
 
 export function requiredGradeComponents(configured: readonly string[] | undefined): Component[] | null {
-  if (!configured?.length) return null
+  if (!Array.isArray(configured) || !configured.length || configured.some(code => typeof code !== "string")) return null
   const codes = Array.from(new Set(configured.map(code => {
     const normalized = code.trim().toUpperCase()
     return normalized === "PT" ? "NPT" : normalized

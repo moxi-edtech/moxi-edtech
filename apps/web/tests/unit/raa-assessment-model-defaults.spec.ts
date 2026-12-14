@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { resolveModeloAvaliacao, resolveProfessionalDefaultModelo, resolvePeriodComponents, calculatePeriodComponentPreview } from "../../src/lib/academico/avaliacao-utils";
+import { resolveModeloAvaliacao, resolveProfessionalDefaultModelo, resolvePeriodComponents, calculatePeriodComponentPreview, originalAssessmentAllowed } from "../../src/lib/academico/avaliacao-utils";
 
 const e = "school-a", c = "course-a";
 const model = (tipo: string, curso_id: string | null, escola_id = e, code = tipo) => ({
@@ -93,3 +93,17 @@ test("frozen exam period contract selects MAC only in T3; legacy remains unchang
   assert.throws(()=>resolvePeriodComponents({...model,formula:{raa_106_26_periods:{}}},3),/RAA_PERIOD_CONTRACT_INVALID/);
   assert.throws(()=>resolvePeriodComponents({...model,formula:{raa_106_26_periods:{"2":one}}},2),/RAA_PERIOD_CONTRACT_INVALID/);
 });
+
+test("retroactive reader keeps the exact original instrument, including historical NPP, and rejects retired marked instruments",()=>{
+  const legacy={version:1,tipo:"trimestral",estado:"configuracao_legada",componentes:[{code:"MAC",peso:40},{code:"NPP",peso:60}],formula:{},regras:{}};
+  assert.equal(originalAssessmentAllowed(legacy,1,"NPP",[1,2,3]),true);
+  assert.equal(originalAssessmentAllowed(null,1,"NPP",[1,2,3]),true);
+  const two=[{code:"MAC",peso:50},{code:"NPT",peso:50}],one=[{code:"MAC",peso:100}];
+  const frozen={...legacy,estado:"resolvido",regras:{raa_profile:"exam_class"},formula:{raa_106_26_periods:{"1":two,"2":two,"3":one}}};
+  assert.equal(originalAssessmentAllowed(frozen,1,"NPP"),false);
+  assert.equal(originalAssessmentAllowed(frozen,2,"PT"),true);
+  assert.equal(originalAssessmentAllowed(frozen,3,"NPT"),false);
+  assert.equal(originalAssessmentAllowed(frozen,3,"MAC"),true);
+  assert.equal(originalAssessmentAllowed(frozen,3,"MAC",[1,2]),false);
+  assert.equal(originalAssessmentAllowed({...legacy,estado:"pendente_modelo"},1,"MAC"),false);
+})

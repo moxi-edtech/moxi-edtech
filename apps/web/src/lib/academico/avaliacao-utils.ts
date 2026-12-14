@@ -282,3 +282,22 @@ export function calculatePeriodComponentPreview(
   // Exam MAC3 is a raw input; callers do not use this as MT3.
   return roundPeriodWeightedGrade(entries)
 }
+
+/** Retroactive imports address actual persisted instruments, never a mutable
+ * course default. Unmarked legacy instruments are preserved, including NPP.
+ * A marked or explicitly resolved contract must authorize the instrument.
+ * Unknown/pending contracts fail closed. */
+export function originalAssessmentAllowed(snapshot: unknown, term: number, type: unknown, activePeriods?: unknown): boolean {
+  if (!Number.isInteger(term) || term < 1 || term > 3 || typeof type !== "string" || !type.trim()) return false
+  if (Array.isArray(activePeriods) && activePeriods.length && !activePeriods.includes(term)) return false
+  if (snapshot == null) return true // exact historical instrument, no recomputation
+  if (typeof snapshot !== "object" || Array.isArray(snapshot)) return false
+  const value = snapshot as Record<string,unknown>
+  if (value.version !== 1 || !["resolvido","configuracao_legada"].includes(String(value.estado))) return false
+  const model = normalizeResolvedModelo(value)
+  const marked = model.formula.raa_106_26_periods !== undefined
+  if (!marked && value.estado === "configuracao_legada") return true
+  const canonical = (code: string) => code.trim().toUpperCase() === "PT" ? "NPT" : code.trim().toUpperCase()
+  const codes = buildComponentesAtivos(marked ? resolvePeriodComponents(model,term) : model.componentes)
+  return codes.some(code => canonical(code) === canonical(type))
+}

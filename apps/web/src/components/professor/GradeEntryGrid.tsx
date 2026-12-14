@@ -40,6 +40,7 @@ type GradeEntryGridProps = {
   pesoPorTipo?: Record<string, number>
   componentesAtivos?: string[]
   averageMode?: GradeAverageMode
+  singleAssessment?: {label: string; key: typeof INPUT_COLUMNS[number]}
   trimestre?: number
   showIsento?: boolean
   studentMode?: boolean
@@ -83,6 +84,7 @@ export function GradeEntryGrid({
   pesoPorTipo,
   componentesAtivos,
   averageMode = "legacy",
+  singleAssessment,
   trimestre,
   showIsento = false,
   studentMode = false,
@@ -120,6 +122,7 @@ export function GradeEntryGrid({
   usePortalDrawerGuard(hasPendingGrades || (showPasteModal && Boolean(pasteText.trim())), isSaving)
 
   const gradeInputs = useMemo(() => {
+    if (singleAssessment) return [{label:singleAssessment.label,key:singleAssessment.key,tipo:singleAssessment.label}]
     const configured = new Set((componentesAtivos ?? []).map((tipo) => tipo.toUpperCase()))
     const candidates: Array<{ label: string; key: typeof INPUT_COLUMNS[number]; tipo: string }> = [
       { label: "MAC", key: "mac1", tipo: "MAC" },
@@ -130,7 +133,7 @@ export function GradeEntryGrid({
     return candidates.filter((item) =>
       configured.has(item.tipo) || (item.tipo === "NPT" && configured.has("PT"))
     )
-  }, [componentesAtivos])
+  }, [componentesAtivos, singleAssessment])
 
   useEffect(() => {
     const first = gradeInputs[0]?.key
@@ -310,7 +313,7 @@ export function GradeEntryGrid({
           [columnId]: numericValue,
           _status: "pending" as const,
         }
-        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
+        updatedRow.mt1 = singleAssessment ? null : calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
         return updatedRow
       })
 
@@ -319,7 +322,7 @@ export function GradeEntryGrid({
       pendingIdsRef.current.add(target.id)
       scheduleSave()
     },
-    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima, averageMode]
+    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima, averageMode, singleAssessment]
   )
 
   // Manipulador para colar lote do Excel/Sheets
@@ -342,7 +345,7 @@ export function GradeEntryGrid({
           [columnId]: numericValue,
           _status: "pending" as const,
         }
-        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
+        updatedRow.mt1 = singleAssessment ? null : calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
         pendingIdsRef.current.add(row.id)
         return updatedRow
       })
@@ -351,7 +354,7 @@ export function GradeEntryGrid({
       setData(next)
       scheduleSave()
     },
-    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima, averageMode]
+    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima, averageMode, singleAssessment]
   )
 
   const closePaste = () => {
@@ -476,7 +479,7 @@ export function GradeEntryGrid({
               ),
             })
           ),
-          columnHelper.accessor("mt1", {
+          ...(!singleAssessment ? [columnHelper.accessor("mt1", {
             header: averageLabel,
             size: 80,
             cell: (info) => {
@@ -497,11 +500,11 @@ export function GradeEntryGrid({
                 </span>
               )
             },
-          }),
+          })] : []),
         ],
       }),
     ],
-    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage]
+    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage, singleAssessment]
   )
 
   const table = useReactTable({
@@ -571,7 +574,7 @@ export function GradeEntryGrid({
               </div>
             ))}
 
-            <div className="rounded-xl border border-border bg-muted p-3">
+            {!singleAssessment && <div className="rounded-xl border border-border bg-muted p-3">
               <p className="text-xs font-medium text-muted-foreground">
                 {averageLabel}
               </p>
@@ -579,7 +582,7 @@ export function GradeEntryGrid({
                 {deferredAverage ? "A calcular" : row.mt1 ?? "—"}
                 {!deferredAverage && row.mt1 !== null ? <span className="ml-1 text-xs font-bold text-muted-foreground">/ {notaMaxima}</span> : null}
               </p>
-            </div>
+            </div>}
           </div>
 
           <p className="text-xs text-muted-foreground">
@@ -595,7 +598,7 @@ export function GradeEntryGrid({
   return (
     <div ref={gridRef} className="space-y-4">
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
-      {!studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
@@ -793,13 +796,13 @@ export function GradeEntryGrid({
                         </div>
                       </div>
                     ))}
-                    <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                    {!singleAssessment && <div className="rounded-xl border border-border bg-card p-2.5 text-center">
                       <p className="text-[10px] font-black uppercase text-muted-foreground">{averageLabel}</p>
                       <div className="mt-1.5 text-base font-black text-foreground">
                         {deferredAverage ? "A calcular" : row.original.mt1 ?? "—"}
                       </div>
                       {!deferredAverage && showCompleteness && row.original.mt1 !== null && (!required || missingGradeComponents(row.original, required).length > 0) && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Provisória</p>}
-                    </div>
+                    </div>}
                   </div>
                 </div>
               )

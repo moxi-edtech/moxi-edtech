@@ -6,6 +6,7 @@ import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { previewNotaImport } from "@/lib/virada/notas-import";
+import { originalAssessmentAllowed } from "@/lib/academico/avaliacao-utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -123,18 +124,43 @@ export async function POST(request: Request) {
     const candidates = direct ? [direct] : alunoId ? (matriculasByAluno.get(alunoId) ?? []) : [];
     return [row.linha, candidates.length === 1 ? candidates[0] : null] as const;
   }));
+  // Validate actual source instruments before marking any batch VALIDADO.
+  // Approval/application still rechecks scope and database grade guards.
+  const assessmentIds=[...new Set(preview.validas.filter(row=>row.nota!=null).map(row=>row.avaliacao_id).filter(Boolean))] as string[];
+  const assessmentResults=await Promise.all(chunks(assessmentIds).map(ids=>supabase.from("avaliacoes")
+    .select("id,turma_disciplina_id,ano_letivo,trimestre,tipo,nota_max").eq("escola_id",escolaId).eq("ano_letivo",parsed.data.ano_letivo).in("id",ids)));
+  if(assessmentResults.some(r=>r.error))return NextResponse.json({ok:false,error:"Não foi possível confirmar as avaliações de origem."},{status:503});
+  const assessmentById=new Map(assessmentResults.flatMap(r=>r.data??[]).map(row=>[row.id,row] as const));
+  const offerIds=[...new Set([...assessmentById.values()].map(row=>row.turma_disciplina_id).filter(Boolean))] as string[];
+  const offerResults=await Promise.all(chunks(offerIds).map(ids=>supabase.from("turma_disciplinas")
+    .select("id,turma_id,avaliacao_modelo_snapshot,periodos_ativos").eq("escola_id",escolaId).in("id",ids)));
+  if(offerResults.some(r=>r.error))return NextResponse.json({ok:false,error:"Não foi possível confirmar as ofertas de origem."},{status:503});
+  const offerById=new Map(offerResults.flatMap(r=>r.data??[]).map(row=>[row.id,row] as const));
+  const invalidAssessments=new Set<number>();
+  for(const row of preview.validas){
+    if(row.nota==null)continue;
+    const enrollment=resolvedByLine.get(row.linha), instrument=assessmentById.get(row.avaliacao_id??"");
+    const offer=offerById.get(instrument?.turma_disciplina_id??"");
+    try{
+      if(!enrollment||!instrument||!offer||offer.turma_id!==enrollment.turma_id||
+        typeof instrument.nota_max!=="number"||!Number.isFinite(instrument.nota_max)||instrument.nota_max<=0||row.nota>instrument.nota_max||
+        !originalAssessmentAllowed(offer.avaliacao_modelo_snapshot,instrument.trimestre,instrument.tipo,offer.periodos_ativos))
+        invalidAssessments.add(row.linha);
+    }catch{invalidAssessments.add(row.linha);}
+  }
   const semCorrespondencia = [...resolvedByLine.values()].filter((row) => !row).length;
 
   const resumo = {
     total: preview.total,
     validas: preview.validas.length,
-    rejeitadas: preview.rejeitadas.length,
+    rejeitadas: preview.rejeitadas.length+invalidAssessments.size,
     duplicadas: preview.duplicadas.length,
     sem_correspondencia: semCorrespondencia,
   };
   const status = preview.rejeitadas.length === 0
     && preview.duplicadas.length === 0
     && semCorrespondencia === 0
+    && invalidAssessments.size === 0
     ? "VALIDADO"
     : "RASCUNHO";
 
@@ -171,13 +197,13 @@ export async function POST(request: Request) {
       importacao_id: batch.id,
       escola_id: escolaId,
       linha,
-      status: rejected ? "REJEITADA" : duplicate ? "DUPLICADA" : !resolved ? "SEM_CORRESPONDENCIA" : "VALIDA",
+      status: rejected || invalidAssessments.has(linha) ? "REJEITADA" : duplicate ? "DUPLICADA" : !resolved ? "SEM_CORRESPONDENCIA" : "VALIDA",
       chave: valid?.chave ?? duplicate?.chave ?? null,
       aluno_id: resolved?.aluno_id ?? null,
       matricula_id: resolved?.id ?? null,
       raw_data: raw,
       normalized_data: valid ? { ...valid, aluno_id: resolved?.aluno_id, matricula_id: resolved?.id } : null,
-      erros: rejected?.erros ?? correspondenceError,
+      erros: rejected?.erros ?? (invalidAssessments.has(linha)?["Avaliação fora do contrato, escala ou matrícula de origem."]:correspondenceError),
     };
   });
 

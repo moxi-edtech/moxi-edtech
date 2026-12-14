@@ -119,6 +119,7 @@ function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSa
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const current = loaded?.scope === scope ? loaded : null;
   const baseline = useRef<{scope:string; row: StudentGradeRow} | null>(null);
+  const saveControl = useRef<(() => Promise<void>) | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -230,10 +231,10 @@ function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSa
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {current?.mode === "HISTORICAL_READ" && <label className="mb-3 block text-sm">Motivo da correcção histórica<textarea value={reason} onChange={event=>setReason(event.target.value)} maxLength={500} disabled={saving||dirty} className="mt-1 w-full rounded-xl border border-border p-2" /></label>}
           {loading ? <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />A carregar a pauta...</div> : current ? (
-            <GradeEntryGrid key={scope} initialData={initialData} title="Notas do aluno" subtitle={`${periodo}.º trimestre`} onSave={saveNotes} onSaveError={error=>setMessage(error instanceof Error?error.message:"Não foi possível guardar.")}
+            <GradeEntryGrid key={scope} initialData={initialData} title="Notas do aluno" subtitle={`${periodo}.º trimestre`} onSave={saveNotes} saveControl={saveControl} onSaveError={error=>setMessage(error instanceof Error?error.message:"Não foi possível guardar.")}
               onDataChange={rows=>setDirty(rows.some(row=>row._status!=="synced"))} componentesAtivos={current.components} pesoPorTipo={current.weights} averageMode={current.averageMode} trimestre={periodo} notaMaxima={current.max} notaCorte={current.cutoff} studentMode showIsento={false} readOnly={historicalLocked||!!current.row.is_isento} />
           ) : <p className="p-6 text-sm text-muted-foreground">Escolha a disciplina para consultar as notas.</p>}
-          {dirty&&!saving&&<button type="button" onClick={()=>{if(window.confirm("Descartar as alterações por guardar?")){setDirty(false);onClose();}}} className="mt-2 rounded-xl border border-border px-3 py-2 text-sm">Descartar alterações</button>}
+          {dirty&&!saving&&<button type="button" onClick={()=>void saveControl.current?.().catch(error=>setMessage(error instanceof Error?error.message:"Não foi possível guardar."))} className="mt-2 rounded-xl border border-border px-3 py-2 text-sm">Tentar guardar novamente</button>}
           {saving && <p className="mt-3 text-xs text-muted-foreground">A guardar notas...</p>}
           {message && <p role="status" className="mt-3 rounded-xl bg-muted p-3 text-sm">{message}</p>}
         </div>
