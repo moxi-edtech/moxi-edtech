@@ -64,7 +64,8 @@ assert.equal(await contextRole(composite,"professor"),true);
 assert.equal(await contextRole(composite,"secretaria"),true);
 
 // Use the real Storage service, not SELECT storage.objects as a substitute.
-for(const bucket of ["identity-test-private","fichas-inscricao"]){
+const protectedBuckets=["fichas-inscricao","candidaturas","pautas_oficiais_fechadas","pautas_zip"];
+for(const bucket of ["identity-test-private",...protectedBuckets]){
  ok(await http("/storage/v1/bucket",service,{method:"POST",key:service,body:{id:bucket,name:bucket,public:false}}),"create private bucket");
  const key=school+"/synthetic.txt";
  ok(await http("/storage/v1/object/"+bucket+"/"+key,service,{method:"POST",key:service,body:"synthetic-document",raw:true}),"upload synthetic document");
@@ -82,6 +83,26 @@ assert.equal(ok(await http(teacherObject,teacher.token),"teacher authenticated d
 assert.equal(ok(await http(staffObject,composite.token),"secretaria authenticated download"),"synthetic-document");
 assert.equal(ok(await http(teacherObject,composite.token),"composite authenticated download"),"synthetic-document");
 const initialDenied=await http(staffObject,teacher.token);denied(initialDenied,"teacher cannot use admission documents");
+// Single and bulk signing must be denied even for a currently authorized
+// administrative actor. Bulk endpoints may report denial per object.
+async function checkProtected(actor, allowed) {
+ for (const bucket of protectedBuckets) {
+  const file="/storage/v1/object/authenticated/"+bucket+"/"+object;
+  const read=await http(file,actor.token);
+  if(allowed)assert.equal(ok(read,"authorized protected download "+bucket),"synthetic-document");
+  else denied(read,"unauthorized protected download "+bucket);
+  denied(await http("/storage/v1/object/sign/"+bucket+"/"+object,actor.token,{method:"POST",body:{expiresIn:120}}),"single signing prohibited "+bucket);
+  const many=await http("/storage/v1/object/sign/"+bucket,actor.token,{method:"POST",body:{expiresIn:120,paths:[object]}});
+  if(many.status>=200&&many.status<300){
+   assert(Array.isArray(many.data)&&many.data.length===1,"bulk signing response shape");
+   for(const row of many.data)assert(!row.signedURL&&!row.signedUrl&&!row.signed_url,"bulk signature leaked");
+  }else denied(many,"bulk signing prohibited "+bucket);
+ }
+}
+await checkProtected(composite,true);
+await checkProtected(teacher,false);
+await checkProtected(outsider,false);
+
 
 // Keep the SAME raw WebSocket and SAME original JWT for all phases.
 // Test actual Postgres Changes with explicit INSERT (not Broadcast/DELETE).
@@ -132,6 +153,9 @@ try{
  denied(await sign(teacher.token),"new signature after suspension");
  denied(await sign(composite.token),"new composite signature after suspension");
  assert.equal(ok(await http(staffObject,composite.token),"secretaria download retained"),"synthetic-document");
+ await checkProtected(composite,true);
+ await checkProtected(teacher,false);
+ await checkProtected(outsider,false);
  // A pre-issued native signed URL is a bearer capability, not a live
  // session. This is an explicit NO-GO for immediate revocation; do not
  // mislabel this expected vendor behavior as a fixed KLASSE guarantee.
@@ -150,6 +174,8 @@ try{
  assert.equal(await role(teacher,"professor"),true);
  assert.equal(await contextRole(teacher,"professor"),true);
  assert.equal(ok(await http(teacherObject,teacher.token),"reactivated download"),"synthetic-document");
+ await checkProtected(teacher,false);
+ await checkProtected(composite,true);
  lesson=emit("aulas");
  await wait(()=>channels.slice(0,3).every(c=>c.events.has(lesson)),20000,"reactivation on original socket");
  channels.forEach(c=>c.assertLive());

@@ -25,7 +25,11 @@ END $fixture$;
 -- Storage policy shape mirrors the existing school-folder permission. The
 -- synthetic teaching-only bucket tests a bearer URL independently of admissions.
 CREATE POLICY identity_fixture_storage_admissions ON storage.objects FOR SELECT TO authenticated
- USING(bucket_id='fichas-inscricao' AND split_part(name,'/',1)=public.current_tenant_escola_id()::text);
+ USING(bucket_id IN ('fichas-inscricao','candidaturas') AND split_part(name,'/',1)=public.current_tenant_escola_id()::text);
+-- Reduced academic staff fixture: exact production policies are separately homologated.
+CREATE POLICY identity_fixture_storage_academic_staff ON storage.objects FOR SELECT TO authenticated
+ USING(bucket_id IN ('pautas_oficiais_fechadas','pautas_zip') AND split_part(name,'/',1)=public.current_tenant_escola_id()::text
+ AND public.user_has_role_in_school(public.current_tenant_escola_id(),ARRAY['secretaria','admin_financeiro']));
 CREATE POLICY identity_fixture_storage_teacher ON storage.objects FOR SELECT TO authenticated
  USING(bucket_id='identity-test-private' AND split_part(name,'/',1)=public.current_tenant_escola_id()::text
  AND public.user_has_role_in_school(public.current_tenant_escola_id(),ARRAY['professor']));

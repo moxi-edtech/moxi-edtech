@@ -1,4 +1,5 @@
 import "server-only";
+import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,24 +26,18 @@ type LegacyClassInput = {
 export async function publishLegacyPautaGeral({supabase, escolaId, turmaId, periodoLetivoId, mode, periodoNumero}: LegacyClassInput & { periodoNumero: number | null }) {
   requireLegacyPublication();
   const handleSuccess = async (pdfPath: string) => {
-    const { data: signed, error } = await supabase.storage
-      .from("pautas_oficiais_fechadas")
-      .createSignedUrl(pdfPath, 60 * 60)
-
-    if (error || !signed?.signedUrl) {
-      return NextResponse.json({ ok: false, error: error?.message || "Falha ao gerar URL" }, { status: 500 })
-    }
+    const downloadUrl=schoolDocumentUrl("pautas_oficiais_fechadas",pdfPath)
 
     if (mode === "json") {
       return NextResponse.json({
         ok: true,
         status: "SUCCESS",
-        download_url: signed.signedUrl,
+        download_url: downloadUrl,
         pdf_template: "PautaGeralV1",
         pdf_kind: "trimestral-oficial",
       })
     }
-    return NextResponse.redirect(signed.signedUrl)
+    return new NextResponse(null,{status:303,headers:{Location:downloadUrl,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}})
   }
 
   let existingQuery = supabase
@@ -139,24 +134,18 @@ export async function publishLegacyPautaGeral({supabase, escolaId, turmaId, peri
 export async function publishLegacyPautaAnual({supabase, escolaId, turmaId, periodoLetivoId, mode}: LegacyClassInput) {
   requireLegacyPublication();
   const handleSuccess = async (pdfPath: string) => {
-    const { data: signed, error } = await supabase.storage
-      .from("pautas_oficiais_fechadas")
-      .createSignedUrl(pdfPath, 60 * 60)
-
-    if (error || !signed?.signedUrl) {
-      return NextResponse.json({ ok: false, error: error?.message || "Falha ao gerar URL" }, { status: 500 })
-    }
+    const downloadUrl=schoolDocumentUrl("pautas_oficiais_fechadas",pdfPath)
 
     if (mode === "json") {
       return NextResponse.json({
         ok: true,
         status: "SUCCESS",
-        download_url: signed.signedUrl,
+        download_url: downloadUrl,
         pdf_template: "PautaAnualV1",
         pdf_kind: "anual-oficial",
       })
     }
-    return NextResponse.redirect(signed.signedUrl)
+    return new NextResponse(null,{status:303,headers:{Location:downloadUrl,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}})
   }
 
   let existingQuery = supabase

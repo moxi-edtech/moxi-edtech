@@ -39,3 +39,23 @@ CI iniciado, resultados finais não confirmados. Homologação hosted não cont�
 4. CI integral e browser real, sem publicação, sem activar enforced, sem replay histórico.
 
 Referências oficiais: https://supabase.com/docs/guides/realtime/authorization ; https://supabase.com/docs/guides/realtime/postgres-changes ; https://supabase.com/docs/guides/storage/security/access-control ; https://supabase.com/docs/guides/storage/security/signing-keys .
+
+## Candidate: revocable school documents
+
+Protected buckets: pautas_oficiais_fechadas, pautas_zip, fichas-inscricao and candidaturas.
+The application returns local authenticated locators, streams canonical batch downloads
+and rechecks the current JWT via Storage RLS. The public admission upload no longer
+returns a signed URL; the old public signing endpoint returns 410. The upload UI
+already displayed only upload status. A restrictive SELECT policy denies both
+object.sign and object.sign_many for authenticated users; anonymous reads of these
+buckets are denied. Service-role credentials bypass RLS by design; known application
+signing consumers are removed and the remaining separate billing/CRM/fiscal consumers
+are explicitly inventoried in tests. No key rotation or deletion of real files.
+
+The disposable transport test now covers the actual four bucket names with synthetic
+objects, including single/bulk signing denial, cross-school denial and preservation
+of the Secretary's role after teacher suspension. This reduced fixture does not certify
+the hosted school's complete policy catalog. Previously issued native URLs can still
+be used until expiry (not retroactively revoked). Hosted JWT tests, browser rendering,
+and rollout safety remain explicit gates before production. Do not activate enforcement
+or replay historical migrations.

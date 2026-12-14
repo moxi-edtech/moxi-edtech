@@ -45,6 +45,17 @@ CREATE POLICY identity_enrollment_sheet_update ON storage.objects AS RESTRICTIVE
  USING(bucket_id<>'fichas-inscricao' OR public.klasse_identity_admissions_path_allowed(name))
  WITH CHECK(bucket_id<>'fichas-inscricao' OR public.klasse_identity_admissions_path_allowed(name));
 
+-- A signed URL is a bearer token. Never allow user JWTs to mint one for
+-- revocable school documents (including bulk signatures). Do not grant new
+-- permissions or interfere with existing authenticated GET/upload/update.
+-- Trusted service credentials bypass RLS; all application signing paths for
+-- these buckets must also be removed and guarded by tests.
+CREATE POLICY identity_school_documents_no_bearer ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
+ USING(bucket_id NOT IN ('pautas_oficiais_fechadas','pautas_zip','fichas-inscricao','candidaturas')
+ OR NOT storage.allow_any_operation(ARRAY['object.sign','object.sign_many']));
+CREATE POLICY identity_school_documents_anon_read ON storage.objects AS RESTRICTIVE FOR SELECT TO anon
+ USING(bucket_id NOT IN ('pautas_oficiais_fechadas','pautas_zip','fichas-inscricao','candidaturas'));
+
 -- These tables are currently in supabase_realtime; the data-plane RLS applies
 -- to normal SELECTs and eligible INSERT/UPDATE Postgres Changes. DELETE
 -- publication and already-authorized channels must be tested separately.

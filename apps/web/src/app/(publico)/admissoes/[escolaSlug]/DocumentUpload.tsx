@@ -24,29 +24,8 @@ export function DocumentUpload({ label, description, onUploadSuccess, onRemove, 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    if (initialPath) {
-      setFileUrl("EXISTS");
-      setCurrentPath(initialPath);
-      fetch("/api/public/admissoes/documentos/signed-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ escolaId, candidaturaId, path: initialPath }),
-      })
-        .then((res) => res.json())
-        .then((json: { ok?: boolean; signedUrl?: string }) => {
-          if (!cancelled && json.ok && json.signedUrl) setFileUrl(json.signedUrl);
-        })
-        .catch(() => {
-          if (!cancelled) setFileUrl("EXISTS");
-        });
-    } else {
-      setFileUrl(null);
-      setCurrentPath(null);
-    }
-    return () => {
-      cancelled = true;
-    };
+    setFileUrl(initialPath ? "EXISTS" : null);
+    setCurrentPath(initialPath ?? null);
   }, [candidaturaId, escolaId, initialPath]);
 
   const uploadFile = async (file: File) => {
@@ -107,12 +86,12 @@ export function DocumentUpload({ label, description, onUploadSuccess, onRemove, 
         method: "POST",
         body: form,
       });
-      const json = await res.json().catch(() => null) as { ok?: boolean; path?: string; signedUrl?: string; error?: string } | null;
+      const json = await res.json().catch(() => null) as { ok?: boolean; path?: string; error?: string } | null;
       if (!res.ok || !json?.ok || !json.path) {
         throw new Error(json?.error || "Erro ao enviar ficheiro.");
       }
 
-      setFileUrl(json.signedUrl ?? "EXISTS");
+      setFileUrl("EXISTS");
       setCurrentPath(json.path);
       setRetryFile(null);
       onUploadSuccess(json.path);
