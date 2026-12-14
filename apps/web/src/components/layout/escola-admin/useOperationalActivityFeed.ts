@@ -40,6 +40,8 @@ const isAbortLikeError = (error: unknown) => {
 export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled = true) {
   const supabase = useMemo(() => createClient(), []);
   const pageVisible = usePageVisible();
+  const [sessionScope, setSessionScope] = useState<string | null>(null);
+  const liveSessionScope = useRef<string | null>(null);
   const [items, setItems] = useState<ActivityFeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,16 +65,51 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
     [escolaId, limit]
   );
 
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (disposed) return;
+      const next = session?.user ? JSON.stringify([session.user.id, session.user.app_metadata?.escola_id ?? null, session.user.app_metadata?.role ?? null]) : null;
+      if (next === liveSessionScope.current) return;
+      liveSessionScope.current = next;
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+      failures.current = 0;
+      retryAfter.current = 0;
+      setItems([]);
+      setError(null);
+      setSessionScope(next);
+      setLoading(Boolean(next));
+    });
+    return () => {
+      disposed = true;
+      subscription.unsubscribe();
+      liveSessionScope.current = null;
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+    };
+  }, [enabled, supabase]);
+
   const fetchBootstrap = useCallback(async () => {
-    if (!enabled || !escolaId || document.visibilityState !== "visible" || !navigator.onLine || inFlight.current || Date.now() < retryAfter.current) return;
+    if (!sessionScope || liveSessionScope.current !== sessionScope || !enabled || !escolaId || document.visibilityState !== "visible" || !navigator.onLine || inFlight.current || Date.now() < retryAfter.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
     const deadline = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch(feedUrl, { cache: "no-store", signal: controller.signal });
+      if (inFlight.current !== controller || controller.signal.aborted || liveSessionScope.current !== sessionScope) return;
+      if (res.status === 401 || res.status === 403) {
+        setItems([]);
+        setError(res.status === 401 ? "Sessão indisponível. Volte a entrar se necessário." : "Sem acesso ao feed operacional.");
+        retryAfter.current = Date.now() + 300_000;
+        return;
+      }
       const json: FeedResponse = await res.json();
       if (!res.ok || !json.ok) throw new Error("Falha ao carregar feed operacional");
-      if (inFlight.current !== controller || controller.signal.aborted) return;
+      if (inFlight.current !== controller || controller.signal.aborted || liveSessionScope.current !== sessionScope) return;
       failures.current = 0;
       retryAfter.current = 0;
       setItems(json.items ?? []);
@@ -89,7 +126,7 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
         setLoading(false);
       }
     }
-  }, [enabled, escolaId, feedUrl]);
+  }, [enabled, escolaId, feedUrl, sessionScope]);
 
   const pollIncremental = useCallback(async () => {
     await fetchBootstrap();
@@ -107,8 +144,8 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
     retryAfter.current = 0;
     setItems([]);
     setError(null);
-    setLoading(enabled);
-    if (!enabled) return;
+    setLoading(enabled && Boolean(sessionScope));
+    if (!enabled || !sessionScope) return;
     const onVisible = () => { if (document.visibilityState === "visible") void fetchBootstrap(); };
     void fetchBootstrap();
     document.addEventListener("visibilitychange", onVisible);
@@ -118,10 +155,10 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
       inFlight.current = null;
       current?.abort();
     };
-  }, [enabled, fetchBootstrap]);
+  }, [enabled, fetchBootstrap, sessionScope]);
 
   useEffect(() => {
-    if (!enabled || !escolaId || !pageVisible) {
+    if (!enabled || !sessionScope || liveSessionScope.current !== sessionScope || !escolaId || !pageVisible) {
       setRealtimeState("polling");
       return;
     }
@@ -168,10 +205,10 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
         }
       });
     };
-  }, [enabled, escolaId, handleRealtimeUpdate, supabase, pageVisible]);
+  }, [enabled, escolaId, handleRealtimeUpdate, supabase, pageVisible, sessionScope]);
 
   useEffect(() => {
-    if (!enabled || !pageVisible || realtimeState !== "polling") {
+    if (!enabled || !sessionScope || !pageVisible || realtimeState !== "polling") {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
@@ -189,12 +226,12 @@ export function useOperationalActivityFeed(escolaId: string, limit = 20, enabled
         pollingRef.current = null;
       }
     };
-  }, [enabled, pageVisible, pollIncremental, realtimeState, pollingMs]);
+  }, [enabled, pageVisible, pollIncremental, realtimeState, pollingMs, sessionScope]);
 
   return {
-    items,
-    loading,
-    error,
+    items: enabled && sessionScope ? items : [],
+    loading: enabled && sessionScope ? loading : false,
+    error: enabled && sessionScope ? error : null,
     realtimeState,
   };
 }
