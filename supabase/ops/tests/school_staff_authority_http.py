@@ -1,8 +1,11 @@
 """Real GoTrue + PostgREST, local disposable Supabase only. No production keys."""
+import base64
 import json
+import re
 import secrets
 import subprocess
 import time
+import threading
 import uuid
 from urllib import request, error
 from urllib.parse import urlparse
@@ -52,6 +55,144 @@ def rpc(name,token,body,key=anon):
     return http("/rest/v1/rpc/"+name,token,body,key=key)
 def deny(code,res):
     assert 400<=code<500 or (code==200 and res==[]),(code,res)
+
+# Diagnostic probes are restricted to the disposable local fixture above.
+# Never disclose JWTs, credentials, query text or raw profile data.
+def profile_activity(label):
+    q = """
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'pid',pid,'application',application_name,'role',usename,'state',state,
+      'wait_type',wait_event_type,'wait',wait_event,
+      'blockers',pg_blocking_pids(pid),'query_id',query_id,
+      'elapsed_ms',round(extract(epoch from(clock_timestamp()-query_start))*1000),
+      'stage',CASE
+        WHEN strpos(query,'klasse_identity_admin_update_profile')>0 THEN 'profile_rpc'
+        WHEN strpos(query,'klasse_password_rotation_pre_request')>0 THEN 'pre_request'
+        ELSE 'other' END
+    ) ORDER BY pid),'[]'::jsonb)
+    FROM pg_stat_activity
+    WHERE datname=current_database() AND pid<>pg_backend_pid()
+      AND backend_type='client backend'
+      AND (state IS DISTINCT FROM 'idle' OR application_name ILIKE '%postgrest%');
+    """
+    try:
+        out = subprocess.check_output(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1","-c",q],
+                                      text=True,timeout=5).strip()
+        print("PROFILE ACTIVITY "+label+" "+out,flush=True)
+    except (subprocess.SubprocessError,OSError) as exc:
+        print("PROFILE ACTIVITY unavailable "+type(exc).__name__,flush=True)
+
+def profile_literal(value):
+    if value is None:
+        return "NULL"
+    # Only synthetic, fixture-controlled values. Hex avoids quoting
+    # ambiguities and keeps claims out of the process arguments.
+    return "convert_from(decode('"+str(value).encode().hex()+"','hex'),'UTF8')"
+
+def profile_state(cmd):
+    user = str(uuid.UUID(cmd["p_user"]))
+    name,phone = profile_literal(cmd["p_name"]),profile_literal(cmd["p_phone"])
+    old_name,old_phone = profile_literal(cmd["p_expected_name"]),profile_literal(cmd["p_expected_phone"])
+    query=f"""
+      SELECT jsonb_build_object(
+       'unchanged',p.nome IS NOT DISTINCT FROM {old_name} AND p.telefone IS NOT DISTINCT FROM {old_phone},
+       'requested_values_present',p.nome IS NOT DISTINCT FROM {name} AND p.telefone IS NOT DISTINCT FROM {phone},
+       'teacher_role_preserved',p.role::text='professor',
+       'memberships',(SELECT count(*) FROM public.escola_users m WHERE m.user_id=p.user_id))
+      FROM public.profiles p WHERE p.user_id='{user}'
+    """
+    return json.loads(subprocess.check_output(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1","-c",query],
+                                               text=True,timeout=5))
+
+def profile_sql_probe(token,cmd):
+    # Decode only the actual GoTrue-issued synthetic JWT in this trusted
+    # harness. Direct SQL is diagnostic, NOT HTTP/JWT verification.
+    # Same claims, pre-request hook, current role, writer, RLS and triggers;
+    # the explicitly rolled-back transaction cannot commit profile data.
+    payload=token.split(".")[1]
+    claims=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
+    assert claims.get("role")=="authenticated"
+    assert claims.get("sub")==sa
+    assert claims.get("session_id")
+    args=",".join([profile_literal(cmd["p_user"])+"::uuid"]+
+        [profile_literal(cmd[k]) for k in ("p_name","p_phone","p_expected_name","p_expected_phone")])
+    claims_sql=profile_literal(json.dumps(claims,separators=(",",":")))
+    query=f"""
+    \\set VERBOSITY verbose
+    BEGIN;
+    SET LOCAL statement_timeout='10s';
+    SET LOCAL track_functions='all';
+    SET LOCAL application_name='klasse-profile-sql-probe';
+    SET LOCAL SESSION AUTHORIZATION authenticator;
+    SET LOCAL ROLE authenticated;
+    SELECT set_config('request.jwt.claims',{claims_sql},true) IS NOT NULL;
+    SELECT set_config('request.path','/rpc/klasse_identity_admin_update_profile',true) IS NOT NULL;
+    SELECT set_config('request.method','POST',true) IS NOT NULL;
+    SELECT jsonb_build_object('current_role',current_user,'session_role',session_user,
+      'jit',current_setting('jit'),'jit_above_cost',current_setting('jit_above_cost'),
+      'statement_timeout',current_setting('statement_timeout'));
+    \\echo PROFILE_SQL_PRE_REQUEST
+    \\timing on
+    SELECT public.klasse_password_rotation_pre_request();
+    \\echo PROFILE_SQL_WRITER
+    SELECT (public.klasse_identity_admin_update_profile({args})->>'nome')={profile_literal(cmd['p_name'])} AS updated;
+    \\timing off
+    RESET ROLE;
+    RESET SESSION AUTHORIZATION;
+    SELECT coalesce(jsonb_agg(to_jsonb(f)),'[]'::jsonb)
+    FROM (SELECT schemaname,funcname,calls,round(total_time::numeric,3) AS total_ms,
+          round(self_time::numeric,3) AS self_ms
+          FROM pg_stat_xact_user_functions
+          WHERE calls>0 ORDER BY total_time DESC LIMIT 15) f;
+    ROLLBACK;
+    """
+    started=time.monotonic()
+    try:
+        proc=subprocess.run(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1"],
+                            input=query,text=True,capture_output=True,timeout=18)
+        # Output is limited to booleans, timings, settings and function
+        # statistics. Never print stderr/SQL containing request claims.
+        sqlstate=re.search(r"ERROR:\s+([0-9A-Z]{5}):",proc.stderr)
+        print("PROFILE SQL "+json.dumps({"exit":proc.returncode,
+              "sqlstate":sqlstate.group(1) if sqlstate else None,
+              "elapsed_ms":round((time.monotonic()-started)*1000),
+              "output":proc.stdout.splitlines()}),flush=True)
+        if proc.returncode:
+            print("PROFILE SQL failed; transaction closed without commit",flush=True)
+    except subprocess.TimeoutExpired:
+        print("PROFILE SQL client timeout; connection closed without commit",flush=True)
+    finally:
+        state=profile_state(cmd)
+        assert state["unchanged"] and state["teacher_role_preserved"] and state["memberships"]==2,state
+        print("PROFILE SQL rollback verified",flush=True)
+
+def profile_http_probe(token,cmd):
+    # Sample DURING the actual signed request, not just after timeout.
+    # Never issue a second HTTP mutation after an ambiguous transport failure.
+    stop=threading.Event()
+    started=time.monotonic()
+    def sample():
+        for at in (0.2,1,3,8,15,25):
+            if stop.wait(max(0,at-(time.monotonic()-started))):
+                break
+            profile_activity(str(round((time.monotonic()-started)*1000))+"ms")
+    sampler=threading.Thread(target=sample,daemon=True)
+    sampler.start()
+    try:
+        result=rpc("klasse_identity_admin_update_profile",token,cmd)
+        print("PROFILE HTTP "+json.dumps({"status":result[0],
+              "elapsed_ms":round((time.monotonic()-started)*1000)}),flush=True)
+        return result
+    except TimeoutError:
+        try:
+            print("PROFILE HTTP outcome "+json.dumps(profile_state(cmd)),flush=True)
+        except (subprocess.SubprocessError,OSError,ValueError) as exc:
+            print("PROFILE HTTP outcome unavailable "+type(exc).__name__,flush=True)
+        raise
+    finally:
+        stop.set()
+        sampler.join(timeout=6)
+
 a,b=uid(),uid()
 sql(f"insert into public.escolas(id,nome) values('{a}','A'),('{b}','B')")
 emails={k:f"{k}-{uuid.uuid4().hex[:12]}@example.invalid" for k in ("actor","target","foreign","admin","super","new")}
@@ -484,7 +625,8 @@ profile_cmd={"p_user":itarget,"p_name":"Synthetic Updated","p_phone":"923000123"
 deny(*rpc("klasse_identity_admin_update_profile",at,profile_cmd))
 deny(*rpc("klasse_identity_admin_update_profile",anon,profile_cmd))
 deny(*rpc("klasse_identity_admin_update_profile",service,profile_cmd,service))
-code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
+profile_sql_probe(super_token,profile_cmd)
+code,res=profile_http_probe(super_token,profile_cmd)
 assert code==200 and res["nome"]=="Synthetic Updated" and res["telefone"]=="923000123",(code,res)
 code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
 assert code==409 or (code>=400 and res.get("message")=="IDENTITY_PROFILE_CONFLICT"),(code,res)
