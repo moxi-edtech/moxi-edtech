@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { gradeCompleteness, requiredGradeComponents, missingGradeComponents } from "../../src/lib/academico/grade-completeness.ts"
+import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview } from "../../src/lib/academico/grade-completeness.ts"
 
 const complete = { mac1: 16, npp1: 12, npt1: 16 }
 const partial = { ...complete, npp1: null }
@@ -34,4 +34,18 @@ test("pending navigation preserves roster order and backend remains final author
   assert.match(workspace,/gradeCompleteness\(pauta, gradeComponentes\)/)
   assert.match(workspace,/completionPreview.missing > 0/)
   assert.match(workspace,/fetch\("\/api\/professor\/notas\/concluir"/)
+})
+
+test("preview for MAC/NPT ignores legacy NPP and deduplicates PT aliases", () => {
+  assert.equal(calculateGradePreview({mac1:10,npp1:20,npt1:16}, {MAC:50,PT:50}, ["MAC","PT","NPT"]),13)
+  assert.equal(calculateGradePreview({mac1:0,npp1:null,npt1:0}, undefined, ["MAC","NPT"]),0)
+})
+test("preview never invents missing grades, weights or unknown models", () => {
+  assert.equal(calculateGradePreview({mac1:10,npp1:20,npt1:null}, undefined, ["MAC","NPT"]),null)
+  assert.equal(calculateGradePreview(complete, undefined, undefined),null)
+  assert.equal(calculateGradePreview(complete, {MAC:40}, ["MAC","NPT"]),null)
+  assert.equal(calculateGradePreview(complete, {MAC:40,NPT:60,PT:50}, ["MAC","NPT"]),null)
+  assert.equal(calculateGradePreview(complete, {MAC:40,NPT:-60}, ["MAC","NPT"]),null)
+  assert.equal(calculateGradePreview(complete, undefined, ["MAC","EXAME"]),null)
+  assert.equal(calculateGradePreview({mac1:10,npp1:20,npt1:15}, {MAC:40,NPP:20,PT:40}, ["MAC","NPP","PT"]),14)
 })

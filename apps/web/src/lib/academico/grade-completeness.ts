@@ -36,3 +36,33 @@ export function gradeCompleteness(rows: readonly GradeRow[], configured: readonl
   })
   return { known: true, missing, incomplete: indices.length, indices, byComponent }
 }
+
+/** Client preview only. The database remains authoritative for official grades.
+ * Unknown contracts and incomplete components must not invent a final average.
+ * PT is a legacy spelling of NPT, not an additional assessment.
+ */
+export function calculateGradePreview(
+  row: GradeRow,
+  weights?: Readonly<Record<string, number>>,
+  configured?: readonly string[]
+): number | null {
+  const required = requiredGradeComponents(configured)
+  if (!required || missingGradeComponents(row, required).length) return null
+
+  const normalizedWeights = new Map<string, number>()
+  for (const [raw, value] of Object.entries(weights ?? {})) {
+    const key = raw.trim().toUpperCase() === "PT" ? "NPT" : raw.trim().toUpperCase()
+    if (normalizedWeights.has(key) && normalizedWeights.get(key) !== value) return null
+    normalizedWeights.set(key, value)
+  }
+  const hasWeights = normalizedWeights.size > 0
+  let sum = 0
+  let total = 0
+  for (const code of required) {
+    const weight = hasWeights ? normalizedWeights.get(code) : 1
+    if (weight == null || !Number.isFinite(weight) || weight <= 0) return null
+    sum += row[fields[code]]! * weight
+    total += weight
+  }
+  return Number.isFinite(sum / total) ? Number((sum / total).toFixed(1)) : null
+}

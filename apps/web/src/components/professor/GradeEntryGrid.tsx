@@ -12,7 +12,7 @@ import { CheckCircle2, Loader2, Clipboard, AlertCircle, TrendingUp, Users, Check
 import { SyncIndicator } from "@/components/feedback/FeedbackSystem"
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { MotionFeedback } from "@/components/portal/motion/MotionFeedback"
-import { gradeCompleteness, missingGradeComponents, requiredGradeComponents } from "@/lib/academico/grade-completeness"
+import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requiredGradeComponents } from "@/lib/academico/grade-completeness"
 
 export type StudentGradeRow = {
   id: string
@@ -65,42 +65,8 @@ const clampNota = (value: string, notaMaxima: number) => {
   return Math.min(notaMaxima, Math.max(0, Number(parsed.toFixed(1))))
 }
 
-const resolveTipoValue = (row: StudentGradeRow, tipo: string) => {
-  const normalized = tipo.toUpperCase()
-  if (normalized === "MAC") return row.mac1
-  if (normalized === "NPP") return row.npp1
-  if (normalized === "NPT" || normalized === "PT") return row.npt1
-  return null
-}
-
-const calculateMT = (
-  row: StudentGradeRow,
-  pesoPorTipo?: Record<string, number>,
-  componentesAtivos?: string[]
-) => {
-  const tipos = componentesAtivos && componentesAtivos.length > 0
-    ? componentesAtivos
-    : ["MAC", "NPT"]
-  const valores = tipos
-    .map((tipo) => ({ tipo, valor: resolveTipoValue(row, tipo) }))
-    .filter((entry) => typeof entry.valor === "number") as Array<{ tipo: string; valor: number }>
-
-  if (valores.length === 0) return null
-
-  if (pesoPorTipo && Object.keys(pesoPorTipo).length > 0) {
-    let weightedSum = 0
-    let weightSum = 0
-    for (const entry of valores) {
-      const peso = Number(pesoPorTipo[entry.tipo.toUpperCase()] ?? 1)
-      weightedSum += entry.valor * peso
-      weightSum += peso
-    }
-    if (weightSum > 0) return Number((weightedSum / weightSum).toFixed(1))
-  }
-
-  const avg = valores.reduce((acc, cur) => acc + cur.valor, 0) / valores.length
-  return Number(avg.toFixed(1))
-}
+// Only show a computed preview once every configured component is present.
+const calculateMT = calculateGradePreview
 
 export function GradeEntryGrid({
   initialData,
