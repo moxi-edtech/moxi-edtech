@@ -1,9 +1,11 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { resolveAcademicYearContext } from "@/lib/academic-year/context";
+import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +45,12 @@ export async function GET(request: Request) {
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
+
+    const roleCheck = await requireRoleInSchool({ supabase: supabase as any, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "diretor"] });
+    if (roleCheck.error) return roleCheck.error;
+    const { data: tenantId, error: tenantError } = await supabase.rpc("current_tenant_escola_id");
+    if (tenantError) return NextResponse.json({ ok: false, error: "Não foi possível confirmar o contexto da escola" }, { status: 503 });
+    if (tenantId !== escolaId) return NextResponse.json({ ok: false, error: "A escola seleccionada não corresponde à sessão activa" }, { status: 403 });
 
     const parsed = querySchema.safeParse({
       range_start: searchParams.get("range_start") || undefined,
@@ -89,7 +97,7 @@ export async function GET(request: Request) {
 
     if (start) periodKpisQuery = periodKpisQuery.gte("mes_ref", start);
     if (end) periodKpisQuery = periodKpisQuery.lte("mes_ref", end);
-    if (academicStart) periodKpisQuery = periodKpisQuery.gte("mes_ref", academicStart);
+    if (academicStart) periodKpisQuery = periodKpisQuery.gte("mes_ref", toMonthStart(academicStart));
     if (academicEnd) periodKpisQuery = periodKpisQuery.lte("mes_ref", academicEnd);
 
     const overdueEnd = end ?? toMonthStart(new Date().toISOString().slice(0, 10));
@@ -99,7 +107,7 @@ export async function GET(request: Request) {
       .eq("escola_id", escolaId)
       .eq("ano_letivo_id", academicContext?.anoLetivoId ?? "");
 
-    if (academicStart) overdueKpisQuery = overdueKpisQuery.gte("mes_ref", academicStart);
+    if (academicStart) overdueKpisQuery = overdueKpisQuery.gte("mes_ref", toMonthStart(academicStart));
     if (overdueEnd) overdueKpisQuery = overdueKpisQuery.lte("mes_ref", overdueEnd);
     if (academicEnd) overdueKpisQuery = overdueKpisQuery.lte("mes_ref", academicEnd);
 
@@ -130,18 +138,22 @@ export async function GET(request: Request) {
 
     const percentRealizado = previsto ? Math.round((realizado / previsto) * 100) : 0;
 
-    const { data: dashboardRow } = await (supabase as any)
+    const { data: dashboardRow, error: dashboardError } = await (supabase as any)
       .from("vw_financeiro_dashboard_ano")
       .select("alunos_inadimplentes, alunos_em_dia")
       .eq("escola_id", escolaId)
       .eq("ano_letivo_id", academicContext?.anoLetivoId ?? "")
       .maybeSingle();
 
-    const { count: inadimplentesCount } = await (supabase as any)
+    const { count: inadimplentesCount, error: countError } = await (supabase as any)
       .from("vw_financeiro_inadimplencia_top_ano")
       .select("aluno_id", { count: "exact", head: true })
       .eq("escola_id", escolaId)
       .eq("ano_letivo_id", academicContext?.anoLetivoId ?? "");
+
+    if (dashboardError || countError) {
+      return NextResponse.json({ ok: false, error: "Não foi possível carregar os indicadores de alunos" }, { status: 503 });
+    }
 
     const alunosInadimplentesCount = Number(
       inadimplentesCount ?? dashboardRow?.alunos_inadimplentes ?? 0
@@ -160,6 +172,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (e) {
+    if (e instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

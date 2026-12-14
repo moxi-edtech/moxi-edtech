@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { resolveAcademicYearContext } from "@/lib/academic-year/context";
+import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -60,8 +62,15 @@ export async function GET(request: Request) {
       );
     }
 
+    const roleCheck = await requireRoleInSchool({ supabase: supabase as any, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "diretor"] });
+    if (roleCheck.error) return roleCheck.error;
+    const { data: tenantId, error: tenantError } = await supabase.rpc("current_tenant_escola_id");
+    if (tenantError) return NextResponse.json({ ok: false, error: "Não foi possível confirmar o contexto da escola" }, { status: 503 });
+    if (tenantId !== escolaId) return NextResponse.json({ ok: false, error: "A escola seleccionada não corresponde à sessão activa" }, { status: 403 });
+
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -127,6 +136,7 @@ export async function GET(request: Request) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
+    if (error instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
     console.error("Erro inesperado na carteira financeira:", error);
     return NextResponse.json(
       { ok: false, error: "Erro interno" },
