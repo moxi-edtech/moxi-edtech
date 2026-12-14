@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "apps/web/src/app/api/aluno/home/academic-events/**"
       - "apps/web/src/app/api/professor/calendario/**"
