@@ -1,179 +1,122 @@
 "use client";
 
 import { academicDecisionQuery } from "@/lib/portal-actions/academic";
-import { useCallback, useEffect, useState } from "react";
-import { Check, X, ShieldX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, X, ShieldX, Eye, ChevronLeft, RefreshCw } from "lucide-react";
 
-type Status = "PENDENTE" | "APROVADO" | "HISTORICO";
-type Decision = "APROVADO" | "REJEITADO" | "EXPIRADO";
-type Item = {
-  id: string;
-  turma_nome?: string;
-  disciplina_nome?: string;
-  professor_nome?: string;
-  trimestre: number;
-  motivo: string;
-  status: string;
-  expira_em: string | null;
-  created_at: string;
-};
-type Response = { ok: boolean; items?: Item[]; total?: number; partial?: boolean; error?: string };
-
-export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requestId }: { onDecided?: () => void; escolaId?: string; userId?: string; requestId?: string } = {}) {
-  const scopeQuery = escolaId && userId ? academicDecisionQuery(escolaId,userId).toString() : escolaId ? new URLSearchParams({escolaId}).toString() : "";
-  const endpoint = `/api/secretaria/notas/reabertura${scopeQuery ? `?${scopeQuery}` : ""}`;
-  const [tab, setTab] = useState<Status>("PENDENTE");
-  const [items, setItems] = useState<Item[]>([]);
-  const [total, setTotal] = useState(0);
-  const [partial, setPartial] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [decision, setDecision] = useState<Decision>("REJEITADO");
-  const [reason, setReason] = useState("");
-  const [duration, setDuration] = useState(24);
-  const [actingId, setActingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const res = await fetch(`${endpoint}${scopeQuery ? "&" : "?"}status=${tab}${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}`, { cache: "no-store" });
-      const data = await res.json().catch(() => null) as Response | null;
-      if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
-      setItems(data.items ?? []);
-      setTotal(data.total ?? data.items?.length ?? 0);
-      setPartial(Boolean(data.partial));
-    } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "Não foi possível consultar os pedidos.");
-    } finally {
-      setLoading(false);
-    }
-  }, [tab, endpoint, scopeQuery, requestId]);
-
-  useEffect(() => {
-    setLoading(true);
-    void load();
-    if (escolaId) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [load, escolaId]);
-
-  const decide = async (id: string, status: Decision) => {
-    if (actingId) return;
-    if (reason.trim().length < 5 || reason.trim().length > 1000) {
-      setMessage("Indica o motivo da decisão (mínimo de 5 caracteres).");
-      return;
-    }
-    setActingId(id);
-    setMessage(null);
-    try {
-      const res = await fetch(endpoint, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id, status,
-          motivo_decisao: reason.trim(),
-          ...(status === "APROVADO" ? { duracao_horas: duration } : {}),
-        }),
-      });
-      const payload = await res.json().catch(() => null);
-      if (!res.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível decidir o pedido.");
-      setMessage(status === "APROVADO" ? `Reabertura aprovada por ${duration} hora(s).` :
-        status === "EXPIRADO" ? "Autorização revogada." : "Pedido rejeitado.");
-      setEditingId(null);
-      setReason("");
-      await load();
-      window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
-      onDecided?.();
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "Não foi possível decidir o pedido.");
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  const formatDate = (value: string) =>
-    new Intl.DateTimeFormat("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" })
-      .format(new Date(value));
-
-  return (
-    <section className="space-y-3">
-      {!requestId && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
-        {(["PENDENTE", "APROVADO", "HISTORICO"] as const).map((status) => (
-          <button
-            type="button" role="tab" aria-selected={tab === status}
-            key={status}
-            onClick={() => { setTab(status); setEditingId(null); setReason(""); }}
-            className={`rounded-full px-3 py-2 text-xs font-semibold ${tab === status ? "bg-foreground text-background" : "border border-border bg-card text-muted-foreground"}`}
-          >
-            {status === "PENDENTE" ? "Por decidir" : status === "APROVADO" ? "Autorizadas" : "Histórico"}
-          </button>
-        ))}
-      </div>}
-
-      {tab === "PENDENTE" && <label className="flex flex-wrap items-center gap-2 text-sm">Duração da próxima autorização<select value={duration} onChange={e=>setDuration(Number(e.target.value))} disabled={Boolean(actingId)} className="rounded-xl border-border text-sm">{[1,4,12,24].map(h=><option key={h} value={h}>{h} hora(s)</option>)}</select></label>}
-      {loading ? <div className="h-14 animate-pulse rounded-xl bg-muted" /> :
-        loadError ? <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm">
-          <p>{loadError}</p>
-          <button type="button" className="mt-2 font-semibold text-klasse-green" onClick={() => void load()}>Tentar novamente</button>
-        </div> :
-          items.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum pedido neste estado.</p> :
-            <div className="space-y-2">
-              {items.map((item) => {
-                const expired = item.status === "APROVADO" && item.expira_em &&
-                  Date.parse(item.expira_em) <= Date.now();
-                return (
-                  <div key={item.id} className="rounded-xl border border-border bg-card p-3">
-                    <p className="text-sm font-semibold text-foreground">{item.turma_nome} · {item.disciplina_nome}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{item.professor_nome} · {item.trimestre}.º trimestre</p>
-                    <p className="mt-2 text-sm text-foreground">{item.motivo}</p>
-                    {tab === "HISTORICO" && <p className="mt-1 text-xs text-muted-foreground">{item.status === "REJEITADO" ? "Rejeitada" : "Encerrada"}</p>}
-                    {item.expira_em && tab === "APROVADO" && (
-                      <p className="mt-1 text-xs text-muted-foreground">{expired ? "Prazo expirado" : `Válido até ${formatDate(item.expira_em)}`}</p>
-                    )}
-
-                    {editingId === item.id ? (
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <input
-                          aria-label="Motivo da decisão" required maxLength={1000} autoFocus value={reason}
-                          onChange={(event) => setReason(event.target.value)}
-                          placeholder="Motivo da decisão" className="min-w-0 flex-1 rounded-xl border border-border px-3 py-2 text-sm"
-                        />
-                        <button type="button" disabled={Boolean(actingId) || reason.trim().length < 5} onClick={() => void decide(item.id, decision)}
-                          className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-60">
-                          Confirmar
-                        </button>
-                        <button type="button" onClick={() => { setEditingId(null); setReason(""); }}
-                          className="rounded-xl border border-border px-3 py-2 text-xs font-semibold">Cancelar</button>
-                      </div>
-                    ) : (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {tab === "PENDENTE" ? <>
-                          <button type="button" disabled={Boolean(actingId)} onClick={() => { setEditingId(item.id); setDecision("APROVADO"); setReason(""); }}
-                            className="inline-flex items-center gap-1 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-background disabled:opacity-60">
-                            <Check className="h-4 w-4" aria-hidden="true" /> Aprovar
-                          </button>
-                          <button type="button" disabled={Boolean(actingId)} onClick={() => { setEditingId(item.id); setDecision("REJEITADO"); }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground">
-                            <X className="h-4 w-4" aria-hidden="true" /> Rejeitar
-                          </button>
-                        </> : tab === "APROVADO" && !expired && (
-                          <button type="button" disabled={Boolean(actingId)} onClick={() => { setEditingId(item.id); setDecision("EXPIRADO"); }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-semibold text-destructive">
-                            <ShieldX className="h-4 w-4" aria-hidden="true" /> Revogar
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>}
-      {partial && <p className="text-xs text-muted-foreground">A apresentar os primeiros {items.length} de {total} pedidos.</p>}
-      {message && <p role="status" className="text-sm font-medium text-foreground">{message}</p>}
-    </section>
-  );
+type Status="PENDENTE"|"APROVADO"|"HISTORICO";
+type Decision="APROVADO"|"REJEITADO"|"EXPIRADO";
+type Item={id:string;turma_nome?:string;disciplina_nome?:string;professor_nome?:string;trimestre:number;motivo:string;status:string;expira_em:string|null;created_at:string;decidido_em?:string|null;decisao_motivo?:string|null};
+type Assessment={id:string;nome:string|null;tipo:string|null;nota_max:number|null};
+type Review={available:boolean;reason?:string;can_approve:boolean;scope_complete?:boolean;assessments_reconciled?:boolean;revision?:string;ano?:number;total:number;assessments:Assessment[];items:{matricula_id:string;nome:string|null;numero_chamada:number|null;elegivel_actual:boolean;notas:{id:string;avaliacao_id:string;valor:number|null;is_isento:boolean|null}[]}[]};
+type Props={onDecided?:()=>void;escolaId?:string;userId?:string;requestId?:string};
+const btn="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
+const formatDate=(value:string|null|undefined)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat("pt-AO",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(value)):"—";
+export default function NotasReaberturaPanel(props:Props={}){
+ return <ScopedPanel key={JSON.stringify([props.escolaId,props.userId,props.requestId])} {...props}/>;
+}
+function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
+ const scopeQuery=escolaId&&userId?academicDecisionQuery(escolaId,userId).toString():escolaId?new URLSearchParams({escolaId}).toString():"";
+ const endpoint="/api/secretaria/notas/reabertura";
+ const [tab,setTab]=useState<Status>("PENDENTE");
+ const [page,setPage]=useState(1);
+ const [selected,setSelected]=useState<string|null>(requestId??null);
+ const [detailPage,setDetailPage]=useState(1);
+ const [items,setItems]=useState<Item[]>([]);
+ const [total,setTotal]=useState(0);
+ const [review,setReview]=useState<Review|null>(null);
+ const [revision,setRevision]=useState(0);
+ const [loading,setLoading]=useState(true);
+ const [loadError,setLoadError]=useState<string|null>(null);
+ const [message,setMessage]=useState<string|null>(null);
+ const [decision,setDecision]=useState<Decision|null>(null);
+ const [reason,setReason]=useState("");
+ const [duration,setDuration]=useState(24);
+ const [acting,setActing]=useState(false);
+ const lock=useRef(false);
+ const mounted=useRef(true);
+ const seenRevision=useRef<string|null>(null);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{
+  const controller=new AbortController();let active=true;
+  setLoading(true);setLoadError(null);setItems([]);setReview(null);
+  const params=new URLSearchParams(scopeQuery);
+  params.set("status",tab);params.set("page",String(selected?detailPage:page));
+  if(selected){params.set("requestId",selected);params.set("detail","1");}
+  const timer=window.setTimeout(()=>controller.abort(),15000);
+  void(async()=>{
+   try{
+    const res=await fetch(endpoint+"?"+params,{cache:"no-store",signal:controller.signal});
+    const data=await res.json().catch(()=>null);
+    if(!res.ok||!data?.ok||(escolaId&&data.escolaId!==escolaId)||(userId&&data.userId!==userId))throw new Error(data?.error??"Não foi possível consultar os pedidos.");
+    if(selected&&(data.items?.length!==1||data.items[0].id!==selected||data.review?.request_id!==selected))throw new Error("Contexto do pedido indisponível.");
+    if(!active||controller.signal.aborted)return;
+    if(selected&&seenRevision.current&&data.review.revision!==seenRevision.current){setDecision(null);setReason("");setMessage("A pauta mudou durante a consulta. Reveja os dados actualizados.");}
+    if(selected)seenRevision.current=data.review.revision??null;
+    setItems(data.items??[]);setTotal(data.total??0);setReview(data.review??null);
+   }catch(cause){if(active)setLoadError(controller.signal.aborted?"A consulta excedeu o tempo limite.":cause instanceof Error?cause.message:"Consulta indisponível.");}
+   finally{window.clearTimeout(timer);if(active)setLoading(false);}
+  })();
+  return()=>{active=false;controller.abort();window.clearTimeout(timer);};
+ },[scopeQuery,escolaId,userId,tab,page,selected,detailPage,revision]);
+ const open=(id:string)=>{seenRevision.current=null;setReview(null);setSelected(id);setDetailPage(1);setDecision(null);setReason("");setMessage(null);};
+ const back=()=>{if(lock.current)return;seenRevision.current=null;setSelected(null);setReview(null);setDecision(null);setReason("");setMessage(null);};
+ const decide=async(item:Item)=>{
+  if(!decision||lock.current||reason.trim().length<5||reason.trim().length>1000)return;
+  if(decision==="APROVADO"&&(!review?.can_approve||!review.revision))return;
+  lock.current=true;setActing(true);setMessage(null);
+  try{
+   const res=await fetch(endpoint+(scopeQuery?"?"+scopeQuery:""),{
+    method: "PATCH",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:item.id,status:decision,motivo_decisao: reason.trim(),...(decision==="APROVADO"?{duracao_horas:duration,review_revision:review?.revision}:{})})
+   });
+   const payload=await res.json().catch(()=>null);
+   if(!mounted.current)return;
+   if(!res.ok||!payload?.ok){
+    setMessage(payload?.error??"Não foi possível decidir o pedido.");
+    if(res.status===409){setDecision(null);setReview(null);setRevision(v=>v+1);}
+    return;
+   }
+   setMessage(decision==="APROVADO"?`Reabertura aprovada por ${duration} hora(s).`:decision==="EXPIRADO"?"Autorização revogada.":"Pedido rejeitado.");
+   setDecision(null);setReason("");setReview(null);setRevision(v=>v+1);
+   window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
+   onDecided?.();
+  }catch{if(mounted.current){setMessage("Não foi possível confirmar a decisão. Consulte novamente.");setDecision(null);setRevision(v=>v+1);}}
+  finally{lock.current=false;if(mounted.current)setActing(false);}
+ };
+ const item=selected?items[0]:null;
+ const valid=Boolean(item?.expira_em&&Date.parse(item.expira_em)>Date.now());
+ return <section className="min-w-0 space-y-3">
+  {!selected&&<div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">{(["PENDENTE","APROVADO","HISTORICO"] as const).map(s=><button key={s} type="button" role="tab" aria-selected={tab===s} onClick={()=>{setTab(s);setPage(1);setMessage(null);}} className={btn+(tab===s?" bg-muted border-klasse-gold":"")}>{s==="PENDENTE"?"Por decidir":s==="APROVADO"?"Autorizadas":"Histórico"}</button>)}</div>}
+  {selected&&!requestId&&<button type="button" disabled={acting} onClick={back} className={btn}><ChevronLeft size={16}/>Voltar aos pedidos</button>}
+  {message&&<p role="status" className="rounded-xl bg-muted p-3 text-sm">{message}</p>}
+  {loading?<p role="status" className="py-5 text-sm text-muted-foreground">A consultar {selected?"pedido e pauta":"pedidos"}…</p>:loadError?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{loadError}<button type="button" className="ml-3 font-semibold text-klasse-green" onClick={()=>setRevision(v=>v+1)}>Tentar novamente</button></div>:selected&&item&&review?<>
+    <header className="rounded-xl border border-border p-3 space-y-2">
+     <p className="text-base font-semibold text-klasse-green">{item.turma_nome} · {item.disciplina_nome}</p>
+     <p className="text-sm">{item.professor_nome} · {item.trimestre}.º trimestre{review.ano? " · "+review.ano:""}</p>
+     <p className="text-xs text-muted-foreground">Pedido em {formatDate(item.created_at)} · {item.status} · {valid?"Válido até ":"Prazo terminado em "}{formatDate(item.expira_em)}</p>
+     <div><h3 className="text-sm font-semibold">Motivo do pedido</h3><p className="whitespace-pre-wrap break-words text-sm">{item.motivo}</p></div>
+     {item.decisao_motivo&&<p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">Decisão ({formatDate(item.decidido_em)}): {item.decisao_motivo}</p>}
+    </header>
+    <div className="rounded-xl border border-border p-3 text-sm"><p className="font-semibold">Âmbito da autorização</p><p className="mt-1 text-muted-foreground">Toda a disciplina nesta turma e trimestre, para o professor identificado. O pedido não contém valores de substituição nem selecciona alunos. Aprovar não altera nenhuma nota.</p></div>
+    {review.available?<section className="space-y-2" aria-label="Pauta actual">
+     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Pauta actual · {review.total} alunos no escopo</h3><button type="button" disabled={acting} className={btn} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/>Actualizar pauta</button></div>
+     {review.assessments_reconciled===false&&<p className="text-sm text-amber-700">Existem avaliações com período por reconciliar. Não é possível aprovar.</p>}
+     {!review.scope_complete&&<p className="text-sm text-amber-700">Parte dos registos está fora do seu escopo. A aprovação fica indisponível.</p>}
+     <p className="text-xs text-muted-foreground">Notas registadas e alunos actualmente elegíveis; antigos alunos com registos são identificados. Não representa uma pauta oficial histórica.</p>
+     {!review.assessments.length&&<p className="text-sm text-muted-foreground">Não existem avaliações registadas neste âmbito.</p>}
+     <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full text-left text-sm"><thead className="bg-muted"><tr><th className="p-3">Aluno</th>{review.assessments.map(a=><th key={a.id} className="min-w-20 p-3">{a.tipo??a.nome??"Avaliação"}<span className="block text-xs font-normal text-muted-foreground">{a.nome} {a.nota_max!=null?"· /"+a.nota_max:""}</span></th>)}</tr></thead><tbody>{review.items.map(row=><tr key={row.matricula_id} className="border-t border-border"><td className="min-w-40 p-3">{row.nome??"Nome indisponível"}{!row.elegivel_actual&&<span className="block text-xs text-muted-foreground">Registo fora da lista actual</span>}</td>{review.assessments.map(a=>{const marks=row.notas.filter(n=>n.avaliacao_id===a.id);return <td key={a.id} className="p-3 tabular-nums">{marks.length>1?<span className="text-amber-700">Múltiplos registos: {marks.map(n=>n.valor??"—").join(", ")}</span>:marks[0]?.is_isento?"Isento":marks[0]?.valor??"—"}</td>;})}</tr>)}</tbody></table></div>
+     <footer className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>Página {detailPage} · {review.total} alunos</span><div className="flex gap-2"><button type="button" disabled={acting||detailPage===1} className={btn} onClick={()=>setDetailPage(v=>v-1)}>Anterior</button><button type="button" disabled={acting||detailPage*50>=review.total} className={btn} onClick={()=>setDetailPage(v=>v+1)}>Seguinte</button></div></footer>
+    </section>:<p className="rounded-xl border border-border p-3 text-sm">{review.reason??"Pauta indisponível."}</p>}
+    {item.status==="PENDENTE"&&valid&&!review.can_approve&&<p className="text-sm text-muted-foreground">Aprovação indisponível: confirme o contexto curricular, atribuição e permissões.</p>}
+    {decision?<div className="space-y-3 border-t border-border pt-3">
+     {decision==="APROVADO"&&<label className="flex items-center gap-2 text-sm">Duração<select value={duration} onChange={e=>setDuration(Number(e.target.value))} disabled={acting} className="rounded-xl border border-border bg-card px-3 py-2">{[1,4,12,24].map(h=><option key={h} value={h}>{h} hora(s)</option>)}</select></label>}
+     <label className="block text-sm font-medium">Motivo da decisão<textarea rows={3} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={acting} className="mt-1 w-full rounded-xl border border-border bg-card p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
+     <div className="flex flex-wrap gap-2"><button type="button" disabled={acting||reason.trim().length<5||(decision==="APROVADO"&&!review.can_approve)} onClick={()=>void decide(item)} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{acting?"A guardar…":"Confirmar "+(decision==="APROVADO"?"autorização":decision==="EXPIRADO"?"revogação":"rejeição")}</button><button type="button" disabled={acting} className={btn} onClick={()=>{setDecision(null);setReason("");}}>Cancelar</button></div>
+    </div>:<div className="flex flex-wrap justify-end gap-2">{item.status==="PENDENTE"&&valid&&<><button type="button" className={btn} onClick={()=>setDecision("REJEITADO")}><X size={16}/>Rejeitar</button><button type="button" disabled={!review.can_approve} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50" onClick={()=>setDecision("APROVADO")}><Check size={16}/>Aprovar reabertura</button></>}{item.status==="APROVADO"&&valid&&<button type="button" className={btn} onClick={()=>setDecision("EXPIRADO")}><ShieldX size={16}/>Revogar</button>}</div>}
+   </>:<>
+    {!items.length?<p className="text-sm text-muted-foreground">Nenhum pedido neste estado.</p>:items.map(row=><article key={row.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{row.turma_nome} · {row.disciplina_nome}</p><p className="text-xs text-muted-foreground">{row.professor_nome} · {row.trimestre}.º trimestre</p><p className="line-clamp-2 break-words text-sm">{row.motivo}</p></div><button type="button" className={btn} onClick={()=>open(row.id)}><Eye size={16}/>Abrir pedido</button></article>)}
+    <footer className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>{total} pedidos · Página {page}</span><div className="flex gap-2"><button type="button" className={btn} disabled={page===1} onClick={()=>setPage(v=>v-1)}>Anterior</button><button type="button" className={btn} disabled={page*50>=total} onClick={()=>setPage(v=>v+1)}>Seguinte</button></div></footer>
+   </>}
+ </section>;
 }

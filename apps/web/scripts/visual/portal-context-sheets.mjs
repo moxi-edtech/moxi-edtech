@@ -15,9 +15,11 @@ async function validateDrawerData() {
   let release;
   const slow = new Promise(resolve => { release = resolve; });
   const roster = "/api/professor/turmas/fixture-class/alunos";
+  const attendanceScope = {actorId:"fixture-actor",escolaId:"fixture",professorId:"fixture-professor",anoLetivoId:"year-a"};
   const responses = {
-    "/api/professor/atribuicoes": { ok: true, items: [{ id: "assignment", turma: {id:"fixture-class", nome:"Turma A"}, disciplina: {id:"disc", nome:"Matemática"} }] },
-    [roster]: { ok: true, items: [{id:"fixture-student", nome:"Aluno sintético", matricula_id:"fixture-enrollment"}] },
+    "/api/professor/atribuicoes": { ok: true, context:{anoLetivoId:"year-a",mode:"ACTIVE"}, items: [{ id: "assignment", turma: {id:"fixture-class", nome:"Turma A"}, disciplina: {id:"disc", nome:"Matemática"} }] },
+    [roster]: { ok: true, attendanceScope, items: [{id:"fixture-student", nome:"Aluno sintético", matricula_id:"fixture-enrollment"}] },
+    "/api/professor/presencas": {ok:true,scope:attendanceScope,snapshot:{base_version:"a".repeat(64),marks:{},closed:false}},
     "/api/aluno/rematricula/status": { ok: true, eligible: true, nextAno: 2027, rematricula: { service: { nome: "Rematrícula", valor: 2500 }, services: [] } },
     "/api/aluno/disciplinas": { ok: true, disciplinas: [{ id: "disc", nome: "Disciplina sintética", periodos_ativos: [1] }] },
     "/api/aluno/faltas": { ok: true, can_submit:true, resumo: {faltas: 1, presencas: 1, atrasos: 0}, items: [{id:"fixture-absence",data:"2026-11-20",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:null}],has_more:false,taxa:null },
@@ -97,7 +99,9 @@ async function validateDrawerData() {
     await signal.getByRole("button", {name:"Enviar sinalização"}).click();
     await signal.getByText("Sinalização enviada à Secretaria.").waitFor();
     await signal.getByRole("button", {name:"Fechar", exact:true}).click();
-    await page.getByText("Aluno sintético", {exact:true}).waitFor();
+    await signal.waitFor({state:"hidden"});
+    await page.getByRole("group",{name:"Presença de Aluno sintético",exact:true}).waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Outras ações para Aluno sintético",exact:true}).waitFor({state:"visible"});
     assert.equal(counts.get(roster), 1, "opening the signal refetched the roster");
     await open("enrollment");
     const review = page.getByRole("button", {name:"Continuar para pagamento"});
@@ -333,15 +337,32 @@ try {
         }
         await trigger.click();
         const grades=page.getByRole("dialog",{name:"Matemática",exact:true});
+        const details=grades.getByTestId("boletim-assessment-details");
         if(locked || mode==="grade-empty"){
-          await grades.getByText(locked?"Consulta o estado do boletim para aceder às notas.":"Sem avaliações publicadas.",{exact:true}).waitFor();
-          assert.equal(await grades.locator('[aria-label^="Nota "]').count(),0,"protected scores disclosed");
+          await details.getByText(locked?"Consulta o estado do boletim para aceder às notas.":"Sem avaliações publicadas.",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),0,"protected assessment rows disclosed");
+          for(const score of ["16","15","17"]){
+            assert.equal(await grades.getByText(score,{exact:true}).count(),0,"protected score disclosed: "+score);
+          }
           assert.equal(await grades.getByText("Prova trimestral",{exact:true}).count(),0);
+          assert.equal(await grades.getByText("Exame do período",{exact:true}).count(),0);
           assert.equal(await grades.getByRole("button",{name:"Pedir reapreciação"}).count(),0);
           assert.equal(await grades.getByRole("button",{name:"Solicitar melhoria"}).count(),0);
         } else {
-          await grades.getByText("Prova trimestral",{exact:true}).waitFor();
-          await grades.getByLabel("Nota 16",{exact:true}).waitFor();
+          // Shared AcademicAssessmentRows renders actual numeric text, not the
+          // obsolete aria-label. Bind the expected score to its own assessment
+          // row so a matching classification elsewhere cannot satisfy the test.
+          const proof=details.getByRole("listitem").filter({hasText:"Prova trimestral"});
+          await proof.getByText("16",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),1);
+          assert.equal(await details.getByText("Exame do período",{exact:true}).count(),0);
+          await grades.getByRole("button",{name:"2.º trimestre",exact:true}).click();
+          const exam=details.getByRole("listitem").filter({hasText:"Exame do período"});
+          await exam.getByText("15",{exact:true}).waitFor();
+          assert.equal(await details.getByRole("listitem").count(),1);
+          assert.equal(await details.getByText("Prova trimestral",{exact:true}).count(),0);
+          await grades.getByRole("button",{name:"1.º trimestre",exact:true}).click();
+          await proof.getByText("16",{exact:true}).waitFor();
           assert.equal(await grid.getByTestId("boletim-assessment-details").count(),0,"assessment detail duplicated in grid");
         }
         await page.keyboard.press("Escape");

@@ -1,4 +1,5 @@
 import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { pedagogicalTeacherRegistrationPreflight } from "@/lib/institutional-access/teacher-registration-release.server";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -66,7 +67,8 @@ export async function GET(
 
     if(url.searchParams.get("catalogue")==="1"){
       const authz=await authorizeTeacherManage(supabase as any,userEscolaId,user.id);
-      if(!authz.allowed)return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+      if(!authz.allowed && !(userEscolaId===escolaId && await pedagogicalTeacherRegistrationPreflight(supabase as any,userEscolaId)==="OK"))
+        return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
       if(cursor&&!z.string().uuid().safeParse(cursor).success)return NextResponse.json({ok:false,error:"Página inválida"},{status:400});
       let q=(supabase as any).from("disciplinas_catalogo").select("id,nome").eq("escola_id",userEscolaId).order("id").limit(201);
       if(cursor)q=q.gt("id",cursor);

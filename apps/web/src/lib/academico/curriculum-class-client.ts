@@ -33,3 +33,30 @@ export async function saveDraftMatrixFields(escolaId:string,matrixId:string,year
   if(!response.ok||!json?.ok)throw new Error(json?.error??"Não foi possível guardar a disciplina.");
   invalidateSetupStateCache(escolaId);
 }
+
+/** Bounded opaque-cursor reader used by the shared curriculum workspace. */
+export class AcademicCatalogueReadError extends Error {
+  constructor(message:string,readonly status:number){super(message);}
+}
+export async function fetchAcademicCataloguePages<T extends {id:string}>(path:string, signal?:AbortSignal, request:typeof fetch=fetch):Promise<T[]> {
+  const [pathname,query=""]=path.split("?",2);
+  const params=new URLSearchParams(query);
+  const rows:T[]=[]; const seen=new Set<string>(); const ids=new Set<string>();
+  params.set("limit","50");
+  params.delete("cursor");
+  for(let page=0;page<100;page++){
+    const res=await request(pathname+"?"+params.toString(),{cache:"no-store",signal});
+    const json=await res.json().catch(()=>null);
+    if(!res.ok||json?.ok!==true||!Array.isArray(json.data)||json.data.length>50)throw new AcademicCatalogueReadError(json?.error||"Não foi possível carregar a oferta académica.",res.status);
+    for(const item of json.data){
+      if(!item||typeof item.id!=="string"||ids.has(item.id))throw new AcademicCatalogueReadError("A listagem mudou. Actualize a página.",409);
+      ids.add(item.id);rows.push(item);
+    }
+    const cursor=json.next_cursor??null;
+    if(cursor===null)return rows;
+    if(typeof cursor!=="string"||!cursor||seen.has(cursor))throw new AcademicCatalogueReadError("Não foi possível carregar todas as classes e cursos.",409);
+    seen.add(cursor);
+    params.set("cursor",cursor);
+  }
+  throw new AcademicCatalogueReadError("Não foi possível carregar todas as classes e cursos.",409);
+}

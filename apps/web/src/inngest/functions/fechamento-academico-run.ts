@@ -1,9 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { inngest } from "@/inngest/client";
-import { runFechamentoOrchestration, ESTADOS_FECHAMENTO } from "@/lib/secretaria/fechamentoAcademicoOrchestrator";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
+import { runFechamentoOrchestration, ESTADOS_FECHAMENTO, type ClosureQueueWriter } from "@/lib/secretaria/fechamentoAcademicoOrchestrator";
 import {
   FechamentoExecutionError,
+  isTrustedClosureJob,
   resolveVerifiedClosureExecution,
   type FechamentoJobSnapshot,
 } from "@/lib/secretaria/fechamento-execution-contract";
@@ -45,6 +47,7 @@ export const fechamentoAcademicoRun = inngest.createFunction(
     };
     const supabaseAdmin = getSupabaseAdmin();
     let claimed = false;
+    let trustedQueue:ClosureQueueWriter|undefined;
 
     try {
       const supabase = getSupabaseForExecutor(executor_access_token);
@@ -53,21 +56,53 @@ export const fechamentoAcademicoRun = inngest.createFunction(
         throw new FechamentoExecutionError("A identidade do executor não foi confirmada.");
       }
 
-      const { data: hasRole, error: roleError } = await supabase.rpc("user_has_role_in_school", {
-        p_escola_id: escola_id,
-        p_roles: EXECUTOR_ROLES,
-      });
-      if (roleError || !hasRole) {
+      const authenticatedActor=auth.user.id;
+      // Re-evaluate the same live authority as POST/PATCH; the queue event is
+      // not a capability. The authenticated read below also enforces job scope.
+      const access = await authorizePedagogicalOperation(
+        supabase, escola_id, auth.user.id, "academic.close", EXECUTOR_ROLES,
+      );
+      if (!access.allowed) {
         throw new FechamentoExecutionError("O executor não possui autorização nesta escola.");
       }
 
-      const { data: job, error: jobError } = await supabaseAdmin
+      if (!access.pedagogical) {
+        // Retain the original legacy role check (no composite/global aliases).
+        const {data:hasRole,error:roleError}=await supabase.rpc("user_has_role_in_school",{
+          p_escola_id:escola_id,p_roles:EXECUTOR_ROLES,
+        });
+        if(roleError||!hasRole)throw new FechamentoExecutionError("O executor não possui autorização nesta escola.");
+      }
+
+      const { data: job, error: jobError } = await supabase
         .from("fechamento_academico_jobs")
         .select("run_id,escola_id,executor_user_id,fechamento_tipo,estado,ano_letivo_id,periodo_letivo_id,turma_ids,matricula_ids,parametros")
         .eq("escola_id", escola_id).eq("run_id", run_id).maybeSingle();
       if (jobError) throw jobError;
       if (!job) throw new FechamentoExecutionError("Job de fecho não encontrado nesta escola.");
+      const trusted=isTrustedClosureJob(job.parametros);
+      if(trusted!==access.pedagogical || job.executor_user_id!==auth.user.id)
+        throw new FechamentoExecutionError("O executor não corresponde à reserva académica.");
       if (job.estado === ESTADOS_FECHAMENTO.DONE) return { ok: true, skipped: true };
+      if(trusted) {
+        const {data:verified,error}=await (supabase as any).rpc("klasse_pedagogical_closure_verify_v1",{p_school:escola_id,p_run:run_id});
+        if(error||verified!==true) {
+          if(job.estado!==ESTADOS_FECHAMENTO.PENDING_VALIDATION) return {ok:true,skipped:true,reason:"ALREADY_CLAIMED"};
+          throw new FechamentoExecutionError("Âmbito ou reserva pedagógica não confirmados.");
+        }
+        // The service client is scoped to machine metadata; never supply it
+        // as the academic client to the canonical orchestration.
+        const write=async(operation:"state"|"step",payload:Record<string,unknown>)=>{
+          const {error}=await (supabaseAdmin as any).rpc("klasse_trusted_closure_queue_write_v1",{
+            p_school:escola_id,p_run:run_id,p_actor:authenticatedActor,p_operation:operation,p_payload:payload,
+          });
+          if(error)throw error;
+        };
+        trustedQueue={
+          setState:(estado,patch)=>write("state",{...patch,estado}),
+          step:(step)=>write("step",{etapa:step.etapa,status:step.status,contexto:step.contexto??{},error_message:step.error_message??null}),
+        };
+      }
 
       const execution = resolveVerifiedClosureExecution(
         job as FechamentoJobSnapshot,
@@ -80,27 +115,41 @@ export const fechamentoAcademicoRun = inngest.createFunction(
 
       // Atomic claim: a duplicated event cannot run the same irreversible
       // academic closing twice. A deliberate retry resets started_at to null.
-      const { data: reservation, error: claimError } = await supabaseAdmin
-        .from("fechamento_academico_jobs")
-        .update({ started_at: new Date().toISOString() })
-        .eq("escola_id", execution.escolaId).eq("run_id", execution.runId)
-        .eq("estado", ESTADOS_FECHAMENTO.PENDING_VALIDATION)
-        .is("started_at", null)
-        .select("run_id").maybeSingle();
-      if (claimError) throw claimError;
-      if (!reservation?.run_id) return { ok: true, skipped: true, reason: "ALREADY_CLAIMED" };
+      if(trusted) {
+        const {data:acquired,error:claimError}=await (supabaseAdmin as any).rpc("klasse_trusted_closure_claim_v1",{
+          p_school:execution.escolaId,p_run:execution.runId,p_actor:execution.executorUserId,
+        });
+        if(claimError)throw claimError;
+        if(acquired!==true)return {ok:true,skipped:true,reason:"ALREADY_CLAIMED_OR_SCOPE_CHANGED"};
+      } else {
+        const { data: reservation, error: claimError } = await supabaseAdmin
+          .from("fechamento_academico_jobs")
+          .update({ started_at: new Date().toISOString() })
+          .eq("escola_id", execution.escolaId).eq("run_id", execution.runId)
+          .eq("executor_user_id",execution.executorUserId)
+          .eq("estado", ESTADOS_FECHAMENTO.PENDING_VALIDATION)
+          .is("started_at", null)
+          .select("run_id").maybeSingle();
+        if (claimError) throw claimError;
+        if (!reservation?.run_id) return { ok: true, skipped: true, reason: "ALREADY_CLAIMED" };
+      }
       claimed = true;
 
       const result = await runFechamentoOrchestration({
         supabase,
         ...execution,
+        queue:trustedQueue,
       });
 
       return { ok: true, failed: result.failed, errors: result.errors.length };
     } catch (error) {
       // Never write FAILED to an unverified event's run_id. Only the run
       // explicitly claimed for the same school may be marked as failed.
-      if (claimed) {
+      if (claimed && trustedQueue) {
+        // The trusted RPC rejects terminal rewrites; do not bypass it on error.
+        try { await trustedQueue.setState(ESTADOS_FECHAMENTO.FAILED,{errors:[{stage:"EXECUTION",error:error instanceof Error?error.message:"Falha do executor académico."}]}); }
+        catch { console.error("TRUSTED_CLOSURE_FAILURE_WRITE_UNCONFIRMED",run_id); }
+      } else if (claimed) {
         await supabaseAdmin.from("fechamento_academico_jobs")
           .update({
             estado: ESTADOS_FECHAMENTO.FAILED,

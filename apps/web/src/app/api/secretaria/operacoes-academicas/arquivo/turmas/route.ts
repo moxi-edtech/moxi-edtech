@@ -45,6 +45,13 @@ export async function GET(req: Request) {
       return response({ ok: false, error: "Consulte este ano no espaço operacional." }, 409);
     }
 
+    if(permission.pedagogical) {
+      const {data,error}=await supabase.rpc("klasse_pedagogical_archive_turmas_v1",{p_school:escolaId,p_year:session.id,p_page:rawPage,p_query:q});
+      if(error)return response({ok:false,error:"Não foi possível consultar o arquivo académico."},error.code==="42501"?403:503);
+      if(data?.ok!==true||data.ano_letivo_id!==session.id||data.page!==rawPage||!Array.isArray(data.items)||!Number.isSafeInteger(data.total))
+        return response({ok:false,error:"O contrato do arquivo está indisponível. Tente novamente."},503);
+      return response(data);
+    }
     const offset = (rawPage - 1) * ARCHIVE_TURMAS_PAGE_SIZE;
     let query = supabase
       .from("turmas")

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { POST as dispatchAuthAdminJob } from "@/app/api/jobs/auth-admin/route";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -103,13 +103,10 @@ export async function POST(request: Request) {
     if (!url || !anon) {
       return NextResponse.json({ ok: false, error: "Serviço de recuperação indisponível." }, { status: 503 });
     }
-    const recovery = createClient(url, anon, {
-      auth: { flowType: "implicit", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    });
-    const redirectTo = `${new URL(request.url).origin}/reset-password`;
+
     // Supabase Auth remains the only issuer, using its configured institutional SMTP
     // and recovery template. No password write or secondary email is performed.
-    const result = await recovery.auth.resetPasswordForEmail(actualEmail, { redirectTo }).catch(() => null);
+    const result = await requestPasswordRecovery(actualEmail, new URL(request.url).origin, { url, key: anon }).catch(() => null);
     const accepted = Boolean(result && !result.error);
     const rateLimited = result?.error?.status === 429;
     const message = accepted ? null : rateLimited

@@ -56,3 +56,19 @@ test("secretaria guard validates auth server instead of transient local session"
   assert.match(source, /supabase\.auth\.getUser\(\)/);
   assert.doesNotMatch(source, /supabase\.auth\.getSession\(\)/);
 });
+
+test("app login uses live membership and cannot skip with a stale signed context", () => {
+  const source = fs.readFileSync(path.join(repoRoot, "apps/web/src/middleware.ts"), "utf8");
+  const section = source.slice(source.indexOf("// Força redirecionamento imediato"), source.indexOf("if (isRedirectPath(pathname))", source.indexOf("// Força redirecionamento imediato")));
+  assert.match(section, /resolveFreshAuthContext/);
+  assert.doesNotMatch(section, /resolveAuthContextFromTenantCookie/);
+  assert.match(section, /getLandingPathByContext\(fresh\)/);
+});
+test("auth logout works after the app session is already cleared", () => {
+  const source = fs.readFileSync(path.join(repoRoot, "apps/auth/middleware.ts"), "utf8");
+  assert.match(source, /if \(request\.method === "GET" && pathname === "\/logout"\) return response;/);
+  assert.ok(source.indexOf('pathname === "/logout") return response') < source.indexOf("let hasSession = false"));
+  const layout = fs.readFileSync(path.join(repoRoot, "apps/web/src/app/escola/[id]/(portal)/operacoes/layout.tsx"), "utf8");
+  assert.match(layout, /if \(!user\) \{[\s\S]*?redirect\("\/login"\)/);
+  assert.match(layout, /if \(!hasOperacoesAccess\) \{[\s\S]*?notFound\(\)/);
+});

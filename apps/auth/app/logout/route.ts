@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appendExpireResponseCookie } from "@moxi/auth-middleware";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { clearTenantContextCookie } from "@/lib/tenantContextCookie";
 import { readEnv } from "@/lib/env";
@@ -20,25 +21,15 @@ function isSupabaseAuthCookie(name: string) {
   return name.startsWith("sb-") && (name.includes("auth-token") || name.includes("access-token") || name.includes("refresh-token"));
 }
 
-function expireCookie(response: NextResponse, name: string, domain?: string) {
-  response.cookies.set(name, "", {
-    path: "/",
-    maxAge: 0,
-    httpOnly: false,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    ...(domain ? { domain } : {}),
-  });
-}
-
 export async function GET(request: Request) {
   const reqUrl = new URL(request.url);
   const next = reqUrl.searchParams.get("next");
   const response = NextResponse.redirect(resolveLoginUrl(request, next));
+  response.headers.set("Cache-Control", "private, no-store");
 
   try {
     const supabase = await supabaseRouteClient();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
   } catch {
     // Best-effort cleanup.
   }
@@ -51,12 +42,11 @@ export async function GET(request: Request) {
 
   const cookieHeader = request.headers.get("cookie") ?? "";
   const cookieNames = Array.from(
-    new Set(
+    new Set(["klasse_ctx", ...(
       cookieHeader
         .split(";")
         .map((part) => part.trim().split("=")[0]?.trim())
-        .filter(Boolean) as string[]
-    )
+        .filter(Boolean) as string[])])
   );
 
   const domain =
@@ -65,8 +55,8 @@ export async function GET(request: Request) {
 
   for (const name of cookieNames) {
     if (name === "klasse_ctx" || isSupabaseAuthCookie(name)) {
-      expireCookie(response, name);
-      if (domain) expireCookie(response, name, domain);
+      appendExpireResponseCookie(response, name);
+      if (domain) appendExpireResponseCookie(response, name, domain);
     }
   }
 

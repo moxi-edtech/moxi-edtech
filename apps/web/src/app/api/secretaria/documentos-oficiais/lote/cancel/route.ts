@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -27,36 +28,30 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,user.id,"documents.academic.issue",[])
+    const authz = operation.pedagogical?operation:await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
-    const { data: job, error: jobError } = await supabase
-      .from("pautas_lote_jobs")
-      .select("id, status")
-      .eq("id", parsed.data.job_id)
-      .eq("escola_id", escolaId)
-      .maybeSingle()
-
-    if (jobError || !job) {
-      return NextResponse.json({ ok: false, error: jobError?.message || "Lote não encontrado" }, { status: 404 })
+    if(operation.pedagogical){
+      const {error}=await supabase.rpc("klasse_pedagogical_document_job_action_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_action:"cancel"})
+            if(error)documentRpcError(error)
+            return NextResponse.json({ok:true,status:"CANCEL_REQUESTED"})
     }
-
-    if (job.status !== "PROCESSING") {
-      return NextResponse.json({ ok: false, error: "Lote não está em processamento" }, { status: 409 })
+    const { data: result, error } = await supabase.rpc("pautas_lote_cancel_v1", {
+      p_job_id: parsed.data.job_id, p_escola_id: escolaId, p_request: true,
+    })
+    if (error) {
+      console.error("[documents-batch] cancellation failed", { jobId: parsed.data.job_id, code: error.code })
+      return NextResponse.json({ ok: false, error: "Não foi possível solicitar o cancelamento" }, { status: error.code === "42501" ? 403 : 500 })
     }
-
-    await supabase
-      .from("pautas_lote_jobs")
-      .update({
-        cancel_requested_at: new Date().toISOString(),
-        error_message: "Cancelamento solicitado pelo usuário",
-      })
-      .eq("id", job.id)
-
-    return NextResponse.json({ ok: true, status: "CANCEL_REQUESTED" })
+    if (result?.status === "CANCELLED") return NextResponse.json({ ok: true, status: "CANCELLED" })
+    if (result?.status === "CANCEL_REQUESTED") return NextResponse.json({ ok: true, status: "CANCEL_REQUESTED" }, { status: 202 })
+    if (result?.status === "NOT_FOUND") return NextResponse.json({ ok: false, error: "Lote não encontrado" }, { status: 404 })
+    return NextResponse.json({ ok: false, error: "O estado do lote mudou. Actualize a listagem." }, { status: 409 })
   } catch (e) {
+    if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

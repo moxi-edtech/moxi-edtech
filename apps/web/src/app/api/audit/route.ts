@@ -53,14 +53,19 @@ export async function POST(req: Request) {
       tabela: event.entity, entity: event.entity, entity_id: null,
       details: { source: "client_reported" }, user_id: user.id, actor_id: user.id, actor_role: actorRole,
     };
-    const navigation = { ...payload, command_center_source: "portal_report" };
-    const { error } = event.action === "PAGE_VIEW"
-      ? await createServiceRoleClient().from("audit_logs").insert(navigation)
-      : await s.from("audit_logs").insert(payload);
-    if (error) {
-      if (event.action === "PAGE_VIEW" && error.code === "23505" && error.message.includes("audit_logs_cc_portal_bucket")) {
-        return NextResponse.json({ ok: true, skipped: true });
+    if (event.action === "PAGE_VIEW") {
+      const { data: inserted, error } = await createServiceRoleClient().rpc("klasse_record_portal_report_v1", {
+        p_actor_id: user.id, p_escola_id: escolaId, p_portal: event.portal,
+        p_entity: event.entity, p_actor_role: actorRole,
+      });
+      if (!error && typeof inserted === "boolean") {
+        return NextResponse.json({ ok: true, skipped: !inserted });
       }
+      console.warn("AUDIT_PORTAL_WRITE_FAILED");
+      return NextResponse.json({ ok: false, skipped: true, error: "Evento indisponível." });
+    }
+    const { error } = await s.from("audit_logs").insert(payload);
+    if (error) {
       console.warn("AUDIT_CLIENT_WRITE_FAILED");
       return NextResponse.json({ ok: false, skipped: true, error: "Evento indisponível." });
     }

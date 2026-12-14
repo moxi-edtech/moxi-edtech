@@ -50,9 +50,12 @@ test("contextual sheets retain existing permissions, routes and roster protectio
   assert.match(grades, /!locked && showGrades && entries\.length > 0 && !historicalRead/);
   const attendance = read("components/professor/ProfessorFrequenciasWorkspace.tsx");
   assert.match(attendance, /loadedRosterKey === JSON\.stringify/);
-  assert.match(attendance, /contextLocked = saving \|\| attendanceDirty/);
+  assert.match(attendance, /contextLocked = saving \|\| draftBusy \|\| !!draftError/);
   assert.match(attendance, /if \(!rosterReady \|\| alunos\.length === 0\)/);
   assert.match(attendance, /controller\.abort\(\)/);
+  assert.match(attendance, /writeAttendanceDraft/);
+  assert.match(attendance, /draftPending.current > 0/);
+  assert.match(attendance, /sameAttendanceScope\(result.scope,attendanceScope\)/);
   assert.match(attendance, /\/api\/professor\/presencas/);
   const identity = read("components/aluno/tabs/CartaoEstudante.tsx");
   assert.match(identity, /readIdentityCardCache\(localStorage, cacheKey\)/);

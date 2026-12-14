@@ -47,7 +47,7 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-export default function CalendarioConfigPage({ params }: Props) {
+export default function CalendarioConfigPage({ params, academicOnly = false }: Props & { academicOnly?: boolean }) {
   const { id: escolaIdFromParams } = use(params);
   const { escolaId: escolaUuid, escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaIdFromParams;
@@ -63,6 +63,7 @@ export default function CalendarioConfigPage({ params }: Props) {
   const [saving, setSaving] = useState(false);
   const [conflicted,setConflicted]=useState(false);
   const savingRef=useRef(false);
+  const eventRequestRef=useRef<{fingerprint:string;id:string}|null>(null);
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [eventos, setEventos] = useState<EventoCalendario[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; ano: number; ativo: boolean; data_inicio: string; data_fim: string } | null>(null);
@@ -98,9 +99,9 @@ export default function CalendarioConfigPage({ params }: Props) {
       if (!activeYear) throw new Error("Não existe um ano lectivo activo.");
       const [json, events] = await Promise.all([
         fetchPeriodosLetivos(escolaParam, activeYear.id),
-        supabase.from("calendario_eventos").select("*")
+        supabase.from("calendario_eventos").select("id,tipo,nome,data_inicio,data_fim,cor_hex,source_template_id")
           .eq("escola_id", escolaUuid).eq("ano_letivo_id", activeYear.id)
-          .order("data_inicio", { ascending: true }),
+          .order("data_inicio", { ascending: true }).order("id", { ascending: true }),
       ]);
       if (request !== requestId.current) return;
       if (json.error || !Array.isArray(json.periodos) || json.ano_letivo?.id !== activeYear.id || events.error)
@@ -152,16 +153,27 @@ export default function CalendarioConfigPage({ params }: Props) {
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!anoLetivo?.id || !anoLetivo.ativo || !escolaUuid || loading || saving) return;
-    if (anoLetivo.ano >= 2026 &&
+    if (!anoLetivo?.id || !anoLetivo.ativo || !escolaUuid || loading || saving || savingRef.current || conflicted) return;
+    if ((academicOnly || anoLetivo.ano >= 2026) &&
         !["FERIADO", "EVENTO_ESCOLA"].includes(newEvent.tipo)) {
       error("Provas, exames e pausas oficiais são definidos pelo calendário do MED.");
       return;
     }
 
+    savingRef.current=true;
     setSaving(true);
+    const request=requestId.current;
     try {
-      const { data, error: err } = await supabase
+      const fingerprint=JSON.stringify([escolaUuid,anoLetivo.id,newEvent]);
+      if(eventRequestRef.current?.fingerprint!==fingerprint)eventRequestRef.current={fingerprint,id:crypto.randomUUID()};
+      const result = academicOnly ? await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/calendario/eventos`, {
+        method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+        body:JSON.stringify({ano_letivo_id:anoLetivo.id,action:"create",event:{id:eventRequestRef.current.id,
+          nome:newEvent.nome,tipo:newEvent.tipo,data_inicio:newEvent.data_inicio,data_fim:newEvent.data_fim||newEvent.data_inicio},
+          motivo:"Criação de evento no calendário escolar"}),
+      }).then(async response=>{const json=await response.json().catch(()=>null);
+        if(!response.ok||json?.ok!==true){setConflicted(true);throw new Error(json?.error??"Actualize o calendário para verificar se o evento foi guardado.");}
+        return {data:json.event,error:null};}) : await supabase
         .from('calendario_eventos')
         .insert({
           escola_id: escolaUuid,
@@ -173,22 +185,25 @@ export default function CalendarioConfigPage({ params }: Props) {
         })
         .select()
         .single();
-
+      const {data,error:err}=result;
       if (err) throw err;
-
-      setEventos(prev => [...prev, data as EventoCalendario].sort((a, b) => a.data_inicio.localeCompare(b.data_inicio)));
+      if(request!==requestId.current)return;
+      eventRequestRef.current=null;
+      setEventos(prev => [...prev.filter(event=>event.id!==data.id), data as EventoCalendario].sort((a, b) => a.data_inicio.localeCompare(b.data_inicio)));
       setIsModalOpen(false);
       setNewEvent({ nome: "", tipo: "FERIADO", data_inicio: "", data_fim: "" });
       success("Evento criado com sucesso.");
     } catch (err: any) {
-      error(err.message);
+      if(academicOnly)setConflicted(true);
+      if(request===requestId.current)error(err.message);
     } finally {
+      savingRef.current=false;
       setSaving(false);
     }
   };
 
   const removeEvento = async (id: string) => {
-    if (!anoLetivo?.ativo || !escolaUuid || loading || saving) return;
+    if (!anoLetivo?.ativo || !escolaUuid || loading || saving || savingRef.current || conflicted) return;
     const selected = eventos.find((event) => event.id === id);
     if (anoLetivo?.ano && anoLetivo.ano >= 2026 && selected?.source_template_id) {
       error("Este evento pertence ao calendário oficial e não pode ser removido.");
@@ -201,21 +216,30 @@ export default function CalendarioConfigPage({ params }: Props) {
       confirmLabel: "Remover",
       variant: "danger",
     });
-    if (!ok || request !== requestId.current) return;
-
+    if (!ok || request !== requestId.current || !selected || savingRef.current) return;
+    savingRef.current=true;
+    setSaving(true);
     try {
-      const { error: err } = await supabase
+      const result = academicOnly ? await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/calendario/eventos`, {
+        method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+        body:JSON.stringify({ano_letivo_id:anoLetivo.id,action:"delete",event:{id:selected.id,nome:selected.nome,
+          tipo:selected.tipo,data_inicio:selected.data_inicio,data_fim:selected.data_fim},motivo:"Remoção de evento do calendário escolar"}),
+      }).then(async response=>{const json=await response.json().catch(()=>null);
+        if(!response.ok||json?.ok!==true){setConflicted(true);throw new Error(json?.error??"Actualize o calendário para verificar a remoção.");}
+        return {error:null};}) : await supabase
         .from('calendario_eventos')
         .delete()
         .eq('id', id).eq('escola_id', escolaUuid).eq('ano_letivo_id', anoLetivo.id).select('id').single();
-      
+      const {error:err}=result;
       if (err) throw err;
 
+      if(request!==requestId.current)return;
       setEventos(prev => prev.filter(e => e.id !== id));
       success("Evento removido.");
     } catch (err: any) {
-      error(err.message);
-    }
+      if(academicOnly)setConflicted(true);
+      if(request===requestId.current)error(err.message);
+    } finally {savingRef.current=false;setSaving(false);}
   };
 
   const pesoTotal = useMemo(() => periodos.reduce((sum, p) => sum + (Number(p.peso) || 0), 0), [periodos]);
@@ -441,9 +465,9 @@ export default function CalendarioConfigPage({ params }: Props) {
                   onChange={e => setNewEvent(prev => ({ ...prev, tipo: e.target.value as EventoTipo }))}
                 >
                   <option value="FERIADO">Feriado</option>
-                  <option value="PAUSA_PEDAGOGICA" disabled={(anoLetivo?.ano ?? 0) >= 2026}>Pausa Pedagógica</option>
-                  <option value="PROVA_TRIMESTRAL" disabled={(anoLetivo?.ano ?? 0) >= 2026}>Época de Provas</option>
-                  <option value="EXAME_NACIONAL" disabled={(anoLetivo?.ano ?? 0) >= 2026}>Exame Nacional</option>
+                  <option value="PAUSA_PEDAGOGICA" disabled={academicOnly || (anoLetivo?.ano ?? 0) >= 2026}>Pausa Pedagógica</option>
+                  <option value="PROVA_TRIMESTRAL" disabled={academicOnly || (anoLetivo?.ano ?? 0) >= 2026}>Época de Provas</option>
+                  <option value="EXAME_NACIONAL" disabled={academicOnly || (anoLetivo?.ano ?? 0) >= 2026}>Exame Nacional</option>
                   <option value="EVENTO_ESCOLA">Outro Evento da Escola</option>
                 </select>
               </div>

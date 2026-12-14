@@ -2,6 +2,7 @@
 import React,{useState} from "react";
 import {UserCheck,UserX,X,CheckCircle2,RefreshCw,Eye,Pencil,KeyRound} from "lucide-react";
 import type {PendenciaTipo,PendenciasResponse} from "~types/pendencia";
+import TeacherOperationalSituation from "./TeacherOperationalSituation";
 import TeacherCardIdentity from "./TeacherCardIdentity";
 import TeacherWorkloadEditor,{type TeacherWorkloadConfig} from "./TeacherWorkloadEditor";
 import {ModalShell} from "@/components/ui/ModalShell";
@@ -74,7 +75,8 @@ export function ComplianceBadge({ status }: { status: string }) {
     ? { label: "Crítico",  dot: "bg-rose-500",     text: "text-rose-600",    ring: "ring-rose-200" }
     : s === "PENDING_MAC"
     ? { label: "Pendente", dot: "bg-amber-400",    text: "text-amber-600",   ring: "ring-amber-200" }
-    : { label: "OK",       dot: "bg-klasse-green",   text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
+    : s === "OK" ? { label: "OK",       dot: "bg-klasse-green",   text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
+    : { label: "Indisponível", dot: "bg-muted-foreground", text: "text-muted-foreground", ring: "ring-border" }
 
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${cfg.ring} ${cfg.text}`}>
@@ -170,7 +172,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                       : <><UserX size={9} /> Pendente</>
                     }
                   </span>
-                  <ComplianceBadge status={prof.compliance_status ?? "OK"} />
+                  <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />
                 </div>}
               </div>
             </div>
@@ -205,6 +207,8 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
             {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
           </section>
 
+          {academicOnly && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
+
           {/* Dados pessoais + formação */}
           <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
@@ -224,7 +228,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
           </section>
 
           {/* Turmas atribuídas */}
-          <section>
+          {!academicOnly && <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
               Turmas e disciplinas {(!academicOnly || prof.atribuicoes!==undefined) && "("+atribuicoes.length+")"}
             </h3>
@@ -249,7 +253,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                 ))}
               </div>
             )}
-          </section>
+          </section>}
 
           {/* Pendências de pauta */}
           {!academicOnly && <section>
@@ -309,6 +313,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
               </div>
             )}
           </section>}
+
         </div>
 
         {/* ── Footer actions ───────────────────────────────────────────────── */}
@@ -354,7 +359,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
         <button onClick={onView} className="flex items-center gap-3 min-w-0 text-left hover:opacity-80 transition-opacity">
           <TeacherCardIdentity name={prof.nome} subtitle={academicOnly ? prof.area_formacao : prof.email} initialFallback={academicOnly ? undefined : prof.email}/>
         </button>
-        {!academicOnly && <ComplianceBadge status={prof.compliance_status ?? "OK"} />}
+        {!academicOnly && <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />}
       </div>
 
       {/* Carga horária */}

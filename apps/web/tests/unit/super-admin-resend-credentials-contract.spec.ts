@@ -11,8 +11,7 @@ test("recovery validates existing Auth UUID and canonical recipient before reque
   assert.match(route, /actualEmail !== email/);
   assert.match(route, /banned_until/);
   assert.match(route, /!escolaRow \|\| !membershipRow/);
-  assert.match(route, /flowType: "implicit", persistSession: false/);
-  assert.match(route, /recovery.auth.resetPasswordForEmail\(actualEmail, \{ redirectTo \}\)/);
+  assert.match(route, /requestPasswordRecovery\(actualEmail, new URL\(request.url\).origin, \{ url, key: anon \}\)/);
   assert.match(route, /status: accepted \? 200 : rateLimited \? 429 : 502/);
   assert.match(route, /acao: "RESET_PASSWORD_SOLICITADO"/);
   assert.doesNotMatch(route, /updateUserById|generateLink|inviteUserByEmail|sendMail|tempPassword|senha_temp|\.from\("alunos"\)/);
@@ -21,7 +20,7 @@ test("recovery validates existing Auth UUID and canonical recipient before reque
 test("legacy resend requests cannot regenerate or email a password", () => {
   const route = read("app/api/super-admin/users/resend-invite/route.ts");
   assert.match(route, /z.enum\(\["recovery", "credentials", "invite"\]\)/);
-  assert.equal((route.match(/\.resetPasswordForEmail\(/g) ?? []).length, 1);
+  assert.equal((route.match(/await requestPasswordRecovery\(/g) ?? []).length, 1);
 });
 
 test("UI requests recovery and acknowledges submission, not delivery", () => {

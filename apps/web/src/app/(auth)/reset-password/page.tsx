@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
 import { readPasswordRotationStatus } from "@moxi/auth-middleware";
-import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
+import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN, hasRecoveryLinkError } from "@/lib/auth/recovery-fragment";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
@@ -13,7 +13,13 @@ import Link from "next/link";
 type Status = "loading" | "ready" | "invalid" | "unavailable";
 
 export default function ResetPasswordPage() {
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const { hash, search } = window.location;
+    // New recovery links do not initialise or read the existing browser identity.
+    if (readRecoveryFragment(hash).present || new URLSearchParams(search).has("recovery") || hasRecoveryLinkError(search, hash)) return null;
+    return createClient();
+  }, []);
   const [status, setStatus] = useState<Status>("loading");
   const recoveryToken = useRef<string | null>(null);
   const [email, setEmail] = useState<string>("");
@@ -29,6 +35,7 @@ export default function ResetPasswordPage() {
   const [showConfirm, setShowConfirm] = useState(false);
 
   const redirectWithSettledSession = useCallback(async () => {
+    if (!supabase) return;
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const { data } = await supabase.auth.getSession();
       if (data.session?.user) break;
@@ -40,6 +47,12 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     // Fragments are not sent in HTTP requests. A scanner visiting the page cannot redeem this token.
+    if (hasRecoveryLinkError(window.location.search, window.location.hash)) {
+      recoveryToken.current = "";
+      window.history.replaceState(window.history.state, "", "/reset-password?recovery=1");
+      setStatus("invalid");
+      return;
+    }
     const fragment = readRecoveryFragment(window.location.hash);
     if (fragment.present) {
       recoveryToken.current = fragment.token ?? "";
@@ -49,6 +62,7 @@ export default function ResetPasswordPage() {
       setStatus(recoveryToken.current && RECOVERY_TOKEN_HASH_PATTERN.test(recoveryToken.current) ? "ready" : "invalid");
       return;
     }
+    if (!supabase) { setStatus("invalid"); return; }
     let active = true;
     let unsub: (() => void) | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -139,6 +153,7 @@ export default function ResetPasswordPage() {
     try {
       setLoading(true);
       const token = recoveryToken.current;
+      if (!token && !supabase) { setStatus("invalid"); return; }
       const rotationResponse = await fetch("/api/auth/password-rotation", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : mode === "temporary" ? { mode: "temporary", current: currentPwd, next: nextPwd } : { mode: "recovery", next: nextPwd }), cache: "no-store",
@@ -163,6 +178,7 @@ export default function ResetPasswordPage() {
         window.location.replace("/login");
         return;
       }
+      if (!supabase) { setStatus("invalid"); return; }
       const { error: updErr } = await supabase.auth.updateUser({ password: nextPwd });
       if (updErr) {
         setError(updErr.message);

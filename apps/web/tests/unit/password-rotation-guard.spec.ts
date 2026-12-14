@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
-import { readRecoveryFragment, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS } from "../../src/lib/auth/recovery-fragment";
+import { readRecoveryFragment, hasRecoveryLinkError, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -48,8 +48,8 @@ test("central login points to the canonical recovery page and recovery handles p
   assert.ok(login.includes("https://app.klasse.ao"));
   assert.ok(login.includes("/forgot-password"));
   assert.ok(!login.includes('href="/forgot-password"'));
-  assert.ok(forgot.includes("resetPasswordForEmail(address"));
-  assert.ok(forgot.includes('window.location.origin + "/reset-password"'));
+  assert.ok(forgot.includes("requestPasswordRecovery(address, window.location.origin)"));
+  assert.ok(!forgot.includes("supabaseClient"));
   assert.ok(forgot.includes('recoveryError.code !== "user_not_found"'));
   assert.ok(forgot.includes("if (!address || inFlight.current) return"));
   assert.ok(forgot.includes("Se o e-mail estiver registado"));
@@ -82,7 +82,7 @@ test("new recovery contract uses branded fragment, explicit isolated POST and on
   assert.ok(route.includes("persistSession: false"));
   assert.ok(route.includes('scope: "global"'));
   assert.ok(!route.includes("export async function GET"));
-  assert.ok(admin.includes("resetPasswordForEmail(email, { redirectTo })"));
+  assert.ok(admin.includes("requestPasswordRecovery(email, new URL(request.url).origin, { url, key: anon })"));
   assert.ok(!admin.includes("action_link"));
 });
 
@@ -141,7 +141,7 @@ test("new staff accounts receive a recovery link instead of an emailed temporary
   const create = readFileSync(new URL("../../src/app/api/super-admin/users/create/route.ts", import.meta.url), "utf8");
   const form = readFileSync(new URL("../../src/app/super-admin/usuarios/novo/page.tsx", import.meta.url), "utf8");
   assert.ok(create.includes('const useRecoveryLink = effectiveRoleEnum !== "aluno"'));
-  assert.ok(create.includes('supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo })'));
+  assert.ok(create.includes('requestPasswordRecovery(email.trim().toLowerCase(), new URL(request.url).origin'));
   assert.ok(create.includes('kind: "recovery"'));
   assert.ok(create.includes('(!useRecoveryLink || Boolean(tempPassword?.trim()))'));
   assert.ok(create.includes('randomBytes(24)'));
@@ -188,4 +188,13 @@ test("recovery rate limits use a neutral acknowledgement and bounded retry count
   assert.ok(page.includes("disabled={loading || retrySeconds > 0}"));
   assert.ok(page.includes("window.clearTimeout(timer)"));
   assert.ok(page.includes("Se já solicitou um link"));
+});
+
+ test("provider error never falls back to an unrelated session", () => {
+  assert.equal(hasRecoveryLinkError("", "#error_code=otp_expired"), true);
+  assert.equal(hasRecoveryLinkError("?error=access_denied", ""), true);
+  assert.equal(hasRecoveryLinkError("", "#token_hash=" + "a".repeat(64)), false);
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(page.indexOf("if (hasRecoveryLinkError(") < page.indexOf("const resolveSession"));
+  assert.ok(page.includes('if (!token && !supabase)'));
 });

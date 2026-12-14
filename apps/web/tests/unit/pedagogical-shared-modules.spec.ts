@@ -27,26 +27,35 @@ test("legacy admin academic projection derives from verified K12 membership, not
 });
 test("direct query-tab cannot re-open administrative slots",()=>{
  const tabs=src("components/aluno/DossierTabs.tsx");
- assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado"\]/);
+ assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado","frequencia","notas"\]/);
  assert.match(tabs,/slots\[visibleActive\]/);
  assert.match(src("components/aluno/DossierHeader.tsx"),/!pedagogical && <DossierAcoes/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/open&&<HistoricalDisciplineResultsPanel/);
 });
-test("shared academic overview does not mount operational preparation or query document jobs in pedagogical context",()=>{
+test("shared academic overview uses exact authority and bounded private readers, never mixed raw job tables",()=>{
  const page=src("app/secretaria/(portal-secretaria)/operacoes-academicas/page.tsx");
  assert.match(page,/K12_ADMIN_ROLE_GROUP.some/);
- assert.match(page,/selectedTipo=pedagogical\?"fechamento"/);
- assert.match(page,/pedagogical\|\|selectedTipo==="fechamento"\?Promise.resolve\(null\):documents/);
+ assert.match(page,/readInstitutionalAuthority\(s,escolaId,auth.user!.id\)/);
+ assert.match(page,/canAccessDirectorArea\(authority,"visao-academica"\)/);
+ assert.match(page,/const legacyReaders=\(\)=>/);
+ assert.match(page,/exactPedagogical\?await Promise.all/);
+ assert.match(page,/canClose&&selectedTipo!=="documentos"\?scopedClosure/);
+ assert.match(page,/canDocs&&selectedTipo!=="fechamento"\?scopedDocuments/);
+ assert.match(page,/klasse_pedagogical_closure_overview_v1/);
+ assert.match(page,/klasse_pedagogical_job_metadata_v1/);
+ assert.match(page,/!backend\?\.privacy\|\|!backend.documentJobsYear/);
  assert.match(page,/!pedagogical && <NextYearFlowCard/);
- assert.match(page,/filter\(action=>!pedagogical\|\|action.href!==docsHref\)/);
+ assert.match(page,/!exactPedagogical && <section/);
+ assert.match(page,/!exactPedagogical&&!failedRead&&total/);
+ assert.match(src("app/escola/[id]/direccao/page.tsx"),/<OperacoesAcademicasPage/);
 });
 test("pedagogical shell mounts only capability-gated academic search",()=>{
  const bar=src("components/layout/klasse/Topbar.tsx");
  assert.match(bar,/const searchMode = resolveTopbarSearchMode\(portal, academicSearch\);/);
  assert.match(bar,/showCommandCenter = searchMode !== "off"/);
  assert.match(bar,/academicOnly=\{searchMode === "academic"\}/);
- assert.match(bar,/\(portal === "operacoes" \|\| portal === "secretaria"\) \? createPortal/);
+ assert.match(bar,/searchMode === "academic" \|\| \(searchMode === "legacy"/);
 });
 test("historical read retains explicitly scoped school",()=>{
  assert.match(src("components/aluno/DossierHistoricoTransitadoSection.tsx"),/escola_id="\+encodeURIComponent\(escolaId\)/);
@@ -60,7 +69,7 @@ test("private academic search cannot open administrative context, reuse cache or
  assert.match(page,/readPedagogicalBackendContract\(db,escolaId,authority.userId\)/);
  assert.ok(page.includes("showStudent&&query.aluno!==undefined&&!studentId"));
  assert.ok(page.includes("showStudent ? !academicSearch ?"));
- assert.match(page,/<AlunoPerfilPage key=\{studentId\}/);
+ assert.match(page,/<BalcaoWorkspace key=\{studentId\} open academicOnly/);
  const hook=src("hooks/useGlobalSearch.ts");
  assert.match(hook,/if \(academicOnly\) return \["aluno"\]/);
  assert.match(hook,/academicOnly \? undefined : searchCache.get/);

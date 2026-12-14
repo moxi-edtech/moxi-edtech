@@ -92,8 +92,20 @@ for _ in range(2):
     assert status==200 and res["user_id"]==pu,status
 assert login(pe,pp)
 assert sql(f"select count(*) from public.alunos where id='{p}' and acesso_liberado and usuario_auth_id='{pu}' and profile_id='{pu}'")=="1"
+for operator_token in (secretary, financial_admin):
+    student=uid()
+    sql(f"insert into public.alunos(id,escola_id,numero_processo,nome) values('{student}','{a}','DLV{uuid.uuid4().hex[:12]}','Synthetic')")
+    status,rows=release(operator_token,a,[student],"print")
+    assert status==200 and len(rows)==1 and not rows[0]["enfileirado"],status
+    user,email,password,args=bind(student)
+    status,res=rpc("student_access_identity_v1",service,args,service)
+    assert status==200 and res["user_id"]==user,status
+    assert login(email,password)
+    assert sql(f"select count(*) from public.outbox_notificacoes where aluno_id='{student}'")=="0"
 assert release(secretary,a,[n],"print")[0]==200
-print("PASS print: exact scope, no outbox, GoTrue binding, real login, repeated binding")
+deny(release(foreign,a,[n],"print"))
+deny(release(professor,a,[n],"print"))
+print("PASS print: secretary + financial admin signed JWT, exact scope, no outbox, GoTrue binding, real login, repeated binding")
 
 # Concurrent independent signed sessions converge on one event and one notification.
 for channel,student in (("whatsapp",w),("email",e)):

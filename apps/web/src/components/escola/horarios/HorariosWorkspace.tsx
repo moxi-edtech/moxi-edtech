@@ -7,7 +7,7 @@ import { type TimetablePublicationState } from "@/lib/horarios/timetable-publica
 
 type Turma = {
   id: string; nome?: string | null; turma_nome?: string | null; turma_codigo?: string | null; turma_code?: string | null;
-  turno?: string | null; sala?: string | null; ano_letivo?: number | null;
+  turno?: string | null; sala?: string | null; ano_letivo?: number | null; curso_id?: string | null; classe_id?: string | null;
   classe?: {nome?: string | null} | null; curso?: {nome?: string | null} | null;
   horario_status?: TimetablePublicationState;
 };

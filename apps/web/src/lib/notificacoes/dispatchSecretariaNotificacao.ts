@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { buildSecretariaNotificacao, type SecretariaNotificacaoKey } from "./secretaria";
-import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { K12_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
 
 type SecretariaRecipient = {
@@ -67,8 +67,8 @@ export async function dispatchSecretariaNotificacao({
   actorRole = null,
   agrupamentoTTLHoras = 24,
 }: DispatchParams) {
-  const client = supabase ?? getSupabaseServerClient();
-  if (!client) {
+  const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
+  if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
     console.warn("[dispatchSecretariaNotificacao] Supabase client indisponível.");
     return { ok: false, reason: "client_unavailable" };
   }

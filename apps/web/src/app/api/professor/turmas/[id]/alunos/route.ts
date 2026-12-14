@@ -81,7 +81,7 @@ export async function GET(
       nome: row?.alunos?.nome ?? null,
     }));
 
-    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items) });
+    return NextResponse.json({ ok: true, context: academicContext, attendanceScope: { actorId: user.id, escolaId, professorId: hasAccess.professorId, anoLetivoId: academicContext.anoLetivoId }, turmaId, items: sortProfessorStudentRoster(items) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status });

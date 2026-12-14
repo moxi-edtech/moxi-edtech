@@ -170,7 +170,7 @@ test("Reconciliação Histórica preserva a autorização de leitura e a escrita
   const layout = src("app/escola/[id]/(portal)/operacoes/layout.tsx");
   const roles = src("lib/academico/authorize-balcao-academic-write.ts");
   assert.match(layout, /roleMatchesAllowedRoles\(papel, K12_OPERACOES_ROLE_GROUP, "k12"\)/);
-  assert.match(layout, /if \(!hasOperacoesAccess\) notFound\(\)/);
+  assert.match(layout, /if \(!hasOperacoesAccess\) \{\s*console\.warn\("OPERACOES_ENTRY_ROLE_DENIED"\);\s*notFound\(\);\s*\}/);
   assert.match(route, /resolveEscolaIdForUser\(supabase, user.id, requestedEscola\)/);
   assert.match(route, /const ReadRoles = \[\.\.\.BALCAO_HISTORIC_OPERATOR_ROLES, "secretaria_financeiro"\]/);
   assert.match(route, /requireRoleInSchool\(\{ supabase, escolaId, roles: \[\.\.\.ReadRoles\] \}\)/);

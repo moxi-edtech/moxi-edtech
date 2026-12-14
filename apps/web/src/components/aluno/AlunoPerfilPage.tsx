@@ -8,6 +8,8 @@ import { CurrentYearEnrollmentPanel } from "@/components/aluno/CurrentYearEnroll
 import { canConfirmarDesistencia } from "@/lib/matriculas/desistencia-permissions";
 import { DossierHeader } from "@/components/aluno/DossierHeader";
 import { BolsaIntegralCard } from "@/components/aluno/BolsaIntegralCard";
+import { DossierAcademicResults } from "@/components/aluno/DossierAcademicResults";
+import { readAcademicResultsAccess } from "@/lib/aluno/academic-results.server";
 import { DossierTabs } from "@/components/aluno/DossierTabs";
 import {
   DossierDocumentosSection,
@@ -57,6 +59,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
   });
   if (!loaded) return <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">Ficha temporariamente indisponível. Actualize a página para tentar novamente.</div>;
   const { aluno, servicos } = loaded;
+  const gradesAccess=await readAcademicResultsAccess(supabase,resolvedEscolaId,user.id);
   const canEditHistoricoTransitado = !privateProjection && (role === "admin" || role === "secretaria");
   const canEditNome = !pedagogical && canCorrigirNomeAluno(member?.papel) && aluno.perfil.escola_id === resolvedEscolaId;
   const canManageDesistencia = !pedagogical && canConfirmarDesistencia(member?.papel)
@@ -103,6 +106,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
           slotHistorico={<DossierHistoricoSection privateProjection={privateProjection} academicYears={"academicYears" in loaded ? loaded.academicYears : undefined} aluno={aluno} alunoId={alunoId} role={role} escolaId={resolvedEscolaId} />}
           slotHistoricoTransitado={privateProjection?null:<DossierHistoricoTransitadoSection alunoId={alunoId} escolaId={pedagogical?resolvedEscolaId:undefined} canEdit={canEditHistoricoTransitado} />}
           slotDocumentos={pedagogical?null:<DossierDocumentosSection alunoId={alunoId} />}
+          slotNotas={gradesAccess?<DossierAcademicResults key={resolvedEscolaId+":"+alunoId+":"+(selectedYear??"active")} aluno={aluno} escolaId={resolvedEscolaId} selectedYear={selectedYear} context={gradesAccess==="pedagogical"?"academic":"staff"}/>:null}
         />
         {role === "secretaria" && !workspace && (
           <div className="bg-card rounded-2xl border border-border shadow-sm p-6">

@@ -189,7 +189,7 @@ test("Professor and secretaria routes use central resolver and do not read the u
   assert.match(professor, /resolveCalendarOfferingIdsForCourses/);
   assert.match(professor, /readScopedAcademicCalendarEvents/);
   assert.doesNotMatch(professor, /vw_eventos_escola_unificados/);
-  assert.match(secretaria, /requireRoleInSchool/);
+  assert.match(secretaria, /authorizePedagogicalOperation/);
   assert.match(secretaria, /staffOverview: !selectedCourseId/);
   assert.match(secretaria, /resolveCalendarOfferingForCourse/);
   assert.match(secretaria, /curso_nome:/);

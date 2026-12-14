@@ -37,10 +37,11 @@ export function todayInLuanda() {
  * Contadores operacionais partilhados pela faixa de pendências e pelos modais.
  * Uma só fonte de polling: quem consome o hook não repete os pedidos.
  */
-export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyReopen?: boolean; escolaId?: string } = {}) {
+export function useOperacoesPendencias({ onlyReopen = false, escolaId, academicOnly = false, academicPanels }: { onlyReopen?: boolean; escolaId?: string; academicOnly?: boolean; academicPanels?: {planos:boolean;reabertura:boolean;aulas?:boolean} } = {}) {
   const shared = useSharedAcademicActions();
   const managed = Boolean(shared?.managed);
-  const matchesSchool = Boolean(escolaId && (shared?.school === escolaId || shared?.counts?.escolaId === escolaId));
+  const wantsLessons = !academicOnly || academicPanels?.aulas !== false;
+  const matchesSchool = Boolean(escolaId && (academicOnly ? shared?.counts?.escolaId === escolaId && shared?.counts?.userId === shared?.userId : shared?.school === escolaId || shared?.counts?.escolaId === escolaId));
   const academic = matchesSchool ? shared?.counts : null;
   const [summary, setSummary] = useState<OperacoesPendencias>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -54,7 +55,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
   const retryAfter = useRef(0);
 
   const load = useCallback(async (silent = false, manual = false) => {
-    if (managed && onlyReopen) return;
+    if ((academicOnly && (!managed || !wantsLessons)) || (managed && onlyReopen)) return;
     const now = Date.now();
     if (inFlight.current || document.visibilityState !== "visible" || !navigator.onLine || (manual ? now < manualAfter.current : now < retryAfter.current)) return;
     manualAfter.current = now + 15_000;
@@ -64,7 +65,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
     if (!silent) setRefreshing(true);
     try {
       if (onlyReopen) {
-        const response = await fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`, { cache: "no-store", signal: controller.signal });
         if (inFlight.current !== controller) return;
         if (response.status === 403 || response.status === 401) {
           retryAfter.current = Date.now() + 300_000;
@@ -96,7 +97,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         return payload;
       };
       if (managed) {
-        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}`);
+        const aulas = await read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`);
         if (inFlight.current !== controller || controller.signal.aborted) return;
         const counts = aulas.summary ?? {};
         setSummary({ ...EMPTY, aulasAguardando: counts.aguardando_confirmacao ?? 0,
@@ -108,9 +109,9 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         return;
       }
       const [aulas, planos, reaberturas] = await Promise.allSettled([
-        read<AulaResponse>(`/api/secretaria/aulas?data=${date}`),
-        read<CountResponse>("/api/secretaria/planos-aula"),
-        read<CountResponse>("/api/secretaria/notas/reabertura"),
+        read<AulaResponse>(`/api/secretaria/aulas?data=${date}&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
+        read<CountResponse>(`/api/secretaria/planos-aula?pending=1&summary=1${escolaId ? "&school="+encodeURIComponent(escolaId) : ""}`),
+        read<CountResponse>(`/api/secretaria/notas/reabertura?summary=1${escolaId?"&escolaId="+encodeURIComponent(escolaId):""}`),
       ]);
       if (inFlight.current !== controller) return;
       const results = [aulas, planos, reaberturas];
@@ -131,7 +132,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         aulasAguardando: aulaSummary.aguardando_confirmacao ?? 0,
         aulasAndamento: aulaSummary.em_andamento ?? 0,
         relatoriosRecebidos: aulaSummary.finalizada ?? 0,
-        planosRevisao: planos.status === "fulfilled" ? planos.value.items?.length ?? 0 : 0,
+        planosRevisao: planos.status === "fulfilled" ? planos.value.total ?? planos.value.items?.length ?? 0 : 0,
         reaberturasNotas: reaberturas.status === "fulfilled" ? reaberturas.value.total ?? reaberturas.value.items?.length ?? 0 : 0,
       });
       setAvailable(valid);
@@ -159,7 +160,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
         setRefreshing(false);
       }
     }
-  }, [onlyReopen, managed]);
+  }, [onlyReopen, managed, academicOnly, wantsLessons, escolaId]);
 
   useEffect(() => {
     failures.current = 0;
@@ -170,7 +171,7 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
     setError(null);
     setLoading(true);
     setAuthorized(true);
-    if (managed && onlyReopen) return;
+    if ((academicOnly && (!managed || !wantsLessons)) || (managed && onlyReopen)) return;
     const onVisible = () => { if (document.visibilityState === "visible") void load(true); };
     document.addEventListener("visibilitychange", onVisible);
     void load();
@@ -185,7 +186,18 @@ export function useOperacoesPendencias({ onlyReopen = false, escolaId }: { onlyR
       inFlight.current = null;
       current?.abort();
     };
-  }, [load, managed, onlyReopen]);
+  }, [load, managed, onlyReopen, academicOnly, wantsLessons]);
+
+  if (academicOnly) {
+    const expected=(["planos","reabertura"] as const).filter(key=>academicPanels?.[key]!==false);
+    const visible=expected.filter(key=>academic?.[key]!=null);
+    return {
+      summary:{...(wantsLessons?summary:EMPTY),planosRevisao:academic?.planos??0,reaberturasNotas:academic?.reabertura??0},
+      available:[...(wantsLessons?available:[]),...visible],authorized:!shared?.forbidden,loading:Boolean(shared?.loading)||(wantsLessons&&managed&&loading),refreshing:wantsLessons&&refreshing,
+      error:!shared?.loading&&expected.some(key=>academic?.[key]==null)?"Não foi possível atualizar os pedidos académicos.":wantsLessons?error:null,
+      refresh:()=>{shared?.refresh();if(wantsLessons)void load(false,true);},
+    };
+  }
 
   if (managed) {
     const visible = [...(onlyReopen ? [] : available)];

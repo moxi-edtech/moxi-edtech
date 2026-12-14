@@ -42,6 +42,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         id:j.id,tipo:j.tipo,documento_tipo:j.documento_tipo,ano_letivo_id:j.ano_letivo_id,
         periodo_letivo_id:j.periodo_letivo_id,status:j.status,total_turmas:j.total_turmas,
         processed:j.processed,success_count:j.success_count,failed_count:j.failed_count,created_at:j.created_at,updated_at:j.updated_at,
+        download_url:j.download_available===true?`/api/secretaria/documentos-oficiais/lote/${j.id}/download`:null,
         itens:j.itens.map((i:any)=>({id:i.id,turma_id:i.turma_id,status:i.status,retry_count:i.retry_count,updated_at:i.updated_at})),
       },page:{offset,limit:50,nextOffset:data.page.nextOffset}},{headers:{"Cache-Control":"private, no-store"}});
     }
