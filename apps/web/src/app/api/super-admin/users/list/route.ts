@@ -19,6 +19,9 @@ type UsuarioItem = {
   last_access: string | null
   last_access_ip: string | null
   last_access_location: string | null
+  ativo?: boolean
+  manageable?: boolean
+  status?: 'activo' | 'suspenso'
 }
 
 type AuthListResponse = {
@@ -53,6 +56,13 @@ export async function GET(request: Request) {
 
     if (authError || !isSuperAdmin) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
+    }
+
+    // The canonical directory includes suspended staff, who no longer have a
+    // school membership or a staff profile role. Never infer state from last login.
+    const {data:staffRows,error:staffError}=await (s as any).rpc('global_staff_lifecycle_directory_v1',{p_user:null})
+    if(staffError||!Array.isArray(staffRows)) {
+      return NextResponse.json({ok:false,error:'Não foi possível confirmar o estado dos funcionários.'},{status:503})
     }
 
     // Papéis globais que podem aparecer na lista (sem alunos/formandos)
@@ -266,7 +276,19 @@ export async function GET(request: Request) {
       })
     }
 
-    return NextResponse.json({ ok: true, items })
+    // Override the legacy projection by exact UUID, including the saved
+    // institution and role for suspended staff.
+    const byId = new Map(items.map(item => [item.id, item]))
+    for(const row of staffRows) {
+      const prior=byId.get(String(row.user_id))
+      byId.set(String(row.user_id),{
+        id:String(row.user_id),nome:row.nome??null,email:String(row.email??''),telefone:row.telefone??null,
+        role:String(row.papel),escola_id:String(row.school_id),escola_nome:row.school_name??null,papel_escola:String(row.papel),
+        ativo:row.active===true,manageable:row.manageable===true,status:row.active===true?'activo':'suspenso',
+        last_access:row.last_access??prior?.last_access??null,last_access_ip:prior?.last_access_ip??null,last_access_location:prior?.last_access_location??null,
+      })
+    }
+    return NextResponse.json({ ok: true, items:Array.from(byId.values()).sort((a,b)=>(a.nome??'').localeCompare(b.nome??'','pt')||a.id.localeCompare(b.id)) },{headers:{'Cache-Control':'private, no-store'}})
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
