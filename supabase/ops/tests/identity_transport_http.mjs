@@ -53,6 +53,15 @@ async function role(u,role){return ok(await rpc("user_has_role_in_school",u.toke
 assert.equal(await role(teacher,"professor"),true);
 assert.equal(await role(composite,"professor"),true);
 assert.equal(await role(composite,"secretaria"),true);
+// This is the actual backend context consumed by authz.ts and portalAccess.ts.
+async function contextRole(u,role){
+ const ctx=ok(await rpc("klasse_institutional_membership_context",u.token,{p_school:school,p_context_only:true,p_roles:[role]}),"backend role decision");
+ assert.equal(ctx.user_id,u.id);assert.equal(ctx.school_id,school);
+ return ctx.role_allowed;
+}
+assert.equal(await contextRole(teacher,"professor"),true);
+assert.equal(await contextRole(composite,"professor"),true);
+assert.equal(await contextRole(composite,"secretaria"),true);
 
 // Use the real Storage service, not SELECT storage.objects as a substitute.
 for(const bucket of ["identity-test-private","fichas-inscricao"]){
@@ -111,6 +120,9 @@ try{
  assert.equal(await role(teacher,"professor"),false);
  assert.equal(await role(composite,"professor"),false);
  assert.equal(await role(composite,"secretaria"),true);
+ assert.equal(await contextRole(teacher,"professor"),false);
+ assert.equal(await contextRole(composite,"professor"),false);
+ assert.equal(await contextRole(composite,"secretaria"),true);
  for(const u of [teacher,composite])assert.equal(ok(await rpc("klasse_auth_session_live",u.token,{}),"same session"),true);
  assert.deepEqual(ok(await http("/rest/v1/aulas?escola_id=eq."+school,teacher.token),"suspended REST"),[]);
  assert(ok(await http("/rest/v1/aulas?escola_id=eq."+school,composite.token),"secretaria REST").length>0);
@@ -136,6 +148,7 @@ try{
  const next=ok(await rpc("klasse_identity_teaching_change",manager.token,restored),"reactivate teaching");
  assert.notEqual(next,teacherGrant);
  assert.equal(await role(teacher,"professor"),true);
+ assert.equal(await contextRole(teacher,"professor"),true);
  assert.equal(ok(await http(teacherObject,teacher.token),"reactivated download"),"synthetic-document");
  lesson=emit("aulas");
  await wait(()=>channels.slice(0,3).every(c=>c.events.has(lesson)),20000,"reactivation on original socket");
