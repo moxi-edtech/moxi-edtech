@@ -39,7 +39,7 @@ BEGIN
    recorded:=recorded+1; sum_grade:=sum_grade+note_value*w; sum_weight:=sum_weight+w;
  END LOOP;
  RETURN jsonb_build_object('notes',selected,'expected',total,'recorded',recorded,
-   'missing',total-recorded,'score',CASE WHEN recorded=total THEN round(sum_grade/nullif(sum_weight,0),0) END);
+   'missing',total-recorded,'score',CASE WHEN recorded=total THEN CASE WHEN p_term=3 AND p_formula->>'raa_profile'='exam_class' THEN sum_grade/nullif(sum_weight,0) ELSE round(sum_grade/nullif(sum_weight,0),0) END END);
 END $$;
 REVOKE ALL ON FUNCTION internal.raa_general_period_summary_v1(jsonb,integer,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 

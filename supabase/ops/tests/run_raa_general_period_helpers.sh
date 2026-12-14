@@ -22,6 +22,7 @@ root = Path(sys.argv[1])
 for file, name in [
     ("raa_general_period_contract_v1.sql", "raa_general_period_components_v1"),
     ("raa_general_period_readers_v1.sql", "raa_general_period_summary_v1"),
+    ("raa_general_period_document_rows_v1.sql", "raa_general_final_score_v1"),
 ]:
     text = (root/"supabase"/"migration_candidates"/file).read_text()
     start = text.index("CREATE FUNCTION internal."+name+"(")
@@ -30,4 +31,5 @@ for file, name in [
 PY
 psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "$root/supabase/ops/tests/raa_general_period_components_v1.sql"
 psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "$root/supabase/ops/tests/raa_general_period_summary_v1.sql"
+psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "$root/supabase/ops/tests/raa_general_period_final_v1.sql"
 echo RAA_GENERAL_PERIOD_HELPERS_PASSED

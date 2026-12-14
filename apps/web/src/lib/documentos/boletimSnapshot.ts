@@ -14,12 +14,13 @@ export async function buildBoletimSnapshot(params: {
 }) {
   const { supabase, escolaId, turmaId, matriculaId, baseSnapshot, hashValidacao } = params;
 
-  const { data: turmaDisciplinas } = await supabase
+  const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
     .select("id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo(nome))")
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId);
 
+  if (turmaDisciplinasError) throw turmaDisciplinasError;
   const tdMap = new Map<string, { nome: string; conta: boolean; disciplina_id: string | null }>();
   for (const td of turmaDisciplinas || []) {
     tdMap.set(td.id, {
@@ -29,22 +30,24 @@ export async function buildBoletimSnapshot(params: {
     });
   }
 
-  const { data: boletimRows } = await supabase
+  const { data: boletimRows, error: boletimError } = await supabase
     .from("vw_boletim_por_matricula")
-    .select("turma_disciplina_id, trimestre, nota_final")
+    .select("disciplina_id, trimestre, nota_final")
     .eq("escola_id", escolaId)
-    .eq("matricula_id", matriculaId);
+    .eq("matricula_id", matriculaId)
+    .eq("turma_id", turmaId);
+  if (boletimError) throw boletimError;
 
   const notasByDisciplina = new Map<string, { t1?: number | null; t2?: number | null; t3?: number | null }>();
   for (const rowNota of boletimRows || []) {
-    const td = tdMap.get(rowNota.turma_disciplina_id);
-    if (!td?.disciplina_id) continue;
-    const current = notasByDisciplina.get(td.disciplina_id) ?? {};
+    const disciplinaId = rowNota.disciplina_id;
+    if (typeof disciplinaId !== "string") continue;
+    const current = notasByDisciplina.get(disciplinaId) ?? {};
     const tri = Number(rowNota.trimestre);
     if (tri === 1) current.t1 = toNumber(rowNota.nota_final);
     if (tri === 2) current.t2 = toNumber(rowNota.nota_final);
     if (tri === 3) current.t3 = toNumber(rowNota.nota_final);
-    notasByDisciplina.set(td.disciplina_id, current);
+    notasByDisciplina.set(disciplinaId, current);
   }
 
   const disciplinas = Array.from(tdMap.values()).map((disc) => {

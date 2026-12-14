@@ -15,6 +15,8 @@ BEGIN
   PERFORM internal.raa_general_period_summary_v1(f,2,'{"MAC":12,"PT":14,"NPT":16}');
   RAISE EXCEPTION 'RAA_ALIAS_CONFLICT_ACCEPTED';
  EXCEPTION WHEN check_violation THEN NULL; END;
+ r:=internal.raa_general_period_summary_v1(f,3,'{"MAC":12.4}');
+ IF (r->>'score')::numeric IS DISTINCT FROM 12.4 THEN RAISE EXCEPTION 'RAA_MAC3_PREMATURE_ROUNDING'; END IF;
  IF internal.raa_general_period_summary_v1('{}',1,'{"MAC":12}') IS NOT NULL THEN RAISE EXCEPTION 'RAA_LEGACY_CHANGED'; END IF;
  IF internal.raa_general_period_summary_v1(f,NULL,NULL) IS NOT NULL THEN RAISE EXCEPTION 'RAA_ABSENT_INSTRUMENT_INVENTED'; END IF;
 END $test$;
