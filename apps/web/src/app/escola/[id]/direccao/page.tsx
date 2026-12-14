@@ -69,6 +69,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const calendarSettingsAllowed=await canUsePedagogicalCalendarSettings(db,authority,escolaId);
   const availableAreas=new Set<DirectorArea>(calendarSettingsAllowed?["configuracao-calendario"]:[]);
   const archiveAllowed=await canUsePedagogicalArchive(db,authority,escolaId);
+  if(courseInstallAllowed)availableAreas.add("oferta");
   if(archiveAllowed)availableAreas.add("arquivo");
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
@@ -81,6 +82,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const studentState=academicAlunoListState(query);
   if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
   if(query.area==="configuracao-calendario"&&!calendarSettingsAllowed)notFound();
+  if(query.area==="oferta"&&!courseInstallAllowed)notFound();
+  if(query.area==="classes"&&!exactPedagogical)notFound();
   if(query.area==="arquivo"&&!archiveAllowed)notFound();
   const canReview=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("exams.review")&&authority.capabilities.includes("exams.approve");
   const showExams=query.area==="provas";
@@ -107,6 +110,15 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
+  const classYear = query.area==="classes" && classDetailId
+    ? await db.from("anos_letivos").select("id").eq("escola_id",escolaId)
+        .eq("ativo",true).is("arquivado_em",null).limit(2).maybeSingle()
+    : null;
+  const publishedClass = classDetailId && classYear?.data && !classYear.error
+    ? await db.from("curso_curriculos").select("id,curso_id,ano_letivo_id")
+        .eq("escola_id",escolaId).eq("classe_id",classDetailId)
+        .eq("ano_letivo_id",classYear.data.id).eq("status","published").maybeSingle()
+    : null;
   const rosterPage=typeof query.turma_page==="string"&&/^\d{1,3}$/.test(query.turma_page)?Math.min(500,Math.max(1,Number(query.turma_page))):1;
   const rosterPaged=showClasses||showTimetables;
   const rosterSize=rosterPaged?20:200;
@@ -201,7 +213,13 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
-        :query.area==="classes"?classDetailId?<ClasseDetailClient classeId={classDetailId}/>:<ClassesListClient/>
+        :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>
+        :query.area==="classes"?classDetailId?<div className="space-y-3">
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline" href={pedagogicalActiveHref(escolaId,"classes")}>Voltar às classes</Link>
+          {publishedClass?.data?.curso_id && !publishedClass.error && classYear?.data
+            ? <ClasseDetailClient key={escolaId+":"+classDetailId+":"+publishedClass.data.id} classeId={classDetailId} published={{school:escolaId,course:publishedClass.data.curso_id,year:classYear.data.id,curriculum:publishedClass.data.id}}/>
+            : <p role="status">{!publishedClass||publishedClass.error?"Não foi possível confirmar o currículo da classe.":"Sem currículo publicado disponível para esta classe no ano activo."}</p>}
+        </div>:<ClassesListClient operations editHref={canManage&&canUsePedagogicalClassDefinitions(authority)?pedagogicalActiveHref(escolaId,"curriculo"):undefined}/>
         :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId+":"+(canManage?"manage":"install")} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={courseInstallAllowed} installationOnly={!canManage} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>
@@ -230,3 +248,4 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     </div>
   </AppShell>;
 }
+

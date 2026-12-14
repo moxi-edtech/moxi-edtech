@@ -254,6 +254,19 @@ test('the proposed institutional bundle covers every current academic dashboard 
   const nav=routes.pedagogicalNavigation(a,school,actor,true);
   assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
   assert.equal(routes.directorRouteAlias('/operacoes/turmas?status=pendente','diretor_pedagogico'),'turmas');
+  const offer='/operacoes/configuracoes/estrutura';
+  assert.equal(routes.directorRouteAlias(offer,'diretor_pedagogico'),'oferta');
+  assert.equal(routes.directorRouteAlias(offer+'/admin','diretor_pedagogico'),null);
+  assert.equal(routes.directorRouteAlias(offer,'diretor'),null);
+  assert.equal(routes.pedagogicalActiveHref(school,'oferta'),'/escola/'+school+offer);
+  const hasOffer=items=>items.flatMap(x=>x.children??[]).some(x=>x.href.endsWith(offer));
+  assert.equal(hasOffer(nav),false);
+  const installer={...a,capabilities:[...new Set([...a.capabilities,'classes.create','classes.edit'])]};
+  assert.equal(hasOffer(routes.pedagogicalNavigation(installer,school,actor,true,new Set(['oferta']))),true);
+  for(const cap of ['classes.read','classes.create','classes.edit','curriculum.read','curriculum.manage']){
+    const restricted={...installer,capabilities:installer.capabilities.filter(x=>x!==cap)};
+    assert.equal(hasOffer(routes.pedagogicalNavigation(restricted,school,actor,true,new Set(['oferta']))),false,cap);
+  }
   assert.equal(routes.directorRouteAlias('/operacoes/classes','diretor_pedagogico'),'classes');
   assert.equal(routes.directorRouteAlias('/operacoes/classes/550e8400-e29b-41d4-a716-446655440000','diretor_pedagogico'),'classes');
   assert.equal(routes.directorRouteAlias('/operacoes/classes/not-a-uuid','diretor_pedagogico'),null);
@@ -1049,3 +1062,4 @@ test('all staff dossiers use the shared results and the student portal reuses pr
  assert.match(portal,/avaliacoes: locked \? \[\] : subject.avaliacoes/);
  assert.doesNotMatch(portal,/api\/secretaria|context:"staff"/);
 });
+

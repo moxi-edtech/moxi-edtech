@@ -1055,7 +1055,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     return (
       <ConfigSystemShell
         escolaId={escolaId ?? ""}
-        title="Turmas e currículo"
+        title={installationOnly ? "Oferta formativa" : "Turmas e currículo"}
         subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
         menuItems={menuItems}
         showInternalMenu={false}
@@ -1081,7 +1081,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   return (
     <ConfigSystemShell
       escolaId={escolaId ?? ""}
-      title="Turmas e currículo"
+      title={installationOnly ? "Oferta formativa" : "Turmas e currículo"}
       subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
       menuItems={menuItems}
       showInternalMenu={false}
@@ -1159,7 +1159,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             </button>
           </div>
         )}
-        {installationOnly&&<p className="text-sm text-muted-foreground">Instalação de novos cursos em rascunho. A edição e publicação do currículo permanecem indisponíveis neste âmbito.</p>}
+        {installationOnly&&<p className="text-sm text-muted-foreground">Os novos cursos são guardados em rascunho.</p>}
         {loadError?<div role="alert" className="rounded-xl border border-border p-4 text-sm"><p>{loadError}</p><button type="button" className="mt-2 min-h-11 underline" onClick={()=>void loadData()}>Tentar novamente</button></div>:loading ? (
           <CoursesSettingsSkeleton />
         ) : cursos.length === 0 ? (
@@ -1709,3 +1709,4 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     </ConfigSystemShell>
   );
 }
+

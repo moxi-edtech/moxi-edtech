@@ -27,7 +27,7 @@ Marcar cada item somente com SHA, contrato instalado, ambiente, teste e resultad
 ### P0 — congelar o inventário e a verdade operacional
 - [ ] P0.1 Confirmar SHA servido e deployment Cloudflare, catálogos de homologação/produção, gates por escola, perfis e RPCs efectivamente instalados. Registar versão/owner/ACL/policies/grants/hash dos corpos e dependências; comparar com main. Identificar candidatos já instalados e supersedidos. Não reaplicar.
 - [ ] P0.2 Construir inventário de cada href, botão, modal, acção, leitor, escritor e capability da DG. Usar `sidebarNav.ts`, `director-routes.ts`, `direccao/page.tsx`, layouts e consumidores. Classificar académico, misto ou reservado; não deixar destinos sem classificação. Mapear query params, deep links, back/forward, escopo de escola/polo/ano e estados. Conservar condicionais sazonais da virada.
-  - Evidência parcial em `2d9b3781e262f4eb6af6ce876b48417196f19e33`: varredura estática de 68 hrefs no menu `operacoes`; `/operacoes/classes` e detalhe UUID passaram a ser suportados. O mapa ainda contém destinos académicos M02 e M04–M09 sem alias DP, além de rotas mistas/reservadas que exigem classificação.
+  - Evidência parcial em `2d9b3781e262f4eb6af6ce876b48417196f19e33`: varredura estática de 68 hrefs no menu `operacoes`; `/operacoes/classes` e detalhe UUID passaram a ser suportados. Ver inventário na secção 7 para o incremento seguinte.
 - [ ] P0.3 Obter sessões reais de teste DG/DP e actor negativo em homologação isolada (duas escolas, dois polos, dados sintéticos com turma, docentes, alunos, notas e períodos). Sem credenciais no repo, sem criar dados fictícios em produção; se não existir ambiente/actor autorizado, registar bloqueio explícito, não marcar H.
 
 ### P1 — experiência visual e navegação
@@ -69,14 +69,14 @@ Caminhos abaixo relativos a `/escola/[id]`, conforme DG em `sidebarNav.ts` e `di
 | ID | Destino DG | Lacuna/aceitação |
 |---|---|---|
 | M01 | /operacoes/classes | Alias, lista e detalhe agora reutilizam `ClassesListClient` e `ClasseDetailClient`; edição/criação estrutural, CAS, ano/polo e homologação ainda não estão fechados. |
-| M02 | /operacoes/configuracoes/estrutura | Oferta formativa sem alias autónomo; já há instalação parcial no workspace curricular. Reutilizar catálogo oficial, associação MED/oferta atómica, rascunho e publicação/geração separadas. Confirmar flags e cobertura de todos os polos. |
+| M02 | /operacoes/configuracoes/estrutura | Alias autónomo condicionado por canUsePedagogicalCourseInstallScope e competências. Instalação em rascunho no workspace curricular. Reutilizar catálogo oficial, associação MED/oferta atómica, rascunho e publicação/geração separadas. Confirmar flags e cobertura de todos os polos. |
 | M03 | /operacoes/academico/arquivo | Alias existe com gate de disponibilidade. Validar arquivo inteiro, ano e consulta/download autenticado; reconciliar deep links e referências. |
 | M04 | /operacoes/academico/reconciliacao-historica | Sem alias DP; distinguir consulta, correcção autorizada e decisão excepcional. Preservar snapshots, resultados oficiais e auditoria. |
 | M05 | /operacoes/academico/reclassificacao-finalistas | Sem alias; critérios MED, comparação antes/depois, guard anual e autorizações. Não recalcular nem sobrepor resultados encerrados sem operação formal. |
 | M06 | /operacoes/academico/pendencias-pos-virada | Sem alias; expor pendências académicas reais quando ano anterior aplicável; resolver através de escritor existente, sem carregar pendências financeiras. |
 | M07 | /admin/operacoes-academicas/wizard | Virada do ano sem alias; mostrar apenas quando elegível, simular/pré-validar e executar cadeia académica autorizada. Etapas administrativas/financeiras ou decisão final reservada, se exigida pelo domínio, separadas e identificadas. |
 | M08 | /operacoes/documentos | Emissão de declarações sem alias DP; separar declarações estritamente académicas de financeiras/contratuais; condições, numeração, PDF e auditoria existentes. Não contornar bloqueio de propinas aplicável nem liberar dados de cobrança. |
-| M09 | /operacoes/relatorios/mensal-escolar | Sem alias; projecção académica de relatório, mesma UX e exportação autorizada. |
+| M09 | /operacoes/relatorios/mensal-escolar | O destino actual é financeiro. Identificar campos de interesse académico antes de desenhar uma projecção. |
 | M10 | /operacoes/turmas/preparar e /operacoes/turmas/ocupacao | Alias e componentes existem; preparar próximo ano, pendentes, lista e ocupação: verificar instalação dos leitores/escritores, filtros, publicação e concorrência. |
 | M11 | Integração de dados / exportações / configurações mistas / comunicações | Auditar todas as operações académicas (ex. histórico/pautas, exportações), separar as administrativas e financeiras. Documentar decisão de cada submenu; não ampliar escopo para obter paridade aparente. |
 
@@ -126,3 +126,97 @@ Estes gates são verdadeiros no catálogo actual; ainda precisam de prova funcio
 |---|---|---|---|---|---|
 | BASE | eae9db4b4 | main + catálogos prod/homologação + Cloudflare | #667/#676 merged; 9/12 gates por escola; `app.klasse.ao` servido pelo Worker em `eae9db4`; RPC de catálogo idêntica nas duas bases | C parcial | inventário integral de artefactos/permissões e sessões JWT reais |
 | M01 | 2d9b3781e · `director-routes.ts`, `direccao/page.tsx`, `middleware.ts` | PR #678, produção intocada | Lista/detalhe Classes via leitores canónicos; capabilities exactas e UUID; 10/10 workflows success no SHA; p95 alvo de grelha <300ms, não medido em homologação | C parcial | editor/criação/CAS, anos/polos, teste JWT real e comparação de ecrãs |
+
+## 7. Inventário de navegação da PR #678
+
+Base `a887ac737`. Em `apps/web/src/lib/sidebarNav.ts`, linhas 59–228, há 80 referências e 68 destinos distintos após remover repetições de grupo e filho. O prefixo é `/escola/[escolaId]`. A última coluna identifica a área de `director-routes.ts` ou a fronteira que continua fechada. A classificação é estática e não atribui H, P ou X. Botões internos, modais, exportações e permissões efectivas continuam em P0.2.
+
+| Destino | Âmbito | Área ou decisão |
+|---|---|---|
+| `/operacoes/dashboard` | Misto | Dashboard académico em /admin/dashboard |
+| `/operacoes/alunos` | Académico | alunos |
+| `/operacoes/admissoes` | Misto | Secretaria · matrícula e cobrança |
+| `/operacoes/admissoes/nova` | Misto | Secretaria · matrícula e cobrança |
+| `/operacoes/rematricula` | Misto | Secretaria · matrícula e cobrança |
+| `/operacoes/rematricula/janelas` | Misto | Secretaria · matrícula e cobrança |
+| `/operacoes/rematricula/reconciliacao` | Misto | Secretaria · matrícula e cobrança |
+| `/operacoes/turmas` | Académico | turmas |
+| `/operacoes/turmas/preparar` | Académico | preparar-turmas |
+| `/operacoes/turmas?status=pendente` | Académico | turmas |
+| `/operacoes/turmas/ocupacao` | Académico | ocupacao |
+| `/operacoes/classes` | Académico | classes |
+| `/operacoes/professores` | Académico | professores |
+| `/operacoes/funcionarios` | Reservado | Administração |
+| `/operacoes/acesso-alunos` | Reservado | Administração |
+| `/operacoes/academico` | Académico | visao-academica |
+| `/operacoes/notas` | Académico | notas |
+| `/operacoes/academico/arquivo` | Académico | arquivo |
+| `/operacoes/academico/calendario-avaliacoes` | Académico | calendario-avaliacoes |
+| `/operacoes/academico/pendencias-pos-virada` | Misto | M06 |
+| `/operacoes/academico/reconciliacao-historica` | Académico | M04 |
+| `/operacoes/academico/reclassificacao-finalistas` | Académico | M05 |
+| `/operacoes/academico/fechamento-academico` | Académico | fechos |
+| `/operacoes/academico/fechamento-academico/cockpit` | Académico | fechos-cockpit |
+| `/operacoes/academico/sanidade` | Académico | fechos-sanidade |
+| `/operacoes/calendario` | Académico | calendario |
+| `/operacoes/horarios/quadro` | Académico | horarios |
+| `/operacoes/documentos` | Misto | M08 |
+| `/operacoes/documentos-oficiais` | Académico | documentos |
+| `/operacoes/provas` | Académico | provas |
+| `/operacoes/fecho-diario` | Reservado | Financeiro |
+| `/operacoes/financeiro` | Reservado | Financeiro |
+| `/operacoes/radar` | Reservado | Financeiro |
+| `/operacoes/financeiro/recebimentos` | Reservado | Financeiro |
+| `/operacoes/financeiro/conciliacao` | Reservado | Financeiro |
+| `/operacoes/financeiro/cobrancas` | Reservado | Financeiro |
+| `/operacoes/financeiro/tabelas-mensalidade` | Reservado | Financeiro |
+| `/operacoes/financeiro/fiscal` | Reservado | Financeiro |
+| `/operacoes/financeiro/relatorios` | Reservado | Financeiro |
+| `/operacoes/comunicacao/sms` | Reservado | Administração |
+| `/operacoes/avisos` | Misto | M11 · sem projecção isolada |
+| `/operacoes/alertas` | Misto | M11 · sem projecção isolada |
+| `/operacoes/avisos/novo` | Misto | M11 · sem projecção isolada |
+| `/operacoes/comunicacao` | Misto | M11 · sem projecção isolada |
+| `/operacoes/comunicacao/whatsapp` | Reservado | Administração |
+| `/operacoes/configuracoes/comunicacao` | Reservado | Administração |
+| `/operacoes/relatorios` | Reservado | Administração |
+| `/operacoes/relatorios/mapa-aproveitamento` | Académico | relatorios |
+| `/operacoes/relatorios/mensal-escolar` | Financeiro | M09 |
+| `/operacoes/relatorios/propinas` | Reservado | Financeiro |
+| `/operacoes/importacoes` | Misto | M11 · sem projecção isolada |
+| `/operacoes/migracao/alunos` | Misto | M11 · sem projecção isolada |
+| `/operacoes/migracao/historico` | Misto | M11 · sem projecção isolada |
+| `/operacoes/migracao/pautas` | Misto | M11 · sem projecção isolada |
+| `/operacoes/exportacoes` | Misto | M11 · sem projecção isolada |
+| `/operacoes/configuracoes` | Misto | M11 · sem projecção isolada |
+| `/operacoes/configuracoes/estrutura` | Académico | oferta |
+| `/operacoes/configuracoes/identidade` | Reservado | Administração |
+| `/operacoes/configuracoes/calendario` | Académico | configuracao-calendario |
+| `/operacoes/configuracoes/avaliacao` | Académico | avaliacao |
+| `/operacoes/configuracoes/turmas` | Académico | curriculo |
+| `/operacoes/configuracoes/financeiro` | Reservado | Financeiro |
+| `/operacoes/configuracoes/assinatura` | Reservado | Administração |
+| `/operacoes/configuracoes/fluxos` | Misto | M11 · sem projecção isolada |
+| `/operacoes/configuracoes/excecoes` | Misto | M11 · sem projecção isolada |
+| `/operacoes/configuracoes/sistema` | Reservado | Administração |
+| `/operacoes/configuracoes/avancado` | Reservado | Administração |
+| `/admin/operacoes-academicas/wizard` | Misto | M07 · fim do ano |
+
+### Evidência por percurso
+
+- M01. O detalhe passa a consultar o ano activo único e o currículo publicado da classe por escola com a sessão RLS. O leitor de disciplinas recebe `published_year_id`, `curso_id` e `classe_id` com páginas de 50. O cliente verifica classe, curso, versão e estado. Confirmar com JWT o acesso delegado, que em `api/escolas/[id]/disciplinas/route.ts` exige `classes.create` quando o actor não gere recursos. O atalho de gestão abre o currículo apenas com gestão autorizada e a flag de definições. Faltam CAS, polo e comparação DG/DP.
+- M02. A página de oferta usa `CurriculumConfigurationWorkspace` em modo de instalação com `OfficialCourseInstall`. Verificar RPC `klasse_pedagogical_course_install_allowed_v1`, ano, catálogo, repetição da instalação e ausência de publicação automática. O menu exige a mesma disponibilidade que a página.
+- M03. `AcademicArchiveHub` lê `/api/secretaria/school-sessions` e reduz os atalhos em modo académico. Confirmar downloads e referências de anos anteriores.
+- M04. A rota de reconciliação usa `BALCAO_HISTORIC_OPERATOR_ROLES` e decisão por vínculo exacto. A lista não inclui DP. Separar leitura dos actos de fecho e excepção.
+- M05. A API `/api/secretaria/operacoes-academicas/reclassificacao-finalistas` não lista DP nos papéis. Validar autoridade sobre resultados e ano anterior antes de expor o editor.
+- M06. `CentroPendenciasPosViradaClient` usa `pos-virada`, `pos-virada/pagamentos` e `ModalPagamentoRapido`. A resposta académica precisa de excluir cobranças na origem.
+- M07. `ViradaWizard` consulta `virada/health` e lê e escreve em `virada/wizard`. Verificar simulação e decisão final separadamente durante a janela elegível.
+- M08. `SecretariaDocumentosWorkspace` inclui emissão e fila de aprovações. Separar tipos de declaração e decisões de cobrança antes de reutilizar o ecrã.
+- M09. `RelatorioMensalidadesClient` carrega `/api/financeiro/relatorios/escolar/full` com propinas. O relatório académico disponível é o Mapa de Aproveitamento.
+- M10. Lista, pendentes, preparação e ocupação têm rotas próprias. Verificar ano, polo, paginação, capacidade e preparação sem publicação.
+- M11. Manter histórico e pautas separados dos importadores administrativos. Antes de dar acesso, delimitar campos de exportação, destinatários de avisos e autoria das decisões de matrícula.
+
+### P0.3 em homologação alojada
+
+Consulta agregada em `hjmcxqchhqrjxdwrootk` em 14/12/2026 UTC. Seis utilizadores, zero com início de sessão anterior. Alfa tem admin_financeiro, admin_escola, secretaria, professor e aluno. Beta tem admin_financeiro. Não há vínculo director pedagógico, polos, turmas ou notas. Falta provisionar o cenário sintético e obter sessões de DG, DP e controlo negativo. Nenhum resultado de CI substitui estes percursos. Medir p95 das grelhas abaixo de 300 ms e comparar os mesmos registos nos dois portais.
+
