@@ -26,6 +26,7 @@ const cases = [
 ];
 // These exact fixtures are already in main. No blanket service-role or URL exception.
 for (const [file, fragment] of [
+  ['.github/workflows/audit-grade-reopening-security.yml','PGURL:'],
   ['.github/workflows/financeiro-reaplicar-preco.yml','PGURL:'],
   ['apps/web/tests/unit/council-minutes.spec.ts','assert.doesNotMatch(route,'],
   ['apps/web/tests/unit/setup-teacher-proposals.spec.ts','assert.doesNotMatch(preview,'],

@@ -112,6 +112,9 @@ while read -r commit; do
       # Same already-committed CI-only fixture in this workflow. Only the
       # literal PGURL placeholder line; nothing else in the file is exempt.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
+    elif [[ "$path" == ".github/workflows/audit-grade-reopening-security.yml" ]]; then
+      # Exact disposable loopback Postgres fixture already published on main.
+      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
     elif [[ "$path" == ".github/workflows/financeiro-reaplicar-preco.yml" ]]; then
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/financeiro_repreco_test[[:space:]]*$'
     elif [[ "$path" == "apps/web/tests/unit/council-minutes.spec.ts" ]]; then
