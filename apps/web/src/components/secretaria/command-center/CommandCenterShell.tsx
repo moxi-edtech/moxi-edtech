@@ -29,6 +29,7 @@ type Props = {
   leading?: ReactNode;
   trailing?: ReactNode;
   aboveActions?: ReactNode;
+  academicOnly?: boolean;
   children: ReactNode;
 };
 
@@ -45,6 +46,7 @@ export function CommandCenterShell({
   leading,
   trailing,
   aboveActions,
+  academicOnly = false,
   children,
 }: Props) {
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -107,15 +109,15 @@ export function CommandCenterShell({
       {aboveActions}
 
 
-      <CommandCenterActionBar
+      {!academicOnly && <CommandCenterActionBar
         value={activeAction}
         onChange={onActionChange}
         label={activeAction === "enrollment" ? "Novo atendimento" : activeAction === "admissions" ? "Candidaturas" : student ? "Atendimento" : "Iniciar"}
         hasStudent={Boolean(student)}
         pendingActions={pendingActions}
         onOpenRoster={escolaId ? () => setRosterOpen(true) : undefined}
-      />
-      {escolaId ? (
+      />}
+      {!academicOnly && escolaId ? (
         <Dialog.Root open={rosterOpen} onOpenChange={setRosterOpen}>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[95] bg-background/80 backdrop-blur-sm" />

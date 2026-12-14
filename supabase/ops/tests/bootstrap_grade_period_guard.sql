@@ -36,10 +36,15 @@ CREATE TABLE IF NOT EXISTS public.calendario_eventos (
 
 ALTER TABLE public.turma_disciplinas ADD COLUMN IF NOT EXISTS periodos_ativos integer[];
 
+\if :{?use_real_auth}
+-- Preserve the real GoTrue auth functions in the HTTP fixture.
+\else
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT public.safe_auth_uid()
 $$;
+
+\endif
 
 CREATE TABLE IF NOT EXISTS public.test_grade_reopen (
   escola_id uuid NOT NULL,

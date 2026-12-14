@@ -9,7 +9,7 @@ const migration = readFileSync(
   new URL("../../../../supabase/migrations/20261121171604_fiscal_saft_authenticated_download_storage_rls.sql", import.meta.url), "utf8",
 );
 const turmas = readFileSync(
-  new URL("../../src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", import.meta.url), "utf8",
+  new URL("../../src/components/escola/settings/CurriculumConfigurationWorkspace.tsx", import.meta.url), "utf8",
 );
 
 test("SEC-002: endpoint fiscal humano não usa service_role nem cliente admin", () => {
@@ -48,6 +48,6 @@ test("RLS do Storage: SELECT autorizado apenas no bucket privado e no objecto ex
 test("hotfix Turmas preserva toast sem reativar callback instável", () => {
   assert.match(turmas, /rawToast\(\{/);
   assert.match(turmas, /title: "Erro ao carregar dados acadêmicos\."/);
-  assert.match(turmas, /\[rawToast, escolaId, escolaParam\]/);
+  assert.match(turmas, /\[academicOnly, rawToast, escolaId, escolaParam\]/);
   assert.doesNotMatch(turmas, /error\("Erro ao carregar dados acadêmicos\."\)/);
 });

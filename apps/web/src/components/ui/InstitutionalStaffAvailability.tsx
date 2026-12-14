@@ -3,17 +3,18 @@
 import type { StaffAvailability } from "@/lib/auth/institutional-staff-availability";
 
 const labels: Record<StaffAvailability, string> = {
-  idle: "Seleccione uma escola para verificar os cargos institucionais.",
-  checking: "A verificar a disponibilidade dos cargos institucionais…",
-  available: "Cargos institucionais disponíveis.",
-  unavailable: "Cargos institucionais indisponíveis nesta escola ou para a sua sessão.",
+  idle: "",
+  checking: "A carregar cargos…",
+  available: "",
+  unavailable: "Alguns cargos estão indisponíveis.",
   session: "Sessão expirada. Entre novamente no KLASSE.",
-  error: "Não foi possível verificar os cargos institucionais.",
+  error: "Não foi possível carregar os cargos.",
 };
 
 export function InstitutionalStaffAvailability({ status, retry, disabled = false }: {
   status: StaffAvailability; retry: () => void; disabled?: boolean;
 }) {
+  if (status === "idle" || status === "available") return null;
   return (
     <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <span>{labels[status]}</span>

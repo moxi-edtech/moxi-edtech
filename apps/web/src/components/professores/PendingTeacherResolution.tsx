@@ -37,7 +37,7 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
  if(repair&&snapshot?.session_id)return <TeacherLinkRepair escolaId={escolaId} yearId={snapshot.session_id} onSaved={onSaved}/>;
  if(created)return <section className="space-y-3 text-sm">
   <p className="font-semibold text-klasse-green">Professor registado.</p>
-  <p>{created.delivered?"As credenciais foram enviadas por e-mail.":"Não foi possível confirmar o envio das credenciais."}</p>
+  <p>{created.delivered?"O envio por e-mail foi aceite. A entrega não está confirmada.":"Não foi possível confirmar o envio das credenciais."}</p>
   {created.creds&&!created.delivered&&<><p>{created.creds.email}</p><p className="font-mono">{created.creds.senha}</p><button className={secondary} type="button" onClick={()=>void navigator.clipboard.writeText(`Email: ${created.creds?.email}\nSenha temporária: ${created.creds?.senha}`).then(()=>setCopied(true)).catch(()=>setError("Não foi possível copiar."))}><Copy size={16} className="inline mr-2"/>{copied?"Copiado":"Copiar credenciais"}</button></>}
   {error&&<p role="alert">{error}</p>}<button type="button" className={primary} onClick={onSaved}>Concluir</button>
  </section>;

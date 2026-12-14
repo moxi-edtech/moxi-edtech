@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChangePasswordDrawer, ChangePasswordMenuItem } from "@/components/auth/ChangePasswordDrawer";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { ChevronDown, Search, Settings } from "lucide-react";
+import { ChevronDown, Menu, Search, Settings } from "lucide-react";
 import SignOutButton from "@/components/auth/SignOutButton";
 import { CommandPalette } from "@/components/CommandPalette";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
@@ -13,6 +14,7 @@ import ThemePreferences from "@/components/ThemePreferences";
 import LockScreenButton from "@/components/session/LockScreenButton";
 import { requestSessionConfig } from "@/components/session/SessionLockProvider";
 import { clearExplorerReturnContext } from "@/lib/command-center/explorer-return-context";
+import { resolveTopbarSearchMode } from "@/lib/command-center/search-visibility";
 
 function cn(...c: Array<string | false | null | undefined>) {
   return c.filter(Boolean).join(" ");
@@ -30,6 +32,8 @@ type TopbarProps = {
   escolaId?: string | null;
   escolaParam?: string | null;
   onOpenReceivings?: () => boolean;
+  onOpenNavigation?: () => void;
+  academicSearch?: boolean;
   portal?: "secretaria" | "financeiro" | "admin" | "operacoes" | "professor" | "aluno" | "gestor" | "superadmin";
 };
 
@@ -45,8 +49,12 @@ function ScopedTopbar({
   escolaId,
   portal,
   onOpenReceivings,
+  onOpenNavigation,
+  academicSearch = false,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLButtonElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [restoreExplorerOnOpen, setRestoreExplorerOnOpen] = useState(false);
   const [selectedSearchStudent, setSelectedSearchStudent] = useState<{
@@ -62,7 +70,8 @@ function ScopedTopbar({
   // The student and teacher portals do not yet support theme selection.
   const showThemeControls = portal !== "aluno" && portal !== "professor";
   // Professor searches are contextual; do not mount the global keyboard listener.
-  const showCommandCenter = portal !== "professor" && portal !== "admin";
+  const searchMode = resolveTopbarSearchMode(portal, academicSearch);
+  const showCommandCenter = searchMode !== "off";
   const academicPortal = portal === "aluno" || portal === "professor";
 
   const userInitial =
@@ -76,6 +85,10 @@ function ScopedTopbar({
 
       <header className={cn("sticky top-0 z-30 border-b border-border", academicPortal ? "klasse-academic-topbar bg-card" : "bg-background/80 backdrop-blur")}>
         <div className={cn("flex min-h-16 items-center px-3 sm:px-4", academicPortal ? "gap-1.5 sm:gap-4" : "gap-3 sm:gap-4")}>
+          {onOpenNavigation && <button type="button" onClick={onOpenNavigation}
+            aria-label="Abrir menu" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card md:hidden">
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>}
           {academicPortal && (
             <div className="flex min-w-0 items-center gap-2 md:hidden">
               <Image src="/logo-klasse-ui.png" alt="KLASSE" width={32} height={32} className="h-8 w-8 shrink-0 object-contain" />
@@ -121,6 +134,7 @@ function ScopedTopbar({
               <CommandPalette
                 escolaId={escolaId}
                 portal={portal}
+                academicOnly={searchMode === "academic"}
                 open={paletteOpen}
                 onOpenChange={(next) => {
                   setPaletteOpen(next);
@@ -145,6 +159,9 @@ function ScopedTopbar({
 
             <div className="relative">
               <button
+                ref={accountMenuRef}
+                type="button"
+                aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
                 className={cn(
                   "flex h-10 items-center gap-2 rounded-xl border border-border bg-card",
@@ -165,6 +182,7 @@ function ScopedTopbar({
 
               {menuOpen && (
                 <div className="absolute right-0 mt-2 w-64 space-y-0.5 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg">
+                  <ChangePasswordMenuItem onClick={() => { setMenuOpen(false); setPasswordOpen(true); }} />
                   <LockScreenButton className="flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition hover:bg-muted" />
 
                   <button
@@ -197,19 +215,21 @@ function ScopedTopbar({
           </div>
         </div>
       </header>
+      {passwordOpen && <ChangePasswordDrawer onClose={() => setPasswordOpen(false)} onRestoreFocus={() => accountMenuRef.current?.focus()} />}
 
-      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (portal === "operacoes" || portal === "secretaria") ? createPortal(
+      {typeof document !== "undefined" && userScope && escolaId && selectedSearchStudent?.schoolId === escolaId && (searchMode === "academic" || (searchMode === "legacy" && (portal === "operacoes" || portal === "secretaria"))) ? createPortal(
         <BalcaoWorkspace
           key={`${userScope}:${escolaId}:${poloScope}:${selectedSearchStudent.id}`}
           userScope={userScope}
           poloScope={poloScope}
+          academicOnly={searchMode === "academic"}
           open
           escolaId={escolaId}
           aluno={selectedSearchStudent}
           onClose={() => {
             setSelectedSearchStudent(null);
             // UX-00: reabrir explorador se havia contexto guardado ao sair para o Balcão
-            setRestoreExplorerOnOpen(true);
+            setRestoreExplorerOnOpen(searchMode !== "academic");
             setPaletteOpen(true);
           }}
         />,
@@ -224,6 +244,6 @@ function ScopedTopbar({
  * effect-driven reset, remounting guarantees no earlier student's UI state
  * survives a tenant/role change before the first paint. */
 export default function Topbar(props: TopbarProps) {
-  const scope = [props.userScope ?? "-", props.escolaId ?? "-", props.poloScope ?? "-", props.portal ?? "-"].join(":");
+  const scope = [props.userScope ?? "-", props.escolaId ?? "-", props.poloScope ?? "-", props.portal ?? "-", props.academicSearch ? "academic" : "legacy"].join(":");
   return <ScopedTopbar key={scope} {...props} />;
 }

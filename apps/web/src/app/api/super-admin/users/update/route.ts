@@ -4,6 +4,7 @@ import type { Database } from '~types/supabase'
 import { recordAuditServer } from '@/lib/audit'
 import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import { POST as dispatchAuthAdminJob } from '@/app/api/jobs/auth-admin/route'
 import { allowedPapeisSet } from '@/lib/roles'
 import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLimit'
 import { deriveSuperAdminSchoolRoleAssignment } from '@/lib/superAdminRoleAssignment'
@@ -24,7 +25,7 @@ const UpdateBodySchema = z.object({
 })
 type ProfileUpdate = Database['public']['Tables']['profiles']['Update']
 type EscolaUserLink = { escola_id: string }
-type AuthUserLookup = { user?: { id?: string | null } | null }
+type AuthUserLookup = { user?: { id?: string | null; email?: string | null } | null }
 
 const normalizeEmail = (value: string | null | undefined) => {
   const email = value?.toString().trim().toLowerCase() ?? ''
@@ -65,6 +66,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Usuário não encontrado.' }, { status: 404 })
     }
 
+    if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
+      return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
+    }
+
     const emailAudit: {
       old_email: string | null
       new_email: string | null
@@ -85,30 +90,37 @@ export async function POST(request: Request) {
       }
 
       const currentEmail = normalizeEmail(emailAudit.old_email)
-      if (nextEmail !== currentEmail) {
-        const found = (await callAuthAdminJob(request, 'findUserByEmail', { email: nextEmail })) as AuthUserLookup
-        const foundUserId = found.user?.id ? String(found.user.id) : null
-        if (foundUserId && foundUserId !== userId) {
-          return NextResponse.json({ ok: false, error: 'Este e-mail já pertence a outro usuário.' }, { status: 409 })
-        }
-
-        const { data: profileEmailConflicts, error: profileEmailConflictErr } = await s
-          .from('profiles')
-          .select('user_id')
-          .or(`email.eq.${nextEmail},email_real.eq.${nextEmail},email_auth.eq.${nextEmail}`)
-          .neq('user_id', userId)
-          .limit(1)
-        if (profileEmailConflictErr) {
-          return NextResponse.json({ ok: false, error: profileEmailConflictErr.message }, { status: 400 })
-        }
-        if ((profileEmailConflicts ?? []).length > 0) {
-          return NextResponse.json({ ok: false, error: 'Este e-mail já está registado noutro perfil.' }, { status: 409 })
-        }
-
-        await callAuthAdminJob(request, 'updateUserById', {
+      // Auth is authoritative. Read the exact UUID rather than scanning the first
+      // page of Auth users; the unique Auth constraint handles concurrent collisions.
+      const actual = (await callAuthAdminJob(request, 'getUserById', { userId }, dispatchAuthAdminJob)) as AuthUserLookup
+      const actualEmail = normalizeEmail(actual?.user?.email)
+      if (actual?.user?.id !== userId || !actualEmail) {
+        return NextResponse.json({ ok: false, error: 'Não foi possível confirmar a identidade. Actualize a página.' }, { status: 409 })
+      }
+      if (actualEmail !== currentEmail && actualEmail !== nextEmail) {
+        return NextResponse.json({ ok: false, error: 'O e-mail de autenticação diverge do perfil. Verifique a identidade antes de continuar.' }, { status: 409 })
+      }
+      // Recheck profile conflicts on retries as well, including partial Auth updates.
+      const { data: profileEmailConflicts, error: profileEmailConflictErr } = await s
+        .from('profiles')
+        .select('user_id')
+        .or(`email.eq.${nextEmail},email_real.eq.${nextEmail},email_auth.eq.${nextEmail}`)
+        .neq('user_id', userId)
+        .limit(1)
+      if (profileEmailConflictErr) {
+        return NextResponse.json({ ok: false, error: 'Não foi possível verificar a disponibilidade do e-mail.' }, { status: 400 })
+      }
+      if ((profileEmailConflicts ?? []).length > 0) {
+        return NextResponse.json({ ok: false, error: 'Este e-mail já está registado noutro perfil.' }, { status: 409 })
+      }
+      if (actualEmail !== nextEmail) {
+        const changed = (await callAuthAdminJob(request, 'updateUserById', {
           userId,
           attributes: { email: nextEmail, email_confirm: true },
-        })
+        }, dispatchAuthAdminJob)) as AuthUserLookup
+        if (changed?.user?.id !== userId || normalizeEmail(changed?.user?.email) !== nextEmail) {
+          return NextResponse.json({ ok: false, error: 'Não foi possível confirmar a alteração no Auth. Actualize e verifique o endereço antes de repetir.' }, { status: 502 })
+        }
         emailAudit.auth_email_updated = true
       }
 
@@ -116,9 +128,6 @@ export async function POST(request: Request) {
       profilePatch.email_real = nextEmail
       profilePatch.email_auth = nextEmail
       emailAudit.new_email = nextEmail
-    }
-    if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
-      return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
     }
     if (updates.telefone !== undefined) profilePatch.telefone = updates.telefone
     if (updates.role !== undefined && updates.role !== null) profilePatch.role = updates.role as Database['public']['Enums']['user_role']
@@ -218,11 +227,18 @@ export async function POST(request: Request) {
     }
 
     if (Object.keys(profilePatch).length > 0) {
-      const { error: upErr } = await s
+      const { data: persisted, error: upErr } = await s
         .from('profiles')
         .update(profilePatch)
         .eq('user_id', userId)
-      if (upErr) return NextResponse.json({ ok: false, error: upErr.message }, { status: 400 })
+        .select('user_id,email,email_real,email_auth')
+        .single()
+      if (upErr || persisted?.user_id !== userId) {
+        return NextResponse.json({ ok: false, error: emailAudit.new_email ? 'A sincronização do perfil não foi confirmada. Volte a guardar o mesmo e-mail para reconciliar a identidade.' : 'Não foi possível confirmar a gravação do perfil.' }, { status: 409 })
+      }
+      if (emailAudit.new_email && [persisted.email, persisted.email_real, persisted.email_auth].some(value => normalizeEmail(value) !== emailAudit.new_email)) {
+        return NextResponse.json({ ok: false, error: 'O e-mail ainda não está sincronizado no perfil. Volte a guardar o mesmo endereço.' }, { status: 409 })
+      }
     }
 
     if (emailAudit.new_email) {

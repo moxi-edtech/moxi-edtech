@@ -186,3 +186,13 @@ test("middleware recovery is a no-store 503 and does not replay POST", () => {
   assert.match(middleware, /private, no-store/);
   assert.match(middleware, /AUTHORIZATION_UNAVAILABLE/);
 });
+
+test("operational feed invalidates stale auth scope and discards unauthorized data", () => {
+  const source = readFileSync(new URL("../../src/components/layout/escola-admin/useOperationalActivityFeed.ts", import.meta.url), "utf8");
+  assert.match(source, /supabase\.auth\.onAuthStateChange/);
+  assert.match(source, /liveSessionScope\.current = next;[\s\S]*?current\?\.abort\(\);[\s\S]*?setItems\(\[\]\)/);
+  assert.match(source, /!sessionScope \|\| liveSessionScope\.current !== sessionScope/);
+  assert.match(source, /res\.status === 401 \|\| res\.status === 403[\s\S]*?setItems\(\[\]\)[\s\S]*?retryAfter\.current = Date\.now\(\) \+ 300_000/);
+  assert.match(source, /subscription\.unsubscribe\(\)/);
+  assert.match(source, /items: enabled && sessionScope \? items : \[\]/);
+});

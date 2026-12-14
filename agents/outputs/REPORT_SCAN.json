@@ -1,60 +1,56 @@
 {
   "contrato_versao": "2.0.0",
-  "run_id": "79e5f5a4-79a8-461f-a127-6878b19f883f",
-  "run_timestamp": "2026-11-05T15:30:38.023844+00:00",
-  "commit": "1b0ce246f4bb682cf657992a6df93eb22aeef0ef",
+  "run_id": "d6620000-0000-4000-8000-000000000001",
+  "run_timestamp": "2026-12-11T21:59:38.793Z",
+  "commit": "b38b04f37f16fa50db85e723e657104f3576b3f9",
   "veredito": "WARN",
   "can_merge": false,
   "summary": {
     "critical": 0,
     "high": 0,
     "medium": 0,
+    "low": 0,
     "regressions": 0
   },
   "findings": [],
   "exceptions_applied": [],
-  "scope": "Revalidação dirigida SEC-001 e SEC-002 após mudanças locais na PR #322. Não é certificação global de todas as rotas, RLS ou performance (AGENTS.md).",
-  "resolved_previous": [
-    "SEC-003-23f395db: copiar-eventos contém filtro de escola nas queries de anos e calendário; não repetido como finding.",
-    "SEC-001: /api/teste-rpc/route.ts removido; nenhum endpoint de diagnóstico exposto.",
-    "SEC-002: exclusão em cascata eliminada; endpoint autenticado usa RLS, verifica escola/permissão e arquiva turma com status_validacao=arquivado."
+  "source_working_tree": false,
+  "scope": "Reconciliação local aprovada: planos, frequência e calendários; projecções académicas de alunos/lotes; seis escritores existentes de relatórios/carga/regimes. Não é auditoria global nem paridade integral.",
+  "warnings": [
+    "DP662-WRITERS",
+    "DP662-HOSTED",
+    "DP662-SCAN",
+    "DP662-TYPES"
   ],
-  "regression_comparison": "REPORT_SCAN_LAST_PASS.json ausente; sem baseline certificável.",
-  "validation": {
-    "new_security_contract_tests": "5/5 passed",
-    "academic_regression_tests": "148/148 passed",
-    "local_targeted_scan": "0 critical; 6 LOW. Scanner parcial não cobre AGENTS.md integral",
-    "typescript": "passed (pnpm --filter web exec tsc --noEmit --incremental false)",
-    "lint": "0 errors; 24 warnings preexisting in StructureMarketplace.tsx",
-    "hosted_authenticated_AUT006": "pending",
-    "global_performance_certification": "pending, can_merge=false"
+  "evidence": "docs/security/pedagogical-operations-reconciliation-662.md",
+  "regression_baseline": "REPORT_SCAN_LAST_PASS.json ausente; nenhuma regressão formal reportada.",
+  "approval_commit": "11534d902",
+  "approved_sql_sha256": "c4f85c5c5f1e5eebf715cd8d6e4ddeee527b969938c1a47455c72e156ee3e2f2",
+  "tests": {
+    "execution": 24,
+    "previous_regressions": 80,
+    "calendar_and_student_regressions": 62,
+    "total_node": 188,
+    "pg17": "PASS: schema reduzido, autoridade/helper polo e corpos dos escritores reais; sessões sintéticas",
+    "concurrency": "Duas sessões authenticated, uma decisão gravada por plano enviado",
+    "metadata": "owners/ACLs/volatilidade e políticas preservados no candidato dos seis escritores",
+    "lint": "Zero erros dirigidos; sete avisos any anteriores nos serviços de alunos e lista nominal",
+    "typecheck": "Seis dependências ausentes fora dos ficheiros alterados; sem PASS integral",
+    "ci_regression_fixes": 22
   },
-  "historical_resolved_findings": [
-    {
-      "id": "SEC-001-b2dab294",
-      "regra": "SEC-001",
-      "severidade": "CRITICAL",
-      "status": "FAIL",
-      "ficheiro": "apps/web/src/app/api/teste-rpc/route.ts",
-      "linha": "6-10,61-64",
-      "evidencia": "export async function GET(request: Request) {\n    const escolaId = searchParams.get('escolaId') || 'f406f5a7-a077-431c-b118-297224925726';\n      const { data, error } = await supabase.rpc(",
-      "impacto": "O endpoint executa consultas com escola recebida do pedido sem resolver a escola do utilizador autenticado.",
-      "recomendacao": "Exigir sessão e resolver a escola por resolveEscolaIdForUser antes de executar qualquer consulta.",
-      "bloqueante": true,
-      "excecao": null
-    },
-    {
-      "id": "SEC-002-ac701c12",
-      "regra": "SEC-002",
-      "severidade": "CRITICAL",
-      "status": "FAIL",
-      "ficheiro": "apps/web/src/app/api/escolas/[id]/turmas/[turmaId]/delete/route.ts",
-      "linha": "9-14,34-35",
-      "evidencia": "  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()\n  if (!url || !key) return null\n  return createAdminClient<Database>(url, key, {",
-      "impacto": "A exclusão de turma utiliza um cliente privilegiado num endpoint humano fora das exceções aprovadas.",
-      "recomendacao": "Substituir o cliente privilegiado por operação autenticada com RLS e autorização de domínio sem dispensar os controlos de escola.",
-      "bloqueante": true,
-      "excecao": null
-    }
-  ]
+  "contract_hash": null,
+  "contract_hash_note": "agents/ENGINEERING_AGENTS_CONTRACT.md ausente no checkout; contrato 2.0.0 fornecido pelo utilizador nesta sessão.",
+  "remote_changes": false,
+  "sql_remote": "SELECT de catálogo apenas",
+  "merge": false,
+  "deploy": false,
+  "rollout": false,
+  "push_guard": "Falso positivo de asserção negativa resolvido por duas asserções equivalentes; verificador inalterado.",
+  "ci_sql": {
+    "result": "SUCCESS",
+    "head": "6730866682d52bd9967104e89c1f994d7c467769",
+    "job": "https://github.com/moxi-edtech/moxi-edtech/actions/runs/48887920002/job/150346568613",
+    "candidate_sources_unchanged": true
+  },
+  "ci_global": "Sete falhas identificadas no CI anterior corrigidas; nova suite global ainda por confirmar."
 }

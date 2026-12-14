@@ -1,6 +1,7 @@
 "use client"
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
+import {ProfCard,ProfDetailDrawer,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
 import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDraft } from "@/lib/professores/teacher-workload-form"
@@ -33,45 +34,7 @@ import type { TurmaItem } from "~/types/turmas"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type Professor = {
-  user_id:              string
-  nome:                 string
-  email:                string
-  last_login:           string | null
-  disciplinas?:         string[]
-  disciplinas_ids?:     string[]
-  teacher_id?:          string | null
-  carga_horaria_maxima?: number | null
-  carga_lectiva_limite_minutos?: number | null
-  carga_contratual_minutos?: number | null
-  carga_lectiva_minutos?: number | null
-  turnos_disponiveis?:  Array<"Manhã" | "Tarde" | "Noite">
-  telefone_principal?:  string | null
-  habilitacoes?:        string | null
-  area_formacao?:       string | null
-  vinculo_contratual?:  string | null
-  is_diretor_turma?:    boolean | null
-  genero?:              string | null
-  data_nascimento?:     string | null
-  numero_bi?:           string | null
-  atribuicoes?:         Array<{
-    turma_id:              string
-    turma_nome:            string | null
-    disciplina_nome:       string | null
-    carga_horaria_semanal: number | null
-  }>
-  carga_horaria_real?:  number | null
-  compliance_status?:   string | null
-  pendencias_total?:    number | null
-}
-
 import { PendenciaItem, PendenciaTipo, PendenciasResponse } from "~types/pendencia"
-
-type PendenciasState = {
-  loading: boolean
-  error:   string | null
-  data:    PendenciasResponse | null
-}
 
 type ToastState = { type: "success" | "error"; message: string } | null
 type Tab        = "adicionar" | "atribuir" | "gerenciar"
@@ -81,28 +44,6 @@ type Tab        = "adicionar" | "atribuir" | "gerenciar"
 
 const inputCls = "w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-2 focus:ring-klasse-gold/20 transition-all placeholder:text-muted-foreground"
 const selectCls = `${inputCls} cursor-pointer`
-
-function workloadLabel(value: number, hours: boolean) {
-  if (!hours) return String(value)
-  const total = Math.round(value)
-  return `${Math.floor(total / 60)}h${total % 60 ? String(total % 60).padStart(2, "0") : ""}`
-}
-function hoursInput(minutes: number | null | undefined) {
-  return minutes == null ? "" : String(Number((minutes / 60).toFixed(3)))
-}
-function workloadView(prof: Professor) {
-  const hours = prof.carga_lectiva_limite_minutos != null
-  const max = (hours ? prof.carga_lectiva_limite_minutos : prof.carga_horaria_maxima) ?? 0
-  const actual = hours ? prof.carga_lectiva_minutos : prof.carga_horaria_real
-  const known = actual != null && max > 0
-  const real = actual ?? 0
-  const pct = known ? Math.min(Math.round(real / max * 100), 100) : null
-  const label = known
-    ? `${workloadLabel(real, hours)} / ${workloadLabel(max, hours)}${hours ? "" : " tempos"}`
-    : max > 0 ? `Carga a confirmar · referência ${workloadLabel(max, hours)}${hours ? "" : " tempos"}` : "Carga a confirmar"
-  return { max, real, pct, label }
-}
-
 
 // ─── Toast ────────────────────────────────────────────────────────────────────
 
@@ -183,57 +124,6 @@ function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => voi
 
 // ─── Compliance badge ─────────────────────────────────────────────────────────
 
-function ComplianceBadge({ status }: { status: string }) {
-  const s = status.toUpperCase()
-  const cfg = s === "CRITICAL"
-    ? { label: "Crítico",  dot: "bg-rose-500",     text: "text-rose-600",    ring: "ring-rose-200" }
-    : s === "PENDING_MAC"
-    ? { label: "Pendente", dot: "bg-amber-400",    text: "text-amber-600",   ring: "ring-amber-200" }
-    : { label: "OK",       dot: "bg-klasse-green",   text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
-
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${cfg.ring} ${cfg.text}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
-      {cfg.label}
-    </span>
-  )
-}
-
-function PendenciasResumoBadge({ total }: { total: number }) {
-  const hasPendencias = total > 0
-  const cfg = hasPendencias
-    ? { label: `Pendências: ${total}`, dot: "bg-amber-400", text: "text-amber-600", ring: "ring-amber-200" }
-    : { label: "Sem pendências", dot: "bg-klasse-green", text: "text-klasse-green dark:text-klasse-green-300", ring: "ring-klasse-green/20" }
-
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${cfg.ring} ${cfg.text}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
-      {cfg.label}
-    </span>
-  )
-}
-
-// ─── Status badge (pendências) ────────────────────────────────────────────────
-
-function PendenciaBadge({ status, label, count, total }: {
-  status: PendenciaTipo["status"]; label: string; count: number; total: number
-}) {
-  const cfg = status === "ok"
-    ? { dot: "bg-klasse-green",  text: "text-klasse-green dark:text-klasse-green-300",  ring: "ring-klasse-green/20" }
-    : status === "pendente"
-    ? { dot: "bg-amber-400",   text: "text-amber-600",   ring: "ring-amber-200" }
-    : status === "sem_avaliacao"
-    ? { dot: "bg-rose-500",    text: "text-rose-600",    ring: "ring-rose-200" }
-    : { dot: "bg-muted",   text: "text-muted-foreground",   ring: "ring-ring" }
-
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${cfg.ring} ${cfg.text}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
-      {label}{count > 0 ? ` ${count}/${total}` : " OK"}
-    </span>
-  )
-}
-
 // ─── Credentials banner ───────────────────────────────────────────────────────
 
 function CredentialsBanner({ creds, onCopy, onDismiss }: {
@@ -248,6 +138,7 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
           <p className="font-bold text-klasse-green dark:text-klasse-green-300 text-xs uppercase tracking-wide">Credenciais geradas</p>
           <p className="text-foreground">Email: <span className="font-mono font-semibold">{creds.email}</span></p>
           <p className="text-foreground">Senha: <span className="font-mono font-semibold">{creds.senha}</span></p>
+          <p className="text-xs text-muted-foreground">Copie agora. A credencial fica visível por até cinco minutos.</p>
         </div>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground flex-shrink-0">
           <X size={14} />
@@ -265,329 +156,7 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
 // Unified view: dados pessoais + formação + turmas + carga + pendências.
 // Replaces the old standalone pendências drawer.
 
-function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escolaId, onWorkloadSaved }: {
-  escolaId: string
-  onWorkloadSaved: (config: TeacherWorkloadConfig) => void
-  prof:            Professor
-  pendenciasState: PendenciasState | undefined
-  onClose:         () => void
-  onEdit:          () => void
-}) {
-  const atribuicoes = prof.atribuicoes ?? []
-  const { max: cargaMax, pct: cargaPct, label: cargaLabel } = workloadView(prof)
-  const cargaColor = "bg-klasse-green"
-
-  const infoRows: Array<{ label: string; value: string | null | undefined }> = [
-    { label: "BI",          value: prof.numero_bi },
-    { label: "Telefone",    value: prof.telefone_principal },
-    { label: "Nascimento",  value: prof.data_nascimento },
-    { label: "Género",      value: prof.genero === "M" ? "Masculino" : prof.genero === "F" ? "Feminino" : null },
-    { label: "Habilitações",value: prof.habilitacoes },
-    { label: "Formação",    value: prof.area_formacao },
-    { label: "Vínculo",     value: prof.vinculo_contratual },
-    { label: "Carga contratual", value: prof.carga_contratual_minutos != null ? `${workloadLabel(prof.carga_contratual_minutos, true)}/semana` : null },
-    { label: "Turnos",      value: prof.turnos_disponiveis?.join(", ") || null },
-  ]
-
-  return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-klasse-dark/60 backdrop-blur-sm"
-      onClick={onClose}>
-      <div
-        className="h-full w-full max-w-lg bg-card shadow-2xl overflow-y-auto animate-in slide-in-from-right-4 duration-200 flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* ── Drawer header — green identity ──────────────────────────────── */}
-        <div className="bg-klasse-green px-6 pt-6 pb-5 flex-shrink-0">
-          <div className="flex items-start justify-between gap-3 mb-4">
-            <div className="flex items-center gap-4">
-              <img
-                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(prof.nome || prof.email)}&background=ffffff&color=1F6B3B&size=80`}
-                alt={prof.nome}
-                className="w-14 h-14 rounded-2xl border-2 border-white/30 flex-shrink-0"
-              />
-              <div className="min-w-0">
-                <h2 className="text-lg font-black text-white truncate">{prof.nome || "Sem nome"}</h2>
-                <p className="text-xs text-white/60 truncate mt-0.5">{prof.email}</p>
-                <div className="flex items-center gap-2 mt-2">
-                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    prof.last_login
-                      ? "bg-white/20 text-white"
-                      : "bg-amber-400/20 text-amber-200"
-                  }`}>
-                    {prof.last_login
-                      ? <><UserCheck size={9} /> Ativo</>
-                      : <><UserX size={9} /> Pendente</>
-                    }
-                  </span>
-                  <ComplianceBadge status={prof.compliance_status ?? "OK"} />
-                </div>
-              </div>
-            </div>
-            <button onClick={onClose}
-              className="p-2 rounded-xl bg-white/10 text-white/70 hover:text-white hover:bg-white/20 transition-colors flex-shrink-0 mt-0.5">
-              <X size={17} />
-            </button>
-          </div>
-
-          {/* Carga horária bar */}
-          {cargaMax > 0 && (
-            <div className="bg-white/10 rounded-xl p-3">
-              <div className="flex justify-between text-[10px] font-bold text-white/70 mb-1.5">
-                <span>Carga horária</span>
-                <span className="text-white/80">
-                  {cargaLabel}{cargaPct !== null ? ` · ${cargaPct}%` : ""}
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-white/20 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full transition-all ${cargaColor}`} style={{ width: `${cargaPct ?? 0}%` }} />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ── Body ────────────────────────────────────────────────────────── */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-
-          <section className="space-y-2 rounded-xl border border-border p-4">
-            <h3 className="text-sm font-semibold text-foreground">Carga lectiva semanal</h3>
-            <p className="text-sm text-muted-foreground">{cargaLabel}</p>
-            <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} onSaved={onWorkloadSaved}/>
-          </section>
-
-          {/* Dados pessoais + formação */}
-          <section>
-            <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
-              Dados pessoais e formação
-            </h3>
-            <div className="rounded-xl border border-border bg-muted divide-y divide-border">
-              {infoRows.filter((r) => r.value).map(({ label, value }) => (
-                <div key={label} className="flex items-center justify-between px-4 py-2.5">
-                  <span className="text-xs text-muted-foreground font-medium">{label}</span>
-                  <span className="text-xs font-semibold text-foreground">{value}</span>
-                </div>
-              ))}
-              {infoRows.every((r) => !r.value) && (
-                <p className="px-4 py-3 text-xs text-muted-foreground">Sem dados registados.</p>
-              )}
-            </div>
-          </section>
-
-          {/* Turmas atribuídas */}
-          <section>
-            <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
-              Turmas e disciplinas ({atribuicoes.length})
-            </h3>
-            {atribuicoes.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
-                Sem turmas atribuídas.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {atribuicoes.map((a, i) => (
-                  <div key={i} className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{a.turma_nome ?? "Turma"}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{a.disciplina_nome ?? "Disciplina"}</p>
-                    </div>
-                    {a.carga_horaria_semanal != null && (
-                      <span className="text-[10px] font-bold text-muted-foreground flex-shrink-0 ml-3">
-                        {a.carga_horaria_semanal}t/sem
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Pendências de pauta */}
-          <section>
-            <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
-              Pendências de pauta
-            </h3>
-            {!pendenciasState || pendenciasState.loading ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                <RefreshCw size={13} className="animate-spin" /> A carregar…
-              </div>
-            ) : pendenciasState.error ? (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                {pendenciasState.error}
-              </div>
-            ) : !pendenciasState.data || pendenciasState.data.items.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-xl bg-klasse-green/8 border border-klasse-green/20 px-4 py-3">
-                <CheckCircle2 size={15} className="text-klasse-green dark:text-klasse-green-300 flex-shrink-0" />
-                <p className="text-xs font-semibold text-klasse-green dark:text-klasse-green-300">Sem pendências no momento.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {/* Summary strip */}
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { label: "Pendências",      value: pendenciasState.data.resumo.total_pendencias, color: "text-klasse-gold-700 dark:text-klasse-gold-300" },
-                    { label: "Turmas afetadas", value: pendenciasState.data.resumo.turmas_afetadas,   color: "text-foreground" },
-                  ].map(({ label, value, color }) => (
-                    <div key={label} className="rounded-xl border border-border bg-muted px-3 py-2.5">
-                      <p className="text-[9px] uppercase font-bold text-muted-foreground mb-0.5">{label}</p>
-                      <p className={`text-base font-black ${color}`}>{value}</p>
-                    </div>
-                  ))}
-                </div>
-                {/* Items */}
-                {pendenciasState.data.items.map((item) => (
-                  <div key={item.turma_disciplina_id} className="rounded-xl border border-border bg-card p-4">
-                    <p className="text-xs font-bold text-foreground mb-1">
-                      {item.turma_nome ?? "Turma"} · {item.disciplina_nome ?? "Disciplina"}
-                    </p>
-                    <div className="flex items-center gap-1.5 mb-2.5">
-                      <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[9px] font-semibold text-muted-foreground">
-                        Trim. {item.trimestre ?? "—"}
-                      </span>
-                      <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[9px] font-semibold text-muted-foreground">
-                        {item.total_alunos} alunos
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {item.tipos.map((tipo) => (
-                        <PendenciaBadge key={`${item.turma_disciplina_id}-${tipo.tipo}`}
-                          status={tipo.status} label={tipo.tipo}
-                          count={tipo.pendentes} total={item.total_alunos} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* ── Footer actions ───────────────────────────────────────────────── */}
-        <div className="flex-shrink-0 border-t border-border px-6 py-4 bg-muted flex justify-between items-center">
-          <button onClick={onClose}
-            className="rounded-xl border border-border px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted transition-colors">
-            Fechar
-          </button>
-          <button onClick={() => { onClose(); onEdit() }}
-            className="rounded-xl bg-klasse-gold px-5 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-all active:scale-95">
-            Editar professor
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ─── Professor card (grid view) ──────────────────────────────────────────────
-
-function ProfCard({ prof, onView, onEdit, onResend, onReset }: {
-  prof:    Professor
-  onView:  () => void
-  onEdit:  () => void
-  onResend: () => void
-  onReset:  () => void
-}) {
-  const atribuicoes = prof.atribuicoes ?? []
-  const totalTurmas = new Set(atribuicoes.map((a) => a.turma_id).filter(Boolean)).size
-  const labels      = Array.from(new Set(
-    atribuicoes.map((a) => `${a.turma_nome ?? "Turma"} · ${a.disciplina_nome ?? "Disciplina"}`)
-  ))
-  const visible     = labels.slice(0, 2)
-  const remaining   = labels.length - visible.length
-
-  const { pct: cargaPct, label: cargaLabel } = workloadView(prof)
-  const avatarInitial = (prof.nome || prof.email || "?").trim().charAt(0).toUpperCase()
-  const cargaBarCls = cargaPct === null ? "bg-muted-foreground/15" : "bg-klasse-green"
-  const cargaPctCls = "text-muted-foreground"
-
-  return (
-    <div className="group rounded-xl border bg-card p-4 transition-all hover:shadow-md hover:border-border">
-      {/* Card header */}
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <button onClick={onView} className="flex items-center gap-3 min-w-0 text-left hover:opacity-80 transition-opacity">
-          <div className="h-8 w-8 rounded-lg bg-klasse-green/10 flex items-center justify-center flex-shrink-0 text-[11px] font-black text-klasse-green dark:text-klasse-green-300">
-            {avatarInitial}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-bold text-foreground truncate group-hover:text-klasse-green dark:hover:text-klasse-green-300 transition-colors">
-              {prof.nome || "Sem nome"}
-            </p>
-            <p className="text-xs text-muted-foreground truncate">{prof.email}</p>
-          </div>
-        </button>
-        <ComplianceBadge status={prof.compliance_status ?? "OK"} />
-      </div>
-
-      {/* Carga horária */}
-      <div className="mb-3">
-        <div className="flex justify-between text-[10px] font-bold mb-1">
-          <span className="text-muted-foreground">Carga horária</span>
-          <span className={cargaPctCls}>{cargaPct === null ? "—" : `${cargaPct}%`}</span>
-        </div>
-        <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all ${cargaBarCls}`}
-            style={{ width: `${cargaPct ?? 0}%` }}
-          />
-        </div>
-        <p className="mt-1 text-[10px] font-semibold text-muted-foreground">{cargaLabel}</p>
-      </div>
-
-      {/* Status + pendências */}
-      <div className="flex items-center justify-between text-xs mb-3">
-        <div className="flex items-center gap-1.5">
-          {prof.last_login
-            ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Ativo</span></>
-            : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Pendente</span></>
-          }
-          <span className="text-muted-foreground">·</span>
-          <span className="text-muted-foreground">
-            {totalTurmas > 0 ? `${totalTurmas} turma(s)` : "Sem turmas neste ano"}
-          </span>
-        </div>
-        <PendenciasResumoBadge total={prof.pendencias_total ?? 0} />
-      </div>
-
-      {/* Turmas */}
-      {visible.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 mb-3">
-          {visible.map((l) => (
-            <span key={l} className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-              {l}
-            </span>
-          ))}
-          {remaining > 0 && (
-            <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-              +{remaining}
-            </span>
-          )}
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground mb-3">Sem turmas atribuídas.</p>
-      )}
-
-      {/* Actions — visible on hover */}
-      <div className="flex items-center gap-1 pt-3 border-t border-border opacity-0 group-hover:opacity-100 transition-opacity">
-        <button onClick={onView} title="Ver detalhes"
-          className="p-1.5 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-green-50 rounded-lg transition-colors">
-          <Eye size={14} />
-        </button>
-        <button onClick={onEdit} title="Editar"
-          className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
-          <Pencil size={14} />
-        </button>
-        {!prof.last_login && (
-          <button onClick={onResend} title="Reenviar convite"
-            className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-            <RefreshCw size={14} />
-          </button>
-        )}
-        <button onClick={onReset} title="Nova senha"
-          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
-          <KeyRound size={14} />
-        </button>
-      </div>
-    </div>
-  )
-}
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -619,7 +188,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   }[]>([])
   const [disciplinasCatalogo, setDisciplinasCatalogo] = useState<{ id: string; nome: string }[]>([])
   const [lastCredentials, setLastCredentials] = useState<{ email: string; senha: string; escolaId: string } | null>(null)
-  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string } | null>(null)
+  const [resetTarget, setResetTarget] = useState<Professor | null>(null)
+  const [resettingTeacher, setResettingTeacher] = useState(false)
+  const resetFlight = useRef(false)
+  const [lastCreatedTeacher, setLastCreatedTeacher] = useState<{ escolaId: string; userId: string; accepted: boolean } | null>(null)
   const courseSelectRef = useRef<HTMLSelectElement>(null)
   const focusAssignmentRef = useRef(false)
 
@@ -702,7 +274,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
         : atribuicaoFilter === "com" ? hasAtrib : !hasAtrib
-      const cs = (p.compliance_status ?? "OK").toUpperCase()
+      const cs = (p.compliance_status ?? "UNAVAILABLE").toUpperCase()
       const matchCompliance =
         complianceFilter === "todos" ? true
         : complianceFilter === "ok" ? cs === "OK"
@@ -743,7 +315,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
     if (!lastCredentials) return
-    const t = setTimeout(() => setLastCredentials(null), 15000)
+    const t = setTimeout(() => setLastCredentials(null), 300000)
     return () => clearTimeout(t)
   }, [lastCredentials])
 
@@ -1120,30 +692,45 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setEditSaving(false) }
   }
 
-  const handleResendInvite = async (email: string) => {
+  const handleResendInvite = async (prof: Professor) => {
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Convite reenviado.", "success")
+      showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
   }
 
-  const handleResetPassword = async (prof: Professor) => {
+  const handleResetPassword = (prof: Professor) => {
+    if (!resetFlight.current) setResetTarget(prof)
+  }
+
+  const confirmTeacherPasswordReset = async () => {
+    const prof = resetTarget
+    if (!prof || resetFlight.current) return
+    resetFlight.current = true
+    setResettingTeacher(true)
+    setLastCredentials(null)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST" })
+      const res = await fetch(`/api/escolas/${escolaId}/professores/${prof.user_id}/reset-password`, { method: "POST", cache: "no-store" })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao gerar senha")
-      const senhaTemp = json?.senha_temp as string | null
-      if (senhaTemp) {
-        const creds = { email: prof.email, senha: senhaTemp, escolaId }
-        setLastCredentials(creds)
+      if (!res.ok || !json?.ok || json.mustChange !== true || typeof json.senha_temp !== "string" || typeof json.email !== "string") {
+        const message = json?.error || "Não foi possível confirmar a nova senha."
+        const reference = typeof json?.requestId === "string" && /^[0-9a-f-]{36}$/i.test(json.requestId)
+          ? ` (Ref.: ${json.requestId})` : ""
+        throw new Error(message + reference)
       }
-      showToast("Senha temporária gerada.", "success")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao gerar senha", "error") }
+      setLastCredentials({ email: json.email, senha: json.senha_temp, escolaId })
+      setTab("gerenciar")
+      setResetTarget(null)
+      showToast("Senha redefinida. Copie e entregue a nova credencial ao professor.", "success")
+    } catch (e) {
+      setResetTarget(null)
+      showToast(e instanceof Error ? e.message : "Não foi possível confirmar a redefinição.", "error")
+    } finally { resetFlight.current = false; setResettingTeacher(false) }
   }
 
   const loadPendencias = (profileId: string) => {
@@ -1175,8 +762,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   const handleTeacherCreated = async (credentials: { email: string; senha: string } | null, delivered: boolean, userId: string | null) => {
     setLastCredentials(credentials ? { ...credentials, escolaId } : null)
-    setLastCreatedTeacher(userId ? { escolaId, userId } : null)
-    showToast(delivered ? "Professor registado." : "Professor registado. Confirme a entrega do acesso.", "success")
+    setLastCreatedTeacher(userId ? { escolaId, userId, accepted: delivered } : null)
+    showToast(delivered ? "Professor registado. Envio aceite." : "Professor registado. Confirme a entrega do acesso.", "success")
     setTab("gerenciar")
     try {
       await loadBootstrapData()
@@ -1270,7 +857,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
       {tab === "gerenciar" && createdTeacher && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-          <p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+          <div className="space-y-1" role="status"><p className="text-sm font-semibold text-foreground">Professor registado: {createdTeacher.nome || createdTeacher.email}</p>
+            <p className="text-xs text-muted-foreground">{lastCreatedTeacher?.accepted ? "Envio de e-mail aceite. Entrega não confirmada." : "Envio de credenciais não confirmado. Copie a senha ou gere uma nova sem repetir o cadastro."}</p>
+            {!lastCreatedTeacher?.accepted && <button type="button" onClick={() => handleResetPassword(createdTeacher)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium"><KeyRound size={16}/> Nova senha</button>}
+          </div>
           <button type="button" onClick={startNewTeacherAssignment}
             className="inline-flex min-h-11 items-center rounded-xl bg-klasse-green px-4 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Atribuir turma
@@ -1624,7 +1214,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                   <ProfCard key={p.user_id} prof={p}
                     onView={() => openDetail(p)}
                     onEdit={() => openEdit(p)}
-                    onResend={() => handleResendInvite(p.email)}
+                    onResend={() => handleResendInvite(p)}
                     onReset={() => handleResetPassword(p)} />
                 ))}
                 {filteredProfessores.length === 0 && (
@@ -1681,7 +1271,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                             <PendenciasResumoBadge total={p.pendencias_total ?? 0} />
                           </td>
                           <td className="px-5 py-4">
-                            <ComplianceBadge status={p.compliance_status ?? "OK"} />
+                            <ComplianceBadge status={p.compliance_status ?? "UNAVAILABLE"} />
                           </td>
                           <td className="px-5 py-4 text-right">
                             <div className="flex flex-wrap justify-end gap-1.5">
@@ -1694,7 +1284,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 Editar
                               </button>
                               {!p.last_login && (
-                                <button onClick={() => handleResendInvite(p.email)}
+                                <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Reenviar
                                 </button>
@@ -1893,6 +1483,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
         loading={removing}
         onConfirm={handleRemoveAtribuicao}
         onCancel={() => setConfirmRemove(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        message="Redefinir a senha deste professor? As sessões anteriores serão encerradas. Entregue a nova senha temporária ao professor por um canal seguro."
+        loading={resettingTeacher}
+        onConfirm={confirmTeacherPasswordReset}
+        onCancel={() => { if (!resetFlight.current) setResetTarget(null) }}
       />
 
       {/* ── Toast ───────────────────────────────────────────────────────────── */}

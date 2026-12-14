@@ -2,32 +2,38 @@
 
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { BookOpen, FileText, Users, Wallet, ArrowUpDown } from "lucide-react";
+import { BookOpen, FileText, Users, Wallet, ArrowUpDown, CalendarCheck, ClipboardCheck } from "lucide-react";
 import type { AlunoNormalizado } from "@/lib/aluno/types";
 
-type DossierTab = "perfil" | "matricula" | "financeiro" | "historico" | "historico_transitado" | "documentos";
+type DossierTab = "perfil" | "matricula" | "financeiro" | "historico" | "historico_transitado" | "documentos" | "frequencia" | "notas";
 type TabItem = { id: DossierTab; label: string; icon: React.ReactNode; badge?: number | null };
 
 export function DossierTabs({
   aluno,
   workspace = false,
   pedagogical = false,
+  privateProjection = false,
   slotPerfil,
   slotMatricula,
   slotFinanceiro,
   slotHistorico,
   slotHistoricoTransitado,
   slotDocumentos,
+  slotFrequencia,
+  slotNotas,
 }: {
   aluno: AlunoNormalizado;
   workspace?: boolean;
   pedagogical?: boolean;
+  privateProjection?: boolean;
   slotPerfil: React.ReactNode;
   slotMatricula: React.ReactNode;
   slotFinanceiro: React.ReactNode;
   slotHistorico: React.ReactNode;
   slotHistoricoTransitado: React.ReactNode;
   slotDocumentos: React.ReactNode;
+  slotFrequencia?: React.ReactNode;
+  slotNotas?: React.ReactNode;
 }) {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get("tab");
@@ -42,17 +48,21 @@ export function DossierTabs({
     historico: slotHistorico,
     historico_transitado: slotHistoricoTransitado,
     documentos: slotDocumentos,
+    frequencia: slotFrequencia,
+    notas: slotNotas,
   };
   const tabs: TabItem[] = [
-    { id: "perfil", label: workspace ? "Dados pessoais" : "Perfil", icon: <Users size={13} /> },
+    { id: "perfil", label: pedagogical ? "Perfil académico" : workspace ? "Dados pessoais" : "Perfil", icon: <Users size={13} /> },
     { id: "matricula", label: "Matrícula", icon: <ArrowUpDown size={13} /> },
     { id: "financeiro", label: "Financeiro", icon: <Wallet size={13} />, badge: aluno.financeiro.mensalidades_atrasadas.length || null },
+    ...(slotNotas ? [{id:"notas" as const,label:"Notas e resultados",icon:<ClipboardCheck size={13}/>}]:[]),
     { id: "historico", label: "Histórico", icon: <BookOpen size={13} /> },
     { id: "historico_transitado", label: "Histórico Transitado", icon: <BookOpen size={13} /> },
     { id: "documentos", label: "Documentos", icon: <FileText size={13} /> },
+    ...(slotFrequencia ? [{id:"frequencia" as const,label:"Frequência",icon:<CalendarCheck size={13}/>}]:[]),
   ] as const;
 
-  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado"].includes(tab.id));
+  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado","frequencia","notas"].includes(tab.id)).filter(tab=>!privateProjection||tab.id!=="historico_transitado");
   const visibleActive=visibleTabs.some(tab=>tab.id===active)?active:"perfil";
 
   return (

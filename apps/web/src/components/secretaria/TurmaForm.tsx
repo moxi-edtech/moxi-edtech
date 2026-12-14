@@ -1,4 +1,5 @@
 "use client";
+import {TurmaMetadataField} from "./TurmaMetadataFields";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, AlertCircle, Wand2, Check, Save } from "lucide-react";
@@ -89,7 +90,7 @@ function useDebouncedEffect(effect: () => void, deps: Array<unknown>, delayMs: n
   }, [effect, delayMs, deps]);
 }
 
-export default function TurmaForm({ escolaId, onSuccess, initialData, academicYearId }: TurmaFormProps) {
+function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYearId }: TurmaFormProps) {
   const { success, error: toastError, warning, toast: rawToast } = useToast();
   // Estados do Formulário
   const [nome, setNome] = useState(initialData?.nome || "");
@@ -733,19 +734,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
 
       {/* Identificação */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="nome" className="block text-xs font-bold text-foreground mb-1">
-            Nome da Turma *
-          </label>
-          <input
-            id="nome"
-            name="nome"
-            required
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:ring-4 focus:ring-amber/20 focus:border-amber outline-none transition-shadow"
-          />
-        </div>
+        <TurmaMetadataField name="nome" label="Nome da Turma" value={nome} onChange={v=>setNome(v)} type="text"/>
 
         <div>
           <label htmlFor="turmaCodigo" className="block text-xs font-bold text-foreground mb-1">
@@ -792,31 +781,8 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
             <option value="Noite">Noite</option>
           </select>
         </div>
-        <div>
-          <label htmlFor="capacidade" className="block text-xs font-bold text-foreground mb-1">
-            Capacidade
-          </label>
-          <input
-            id="capacidade"
-            name="capacidade"
-            type="number"
-            value={capacidade}
-            onChange={(e) => setCapacidade(Number(e.target.value || 0))}
-            className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:ring-4 focus:ring-amber/20 focus:border-amber outline-none"
-          />
-        </div>
-        <div>
-          <label htmlFor="sala" className="block text-xs font-bold text-foreground mb-1">
-            Sala
-          </label>
-          <input
-            id="sala"
-            name="sala"
-            value={sala}
-            onChange={(e) => setSala(e.target.value)}
-            className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:ring-4 focus:ring-amber/20 focus:border-amber outline-none"
-          />
-        </div>
+        <TurmaMetadataField name="capacidade" label="Capacidade" value={capacidade} onChange={v=>setCapacidade(Number(v))} type="number"/>
+        <TurmaMetadataField name="sala" label="Sala" value={sala} onChange={v=>setSala(v)} type="text"/>
       </div>
 
       <hr className="border-border" />
@@ -1033,6 +999,154 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
               <Save className="w-4 h-4" /> {isNew ? "Criar turma" : "Guardar turma"}
             </>
           )}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export type TurmaAcademicMetadata = {
+  id: string;
+  nome: string;
+  sala: string | null;
+  capacity: number | null;
+  updatedAt: string | null;
+};
+export default function TurmaForm(
+  props: TurmaFormProps & {
+    academicOnly?: boolean;
+    academicMetadata?: TurmaAcademicMetadata;
+    onCancel?: () => void;
+    onBusyChange?: (busy: boolean) => void;
+    onDirtyChange?: (dirty: boolean) => void;
+  },
+) {
+  if (props.academicOnly)
+    return props.academicMetadata ? (
+      <AcademicMetadataForm
+        escolaId={props.escolaId}
+        data={props.academicMetadata}
+        onSuccess={props.onSuccess}
+        onCancel={props.onCancel}
+        onBusyChange={props.onBusyChange}
+        onDirtyChange={props.onDirtyChange}
+      />
+    ) : (
+      <p role="alert">Turma indisponível.</p>
+    );
+  return <AdministrativeTurmaForm {...props} />;
+}
+function AcademicMetadataForm({
+  escolaId,
+  data,
+  onSuccess,
+  onCancel,
+  onBusyChange,
+  onDirtyChange,
+}: {
+  escolaId: string;
+  data: TurmaAcademicMetadata;
+  onSuccess: () => void;
+  onCancel?: () => void;
+  onBusyChange?: (busy: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const lock = useRef(false);
+  const [nome, setNome] = useState(data.nome),
+    [sala, setSala] = useState(data.sala ?? ""),
+    [capacidade, setCapacidade] = useState(String(data.capacity ?? 35)),
+    [saving, setSaving] = useState(false),
+    [message, setMessage] = useState("");
+  const dirty =
+    nome !== data.nome ||
+    sala !== (data.sala ?? "") ||
+    capacidade !== String(data.capacity ?? 35);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (lock.current) return;
+    const cap = Number(capacidade);
+    if (!nome.trim() || !Number.isInteger(cap) || cap < 1 || cap > 200) {
+      setMessage("Confirme o nome e a capacidade da turma.");
+      return;
+    }
+    lock.current = true;
+    setSaving(true);
+    onBusyChange?.(true);
+    setMessage("");
+    try {
+      const r = await fetch("/api/escolas/" + escolaId + "/turmas/" + data.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: nome.trim(),
+          sala: sala.trim() || null,
+          capacidade_maxima: cap,
+          expected_updated_at: data.updatedAt,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok || j.ok !== true)
+        throw Error(j.error || "Não foi possível guardar a turma.");
+      onSuccess();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Não foi possível guardar.");
+    } finally {
+      lock.current = false;
+      setSaving(false);
+      onBusyChange?.(false);
+    }
+  }
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <TurmaMetadataField
+        name="nome"
+        label="Nome da Turma"
+        value={nome}
+        disabled={saving}
+        onChange={setNome}
+      />
+      <TurmaMetadataField
+        name="sala"
+        label="Sala"
+        value={sala}
+        disabled={saving}
+        onChange={setSala}
+      />
+      <TurmaMetadataField
+        name="capacidade"
+        label="Capacidade"
+        value={capacidade}
+        type="number"
+        max={200}
+        disabled={saving}
+        onChange={setCapacidade}
+      />
+      {message && (
+        <p role="alert" className="text-sm text-destructive">
+          {message}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {onCancel && (
+          <button
+            type="button"
+            className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-medium"
+            disabled={saving}
+            onClick={onCancel}
+          >
+            Cancelar
+          </button>
+        )}
+        <button
+          type="submit"
+          className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-medium text-klasse-gold-900 disabled:opacity-50"
+          disabled={saving || !dirty}
+        >
+          {saving ? "A guardar…" : "Guardar"}
         </button>
       </div>
     </form>

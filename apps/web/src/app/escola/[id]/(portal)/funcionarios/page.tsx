@@ -294,7 +294,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
         </div>}
       </div>
       {directorGeneral && <>
-        <ModalShell open={open} title="Novo funcionário" onClose={() => { if (!busy) setOpen(false); }} surfaceClassName="max-w-2xl">
+        <ModalShell open={open} title="Novo funcionário" onClose={() => { if (!busy) setOpen(false); }} closeDisabled={busy} surfaceClassName="max-w-xl">
           {open && <NovoFuncionarioPage embedded directorGeneral onBusyChange={setBusy} onClose={() => setOpen(false)}
             onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
         </ModalShell>

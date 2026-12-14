@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas";
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { requireFeature } from "@/lib/plan/requireFeature";
@@ -64,7 +65,8 @@ export async function GET(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, auth.user.id, queryInput.escolaId);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não autorizada." }, { status: 403 });
 
-    const access = await authorizeTurmasManage(supabase as any, escolaId, auth.user.id);
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,auth.user.id,"classes.read",[]);
+    const access = operation.pedagogical?operation:await authorizeTurmasManage(supabase as any, escolaId, auth.user.id);
     if (!access.allowed) return NextResponse.json({ ok: false, error: access.reason || "Sem permissão." }, { status: 403 });
 
     try {
@@ -76,6 +78,22 @@ export async function GET(req: Request) {
       throw error;
     }
 
+    if(operation.pedagogical){
+      const year=await resolveAcademicYearScope(supabase,{escolaId,operation:"READ"});
+      const {data,error}=await supabase.rpc("klasse_pedagogical_occupancy_v1",{
+        p_school:escolaId,p_year:year.id,p_page:queryInput.page,p_size:queryInput.pageSize,
+        p_class:queryInput.classe||null,p_shift:queryInput.turno||null,p_status:queryInput.status||null,
+        p_min:queryInput.minPercent,p_max:queryInput.maxPercent,
+      });
+      if(error)return NextResponse.json({ok:false,error:"Não foi possível confirmar o âmbito da ocupação."},{status:error.code==="42501"?403:error.code==="22023"?400:503});
+      if(!data||data.year_id!==year.id||!Array.isArray(data.items)||!Array.isArray(data.classes)||data.items.length>queryInput.pageSize||!Number.isSafeInteger(data.total)||data.total<0)
+        return NextResponse.json({ok:false,error:"Contrato de ocupação indisponível."},{status:503});
+      const pages=Math.max(1,Math.ceil(data.total/queryInput.pageSize));
+      return NextResponse.json({ok:true,total_turmas:data.total,resultados_na_pagina:data.items.length,
+        pagina:queryInput.page,tamanho_pagina:queryInput.pageSize,total_paginas:pages,tem_mais:queryInput.page<pages,
+        grupos_escopo:"pagina",grupos:groupOccupancyPage(data.items),classes_disponiveis:data.classes
+      },{headers:{"Cache-Control":"private, no-store"}});
+    }
     // The view is a security_invoker wrapper around an already aggregated
     // materialized view. Exact count here is per school and filters, not an
     // unscoped COUNT(*) against raw enrollment joins.
@@ -146,6 +164,7 @@ export async function GET(req: Request) {
       },
     });
   } catch (error) {
+    if(error instanceof AcademicYearContextError)return NextResponse.json({ok:false,error:error.message,code:error.code},{status:error.status});
     console.error("[SECRETARIA_TURMAS_OCUPACAO_GET]", error instanceof Error ? error.name : "unknown");
     return NextResponse.json({ ok: false, error: "Não foi possível carregar a ocupação das turmas." }, { status: 500 });
   }

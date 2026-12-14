@@ -16,11 +16,13 @@ import {
   ExternalLink,
   Eye,
   NotebookPen,
+  Printer,
 } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
+import { documentPendingGroups } from "@/lib/documentos/pending-groups";
 
 type TurmaItem = {
   id: string;
@@ -50,8 +52,10 @@ type JobItem = {
   failed_count: number;
   zip_path?: string | null;
   error_message?: string | null;
+  cancel_requested_at?: string | null;
   created_at: string;
   download_url?: string | null;
+  itens?: Array<{ turma_id: string; status: string }>;
 };
 
 type ToastState = { message: string; type: "success" | "error" } | null;
@@ -80,11 +84,13 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
   );
 }
 
-export default function DocumentosOficiaisBatchClient() {
+export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;embedded?:boolean}={}) {
   const searchParams = useSearchParams();
   const pathname = usePathname() ?? "";
   const requestedAcademicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null;
-  const { escolaId, escolaSlug } = useEscolaId();
+  const school = useEscolaId();
+  const escolaId = schoolId ?? school.escolaId;
+  const escolaSlug = schoolId ?? school.escolaSlug;
   const [yearOptions, setYearOptions] = useState<YearOption[]>([]);
   const [academicYearId, setAcademicYearId] = useState("");
   const [yearsError, setYearsError] = useState<string | null>(null);
@@ -99,8 +105,9 @@ export default function DocumentosOficiaisBatchClient() {
   const [turmas, setTurmas] = useState<TurmaItem[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([]);
   const [periodoId, setPeriodoId] = useState<string>("");
-  const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">("trimestral");
-  const historicalGenerationBlocked = isHistoricalYear && tipo !== "certificado";
+  const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">(declarationsOnly ? "boletim_trimestral" : "trimestral");
+  const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
+  const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
   const [hidePendencias, setHidePendencias] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -123,6 +130,7 @@ export default function DocumentosOficiaisBatchClient() {
   const [notasModalOpen, setNotasModalOpen] = useState(false);
   const [activeTurma, setActiveTurma] = useState<TurmaItem | null>(null);
   const [pendenciasLoading, setPendenciasLoading] = useState(false);
+  const [pendenciasError, setPendenciasError] = useState<string|null>(null);
   const [pendencias, setPendencias] = useState<PendenciaItem[]>([]);
   const [selectedPendencia, setSelectedPendencia] = useState<PendenciaItem | null>(null);
 
@@ -167,7 +175,7 @@ export default function DocumentosOficiaisBatchClient() {
   };
 
   useEffect(() => {
-    if (!escolaId) return;
+    if (!escolaId || downloadsOnly) return;
     const controller = new AbortController();
     setYearsLoading(true);
     setYearsError(null);
@@ -204,7 +212,7 @@ export default function DocumentosOficiaisBatchClient() {
       })
       .finally(() => { if (!controller.signal.aborted) setYearsLoading(false); });
     return () => controller.abort();
-  }, [escolaId, requestedAcademicYearId]);
+  }, [escolaId, requestedAcademicYearId, downloadsOnly]);
 
   const loadTurmas = useCallback(async () => {
     const version = ++turmasFetchVersion.current;
@@ -257,20 +265,23 @@ export default function DocumentosOficiaisBatchClient() {
       if (res.status === 503) throw new Error("Servidor ocupado. A tentar novamente…");
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
-        setJobs(json.items || []);
+        setJobs((json.items || []).filter((job:JobItem)=>declarationsOnly ? job.tipo==="boletim_trimestral" : !academicOnly || ["trimestral","anual","boletim_trimestral","certificado"].includes(job.tipo)));
       } else {
         throw new Error(json?.error || "Falha ao carregar lotes");
       }
     } catch (e: any) {
+      setJobs([]);
       setJobsError(e?.message || "Falha ao carregar lotes");
     }
-  }, [escolaId]);
+  }, [escolaId,academicOnly,declarationsOnly]);
 
   useEffect(() => {
-    loadTurmas();
-    loadPeriodos();
+    if (!downloadsOnly) {
+      loadTurmas();
+      loadPeriodos();
+    }
     loadJobs();
-  }, [loadTurmas, loadPeriodos, loadJobs]);
+  }, [downloadsOnly, loadTurmas, loadPeriodos, loadJobs]);
 
   const latestJob = jobs[0] ?? null;
   const effectiveStatus = optimisticJob ?? (latestJob?.status === "PROCESSING" ? "RUNNING" : latestJob?.status === "SUCCESS" ? "DONE" : latestJob?.status === "FAILED" ? "FAILED" : "IDLE");
@@ -362,7 +373,7 @@ export default function DocumentosOficiaisBatchClient() {
   const labels = getLabels();
 
   const handleGenerate = async () => {
-    if (selected.size === 0) return;
+    if (!canIssue || submitting || selected.size === 0) return;
     if (historicalGenerationBlocked) {
       setToast({ message: "O documento operacional exige ano ativo. Para históricos, utilize certificados ou declarações individuais.", type: "error" });
       return;
@@ -371,7 +382,7 @@ export default function DocumentosOficiaisBatchClient() {
       setToast({ message: "Confirme o ano letivo e aguarde o carregamento das turmas.", type: "error" });
       return;
     }
-    if (tipo === "trimestral" && !periodoId) {
+    if (needsPeriod && !periodos.some(periodo => periodo.id === periodoId)) {
       setToast({ message: "Selecione o trimestre.", type: "error" });
       return;
     }
@@ -387,7 +398,7 @@ export default function DocumentosOficiaisBatchClient() {
           turma_ids: Array.from(selected),
           tipo,
           ano_letivo_id: academicYearId,
-          periodo_letivo_id: tipo === "trimestral" ? periodoId : null,
+          periodo_letivo_id: needsPeriod ? periodoId : undefined,
         }),
       });
       const json = await res.json().catch(() => null);
@@ -406,6 +417,7 @@ export default function DocumentosOficiaisBatchClient() {
   };
 
   const handleRetry = async (jobId: string) => {
+    if(!canIssue)return;
     setRetryingJobId(jobId);
     try {
       const res = await fetch("/api/secretaria/documentos-oficiais/lote/reprocess", {
@@ -427,6 +439,7 @@ export default function DocumentosOficiaisBatchClient() {
   };
 
   const handleCancel = async (jobId: string) => {
+    if(!canIssue)return;
     setCancellingJobId(jobId);
     try {
       const res = await fetch("/api/secretaria/documentos-oficiais/lote/cancel", {
@@ -438,7 +451,7 @@ export default function DocumentosOficiaisBatchClient() {
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
-      setToast({ message: "Lote cancelado.", type: "success" });
+      setToast({ message: json.status === "CANCELLED" ? "Lote cancelado." : "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
@@ -453,23 +466,29 @@ export default function DocumentosOficiaisBatchClient() {
     setSelectedPendencia(null);
     setPendenciasModalOpen(true);
     setPendenciasLoading(true);
+    setPendenciasError(null);
     try {
-      const res = await fetch(`/api/secretaria/documentos-oficiais/turmas/${turma.id}/pendencias`, {
+      const query=new URLSearchParams({ano_letivo_id:academicYearId});
+      const res = await fetch(`/api/secretaria/documentos-oficiais/turmas/${turma.id}/pendencias?${query}`, {
         cache: "no-store",
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
-        setPendencias(json.items || []);
+        setPendencias(documentPendingGroups(json.items,turma.id,turma.nome));
       } else {
         setPendencias([]);
-        setToast({ message: json?.error || "Falha ao carregar pendências", type: "error" });
+        setPendenciasError(json?.error || "Falha ao carregar pendências");
       }
+    } catch {
+      setPendencias([]);
+      setPendenciasError("Não foi possível consultar as pendências.");
     } finally {
       setPendenciasLoading(false);
     }
   };
 
   const handleOpenNotas = (turma: TurmaItem, pendencia?: PendenciaItem | null) => {
+    if(academicOnly)return;
     setActiveTurma(turma);
     setSelectedPendencia(pendencia ?? null);
     setNotasModalOpen(true);
@@ -481,11 +500,11 @@ export default function DocumentosOficiaisBatchClient() {
         setToast({ message: "Selecione o trimestre.", type: "error" });
         return;
       }
-      const params = new URLSearchParams({ periodoLetivoId: periodoId });
+      const params = new URLSearchParams({ periodoLetivoId: periodoId, ano_letivo_id: academicYearId });
       window.open(`/api/secretaria/turmas/${turmaId}/pauta-geral?${params.toString()}`, "_blank");
       return;
     }
-    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual`, "_blank");
+    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`, "_blank");
   };
 
   const handleDownloadModelo = (turmaId: string) => {
@@ -513,7 +532,9 @@ export default function DocumentosOficiaisBatchClient() {
   }, [periodoNumero, periodos, tipo]);
 
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
+    <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-6`}>
+      {downloadsOnly ? <><h1 className="text-2xl font-bold text-klasse-green">Exportações académicas</h1>
+        {jobsError && <p role="alert">{jobsError}</p>}</> : <>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
@@ -543,6 +564,7 @@ export default function DocumentosOficiaisBatchClient() {
             </select>
           </label>
           <select
+            disabled={declarationsOnly}
             value={tipo}
             onChange={(e) => setTipo(e.target.value as "trimestral" | "anual" | "boletim_trimestral" | "certificado")}
             className="bg-card border border-border rounded-xl px-4 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-klasse-green/20"
@@ -561,7 +583,7 @@ export default function DocumentosOficiaisBatchClient() {
         </div>
       </div>
 
-      {isHistoricalYear && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">Ano histórico: consulte e descarregue os documentos existentes. Não é possível gerar novos lotes oficiais de pautas ou certificados por este formulário.</p>}
+      {isHistoricalYear && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">Ano histórico: consulte documentos existentes e emita certificados das turmas autorizadas. A geração de pautas permanece reservada ao ano activo.</p>}
 
       {(yearsError || turmasError || jobsError) && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -601,9 +623,9 @@ export default function DocumentosOficiaisBatchClient() {
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
                 {effectiveStatus === "RUNNING"
-                  ? "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto."
+                  ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto.")
                   : effectiveStatus === "DONE"
-                  ? "O ficheiro com todos os PDFs está pronto para download."
+                  ? (latestJob?.download_url?"O ficheiro com todos os PDFs está pronto para download.":"Lote processado. O acesso ao ficheiro ainda não foi disponibilizado.")
                   : latestJob?.error_message ?? "Reprocesse o lote para tentar novamente."}
               </p>
             </div>
@@ -620,10 +642,10 @@ export default function DocumentosOficiaisBatchClient() {
             <button
               type="button"
               onClick={() => handleCancel(latestJob.id)}
-              disabled={cancellingJobId === latestJob.id}
+              disabled={cancellingJobId === latestJob.id || Boolean(latestJob.cancel_requested_at)}
               className="flex items-center gap-2 border border-rose-200 text-rose-700 px-4 py-2 rounded-xl text-sm font-semibold"
             >
-              {cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
+              {latestJob.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === latestJob.id ? "Cancelando…" : "Cancelar lote"}
             </button>
           )}
         </div>
@@ -641,14 +663,14 @@ export default function DocumentosOficiaisBatchClient() {
         <select
           value={periodoId}
           onChange={(e) => setPeriodoId(e.target.value)}
-          disabled={tipo !== "trimestral"}
+          disabled={!needsPeriod}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground disabled:opacity-50"
         >
           {periodos.map((p) => (
             <option key={p.id} value={p.id}>{`Trimestre ${p.numero}`}</option>
           ))}
         </select>
-        <span className="text-[11px] text-muted-foreground">Boletins e certificados disponíveis em lote.</span>
+        <span className="text-[11px] text-muted-foreground">{academicOnly?"Pautas e declarações com notas disponíveis em lote.":"Boletins e certificados disponíveis em lote."}</span>
         <button
           type="button"
           onClick={() => setManualRefresh(true)}
@@ -661,12 +683,12 @@ export default function DocumentosOficiaisBatchClient() {
           onClick={() => setSelected(new Set(selectableTurmas.map((t) => t.id)))}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
         >
-          {isHistoricalYear ? "Selecionar turmas para certificados" : "Selecionar turmas prontas"}
+          {isHistoricalYear ? declarationsOnly ? "Turmas do ano seleccionado" : "Selecionar turmas para certificados" : "Selecionar turmas prontas"}
         </button>}
       </div>
 
-      <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-        <table className="w-full text-left text-sm">
+      <div className="bg-card border border-border rounded-xl shadow-sm overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-muted border-b border-border">
             <tr>
               <th className="px-6 py-4 w-12">
@@ -732,7 +754,7 @@ export default function DocumentosOficiaisBatchClient() {
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isHistoricalYear ? (
+                      {isHistoricalYear && academicOnly ? <span>Consulta</span> : isHistoricalYear ? (
                         <>
                           <a href={`/api/secretaria/turmas/${encodeURIComponent(turma.id)}/alunos/pdf?mode=ano_letivo`}
                             className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold">
@@ -753,14 +775,14 @@ export default function DocumentosOficiaisBatchClient() {
                           <Eye className="h-3 w-3" /> Pendências
                         </button>
                       )}
-                      <button
+                      {!academicOnly && <button
                         type="button"
-                        onClick={() => handleOpenNotas(turma)}
+                        disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <NotebookPen className="h-3 w-3" /> Lançar notas
-                      </button>
-                      <button
+                      </button>}
+                      {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                         type="button"
                         onClick={() => handleDownloadRascunho(turma.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
@@ -773,14 +795,14 @@ export default function DocumentosOficiaisBatchClient() {
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <ExternalLink className="h-3 w-3" /> Modelo
-                      </button>
+                      </button></>}
                       </>}
                     </div>
                   </td>
                 </tr>
               );
             })}
-            {!loading && filteredTurmas.length === 0 && (
+            {!loading && !turmasError && filteredTurmas.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-6 py-6 text-sm text-muted-foreground">Nenhuma turma encontrada.</td>
               </tr>
@@ -789,15 +811,16 @@ export default function DocumentosOficiaisBatchClient() {
         </table>
       </div>
 
+      </>}
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-foreground mb-3">{labels.history}</h2>
-        {isHistoricalYear && <p className="mb-3 text-xs text-muted-foreground">Lotes recentes da escola, não filtrados pelo ano letivo selecionado. Para a lista histórica de uma turma, use a ação própria acima.</p>}
+        <h2 className="text-sm font-bold text-foreground mb-3">{downloadsOnly ? "Lotes recentes" : labels.history}</h2>
+        {!downloadsOnly && isHistoricalYear && <p className="mb-3 text-xs text-muted-foreground">Lotes recentes da escola, não filtrados pelo ano letivo selecionado. Para a lista histórica de uma turma, use a ação própria acima.</p>}
         <div className="space-y-2">
           {jobs.map((job) => (
-            <div key={job.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3 text-xs">
+            <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-xs">
               <div>
                 <p className="font-semibold text-foreground">
-                  {job.tipo === "trimestral" ? "Trimestral" : "Anual"} • {new Date(job.created_at).toLocaleString("pt-PT")}
+                  {job.tipo === "boletim_trimestral" ? "Declaração com notas" : job.tipo === "certificado" ? "Certificado" : job.tipo === "trimestral" ? "Trimestral" : "Anual"} • {new Date(job.created_at).toLocaleString("pt-PT")}
                 </p>
                 <p className="text-muted-foreground">
                   Processadas {job.processed}/{job.total_turmas} • Sucesso {job.success_count} • Falhas {job.failed_count}
@@ -809,7 +832,7 @@ export default function DocumentosOficiaisBatchClient() {
                   job.status === "FAILED" ? "bg-rose-50 text-rose-700" :
                   "bg-amber-50 text-amber-700"
                 }`}>
-                  {job.status}
+                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : job.status}
                 </span>
                 {job.download_url && (
                   <a
@@ -819,7 +842,24 @@ export default function DocumentosOficiaisBatchClient() {
                     <Download size={12} /> ZIP
                   </a>
                 )}
-                {job.status === "FAILED" && (
+                {job.status === "SUCCESS" && !job.cancel_requested_at && ["trimestral", "anual"].includes(job.tipo) &&
+                  (job.itens ?? []).some(item => item.status === "SUCCESS") && (
+                  <details className="relative">
+                    <summary className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 font-semibold">
+                      <Printer className="h-4 w-4" /> Imprimir pautas
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-2">
+                      {(job.itens ?? []).filter(item => item.status === "SUCCESS").map((item, index) => (
+                        <a key={item.turma_id} target="_blank" rel="noopener noreferrer"
+                          href={`/api/secretaria/documentos-oficiais/lote/${encodeURIComponent(job.id)}/download?turma_id=${encodeURIComponent(item.turma_id)}`}
+                          className="inline-flex items-center gap-2 text-foreground underline">
+                          <Printer className="h-4 w-4" /> {turmas.find(t => t.id === item.turma_id)?.nome ?? `Pauta ${index + 1}`}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {canIssue && job.status === "FAILED" && !job.cancel_requested_at && (
                   <button
                     onClick={() => handleRetry(job.id)}
                     disabled={retryingJobId === job.id}
@@ -828,13 +868,13 @@ export default function DocumentosOficiaisBatchClient() {
                     {retryingJobId === job.id ? "Reprocessando…" : "Reprocessar"}
                   </button>
                 )}
-                {job.status === "PROCESSING" && (
+                {canIssue && job.status === "PROCESSING" && (
                   <button
                     onClick={() => handleCancel(job.id)}
-                    disabled={cancellingJobId === job.id}
+                    disabled={cancellingJobId === job.id || Boolean(job.cancel_requested_at)}
                     className="rounded-lg border border-rose-200 px-2 py-1 text-rose-700"
                   >
-                    {cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
+                    {job.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
                   </button>
                 )}
                 {!job.download_url && job.status === "PROCESSING" && (
@@ -848,7 +888,7 @@ export default function DocumentosOficiaisBatchClient() {
               </div>
             </div>
           ))}
-          {jobs.length === 0 && (
+          {!jobsError && jobs.length === 0 && (
             <div className="text-sm text-muted-foreground">Nenhum lote gerado ainda.</div>
           )}
         </div>
@@ -875,7 +915,7 @@ export default function DocumentosOficiaisBatchClient() {
               Atualizar pendências
             </button>
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              {!academicOnly && <button
                 type="button"
                 onClick={() => {
                   if (!activeTurma) return;
@@ -885,8 +925,8 @@ export default function DocumentosOficiaisBatchClient() {
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Lançar notas
-              </button>
-              <button
+              </button>}
+              {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                 type="button"
                 onClick={() => activeTurma && handleDownloadRascunho(activeTurma.id)}
                 className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
@@ -899,7 +939,7 @@ export default function DocumentosOficiaisBatchClient() {
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Baixar modelo
-              </button>
+              </button></>}
             </div>
           </div>
         }
@@ -908,6 +948,8 @@ export default function DocumentosOficiaisBatchClient() {
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" /> Carregando pendências...
           </div>
+        ) : pendenciasError ? (
+          <p role="alert" className="text-sm text-red-600">{pendenciasError}</p>
         ) : pendencias.length === 0 ? (
           <div className="rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
             Nenhuma pendência encontrada para esta turma.
@@ -926,17 +968,17 @@ export default function DocumentosOficiaisBatchClient() {
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
-                            <button
+                            {!academicOnly && <button
                               type="button"
                               onClick={() => {
-                                if (!activeTurma) return;
+                                if (academicOnly || !activeTurma) return;
                                 setPendenciasModalOpen(false);
                                 handleOpenNotas(activeTurma, pendenciaItem);
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground"
                             >
                               <NotebookPen className="h-3 w-3" /> Lançar notas
-                            </button>
+                            </button>}
                             {pendenciaTipo.status === "SEM_AVALIACAO" ? (
                               <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">
                                 Sem avaliação
@@ -964,7 +1006,7 @@ export default function DocumentosOficiaisBatchClient() {
           setSelectedPendencia(null);
         }}
       >
-        <PautaRapidaModal
+        {!academicOnly&&<PautaRapidaModal
           initialTurmaId={activeTurma?.id}
           initialPeriodoNumero={selectedPendencia?.trimestre ?? defaultPeriodoNumero}
           initialDisciplinaId={selectedPendencia?.disciplina_id ?? undefined}
@@ -973,10 +1015,10 @@ export default function DocumentosOficiaisBatchClient() {
           showPeriodoTabs={tipo === "anual"}
           pendingPeriodoNumeros={pendingPeriodoNumeros}
           hideNavigation
-        />
+        />}
       </ModalShell>
 
-      {selected.size > 0 && effectiveStatus !== "RUNNING" && (
+      {canIssue && selected.size > 0 && effectiveStatus !== "RUNNING" && (
         <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-klasse-dark p-3 pr-4 rounded-full shadow-2xl flex items-center gap-6 animate-in slide-in-from-bottom-8">
           <div className="flex items-center gap-3 pl-4">
             <span className="flex items-center justify-center w-6 h-6 rounded-full bg-klasse-gold text-klasse-gold-900 text-xs font-bold">

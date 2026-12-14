@@ -24,11 +24,13 @@ export function DossierHeader({
   role,
   escolaId,
   pedagogical = false,
+  privateProjection = false,
 }: {
   aluno: AlunoNormalizado;
   role: DossierRole;
   escolaId: string;
   pedagogical?: boolean;
+  privateProjection?: boolean;
 }) {
   const { perfil, matricula_atual } = aluno;
   const { escolaSlug } = useEscolaId();
@@ -36,7 +38,7 @@ export function DossierHeader({
   const pathname = usePathname();
   const isOperacoes = isOperacoesContext(pathname);
   const breadcrumbPath =
-    role === "admin" ? "/admin/alunos" : "/secretaria/alunos";
+    privateProjection ? "/direccao" : role === "admin" ? "/admin/alunos" : "/secretaria/alunos";
   const breadcrumbLabel = pedagogical ? "Pedagógico" : isOperacoes
     ? "Direção"
     : role === "admin"
@@ -138,7 +140,7 @@ export function DossierHeader({
             <div className="space-y-1.5">
               {/* Grupo 1: identificação */}
               <div className="flex flex-wrap gap-4">
-                {metaIdentificacao.filter(item=>!pedagogical||item.label!=="BI").map(({ icon, label, value }) => (
+                {metaIdentificacao.filter(item=>privateProjection?item.label==="Proc":!pedagogical||item.label!=="BI").map(({ icon, label, value }) => (
                   <span key={label} className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span className="text-muted-foreground">{icon}</span>
                     <span className="text-muted-foreground">{label}:</span>

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const page = readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", "utf8");
+const page = readFileSync("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx", "utf8");
 const editor = readFileSync("src/components/escola/settings/_components/DisciplinaModal.tsx", "utf8");
 test("curriculum prioritizes courses and preserves contextual route and batch gate",()=>{
  assert.match(page,/Personalizar disciplinas/);

@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { buildFinanceiroNotificacao, type FinanceiroNotificacaoKey } from "./financeiro";
-import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { K12_FINANCEIRO_ROLE_GROUP } from "@/lib/roles";
 
 type FinanceiroRecipient = {
@@ -45,8 +45,8 @@ export async function dispatchFinanceiroNotificacao({
   actorRole = null,
   agrupamentoTTLHoras = 24,
 }: DispatchParams) {
-  const client = supabase ?? getSupabaseServerClient();
-  if (!client) {
+  const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
+  if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
     console.warn("[dispatchFinanceiroNotificacao] Supabase client indisponível.");
     return { ok: false, reason: "client_unavailable" };
   }

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { hasPermission } from '@/lib/permissions'
-import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import { callSchoolStaffAdminJob } from "@/lib/auth/school-staff-admin.server";
 import { recordAuditServer } from '@/lib/audit'
 import { sanitizeEmail } from '@/lib/sanitize'
 import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && !hasPermission(papelReq,'editar_usuario')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
-    const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {
+    const result = await callSchoolStaffAdminJob('schoolStaffLifecycle', {
       actorId: requesterId, escolaId: userEscolaId, email: sanitizeEmail(email),
       action: ativo ? 'activate' : 'deactivate', papel: papel ?? null,
     }).catch(() => null)

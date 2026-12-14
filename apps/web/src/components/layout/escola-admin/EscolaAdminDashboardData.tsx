@@ -1,10 +1,11 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
 
-import { CalendarClock, ClipboardCheck, FileText, Library } from "lucide-react";
+import {academicDashboardLinks} from "./academic-dashboard-actions";
+import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
 
 import { requireRoleInSchool } from "@/lib/authz";
-import KpiSection from "./KpiSection";
+import AcademicDashboardMetrics from "./AcademicDashboardMetrics";
 import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
 
 import { optionalDashboardRead, readEstadoHoje, type readInadimplenciaTop, type readPagamentosRecentes } from "@/lib/server/dashboard-reads";
@@ -161,21 +162,17 @@ export default async function EscolaAdminDashboardData({
       const raw=counts.data;
       const available=!counts.error&&!activeYear.error&&!!activeYear.data&&!!raw&&[raw.alunos_ativos,raw.turmas_total,raw.professores_total,raw.avaliacoes_total].every(n=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
       const stats:KpiStats=available&&raw?{alunos:raw.alunos_ativos!,turmas:raw.turmas_total!,professores:raw.professores_total!,avaliacoes:raw.avaliacoes_total!}:emptyKpis;
-      const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number"
+      const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number" || !Number.isSafeInteger(pending.data.pendentes_total) || pending.data.pendentes_total<0
         ? null : pending.data.pendentes_total;
-      const academicLinks = [
-        { label: "Currículos", description: "Cursos, classes e disciplinas", href: "/admin/configuracoes/turmas", icon: Library },
-        { label: "Horários", description: "Organização das aulas", href: "/horarios/quadro", icon: CalendarClock },
-        { label: "Gestão de notas", description: "Registos e acompanhamento", href: "/admin/notas", icon: ClipboardCheck },
-        { label: "Central de provas", description: "Consultar e preparar provas", href: "/admin/provas", icon: FileText },
-      ];
-      return <PedagogicalDashboardPresentation
+      const academicLinks = academicDashboardLinks(escolaId);
+      return <PedagogicalDashboardPresentation schoolId={validId}
         description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
         estado={isEstadoVital(estado)?estado:null}
         calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
-        metrics={<KpiSection escolaId={escolaId} mode="admin" stats={stats} setupStatus={emptySetupStatus} error={available ? null : "Indicadores indisponíveis"} academicYearId={activeYear.data?.id ?? null}/>}
-        links={academicLinks.map(link=>({...link,href:`/escola/${escolaId}${link.href}`}))}
-        pending={pendingCount!==null?{count:pendingCount,href:`/escola/${escolaId}/admin/turmas?status=pendente`}:null}/>;
+        metrics={<AcademicDashboardMetrics counts={available?stats:null} scope={validId+":"+access.user.id+":"+(activeYear.data?.id??"")} links={{turmas:`/escola/${escolaId}/admin/turmas`,alunos:`/escola/${escolaId}/admin/alunos`,professores:`/escola/${escolaId}/admin/professores`,avaliacoes:`/escola/${escolaId}/admin/notas`}}/>}
+        links={academicLinks} gradeSchoolId={validId}
+        activity={<OperacoesPainelHub escolaId={validId} academicOnly dashboardLayout/>}
+        pending={[{key:"turmas",count:pendingCount,label:"Turmas pendentes",description:"Aguardam regularização",href:`/escola/${escolaId}/admin/turmas?status=pendente`}]}/>;
     }
 
 
@@ -432,6 +429,13 @@ export default async function EscolaAdminDashboardData({
           ? 100
           : 0;
 
+    const academicCount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const academicCounts = {
+      alunos: academicCount(dashboardCounts.data?.alunos_ativos),
+      turmas: academicCount(dashboardCounts.data?.turmas_total),
+      professores: academicCount(dashboardCounts.data?.professores_total),
+      avaliacoes: academicCount(dashboardCounts.data?.avaliacoes_total),
+    };
     const stats: KpiStats = {
       alunos:      dashboardCounts.data?.alunos_ativos   ?? 0,
       turmas:      dashboardCounts.data?.turmas_total    ?? 0,
@@ -585,7 +589,7 @@ export default async function EscolaAdminDashboardData({
 
     return (
       <EscolaAdminDashboardContent
-        escolaId={escolaId}
+        escolaId={validId}
         mode={mode}
         escolaNome={escolaNome ?? escolaNomeResult.data?.nome ?? undefined}
         anoLetivo={anoLetivo}
@@ -593,6 +597,7 @@ export default async function EscolaAdminDashboardData({
         loading={false}
         error={null}
         stats={stats}
+        academicCounts={academicCounts}
         pendingTurmasCount={pendingTurmasCount}
         operationalSnapshot={operationalSnapshot}
         notices={notices}

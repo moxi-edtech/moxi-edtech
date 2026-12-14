@@ -22,7 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
-import { isDirectorRole, isDirectorSchoolPath } from '@/lib/institutional-access/director-routes';
+import { isDirectorRole, isDirectorSchoolPath, directorRouteAlias, rewriteDirectorQuery } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -649,7 +649,22 @@ function redirectToProductHost(
   return NextResponse.redirect(redirectUrl);
 }
 
-function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean) {
+function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean, pathname?: string) {
+  // Preserve the school boundary: only normalize the response of the guarded
+  // teacher reset route, never let a denied request reach the handler.
+  if (isApi && pathname && /^\/api\/escolas\/[^/]+\/professores\/[^/]+\/reset-password\/?$/.test(pathname)) {
+    const requestId = crypto.randomUUID();
+    const code = 'RESET_ACTOR_FORBIDDEN';
+    const status = 403;
+    console.warn('TEACHER_PASSWORD_RESET_FAILED', { requestId, code, status, phase: 'middleware' });
+    const denied = NextResponse.json({
+      ok: false, error: 'Sem permissão para redefinir a senha.', code, requestId,
+    }, {
+      status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Correlation-ID': requestId },
+    });
+    applyResponseCookies(baseResponse, denied);
+    return denied;
+  }
   const denied = isApi
     ? NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     : new NextResponse('Forbidden', { status: 403 });
@@ -969,17 +984,17 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
 
   // Força redirecionamento imediato para Central Auth se acessar /login local
   if (pathname === '/login' || pathname === '/login/') {
-    const fastAuthContext = await resolveAuthContextFromTenantCookie(request);
-    if (fastAuthContext) {
-      console.info(`[Middleware:Web] User already has session. Skipping login redirect.`);
-      const requestedReturnTo = resolveRequestedLoginReturnTo(request);
-      const requestedUrl = new URL(requestedReturnTo);
-      const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
-        ? `${requestedUrl.pathname}${requestedUrl.search}`
-        : getLandingPathByContext(fastAuthContext);
-      const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
-      applyResponseCookies(response, redirectResponse);
-      return redirectResponse;
+    // A signed tenant cookie can outlive the account that created it.
+    // Only a live identity can skip login; never reuse the old return URL.
+    const fresh = await resolveFreshAuthContext(request, response).catch(() => null);
+    if (fresh?.role && fresh.tenantId) {
+      const dest = getLandingPathByContext(fresh);
+      if (isInternalPath(dest) && !isRedirectPath(dest)) {
+        const redirected = NextResponse.redirect(new URL(dest, request.nextUrl.origin), 303);
+        redirected.headers.set('Cache-Control', 'private, no-store');
+        applyResponseCookies(response, redirected);
+        return redirected;
+      }
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);
@@ -1163,12 +1178,12 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             );
             return finalizeResponse(request, redirectToCentralAuth(request, response), allowedOrigin);
           }
-          return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+          return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
         }
 
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
-            return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+            return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
           }
         }
 
@@ -1197,12 +1212,15 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
               (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
             return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
           }
-          if (fresh.role==="diretor_pedagogico" && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/"||suffix==="/admin/notas"||suffix==="/admin/notas/")) {
-            // Keep the verified institutional server guard and curriculum
-            // writer. Never enter the generic administrator layout.
+          const directorArea = directorRouteAlias(suffix, fresh.role);
+          if (fresh.role==="diretor_pedagogico" && directorArea !== null) {
+            // Every alias enters the same live institutional guard. Never enter
+            // a legacy administrator layout or elevate its role.
             const target=request.nextUrl.clone();
             target.pathname=`/escola/${resolved.id}/direccao`;
-            if(suffix==="/admin/notas"||suffix==="/admin/notas/")target.searchParams.set("area","notas");
+            rewriteDirectorQuery(target.searchParams, directorArea);
+            const classDetail=suffix.match(/^\/operacoes\/classes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i);
+            if(directorArea==="classes"&&classDetail)target.searchParams.set("classe",classDetail[1]);
             const rewrite=NextResponse.rewrite(target);
             applyResponseCookies(response,rewrite);
             return finalizeResponse(request,rewrite,allowedOrigin);

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff, canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
-import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import { callSchoolStaffAdminJob } from "@/lib/auth/school-staff-admin.server";
 import { recordAuditServer } from '@/lib/audit'
 import { sanitizeEmail } from '@/lib/sanitize'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
@@ -44,7 +44,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && !hasPermission(papelReq,'editar_usuario')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
-    const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {
+    const result = await callSchoolStaffAdminJob('schoolStaffLifecycle', {
       actorId: requesterId, escolaId: userEscolaId, email: sanitizeEmail(email),
       action: 'update', papel: papel ?? null,
     }).catch(() => null)

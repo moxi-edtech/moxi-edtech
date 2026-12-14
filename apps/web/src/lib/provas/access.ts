@@ -19,7 +19,9 @@ export async function provaAccess(requested:string){
    if(process.env.KLASSE_INSTITUTIONAL_PORTAL!=="true")return {ok:false as const,status:403};
    const authority=await readInstitutionalAuthority(db,escolaId);
    if(authority?.membershipRole!=="diretor_pedagogico"||!authority.capabilities.includes("exams.review")||!authority.capabilities.includes("exams.approve"))return {ok:false as const,status:403};
-   return {ok:true as const,db,escolaId,userId:user.id,admin:true,author:false,distribute:false,reviewOnly:true};
+   const author=authority.capabilities.includes("exams.author");
+   const distribute=authority.capabilities.includes("exams.distribute");
+   return {ok:true as const,db,escolaId,userId:user.id,admin:true,author,distribute,reviewOnly:!author};
  }
  const admin=data.some((r:{papel:string})=>PROVA_REVIEW_ROLES.includes(r.papel));
  const author=admin||data.some((r:{papel:string})=>r.papel==="professor");

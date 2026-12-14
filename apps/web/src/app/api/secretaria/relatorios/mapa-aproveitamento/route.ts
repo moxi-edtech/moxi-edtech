@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalOperation, authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
@@ -34,22 +35,33 @@ export async function GET(req: Request) {
       requestedEscolaId: escolaId,
       operation: "READ",
     });
-    const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola"]);
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "reports.academic", []);
+    const authz = operation.pedagogical ? operation : await authorizeEscolaAction(supabase, escolaId, user.id, ["configurar_escola"]);
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
     const turmaId = url.searchParams.get("turma_id");
     const periodoId = url.searchParams.get("periodo_letivo_id");
+    if ((turmaId && !z.string().uuid().safeParse(turmaId).success) || (periodoId && !z.string().uuid().safeParse(periodoId).success)) {
+      return NextResponse.json({ ok: false, error: "Selecção inválida." }, { status: 400 });
+    }
+
+    async function readClasses(schoolId: string) {
+      const rows: Array<{ id: string; nome: string | null; turma_codigo: string | null; turno: string | null }> = [];
+      for (let offset = 0; offset < 200; offset += 50) {
+        const result = await supabase.from("turmas").select("id,nome,turma_codigo,turno")
+          .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId)
+          .order("nome").order("id").range(offset, offset + 49);
+        if (result.error) return { data: [], error: result.error };
+        rows.push(...(result.data ?? []));
+        if ((result.data ?? []).length < 50) return { data: rows, error: null };
+      }
+      throw new Error("Refine a selecção de turmas para consultar este relatório.");
+    }
 
     const [turmasRes, periodos] = await Promise.all([
-      supabase
-        .from("turmas")
-        .select("id, nome, turma_codigo, turno")
-        .eq("escola_id", escolaId)
-        .eq("session_id", academicContext.anoLetivoId)
-        .order("nome", { ascending: true })
-        .limit(200),
+      readClasses(escolaId),
       readVerifiedAcademicTrimesters(supabase, {
         escolaId, anoLetivoId: academicContext.anoLetivoId,
         yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),

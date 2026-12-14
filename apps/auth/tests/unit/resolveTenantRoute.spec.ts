@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveTenantRoute } from "../../lib/resolveTenantRoute";
+import { resolveTenantRoute, resolveTenantReturnTarget } from "../../lib/resolveTenantRoute";
 
 test("resolveTenantRoute: solo_creator aponta para dashboard de mentor", () => {
   const resolved = resolveTenantRoute({
@@ -55,4 +55,20 @@ test("institutional directors use the dedicated school workspace", () => {
     const result = resolveTenantRoute({tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12",role});
     assert.deepEqual(result,{product:"k12",path:role==="diretor_pedagogico"?"/escola/colegio-a/admin/dashboard":"/escola/colegio-a/direccao"});
   }
+});
+
+test("account switch rejects stale role and school return URLs", () => {
+  const t = {tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12" as const,role:"admin_financeiro"};
+  const base = "https://app.klasse.ao";
+  assert.equal(resolveTenantReturnTarget("/escola/colegio-a/admin/dashboard",base,t),null);
+  assert.equal(resolveTenantReturnTarget("/escola/school-b/operacoes/dashboard",base,t),null);
+  assert.equal(resolveTenantReturnTarget("/super-admin",base,t),null);
+  assert.equal(resolveTenantReturnTarget("//evil.test/escola/school-a/operacoes",base,t),null);
+  assert.equal(resolveTenantReturnTarget("/escola/school-a/operacoes/professores",base,t),base+"/escola/school-a/operacoes/professores");
+  assert.equal(resolveTenantReturnTarget("/escola/colegio-a/admin/dashboard",base,{...t,role:"diretor_pedagogico"}),base+"/escola/colegio-a/admin/dashboard");
+});
+
+test("legacy composite secretary lands on the existing operations portal", () => {
+  const t = {tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12" as const,role:"admin_secretaria"};
+  assert.equal(resolveTenantRoute(t).path,"/escola/colegio-a/operacoes/dashboard");
 });

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
+import { DossierAcademicResults } from "@/components/aluno/DossierAcademicResults";
+import { DossierAcademicAttendance } from "@/components/aluno/DossierAcademicAttendance";
 import { DossierTabs } from "@/components/aluno/DossierTabs";
 import { BolsaIntegralCard } from "@/components/aluno/BolsaIntegralCard";
 import { CurrentYearEnrollmentPanel } from "@/components/aluno/CurrentYearEnrollmentPanel";
@@ -22,6 +24,9 @@ type DossierResponse = {
   error?: string;
   aluno?: AlunoNormalizado;
   servicos?: AlunoServicoFinanceiro[];
+  academicOnly?: boolean;
+  canReadAttendance?: boolean;
+  canReadGrades?: boolean;
   canEditNome?: boolean;
   canManageBolsa?: boolean;
 };
@@ -30,15 +35,24 @@ export function CommandCenterStudentDossier({
   escolaId,
   alunoId,
   refreshKey = 0,
+  academicOnly = false,
+  academicYearId,
+  onAcademicStudent,
 }: {
   escolaId: string;
   alunoId: string;
   refreshKey?: number;
+  academicOnly?: boolean;
+  academicYearId?: string;
+  onAcademicStudent?: (student:{id:string;label:string;subtitle?:string|null})=>void;
 }) {
   const [data, setData] = useState<{
     aluno: AlunoNormalizado;
     servicos: AlunoServicoFinanceiro[];
     schoolScope: string;
+    academicOnly: boolean;
+    canReadAttendance: boolean;
+    canReadGrades: boolean;
     canEditNome: boolean;
     canManageBolsa: boolean;
   } | null>(null);
@@ -53,8 +67,10 @@ export function CommandCenterStudentDossier({
     setError(null);
     // Preserve the current student's snapshot while revalidating; never display
     // a different student's cached values after a context switch.
-    setData(current => current?.aluno.id === alunoId && current.schoolScope === escolaId ? current : null);
-    void fetch("/api/secretaria/alunos/" + encodeURIComponent(alunoId) + "/dossier?escola_id=" + encodeURIComponent(escolaId), {
+    setData(current => !academicOnly && current?.aluno.id === alunoId && current.schoolScope === escolaId && !current.academicOnly ? current : null);
+    const params = new URLSearchParams({escola_id:escolaId});
+    if(academicOnly){params.set("context","academic");if(academicYearId)params.set("ano_letivo_id",academicYearId);}
+    void fetch("/api/secretaria/alunos/" + encodeURIComponent(alunoId) + "/dossier?" + params.toString(), {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -64,31 +80,36 @@ export function CommandCenterStudentDossier({
       }))
       .then(({ response, body }) => {
         if (controller.signal.aborted) return;
-        if (!response.ok || !body.ok || !body.aluno || body.aluno.id !== alunoId) {
+        if (!response.ok || !body.ok || !body.aluno || body.aluno.id !== alunoId || (academicOnly && (body.academicOnly !== true || body.aluno.perfil.escola_id !== escolaId)) || (!academicOnly && body.academicOnly === true)) {
           throw new Error(body.error || "Não foi possível carregar a ficha integral.");
         }
         setData({
           schoolScope: escolaId,
+          academicOnly,
+          canReadAttendance:academicOnly&&body.canReadAttendance===true,
+          canReadGrades:body.canReadGrades===true,
           aluno: body.aluno,
           servicos: Array.isArray(body.servicos) ? body.servicos : [],
           canEditNome: body.canEditNome === true,
           canManageBolsa: body.canManageBolsa === true,
         });
+        if(academicOnly)onAcademicStudent?.({id:alunoId,label:body.aluno.perfil.nome,subtitle:[body.aluno.perfil.numero_processo? "Proc. "+body.aluno.perfil.numero_processo:null,body.aluno.matricula_atual?.classe,body.aluno.matricula_atual?.turma].filter(Boolean).join(" · ")});
         setLastConfirmedAt(new Date());
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
+        if(academicOnly)setData(null);
         setError(cause instanceof Error ? cause.message : "Falha ao carregar o perfil integral.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [alunoId, escolaId, refreshKey, retry]);
+  }, [alunoId, escolaId, refreshKey, retry, academicOnly, academicYearId, onAcademicStudent]);
 
 
 
-  if (loading && (!data || data.aluno.id !== alunoId || data.schoolScope !== escolaId)) {
+  if (loading && (!data || data.aluno.id !== alunoId || data.schoolScope !== escolaId || data.academicOnly !== academicOnly)) {
     return (
       <div role="status" className="flex min-h-40 items-center justify-center gap-3 rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -97,7 +118,7 @@ export function CommandCenterStudentDossier({
     );
   }
 
-  if (!data || data.aluno.id !== alunoId || data.schoolScope !== escolaId) {
+  if (!data || data.aluno.id !== alunoId || data.schoolScope !== escolaId || data.academicOnly !== academicOnly) {
     return (
       <div role="alert" className="space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
         <p>{error || "Não foi possível carregar a ficha integral."}</p>
@@ -115,6 +136,16 @@ export function CommandCenterStudentDossier({
 
   const { aluno, servicos } = data;
   const notConfirmed = loading || Boolean(error);
+  // A restricted session never renders the operational slots, even if a
+  // caller supplies a legacy action or a forged query-string tab.
+  if(academicOnly) return <DossierTabs
+    key={alunoId+":"+(academicYearId??"active")} workspace pedagogical privateProjection aluno={aluno}
+    slotPerfil={<DossierPerfilSection aluno={aluno} pedagogical privateProjection showComplementary={false}/>}
+    slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="admin" escolaId={escolaId} privateProjection/>}
+    slotMatricula={null} slotFinanceiro={null} slotHistoricoTransitado={null} slotDocumentos={null}
+    slotNotas={data.canReadGrades?<DossierAcademicResults key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId} academicYearId={academicYearId}/>:null}
+    slotFrequencia={data.canReadAttendance?<DossierAcademicAttendance key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId}/>:null}
+  />;
   return (
     <div className="space-y-3" aria-busy={loading}>
       {(loading || error) && (
@@ -169,6 +200,7 @@ export function CommandCenterStudentDossier({
         slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="secretaria" escolaId={escolaId} />}
         slotHistoricoTransitado={<DossierHistoricoTransitadoSection alunoId={alunoId} canEdit />}
         slotDocumentos={<DossierDocumentosSection alunoId={alunoId} />}
+        slotNotas={data.canReadGrades&&!notConfirmed?<DossierAcademicResults key={escolaId+":"+alunoId} aluno={aluno} escolaId={escolaId} context="staff"/>:null}
       />
       </div>
     </div>

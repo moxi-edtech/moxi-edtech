@@ -11,10 +11,18 @@ export const INSTITUTIONAL_STAFF_LABELS: Record<InstitutionalStaffRole, string> 
 export const SCHOOL_STAFF_DISPLAY_LABELS = {
   ...INSTITUTIONAL_STAFF_LABELS,
   admin_financeiro: "Director-Geral",
-  admin: "Administrador",
+  admin: "Administrador (legado · Pedagógico)",
   admin_escola: "Administrador da escola",
   secretaria: "Secretaria",
 } as const;
+
+// Presentation and provisioning contract only. Never use these labels or portal
+// paths as authorization, and never translate an existing membership to another role.
+export const SUPER_ADMIN_CANONICAL_STAFF_ROLES = ["admin_financeiro", "diretor_pedagogico", "secretaria", "diretor"] as const;
+export type SuperAdminCanonicalStaffRole = typeof SUPER_ADMIN_CANONICAL_STAFF_ROLES[number];
+export function isSuperAdminCanonicalStaffRole(role: unknown): role is SuperAdminCanonicalStaffRole {
+  return SUPER_ADMIN_CANONICAL_STAFF_ROLES.some(candidate => candidate === role);
+}
 
 export const schoolStaffPapelSchema = papelEscolaSchema;
 

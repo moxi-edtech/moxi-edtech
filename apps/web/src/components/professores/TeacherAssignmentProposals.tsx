@@ -54,7 +54,7 @@ export default function TeacherAssignmentProposals({escolaId,yearId,turma,onSave
  }
  return <section className="space-y-3 rounded-xl border border-border p-3 text-sm">
   <h3 className="font-semibold text-klasse-green">Propostas para {turma.nome??"a turma"}</h3>
-  <p className="text-muted-foreground">Competências e turnos registados. A carga é indicativa; os conflitos de tempos são confirmados no montador de horários.</p>
+  <p className="text-muted-foreground">Seleccione o professor. Competências, turnos e carga são referências para a decisão da escola.</p>
   <button type="button" className={secondary} disabled={loading} onClick={()=>void load()}><RefreshCw size={16}/>{loading?"A consultar…":items?"Actualizar propostas":"Gerar propostas"}</button>
   {feedback&&<p role="status" className="font-medium text-klasse-green">{feedback}</p>}
   {error&&<p role="alert" className="text-destructive">{error}</p>}
@@ -65,8 +65,9 @@ export default function TeacherAssignmentProposals({escolaId,yearId,turma,onSave
     <p className="font-medium">Docente actual: {item.currentProfessorName??"Docente atribuído"}</p>
     {removal?.matrixId===item.matrixId?<div className="space-y-2"><p>Remover apenas o vínculo docente? A disciplina e os registos académicos são preservados.{item.synchronizesOfficial===true?" Os tempos desta disciplina ficarão sem docente na nova versão oficial.":""}</p><div className="flex flex-wrap gap-2"><button type="button" disabled={loading} className={secondary} onClick={()=>setRemoval(null)}>Cancelar</button><button type="button" disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-3 py-2 font-medium text-white disabled:opacity-50" onClick={()=>void confirm()}><Trash2 size={16}/>Confirmar remoção</button></div></div>:<button type="button" disabled={loading||!!selected||!!removal} className={secondary+" text-destructive"} onClick={()=>{if(isAssignedItem(item))setRemoval(item);}}><Trash2 size={16}/>Remover vínculo</button>}
    </div>}
-   {!item.candidates.length&&<p className="text-muted-foreground">Sem candidato com competência e turno confirmados.</p>}
-   {item.candidates.map((candidate,i)=><div key={candidate.professorId} className="space-y-1 rounded-xl border border-border p-3">
+   {!item.candidates.length&&<p className="text-muted-foreground">Nenhum professor activo disponível.</p>}
+   {item.candidates.length>3&&<label className="block space-y-1 font-medium">Todos os professores<select value={selected?.item.matrixId===item.matrixId?selected.candidate.professorId:""} disabled={loading||!!removal||!!selected&&selected.item.matrixId!==item.matrixId} className="block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm" onChange={e=>{const candidate=item.candidates.find(c=>c.professorId===e.target.value);setSelected(candidate?{item,candidate}:null);}}><option value="">Seleccione um professor</option>{item.candidates.map(c=><option key={c.professorId} value={c.professorId}>{c.name}</option>)}</select></label>}
+   {item.candidates.filter((c,i)=>i<3||selected?.item.matrixId===item.matrixId&&selected.candidate.professorId===c.professorId).map((candidate,i)=><div key={candidate.professorId} className="space-y-1 rounded-xl border border-border p-3">
     <p className="font-medium">{candidate.name}{candidate.titular?" · Titular":""}{i===0?" · Sugerido":""}</p>
     <p className="text-muted-foreground">{candidate.assignedPeriods} tempos atribuídos · {candidate.capacity==="within"?"Dentro da referência de carga":candidate.capacity==="above"?"Acima da referência após atribuição":"Carga por verificar"}.</p>
     {candidate.hasTimeRestrictions&&<p className="text-muted-foreground">Tem restrições ou preferências de horário registadas.</p>}

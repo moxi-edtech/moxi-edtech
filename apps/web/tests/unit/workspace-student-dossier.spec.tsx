@@ -138,7 +138,7 @@ test("bolsa integral is visible to admin, admin_financeiro and admin_secretaria 
   assert.match(bolsaApi, /roles: \[\.\.\.BOLSA_GESTAO_PAPEIS\]/);
   assert.match(bolsaApi, /requireRoleInSchool/);
   assert.match(bolsaApi, /\.eq\("escola_id", ctx\.escolaId\)/);
-  assert.match(dossier, /dossier\?escola_id=/);
+  assert.match(dossier, /new URLSearchParams\(\{escola_id:escolaId\}\)/);
   assert.match(dossierRoute, /requestedEscolaId && !z\.string\(\)\.uuid\(\)/);
   assert.match(dossierRoute, /Cache-Control": "private, no-store/);
 });
@@ -177,4 +177,14 @@ test("student edit and collections do not select or serialize arbitrary student 
   assert.match(editor, /!offlineMeta\.fromCache && form\.student_record != null/);
   assert.match(editor, /!offlineMeta\.fromCache && form\?\.student_record != null/);
   assert.doesNotMatch(collections, /aluno:alunos\(\*/);
+});
+
+test("academic Balcão shell never mounts operational actions or the roster hub",()=>{
+ const html=renderToStaticMarkup(<CommandCenterShell variant="modal" escolaId="school" student={{id:"student",label:"Aluno de teste"}} activeAction="profile" onActionChange={()=>{}} academicOnly onClose={()=>{}}><p>Perfil académico</p></CommandCenterShell>);
+ assert.match(html,/Perfil académico/);
+ assert.doesNotMatch(html,/Admissões|Pagar|Matrícula|Listas de turmas|Trocar aluno|Documento/);
+ const branch=modal.slice(modal.indexOf("function AcademicBalcaoWorkspace"),modal.indexOf("export function BalcaoWorkspace"));
+ assert.match(branch,/<CommandCenterStudentDossier[^>]*academicOnly/);
+ assert.doesNotMatch(branch,/useCommandCenterStudent|RetainedActionPanels|CommandCenterPanel|CommandCenterStudentPicker/);
+ assert.match(modal,/props.academicOnly \? <AcademicBalcaoWorkspace/);
 });

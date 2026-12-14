@@ -28,7 +28,7 @@ import {
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false, pedagogical = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean; pedagogical?: boolean }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false, pedagogical = false, privateProjection = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean; pedagogical?: boolean; privateProjection?: boolean }) {
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
@@ -96,14 +96,14 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Processo</p>
             {renderValue(p.numero_processo)}
           </div>
-          <div>
+          {!privateProjection&&<div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Nascimento</p>
             {renderValue(nascimentoValue)}
-          </div>
+          </div>}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-4">
+      {!privateProjection&&<div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Contacto
         </p>
@@ -137,7 +137,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
             />
           </div>}
         </div>
-      </div>
+      </div>}
 
       {complementary && (
         <section className="rounded-xl border border-border bg-card p-4">
@@ -384,6 +384,8 @@ function AcademicYearResults({alunoId,year,escolaId}:{alunoId:string;year:number
 }
 
 export function DossierHistoricoSection({
+  aluno,
+  privateProjection=false,
   alunoId,
   role,
   escolaId,
@@ -394,7 +396,9 @@ export function DossierHistoricoSection({
   role: DossierRole;
   escolaId?: string | null;
   academicYears?: AcademicDossierYear[];
+  privateProjection?: boolean;
 }) {
+  if(privateProjection)return <div className="space-y-3">{aluno.historico.map((m,i)=><section key={m.matricula_id??i} className="rounded-xl border border-border bg-card p-4"><p className="text-sm font-semibold">{m.ano_letivo} · {m.turma}</p><p className="mt-1 text-sm text-muted-foreground">{m.classe??"—"} · {m.status}</p></section>)}</div>;
   if(academicYears) return <div className="space-y-3">
     {escolaId&&<Link href={`/escola/${escolaId}/admin/alunos/${alunoId}?tab=historico`} className="inline-flex text-sm font-medium text-klasse-green hover:underline">Consultar todos os anos</Link>}
     {!academicYears.length&&<p className="text-sm text-muted-foreground">Sem percurso académico registado.</p>}

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { pedagogicalNavigation, pedagogicalActiveHref, directorRouteAlias, canAccessDirectorArea } from "../../src/lib/institutional-access/director-routes";
+import type { InstitutionalAuthority } from "../../src/lib/institutional-access/authority-contract";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 import { resolvePortalNavigationRole,preservesPedagogicalContext } from "../../src/lib/directionNavigation";
 const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
@@ -40,10 +42,16 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
  const route=src("app/escola/[id]/direccao/page.tsx");
  const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
  const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
- assert.match(route,/exactPedagogical&&query.area===undefined/);
+ assert.match(route,/exactPedagogical&&\(query.area===undefined/);
  assert.match(route,/<DirectorAcademicDashboard/);
- assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
- assert.match(route,/aria-label="Navegação académica"/);
+ assert.match(route,/<AppShell[^>]*directorPresentation=\{\{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId/);
+ assert.doesNotMatch(route,/<Sidebar|<SignOutButton|<header/);
+ const shell=src("components/layout/klasse/AppShell.tsx");
+ assert.match(shell,/if \(directorPresentation\) return directorPresentation.items/);
+ assert.match(shell,/<Topbar/);
+ assert.match(shell,/activeHref=\{directorPresentation\?\.activeHref\}/);
+ assert.match(shell,/onOpenNavigation=\{directorPresentation/);
+ assert.match(shell,/directorPresentation \? null : pathname/);
  assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
  assert.match(data,/<PedagogicalDashboardPresentation/);
  assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
@@ -52,18 +60,92 @@ test("exact pedagogical director uses the shared dashboard presentation and scop
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
 });
 
-test("exact pedagogical director uses the shared dashboard presentation and scoped metrics",()=>{
+test("pedagogical approval summary and queue use live capabilities, never legacy role grants",()=>{
+ for(const path of ["app/api/portal-actions/academic/route.ts","app/api/portal-actions/queue/route.ts"]){
+  const route=src(path);
+  assert.match(route,/readPedagogicalApprovalAuthority\([^,]+, escolaId, actor\)/);
+  assert.match(route,/!exactPedagogical && Boolean\(academic/);
+  assert.match(route,/!exactPedagogical && /);
+ }
+ const authority=src("lib/institutional-access/authority.server.ts");
+ assert.match(authority,/authority.userId === actor && authority.schoolId === schoolId/);
+ assert.match(authority,/capabilities.includes\("grades.reopen"\)/);
+ assert.match(authority,/capabilities.includes\("exams.review"\).*capabilities.includes\("exams.approve"\)/);
+ const shell=src("components/layout/klasse/AppShell.tsx");
+ assert.match(shell,/directorPresentation.approvalKinds/);
+ assert.match(shell,/navRole !== "admin" && !directorPresentation/);
+ assert.match(src("components/layout/klasse/Topbar.tsx"),/onOpenNavigation && <button/);
+});
+
+test("pedagogical class and teacher entries reuse one workspace and the existing authority",()=>{
  const route=src("app/escola/[id]/direccao/page.tsx");
- const data=src("components/institutional-access/DirectorAcademicDashboard.tsx");
- const presentation=src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx");
- assert.match(route,/exactPedagogical&&query.area===undefined/);
- assert.match(route,/<DirectorAcademicDashboard/);
- assert.match(route,/activeHref=\{exactPedagogical\?activeHref:undefined\}/);
- assert.match(route,/aria-label="Navegação académica"/);
- assert.match(data,/rpc\("pedagogical_dashboard_v1"/);
- assert.match(data,/<PedagogicalDashboardPresentation/);
- assert.doesNotMatch(data,/vw_admin_dashboard_counts|klasse_dashboard_core_v1|financeiro|mensalidades/);
- assert.match(presentation,/<PortalCulturalSignature/);
- assert.match(presentation,/<EstadoVitalBanner/);
- assert.match(src("components/layout/escola-admin/EscolaAdminDashboardData.tsx"),/<PedagogicalDashboardPresentation/);
+ const workspace=src("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ const dashboard=src("components/institutional-access/DirectorAcademicDashboard.tsx");
+ assert.match(route,/const showClasses=query.area==="turmas"/);
+ assert.match(route,/const showTeachers=query.area==="professores"/);
+ assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
+ assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
+ assert.match(route,/const courseInstallAllowed=await canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
+ assert.match(route,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
+ assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
+ assert.match(route,/const canManageClasses=\(showClasses\|\|query.area==="docencia"\)&&canAssign&&authority.capabilities.includes\("classes.create"\)&&authority.capabilities.includes\("classes.edit"\)/);
+ assert.match(workspace,/\(area==="docencia"\|\|area==="turmas"\)&&classManagement&&<DirectorClassManagement/);
+ assert.match(workspace,/<TurmaAtribuirProfessoresModal/);
+ assert.match(workspace,/permissions=\{assignmentPermissions\}/);
+ assert.match(workspace,/area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor/);
+ assert.match(dashboard,/academicDashboardLinks\(schoolId,area=>canAccessDirectorArea\(authority,area\)/);
+ const actions=src("components/layout/escola-admin/academic-dashboard-actions.ts");
+ assert.match(actions,/\["turmas","Turmas"/);
+ assert.match(actions,/\["professores","Professores"/);
+ assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<OperationsDashboardHeading title="Direção Pedagógica"/);
+});
+
+test("exact pedagogical menu projects canonical general-direction items without widening route authority",()=>{
+ const authority:InstitutionalAuthority={userId:"u",schoolId:"s",membershipRole:"diretor_pedagogico",portal:"admin",approvedRouteTemplates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage","classes.read","teachers.read","teachers.assign","schedules.read","schedules.publish_initial","grades.read","grades.reopen","exams.read","exams.review","exams.approve"]};
+ const nav=pedagogicalNavigation(authority,"s","u",true);
+ const all=nav.flatMap(item=>[item,...(item.children??[])]);
+ assert.equal(nav[0].href,"/escola/s/admin/dashboard");
+ for(const label of ["Turmas & Classes","Professores","Operações Académicas","Horários & Calendário","Documentos","Configurações"]) {
+   const general=sidebarConfig.operacoes!.find(i=>i.label===label)!;
+   const actual=nav.find(i=>i.label===label)!;
+   assert.ok(actual,label);assert.equal(actual.icon,general.icon);assert.equal(actual.section,general.section);
+ }
+ for(const item of all) {
+   assert.doesNotMatch(item.href,/financeiro|admissoes|rematricula|funcionarios|comunicacao|assinatura|documentos-oficiais/);
+   if(item.href.includes("/operacoes/")) {
+     const area=directorRouteAlias(item.href.replace("/escola/s",""),authority.membershipRole);
+     assert.ok(area,item.href);assert.ok(canAccessDirectorArea(authority,area));
+   }
+ }
+ assert.equal(pedagogicalActiveHref("s","docencia"),"/escola/s/operacoes/professores");
+ for(const area of ["turmas","professores","horarios","notas","provas","curriculo","reaberturas"])assert.ok(all.some(i=>i.href===pedagogicalActiveHref("s",area)),area);
+ assert.equal(pedagogicalNavigation(authority,"other","u",true).length,0);
+ assert.equal(pedagogicalNavigation(authority,"s","other",true).length,0);
+ assert.equal(pedagogicalNavigation({...authority,membershipRole:"admin_financeiro"},"s","u",true).length,0);
+ assert.equal(pedagogicalNavigation({...authority,capabilities:["dashboard.read"]},"s","u",false).length,1);
+ assert.ok(!pedagogicalNavigation(authority,"s","u",false).some(i=>i.label==="Configurações"));
+ const metrics=src("components/layout/escola-admin/AcademicDashboardMetrics.tsx");
+ assert.match(metrics,/<DashboardMetricDialogCard/);
+ const dialog=src("components/shared/DashboardMetricDialogCard.tsx");assert.match(dialog,/<OperationalMetricCard/);assert.match(dialog,/<PortalSheet/);
+ assert.doesNotMatch(metrics,/financeiro|mensalidades|propinas/);
+});
+
+test("pedagogical lists share visual identity without importing administrative data readers",()=>{
+ const route=src("app/escola/[id]/direccao/page.tsx");
+ const teachers=src("components/institutional-access/DirectorAcademicTeacherList.tsx");
+ const classes=src("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+ assert.match(route,/showTeachers&&!selectedClass&&<DirectorAcademicTeacherList/);
+ assert.match(teachers,/readAcademicTeachers\(db,schoolId,\{q,page,pageSize:PAGE_SIZE\}\)/);
+ assert.match(teachers,/result.page.hasMore/);
+ assert.doesNotMatch(teachers,/fetch\(|\.from\(|email|telefone|numero_bi|last_login/);
+ assert.match(teachers,/<AcademicTeacherCards/);
+ assert.match(src("components/professores/AcademicTeacherCards.tsx"),/<ProfDetailDrawer/);
+ assert.match(src("app/escola/[id]/(portal)/professores/page.tsx"),/TeacherDirectoryPresentation/);
+ assert.match(src("components/professores/TeacherDirectoryPresentation.tsx"),/<TeacherCardIdentity/);
+ assert.match(classes,/<SecretaryCardView academicOnly/);
+ assert.match(src("components/secretaria/TurmasListClient.tsx"),/<SecretaryCardView/);
+ assert.match(src("components/secretaria/TurmasListClient.tsx"),/<ClassListIdentity/);
+ assert.match(route,/\.eq\("escola_id",escolaId\)\.eq\("session_id",assignmentYear.data.id\)/);
+ assert.match(classes,/closeGuardRef.current\?\.\(\)\)router.push\(teacherListHref\)/);
+ assert.match(classes,/name=\{area==="professores"\?"turma_q":"q"\}/);
 });

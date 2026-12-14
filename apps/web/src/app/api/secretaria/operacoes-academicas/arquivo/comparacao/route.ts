@@ -58,6 +58,17 @@ export async function GET(req: Request) {
     }
 
     const trimester = parsed.data.trimestre ?? null;
+    if(permission.pedagogical) {
+      if(trimester!=null)for(const year of [left,right]) {
+        const verified=await readVerifiedAcademicTrimesters(supabase,{escolaId,anoLetivoId:year.id,yearBase:year.ano});
+        requireVerifiedTrimester(verified,{numero:trimester});
+      }
+      const {data,error}=await supabase.rpc("klasse_pedagogical_archive_comparison_v1",{p_school:escolaId,p_left:left.id,p_right:right.id,p_trimester:trimester});
+      if(error)return response({ok:false,error:"Não foi possível comparar os indicadores académicos."},error.code==="42501"?403:error.code==="23514"?409:503);
+      if(data?.ok!==true||data.atual?.ano_letivo_id!==left.id||data.comparado?.ano_letivo_id!==right.id)
+        return response({ok:false,error:"O contrato da comparação está indisponível."},503);
+      return response(data);
+    }
     // Capture the narrowed tenant ID: a nested async function must never use a nullable scope.
     const authorizedEscolaId: string = escolaId;
     async function metrics(year: typeof left) {

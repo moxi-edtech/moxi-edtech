@@ -395,3 +395,9 @@
 @media (pointer: coarse) {
   html:has([data-portal-pull-refresh="true"]) { overscroll-behavior-y: contain; }
 }
+
+/* Only the explicitly activated lesson-plan portal is printed. */
+@media print {
+  body.printing-lesson-plan { margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; background: white !important; }
+  body.printing-lesson-plan > :not([data-lesson-plan-print-root][data-print-active="true"]) { display: none !important; }
+}

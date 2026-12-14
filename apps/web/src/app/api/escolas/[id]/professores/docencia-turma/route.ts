@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
-import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
+import { authorizePedagogicalOperation, authorizeTeacherManage } from '@/lib/escola/disciplinas'
+import { hasPedagogicalCapabilities } from '@/lib/institutional-access/authority.server'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 
 const UUID = z.string().uuid()
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 const Body = z.discriminatedUnion('regime', [
   z.object({ turma_id: UUID, regime: z.literal('pluridocencia') }).strict(),
   z.object({ turma_id: UUID, regime: z.literal('trocar_disciplinas'), professor_id: UUID,
@@ -25,10 +28,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const { data: auth } = await supabase.auth.getUser()
     if (!auth?.user) return NextResponse.json({ ok: false, error: 'Não autenticado.' }, { status: 401 })
     const resolved = await resolveEscolaIdForUser(supabase as any, auth.user.id, escolaId)
-    const permission = await authorizeTeacherManage(supabase as any, escolaId, auth.user.id)
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, auth.user.id, 'teachers.regime.manage', [])
+    const permission = operation.pedagogical ? operation : await authorizeTeacherManage(supabase, escolaId, auth.user.id)
     if (resolved !== escolaId || !permission.allowed)
       return NextResponse.json({ ok: false, error: 'Sem permissão.' }, { status: 403 })
     const body = parsed.data
+    if (operation.pedagogical && (body.regime === 'trocar_titular' || body.regime === 'trocar_disciplinas') &&
+      !await hasPedagogicalCapabilities(supabase, escolaId, ['teachers.regime.manage', 'teachers.replace'], auth.user.id)) {
+      return NextResponse.json({ ok: false, error: 'Sem permissão para substituir docentes.' }, { status: 403 })
+    }
     if (body.regime === 'trocar_disciplinas') {
       const { data, error } = await supabase.rpc('replace_teacher_subjects_atomic', {
         p_escola_id: escolaId, p_turma_id: body.turma_id, p_professor_novo_id: body.professor_id,

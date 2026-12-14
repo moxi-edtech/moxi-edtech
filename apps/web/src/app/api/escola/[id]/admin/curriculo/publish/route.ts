@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
-import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAndPermissions';
-import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
+import { authorizeCurriculumOperation } from '@/lib/escola/disciplinas';
+import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
+import { readInstitutionalAuthority } from '@/lib/institutional-access/authority.server';
 import { emitirEvento } from '@/lib/eventos/emitirEvento';
 import { afterCurriculumPublication } from '@/lib/curriculo/afterPublication';
 import { buildSyncTurmasSummary, requiresNoRebuildConfirmation } from '@/lib/academico/curriculo-operacao';
@@ -275,22 +276,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 });
     }
 
-    const access = await assertEscolaAccessAndPermissions({
-      client: supabase as any,
-      userId: user.id,
-      requestedEscolaId,
-      allowedPapels: PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
-      route: '/api/escola/[id]/admin/curriculo/publish',
-    });
-    if (!access.ok) {
-      return NextResponse.json({
-        ok: false,
-        error: access.error || 'Permissão insuficiente para publicar currículo.',
-        message: 'A publicação de currículo requer perfil administrativo nesta escola (admin_escola, secretaria ou admin).',
-        code: access.code || 'ADMIN_ROLE_REQUIRED',
-      }, { status: access.status });
+    const resolvedEscolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId);
+    if (!resolvedEscolaId || !(await authorizeCurriculumOperation(supabase as any, resolvedEscolaId, user.id, "manage")).allowed) {
+      return NextResponse.json({ ok: false, code: "CURRICULUM_FORBIDDEN", error: "Sem permissão para publicar este currículo." }, { status: 403 });
     }
-    const resolvedEscolaId = access.escolaId;
+    const actorAuthority = await readInstitutionalAuthority(supabase as any, resolvedEscolaId, user.id);
 
     const body = await req.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(body);
@@ -545,13 +535,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           curso_id: cursoId,
           ano_letivo_id: anoLetivoId,
           version,
+          actor_membership_role: actorAuthority?.membershipRole ?? null,
           classe_id: bulk ? null : (classeId ?? null),
           message: friendlyMessage || result?.message || 'Falha ao publicar currículo.',
           pendencias: pendenciasDetalhadas,
           pendencias_count: result?.pendencias_count ?? 0,
         },
         actor_id: user.id,
-        actor_role: 'admin',
+        actor_role: null,
         entidade_tipo: 'curriculo',
         entidade_id: null,
       }).catch(() => null);

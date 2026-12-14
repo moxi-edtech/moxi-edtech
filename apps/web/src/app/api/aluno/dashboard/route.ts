@@ -149,6 +149,7 @@ export async function GET() {
           const { data: ns } = await supabase
           .from('notas')
           .select('valor, created_at')
+          .not('valor', 'is', null)
           .eq('escola_id', escolaId)
           .eq('matricula_id', matriculaId)
           .order('created_at', { ascending: false })

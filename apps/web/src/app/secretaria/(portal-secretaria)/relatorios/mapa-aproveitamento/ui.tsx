@@ -23,7 +23,7 @@ type ApiData = {
   report?: { colunas: Coluna[]; linhas: Linha[] } | null;
 };
 
-export default function MapaAproveitamentoClient({escolaId}:{escolaId?:string}={}) {
+export default function MapaAproveitamentoClient({escolaId,embedded=false}:{escolaId?:string;embedded?:boolean}={}) {
   const [turmaId, setTurmaId] = useState("");
   const [periodoId, setPeriodoId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -71,7 +71,7 @@ export default function MapaAproveitamentoClient({escolaId}:{escolaId?:string}={
   }
 
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-4`}>
+    <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-4`}>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2 text-klasse-green dark:text-klasse-green-300">
           <BarChart3 className="h-5 w-5" />

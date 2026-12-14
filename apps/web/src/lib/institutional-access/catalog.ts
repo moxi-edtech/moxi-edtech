@@ -3,15 +3,17 @@
 export const capabilities = [
   "dashboard.read", "academic.summary", "finance.summary", "staff.summary", "operations.summary",
   "students.read", "classes.read", "classes.create", "classes.edit", "curriculum.read", "curriculum.manage",
+  "teachers.workload.manage", "teachers.regime.manage",
   "teachers.read", "teachers.assign", "teachers.replace", "teachers.remove", "schedules.read", "schedules.manage", "schedules.publish_initial", "schedules.sync_assignments",
-  "lessons.review", "exams.read", "exams.review", "exams.approve", "exams.print",
+  "documents.academic.read", "documents.academic.issue",
+  "lessons.review", "exams.author", "exams.distribute", "exams.read", "exams.review", "exams.approve", "exams.print",
   "grades.read", "grades.reopen", "academic.close", "attendance.read",
   "admissions.read", "admissions.create", "enrollments.read", "enrollments.create",
   "enrollments.exceptions", "transfers.manage", "documents.read", "documents.request", "documents.approve", "documents.issue",
   "desk.use", "staff.read", "staff.manage", "staff.attendance", "staff.workload",
   "finance.read", "payments.receive", "payments.validate", "payments.reverse", "finance.close", "finance.reconcile",
   "finance.pricing", "finance.fiscal", "reports.academic", "reports.finance", "reports.operations",
-  "calendar.read", "school.settings", "access.manage",
+  "calendar.read", "calendar.manage", "academic.settings.manage", "school.settings", "access.manage",
 ] as const;
 export type Capability = typeof capabilities[number];
 export type InstitutionalPortal = "admin" | "operacoes" | "secretaria" | "financeiro";

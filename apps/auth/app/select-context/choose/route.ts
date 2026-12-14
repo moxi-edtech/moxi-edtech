@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { validateUserTenant } from "@/lib/getUserTenants";
-import { resolveTenantRoute } from "@/lib/resolveTenantRoute";
+import { resolveTenantRoute, resolveTenantReturnTarget } from "@/lib/resolveTenantRoute";
 import { logAuthEvent } from "@/lib/auth-log";
 import { setTenantContextCookie } from "@/lib/tenantContextCookie";
 import { createSessionHandoffPayload, shouldUseSessionHandoff } from "@/lib/sessionHandoff";
@@ -118,24 +118,6 @@ function resolveProductBases(host: string, ...redirectHints: Array<string | null
   };
 }
 
-function normalizeRedirectTarget(raw: string | null, expectedBase: string) {
-  const value = String(raw ?? "").trim();
-  if (!value) return null;
-  if (value.startsWith("/") && !value.startsWith("//")) {
-    return `${expectedBase.replace(/\/$/, "")}${value}`;
-  }
-
-  try {
-    const parsed = new URL(value);
-    if (!["http:", "https:"].includes(parsed.protocol)) return null;
-    const expectedHost = new URL(expectedBase).host;
-    if (parsed.host !== expectedHost) return null;
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(req: Request) {
   const supabase = await supabaseServer();
   const { data: authData } = await supabase.auth.getUser();
@@ -195,9 +177,9 @@ async function handleSelection(
 
   const destinationConfig = resolveTenantRoute(tenant);
   const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-  const preferred = normalizeRedirectTarget(
+  const preferred = resolveTenantReturnTarget(
     typeof redirectTo === "string" ? redirectTo : null,
-    productBase
+    productBase, tenant
   );
   const destination = preferred ?? `${productBase.replace(/\/$/, "")}${destinationConfig.path}`;
 

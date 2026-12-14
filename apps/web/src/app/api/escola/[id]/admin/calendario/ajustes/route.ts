@@ -3,6 +3,8 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { canUsePedagogicalCalendarSettings } from "@/lib/institutional-access/calendar-settings-release.server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,8 +30,14 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
     const {id}=await params;
     const escolaId=await resolveEscolaIdForUser(supabase,auth.user.id,id);
     if(!escolaId)return NextResponse.json({ok:false,error:"Sem permissão para esta escola."},{status:403});
-    const authz=await requireRoleInSchool({supabase,escolaId,roles:["admin","admin_escola","diretor"]});
-    if(authz.error)return authz.error;
+    const authority=await readInstitutionalAuthority(supabase,escolaId,auth.user.id);
+    if(authority?.membershipRole==="diretor_pedagogico") {
+      if(!await canUsePedagogicalCalendarSettings(supabase,authority,escolaId))
+        return NextResponse.json({ok:false,error:"A configuração do calendário ainda não está disponível para este âmbito."},{status:403});
+    } else {
+      const authz=await requireRoleInSchool({supabase,escolaId,roles:["admin","admin_escola","diretor"]});
+      if(authz.error)return authz.error;
+    }
     const parsed=bodySchema.safeParse(await req.json().catch(()=>null));
     if(!parsed.success)return NextResponse.json({ok:false,error:"Actualize o calendário e indique os prazos e o motivo do ajuste."},{status:400});
     const body=parsed.data;

@@ -1,3 +1,6 @@
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { readAcademicTeachers } from "@/lib/professores/academic-read";
+import { BackendContractUnavailableError } from "@/lib/institutional-access/backend-contract.server";
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { requireRoleInSchool } from '@/lib/authz'
@@ -33,6 +36,18 @@ export async function GET(req: Request) {
 
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
+    }
+
+    const authority = await readInstitutionalAuthority(s, escolaId, user.id)
+    if (authority?.membershipRole === "diretor_pedagogico") {
+      if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || !authority.capabilities.includes("teachers.read")) {
+        return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+      }
+      if (cargo && cargo !== "professor") {
+        return NextResponse.json({ ok: false, error: "Filtro de cargo não disponível nesta consulta académica." }, { status: 400 })
+      }
+      const result = await readAcademicTeachers(s, escolaId, { q, page, pageSize })
+      return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } })
     }
 
     const { error: roleError } = await requireRoleInSchool({
@@ -227,9 +242,8 @@ export async function GET(req: Request) {
     }
 
     const complianceByProfileId = new Map<string, string>()
-    const teacherIdsForCompliance = Array.from(
-      new Set([...Array.from(teacherByProfile.values()), ...Array.from(legacyProfessorByProfile.values())])
-    ).filter(Boolean) as string[]
+    // The RPC validates public.professores.id, not teachers.id. Mixed IDs reject the entire batch.
+    const teacherIdsForCompliance = Array.from(new Set(legacyProfessorByProfile.values()))
     let activeTrimestre: number | null = null
     let periodoId: string | null = null
     if (teacherIdsForCompliance.length > 0 || profileIds.length > 0) {
@@ -259,20 +273,21 @@ export async function GET(req: Request) {
     }
 
     if (teacherIdsForCompliance.length > 0 && periodoId) {
-      const { data: complianceRows } = await queryClient
+      const { data: complianceRows, error: complianceError } = await queryClient
         .rpc('get_teacher_compliance_status', {
           p_teacher_ids: teacherIdsForCompliance,
           p_trimestre_id: periodoId,
         })
 
       const rank: Record<string, number> = { OK: 0, PENDING_MAC: 1, CRITICAL: 2 }
-      for (const row of (complianceRows || []) as any[]) {
+      if (complianceError) console.error('[teacher-compliance] scoped reader unavailable', complianceError.code)
+      for (const row of (complianceError ? [] : complianceRows || []) as any[]) {
         if (!row?.teacher_id || !row?.status) continue
         const profileId = profileByTeacherId.get(row.teacher_id)
-        if (!profileId) continue
-        const current = complianceByProfileId.get(profileId) ?? 'OK'
+        if (!profileId || legacyProfessorByProfile.get(profileId) !== row.teacher_id) continue
+        const current = complianceByProfileId.get(profileId)
         const next = row.status as string
-        if (rank[next] > rank[current]) complianceByProfileId.set(profileId, next)
+        if (Object.prototype.hasOwnProperty.call(rank,next) && (!current || rank[next] > rank[current])) complianceByProfileId.set(profileId, next)
       }
     }
 
@@ -402,7 +417,7 @@ export async function GET(req: Request) {
       const disciplinasEntry = teacherId ? disciplinasByTeacher.get(teacherId) : undefined
       const meta = teacherMetaByProfile.get(p.user_id)
       const atribuicoes = atribuicoesByProfile.get(p.user_id) || []
-      const complianceStatus = complianceByProfileId.get(p.user_id) ?? 'OK'
+      const complianceStatus = complianceByProfileId.get(p.user_id) ?? null
       const pendenciasTotal = pendenciasByProfileId.get(p.user_id) ?? 0
       return {
         id: vincData?.id,
@@ -443,6 +458,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, items, total })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ ok: false, error: msg }, { status: 500 })
+    return NextResponse.json({ ok: false, error: msg }, { status: err instanceof BackendContractUnavailableError ? 503 : 500 })
   }
 }
