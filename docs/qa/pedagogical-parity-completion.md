@@ -1,0 +1,123 @@
+# Paridade académica integral — contrato de conclusão
+
+**Branch única:** `fix/pedagogical-parity-completion`
+**Base auditada:** `eae9db4b4b016efe1b0cf06ba02579451b29e4eb` (main, merge #676; inclui #667).
+**Data:** 13/12/2026 (Brasil). **Estado:** ABERTA / NO-GO para declaração de paridade integral.
+
+## 1. Resultado exigido pelo produto
+
+O Director Pedagógico (DP) deve operar todas as rotinas estritamente académicas da Direcção-Geral (DG), na mesma experiência: mesma sidebar, topbar, pesquisa, dashboard, cartões, modais/drawers, tabelas, filtros, editores e fluxos canónicos. Não basta que a página exista ou que o botão seja visível. Cada acção autorizada deve chegar ao backend, persistir correctamente e reflectir o resultado nos dois portais, sem depender de um login de DG ou do suporte KLASSE. Diferenças legítimas limitam-se a autoridade, escopo, dados e operações não académicas. Quando uma operação mistura atribuições académicas e financeiras/administrativas, expor a projecção académica e separar a decisão reservada ao actor competente; não abrir uma permissão mais ampla para obter igualdade visual.
+
+Não é um novo portal, nem um refactor geral. Evoluir os componentes existentes, mantendo DG/Secretaria/Professor/Aluno funcionais. A central de atribuição de cargos e perfis, múltiplos papéis, delegação institucional e alternância de áreas pertencem ao KLASSE ID (#550 ou sua frente sucessora); não incluir nesta branch nem tornar essa entrega dependência artificial.
+
+## 2. Base e evidência verificadas
+
+- PR #667 mergeada em 13/12, 16:43:54 UTC, 66 checks success, 2 skipped.
+- PR #676 mergeada em 14/12, 00:10:30 UTC (13/12, 21:10 no Brasil), 112 success, 18 skipped. HEAD da main acima. O antigo `fix/pedagogical-dashboard-backlog` (fd82b88bb) está incluído na main. Não voltar a desenvolver nas branches já integradas; não cherry-pick novamente esses commits.
+- `director-routes.ts` projecta a sidebar de Operações sobre aliases exactos e competências; `direccao/page.tsx` usa AppShell. DP usa DirectorAcademicDashboard → PedagogicalDashboardPresentation; DG (mode=operacoes) usa EscolaAdminDashboardContent. Partilham OperationsDashboardHeading/Overview, EstadoVitalBanner, OperacoesPainelHub, QuickActionsSection e componentes de cartões/modais. Ainda são composições distintas. Não afirmar igualdade visual sem percorrer ambos os portais reais.
+- SELECT de catálogo e `klasse_presence_private.institutional_staff_rollout` em produção, na auditoria desta sessão: três escolas com master activo (Zinga, Curtume, Escola KLASSE), exactamente 9 gates de domínio verdadeiros e 12 falsos em cada uma. É estado da autorização, não prova de que todos os caminhos activos funcionam.
+- Não se verificou nesta auditoria o deployment Cloudflare activo, a sessão JWT de cada actor, nem a instalação/hashes de cada candidato. Os manifestos e notas anteriores são evidência histórica, não catálogo actual. CI anterior não prova homologação alojada ou autorização de activação.
+
+## 3. Quadro mestre de execução
+
+Marcar cada item somente com SHA, contrato instalado, ambiente, teste e resultado. Estados: **A** = aberto; **C** = código confirmado; **H** = homologado com JWT real; **P** = produção instalada/activada e verificada; **X** = exclusão legítima documentada. Nenhuma linha está P na baseline apenas por inferência a partir dos gates. Dono da execução: esta branch; actualização do quadro no mesmo commit da respectiva evidência. Uma única PR de conclusão, sem abrir outra frente de paridade.
+
+### P0 — congelar o inventário e a verdade operacional
+- [ ] P0.1 Confirmar SHA servido e deployment Cloudflare, catálogos de homologação/produção, gates por escola, perfis e RPCs efectivamente instalados. Registar versão/owner/ACL/policies/grants/hash dos corpos e dependências; comparar com main. Identificar candidatos já instalados e supersedidos. Não reaplicar.
+- [ ] P0.2 Construir inventário de cada href, botão, modal, acção, leitor, escritor e capability da DG. Usar `sidebarNav.ts`, `director-routes.ts`, `direccao/page.tsx`, layouts e consumidores. Classificar académico, misto ou reservado; não deixar destinos sem classificação. Mapear query params, deep links, back/forward, escopo de escola/polo/ano e estados. Conservar condicionais sazonais da virada.
+- [ ] P0.3 Obter sessões reais de teste DG/DP e actor negativo em homologação isolada (duas escolas, dois polos, dados sintéticos com turma, docentes, alunos, notas e períodos). Sem credenciais no repo, sem criar dados fictícios em produção; se não existir ambiente/actor autorizado, registar bloqueio explícito, não marcar H.
+
+### P1 — experiência visual e navegação
+
+| ID | Área | Reutilização e aceitação | Baseline |
+|---|---|---|---|
+| UX-01 | Shell | AppShell, Sidebar, Topbar; mesmos grupos, ícones, colapso, active state, pesquisa, notificações/aprovações e drawer mobile; sem itens financeiros/administrativos indevidos. | C, H pendente |
+| UX-02 | Pesquisa | Mesmo Command Center/BalcaoWorkspace, dossier, filtros e retorno à lista; nomes, nº de aluno, turmas, professores e acções académicas conforme autorização real; nenhum dado sensível ou financeiro fora do escopo. | C parcial, students gate off |
+| UX-03 | Dashboard | Inventariar a composição real do DG (EscolaAdminDashboardContent / OperacoesPainelHub) contra PedagogicalDashboardPresentation. Mesma ordem, tamanhos, espaçamentos, breakpoints, títulos de rotina, loading, erros e acções nas secções equivalentes; reutilizar slots/componentes existentes, não copiar JSX nem enviar snapshot financeiro ao DP. | C parcial |
+| UX-04 | Cartões e modais | EstadoVitalBanner, métricas académicas e DashboardMetricDialogCard, acompanhamento diário, GradeProgressCard, OperationalFocusSection, QuickActionsSection e aprovações. Cada cartão abre o mesmo componente/modal correspondente; comparar campos, filtros, lista, acções, detalhe, fechar/retorno, teclado, foco. Não aceitar card estático como equivalente. | C parcial |
+| UX-05 | Listagens e editores | Mesma UX de alunos, professores, turmas, horários, notas, provas, currículo, frequência, calendário, fechos e documentos. Paginação e pesquisa reais; edição inline/modal/drawer existentes; sem modais aninhados, sem IDs técnicos ou texto de compliance. | A: comprovar por rota |
+| UX-06 | Comparação autenticada | Capturas DG/DP lado a lado em 1440/1280/1024/768/390px, light/dark onde suportado, 100/125/150% zoom; todos os botões autorizados abertos e concluídos. Justificar cada diferença por conteúdo/competência, não layout acidental. | A |
+
+### P2 — 12 domínios bloqueados na produção (um gate de cada vez)
+
+Todos os estados abaixo são A para homologação e activação; a presença de código/candidato não implica instalação. Prefixo dos gates: `pedagogical_`; sufixo: `_enabled`. Reutilizar `supabase/ops/candidates/` e suites existentes, inventariar dependências e aprovações antes de executar. Não aplicar a lista como script.
+
+| ID | Gate desligado | Contrato de conclusão / percurso real |
+|---|---|---|
+| D01 | students | Listar/pesquisar aluno por nome e número, classe/turno/turma/ano; abrir dossier/Balcão académico, resultados e histórico autorizado. Atestação de privacidade, leitores privados, paginação, resultados individuais, sessão e polo; raw PII/financeiro negados. |
+| D02 | attendance | Acompanhamento diário por disciplina e turma elegível, faltas, alunos sem presença registada, consulta e operação autorizada de frequência, fecho e critérios; não inventar presenças. |
+| D03 | lessons | Ver integralmente planos de aula, conteúdo/anexos autorizados, aprovar/rejeitar com motivo, concorrência, histórico e reflexo no professor. |
+| D04 | reports | Mapa de Aproveitamento, filtros de ano/turma/classe, dados e exportação estritamente académicos, consistência de resultados e escopo. |
+| D05 | calendar_read | Agenda escolar e calendário de avaliações, trimestre/ano/eventos MED, sem informação indevida. |
+| D06 | calendar_manage | Criar/editar eventos e configuração académica permitida; preservar calendário oficial, conflitos, histórico, janelas e escopo. |
+| D07 | preferences | Configuração de avaliação, frequência/limite de faltas/carga corrigida, períodos e componentes; preservação de resultados encerrados e CAS. |
+| D08 | teacher_workload | Consultar/editar carga lectiva e disponibilidade no mesmo fluxo de professor; alterações não eliminam atribuições/notas/frequências. |
+| D09 | teacher_regimes | Regimes e monodocência/pluridocência, atribuição/revisão por turma; invariantes curriculares e históricos preservados. |
+| D10 | exam_authoring | Criar, editar, rever, publicar/distribuir/imprimir provas e consultar progresso; integridade cotação, ano/polo, estados e segregação de aprovações conforme contrato. |
+| D11 | academic_documents | Documentos oficiais MED, pautas/boletins/certificados autorizados; emissão, reprocessamento/cancelamento quando aplicável, PDF/ZIP autenticado, hash, auditoria, revogação e Storage sem URL bearer/listagem indevida. Não abrir documentos fiscais ou com dados financeiros. |
+| D12 | academic_close | Cockpit/sanidade, fecho trimestral completo e cadeia anual real (pré-condições, execução, snapshots, histórico, falhas, retry e idempotência, recuperação, concorrência); motivo/auditoria e sem sobrepor resultados oficiais. |
+
+Ordem proposta: primeiro fronteiras de privacidade e leitura (D01), depois D02–D09 respeitando dependências, D10, D11 e D12. Rever ordem real pelos preflights; não activar dependent gates se a cadeia estiver incompleta.
+
+### P3 — destinos académicos ausentes ou apenas parcialmente cobertos
+
+Caminhos abaixo relativos a `/escola/[id]`, conforme DG em `sidebarNav.ts` e `directorRouteAlias` da main. Implementação por composição dos workspaces actuais; não criar alias amplo nem duplicar regra/writer. Cada linha A até auditoria funcional, mesmo quando há candidato.
+
+| ID | Destino DG | Lacuna/aceitação |
+|---|---|---|
+| M01 | /operacoes/classes | Sem alias dedicado DP. Reutilizar Classes e editor canónico; leitura, criação/edição protegidas, CAS, ano, polo, sem eliminação destrutiva. |
+| M02 | /operacoes/configuracoes/estrutura | Oferta formativa sem alias autónomo; já há instalação parcial no workspace curricular. Reutilizar catálogo oficial, associação MED/oferta atómica, rascunho e publicação/geração separadas. Confirmar flags e cobertura de todos os polos. |
+| M03 | /operacoes/academico/arquivo | Alias existe com gate de disponibilidade. Validar arquivo inteiro, ano e consulta/download autenticado; reconciliar deep links e referências. |
+| M04 | /operacoes/academico/reconciliacao-historica | Sem alias DP; distinguir consulta, correcção autorizada e decisão excepcional. Preservar snapshots, resultados oficiais e auditoria. |
+| M05 | /operacoes/academico/reclassificacao-finalistas | Sem alias; critérios MED, comparação antes/depois, guard anual e autorizações. Não recalcular nem sobrepor resultados encerrados sem operação formal. |
+| M06 | /operacoes/academico/pendencias-pos-virada | Sem alias; expor pendências académicas reais quando ano anterior aplicável; resolver através de escritor existente, sem carregar pendências financeiras. |
+| M07 | /admin/operacoes-academicas/wizard | Virada do ano sem alias; mostrar apenas quando elegível, simular/pré-validar e executar cadeia académica autorizada. Etapas administrativas/financeiras ou decisão final reservada, se exigida pelo domínio, separadas e identificadas. |
+| M08 | /operacoes/documentos | Emissão de declarações sem alias DP; separar declarações estritamente académicas de financeiras/contratuais; condições, numeração, PDF e auditoria existentes. Não contornar bloqueio de propinas aplicável nem liberar dados de cobrança. |
+| M09 | /operacoes/relatorios/mensal-escolar | Sem alias; projecção académica de relatório, mesma UX e exportação autorizada. |
+| M10 | /operacoes/turmas/preparar e /operacoes/turmas/ocupacao | Alias e componentes existem; preparar próximo ano, pendentes, lista e ocupação: verificar instalação dos leitores/escritores, filtros, publicação e concorrência. |
+| M11 | Integração de dados / exportações / configurações mistas / comunicações | Auditar todas as operações académicas (ex. histórico/pautas, exportações), separar as administrativas e financeiras. Documentar decisão de cada submenu; não ampliar escopo para obter paridade aparente. |
+
+### P4 — regressões e autonomia nos 9 gates activos
+
+Estes gates são verdadeiros no catálogo actual; ainda precisam de prova funcional, não de nova funcionalidade genérica.
+
+| ID | Gate activo | Caso de aceitação |
+|---|---|---|
+| R01 | classes | Turma activa/pendente, criação/edição, detalhes, capacidade, filtros/paginação e contexto do ano/polo. |
+| R02 | assignments | Atribuir docente elegível ou sem preferência/competência registada conforme regra aprovada; confirmar vínculo e matriz, sem suporte. |
+| R03 | assignment_changes | Substituir/remover e director de turma, preservar histórico e impedir conflito real, concorrência e referências existentes. |
+| R04 | timetables | Lista, abrir editor, selecção manual, quadro e primeira publicação. |
+| R05 | timetable_sync | Sincronizar atribuições confirmadas, preservar versão publicada e rascunho de outro actor, evitar perda de tempos/salas. |
+| R06 | timetable_editor | CAS, autosave, Guardar e aplicar, publicação explícita e recuperação; professor aparece no selector e publicação funciona sem DG. |
+| R07 | grades | Gestão de notas, pauta oficial autorizada, filtros, zeros, escala, resultados e acompanhamento de conclusão. |
+| R08 | reopening | Abrir pedido integral, aprovar/rejeitar com motivo; rejeitar aprovação stale; auditoria atómica. |
+| R09 | exams | Revisão, conteúdo completo e decisão; conservar restrição quando autoria fechada. |
+
+## 4. Backlog de segurança e contratos
+
+- [ ] S01 Reconciliar manifesto `pedagogical_rollout_manifest.json`, `pedagogical_privacy_rollout_manifest.json`, `pedagogical_full_academic_profile.sql`, `pedagogical_academic_capability_contract.sql`, `backend-contract.server.ts`, gates e autoridades instaladas. Registar artefacto/hash, ACL, owner, pré-condição, approval ID quando exigido, versão de migração incremental, evidência H e P. Não instalar manifesto antigo às cegas.
+- [ ] S02 Validar fronteiras de privacidade (private_read, raw_read_and_artifact_boundary, sensitive_views, student_results), consultas directas, RPCs, views, API, Storage e Realtime. Actor deriva da sessão; escola, polo, ano, turma e competência; sessão revogada/rotacionada recusa imediatamente; não enviar payload financeiro, PII não autorizada ou identificadores de outro tenant. Usar candidatos já existentes, corrigir apenas diferenças comprovadas.
+- [ ] S03 Confirmar cadeias de documentos/agenda, arquivo, estrutura/oferta, filas e fechos: `pedagogical_document_*`, `pedagogical_agenda_contract`, `pedagogical_archive_*`, `pedagogical_class_*`, `pedagogical_course_install_*`, `pedagogical_closure_*`, `pedagogical_remaining_domain_writers` e `pedagogical_exam_authoring_and_preferences`. Verificar approvals e hashes exactos (c667, 0667, d667, f667, f867 e demais relevantes); não tratar aprovação de um delta como aprovação de outro.
+- [ ] S04 Confirmar guard curricular e candidato teacher_assignment_autonomy; ausência de filtro obrigatório de preferência não elimina vínculo, escola/polo, currículo, conflitos, suspensão, CAS ou regime. Confirmar os editores e fluxo de publicação no catálogo alojado.
+- [ ] S05 Reavaliar backlog P0 de `docs/qa/pedagogical-dashboard-production-backlog-20261213.md`: identidade correcta em get_teacher_compliance_status, get_users_by_role (notification_recipient_scope), idempotência atómica de notas (professor_grade_atomic_idempotency se disponível na base actual; verificar localização), evento isolado current_tenant_escola_id. Correlacionar logs com actor, não alargar grants ou confundir erros com OK. Sem novos findings inventados: confirmar catálogo e consumidores.
+- [ ] S06 Testar perfis DG, Secretaria, Professor, Aluno, Financeiro e Super Admin contra regressões. DP não recebe operações financeiras, fiscais, atribuição de cargos, admin global, gestão de assinaturas ou decisões administrativas não académicas. Identidade e delegação continuam no KLASSE ID. Testar acessos negativos directos, não apenas ausência de menu.
+
+## 5. Protocolo de evidência e promoção
+
+1. Executar o inventário da P0 e abrir a matriz de casos por domínio antes de alterar funções. Por linha registar baseline, UI canónica (ficheiro), endpoint/RPC e contrato, autorização instalada, dados de teste, esperado/actual, SHA, logs/ID de CI, ambiente e estado A/C/H/P/X. Cada exclusão X deve identificar a razão de domínio e o fluxo legítimo de encaminhamento.
+2. Trabalhar nesta branch em incrementos pequenos, actualizar o quadro mestre aqui, sem reimplementar módulos já entregues. Ler AGENTS.md, Graciosidade e P0_CHECKLIST. Para alterações SQL/RLS sujeitas a approval, preparar diff exacto e obter commit APPROVE; sem replay histórico, sem force push, sem manipular dados reais, sem bypass.
+3. Executar PostgreSQL 17 descartável e as suites `supabase/ops/tests/run_pedagogical_*.sh` pertinentes, CI com GoTrue/PostgREST e Storage reais, concorrência/idempotência, unitários, typecheck, lint, build, performance e regressões. Distinguir fixture/double de writer real. Em ambiente alojado, instalar somente incrementos reconciliados e aprovados; cada gate isolado, testar com JWT real antes de activar.
+4. Provar ambos os portais visualmente e operacionalmente, todas as linhas UX/D/M/R/S. Medir p95 e número de requests sem N+1, sem novos serviços/polling/Realtime; preservar o orçamento existente. Não esconder falhas como zeros ou OK.
+5. GO somente quando todos os itens académicos exigidos estiverem H, CI integral aprovado no HEAD exacto, exclusions X aceites e zero blockers; plano de rollback/revogação e release coordenados autorizados. Depois da promoção, registar SHA e versão Cloudflare, migrações/contratos, gates efectivos por escola e smoke autenticado com dados permitidos. Somente então marcar P e declarar paridade integral. Se algum passo falhar, conservar o item aberto e identificar exactamente a próxima acção; não anunciar concluído.
+
+## 6. Referências e limites desta intervenção
+
+- `docs/security/pedagogical-full-academic-access-667.md`, `docs/qa/pedagogical-dashboard-production-backlog-20261213.md`, `docs/qa/pedagogical-{structure,class-plan,course-offering,documents-agenda,archive}-status-*.md` e manifestos: histórico de decisões e testes; reconciliar com catálogo actual, não sobrescrever nem interpretar notas antigas como estado actual.
+- Este commit é documentação de execução e handoff, não alteração funcional. Sem SQL, flags, dados, deploy, custo adicional ou migração. Não executa testes de funcionalidades; baseline confirmada por leitura do código GitHub e catálogo de produção, restante explícito como pendente.
+- Próxima acção concreta: P0.1–P0.3 e UX-01/UX-04 em sessão autenticada; usar a matriz para fechar D01 (pesquisa/dossier) com privacidade e depois os domínios restantes. Nunca substituir homologação por mais uma branch.
+
+### Registo de evolução (preencher no mesmo commit de evidência)
+
+| ID | SHA/ficheiro | Contrato/ambiente | Evidência / resultado | Estado | Bloqueio / próxima acção |
+|---|---|---|---|---|---|
+| BASE | eae9db4b4 | main + catálogo prod | #667/#676 merged; 9/12 gates; navegação e composição verificadas | C parcial | P0.1–P0.3, sessão real e reconciliação de catálogos |
