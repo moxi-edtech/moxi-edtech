@@ -78,7 +78,14 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const logoMark=singleLogo?'<img class="school-logo" alt="'+(quarterly?"Insígnia da República de Angola":"Logótipo da escola")+'" src="'+esc(logo)+'"/>':logo?'<svg class="school-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="'+(quarterly?"Insígnia da República de Angola":"Logótipo da escola")+'"><use href="#prova-school-logo"/></svg>':'';
  const figureDefs=figureIds.size?'<svg class="logo-defs" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true"><defs>'+Array.from(figureIds,([src,f])=>'<symbol id="'+f.id+'" viewBox="0 0 '+f.width+' '+f.height+'"><image width="'+f.width+'" height="'+f.height+'" href="'+esc(src)+'"/></symbol>').join("")+'</defs></svg>':"";
  const documentTitle=provaDisplayTitle(prova);
- const subtitle=provaSubtitle(prova);
+ // Legacy imported titles often repeat the generated title and trimester.
+ // Compare only complete known forms; genuine pedagogical subtitles remain intact.
+ const normalizeTitle=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt").replace(/[ºª°]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+ const candidateSubtitle=provaSubtitle(prova);
+ const repeatedTitles=[documentTitle,"Prova de "+prova.disciplina];
+ const termLabels=[tr,String(prova.trimestre)].filter(Boolean);
+ const redundantTitles=new Set(repeatedTitles.flatMap(title=>[title,...termLabels.flatMap(term=>[title+" "+term+" Trimestre",title+" Trimestre "+term])]).map(normalizeTitle));
+ const subtitle=candidateSubtitle&&!(prova.tipo_prova==="trimestral"&&redundantTitles.has(normalizeTitle(candidateSubtitle)))?candidateSubtitle:null;
  const showTrim=!prova.tipo_prova||["professor","trimestral","segunda_chamada","diagnostica","outro"].includes(prova.tipo_prova);
  const header=(recipient:PrintRecipient|null)=>{
    if(options.blankSheet)return '<header class="cabecalho"><div class="institution">'+logoMark+'<h1 class="school">'+esc(escola)+'</h1><p class="school-year">Ano lectivo: ____________</p></div><h2 class="title">Folha de prova</h2><div class="student"><span>Nome do aluno:</span><span class="student-line"></span></div><div class="meta distribution-meta"><span>Disciplina: ____________________</span><span>Classe: ______</span><span>Turma: ______</span></div><div class="meta distribution-meta"><span>Tipo de prova: ____________________</span><span>Trimestre: ____</span><span>Data: ____/____/______</span></div><div class="meta distribution-meta"><span>N.º de chamada: ____</span><span>Turno: ______</span><span>Sala: ______</span><span>Classificação: ______</span></div></header>';
@@ -104,13 +111,13 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const fits=()=>{for(const paper of document.querySelectorAll("main > .paper")){
  const probe=paper.cloneNode(true);probe.classList.add("fit-probe");document.body.appendChild(probe);
  const overflow=probe.getBoundingClientRect().height>${(paper.height-paper.marginTop-paper.marginBottom)*96/25.4}-2||probe.scrollWidth>probe.clientWidth+1;probe.remove();if(overflow)return false;}return true;};
- const check=()=>{const ok=fits();notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
+ const check=()=>{const sheets=document.querySelectorAll("main > .paper");for(const sheet of sheets)sheet.classList.remove("single-page-tight");let ok=fits();if(!ok){for(const sheet of sheets)sheet.classList.add("single-page-tight");ok=fits();}notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
  button.addEventListener("click",()=>{if(check())window.print();});
  window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});})();`:'document.getElementById("print").addEventListener("click",()=>window.print());';
- const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div>':"";
+ const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+' Desactive os cabeçalhos e rodapés do navegador nas opções de impressão.</span></div>':"";
   const printScript=options.nonce?'<script nonce="'+esc(options.nonce)+'">'+printHandler+'</script>':"";
  const sheets=recipients.map(recipient=>'<article class="paper'+(onePage?' single-page':'')+'" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
- return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(prova.titulo)+'</title><style>'+
+ return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KLASSE</title><style>'+
  `@page{size:A4;margin:${paper.marginTop}mm ${paper.marginRight}mm ${paper.marginBottom}mm ${paper.marginLeft}mm}\n @page{@bottom-left{content:"${PROVA_FOOTER}";font:8pt Arial,sans-serif;color:#555;vertical-align:middle}@bottom-right{content:"${recipients.length>1?"Página do lote ":"Página "}" counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#555;vertical-align:middle}}
  *{box-sizing:border-box}body{margin:0;background:#eeeeee;color:#171717;font:12pt/1.5 Arial,"Liberation Sans",sans-serif}
  .paper{--question-gap:${spacing.questionGap}mm;--answer-gap:${spacing.answerGap}mm;--text-leading:${spacing.lineHeight};--header-gap:${spacing.headerGap}mm;--group-top:${spacing.groupTop}mm;--group-bottom:${spacing.groupBottom}mm;--alternative-gap:${spacing.alternativeGap}mm;line-height:var(--text-leading);width:100%;max-width:${P.width}mm;min-height:${P.height}mm;background:#fff;display:flex;flex-direction:column;margin:16px auto;padding:${paper.marginTop}mm ${paper.marginRight}mm ${paper.marginBottom}mm ${paper.marginLeft}mm}
@@ -154,6 +161,11 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .single-page .student{margin-top:1mm;min-height:7mm;font-size:10pt}
  .single-page .cabecalho{padding-bottom:1mm}
  .single-page .draft{margin:0 0 1mm;font-size:9pt}
+ /* Second composition pass for dense exams. Never scale or hide answer space. */
+ .single-page-tight{--question-gap:1mm!important;--answer-gap:1mm!important;--header-gap:1mm!important;--group-top:1mm!important;--group-bottom:1mm!important;--text-leading:1.2;--alternative-gap:.5mm;font-size:11pt}
+ .single-page-tight h3{font-size:11pt}
+ .single-page-tight .alternativas{padding-left:3mm}
+ .single-page-tight .cotacao{font-size:9pt}
  .fit-probe{position:absolute!important;left:-20000px!important;top:0!important;visibility:hidden!important;display:flow-root!important;width:${paper.width-paper.marginLeft-paper.marginRight}mm!important;min-height:0!important;max-width:none!important;padding:0!important;margin:0!important}
  .fit-probe .screen-footer{display:none}.fit-probe .student{flex-wrap:nowrap}.fit-probe .alternativas.duas-colunas{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fit-notice[hidden]{display:none}
@@ -162,7 +174,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .controls button{border:0;background:#222;color:#fff;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
  .draft{text-align:center;color:#555;font-size:10pt;letter-spacing:.1em}
  @media screen and (max-width:600px){.paper:not(.fit-probe){min-height:0;margin:0 auto;padding:16px 12px}.paper:not(.fit-probe) .meta{gap:6px}.paper:not(.fit-probe):not(.single-page) .school{font-size:12pt}.paper:not(.fit-probe) .title{font-size:13pt}.paper:not(.fit-probe) .student{flex-wrap:nowrap}.paper:not(.fit-probe) .student-line{min-width:50px}.paper:not(.fit-probe) .alternativas.duas-colunas,.paper:not(.fit-probe) .alternativas.tres-colunas{grid-template-columns:1fr}}
- @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:flow-root}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
+ @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:block;break-inside:auto;page-break-inside:auto}.screen-footer{display:none}.controls,.fit-notice,.fit-probe{display:none!important}.paper+.paper{break-before:page;page-break-before:always}}`+
  '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main>'+printScript+'</body></html>';
 }
 
