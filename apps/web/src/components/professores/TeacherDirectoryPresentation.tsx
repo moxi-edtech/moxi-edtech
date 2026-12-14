@@ -1,11 +1,48 @@
 "use client";
-import React,{useState} from "react";
+import React,{useEffect,useState} from "react";
 import {UserCheck,UserX,X,CheckCircle2,RefreshCw,Eye,Pencil,KeyRound} from "lucide-react";
 import type {PendenciaTipo,PendenciasResponse} from "~types/pendencia";
 import TeacherOperationalSituation from "./TeacherOperationalSituation";
 import TeacherCardIdentity from "./TeacherCardIdentity";
 import TeacherWorkloadEditor,{type TeacherWorkloadConfig} from "./TeacherWorkloadEditor";
 import {ModalShell} from "@/components/ui/ModalShell";
+
+type TeacherAccessState = "loading" | "unavailable" | "blocked" | "confirmed" | "unconfirmed";
+
+function TeacherAuthAccess({ escolaId, profileId }: { escolaId: string; profileId: string }) {
+  const [result, setResult] = useState<{ key: string; state: TeacherAccessState }>({ key: "", state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const key = escolaId + ":" + profileId;
+  const state = result.key === key ? result.state : "loading";
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult({ key, state: "loading" });
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/professores/${encodeURIComponent(profileId)}/access-status`, { cache: "no-store", signal: controller.signal });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || body?.ok !== true || !["blocked", "confirmed", "unconfirmed"].includes(body?.state)) throw new Error("Estado indisponível");
+        if (!controller.signal.aborted) setResult({ key, state: body.state });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key, state: "unavailable" });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [key, escolaId, profileId, attempt]);
+  const labels: Record<TeacherAccessState, string> = {
+    loading: "A consultar…", unavailable: "Estado indisponível", blocked: "Conta bloqueada no Auth",
+    confirmed: "E-mail confirmado · sem bloqueio no Auth", unconfirmed: "E-mail por confirmar",
+  };
+  return <section className="rounded-xl border border-border p-4 space-y-2">
+    <h3 className="text-sm font-semibold text-foreground">Estado da conta</h3>
+    <p role="status" className={state === "blocked" ? "text-sm text-red-600" : "text-sm text-muted-foreground"}>{labels[state]}</p>
+    <button type="button" disabled={state === "loading"} onClick={() => setAttempt(value => value + 1)}
+      className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border px-3 text-xs font-medium disabled:opacity-50">
+      <RefreshCw size={14} /> Actualizar estado
+    </button>
+  </section>;
+}
 
 export type Professor = {
   user_id:              string
@@ -207,6 +244,8 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
             <p className="text-sm text-muted-foreground">{cargaLabel}</p>
             {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
           </section>
+
+          {!academicOnly && <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>}
 
           {academicOnly && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
 
@@ -424,8 +463,8 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
           <Pencil size={14} />
         </button>
-        {prof.login_history_available !== false && !prof.last_login && (
-          <button onClick={onResend} title="Reenviar convite"
+        {Boolean(prof.email) && (
+          <button onClick={onResend} title="Enviar recuperação" aria-label="Enviar recuperação"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
           </button>
