@@ -138,6 +138,38 @@ try{
   assert.match(p,/ADMINISTRAÇÃO MUNICIPAL DO CAZENGA/);
   assert.match(p,/Justifica a resposta final/);
  }
+ // Regression: 6th-grade geography-style exam, long alternatives and two groups.
+ // Use synthetic content, not the school's actual assessment.
+ const geographyChoices=[
+  ["Um elemento disponível na natureza para utilização responsável pela comunidade.","Uma actividade industrial que transforma materiais e fornece produtos para a sociedade local.","Uma construção ou meio de transporte desenvolvido para facilitar a circulação de bens."],
+  ["O carvão mineral, o petróleo e outros combustíveis fósseis.","A água, o solo e o vento.","O ouro, o diamante e o ferro."],
+  ["Porque permitem a construção de edifícios e a instalação de infra-estruturas.","Porque permitem a produção de energia e o funcionamento de máquinas industriais.","Porque permitem o cultivo de plantas."],
+  ["Recursos minerais.","Recursos florestais.","Recursos marinhos."],
+  ["Para manter condições necessárias à vida.","Para produzir minerais existentes no subsolo.","Para impedir a circulação da água na natureza."],
+  ["Areia, água, ferro e madeira.","Sal, combustível, carvão e fumo.","Azoto, oxigénio, dióxido de carbono e vapor de água."],
+  ["Azoto.","Oxigénio.","Dióxido de carbono."]
+ ];
+ const geographyBlocks=geographyChoices.flatMap((alternativas,i)=>[
+  ...([0,4].includes(i)?[{tipo:"grupo",texto:i===0?"O ambiente e os recursos disponíveis na natureza":"A atmosfera e a qualidade do ar",linhas:0}]:[]),
+  {tipo:"escolha",texto:"Seleccione a resposta correcta para a questão "+(i+1)+".",linhas:0,alternativas,cotacao_cent:100}
+ ]);
+ geographyBlocks.push({tipo:"discursiva",texto:"Indique duas medidas para proteger o ambiente.",linhas:2,cotacao_cent:300},{tipo:"texto",texto:"Fim da prova.",linhas:0});
+ const geography={...compactProof,classe:"6.ª Classe",disciplina:"Geografia",conteudo:geographyBlocks};
+ await page.emulateMedia({media:"screen"});
+ await page.setContent(provaHtml(geography,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"geography",institution:official}),{waitUntil:"load"});
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true");
+ assert.equal(await page.locator("#fit-notice").isVisible(),false,"dense geography exam fits");
+ assert.equal(await page.locator(".linha").count(),2,"writing space preserved");
+ await page.emulateMedia({media:"print"});
+ assert.equal(await page.locator(".paper").evaluate(el=>getComputedStyle(el).display),"block","print uses fragmentable block");
+ const geographyPdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+ const geographyPath="apps/web/visual-evidence/provas/geografia-pagina-unica.pdf";
+ await writeFile(geographyPath,geographyPdf);
+ assert.equal((await PDFDocument.load(geographyPdf)).getPageCount(),1,"no leading blank or overflow page");
+ const geographyPages=checkFooters(geographyPath);
+ assert.match(geographyPages[0],/questão 1\./);
+ assert.match(geographyPages[0],/questão 7\./);
+ assert.match(geographyPages[0],/Fim da prova/);
  await page.emulateMedia({media:"screen"});
  await page.setViewportSize({width:390,height:844});
  await page.setContent(provaHtml(compactProof,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"curtume-mobile",institution:official,recipients:[one,two]}),{waitUntil:"load"});
