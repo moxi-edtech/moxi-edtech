@@ -195,6 +195,7 @@ export async function POST(request: Request) {
       const comprovante = await emitirComprovanteMatricula({
         supabase, escolaId, matriculaId, dataHoraEfetivacao: new Date().toISOString(),
         tipoOperacao: "rematricula", createdBy: user.id,
+        itensPagos: checkout.itensPagos,
         audit: { portal: "secretaria", acao: "REMATRICULA_RECONCILIADA_COMPROVANTE" },
       });
       const recibo = { ok: true, doc_id: receipt.doc_id, public_id: receipt.public_id, print_url: `/secretaria/documentos/${receipt.doc_id}/recibo/print` };

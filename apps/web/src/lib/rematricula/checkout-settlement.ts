@@ -52,5 +52,10 @@ export function inspectSettledRematriculaCheckout(order: CheckoutOrder, rows: Ch
     if (!Number.isSafeInteger(total)) return fail;
   }
   if (total <= 0 || total !== money(order.valor_cobrado) || Number(terminal.meta?.batch_index) !== items.length - 1) return fail;
-  return { ready: true as const, terminalId: terminal.id };
+  const itensPagos = items.map(item => ({
+    descricao: typeof item.nome === "string" && item.nome.trim() ? item.nome.trim() : item.tipo === "mensalidade" ? "Propina" : "Serviço de rematrícula",
+    valor: money(item.preco) / 100,
+    tipo: item.tipo as "mensalidade" | "servico",
+  }));
+  return { ready: true as const, terminalId: terminal.id, itensPagos };
 }
