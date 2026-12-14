@@ -38,7 +38,7 @@ function StepIndicator({ step, labels }: { step: number; labels: string[] }) {
 
 
 export type CreatedTeacherCredentials={email:string;senha:string};
-export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,onCreated}:{escolaId:string;disciplinasCatalogo:{id:string;nome:string}[];onCreated:(creds:CreatedTeacherCredentials|null,delivered:boolean,userId:string|null)=>void|Promise<void>}){
+export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,onCreated,academicOnly=false,onBusyChange}:{escolaId:string;disciplinasCatalogo:{id:string;nome:string}[];onCreated:(creds:CreatedTeacherCredentials|null,delivered:boolean,userId:string|null)=>void|Promise<void>;academicOnly?:boolean;onBusyChange?:(busy:boolean)=>void}){
  const [notice,setNotice]=useState<{message:string;type:"success"|"error"}|null>(null);
  const submitting=useRef(false);
  const showToast=(message:string,type:"success"|"error")=>setNotice({message,type});
@@ -83,8 +83,9 @@ export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,on
     if (submitting.current) return
     submitting.current = true
     setTeacherSubmitting(true)
+    onBusyChange?.(true)
     try {
-      const workload = parseTeacherWorkload(teacherWorkload)
+      const workload = parseTeacherWorkload(academicOnly?{...teacherWorkload,contratual:""}:teacherWorkload)
       const res  = await fetch(`/api/escolas/${escolaId}/professores/create`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...teacherForm,
@@ -101,7 +102,7 @@ export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,on
       setTeacherStep(0)
       await onCreated(creds, json?.emailStatus?.ok === true, typeof json.userId === "string" ? json.userId : null)
     } catch (e) { showToast(e instanceof Error && e.name !== "TypeError" ? e.message : "Cadastro não confirmado. Consulte Gerenciar antes de repetir.", "error") }
-    finally { submitting.current=false;setTeacherSubmitting(false) }
+    finally { submitting.current=false;setTeacherSubmitting(false);onBusyChange?.(false) }
   }
 
 
@@ -183,12 +184,12 @@ export default function TeacherRegistrationForm({escolaId,disciplinasCatalogo,on
                     </label>
                   </div>
                   <p className="text-xs text-muted-foreground">{teacherWorkload.unidade === "tempos" ? "Número de aulas por semana." : "Horas efectivas de aula por semana."}</p>
-                  <label className="block space-y-1">
+                  {!academicOnly&&<label className="block space-y-1">
                     <span className="text-xs font-semibold text-muted-foreground">Carga contratual (horas por semana, opcional)</span>
                     <input className={inputCls} type="number" min={0.01} step="any"
                       placeholder="Ex.: 40" value={teacherWorkload.contratual} disabled={teacherSubmitting}
                       onChange={(e) => setTeacherWorkload(p => ({ ...p, contratual: e.target.value }))} />
-                  </label>
+                  </label>}
                 </section>
                 <div className="flex flex-wrap gap-4 items-center rounded-xl border border-border px-3 py-2.5 bg-card">
                   {(["Manhã","Tarde","Noite"] as const).map((turno) => (

@@ -12,6 +12,8 @@ import { markTemporaryPassword } from '@/lib/auth/temporary-password'
 import { isNewTeacherIdentity, isDuplicateTeacherEmail } from '@/lib/professores/provisioning-identity'
 import { randomInt, randomUUID } from 'node:crypto'
 import { recordAuditServer } from '@/lib/audit'
+import { readInstitutionalAuthority } from '@/lib/institutional-access/authority.server'
+import { pedagogicalTeacherRegistrationPreflight } from '@/lib/institutional-access/teacher-registration-release.server'
 import { buildCredentialsEmail, sendMail } from '@/lib/mailer'
 
 const TurnosSchema = z.enum(['Manhã', 'Tarde', 'Noite'])
@@ -109,6 +111,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       emitObs('error', 403, { error_code: 'SESSION_NOT_LIVE' })
       return NextResponse.json({ ok: false, error: 'Sessão inválida. Entre novamente.' }, { status: 403 })
     }
+    let pedagogicalRegistration = false
     const canCreateTeacher = async () => {
       const { data: vinc, error: membershipError } = await supabase
         .from('escola_users')
@@ -123,6 +126,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       // Preserve the existing permission and the installed writer's role boundary.
       const writerRoles = new Set(['admin','admin_escola','staff_admin','staff','administrador','diretor','gestor','admin_financeiro','admin_secretaria','admin_secretario'])
       const rawRole = String(vinc?.[0]?.papel ?? (vinc?.[0] as { role?: string | null } | undefined)?.role ?? '').trim().toLowerCase()
+      const authority=await readInstitutionalAuthority(supabase as any,userEscolaId,requesterId)
+      if(rawRole==='diretor_pedagogico'||authority?.membershipRole==='diretor_pedagogico'){
+        pedagogicalRegistration=true
+        return userEscolaId===escolaId && authority?.membershipRole==='diretor_pedagogico' &&
+          body.carga_contratual_minutos == null &&
+          await pedagogicalTeacherRegistrationPreflight(supabase as any,userEscolaId)==='OK'
+      }
+      if(pedagogicalRegistration) return false
       let allowed = !membershipError && writerRoles.has(rawRole) && hasPermission(papelReq, 'criar_usuario') && !String(papelReq).startsWith('formacao_')
 
       if (!allowed) {
@@ -145,7 +156,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
 
     const disciplinaIds = Array.from(new Set(body.disciplinas_habilitadas || []))
-    if (disciplinaIds.length) {
+    if(pedagogicalRegistration){
+      const result=await pedagogicalTeacherRegistrationPreflight(supabase as any,userEscolaId,body.numero_bi??null,disciplinaIds)
+      if(result!=='OK'){
+        const status=result==='FORBIDDEN'?403:result==='UNAVAILABLE'?503:result==='INVALID_BI'?400:409
+        const error=result==='BI_ALREADY_REGISTERED'?'Já existe um professor com este BI nesta escola.':result==='INVALID_SKILLS'?'Uma disciplina seleccionada não pertence à escola.':result==='INVALID_BI'?'Informe um BI válido.':result==='FORBIDDEN'?'Sem permissão':'Não foi possível validar o cadastro.'
+        emitObs('error',status,{error_code:result})
+        return NextResponse.json({ok:false,code:result,error},{status})
+      }
+    } else if (disciplinaIds.length) {
       const { data: skills, error: skillError } = await supabase.from('disciplinas_catalogo')
         .select('id').eq('escola_id', userEscolaId).in('id', disciplinaIds)
       if (skillError) {
@@ -160,7 +179,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     // Check the tenant-scoped BI before any Auth side effect. The unique index remains
     // the final authority for concurrent requests.
-    if (body.numero_bi) {
+    if (!pedagogicalRegistration && body.numero_bi) {
       const { data: duplicate, error: biError } = await supabase.from('teachers')
         .select('id').eq('escola_id', userEscolaId).eq('numero_bi', body.numero_bi).limit(1)
       if (biError) {
@@ -173,8 +192,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }
     }
 
-    const { data: prof, error: profileError } = await supabase
-      .from('profiles').select('user_id').eq('email', email).limit(1)
+    const { data: prof, error: profileError } = pedagogicalRegistration
+      ? {data:[],error:null}
+      : await supabase.from('profiles').select('user_id').eq('email', email).limit(1)
     if (profileError) {
       emitObs('error', 503, { error_code: 'PROFILE_CHECK_FAILED' })
       return NextResponse.json({ ok: false, code: 'PROFILE_CHECK_FAILED', error: 'Não foi possível validar o e-mail. Tente novamente.' }, { status: 503 })

@@ -24,7 +24,7 @@ class ReleaseTests(unittest.TestCase):
     def test_missing_secret_fails_closed(self):
         with patch.object(release,"api",return_value={"id":"v","resources":{"bindings":[]}}), patch.object(release.time,"sleep"):
             with self.assertRaises(RuntimeError):release.verify_bindings("web","v")
-    def test_web_only_allows_two_literal_flags(self):
+    def test_web_only_allows_approved_literal_flags(self):
         cfg = {"name":"klasse-app","env":{"ASSETS":{}, **{n:{"type":"text","value":"true"} for n in release.INSTITUTIONAL_FLAGS}}}
         release.check_cost_policy(cfg)
         for binding in ({"type":"kv_namespace","value":"true"}, {"type":"text","value":"false"}):
