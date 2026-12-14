@@ -1374,6 +1374,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
           pendenciasState={pendenciasByProfessor[detailTarget.user_id]}
           onClose={() => setDetailTarget(null)}
           onEdit={() => openEdit(detailTarget)}
+          onRecovery={() => void handleResendInvite(detailTarget)}
+          onResetPassword={() => handleResetPassword(detailTarget)}
         />
       )}
 
