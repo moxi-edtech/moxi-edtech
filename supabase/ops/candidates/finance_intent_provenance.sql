@@ -16,6 +16,11 @@ CREATE FUNCTION klasse_private.guard_finance_intent_provenance()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE direct_request boolean:=current_user IN ('authenticated','anon'); actor uuid:=auth.uid();
 BEGIN
+ -- Direct legacy submissions must retain the live receive capability.
+ -- Canonical SECURITY DEFINER validation keeps its separate validate gate.
+ IF direct_request AND NOT klasse_identity.checkout_capability_allowed(NEW.escola_id,'payments.receive') THEN
+  RAISE EXCEPTION 'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' USING ERRCODE='42501';
+ END IF;
  IF TG_OP='INSERT' THEN
   IF direct_request AND (actor IS NULL OR NEW.created_by IS DISTINCT FROM actor) THEN
    RAISE EXCEPTION 'FINANCE_INTENT_ACTOR_FORBIDDEN' USING ERRCODE='42501';
@@ -27,7 +32,9 @@ BEGIN
    OR NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.amount IS DISTINCT FROM OLD.amount
    OR NEW.currency IS DISTINCT FROM OLD.currency OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
    OR (OLD.status='pending' AND (NEW.method IS DISTINCT FROM OLD.method OR NEW.reference IS DISTINCT FROM OLD.reference
-       OR NEW.status IN ('failed','canceled'))))
+       OR NEW.evidence_url IS DISTINCT FROM OLD.evidence_url OR NEW.terminal_id IS DISTINCT FROM OLD.terminal_id
+       OR NEW.status NOT IN ('pending','settled')))
+   OR (OLD.status='settled' AND NEW.status IS DISTINCT FROM OLD.status))
   THEN RAISE EXCEPTION 'FINANCE_INTENT_EVIDENCE_IMMUTABLE' USING ERRCODE='42501'; END IF;
   NEW.proof_submitted_by:=CASE WHEN NEW.status='pending' AND OLD.status IS DISTINCT FROM 'pending' THEN actor ELSE OLD.proof_submitted_by END;
  END IF;

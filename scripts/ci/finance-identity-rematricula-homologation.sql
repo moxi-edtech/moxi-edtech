@@ -1,7 +1,7 @@
 -- Run only in an empty homologation project in the same transaction as the exact identity and finance candidates. Roll back. Claims are simulated, not signed JWTs.
 
 DO $fixture$
-DECLARE s uuid; op uuid; rev uuid; om uuid; rm uuid; other uuid; y1 uuid; y2 uuid; course uuid; c1 uuid; c2 uuid; t1 uuid; t2 uuid; cc1 uuid; cc2 uuid; subject uuid; a uuid; m1 uuid; cohort uuid; service_id uuid; order_id uuid; sid uuid; opsid uuid; revsid uuid; v jsonb; pay uuid; receipt jsonb; receipt2 jsonb; batch jsonb; batch_key text:=gen_random_uuid()::text; items jsonb; payment_meta jsonb; destination uuid; month uuid;
+DECLARE s uuid; op uuid; rev uuid; om uuid; rm uuid; other uuid; y1 uuid; y2 uuid; course uuid; c1 uuid; c2 uuid; t1 uuid; t2 uuid; cc1 uuid; cc2 uuid; subject uuid; a uuid; m1 uuid; cohort uuid; service_id uuid; order_id uuid; sid uuid; opsid uuid; revsid uuid; v jsonb; pay uuid; receipt jsonb; receipt2 jsonb; batch jsonb; batch_key text:=gen_random_uuid()::text; items jsonb; payment_meta jsonb; destination uuid; month uuid; legacy_intent uuid; legacy_order uuid; legacy_service uuid;
 BEGIN
  SELECT eu.escola_id,eu.user_id,f.user_id,eu.id,f.id INTO s,op,rev,om,rm FROM public.escola_users eu JOIN public.escola_users f ON f.escola_id=eu.escola_id AND f.papel='admin_financeiro' WHERE eu.papel='secretaria' AND eu.tenant_type='k12' LIMIT 1;
  IF s IS NULL OR op=rev THEN RAISE EXCEPTION 'MISSING_FIXTURE'; END IF;
@@ -78,7 +78,26 @@ BEGIN
  IF month IS NULL THEN RAISE EXCEPTION 'MISSING_CARNET'; END IF;
  BEGIN PERFORM public.registrar_pagamento(month,'cash','legacy blocked',100,NULL); RAISE EXCEPTION 'legacy settlement allowed'; EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CANONICAL_REQUIRED' THEN RAISE; END IF; END;
  EXECUTE 'RESET ROLE';
+ INSERT INTO public.servicos_escola(escola_id,codigo,nome,valor_base,ativo) VALUES(s,'FIX_LEGACY','Teste documental legado',100,true) RETURNING id INTO legacy_service;
+ INSERT INTO public.servico_pedidos(escola_id,aluno_id,matricula_id,servico_escola_id,status,servico_codigo,servico_nome,valor_cobrado,created_by,contexto)
+ VALUES(s,a,destination,legacy_service,'pending_payment','FIX_LEGACY','Teste documental legado',100,op,jsonb_build_object('origem','fixture_legacy','ano_letivo_id',y2)) RETURNING id INTO legacy_order;
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ INSERT INTO public.pagamento_intents(escola_id,aluno_id,servico_pedido_id,amount,method,status,idempotency_key)
+ VALUES(s,a,legacy_order,100,'tpa','draft',gen_random_uuid()::text) RETURNING id INTO legacy_intent;
+ EXECUTE 'RESET ROLE';
+ UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=om AND role_code='secretary';
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN
+  INSERT INTO public.pagamento_intents(escola_id,aluno_id,servico_pedido_id,amount,method,status,idempotency_key)
+  VALUES(s,a,legacy_order,100,'tpa','draft',gen_random_uuid()::text);
+  RAISE EXCEPTION 'REVOKED_LEGACY_INTENT_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.financeiro_registrar_pagamento_secretaria(s,a,month,100,'cash',NULL,NULL,NULL,jsonb_build_object('idempotency_key',gen_random_uuid()::text));
+  RAISE EXCEPTION 'REVOKED_CANONICAL_RECEIVE_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
  IF (SELECT count(*) FROM public.pagamentos WHERE escola_id=s AND aluno_id=a AND meta->>'pedido_id'=order_id::text)<>1 OR (SELECT count(*) FROM public.matriculas WHERE escola_id=s AND aluno_id=a AND session_id=y2 AND ativo)<>1 THEN RAISE EXCEPTION 'duplicate checkout or enrollment'; END IF;
 END $fixture$;
 SET CONSTRAINTS ALL IMMEDIATE;
-SELECT 'PASS enforced checkout, independent approval, revoked capability, receipt, enrollment, financial link, blocked legacy writer and retry' AS result;
+SELECT 'PASS enforced checkout, independent approval, revoked capability, receipt, enrollment, financial link, blocked legacy writer, revoked direct intent and canonical receive, and retry' AS result;
