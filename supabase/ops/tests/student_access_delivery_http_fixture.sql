@@ -4,7 +4,7 @@
 ALTER TABLE public.escolas ADD COLUMN plano_atual text NOT NULL DEFAULT 'essencial';
 CREATE TABLE public.app_plan_limits(plan text PRIMARY KEY,max_alunos integer);
 INSERT INTO public.app_plan_limits VALUES ('essencial',600),('profissional',1500),('premium',NULL);
-ALTER TABLE public.alunos ADD COLUMN codigo_ativacao text, ADD COLUMN bi_numero text, ADD COLUMN email text, ADD COLUMN encarregado_email text, ADD COLUMN responsavel_contato text, ADD COLUMN telefone_responsavel text, ADD COLUMN encarregado_telefone text;
+ALTER TABLE public.alunos ADD COLUMN codigo_ativacao text, ADD COLUMN bi_numero text, ADD COLUMN email text, ADD COLUMN IF NOT EXISTS encarregado_email text, ADD COLUMN responsavel_contato text, ADD COLUMN telefone_responsavel text, ADD COLUMN encarregado_telefone text;
 CREATE UNIQUE INDEX uq_fixture_activation_code ON public.alunos(escola_id,codigo_ativacao) WHERE codigo_ativacao IS NOT NULL;
 CREATE TABLE public.outbox_notificacoes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,canal text NOT NULL CHECK(canal IN ('email','whatsapp')),status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','sent','error')),request_id uuid NOT NULL DEFAULT gen_random_uuid(),payload jsonb,created_at timestamptz NOT NULL DEFAULT now(),destino text,mensagem text,mensagem_id text,sent_at timestamptz,processed_at timestamptz,error_message text);
 CREATE TYPE public.outbox_status AS ENUM ('pending','processing','sent','failed','dead');
