@@ -149,17 +149,23 @@ BEGIN
  gen := (u.raw_app_meta_data->>'teacher_email_generation')::uuid;
  actor := (u.raw_app_meta_data->>'teacher_email_actor')::uuid;
  school := (u.raw_app_meta_data->>'teacher_email_school')::uuid;
- expected := lower(trim(OLD.email));
- desired := lower(trim(u.email));
- IF gen IS NULL OR actor IS NULL OR school IS NULL OR actor=NEW.id
-    OR nullif(expected,'') IS NULL OR nullif(desired,'') IS NULL
-    OR expected=desired OR desired !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+
-
-    OR length(desired)>254 THEN
+ -- A second queued event from the same GoTrue transaction is harmless.
+ IF gen IS NULL OR actor IS NULL OR school IS NULL OR actor=NEW.id THEN
    RAISE EXCEPTION 'EMAIL_ASSIGNMENT_INVALID' USING ERRCODE='42501';
  END IF;
  IF EXISTS (SELECT 1 FROM klasse_auth_security.teacher_email_receipts r
    WHERE r.user_id=NEW.id AND r.generation=gen AND r.write_tx=pg_current_xact_id()) THEN RETURN NEW; END IF;
+ IF EXISTS (SELECT 1 FROM klasse_auth_security.teacher_email_receipts r
+   WHERE r.user_id=NEW.id AND r.generation=gen) THEN
+   RAISE EXCEPTION 'EMAIL_GENERATION_REUSED' USING ERRCODE='42501';
+ END IF;
+ expected := lower(trim(OLD.email));
+ desired := lower(trim(u.email));
+ IF nullif(expected,'') IS NULL OR nullif(desired,'') IS NULL
+    OR expected=desired OR desired !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
+    OR length(desired)>254 THEN
+   RAISE EXCEPTION 'EMAIL_ASSIGNMENT_INVALID' USING ERRCODE='42501';
+ END IF;
  IF encode(sha256(convert_to(expected,'UTF8')),'hex') IS DISTINCT FROM (u.raw_app_meta_data->>'teacher_email_expected_hash')
     OR encode(sha256(convert_to(desired,'UTF8')),'hex') IS DISTINCT FROM (u.raw_app_meta_data->>'teacher_email_desired_hash') THEN
    RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001';
@@ -180,6 +186,9 @@ BEGIN
     OR lower(trim(coalesce(p.email_auth,p.email))) IS DISTINCT FROM expected THEN
    RAISE EXCEPTION 'EMAIL_STALE' USING ERRCODE='40001';
  END IF;
+ PERFORM 1 FROM public.escola_users m WHERE m.user_id=NEW.id FOR SHARE;
+ PERFORM 1 FROM public.teachers t WHERE t.profile_id=NEW.id FOR SHARE;
+ PERFORM 1 FROM public.professores t WHERE t.profile_id=NEW.id FOR SHARE;
  IF NOT public.klasse_teacher_credentials_target_v1(school,NEW.id)
     OR u.deleted_at IS NOT NULL OR u.email_confirmed_at IS NULL
     OR coalesce(u.banned_until>clock_timestamp(),false)
