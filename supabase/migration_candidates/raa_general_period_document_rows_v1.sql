@@ -2,6 +2,26 @@
 -- Fresh statement-consistent read of exact marked offerings. Not a privileged
 -- writer, no materialized-view staleness and no bypass of existing table RLS.
 BEGIN;
+CREATE FUNCTION internal.raa_general_exam_final_from_percurso_v1(
+ p_class integer,p_percurso numeric,p_target text,p_exam numeric,p_expected integer,p_recorded integer
+) RETURNS numeric LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $
+DECLARE v_max numeric; v_min numeric; v_weight numeric;
+BEGIN
+ IF p_class IS NULL OR p_class NOT IN (6,9,12) THEN RAISE EXCEPTION 'RAA_FINAL_REGIME_INVALID' USING ERRCODE='23514'; END IF;
+ v_max:=CASE WHEN p_class=6 THEN 10 ELSE 20 END;
+ v_min:=CASE WHEN p_class=6 THEN 1 ELSE 0 END;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY[p_percurso,p_exam]) x(v)
+   WHERE x.v IS NOT NULL AND (x.v::text IN ('NaN','Infinity','-Infinity') OR x.v<v_min OR x.v>v_max))
+ THEN RAISE EXCEPTION 'RAA_FINAL_SCORE_INVALID' USING ERRCODE='23514'; END IF;
+ IF p_percurso IS NULL THEN RETURN NULL; END IF;
+ IF p_target='not_required' THEN RETURN round(p_percurso,0); END IF;
+ IF p_target IS DISTINCT FROM 'required' OR p_expected IS NULL OR p_expected<=0 OR
+   p_recorded IS DISTINCT FROM p_expected OR p_exam IS NULL THEN RETURN NULL; END IF;
+ v_weight:=CASE WHEN p_class=12 THEN 0.5 ELSE 0.6 END;
+ RETURN round(round(p_percurso,0)*v_weight+p_exam*(1-v_weight),0);
+END $;
+REVOKE ALL ON FUNCTION internal.raa_general_exam_final_from_percurso_v1(integer,numeric,text,numeric,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION internal.raa_general_final_score_v1(
  p_profile text,p_class integer,p_mt1 numeric,p_mt2 numeric,p_term3_raw numeric,
  p_exam_target text,p_exam_note numeric,p_expected integer,p_recorded integer
@@ -36,8 +56,7 @@ BEGIN
    IF p_expected IS NULL OR p_expected<=0 OR p_recorded IS DISTINCT FROM p_expected OR p_exam_note IS NULL THEN
     RETURN jsonb_build_object('status','pending_exam','mt3',v_mt3,'final',NULL);
    END IF;
-   v_weight:=CASE WHEN p_class=12 THEN 0.5 ELSE 0.6 END;
-   v_final:=round(v_mt3*v_weight+p_exam_note*(1-v_weight),0);
+   v_final:=internal.raa_general_exam_final_from_percurso_v1(p_class,v_mt3,p_exam_target,p_exam_note,p_expected,p_recorded);
   END IF;
  END IF;
  RETURN jsonb_build_object('status','complete','mt3',v_mt3,'final',v_final);
