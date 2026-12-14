@@ -8,6 +8,12 @@ BEGIN
  IF to_regprocedure('public.klasse_identity_legacy_role_allowed(uuid,text)') IS NULL
  THEN RAISE EXCEPTION 'IDENTITY_ROLE_FENCE_MISSING'; END IF;
  FOR r IN SELECT * FROM (VALUES
+ ('public.raa_has_exact_school_role(uuid,text[])','9e2e49c29953b8d9d7791f957dbba1b4',
+ 'AND eu.papel::text = ANY (p_roles)',
+ 'AND eu.papel::text = ANY (p_roles) AND (eu.papel::text<>''professor'' OR public.klasse_identity_legacy_role_allowed(p_escola_id,''teacher''))'),
+ ('provas_private.provas_papel(uuid,text[])','d4801f566af465f43efc9f6420a27d91',
+ 'AND e.tenant_type=''k12'' AND e.papel=ANY(p_roles)',
+ 'AND e.tenant_type=''k12'' AND e.papel=ANY(p_roles) AND (e.papel<>''professor'' OR public.klasse_identity_legacy_role_allowed(p_escola,''teacher''))'),
  ('internal.klasse_grade_teacher(uuid,uuid)','b216d5c669583f9b259a07084b80f084',
  'where td.id=p_td and td.escola_id=p_escola',
  'where public.klasse_identity_legacy_role_allowed(p_escola,''teacher'') and td.id=p_td and td.escola_id=p_escola'),
