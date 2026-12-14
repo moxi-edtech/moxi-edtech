@@ -1,5 +1,6 @@
 -- Disposable fixture only, after identity_core.sql test has populated history.
 BEGIN;
+INSERT INTO klasse_identity.domain_transition(school_id,domain,mode) VALUES(public.test_id(100),'identity_admin','read_only'),(public.test_id(100),'teaching_access','enforced') ON CONFLICT(school_id,domain) DO UPDATE SET mode=excluded.mode;
 UPDATE klasse_identity.membership_state SET state='active',legacy_blocked=false,session_valid_after='-infinity' WHERE membership_id=public.test_id(102);
 UPDATE public.escola_users SET papel='secretaria' WHERE id=public.test_id(102);
 UPDATE public.profiles SET role='secretaria' WHERE user_id=public.test_id(2);
@@ -30,12 +31,13 @@ GRANT SELECT ON public.identity_test_role_records TO authenticated;
 SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(21)::text,false);
 SET LOCAL ROLE authenticated;
 SELECT public.test_assert((SELECT count(*)=4 FROM public.identity_test_role_records),'all independent branches initially available');
+SELECT public.test_assert(public.user_has_role_in_school(public.test_id(100),ARRAY['professor']),'composite user can exercise teaching with explicit grant');
 SELECT public.test_assert((public.klasse_identity_preview(public.test_id(100),'enrollments.read')->>'candidate_allowed')::boolean,'secretary before');
 RESET ROLE;
 SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
 SET LOCAL ROLE authenticated;
-SELECT public.klasse_identity_change(public.test_id(100),public.test_id(2),'revoke','teacher',current_setting('test.teacher_assignment')::uuid,public.test_id(4103),'Suspend teaching only');
-SELECT public.klasse_identity_change(public.test_id(100),public.test_id(2),'revoke','teacher',current_setting('test.teacher_assignment')::uuid,public.test_id(4103),'Suspend teaching only');
+SELECT public.klasse_identity_teaching_change(public.test_id(100),public.test_id(2),'operacoes','teacher','suspend',current_setting('test.teacher_assignment')::uuid,public.test_id(4103),'Suspend teaching only');
+SELECT public.klasse_identity_teaching_change(public.test_id(100),public.test_id(2),'operacoes','teacher','suspend',current_setting('test.teacher_assignment')::uuid,public.test_id(4103),'Suspend teaching only');
 RESET ROLE;
 SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(21)::text,false);
 SET LOCAL ROLE authenticated;
@@ -57,5 +59,15 @@ SELECT public.test_assert((SELECT state='active' AND NOT legacy_blocked FROM kla
 SELECT public.test_assert(EXISTS(SELECT 1 FROM auth.sessions WHERE id=public.test_id(21) AND user_id=public.test_id(2)),'same global session preserved');
 SELECT public.test_assert((SELECT count(*)=1 FROM klasse_identity.authority_events WHERE operation_id=public.test_id(4103)),'idempotent role audit');
 SELECT public.test_assert(NOT has_function_privilege('anon','public.klasse_identity_legacy_role_allowed(uuid,text)','EXECUTE') AND NOT has_function_privilege('service_role','public.klasse_identity_legacy_role_allowed(uuid,text)','EXECUTE'),'no anonymous or service endpoint');
+SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert((public.klasse_identity_teaching_controls(public.test_id(100),public.test_id(2),'operacoes')->>'available')::boolean,'controls available with scoped delegation');
+SELECT public.klasse_identity_teaching_change(public.test_id(100),public.test_id(2),'operacoes','teacher','reactivate',current_setting('test.teacher_assignment')::uuid,public.test_id(4104),'Reactivate only teaching',clock_timestamp()+interval '10 minutes');
+RESET ROLE;
+SELECT set_config('test.uid',public.test_id(2)::text,false),set_config('test.sid',public.test_id(21)::text,false);
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert(public.user_has_role_in_school(public.test_id(100),ARRAY['professor']),'explicit reactivation restores only teaching');
+SELECT public.test_assert(public.user_has_role_in_school(public.test_id(100),ARRAY['secretaria']),'secretary still active');
+RESET ROLE;
 ROLLBACK;
 SELECT 'PASS selective teaching revocation: same session, secretary and other school preserved; no legacy teacher fallback';
