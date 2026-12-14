@@ -1,3 +1,5 @@
+import { readTransitionYears } from "@/lib/institutional-access/academic-transition.server";
+import TransitionReview from "@/components/institutional-access/TransitionReview";
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
 import ClassesListClient from "@/components/secretaria/ClassesListClient";
@@ -73,7 +75,25 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(archiveAllowed)availableAreas.add("arquivo");
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
-  const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&(await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null))?.students===true;
+  const contract=exactPedagogical && (authority.capabilities.includes("students.read") || authority.capabilities.includes("documents.academic.read"))
+    ? await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null) : null;
+  const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&contract?.students===true;
+  const reviewAllowed=academicSearch&&canAccessDirectorArea(authority,"historicos");
+  const annualAllowed=canAccessDirectorArea(authority,"virada");
+  const years=reviewAllowed||annualAllowed ? await readTransitionYears(db,escolaId,reviewAllowed) : null;
+  if(annualAllowed && years?.expired)availableAreas.add("virada");
+  if(contract?.privacy && contract.documentJobsYear && canAccessDirectorArea(authority,"documentos")){
+    availableAreas.add("declaracoes");
+    availableAreas.add("exportacoes");
+  }
+  if(reviewAllowed && years?.previous){
+    availableAreas.add("historicos");
+    availableAreas.add("pos-virada");
+    if(process.env.KLASSE_PEDAGOGICAL_FINALISTS_READ_ENABLED==="true")availableAreas.add("finalistas");
+  }
+  const reviewArea=query.area==="historicos"||query.area==="finalistas"||query.area==="pos-virada"?query.area:null;
+  if((reviewArea || query.area==="virada" || query.area==="declaracoes" || query.area==="exportacoes") &&
+     !availableAreas.has(query.area as DirectorArea))notFound();
   const showStudent=query.area==="alunos";
   const classDetailId=typeof query.classe==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.classe)?query.classe:null;
   if(query.area==="classes"&&query.classe!==undefined&&!classDetailId)notFound();
@@ -204,7 +224,10 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")}/>}
-        {query.area==="arquivo"?<AcademicArchiveHub key={authority.userId+":"+escolaId} schoolId={escolaId} academicOnly/>:query.area==="configuracao-calendario"?<CalendarSettingsPage key={authority.userId+":"+escolaId} params={Promise.resolve({id:escolaId})} academicOnly/>:query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
+        {reviewArea && years?.previous ? <TransitionReview db={db} school={escolaId} previous={years.previous} current={years.current.id} area={reviewArea} page={query.page} finalists={availableAreas.has("finalistas")}/>
+        :query.area==="virada"?<AcademicClosingWorkspace key={escolaId+":annual"} schoolId={escolaId} embedded academicOnly annualOnly/>
+        :query.area==="declaracoes"||query.area==="exportacoes"?<DocumentosOficiaisBatchClient key={escolaId+":"+query.area} schoolId={escolaId} embedded academicOnly declarationsOnly={query.area==="declaracoes"} downloadsOnly={query.area==="exportacoes"} canIssue={query.area==="declaracoes"&&authority.capabilities.includes("documents.academic.issue")}/>
+        :query.area==="arquivo"?<AcademicArchiveHub key={authority.userId+":"+escolaId} schoolId={escolaId} academicOnly/>:query.area==="configuracao-calendario"?<CalendarSettingsPage key={authority.userId+":"+escolaId} params={Promise.resolve({id:escolaId})} academicOnly/>:query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
         :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
@@ -248,4 +271,3 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     </div>
   </AppShell>;
 }
-

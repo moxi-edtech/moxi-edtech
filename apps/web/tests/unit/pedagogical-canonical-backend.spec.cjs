@@ -254,6 +254,20 @@ test('the proposed institutional bundle covers every current academic dashboard 
   const nav=routes.pedagogicalNavigation(a,school,actor,true);
   assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
   assert.equal(routes.directorRouteAlias('/operacoes/turmas?status=pendente','diretor_pedagogico'),'turmas');
+  const transitions=[["historicos","/operacoes/academico/reconciliacao-historica",["students.read","grades.read","classes.read"]],["finalistas","/operacoes/academico/reclassificacao-finalistas",["students.read","grades.read","classes.read"]],["pos-virada","/operacoes/academico/pendencias-pos-virada",["students.read","grades.read","classes.read"]],["virada","/admin/operacoes-academicas/wizard",["academic.close","grades.read","attendance.read"]],["declaracoes","/operacoes/documentos",["documents.academic.read"]],["exportacoes","/operacoes/exportacoes",["documents.academic.read"]]];
+  for (const [area,path,required] of transitions) {
+    const competent={...a,capabilities:[...new Set([...a.capabilities,...required])]};
+    const available=new Set([area]);
+    const visible=(who,areas)=>routes.pedagogicalNavigation(who,school,actor,true,areas)
+      .flatMap(group=>group.children??[]).some(child=>child.href==='/escola/'+school+path);
+    assert.equal(routes.directorRouteAlias(path,'diretor_pedagogico'),area);
+    assert.equal(routes.directorRouteAlias(path+'/extra','diretor_pedagogico'),null);
+    assert.equal(routes.directorRouteAlias(path,'diretor'),null);
+    assert.equal(routes.pedagogicalActiveHref(school,area),'/escola/'+school+path);
+    assert.equal(visible(competent,new Set()),false,area);
+    assert.equal(visible(competent,available),true,area);
+    for(const cap of required)assert.equal(visible({...competent,capabilities:competent.capabilities.filter(c=>c!==cap)},available),false,cap);
+  }
   const offer='/operacoes/configuracoes/estrutura';
   assert.equal(routes.directorRouteAlias(offer,'diretor_pedagogico'),'oferta');
   assert.equal(routes.directorRouteAlias(offer+'/admin','diretor_pedagogico'),null);
@@ -1062,4 +1076,3 @@ test('all staff dossiers use the shared results and the student portal reuses pr
  assert.match(portal,/avaliacoes: locked \? \[\] : subject.avaliacoes/);
  assert.doesNotMatch(portal,/api\/secretaria|context:"staff"/);
 });
-

@@ -71,11 +71,11 @@ Caminhos abaixo relativos a `/escola/[id]`, conforme DG em `sidebarNav.ts` e `di
 | M01 | /operacoes/classes | Alias, lista e detalhe agora reutilizam `ClassesListClient` e `ClasseDetailClient`; edição/criação estrutural, CAS, ano/polo e homologação ainda não estão fechados. |
 | M02 | /operacoes/configuracoes/estrutura | Alias autónomo condicionado por canUsePedagogicalCourseInstallScope e competências. Instalação em rascunho no workspace curricular. Reutilizar catálogo oficial, associação MED/oferta atómica, rascunho e publicação/geração separadas. Confirmar flags e cobertura de todos os polos. |
 | M03 | /operacoes/academico/arquivo | Alias existe com gate de disponibilidade. Validar arquivo inteiro, ano e consulta/download autenticado; reconciliar deep links e referências. |
-| M04 | /operacoes/academico/reconciliacao-historica | Sem alias DP; distinguir consulta, correcção autorizada e decisão excepcional. Preservar snapshots, resultados oficiais e auditoria. |
-| M05 | /operacoes/academico/reclassificacao-finalistas | Sem alias; critérios MED, comparação antes/depois, guard anual e autorizações. Não recalcular nem sobrepor resultados encerrados sem operação formal. |
-| M06 | /operacoes/academico/pendencias-pos-virada | Sem alias; expor pendências académicas reais quando ano anterior aplicável; resolver através de escritor existente, sem carregar pendências financeiras. |
-| M07 | /admin/operacoes-academicas/wizard | Virada do ano sem alias; mostrar apenas quando elegível, simular/pré-validar e executar cadeia académica autorizada. Etapas administrativas/financeiras ou decisão final reservada, se exigida pelo domínio, separadas e identificadas. |
-| M08 | /operacoes/documentos | Emissão de declarações sem alias DP; separar declarações estritamente académicas de financeiras/contratuais; condições, numeração, PDF e auditoria existentes. Não contornar bloqueio de propinas aplicável nem liberar dados de cobrança. |
+| M04 | /operacoes/academico/reconciliacao-historica | Consulta paginada de históricos abertos do ano anterior com acesso ao dossier. Correcção e ratificação pendentes. |
+| M05 | /operacoes/academico/reclassificacao-finalistas | Consulta de destinos pendentes condicionada à aprovação da vista e à activação da leitura. Decisão e arquivo pendentes. |
+| M06 | /operacoes/academico/pendencias-pos-virada | Históricos abertos e acesso aos finalistas quando disponíveis. Faltam restantes matrículas sem destino e resolução. |
+| M07 | /admin/operacoes-academicas/wizard | Fecho anual académico no editor partilhado apenas depois do fim do ano activo em Luanda. Sem abertura administrativa do ano seguinte. |
+| M08 | /operacoes/documentos | Declarações com notas em lote pelo leitor e emissor de documentos oficiais. Declarações individuais e de frequência pendentes. |
 | M09 | /operacoes/relatorios/mensal-escolar | O destino actual é financeiro. Identificar campos de interesse académico antes de desenhar uma projecção. |
 | M10 | /operacoes/turmas/preparar e /operacoes/turmas/ocupacao | Alias e componentes existem; preparar próximo ano, pendentes, lista e ocupação: verificar instalação dos leitores/escritores, filtros, publicação e concorrência. |
 | M11 | Integração de dados / exportações / configurações mistas / comunicações | Auditar todas as operações académicas (ex. histórico/pautas, exportações), separar as administrativas e financeiras. Documentar decisão de cada submenu; não ampliar escopo para obter paridade aparente. |
@@ -152,15 +152,15 @@ Base `a887ac737`. Em `apps/web/src/lib/sidebarNav.ts`, linhas 59–228, há 80 r
 | `/operacoes/notas` | Académico | notas |
 | `/operacoes/academico/arquivo` | Académico | arquivo |
 | `/operacoes/academico/calendario-avaliacoes` | Académico | calendario-avaliacoes |
-| `/operacoes/academico/pendencias-pos-virada` | Misto | M06 |
-| `/operacoes/academico/reconciliacao-historica` | Académico | M04 |
-| `/operacoes/academico/reclassificacao-finalistas` | Académico | M05 |
+| `/operacoes/academico/pendencias-pos-virada` | Misto | pos-virada · parcial |
+| `/operacoes/academico/reconciliacao-historica` | Académico | historicos · parcial |
+| `/operacoes/academico/reclassificacao-finalistas` | Académico | finalistas · parcial |
 | `/operacoes/academico/fechamento-academico` | Académico | fechos |
 | `/operacoes/academico/fechamento-academico/cockpit` | Académico | fechos-cockpit |
 | `/operacoes/academico/sanidade` | Académico | fechos-sanidade |
 | `/operacoes/calendario` | Académico | calendario |
 | `/operacoes/horarios/quadro` | Académico | horarios |
-| `/operacoes/documentos` | Misto | M08 |
+| `/operacoes/documentos` | Misto | declaracoes · parcial |
 | `/operacoes/documentos-oficiais` | Académico | documentos |
 | `/operacoes/provas` | Académico | provas |
 | `/operacoes/fecho-diario` | Reservado | Financeiro |
@@ -187,7 +187,7 @@ Base `a887ac737`. Em `apps/web/src/lib/sidebarNav.ts`, linhas 59–228, há 80 r
 | `/operacoes/migracao/alunos` | Misto | M11 · sem projecção isolada |
 | `/operacoes/migracao/historico` | Misto | M11 · sem projecção isolada |
 | `/operacoes/migracao/pautas` | Misto | M11 · sem projecção isolada |
-| `/operacoes/exportacoes` | Misto | M11 · sem projecção isolada |
+| `/operacoes/exportacoes` | Misto | exportacoes · parcial |
 | `/operacoes/configuracoes` | Misto | M11 · sem projecção isolada |
 | `/operacoes/configuracoes/estrutura` | Académico | oferta |
 | `/operacoes/configuracoes/identidade` | Reservado | Administração |
@@ -200,7 +200,7 @@ Base `a887ac737`. Em `apps/web/src/lib/sidebarNav.ts`, linhas 59–228, há 80 r
 | `/operacoes/configuracoes/excecoes` | Misto | M11 · sem projecção isolada |
 | `/operacoes/configuracoes/sistema` | Reservado | Administração |
 | `/operacoes/configuracoes/avancado` | Reservado | Administração |
-| `/admin/operacoes-academicas/wizard` | Misto | M07 · fim do ano |
+| `/admin/operacoes-academicas/wizard` | Misto | virada · parcial |
 
 ### Evidência por percurso
 
@@ -223,3 +223,11 @@ Consulta agregada em `hjmcxqchhqrjxdwrootk` em 14/12/2026 UTC. Seis utilizadores
 ### Matriz JWT isolada · implementação 90d429747
 
 A suite `pedagogical_documents_agenda_http.py` usa GoTrue, PostgREST e Storage descartáveis. O controlo sem vínculo recebe a mesma escola no token. Espera-se autoridade nula para ele, competência financeira apenas na DG entre os directores, rejeição 42501 de ambos os controlos na RPC exclusiva do DP, duas páginas sem a turma do outro polo e sessão DG válida após revogar a do DP. O resultado deve ser lido na execução do SHA da PR. A fixture reduzida não comprova as páginas Next.js, o PDF completo ou a virada anual alojada.
+
+## 8. Transição académica e documentos · base c6713255
+
+A projecção de navegação e a página validam cada área separadamente. A autoridade deriva da sessão. A revisão exige privacidade e consulta de alunos atestadas, classes, notas e ano anterior concluído. O fecho anual valida também o ano no POST. A preparação administrativa, pagamentos e reclassificação definitiva continuam nos fluxos originais.
+
+M11 cobre apenas os lotes académicos recentes disponíveis ao utilizador, com descarga autenticada e sem reprocessamento ou cancelamento nesta vista. Não habilita exportação geral de alunos, importações ou comunicações. M08 usa boletim_trimestral com período explícito. A disponibilidade dos leitores, emissor, fila anual e Storage requer confirmação alojada. M05 mantém KLASSE_PEDAGOGICAL_FINALISTS_READ_ENABLED desligado até aprovação, instalação e validação da vista.
+
+Validar com DG, DP e actor sem vínculo, incluindo tentativa noutra escola e polo, data limite em Luanda, ano futuro, dois anos activos, acesso por URL, trimestre de outro ano e revogação. Meta p95 das listas inferior a 300 ms. Sem instalação ou replay por esta alteração.

@@ -192,7 +192,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "As turmas não pertencem ao ano académico selecionado.", code: "CROSS_YEAR_ENTITY_MISMATCH" }, { status: 409 });
     }
 
-    if (parsed.data.tipo === "trimestral" && !parsed.data.periodo_letivo_id) {
+    if ((parsed.data.tipo === "trimestral" || (operation.pedagogical && parsed.data.tipo === "boletim_trimestral")) && !parsed.data.periodo_letivo_id) {
       return NextResponse.json({ ok: false, error: "Período letivo obrigatório" }, { status: 400 })
     }
 
