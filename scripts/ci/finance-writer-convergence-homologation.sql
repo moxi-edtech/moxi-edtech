@@ -22,3 +22,16 @@ BEGIN
  EXECUTE 'RESET ROLE';
 END $test$;
 SELECT 'PASS: candidate installed transactionally; teacher denial, foreign tenant, spoofed actor and ACL checks' AS result;
+
+DO $gateway_test$
+BEGIN
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN PERFORM public.finance_confirm_payment(gen_random_uuid()); RAISE EXCEPTION 'human confirmed gateway'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN UPDATE public.payment_provider_events SET status='processed' WHERE false; RAISE EXCEPTION 'human event mutation'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+ EXECUTE 'SET LOCAL ROLE service_role';
+ BEGIN PERFORM public.finance_confirm_payment(gen_random_uuid()); RAISE EXCEPTION 'missing intent accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'GATEWAY_INTENT_NOT_FOUND' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
+END $gateway_test$;
+SELECT 'PASS: service-only gateway, event mutation denied, missing intent denied' AS result;

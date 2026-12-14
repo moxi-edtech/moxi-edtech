@@ -13,6 +13,10 @@ BEGIN
  IF md5(pg_get_functiondef(to_regprocedure('public.reverter_pagamento_realizado(uuid,text,text)'))) IS DISTINCT FROM '912f681ca7487daccc45076a325854a6' THEN RAISE EXCEPTION 'FINANCE_WRITER_BASELINE_CHANGED: reverter_pagamento_realizado'; END IF;
  IF md5(pg_get_functiondef(to_regprocedure('public.confirmar_conciliacao_transacao(uuid,uuid,uuid,uuid,uuid)'))) IS DISTINCT FROM 'd207a49c34b74c33c21cba9587fafa24' THEN RAISE EXCEPTION 'FINANCE_WRITER_BASELINE_CHANGED: confirmar_conciliacao_transacao'; END IF;
  IF md5(pg_get_functiondef(to_regprocedure('public.finance_confirm_payment(uuid,text)'))) IS DISTINCT FROM 'e2b8014c1de398e49aa5b89aa02e6a77' THEN RAISE EXCEPTION 'FINANCE_WRITER_BASELINE_CHANGED: finance_confirm_payment'; END IF;
+ IF md5(pg_get_functiondef('public.appypay_confirm_payment(uuid)'::regprocedure)) IS DISTINCT FROM '0d3d7b15c74c09ff3e815ee8563c9343'
+ OR md5(pg_get_functiondef('public.appypay_confirm_service_payment(uuid,text)'::regprocedure)) IS DISTINCT FROM 'a4bd2c3568acaddd5ab8b6e9d6ee2893'
+ OR md5(pg_get_functiondef('public.realizar_pagamento_balcao(uuid,uuid,jsonb,text,numeric)'::regprocedure)) IS DISTINCT FROM '7409ba8b82e906cae601070547a2d831'
+ THEN RAISE EXCEPTION 'GATEWAY_BASELINE_CHANGED'; END IF;
  IF to_regprocedure('klasse_private.finance_radar_view_allowed(uuid)') IS NULL THEN RAISE EXCEPTION 'FINANCE_AUTHORITY_MISSING'; END IF;
 END $preflight$;
 
@@ -175,6 +179,33 @@ BEGIN
 END;
 $function$;
 
+-- Verified provider data is written only by the server, never by an institutional user.
+CREATE OR REPLACE FUNCTION klasse_private.finance_gateway_evidence_allowed(p_intent_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $gateway$
+ SELECT EXISTS (
+  SELECT 1 FROM public.finance_payment_intents i
+  JOIN public.payment_references r ON r.school_id=i.escola_id AND r.obligation_id=i.mensalidade_id AND r.amount=i.amount AND r.currency='AOA'
+  JOIN public.school_payment_providers p ON p.id=r.provider_id AND p.school_id=r.school_id AND p.status='active'
+  JOIN public.payment_provider_events e ON e.provider_id=p.id AND e.school_id=p.school_id AND e.idempotency_key=i.dedupe_key
+  WHERE i.id=p_intent_id AND i.currency='AOA' AND i.method='referencia' AND i.amount>0
+    AND i.amount::text NOT IN ('NaN','Infinity','-Infinity')
+    AND i.external_ref IS NOT NULL AND i.external_ref<>'' AND i.dedupe_key=p.provider_type||':'||i.external_ref
+    AND e.event_type='payment' AND e.status IN ('pending','processing','processed')
+    AND e.provider_event_id=i.external_ref
+    AND CASE WHEN jsonb_typeof(e.payload->'amount') IN ('number','string') AND (e.payload->>'amount') ~ '^[0-9]+(\.[0-9]{1,2})?$'
+          THEN (e.payload->>'amount')::numeric=i.amount ELSE false END
+    AND ((p.provider_type='appypay' AND r.provider_reference_id=i.external_ref
+       AND e.payload->>'id'=i.external_ref AND e.payload->>'merchantTransactionId'=r.provider_payload->>'merchant_id'
+       AND e.payload->'responseStatus'->>'source'='REF' AND e.payload->'responseStatus'->>'successful'='true'
+       AND e.payload->'responseStatus'->>'status'='Success' AND e.payload->'responseStatus'->>'code'='100')
+      OR (p.provider_type='proxypay' AND r.provider_reference_id=e.payload->>'reference_id'
+       AND coalesce(e.payload->>'id',e.payload->>'transaction_id')=i.external_ref))
+ );
+$gateway$;
+REVOKE ALL ON FUNCTION klasse_private.finance_gateway_evidence_allowed(uuid) FROM PUBLIC,anon,authenticated;
+GRANT USAGE ON SCHEMA klasse_private TO service_role;
+GRANT EXECUTE ON FUNCTION klasse_private.finance_gateway_evidence_allowed(uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.financeiro_settle_pagamento(p_escola_id uuid, p_pagamento_id uuid, p_settle_meta jsonb DEFAULT '{}'::jsonb)
  RETURNS pagamentos
  LANGUAGE plpgsql
@@ -185,7 +216,10 @@ DECLARE
   v_actor uuid := public.safe_auth_uid();
   v_row public.pagamentos%ROWTYPE;
   v_ordem jsonb;
+  v_machine boolean := current_setting('role',true)='service_role' AND coalesce(auth.role(),'')='service_role';
+  v_intent public.finance_payment_intents%ROWTYPE;
 BEGIN
+  IF NOT coalesce(v_machine,false) THEN
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'AUTH: not_authenticated';
   END IF;
@@ -202,6 +236,8 @@ BEGIN
     RAISE EXCEPTION 'AUTH: forbidden' USING ERRCODE='42501';
   END IF;
 
+  END IF;
+
   SELECT *
     INTO v_row
   FROM public.pagamentos
@@ -210,6 +246,26 @@ BEGIN
 
   IF NOT FOUND OR v_row.escola_id IS DISTINCT FROM p_escola_id THEN
     RAISE EXCEPTION 'DATA: pagamento não encontrado';
+  END IF;
+
+  IF coalesce(v_machine,false) THEN
+    SELECT * INTO v_intent FROM public.finance_payment_intents i
+      WHERE i.escola_id=p_escola_id AND i.dedupe_key=v_row.idempotency_key
+        AND i.mensalidade_id=v_row.mensalidade_id AND i.external_ref=v_row.gateway_ref
+        AND i.amount=v_row.valor_pago AND i.status IN ('pending','confirmed');
+    IF NOT FOUND OR v_row.metodo<>'mcx' OR v_row.created_by IS NOT NULL
+      OR NOT coalesce(klasse_private.finance_gateway_evidence_allowed(v_intent.id),false)
+    THEN RAISE EXCEPTION 'AUTH: gateway evidence required' USING ERRCODE='42501'; END IF;
+  ELSIF v_row.status='pending' AND (v_row.created_by IS NULL OR v_row.created_by=v_actor) THEN
+    -- A bank import supplies the separate, immutable first actor. No caller
+    -- supplied "confirmed_by" or origin flag is itself proof of segregation.
+    IF NOT EXISTS (SELECT 1 FROM public.financeiro_transacoes_importadas t
+       JOIN public.conciliacao_uploads u ON u.id=t.import_id AND u.escola_id=t.escola_id
+       WHERE t.escola_id=p_escola_id AND v_row.idempotency_key='conciliacao:transacao:'||t.id::text
+         AND t.status='pendente' AND t.tipo='credito' AND t.valor=v_row.valor_pago
+         AND u.uploaded_by IS NOT NULL AND u.uploaded_by<>v_actor
+         AND v_row.reference IS NOT DISTINCT FROM nullif(btrim(t.referencia),''))
+    THEN RAISE EXCEPTION 'AUTH: self_approval_not_allowed' USING ERRCODE='42501'; END IF;
   END IF;
 
   IF v_row.status='settled' THEN
@@ -773,12 +829,73 @@ BEGIN
 END;
 $function$;
 
--- Legacy gateway confirmer is still consumed by privileged workers. Do not
--- silently replace its semantics in this candidate; remove anonymous access only.
-REVOKE EXECUTE ON FUNCTION public.finance_confirm_payment(uuid,text) FROM PUBLIC,anon;
+CREATE OR REPLACE FUNCTION public.finance_confirm_payment(p_intent_id uuid,p_dedupe_key_override text DEFAULT NULL::text)
+RETURNS public.finance_payment_intents LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $gateway$
+DECLARE v_intent public.finance_payment_intents%ROWTYPE; v_payment public.pagamentos%ROWTYPE; v_month public.mensalidades%ROWTYPE;
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' OR coalesce(auth.role(),'')<>'service_role'
+ THEN RAISE EXCEPTION 'AUTH: gateway worker required' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_intent FROM public.finance_payment_intents WHERE id=p_intent_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'GATEWAY_INTENT_NOT_FOUND'; END IF;
+ IF p_dedupe_key_override IS NOT NULL AND p_dedupe_key_override IS DISTINCT FROM v_intent.dedupe_key THEN RAISE EXCEPTION 'GATEWAY_KEY_CONFLICT'; END IF;
+ IF NOT coalesce(klasse_private.finance_gateway_evidence_allowed(v_intent.id),false) THEN RAISE EXCEPTION 'GATEWAY_EVIDENCE_REQUIRED'; END IF;
+ IF v_intent.status='confirmed' THEN RETURN v_intent; END IF;
+ IF v_intent.status<>'pending' THEN RAISE EXCEPTION 'GATEWAY_INTENT_INVALID'; END IF;
+ SELECT * INTO v_month FROM public.mensalidades WHERE id=v_intent.mensalidade_id AND escola_id=v_intent.escola_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'APPYPAY_BALANCE_CHANGED'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('financeiro:student:'||v_month.escola_id::text||':'||v_month.aluno_id::text,0));
+ SELECT * INTO v_month FROM public.mensalidades WHERE id=v_intent.mensalidade_id AND escola_id=v_intent.escola_id FOR UPDATE;
+ IF NOT FOUND OR v_month.status NOT IN ('pendente','pago_parcial')
+ OR round(coalesce(v_month.valor_previsto,v_month.valor,0)-coalesce(v_month.valor_pago_total,0),2)<>v_intent.amount
+ OR (v_intent.aluno_id IS NOT NULL AND v_intent.aluno_id IS DISTINCT FROM v_month.aluno_id)
+ THEN RAISE EXCEPTION 'APPYPAY_BALANCE_CHANGED'; END IF;
+ -- Do not directly settle or change a receivable. Only create a pending
+ -- record bound to verified provider evidence and invoke the canonical writer.
+ INSERT INTO public.pagamentos(escola_id,aluno_id,mensalidade_id,valor_pago,metodo,metodo_pagamento,status,reference,gateway_ref,transacao_id_externo,idempotency_key,meta)
+ VALUES(v_intent.escola_id,v_month.aluno_id,v_month.id,v_intent.amount,'mcx','multicaixa','pending',v_intent.external_ref,v_intent.external_ref,v_intent.external_ref,v_intent.dedupe_key,
+ jsonb_build_object('origem','gateway_verified','provider_intent_id',v_intent.id,'idempotency_key',v_intent.dedupe_key))
+ ON CONFLICT(escola_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING RETURNING * INTO v_payment;
+ IF NOT FOUND THEN SELECT * INTO v_payment FROM public.pagamentos WHERE escola_id=v_intent.escola_id AND idempotency_key=v_intent.dedupe_key; END IF;
+ IF v_payment.id IS NULL OR v_payment.aluno_id IS DISTINCT FROM v_month.aluno_id OR v_payment.mensalidade_id IS DISTINCT FROM v_month.id
+ OR v_payment.valor_pago IS DISTINCT FROM v_intent.amount OR v_payment.gateway_ref IS DISTINCT FROM v_intent.external_ref
+ THEN RAISE EXCEPTION 'GATEWAY_KEY_CONFLICT'; END IF;
+ SELECT * INTO v_payment FROM public.financeiro_settle_pagamento(v_intent.escola_id,v_payment.id,jsonb_build_object('origem','gateway_verified','provider_intent_id',v_intent.id));
+ IF v_payment.status IS DISTINCT FROM 'settled' THEN RAISE EXCEPTION 'GATEWAY_SETTLEMENT_FAILED'; END IF;
+ UPDATE public.finance_payment_intents SET status='confirmed',confirmed_at=now(),confirmed_by=NULL WHERE id=v_intent.id AND escola_id=v_intent.escola_id RETURNING * INTO v_intent;
+ INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
+ VALUES(v_intent.escola_id,NULL,'FINANCE_PAYMENT_CONFIRMED','finance_payment_intents',v_intent.id::text,'financeiro',
+ jsonb_build_object('intent_id',v_intent.id,'payment_id',v_payment.id,'provider_key',v_intent.dedupe_key));
+ INSERT INTO public.outbox_events(escola_id,event_type,dedupe_key,idempotency_key,payload)
+ VALUES(v_intent.escola_id,'FINANCE_PAYMENT_CONFIRMED',v_intent.id,'finance_payment_confirmed:'||v_intent.id::text,
+ jsonb_build_object('intent_id',v_intent.id,'escola_id',v_intent.escola_id,'mensalidade_id',v_intent.mensalidade_id,'amount',v_intent.amount,'currency',v_intent.currency,'method',v_intent.method))
+ ON CONFLICT DO NOTHING;
+ RETURN v_intent;
+END;
+$gateway$;
+
+CREATE OR REPLACE FUNCTION public.appypay_confirm_payment(p_intent_id uuid)
+RETURNS public.finance_payment_intents LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $gateway$
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' OR coalesce(auth.role(),'')<>'service_role' THEN RAISE EXCEPTION 'APPYPAY_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.finance_payment_intents i WHERE i.id=p_intent_id AND i.dedupe_key='appypay:'||i.external_ref)
+ THEN RAISE EXCEPTION 'APPYPAY_INTENT_INVALID'; END IF;
+ RETURN public.finance_confirm_payment(p_intent_id);
+END;
+$gateway$;
+REVOKE EXECUTE ON FUNCTION public.finance_confirm_payment(uuid,text),public.appypay_confirm_payment(uuid),public.appypay_confirm_service_payment(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.finance_confirm_payment(uuid,text),public.appypay_confirm_payment(uuid),public.appypay_confirm_service_payment(uuid,text) TO service_role;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.finance_payment_intents,public.payment_provider_events,public.payment_references,public.payment_provider_transactions,public.school_payment_providers FROM PUBLIC,anon,authenticated;
+-- No obsolete cash desk RPC may bypass the existing checkout batch.
+REVOKE EXECUTE ON FUNCTION public.realizar_pagamento_balcao(uuid,uuid,jsonb,text,numeric) FROM PUBLIC,anon,authenticated,service_role;
+
 DO $post$
 BEGIN
  IF has_function_privilege('anon','public.finance_confirm_payment(uuid,text)','EXECUTE')
+ OR has_function_privilege('authenticated','public.finance_confirm_payment(uuid,text)','EXECUTE')
+ OR has_function_privilege('authenticated','public.appypay_confirm_payment(uuid)','EXECUTE')
+ OR has_any_column_privilege('authenticated','public.payment_provider_events','INSERT')
+ OR has_any_column_privilege('authenticated','public.finance_payment_intents','UPDATE')
+ OR has_any_column_privilege('authenticated','public.payment_references','UPDATE')
  OR has_function_privilege('authenticated','public.financeiro_aplicar_pagamento_existente(uuid,uuid)','EXECUTE')
  OR NOT has_function_privilege('service_role','public.finance_confirm_payment(uuid,text)','EXECUTE')
  THEN RAISE EXCEPTION 'FINANCE_WRITER_ACL_FAILED'; END IF;
