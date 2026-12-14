@@ -6,7 +6,7 @@ DO $preflight$ BEGIN
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('get_pedagogico_prontidao_lancamentos(uuid,uuid,integer)')) IS DISTINCT FROM '8302f94cb4192551194688c01029f6e1'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('get_turma_notas_pendentes_detalhe(uuid,uuid,integer)')) IS DISTINCT FROM 'a345d60a7ca81162836c5f415cf74700'
  OR to_regprocedure('klasse_private.pedagogical_closure_scope(uuid,uuid,uuid[],uuid[])') IS NOT NULL
- OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('fechar_periodo_academico(uuid,uuid,uuid)')) IS DISTINCT FROM '5bafe88420338b61d5a3423620eef085'
+ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('fechar_periodo_academico(uuid,uuid,uuid)')) IS DISTINCT FROM 'a52f5921e21e049482d7490e5b5d21ce'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('finalizar_matricula_blindada(uuid,uuid,text,boolean,text)')) IS DISTINCT FROM '29250993bdd8c3e473cea92ff9240a38'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('gerar_historico_anual(uuid)')) IS DISTINCT FROM 'd09612434c4428db671ec1d5945a1789'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('historico_set_snapshot_state(uuid,uuid[],uuid,text,text,uuid)')) IS DISTINCT FROM '242fb10c9d2abcf472e3d0b02b2bffaa'
@@ -107,6 +107,9 @@ BEGIN
       AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) IN ('past','locked')
   ) THEN RAISE EXCEPTION 'ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED' USING ERRCODE='23514'; END IF;
 
+
+  -- Exclusive period fence, shared by every canonical attendance write.
+  PERFORM pg_advisory_xact_lock(hashtextextended('attendance-period:'||v_escola_id::text||':'||p_turma_id::text||':'||p_periodo_letivo_id::text,0));
   INSERT INTO public.frequencia_status_periodo (
     escola_id, turma_id, periodo_letivo_id, aluno_id, matricula_id,
     aulas_previstas, presencas, faltas, atrasos, percentual_presenca,
