@@ -26,6 +26,7 @@ SELECT EXISTS (
  AND NOT EXISTS (SELECT 1 FROM public.professores t WHERE t.profile_id=p_user AND t.escola_id IS DISTINCT FROM p_school)
  AND NOT EXISTS (SELECT 1 FROM public.escola_usuarios m WHERE m.user_id=p_user AND (m.escola_id IS DISTINCT FROM p_school OR m.papel IS DISTINCT FROM 'professor'))
  AND NOT EXISTS (SELECT 1 FROM public.escola_administradores m WHERE m.user_id=p_user)
+ AND NOT EXISTS (SELECT 1 FROM public.escola_user_polos m WHERE m.user_id=p_user)
  AND NOT EXISTS (SELECT 1 FROM public.fiscal_empresa_users m WHERE m.user_id=p_user)
  AND NOT EXISTS (SELECT 1 FROM public.alunos a WHERE a.profile_id=p_user OR a.usuario_auth_id=p_user)
  AND (
