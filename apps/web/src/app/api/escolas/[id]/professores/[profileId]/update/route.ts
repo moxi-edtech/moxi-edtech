@@ -6,6 +6,7 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
+import { POST as dispatchAuthAdminJob } from '@/app/api/jobs/auth-admin/route'
 import { recordAuditServer } from '@/lib/audit'
 
 const UUID = z.string().uuid()
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       try {
         await callAuthAdminJob(req, 'updateTeacherEmail', {
           actorId, escolaId, userId: profileId, email: newEmail, expectedEmail: previousEmail,
-        })
+        }, dispatchAuthAdminJob)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Falha ao alterar e-mail'
         if (message.includes('EMAIL_SHARED_IDENTITY')) return conflict('EMAIL_SHARED_IDENTITY', 'Este professor pertence a mais de uma escola. O e-mail de acesso não pode ser alterado por uma escola isolada.')
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         try {
           await callAuthAdminJob(req, 'updateTeacherEmail', {
             actorId, escolaId, userId: profileId, email: previousEmail, expectedEmail: newEmail,
-          })
+          }, dispatchAuthAdminJob)
         } catch {
           return conflict('EMAIL_RECONCILIATION_REQUIRED', 'O e-mail foi alterado, mas os restantes dados não foram guardados. É necessária reconciliação administrativa.', 500)
         }
