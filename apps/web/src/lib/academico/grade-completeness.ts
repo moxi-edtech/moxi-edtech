@@ -48,6 +48,16 @@ export function gradeCompleteness(rows: readonly GradeRow[], configured: readonl
   return { known: true, missing, incomplete: indices.length, indices, byComponent }
 }
 
+/** Preserve the numeric(6,2) input for the reconciled contract. */
+export function parseStoredGradeInput(raw: string, max: number): number | null {
+  const text=raw.trim()
+  if(!text)return null
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(text))throw new Error("Introduza uma nota com até duas casas decimais.")
+  const value=Number(text.replace(",","."))
+  if(!Number.isFinite(value)||!Number.isFinite(max)||value<0||value>max)throw new Error(`Nota entre 0 e ${max}.`)
+  return value
+}
+
 /** Exact decimal calculation for non-negative grades. PostgreSQL numeric
  * round(x,0) rounds positive half ties upward. No binary floating-point tie
  * drift; use the decimal representation received from JSON. This is only the

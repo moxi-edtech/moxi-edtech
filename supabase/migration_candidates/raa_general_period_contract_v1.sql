@@ -42,7 +42,7 @@ BEGIN
   IF md5(d) IS DISTINCT FROM 'aef2b725e5efe7a001f3eefd035e139b' THEN
     RAISE EXCEPTION 'RAA_GRADE_WRITER_BASELINE_CHANGED';
   END IF;
-  old_fragment:='  IF v.period_year_id IS DISTINCT FROM v.turma_year_id';
+  old_fragment:='  IF public.curtume_2025_pode_espelhar_nota(NEW.escola_id,NEW.matricula_id,NEW.avaliacao_id,NEW.valor,NEW.metadata) THEN';
   new_fragment:=$s$  -- Enforce the frozen component contract even for old instrument IDs.
   IF EXISTS (
     SELECT 1 FROM public.avaliacoes a JOIN public.turma_disciplinas td
@@ -52,7 +52,7 @@ BEGIN
       AND (CASE WHEN upper(trim(a.tipo))='PT' THEN 'NPT' ELSE upper(trim(a.tipo)) END
         =ANY(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,a.trimestre))) IS DISTINCT FROM TRUE
   ) THEN RAISE EXCEPTION 'RAA_COMPONENT_NOT_ALLOWED_IN_PERIOD' USING ERRCODE='23514'; END IF;
-  IF v.period_year_id IS DISTINCT FROM v.turma_year_id$s$;
+  IF public.curtume_2025_pode_espelhar_nota(NEW.escola_id,NEW.matricula_id,NEW.avaliacao_id,NEW.valor,NEW.metadata) THEN$s$;
   IF strpos(d,old_fragment)=0 THEN RAISE EXCEPTION 'RAA_WRITER_PATCH_MISSING'; END IF;
   EXECUTE replace(d,old_fragment,new_fragment);
 

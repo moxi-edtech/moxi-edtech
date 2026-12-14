@@ -22,6 +22,8 @@ export function RetroactiveGradeGrid({ anoLetivo, onAddRows }: Props) {
   const [students, setStudents] = useState<GradePayload[]>([]);
   const [editedRows, setEditedRows] = useState<StudentGradeRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const context=JSON.stringify([anoLetivo,turmaId,offeringId,trimestre]);
+  const [loadedContext,setLoadedContext]=useState<string|null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function RetroactiveGradeGrid({ anoLetivo, onAddRows }: Props) {
   }, [turmaId]);
 
   useEffect(() => {
-    setStudents([]); setEditedRows([]); setAvaliacoes([]); setSelectedAvaliacao(""); setError(null);
+    setLoadedContext(null);setStudents([]); setEditedRows([]); setAvaliacoes([]); setSelectedAvaliacao(""); setError(null);
     if (!turmaId || !disciplinaId || !offeringId) {setLoading(false);return;}
     const abort=new AbortController();
     setLoading(true);
@@ -45,10 +47,10 @@ export function RetroactiveGradeGrid({ anoLetivo, onAddRows }: Props) {
       const j=await r.json();
       if(abort.signal.aborted)return;
       if (!r.ok || !j.ok || j.turma_disciplina_id!==offeringId) throw new Error(j.error || "Falha ao carregar grelha");
-      setAvaliacoes(j.avaliacoes ?? []); setSelectedAvaliacao(j.avaliacoes?.[0]?.id ?? ""); setStudents(j.alunos ?? []);
+      setAvaliacoes(j.avaliacoes ?? []); setSelectedAvaliacao(j.avaliacoes?.[0]?.id ?? ""); setStudents(j.alunos ?? []);setLoadedContext(context);
     }).catch((e) => {if(!abort.signal.aborted)setError(e instanceof Error ? e.message : String(e))}).finally(() => {if(!abort.signal.aborted)setLoading(false)});
     return ()=>abort.abort();
-  }, [anoLetivo, turmaId, disciplinaId, offeringId,trimestre]);
+  }, [anoLetivo, turmaId, disciplinaId, offeringId,trimestre,context]);
 
   const selected=avaliacoes.find(a=>a.id===selectedAvaliacao);
   const field=gradeComponentFields[requiredGradeComponents(selected?[selected.tipo]:[])?.[0]??"MAC"];
@@ -60,7 +62,7 @@ export function RetroactiveGradeGrid({ anoLetivo, onAddRows }: Props) {
   useEffect(()=>setEditedRows([]),[selectedAvaliacao]);
 
   const addRows = (rows: StudentGradeRow[]) => {
-    if (!selected || typeof max!=="number" || !Number.isFinite(max) || max<=0)return;
+    if (loadedContext!==context || !selected || typeof max!=="number" || !Number.isFinite(max) || max<=0)return;
     const byId = new Map(students.map((student) => [student.matricula_id, student]));
     const payload:Record<string,unknown>[]=[];
     for(const row of rows){
@@ -83,6 +85,6 @@ export function RetroactiveGradeGrid({ anoLetivo, onAddRows }: Props) {
       <select value={selectedAvaliacao} onChange={(e) => setSelectedAvaliacao(e.target.value)} disabled={!avaliacoes.length} className="rounded border bg-card px-2 py-2 text-xs"><option value="">Avaliação</option>{avaliacoes.map((a) => <option key={a.id} value={a.id}>{a.nome || a.tipo}</option>)}</select>
     </div>
     {error && <p className="text-xs text-rose-600">{error}</p>}
-    {loading ? <p className="text-xs text-muted-foreground">A carregar alunos e notas...</p> : gridData.length > 0 && selected && typeof max==="number" && Number.isFinite(max) && max>0 ? <><GradeEntryGrid key={`${turmaId}:${offeringId}:${trimestre}:${selectedAvaliacao}`} initialData={gridData} title="Notas do ano de origem" subtitle={`${selected.nome||selected.tipo} · ${anoLetivo}`} onDataChange={setEditedRows} singleAssessment={singleAssessment} notaMaxima={max} showIsento={false} /><button type="button" onClick={() => addRows(editedRows.length > 0 ? editedRows : gridData)} className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-white">Adicionar notas editadas ao lote</button></> : disciplinaId ? <p className="text-xs text-muted-foreground">Nenhum aluno ou avaliação encontrada para esta seleção.</p> : null}
+    {loading ? <p className="text-xs text-muted-foreground">A carregar alunos e notas...</p> : loadedContext===context && gridData.length > 0 && selected && typeof max==="number" && Number.isFinite(max) && max>0 ? <><GradeEntryGrid key={`${turmaId}:${offeringId}:${trimestre}:${selectedAvaliacao}`} initialData={gridData} title="Notas do ano de origem" subtitle={`${selected.nome||selected.tipo} · ${anoLetivo}`} onDataChange={setEditedRows} singleAssessment={singleAssessment} notaMaxima={max} showIsento={false} /><button type="button" onClick={() => addRows(editedRows.length > 0 ? editedRows : gridData)} className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-white">Adicionar notas editadas ao lote</button></> : disciplinaId ? <p className="text-xs text-muted-foreground">Nenhum aluno ou avaliação encontrada para esta seleção.</p> : null}
   </section>;
 }

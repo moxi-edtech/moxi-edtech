@@ -8,7 +8,7 @@ import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
-import { gradeCompleteness, parseGradeAverageMode, type GradeAverageMode } from "@/lib/academico/grade-completeness"
+import { gradeCompleteness, parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
 import { useOfficialDocs, type MiniPautaPayload } from "@/hooks/useOfficialDocs"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
@@ -665,17 +665,9 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       throw new Error("Turma fechada para lançamento de notas")
     }
     const trimestre = trimestreSelecionado
-    const configured = new Set(gradeComponentes.map((tipo) => tipo.toUpperCase()))
-    const candidates = [
-      { tipo: "MAC" as const, campo: "mac1" as const },
-      { tipo: "NPP" as const, campo: "npp1" as const },
-      { tipo: "NPT" as const, campo: "npt1" as const },
-    ]
-    const payloads = configured.size === 0
-      ? candidates.filter((item) => item.tipo !== "NPP")
-      : candidates.filter(
-          (item) => configured.has(item.tipo) || (item.tipo === "NPT" && configured.has("PT")),
-        )
+    const configured = requiredGradeComponents(gradeComponentes)
+    if (!configured) throw new Error("Componentes de avaliação indisponíveis. Actualize a pauta.")
+    const payloads = configured.map(tipo=>({tipo,campo:gradeComponentFields[tipo]}))
 
     for (const { tipo, campo } of payloads) {
       if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
@@ -820,7 +812,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       warning("Guarde primeiro as alterações pendentes antes de concluir.")
       return
     }
-    if (completionPreview.known && completionPreview.missing > 0) {
+    if (!completionPreview.known) {warning("Componentes de avaliação indisponíveis. Actualize a pauta.");return}
+    if (completionPreview.missing > 0) {
       warning("Ainda faltam " + completionPreview.missing + " notas obrigatórias. Consulte as pendências na grelha.")
       return
     }
@@ -1390,7 +1383,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   <button
                     type="button"
                     onClick={() => void handleCompleteGrades()}
-                    disabled={!online || !turmaDisciplinaId || pauta.length === 0 || loading || notasBloqueadas || savingNow || completingGrades || hasUnsavedGrades || completionPreview.missing > 0 || completedScopes[completionKey]}
+                    disabled={!online || !turmaDisciplinaId || pauta.length === 0 || loading || notasBloqueadas || savingNow || completingGrades || hasUnsavedGrades || !completionPreview.known || completionPreview.missing > 0 || completedScopes[completionKey]}
                     className="rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {completedScopes[completionKey] ? "Lançamento concluído" : completingGrades ? "A concluir..." : "Concluir lançamento"}

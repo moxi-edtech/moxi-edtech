@@ -121,7 +121,10 @@ export async function POST(request: Request) {
   const resolvedByLine = new Map(preview.validas.map((row) => {
     const direct = row.matricula_id ? matriculasById.get(row.matricula_id) : undefined;
     const alunoId = row.numero_processo ? alunosByProcesso.get(row.numero_processo) : undefined;
-    const candidates = direct ? [direct] : alunoId ? (matriculasByAluno.get(alunoId) ?? []) : [];
+    // Explicit enrollment identity must never be silently replaced.
+    const candidates = row.matricula_id
+      ? direct && (!row.numero_processo || (alunoId && direct.aluno_id === alunoId)) ? [direct] : []
+      : alunoId ? (matriculasByAluno.get(alunoId) ?? []) : [];
     return [row.linha, candidates.length === 1 ? candidates[0] : null] as const;
   }));
   // Validate actual source instruments before marking any batch VALIDADO.

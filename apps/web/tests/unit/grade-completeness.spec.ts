@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview, resolveGradeAverageMode, parseGradeAverageMode, roundPeriodWeightedGrade } from "../../src/lib/academico/grade-completeness.ts"
+import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview, resolveGradeAverageMode, parseGradeAverageMode, roundPeriodWeightedGrade, parseStoredGradeInput } from "../../src/lib/academico/grade-completeness.ts"
 
 const complete = { mac1: 16, npp1: 12, npt1: 16 }
 const partial = { ...complete, npp1: null }
@@ -70,4 +70,13 @@ test("marked preview uses PostgreSQL numeric half-up rounding, including exact d
   assert.equal(roundPeriodWeightedGrade([{value:0,weight:100}]),0)
   assert.equal(roundPeriodWeightedGrade([{value:21,weight:1}]),null)
   assert.equal(calculateGradePreview({mac1:12,npp1:null,npt1:12}, undefined, ["MAC","NPT"], "period"),null)
+})
+
+test("raw grade input preserves numeric(6,2) precision and never clamps",()=>{
+  assert.equal(parseStoredGradeInput("14,55",20),14.55)
+  assert.equal(parseStoredGradeInput("0",20),0)
+  assert.equal(parseStoredGradeInput("",20),null)
+  assert.throws(()=>parseStoredGradeInput("145",20))
+  assert.throws(()=>parseStoredGradeInput("12.555",20))
+  assert.throws(()=>parseStoredGradeInput("10.01",10))
 })

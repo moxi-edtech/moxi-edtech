@@ -12,7 +12,7 @@ import { CheckCircle2, Loader2, Clipboard, AlertCircle, TrendingUp, Users, Check
 import { SyncIndicator } from "@/components/feedback/FeedbackSystem"
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { MotionFeedback } from "@/components/portal/motion/MotionFeedback"
-import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requiredGradeComponents, type GradeAverageMode } from "@/lib/academico/grade-completeness"
+import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requiredGradeComponents, parseStoredGradeInput, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 
 export type StudentGradeRow = {
   id: string
@@ -89,12 +89,14 @@ export function GradeEntryGrid({
   showIsento = false,
   studentMode = false,
   compact = false,
-  readOnly = false,
+  readOnly: requestedReadOnly = false,
   notaMaxima = 20,
   notaCorte = 10,
   showCompleteness = false,
 }: GradeEntryGridProps) {
   const deferredAverage = averageMode === "deferred"
+  const strictRaw = averageMode !== "legacy" || Boolean(singleAssessment)
+  const readOnly = requestedReadOnly || (!singleAssessment && !requiredGradeComponents(componentesAtivos))
   const averageLabel = trimestre && trimestre >= 1 && trimestre <= 3 ? `MT${trimestre}` : "MT"
   const [data, setData] = useState<StudentGradeRow[]>(initialData)
   const [savedRows, setSavedRows] = useState<StudentGradeRow[]>(initialData)
@@ -103,6 +105,7 @@ export function GradeEntryGrid({
   const [showPasteModal, setShowPasteModal] = useState(false)
   const [pasteColumn, setPasteColumn] = useState<typeof INPUT_COLUMNS[number]>("mac1")
   const [pasteText, setPasteText] = useState("")
+  const [inputError, setInputError] = useState<string | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const lastPendingIndex = useRef(-1)
   const required = useMemo(() => showCompleteness ? requiredGradeComponents(componentesAtivos) : null, [showCompleteness, componentesAtivos])
@@ -129,7 +132,7 @@ export function GradeEntryGrid({
       { label: "NPP", key: "npp1", tipo: "NPP" },
       { label: "NPT", key: "npt1", tipo: "NPT" },
     ]
-    if (configured.size === 0) return candidates.filter((item) => item.tipo !== "NPP")
+    if (!requiredGradeComponents(componentesAtivos)) return []
     return candidates.filter((item) =>
       configured.has(item.tipo) || (item.tipo === "NPT" && configured.has("PT"))
     )
@@ -301,7 +304,10 @@ export function GradeEntryGrid({
 
   const updateGrade = useCallback(
     (rowIndex: number, columnId: typeof INPUT_COLUMNS[number], value: string) => {
-      const numericValue = clampNota(value, notaMaxima)
+      if (readOnly || !gradeInputs.some(item=>item.key===columnId)) return
+      let numericValue: number|null
+      try {numericValue = strictRaw ? parseStoredGradeInput(value,notaMaxima) : clampNota(value, notaMaxima)} catch(error) {setInputError((error as Error).message);return}
+      setInputError(null)
       const current = dataRef.current
       const target = current[rowIndex]
       if (!target || target[columnId] === numericValue) return
@@ -322,30 +328,30 @@ export function GradeEntryGrid({
       pendingIdsRef.current.add(target.id)
       scheduleSave()
     },
-    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima, averageMode, singleAssessment]
+    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima, averageMode, singleAssessment, strictRaw, readOnly, gradeInputs]
   )
 
   // Manipulador para colar lote do Excel/Sheets
   const handleBatchPaste = useCallback(
     (startRowIndex: number, columnId: typeof INPUT_COLUMNS[number], rawText: string) => {
-      const lines = rawText
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0)
-
-      if (lines.length === 0) return
-
+      if (readOnly || !gradeInputs.some(item=>item.key===columnId)) return false
+      const lines = rawText.split(/\r?\n/).map(line=>line.trim())
+      // Empty cells occupy their original pupil's row; do not shift the roster.
+      while(lines.length && !lines[lines.length-1]) lines.pop()
+      if(!lines.length)return false
       const current = dataRef.current
-      const next = current.map((row, index) => {
-        if (row.is_isento || index < startRowIndex || index >= startRowIndex + lines.length) return row
-        const valString = lines[index - startRowIndex]
-        const numericValue = valString ? clampNota(valString, notaMaxima) : null
-        const updatedRow = {
-          ...row,
-          [columnId]: numericValue,
-          _status: "pending" as const,
-        }
-        updatedRow.mt1 = singleAssessment ? null : calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
+      let values:(number|null)[]
+      try {
+        if(startRowIndex+lines.length>current.length)throw new Error("Existem mais notas do que alunos na grelha.")
+        values=lines.map(line=>!line?null:strictRaw?parseStoredGradeInput(line,notaMaxima):clampNota(line,notaMaxima))
+      } catch(error) {setInputError((error as Error).message);return false}
+      setInputError(null)
+      const next=current.map((row,index)=>{
+        if(row.is_isento||index<startRowIndex||index>=startRowIndex+values.length)return row
+        const numericValue=values[index-startRowIndex]
+        if(numericValue===null||numericValue===row[columnId])return row
+        const updatedRow={...row,[columnId]:numericValue,_status:"pending" as const}
+        updatedRow.mt1=singleAssessment?null:calculateMT(updatedRow,pesoPorTipo,componentesAtivos,averageMode)
         pendingIdsRef.current.add(row.id)
         return updatedRow
       })
@@ -353,8 +359,9 @@ export function GradeEntryGrid({
       dataRef.current = next
       setData(next)
       scheduleSave()
+      return true
     },
-    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima, averageMode, singleAssessment]
+    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima, averageMode, singleAssessment, strictRaw, readOnly, gradeInputs]
   )
 
   const closePaste = () => {
@@ -364,13 +371,14 @@ export function GradeEntryGrid({
   }
   const handleApplyPasteModal = () => {
     if (!pasteText.trim()) return
-    handleBatchPaste(0, pasteColumn, pasteText)
+    if (!handleBatchPaste(0, pasteColumn, pasteText)) return
     setPasteText("")
     setShowPasteModal(false)
   }
 
   const updateIsento = useCallback(
     (rowIndex: number, checked: boolean) => {
+      if(readOnly)return
       const current = dataRef.current
       const target = current[rowIndex]
       if (!target) return
@@ -393,7 +401,7 @@ export function GradeEntryGrid({
       pendingIdsRef.current.add(target.id)
       scheduleSave()
     },
-    [scheduleSave]
+    [scheduleSave,readOnly]
   )
 
   const columnHelper = createColumnHelper<StudentGradeRow>()
@@ -461,6 +469,7 @@ export function GradeEntryGrid({
                   }}
                   disabled={!!row.original.is_isento}
                   readOnly={readOnly}
+                  strictRaw={strictRaw}
                   notaMaxima={notaMaxima}
                   notaCorte={notaCorte}
                   value={getValue()}
@@ -504,7 +513,7 @@ export function GradeEntryGrid({
         ],
       }),
     ],
-    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage, singleAssessment]
+    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage, singleAssessment, strictRaw]
   )
 
   const table = useReactTable({
@@ -563,6 +572,7 @@ export function GradeEntryGrid({
                     inputRef={() => null}
                     disabled={!!row.is_isento}
                     readOnly={readOnly}
+                  strictRaw={strictRaw}
                     notaMaxima={notaMaxima}
                     notaCorte={notaCorte}
                     value={row[item.key]}
@@ -597,6 +607,8 @@ export function GradeEntryGrid({
 
   return (
     <div ref={gridRef} className="space-y-4">
+      {inputError && <p role="alert" className="rounded-xl border border-red-200 p-3 text-sm text-red-700">{inputError}</p>}
+      {!singleAssessment && !requiredGradeComponents(componentesAtivos) && <p role="status" className="rounded-xl border border-border p-3 text-sm">Componentes de avaliação indisponíveis. Actualize a pauta.</p>}
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
       {singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl border border-border bg-card p-4">
@@ -713,7 +725,7 @@ export function GradeEntryGrid({
                     className="w-full rounded-xl border border-border p-3 text-xs font-mono text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
                   />
                   <p className="text-[10px] text-muted-foreground mt-1">
-                    {notaMaxima === 20 ? 'Valores como "145" serão corrigidos automaticamente para 14,5 (escala de 0 a 20).' : `A escala desta turma é de 0 a ${notaMaxima}.`}
+                    {strictRaw ? `Introduza notas de 0 a ${notaMaxima}, com até duas casas decimais. Células vazias mantêm a nota existente.` : notaMaxima === 20 ? 'Valores como "145" serão corrigidos automaticamente para 14,5 (escala de 0 a 20).' : `A escala desta turma é de 0 a ${notaMaxima}.`}
                   </p>
                 </div>
               </div>
@@ -784,6 +796,7 @@ export function GradeEntryGrid({
                             inputRef={() => null}
                             disabled={!!row.original.is_isento}
                             readOnly={readOnly}
+                  strictRaw={strictRaw}
                             notaMaxima={notaMaxima}
                             notaCorte={notaCorte}
                             value={row.original[item.key]}
@@ -864,6 +877,7 @@ const GradeInput = ({
   onFlush,
   disabled = false,
   readOnly = false,
+  strictRaw = false,
   notaMaxima = 20,
   notaCorte = 10,
   missing = false,
@@ -879,21 +893,24 @@ const GradeInput = ({
   notaMaxima?: number
   notaCorte?: number
   missing?: boolean
+  strictRaw?: boolean
 }) => {
   const [draft, setDraft] = useState(value === null ? "" : String(value))
+  const [invalid, setInvalid] = useState<string | null>(null)
   const isFocusedRef = useRef(false)
 
   useEffect(() => {
-    if (isFocusedRef.current) return
+    if (isFocusedRef.current || invalid) return
     if (value === null && draft !== "") return
     setDraft(value === null ? "" : String(value))
-  }, [value, draft])
+  }, [value, draft, invalid])
 
   const commitValue = (rawValue?: string) => {
-    const normalized = clampNota(rawValue ?? draft, notaMaxima)
-    const nextDraft = normalized === null ? "" : String(normalized)
-    setDraft(nextDraft)
-    onChange(nextDraft)
+    try {
+      const normalized = strictRaw ? parseStoredGradeInput(rawValue ?? draft,notaMaxima) : clampNota(rawValue ?? draft,notaMaxima)
+      const nextDraft = normalized === null ? "" : String(normalized)
+      setInvalid(null);setDraft(nextDraft);onChange(nextDraft)
+    } catch(error) {setInvalid((error as Error).message)}
   }
 
   // Estilização por faixa de nota pedagógica (0 a 20)
@@ -930,7 +947,7 @@ const GradeInput = ({
       }}
       onChange={(e) => {
         if (disabled || readOnly) return
-        setDraft(e.target.value)
+        setInvalid(null);setDraft(e.target.value)
       }}
       onPaste={(e) => {
         if (disabled || readOnly || !onBatchPaste) return
@@ -961,8 +978,10 @@ const GradeInput = ({
           onNavigate(0, 1)
         }
       }}
-      className={`w-full h-11 md:h-8 text-center rounded-xl border text-xs font-extrabold outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all shadow-2xs ${gradeStyle}`}
-      aria-label={missing ? "Nota obrigatória em falta" : undefined}
+      className={`w-full h-11 md:h-8 text-center rounded-xl border text-xs font-extrabold outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all shadow-2xs ${invalid ? "border-red-600 bg-red-50 text-red-800" : gradeStyle}`}
+      aria-invalid={Boolean(invalid)}
+      title={invalid??undefined}
+      aria-label={invalid??(missing ? "Nota obrigatória em falta" : undefined)}
       placeholder={disabled ? "" : missing ? "Em falta" : "-"}
     />
   )

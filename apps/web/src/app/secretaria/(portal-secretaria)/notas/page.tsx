@@ -1,5 +1,5 @@
 "use client"
-import { parseGradeAverageMode, type GradeAverageMode } from "@/lib/academico/grade-completeness"
+import { parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useMemo, useState, Suspense } from "react"
@@ -283,17 +283,9 @@ function SecretariaNotasContent() {
       throw new Error("Esta turma usa uma escala não numérica.")
     }
 
-    const configured = new Set(pautaComponentes.map((tipo) => tipo.toUpperCase()))
-    const candidates = [
-      { tipo: "MAC", campo: "mac1" as const },
-      { tipo: "NPP", campo: "npp1" as const },
-      { tipo: "NPT", campo: "npt1" as const },
-    ]
-    const payloads = configured.size === 0
-      ? candidates.filter((item) => item.tipo !== "NPP")
-      : candidates.filter(
-          (item) => configured.has(item.tipo) || (item.tipo === "NPT" && configured.has("PT")),
-        )
+    const configured = requiredGradeComponents(pautaComponentes)
+    if (!configured) throw new Error("Componentes de avaliação indisponíveis. Actualize a pauta.")
+    const payloads = configured.map(tipo=>({tipo,campo:gradeComponentFields[tipo]}))
 
     const postNotas = async (params: {
       tipo: string
