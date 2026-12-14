@@ -1,7 +1,12 @@
 name: Professor assignment safeguards
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'apps/web/src/lib/professores/**'
       - 'apps/web/src/lib/professor/**'
