@@ -4,7 +4,7 @@
 BEGIN;
 CREATE FUNCTION internal.raa_general_exam_final_from_percurso_v1(
  p_class integer,p_percurso numeric,p_target text,p_exam numeric,p_expected integer,p_recorded integer
-) RETURNS numeric LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $
+) RETURNS numeric LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
 DECLARE v_max numeric; v_min numeric; v_weight numeric;
 BEGIN
  IF p_class IS NULL OR p_class NOT IN (6,9,12) THEN RAISE EXCEPTION 'RAA_FINAL_REGIME_INVALID' USING ERRCODE='23514'; END IF;
@@ -19,7 +19,7 @@ BEGIN
    p_recorded IS DISTINCT FROM p_expected OR p_exam IS NULL THEN RETURN NULL; END IF;
  v_weight:=CASE WHEN p_class=12 THEN 0.5 ELSE 0.6 END;
  RETURN round(round(p_percurso,0)*v_weight+p_exam*(1-v_weight),0);
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_general_exam_final_from_percurso_v1(integer,numeric,text,numeric,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION internal.raa_general_final_score_v1(
