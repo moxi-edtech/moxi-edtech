@@ -31,6 +31,11 @@ export default async function TransitionReview({db,school,previous,current,area,
         .select("id,aluno_id,matricula_id,turma_id,tipo").eq("escola_id",school)
         .eq("origem_session_id",previous.id).eq("destino_session_id",current)
         .order("id").range(start,start+25)
+    : area==="pos-virada"
+    ? await db.from("matriculas").select("id,aluno_id,matricula_id:id,turma_id")
+        .eq("escola_id",school).eq("session_id",previous.id).eq("ano_letivo",previous.ano)
+        .eq("ativo",false).eq("status","pendente").not("turma_id","is",null)
+        .order("created_at").order("id").range(start,start+25)
     : await db.from("historico_anos").select("id,aluno_id,matricula_id,turma_id")
         .eq("escola_id",school).eq("ano_letivo_id",previous.id).eq("ano_letivo",previous.ano)
         .eq("snapshot_status","aberto").order("id").range(start,start+25);
@@ -60,9 +65,11 @@ export default async function TransitionReview({db,school,previous,current,area,
   return <section className="space-y-4 text-sm">
     {heading}
     <p className="text-muted-foreground">Ano de origem {previous.ano}/{previous.ano+1}</p>
-    {area==="pos-virada" && <div className="space-y-3">
+    {area==="historicos" && <Link className={actions} href={pedagogicalActiveHref(school,"pos-virada")}>Decisões pendentes</Link>}
+    {area==="pos-virada" && <div className="flex flex-wrap gap-3">
+      <Link className={actions} href={pedagogicalActiveHref(school,"historicos")}>{titles.historicos}</Link>
       {finalists && <Link className={actions} href={pedagogicalActiveHref(school,"finalistas")}>{titles.finalistas}</Link>}
-      <h2 className="font-semibold">{titles.historicos}</h2>
+      <h2 className="w-full font-semibold">Matrículas inactivas com decisão pendente</h2>
     </div>}
     {records.length ? <ul className="divide-y divide-border rounded-xl border border-border bg-card">{records}</ul>
       : <p role="status">Sem registos nesta página.</p>}

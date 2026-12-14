@@ -247,7 +247,13 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
     }
   };
 
+  const closingLock = useRef(false);
+  const [starting, setStarting] = useState(false);
+  const [reason, setReason] = useState("");
   const iniciarFecho = async () => {
+    if (closingLock.current || (annualOnly && !reason.trim())) return;
+    closingLock.current = true;
+    setStarting(true);
     setErroFatal(null);
     setCurrentJobStep("PENDING");
 
@@ -262,17 +268,22 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
           periodo_letivo_id: acao === "fechar_trimestre" ? periodoLetivoId || undefined : undefined,
           turma_ids: turmaIdsArray,
           executar_assincrono: true,
+          ...(annualOnly ? { motivo: reason.trim() } : {}),
         }),
       });
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao iniciar o fecho de período.");
 
+      if (!json.run_id) throw new Error("Não foi possível confirmar o pedido de fecho.");
       setRunId(json.run_id);
       setCurrentState("rodando");
     } catch (err) {
       setErroFatal(err instanceof Error ? err.message : "Falha ao iniciar o fecho de período.");
       setCurrentState("falha");
+    } finally {
+      closingLock.current = false;
+      setStarting(false);
     }
   };
 
@@ -495,13 +506,18 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
       ) : null}
 
       {currentState === "pronto" && sanidadeOk && (
-        <div className="mb-6 flex justify-end">
+        <div className="mb-6 flex flex-wrap items-end justify-end gap-3">
+          {annualOnly && <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
+            Motivo do fecho anual
+            <input className="min-h-11 rounded-xl border border-border bg-card px-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" maxLength={500} required value={reason} disabled={starting} onChange={event=>setReason(event.target.value)} />
+          </label>}
           <button
+            disabled={starting || (annualOnly && !reason.trim())}
             onClick={iniciarFecho}
             className="flex items-center gap-2 px-8 py-3 bg-klasse-green text-white rounded-xl text-sm font-bold hover:brightness-110 transition-all shadow-lg shadow-klasse-green/20"
           >
             <Play className="w-4 h-4" fill="currentColor" />
-            Iniciar fecho
+            {starting ? "A iniciar…" : annualOnly ? "Iniciar fecho anual" : "Iniciar fecho"}
           </button>
         </div>
       )}

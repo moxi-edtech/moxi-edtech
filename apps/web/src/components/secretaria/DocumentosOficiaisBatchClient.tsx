@@ -754,7 +754,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isHistoricalYear ? (
+                      {isHistoricalYear && academicOnly ? <span>Consulta</span> : isHistoricalYear ? (
                         <>
                           <a href={`/api/secretaria/turmas/${encodeURIComponent(turma.id)}/alunos/pdf?mode=ano_letivo`}
                             className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold">
@@ -775,14 +775,14 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           <Eye className="h-3 w-3" /> Pendências
                         </button>
                       )}
-                      <button
+                      {!academicOnly && <button
                         type="button"
                         disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <NotebookPen className="h-3 w-3" /> Lançar notas
-                      </button>
-                      <button
+                      </button>}
+                      {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                         type="button"
                         onClick={() => handleDownloadRascunho(turma.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
@@ -795,7 +795,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <ExternalLink className="h-3 w-3" /> Modelo
-                      </button>
+                      </button></>}
                       </>}
                     </div>
                   </td>
@@ -915,7 +915,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               Atualizar pendências
             </button>
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              {!academicOnly && <button
                 type="button"
                 onClick={() => {
                   if (!activeTurma) return;
@@ -925,8 +925,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Lançar notas
-              </button>
-              <button
+              </button>}
+              {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                 type="button"
                 onClick={() => activeTurma && handleDownloadRascunho(activeTurma.id)}
                 className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
@@ -939,7 +939,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Baixar modelo
-              </button>
+              </button></>}
             </div>
           </div>
         }
@@ -968,9 +968,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
-                            <button
+                            {!academicOnly && <button
                               type="button"
-                              disabled={academicOnly}
                               onClick={() => {
                                 if (academicOnly || !activeTurma) return;
                                 setPendenciasModalOpen(false);
@@ -979,7 +978,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                               className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground"
                             >
                               <NotebookPen className="h-3 w-3" /> Lançar notas
-                            </button>
+                            </button>}
                             {pendenciaTipo.status === "SEM_AVALIACAO" ? (
                               <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">
                                 Sem avaliação

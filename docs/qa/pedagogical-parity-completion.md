@@ -73,7 +73,7 @@ Caminhos abaixo relativos a `/escola/[id]`, conforme DG em `sidebarNav.ts` e `di
 | M03 | /operacoes/academico/arquivo | Alias existe com gate de disponibilidade. Validar arquivo inteiro, ano e consulta/download autenticado; reconciliar deep links e referências. |
 | M04 | /operacoes/academico/reconciliacao-historica | Consulta paginada de históricos abertos do ano anterior com acesso ao dossier. Correcção e ratificação pendentes. |
 | M05 | /operacoes/academico/reclassificacao-finalistas | Consulta de destinos pendentes condicionada à aprovação da vista e à activação da leitura. Decisão e arquivo pendentes. |
-| M06 | /operacoes/academico/pendencias-pos-virada | Históricos abertos e acesso aos finalistas quando disponíveis. Faltam restantes matrículas sem destino e resolução. |
+| M06 | /operacoes/academico/pendencias-pos-virada | Matrículas inactivas pendentes do ano anterior com turma, históricos abertos e acesso aos finalistas quando disponíveis. Faltam restantes matrículas sem destino e resolução. |
 | M07 | /admin/operacoes-academicas/wizard | Fecho anual académico no editor partilhado apenas depois do fim do ano activo em Luanda. Sem abertura administrativa do ano seguinte. |
 | M08 | /operacoes/documentos | Declarações com notas em lote pelo leitor e emissor de documentos oficiais. Declarações individuais e de frequência pendentes. |
 | M09 | /operacoes/relatorios/mensal-escolar | O destino actual é financeiro. Identificar campos de interesse académico antes de desenhar uma projecção. |
@@ -231,3 +231,5 @@ A projecção de navegação e a página validam cada área separadamente. A aut
 M11 cobre apenas os lotes académicos recentes disponíveis ao utilizador, com descarga autenticada e sem reprocessamento ou cancelamento nesta vista. Não habilita exportação geral de alunos, importações ou comunicações. M08 usa boletim_trimestral com período explícito. A disponibilidade dos leitores, emissor, fila anual e Storage requer confirmação alojada. M05 mantém KLASSE_PEDAGOGICAL_FINALISTS_READ_ENABLED desligado até aprovação, instalação e validação da vista.
 
 Validar com DG, DP e actor sem vínculo, incluindo tentativa noutra escola e polo, data limite em Luanda, ano futuro, dois anos activos, acesso por URL, trimestre de outro ano e revogação. Meta p95 das listas inferior a 300 ms. Sem instalação ou replay por esta alteração.
+
+Em 7e75c40c6, o CI validou os contratos dirigidos e PostgreSQL 17 em ambiente descartável. O incremento seguinte separa a lista de decisões pendentes dos históricos em aberto. A decisão de matrícula não é inferida de dívida ou de ausência de informação. O fecho anual passa a exigir motivo no formulário e no POST pedagógico. Antes de activar D12, reconciliar também a janela anual no escritor SQL e na repetição do pedido. Rascunhos de pautas não se aplicam a declarações nem a certificados.

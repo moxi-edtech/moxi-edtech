@@ -176,6 +176,7 @@ export async function POST(req: Request) {
 
     if (access.pedagogical) {
       if (payload.data.acao === "fechar_ano") {
+        if (!payload.data.motivo?.trim()) return NextResponse.json({ok:false,error:"Indique o motivo do fecho anual."},{status:400});
         const years = await readTransitionYears(supabase, escolaId, false);
         if (!years?.expired || years.current.id !== payload.data.ano_letivo_id || payload.data.periodo_letivo_id) {
           return NextResponse.json({ok:false,error:"O fecho anual exige o ano activo terminado e sem trimestre seleccionado."},{status:409});
