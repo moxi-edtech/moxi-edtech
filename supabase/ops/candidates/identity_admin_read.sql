@@ -256,9 +256,10 @@ BEGIN
  IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
    -- Serializes this command's exact contact-identifier checks. Other legacy
    -- phone writers must converge before declaring global alias uniqueness.
-   -- Contention is a retryable conflict, never an unbounded wait.
+   -- A business conflict is not a serialization failure: affected PostgREST
+   -- versions automatically retry 40001. PT409 returns the conflict once.
    IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0)) THEN
-     RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001';
+     RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409';
    END IF;
    IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
      RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
@@ -268,10 +269,10 @@ BEGIN
   WHERE p.user_id=p_user AND p.deleted_at IS NULL AND p.nome IS NOT DISTINCT FROM p_expected_name
     AND p.telefone IS NOT DISTINCT FROM p_expected_phone
   RETURNING jsonb_build_object('user_id',p.user_id,'nome',p.nome,'telefone',p.telefone) INTO changed;
- IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001'; END IF;
+ IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409'; END IF;
  RETURN changed;
 EXCEPTION WHEN lock_not_available THEN
- RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001';
+ RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409';
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) TO authenticated;

@@ -68,7 +68,7 @@ SELECT public.test_assert(public.klasse_identity_admin_managed_user(public.test_
 SELECT public.test_assert(jsonb_array_length(public.klasse_identity_admin_profile_context(public.test_id(2))->'memberships')=2,'profile sees both K12 links, even without opt-in');
 SELECT public.test_assert((public.klasse_identity_admin_update_profile(public.test_id(2),'Novo nome','923000001','Funcionário de teste',NULL)->>'nome')='Novo nome','global actor may edit personal profile of managed user');
 DO $$ BEGIN
- BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Stale','923000002','Funcionário de teste',NULL); RAISE EXCEPTION 'stale write accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Stale','923000002','Funcionário de teste',NULL); RAISE EXCEPTION 'stale write accepted'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 RESET ROLE;
 SELECT public.test_assert((SELECT count(*)=2 FROM public.escola_users WHERE user_id=public.test_id(2)),'profile update keeps both links');

@@ -104,7 +104,7 @@ def profile_state(cmd):
     return json.loads(subprocess.check_output(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1","-c",query],
                                                text=True,timeout=5))
 
-def profile_sql_probe(token,cmd):
+def profile_sql_probe(token,cmd,expected_conflict=False):
     # Decode only the actual GoTrue-issued synthetic JWT in this trusted
     # harness. Direct SQL is diagnostic, NOT HTTP/JWT verification.
     # Same claims, pre-request hook, current role, writer, RLS and triggers;
@@ -117,17 +117,27 @@ def profile_sql_probe(token,cmd):
     args=",".join([profile_literal(cmd["p_user"])+"::uuid"]+
         [profile_literal(cmd[k]) for k in ("p_name","p_phone","p_expected_name","p_expected_phone")])
     claims_sql=profile_literal(json.dumps(claims,separators=(",",":")))
+    baseline=profile_state(cmd)
+    assert baseline['teacher_role_preserved'] and baseline['memberships']==2,baseline
+    assert baseline['requested_values_present'] if expected_conflict else baseline['unchanged'],baseline
     query=f"""
     \\set VERBOSITY verbose
     BEGIN;
     SET LOCAL statement_timeout='10s';
-    SET LOCAL track_functions='all';
     SET LOCAL application_name='klasse-profile-sql-probe';
-    SET LOCAL SESSION AUTHORIZATION authenticator;
+    -- SET SESSION AUTHORIZATION and track_functions require elevated privileges.
+    -- The fixture connection already has the supported SET ROLE path; retain
+    -- its session_user, and execute all protected operations as authenticated.
+    \\echo PROFILE_SQL_SET_ROLE
     SET LOCAL ROLE authenticated;
     SELECT set_config('request.jwt.claims',{claims_sql},true) IS NOT NULL;
     SELECT set_config('request.path','/rpc/klasse_identity_admin_update_profile',true) IS NOT NULL;
     SELECT set_config('request.method','POST',true) IS NOT NULL;
+    DO $probe$ BEGIN
+      IF current_user <> 'authenticated' OR auth.uid() IS DISTINCT FROM {profile_literal(sa)}::uuid THEN
+        RAISE EXCEPTION 'PROFILE_DIAGNOSTIC_ACTOR_MISMATCH' USING ERRCODE='42501';
+      END IF;
+    END $probe$;
     SELECT jsonb_build_object('current_role',current_user,'session_role',session_user,
       'jit',current_setting('jit'),'jit_above_cost',current_setting('jit_above_cost'),
       'statement_timeout',current_setting('statement_timeout'));
@@ -138,12 +148,6 @@ def profile_sql_probe(token,cmd):
     SELECT (public.klasse_identity_admin_update_profile({args})->>'nome')={profile_literal(cmd['p_name'])} AS updated;
     \\timing off
     RESET ROLE;
-    RESET SESSION AUTHORIZATION;
-    SELECT coalesce(jsonb_agg(to_jsonb(f)),'[]'::jsonb)
-    FROM (SELECT schemaname,funcname,calls,round(total_time::numeric,3) AS total_ms,
-          round(self_time::numeric,3) AS self_ms
-          FROM pg_stat_xact_user_functions
-          WHERE calls>0 ORDER BY total_time DESC LIMIT 15) f;
     ROLLBACK;
     """
     started=time.monotonic()
@@ -157,13 +161,13 @@ def profile_sql_probe(token,cmd):
               "sqlstate":sqlstate.group(1) if sqlstate else None,
               "elapsed_ms":round((time.monotonic()-started)*1000),
               "output":proc.stdout.splitlines()}),flush=True)
-        if proc.returncode:
-            print("PROFILE SQL failed; transaction closed without commit",flush=True)
+        passed=(proc.returncode != 0 and sqlstate is not None and sqlstate.group(1)=="PT409" and "IDENTITY_PROFILE_CONFLICT" in proc.stderr) if expected_conflict else (proc.returncode==0 and "PROFILE_SQL_WRITER" in proc.stdout and "t" in proc.stdout.splitlines())
+        assert passed, "PROFILE_SQL_PROBE_FAILED (see redacted diagnostic above)"
     except subprocess.TimeoutExpired:
-        print("PROFILE SQL client timeout; connection closed without commit",flush=True)
+        raise AssertionError("PROFILE_SQL_PROBE_TIMEOUT; connection closed without commit") from None
     finally:
         state=profile_state(cmd)
-        assert state["unchanged"] and state["teacher_role_preserved"] and state["memberships"]==2,state
+        assert state==baseline,state
         print("PROFILE SQL rollback verified",flush=True)
 
 def profile_http_probe(token,cmd):
@@ -628,8 +632,11 @@ deny(*rpc("klasse_identity_admin_update_profile",service,profile_cmd,service))
 profile_sql_probe(super_token,profile_cmd)
 code,res=profile_http_probe(super_token,profile_cmd)
 assert code==200 and res["nome"]=="Synthetic Updated" and res["telefone"]=="923000123",(code,res)
-code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
-assert code==409 or (code>=400 and res.get("message")=="IDENTITY_PROFILE_CONFLICT"),(code,res)
+profile_sql_probe(super_token,profile_cmd,expected_conflict=True)
+code,res=profile_http_probe(super_token,profile_cmd)
+assert code==409 and res.get("code")=="PT409" and res.get("message")=="IDENTITY_PROFILE_CONFLICT",(code,res)
+assert profile_state(profile_cmd)=={"unchanged":False,"requested_values_present":True,"teacher_role_preserved":True,"memberships":2}
+print("PASS stale profile edit returns exact HTTP 409/PT409 without retries or partial mutation",flush=True)
 assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
 assert sql(f"select role::text from public.profiles where user_id='{itarget}'")=="professor"
 print("PASS signed JWT personal profile update: global only, RLS, optimistic conflict and two memberships retained")

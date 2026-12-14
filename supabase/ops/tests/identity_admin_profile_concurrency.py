@@ -5,7 +5,7 @@ import time
 
 assert os.environ.get("PGHOST") in ("localhost", "127.0.0.1") or os.environ.get("PGHOST", "").startswith(("/private/tmp/klasse-identity-pg.", "/tmp/klasse-identity-pg."))
 assert os.environ.get("PGPORT") == "55439"
-psql = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"]
+psql = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
 def sql(q):
     return subprocess.check_output(psql + ["-c", q], text=True, timeout=15).strip()
 
@@ -32,7 +32,7 @@ for hold in (
             if line.strip()=="LOCKED": break
         started=time.monotonic()
         result=subprocess.run(psql+["-c",prefix+write],text=True,capture_output=True,timeout=10)
-        assert result.returncode != 0 and "IDENTITY_PROFILE_CONFLICT" in result.stderr,(result.stdout,result.stderr)
+        assert result.returncode != 0 and "PT409: IDENTITY_PROFILE_CONFLICT" in result.stderr,(result.stdout,result.stderr)
         assert time.monotonic()-started < 8,"unbounded contention"
         assert sql("SELECT nome='Synthetic target' AND telefone IS NULL AND role='professor' FROM public.profiles WHERE user_id=public.test_id(9812)")=="t"
     finally:
