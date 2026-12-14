@@ -163,8 +163,9 @@ BEGIN
     OR (m.papel NOT IN ('aluno','encarregado') AND EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=m.id AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp()))))
    AND (access_scope='all' OR m.papel IN ('professor','diretor_pedagogico') OR EXISTS(
     SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=m.id AND a.role_code IN ('teacher','class_director','director_pedagogical')
-     AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND a.valid_from<=statement_timestamp()
-     AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp())))
+     -- Keep former academic functions discoverable for explicit reactivation.
+     -- The academic projection below still excludes administrative functions.
+     ))
   ORDER BY m.id LIMIT 26
  )
  SELECT jsonb_build_object('version',1,'school_id',p_school,'school_name',(SELECT nome FROM public.escolas WHERE id=p_school),'scope',access_scope,'authoritative',false,
