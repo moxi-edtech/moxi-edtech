@@ -12,6 +12,7 @@ export type Professor = {
   nome:                 string
   email:                string
   last_login:           string | null
+  login_history_available?: boolean
   disciplinas?:         string[]
   disciplinas_ids?:     string[]
   teacher_id?:          string | null
@@ -167,9 +168,9 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escol
                       ? "bg-current/20 text-white"
                       : "bg-amber-400/20 text-amber-200"
                   }`}>
-                    {prof.last_login
-                      ? <><UserCheck size={9} /> Ativo</>
-                      : <><UserX size={9} /> Pendente</>
+                    {prof.login_history_available === false ? "Histórico indisponível" : prof.last_login
+                      ? <><UserCheck size={9} /> Já entrou</>
+                      : <><UserX size={9} /> Nunca entrou</>
                     }
                   </span>
                   <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />
@@ -381,9 +382,9 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       {/* Status + pendências */}
       <div className="flex items-center justify-between text-xs mb-3">
         <div className="flex items-center gap-1.5">
-          {prof.last_login
-            ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Ativo</span></>
-            : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Pendente</span></>
+          {prof.login_history_available === false ? <span className="text-muted-foreground">Histórico indisponível</span> : prof.last_login
+            ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Já entrou</span></>
+            : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Nunca entrou</span></>
           }
           <span className="text-muted-foreground">·</span>
           <span className="text-muted-foreground">
@@ -423,7 +424,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
           <Pencil size={14} />
         </button>
-        {!prof.last_login && (
+        {prof.login_history_available !== false && !prof.last_login && (
           <button onClick={onResend} title="Reenviar convite"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
