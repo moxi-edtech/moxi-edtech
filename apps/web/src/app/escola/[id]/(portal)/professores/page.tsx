@@ -683,7 +683,14 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
           carga_horaria_maxima: Number(editForm.carga_horaria_maxima), ...workload }),
       })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atualizar professor")
+      if (!res.ok || !json?.ok) {
+        if (["EMAIL_UPDATED_DETAILS_FAILED", "EMAIL_STALE", "EMAIL_UPDATE_UNCONFIRMED"].includes(json?.code)) {
+          setEditOpen(false)
+          setEditTarget(null)
+          await loadBootstrapData()
+        }
+        throw new Error(json?.error || "Falha ao atualizar professor")
+      }
       showToast("Professor atualizado.", "success")
       await loadBootstrapData()
       setEditOpen(false)
