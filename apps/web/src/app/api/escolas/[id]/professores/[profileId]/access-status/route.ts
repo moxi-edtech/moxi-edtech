@@ -40,7 +40,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     if (!await authorize()) return reply({ ok: false, error: "Sem permissão para consultar este acesso." }, 403);
     const { data: profile, error: profileError } = await s.from("profiles")
       .select("email,email_auth,deleted_at").eq("user_id", profileId).maybeSingle();
-    if (profileError || !profile || profile.deleted_at) return reply({ ok: false, error: "Identidade não confirmada." }, 409);
+    if (profileError || !profile || profile.deleted_at) return reply({ ok: false, error: "Não foi possível confirmar a conta." }, 409);
     const result = await callAuthAdminJob(req, "getUserById", { userId: profileId }, dispatchAuthAdminJob) as
       { user?: { id?: string; email?: string; banned_until?: string | null; email_confirmed_at?: string | null } } | null;
     const account = result?.user;
