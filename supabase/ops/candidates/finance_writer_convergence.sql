@@ -17,6 +17,7 @@ BEGIN
  OR md5(pg_get_functiondef('public.appypay_confirm_service_payment(uuid,text)'::regprocedure)) IS DISTINCT FROM 'a4bd2c3568acaddd5ab8b6e9d6ee2893'
  OR md5(pg_get_functiondef('public.realizar_pagamento_balcao(uuid,uuid,jsonb,text,numeric)'::regprocedure)) IS DISTINCT FROM '7409ba8b82e906cae601070547a2d831'
  THEN RAISE EXCEPTION 'GATEWAY_BASELINE_CHANGED'; END IF;
+ IF md5(pg_get_functiondef('public.validar_lote_pagamentos(uuid,boolean,text)'::regprocedure)) IS DISTINCT FROM '3412cf6c14c19fb900cb02a284375318' THEN RAISE EXCEPTION 'FINANCE_BATCH_BASELINE_CHANGED'; END IF;
  IF to_regprocedure('klasse_private.finance_radar_view_allowed(uuid)') IS NULL THEN RAISE EXCEPTION 'FINANCE_AUTHORITY_MISSING'; END IF;
 END $preflight$;
 
@@ -342,22 +343,24 @@ BEGIN
   END IF;
   IF p_aprovado IS NULL THEN RAISE EXCEPTION 'DATA: decisão obrigatória'; END IF;
 
-  SELECT *
-    INTO v_pagamento
-  FROM public.pagamentos
-  WHERE id=p_pagamento_id
-  FOR UPDATE;
+  SELECT * INTO v_pagamento FROM public.pagamentos WHERE escola_id=v_escola_id AND id=p_pagamento_id;
+  IF FOUND THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('financeiro:student:'||v_pagamento.escola_id::text||':'||v_pagamento.aluno_id::text,0));
+    SELECT * INTO v_pagamento FROM public.pagamentos WHERE escola_id=v_escola_id AND id=p_pagamento_id FOR UPDATE;
+  END IF;
 
   IF FOUND THEN
     IF v_pagamento.escola_id IS DISTINCT FROM v_escola_id THEN
       RAISE EXCEPTION 'AUTH: cross_tenant_forbidden';
     END IF;
 
-    IF v_pagamento.mensalidade_id IS NULL THEN
-      RAISE EXCEPTION 'DATA: pagamento sem mensalidade associada';
-    END IF;
+    IF v_pagamento.mensalidade_id IS NULL AND NOT EXISTS (
+      SELECT 1 FROM public.servico_pedidos p WHERE p.escola_id=v_escola_id AND p.aluno_id=v_pagamento.aluno_id
+      AND p.id::text=coalesce(v_pagamento.meta->>'pedido_id',v_pagamento.meta->>'servico_pedido_id')
+      AND p.status IN ('pending_payment','granted')
+    ) THEN RAISE EXCEPTION 'DATA: pagamento sem obrigação associada'; END IF;
 
-    IF v_pagamento.status='pending' AND v_pagamento.created_by=v_actor_id THEN
+    IF v_pagamento.status='pending' AND (v_pagamento.created_by IS NULL OR v_pagamento.created_by=v_actor_id) THEN
       RAISE EXCEPTION 'AUTH: self_approval_not_allowed' USING ERRCODE='42501';
     END IF;
 
@@ -396,48 +399,28 @@ BEGIN
       );
     END IF;
 
-    IF v_pagamento.status='settled' THEN
-      v_apply := public.financeiro_aplicar_pagamento_existente(v_pagamento.id,v_actor_id);
-      RETURN jsonb_build_object(
-        'ok',true,
-        'idempotent',true,
-        'status',CASE WHEN COALESCE(v_apply->>'mensalidade_status','')='pago'
-          THEN 'approved' ELSE 'approved_parcial' END,
-        'pagamento_id',v_pagamento.id,
-        'allocation',v_apply
-      );
-    END IF;
-
-    IF v_pagamento.status <> 'pending' THEN
+    IF v_pagamento.status NOT IN ('pending','settled') THEN
       RAISE EXCEPTION 'STATE: pagamento não pode ser aprovado no estado actual';
     END IF;
-
-    UPDATE public.pagamentos
-    SET status='settled',
-        settled_at=now(),
-        settled_by=v_actor_id,
-        updated_at=now(),
-        meta=COALESCE(meta,'{}'::jsonb) ||
-          jsonb_build_object(
-            'validacao',
-            jsonb_build_object(
-              'aprovado',true,
-              'validator_user_id',v_actor_id,
-              'validated_at',now()
-            )
-          )
-    WHERE id=v_pagamento.id;
-
-    v_apply := public.financeiro_aplicar_pagamento_existente(v_pagamento.id,v_actor_id);
-
-    RETURN jsonb_build_object(
-      'ok',true,
-      'idempotent',false,
-      'status',CASE WHEN COALESCE(v_apply->>'mensalidade_status','')='pago'
-        THEN 'approved' ELSE 'approved_parcial' END,
-      'pagamento_id',v_pagamento.id,
-      'allocation',v_apply
-    );
+    DECLARE v_retry boolean := v_pagamento.status='settled';
+    BEGIN
+      SELECT * INTO v_pagamento FROM public.financeiro_settle_pagamento(v_escola_id,v_pagamento.id,jsonb_build_object('origem','validacao_recebimentos'));
+      IF NOT v_retry THEN
+        UPDATE public.pagamentos SET meta=coalesce(meta,'{}'::jsonb)||jsonb_build_object('validacao',
+          jsonb_build_object('aprovado',true,'validator_user_id',v_actor_id,'validated_at',now()))
+        WHERE id=v_pagamento.id AND escola_id=v_escola_id;
+      END IF;
+      IF v_pagamento.mensalidade_id IS NOT NULL THEN
+        SELECT jsonb_build_object('mensalidade_status',m.status,'valor_pago_total',m.valor_pago_total,'alocacao_id',a.id,
+          'fiscal_documento_origem_id',a.fiscal_documento_origem_id,'requires_rc',a.fiscal_documento_origem_id IS NOT NULL,
+          'valor_bruto_aoa',a.valor_bruto_aoa,'valor_liquido_aoa',a.valor_liquido_aoa,'valor_imposto_aoa',a.valor_imposto_aoa)
+        INTO v_apply FROM public.mensalidades m JOIN public.financeiro_pagamento_alocacoes a ON a.mensalidade_id=m.id AND a.escola_id=m.escola_id
+        WHERE m.id=v_pagamento.mensalidade_id AND m.escola_id=v_escola_id AND a.pagamento_id=v_pagamento.id AND a.natureza='aplicacao';
+      END IF;
+      RETURN jsonb_build_object('ok',true,'idempotent',v_retry,
+        'status',CASE WHEN v_pagamento.mensalidade_id IS NULL OR v_apply->>'mensalidade_status'='pago' THEN 'approved' ELSE 'approved_parcial' END,
+        'pagamento_id',v_pagamento.id,'allocation',v_apply);
+    END;
   END IF;
 
   SELECT *
@@ -454,7 +437,7 @@ BEGIN
     RAISE EXCEPTION 'AUTH: cross_tenant_forbidden';
   END IF;
 
-  IF v_intent.status='pending' AND v_intent.created_by=v_actor_id THEN
+  IF v_intent.status='pending' AND (v_intent.created_by IS NULL OR v_intent.created_by=v_actor_id) THEN
     RAISE EXCEPTION 'AUTH: self_approval_not_allowed' USING ERRCODE='42501';
   END IF;
 
@@ -519,6 +502,57 @@ BEGIN
   RETURN jsonb_build_object(
     'ok',true,'idempotent',false,'status','approved','pagamento_id',p_pagamento_id
   );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.validar_lote_pagamentos(p_pagamento_id uuid, p_aprovado boolean, p_mensagem_secretaria text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_school uuid := public.current_tenant_escola_id();
+  v_student uuid;
+  v_lote text;
+  v_proof text;
+  v_batch text;
+  v_row record;
+  v_result jsonb;
+  v_results jsonb := '[]'::jsonb;
+  v_count integer := 0;
+BEGIN
+  IF public.safe_auth_uid() IS NULL OR v_school IS NULL OR NOT public.user_has_role_in_school(v_school,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) THEN
+    RAISE EXCEPTION 'AUTH: forbidden';
+  END IF;
+  SELECT aluno_id,NULLIF(meta->>'lote_id',''),evidence_url,NULLIF(meta->>'batch_idempotency_key','') INTO v_student,v_lote,v_proof,v_batch
+  FROM public.pagamentos WHERE id=p_pagamento_id AND escola_id=v_school;
+  IF FOUND THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('financeiro:student:'||v_school::text||':'||v_student::text,0));
+    IF v_batch IS NOT NULL AND EXISTS(SELECT 1 FROM public.pagamentos WHERE escola_id=v_school AND aluno_id=v_student AND meta->>'batch_idempotency_key'=v_batch AND evidence_url IS DISTINCT FROM v_proof) THEN RAISE EXCEPTION 'STATE: comprovativos divergentes no checkout'; END IF;
+    IF v_lote IS NOT NULL AND EXISTS (SELECT 1 FROM public.pagamentos WHERE escola_id=v_school AND aluno_id=v_student AND meta->>'lote_id'=v_lote AND evidence_url IS DISTINCT FROM v_proof) THEN
+      RAISE EXCEPTION 'STATE: comprovativos divergentes no lote';
+    END IF;
+    FOR v_row IN
+      SELECT p.id FROM public.pagamentos p LEFT JOIN public.mensalidades m ON m.id=p.mensalidade_id AND m.escola_id=p.escola_id
+      WHERE p.escola_id=v_school AND p.aluno_id=v_student
+        AND (p.id=p_pagamento_id OR (v_lote IS NOT NULL AND p.meta->>'lote_id'=v_lote) OR (v_batch IS NOT NULL AND p.meta->>'batch_idempotency_key'=v_batch))
+      ORDER BY m.data_vencimento NULLS LAST,p.id FOR UPDATE OF p
+    LOOP
+      v_result := public.validar_pagamento(v_row.id,p_aprovado,p_mensagem_secretaria);
+      IF NOT COALESCE((v_result->>'ok')::boolean,false) THEN RAISE EXCEPTION 'DATA: falha ao validar lote'; END IF;
+      v_results := v_results || jsonb_build_array(v_result);
+      v_count := v_count+1;
+    END LOOP;
+  ELSIF EXISTS (SELECT 1 FROM public.pagamento_intents WHERE id=p_pagamento_id AND escola_id=v_school) THEN
+    v_result := public.validar_pagamento(p_pagamento_id,p_aprovado,p_mensagem_secretaria);
+    IF NOT COALESCE((v_result->>'ok')::boolean,false) THEN RAISE EXCEPTION 'DATA: falha ao validar serviço'; END IF;
+    v_results := jsonb_build_array(v_result);
+    v_count := 1;
+  ELSE
+    RAISE EXCEPTION 'DATA: pagamento não encontrado';
+  END IF;
+  IF v_count=0 THEN RAISE EXCEPTION 'DATA: pagamento não encontrado'; END IF;
+  RETURN jsonb_build_object('ok',true,'lote_id',v_lote,'quantidade',v_count,'aprovado',p_aprovado,'resultados',v_results);
 END;
 $function$;
 
