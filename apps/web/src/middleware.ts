@@ -984,17 +984,17 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
 
   // Força redirecionamento imediato para Central Auth se acessar /login local
   if (pathname === '/login' || pathname === '/login/') {
-    const fastAuthContext = await resolveAuthContextFromTenantCookie(request);
-    if (fastAuthContext) {
-      console.info(`[Middleware:Web] User already has session. Skipping login redirect.`);
-      const requestedReturnTo = resolveRequestedLoginReturnTo(request);
-      const requestedUrl = new URL(requestedReturnTo);
-      const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
-        ? `${requestedUrl.pathname}${requestedUrl.search}`
-        : getLandingPathByContext(fastAuthContext);
-      const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
-      applyResponseCookies(response, redirectResponse);
-      return redirectResponse;
+    // A signed tenant cookie can outlive the account that created it.
+    // Only a live identity can skip login; never reuse the old return URL.
+    const fresh = await resolveFreshAuthContext(request, response).catch(() => null);
+    if (fresh?.role && fresh.tenantId) {
+      const dest = getLandingPathByContext(fresh);
+      if (isInternalPath(dest) && !isRedirectPath(dest)) {
+        const redirected = NextResponse.redirect(new URL(dest, request.nextUrl.origin), 303);
+        redirected.headers.set('Cache-Control', 'private, no-store');
+        applyResponseCookies(response, redirected);
+        return redirected;
+      }
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);

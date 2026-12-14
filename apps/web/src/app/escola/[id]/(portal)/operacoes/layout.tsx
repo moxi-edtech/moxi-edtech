@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { roleMatchesAllowedRoles } from "@/lib/permissions";
 import { K12_OPERACOES_ROLE_GROUP } from "@/lib/roles";
@@ -18,7 +18,10 @@ export default async function OperacoesEscolaLayout({
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) notFound();
+  if (!user) {
+    console.info("OPERACOES_ENTRY_SESSION_MISSING");
+    redirect("/login");
+  }
 
   const metadataEscolaId =
     (user.app_metadata as { escola_id?: string | null } | null)?.escola_id ?? null;
@@ -29,7 +32,10 @@ export default async function OperacoesEscolaLayout({
     metadataEscolaId ? String(metadataEscolaId) : null
   );
 
-  if (!escolaId) notFound();
+  if (!escolaId) {
+    console.warn("OPERACOES_ENTRY_SCHOOL_UNRESOLVED");
+    notFound();
+  }
 
   const [{ data: isSuperAdmin }, { data: membership }] = await Promise.all([
     supabase.rpc("check_super_admin_role"),
@@ -46,7 +52,10 @@ export default async function OperacoesEscolaLayout({
     isSuperAdmin === true ||
     roleMatchesAllowedRoles(papel, K12_OPERACOES_ROLE_GROUP, "k12");
 
-  if (!hasOperacoesAccess) notFound();
+  if (!hasOperacoesAccess) {
+    console.warn("OPERACOES_ENTRY_ROLE_DENIED");
+    notFound();
+  }
 
   return <>{children}</>;
 }
