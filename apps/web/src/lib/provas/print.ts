@@ -104,7 +104,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const fits=()=>{for(const paper of document.querySelectorAll("main > .paper")){
  const probe=paper.cloneNode(true);probe.classList.add("fit-probe");document.body.appendChild(probe);
  const overflow=probe.getBoundingClientRect().height>${(paper.height-paper.marginTop-paper.marginBottom)*96/25.4}-2||probe.scrollWidth>probe.clientWidth+1;probe.remove();if(overflow)return false;}return true;};
- const check=()=>{const ok=fits();notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
+ const check=()=>{const sheets=document.querySelectorAll("main > .paper");for(const sheet of sheets)sheet.classList.remove("single-page-tight");let ok=fits();if(!ok){for(const sheet of sheets)sheet.classList.add("single-page-tight");ok=fits();}notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
  button.addEventListener("click",()=>{if(check())window.print();});
  window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});})();`:'document.getElementById("print").addEventListener("click",()=>window.print());';
  const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div>':"";
@@ -154,6 +154,11 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .single-page .student{margin-top:1mm;min-height:7mm;font-size:10pt}
  .single-page .cabecalho{padding-bottom:1mm}
  .single-page .draft{margin:0 0 1mm;font-size:9pt}
+ /* Second composition pass for dense exams. Never scale or hide answer space. */
+ .single-page-tight{--question-gap:1mm!important;--answer-gap:1mm!important;--header-gap:1mm!important;--group-top:1mm!important;--group-bottom:1mm!important;--text-leading:1.2;--alternative-gap:.5mm;font-size:11pt}
+ .single-page-tight h3{font-size:11pt}
+ .single-page-tight .alternativas{padding-left:3mm}
+ .single-page-tight .cotacao{font-size:9pt}
  .fit-probe{position:absolute!important;left:-20000px!important;top:0!important;visibility:hidden!important;display:flow-root!important;width:${paper.width-paper.marginLeft-paper.marginRight}mm!important;min-height:0!important;max-width:none!important;padding:0!important;margin:0!important}
  .fit-probe .screen-footer{display:none}.fit-probe .student{flex-wrap:nowrap}.fit-probe .alternativas.duas-colunas{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fit-notice[hidden]{display:none}
@@ -162,7 +167,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .controls button{border:0;background:#222;color:#fff;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
  .draft{text-align:center;color:#555;font-size:10pt;letter-spacing:.1em}
  @media screen and (max-width:600px){.paper:not(.fit-probe){min-height:0;margin:0 auto;padding:16px 12px}.paper:not(.fit-probe) .meta{gap:6px}.paper:not(.fit-probe):not(.single-page) .school{font-size:12pt}.paper:not(.fit-probe) .title{font-size:13pt}.paper:not(.fit-probe) .student{flex-wrap:nowrap}.paper:not(.fit-probe) .student-line{min-width:50px}.paper:not(.fit-probe) .alternativas.duas-colunas,.paper:not(.fit-probe) .alternativas.tres-colunas{grid-template-columns:1fr}}
- @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:flow-root}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
+ @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:block;break-inside:auto;page-break-inside:auto}.screen-footer{display:none}.controls,.fit-notice,.fit-probe{display:none!important}.paper+.paper{break-before:page;page-break-before:always}}`+
  '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main>'+printScript+'</body></html>';
 }
 
