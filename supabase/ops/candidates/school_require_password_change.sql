@@ -16,7 +16,7 @@ CREATE FUNCTION public.school_require_password_change_v1(p_school uuid,p_user uu
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='5s' AS $body$
 DECLARE
  actor uuid:=auth.uid(); actor_role text; target_role text; target public.profiles%ROWTYPE;
- account auth.users%ROWTYPE; rotation jsonb; generation uuid;
+ account auth.users%ROWTYPE; rotation jsonb; v_generation uuid; expected_role text;
 BEGIN
  IF actor IS NULL OR p_school IS NULL OR p_user IS NULL OR actor=p_user OR NOT public.klasse_auth_session_live()
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -54,7 +54,9 @@ BEGIN
    OR coalesce(account.raw_app_meta_data->>'role','professor') NOT IN ('professor','encarregado')
    THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
  ELSE
-   IF target_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','secretaria','financeiro','secretaria_financeiro','diretor','diretor_pedagogico')
+   expected_role:=CASE WHEN target_role IN ('admin','admin_escola','staff_admin') THEN 'admin' WHEN target_role='admin_secretario' THEN 'admin_secretaria' ELSE target_role END;
+   IF target.role::text IS DISTINCT FROM expected_role OR account.raw_app_meta_data->>'role' IS DISTINCT FROM expected_role
+   OR target_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','secretaria','financeiro','secretaria_financeiro','diretor','diretor_pedagogico')
    OR NOT klasse_presence_private.school_staff_authorized_v1(actor,p_school,target_role,'update')
    OR EXISTS(SELECT 1 FROM public.teachers t WHERE t.profile_id=p_user)
    OR EXISTS(SELECT 1 FROM public.professores t WHERE t.profile_id=p_user)
@@ -76,19 +78,19 @@ BEGIN
  THEN RAISE EXCEPTION 'ACCOUNT_SHARED' USING ERRCODE='42501'; END IF;
  -- Same trusted rotation marker and trigger as initial credential issuance.
  -- Already pending is idempotent; do not generate another requirement.
- SELECT r.generation INTO generation FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user ORDER BY r.event_id DESC LIMIT 1;
- IF generation IS NOT NULL AND EXISTS(SELECT 1 FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user AND r.generation=generation AND r.completed_at IS NULL)
+ SELECT r.generation INTO v_generation FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user ORDER BY r.event_id DESC LIMIT 1;
+ IF v_generation IS NOT NULL AND EXISTS(SELECT 1 FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user AND r.generation=v_generation AND r.completed_at IS NULL)
  THEN RETURN jsonb_build_object('ok',true,'required',true); END IF;
- generation:=gen_random_uuid();
- UPDATE auth.users SET raw_app_meta_data=coalesce(raw_app_meta_data,'{}'::jsonb)||jsonb_build_object('password_rotation_id',generation),
+ v_generation:=gen_random_uuid();
+ UPDATE auth.users SET raw_app_meta_data=coalesce(raw_app_meta_data,'{}'::jsonb)||jsonb_build_object('password_rotation_id',v_generation),
    raw_user_meta_data=coalesce(raw_user_meta_data,'{}'::jsonb)||jsonb_build_object('must_change_password',true)
  WHERE id=p_user;
- IF NOT EXISTS(SELECT 1 FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user AND r.generation=generation AND r.completed_at IS NULL)
+ IF NOT EXISTS(SELECT 1 FROM klasse_auth_security.password_rotations r WHERE r.user_id=p_user AND r.generation=v_generation AND r.completed_at IS NULL)
  THEN RAISE EXCEPTION 'PASSWORD_CHANGE_UNCONFIRMED' USING ERRCODE='PT409'; END IF;
  DELETE FROM auth.sessions WHERE user_id=p_user;
  DELETE FROM auth.one_time_tokens WHERE user_id=p_user AND token_type::text IN ('recovery_token','reauthentication_token');
  INSERT INTO public.audit_logs(escola_id,acao,action,entity,tabela,entity_id,registro_id,portal,actor_id,user_id,actor_role,details)
- VALUES(p_school,'SCHOOL_PASSWORD_CHANGE_REQUIRED','SCHOOL_PASSWORD_CHANGE_REQUIRED','escola_users','escola_users',p_user::text,p_user::text,'admin_escola',actor,actor,actor_role,jsonb_build_object('papel',target_role,'generation',generation));
+ VALUES(p_school,'SCHOOL_PASSWORD_CHANGE_REQUIRED','SCHOOL_PASSWORD_CHANGE_REQUIRED','escola_users','escola_users',p_user::text,p_user::text,'admin_escola',actor,actor,actor_role,jsonb_build_object('papel',target_role,'generation',v_generation));
  RETURN jsonb_build_object('ok',true,'required',true);
 END $body$;
 REVOKE ALL ON FUNCTION public.school_require_password_change_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
