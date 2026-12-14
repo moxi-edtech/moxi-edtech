@@ -51,7 +51,7 @@ INSERT INTO public.escola_user_polos VALUES
 INSERT INTO public.escola_administradores VALUES
  ('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009');
 SET LOCAL ROLE authenticated;
-DO $ DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; j jsonb; BEGIN
+DO $$ DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; j jsonb; BEGIN
  PERFORM set_config('test.preferences_polo_enforced','true',true);
  BEGIN PERFORM public.klasse_save_academic_preferences_v1(a,'POR_AULA',80,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'partial active classes accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('test.preferences_full_classes','true',true);
@@ -59,9 +59,9 @@ DO $ DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; j jsonb; BEGIN
  IF (j->>'frequencia_min_percent')::integer IS DISTINCT FROM 80 THEN RAISE EXCEPTION 'full scope write denied'; END IF;
  PERFORM set_config('test.preferences_full_classes','false',true);
  PERFORM set_config('test.preferences_polo_enforced','false',true);
-END $;
+END $$;
 RESET ROLE;
-DO $ BEGIN
+DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.fixture_full_writer_baseline b JOIN pg_proc p ON p.oid=b.oid WHERE (b.proowner,b.proacl,b.prosecdef,b.pronargdefaults) IS DISTINCT FROM (p.proowner,p.proacl,p.prosecdef,p.pronargdefaults)) THEN RAISE EXCEPTION 'legacy owner/ACL/security/default drift'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE entity_id=current_setting('test.full_proof') AND actor_id='10000000-0000-4000-8000-000000000009' AND acao='PROVA_CRIAR') THEN RAISE EXCEPTION 'canonical audit missing'; END IF;
 END $$;
@@ -73,10 +73,10 @@ END $$;
 RESET ROLE;
 UPDATE klasse_presence_private.institutional_staff_rollout SET enabled=false;
 SET LOCAL ROLE authenticated;
-DO $ BEGIN
+DO $$ BEGIN
  IF public.klasse_institutional_membership_authority('00000000-0000-4000-8000-000000000001') IS NOT NULL THEN RAISE EXCEPTION 'disabled rollout'; END IF;
  BEGIN PERFORM public.klasse_save_academic_preferences_v1('00000000-0000-4000-8000-000000000001','POR_AULA',75,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'disabled DP used legacy administrator link'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-END $;
+END $$;
 RESET ROLE;
 UPDATE klasse_presence_private.institutional_staff_rollout SET enabled=true;
 DELETE FROM auth.sessions WHERE user_id='10000000-0000-4000-8000-000000000009';

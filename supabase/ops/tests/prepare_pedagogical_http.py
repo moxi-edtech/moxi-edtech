@@ -44,6 +44,14 @@ install(read("supabase/ops/candidates/pedagogical_exam_authority.sql"))
 s=read("supabase/ops/tests/pedagogical_full_writers_fixture.sql")
 s=re.sub(r"ALTER TABLE auth\.(users|sessions) ADD COLUMN [^\n]+\n","",s)
 s=re.sub(r"CREATE FUNCTION auth.jwt\(\)[^\n]+\n","",s)
+# The PG17 fixture supplies test-only polo tables and an enforcement double.
+# HTTP installs the canonical tables and functions below, exactly once.
+for pattern in (r"^CREATE FUNCTION cc_security\.is_enforced\(uuid\)[^\n]*\n",
+                r"^CREATE TABLE public\.escola_polos\([^\n]*\n",
+                r"^CREATE TABLE public\.escola_user_polos\([^\n]*\n"):
+    s, count = re.subn(pattern, "", s, flags=re.M)
+    if count != 1:
+        raise RuntimeError("Unexpected disposable polo fixture: " + pattern)
 install(s)
 install(read("supabase/ops/candidates/pedagogical_exam_authoring_and_preferences.sql"))
 install(read("supabase/ops/tests/pedagogical_closure_writers_fixture.sql"))
