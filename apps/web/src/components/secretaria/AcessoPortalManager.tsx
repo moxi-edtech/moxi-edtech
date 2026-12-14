@@ -185,7 +185,14 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
       const json = await res.json().catch(() => null);
       const hasReleaseResults = (action === 'gerar' && Array.isArray(json?.detalhes)) || (action === 'reset-senha' && Array.isArray(json?.resultados));
-      if ((!res.ok || !json?.ok) && !hasReleaseResults) throw new Error(json?.error || 'Falha ao processar ação');
+      if ((!res.ok || !json?.ok) && !hasReleaseResults) {
+        if (action === 'bloquear' || action === 'restaurar') {
+          // A scoped batch may have affected some rows, even when the request fails.
+          limparSelecao();
+          refetch();
+        }
+        throw new Error(json?.error || 'Falha ao processar ação');
+      }
 
       if (action === 'gerar') {
         const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
