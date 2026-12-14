@@ -96,7 +96,7 @@ export async function GET(req: Request) {
     vincQuery = applyKf2ListInvariants(vincQuery, {
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      order: [{ column: 'created_at', ascending: false }],
+      order: [{ column: 'created_at', ascending: false }, { column: 'id', ascending: false }],
     })
 
     const { data: vinc, error: vincErr } = await vincQuery
@@ -104,7 +104,8 @@ export async function GET(req: Request) {
 
     const vincList = (vinc || []) as Array<{ id: string; user_id: string; created_at: string; papel: string }>
     const user_ids = vincList.map(v => v.user_id)
-    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0 })
+    const pagination = { limit: pageSize, offset: (page - 1) * pageSize, hasMore: vincList.length === pageSize }
+    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
 
     const { data: rows, error: rowsErr } = await queryClient
       .rpc('tenant_profiles_by_ids', { p_user_ids: user_ids })
@@ -455,7 +456,7 @@ export async function GET(req: Request) {
       }
     })
     const total = filtered.length
-    return NextResponse.json({ ok: true, items, total })
+    return NextResponse.json({ ok: true, items, total, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return NextResponse.json({ ok: false, error: msg }, { status: err instanceof BackendContractUnavailableError ? 503 : 500 })
