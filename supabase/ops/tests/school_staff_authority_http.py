@@ -25,6 +25,14 @@ def http(path, token, body=None, method="POST", key=anon):
     except error.HTTPError as exc:
         raw=exc.read()
         return exc.code,json.loads(raw) if raw else None
+    except TimeoutError:
+        print('HTTP timeout: '+method+' '+urlparse(path).path,flush=True)
+        # Synthetic local database metadata only: no query text or credentials.
+        try:
+            print('Database activity: '+sql("select coalesce(jsonb_agg(jsonb_build_object('backend',backend_type,'state',state,'wait_type',wait_event_type,'wait',wait_event,'blockers',cardinality(pg_blocking_pids(pid)))),'[]'::jsonb) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and state is distinct from 'idle'"),flush=True)
+        except Exception as diagnostic_error:
+            print('Database diagnostics unavailable: '+type(diagnostic_error).__name__,flush=True)
+        raise
 def uid():
     return str(uuid.uuid4())
 def create(email, school=None, pending=None):

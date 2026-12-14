@@ -14,7 +14,8 @@ export type IdentityAssignmentCommand = z.infer<typeof IdentityAssignmentCommand
 type Client = {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>};
 const uuid = z.string().uuid();
 export class IdentityAssignmentError extends Error {
-  constructor(readonly status:number) { super('IDENTITY_ASSIGNMENT_FAILED'); }
+  readonly status: number;
+  constructor(status: number) { super('IDENTITY_ASSIGNMENT_FAILED'); this.status = status; }
 }
 export async function assignIdentityRoles(client:Client,schoolId:string,command:IdentityAssignmentCommand) {
   const {data,error}=await client.rpc('klasse_identity_assign_batch',{

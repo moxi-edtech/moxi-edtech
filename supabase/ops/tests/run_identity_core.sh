@@ -20,6 +20,7 @@ PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$ro
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_admin_read.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_admin_read.sql"
+PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_admin_profile_concurrency.py"
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_assignment_batch.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_assignment_batch.sql"

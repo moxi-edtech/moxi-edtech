@@ -241,7 +241,7 @@ GRANT EXECUTE ON FUNCTION klasse_identity.admin_phone_conflict(uuid,text) TO aut
 -- Recheck global authority in the same database statement as the update.
 CREATE FUNCTION public.klasse_identity_admin_update_profile(
  p_user uuid,p_name text,p_phone text,p_expected_name text,p_expected_phone text
-) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' SET lock_timeout='3s' AS $$
 DECLARE ctx jsonb; changed jsonb;
 BEGIN
  ctx:=public.klasse_identity_admin_profile_context(p_user);
@@ -256,7 +256,10 @@ BEGIN
  IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
    -- Serializes this command's exact contact-identifier checks. Other legacy
    -- phone writers must converge before declaring global alias uniqueness.
-   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0));
+   -- Contention is a retryable conflict, never an unbounded wait.
+   IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0)) THEN
+     RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001';
+   END IF;
    IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
      RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
    END IF;
@@ -267,6 +270,8 @@ BEGIN
   RETURNING jsonb_build_object('user_id',p.user_id,'nome',p.nome,'telefone',p.telefone) INTO changed;
  IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001'; END IF;
  RETURN changed;
+EXCEPTION WHEN lock_not_available THEN
+ RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001';
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) TO authenticated;
