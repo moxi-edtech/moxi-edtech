@@ -125,16 +125,16 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
   const [showDistributionModal, setShowDistributionModal] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<'digital' | 'whatsapp' | 'email' | 'print'>('digital');
 
-  const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha', targetIds = selecionados) => {
+  const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha' | 'pedir-alteracao-senha', targetIds = selecionados) => {
     if (actionInFlight.current || targetIds.length === 0) return;
-    if (action === 'reset-senha') {
+    if (action === 'reset-senha' || action === 'pedir-alteracao-senha') {
       const selected = items.filter(aluno => targetIds.includes(aluno.id) && aluno.conta_provisionada && !aluno.acesso_bloqueado && !aluno.inadimplente);
       if (selected.length !== targetIds.length || targetIds.length > 50) {
         setActionMessage({type: 'error', text: 'Seleccione até 50 contas liberadas e não bloqueadas.'});
         return;
       }
       const target = selected.length === 1 ? selected[0].nome + ' (Proc. ' + selected[0].numero_processo + ')' : selected.length + ' alunos';
-      if (!window.confirm('Redefinir a senha de ' + target + '? A senha anterior deixará de funcionar. Serão emitidas novas credenciais temporárias para impressão.')) return;
+      if (!window.confirm(action === 'reset-senha' ? 'Redefinir a senha de ' + target + '? A senha anterior deixará de funcionar. Serão emitidas novas credenciais temporárias para impressão.' : 'Pedir a ' + target + ' para alterar a senha no próximo acesso? A senha actual não muda agora. As sessões abertas serão terminadas.')) return;
     }
     
     if (action === 'bloquear' && !showBlockModal) {
@@ -184,8 +184,15 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
       }
 
       const json = await res.json().catch(() => null);
-      const hasReleaseResults = (action === 'gerar' && Array.isArray(json?.detalhes)) || (action === 'reset-senha' && Array.isArray(json?.resultados));
-      if ((!res.ok || !json?.ok) && !hasReleaseResults) throw new Error(json?.error || 'Falha ao processar ação');
+      const hasReleaseResults = (action === 'gerar' && Array.isArray(json?.detalhes)) || (['reset-senha', 'pedir-alteracao-senha'].includes(action) && Array.isArray(json?.resultados));
+      if ((!res.ok || !json?.ok) && !hasReleaseResults) {
+        if (action === 'bloquear' || action === 'restaurar') {
+          // A scoped batch may have affected some rows, even when the request fails.
+          limparSelecao();
+          refetch();
+        }
+        throw new Error(json?.error || 'Falha ao processar ação');
+      }
 
       if (action === 'gerar') {
         const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
@@ -197,6 +204,11 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
         const failed = detalhes.filter((item: any) => ['activation_failed', 'not_eligible'].includes(item.status) || item.delivery_status === 'delivery_failed').length;
         const summary = [`${json.liberados ?? 0} acesso(s) liberado(s).`, ready ? `${ready} pronto(s) para imprimir.` : '', queued ? `${queued} convite(s) em fila (WhatsApp: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "whatsapp").length}, e-mail: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "email").length}). Aguardam activação.` : '', accepted ? `${accepted} convite(s) já enviado(s).` : '', needsReset ? `${needsReset} conta(s) já existente(s): use Redefinir senha se necessário.` : '', failed ? `${failed} operação(ões) não concluída(s). ${selectedChannel === "print" ? "Não foi possível preparar todas as credenciais. Verifique o estado do aluno e, se a conta já existir, utilize Redefinir senha." : "Verifique o contacto do aluno ou encarregado para envio remoto, ou utilize impressão."}` : '', Array.isArray(json.channelErrors) && json.channelErrors.length ? `Não foi possível preparar: ${json.channelErrors.map((channel: string) => channel === 'email' ? 'e-mail' : 'WhatsApp').join(', ')}.` : ''].filter(Boolean).join(' ');
         setActionMessage({ type: json.ok ? 'success' : 'error', text: summary });
+      } else if (action === 'pedir-alteracao-senha') {
+        const results = Array.isArray(json?.resultados) ? json.resultados : [];
+        const done = results.filter((item: any) => item.status === 'success').length;
+        const failed = targetIds.length - done;
+        setActionMessage({ type: failed ? 'error' : 'success', text: `${done} aluno(s) terão de alterar a senha no próximo acesso.${failed ? ` Não foi possível alterar ${failed} conta(s).` : ''}` });
       } else if (action === 'reset-senha') {
         const credenciais = Array.isArray(json.resultados)
           ? json.resultados
@@ -405,7 +417,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
                         <div className="space-y-2">
                           <Badge variant="outline" className="rounded-full text-xs">
-                            {aluno.conta_provisionada ? 'Conta provisionada' : aluno.acesso_liberado ? 'Vínculo por verificar' : 'Acesso por liberar'}
+                            {aluno.conta_provisionada ? 'Conta criada' : aluno.acesso_liberado ? 'Conta por confirmar' : 'Acesso por liberar'}
                           </Badge>
                           {activeTab === 'pendentes' && (
                             <div className="flex items-center gap-2 text-[10px] text-muted-foreground bg-muted px-2 py-1 rounded-lg w-fit">
@@ -420,7 +432,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                                 <Clock className="w-3 h-3" />
                                 {aluno.first_login_state === 'signed_in' && aluno.last_login
                                   ? 'Último login: ' + format(new Date(aluno.last_login), "dd/MM/yyyy HH:mm")
-                                  : aluno.first_login_state === 'not_signed_in' ? 'Primeiro login pendente' : 'Histórico de login por verificar'}
+                                  : aluno.first_login_state === 'not_signed_in' ? 'Primeiro login pendente' : 'Último acesso indisponível'}
                               </div>
                               {aluno.data_ativacao && (
                                 <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-1 ml-1">
@@ -433,6 +445,12 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                                   disabled={submitting || portalEnabled !== true}
                                   onClick={(event) => { event.stopPropagation(); void handleAction('reset-senha', [aluno.id]); }}>
                                   <Key className="w-4 h-4 mr-2" /> Redefinir senha e imprimir
+                                </Button>
+                              )}
+                              {aluno.conta_provisionada && !aluno.acesso_bloqueado && !aluno.inadimplente && (
+                                <Button variant="outline" size="sm" className="w-full rounded-xl" disabled={submitting || portalEnabled !== true}
+                                  onClick={(event) => { event.stopPropagation(); void handleAction('pedir-alteracao-senha', [aluno.id]); }}>
+                                  <Key className="w-4 h-4 mr-2" /> Pedir alteração da senha
                                 </Button>
                               )}
                               {aluno.inadimplente && (
@@ -612,6 +630,10 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                   >
                     <RefreshCw className={`w-4 h-4 mr-2 ${submitting ? 'animate-spin' : ''}`} />
                     Redefinir senha e imprimir
+                  </Button>
+                  <Button variant="ghost" className="text-muted-foreground rounded-xl h-11" onClick={() => handleAction('pedir-alteracao-senha')}
+                    disabled={submitting || portalEnabled !== true || selecionados.length > 50 || items.filter(a => selecionados.includes(a.id) && a.conta_provisionada && !a.acesso_bloqueado && !a.inadimplente).length !== selecionados.length}>
+                    <Key className="w-4 h-4 mr-2" /> Pedir alteração da senha
                   </Button>
                   <Button 
                     className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl h-11 px-6 shadow-lg shadow-rose-900/20 border-none transition-all active:scale-95"
