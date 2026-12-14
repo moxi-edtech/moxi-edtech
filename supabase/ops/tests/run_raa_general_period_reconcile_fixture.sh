@@ -18,6 +18,10 @@ pre = (root/'supabase/ops/raa_106_26_general_reconciliation_preflight.sql').read
 (out/'targets.sql').write_text("WITH p AS ("+pre+"\n) SELECT jsonb_object_agg(turma_disciplina_id::text,jsonb_build_object('target','required','components',jsonb_build_array('fixture_written'))) FROM p WHERE decision='candidate_pending_annex' AND profile='exam_class';")
 r = (root/'supabase/ops/raa_general_reconcile_rehearsal.sql').read_text()
 assert r.rstrip().endswith('ROLLBACK;')
+assert r.count("DO $check$")==1, "duplicated manifest validation"
+assert r.count("ALTER TABLE raa_reconcile_plan ADD COLUMN new_snapshot")==1, "duplicated reconciliation body"
+assert r.count("\nROLLBACK;")==1, "duplicated rollback boundary"
+assert "i.exam_scope_digest,'') !~ '^[0-9a-f]{64}$'" in r, "invalid exam scope digest guard"
 r = r[:r.rfind('ROLLBACK;')] + """
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.turma_disciplinas WHERE avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods')<>249

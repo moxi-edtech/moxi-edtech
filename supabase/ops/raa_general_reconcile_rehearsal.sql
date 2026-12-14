@@ -110,91 +110,16 @@ BEGIN
  SELECT * INTO STRICT i FROM pg_temp.raa_reconcile_input;
  SELECT count(*),md5(string_agg(turma_disciplina_id::text||':'||old_snapshot_digest,',' ORDER BY turma_disciplina_id))
    INTO actual_count,actual_digest FROM pg_temp.raa_reconcile_plan;
- IF i.expected_count<=0 OR actual_count IS DISTINCT FROM i.expected_count
-   OR actual_digest IS DISTINCT FROM i.expected_manifest OR i.annex_digest !~ '^[0-9a-f]{64}$'
+ IF i.expected_count IS NULL OR i.expected_count<=0 OR actual_count IS DISTINCT FROM i.expected_count
+   OR actual_digest IS NULL OR actual_digest IS DISTINCT FROM i.expected_manifest
+   OR coalesce(i.annex_digest,'') !~ '^[0-9a-f]{64}$'
+   OR coalesce(i.exam_scope_digest,'') !~ '^[0-9a-f]{64}$'
    OR jsonb_typeof(i.policy) IS DISTINCT FROM 'object'
-   OR i.exam_scope_digest !~ '^[0-9a-f]{64}
+   OR jsonb_typeof(i.exam_targets) IS DISTINCT FROM 'object'
  THEN RAISE EXCEPTION 'RAA_RECONCILIATION_MANIFEST_CHANGED'; END IF;
-END $check$;
--- Build exact target snapshots using the externally reviewed policy,
--- not the provisional formula embedded in the read-only report.
-ALTER TABLE raa_reconcile_plan ADD COLUMN new_snapshot jsonb;
-UPDATE raa_reconcile_plan p SET new_snapshot=jsonb_build_object(
- 'version',1,'tipo','trimestral','estado','resolvido','origem','raa_106_26_reconciliacao','modelo_id',NULL,
- 'componentes',i.policy->p.profile->'periods'->'1',
- 'regras',jsonb_build_object('raa_profile',p.profile,'raa_annex_sha256',i.annex_digest)||CASE WHEN p.profile='exam_class' THEN jsonb_build_object(
-  'raa_exam_target',i.exam_targets->p.turma_disciplina_id::text->>'target',
-  'raa_exam_scope_sha256',i.exam_scope_digest,
-  'raa_exam_component_codes',i.exam_targets->p.turma_disciplina_id::text->'components') ELSE '{}'::jsonb END,
- 'formula',jsonb_build_object('raa_106_26_periods',i.policy->p.profile->'periods'))
-FROM raa_reconcile_input i;
-DO $validate$
-DECLARE p record; k integer;
-BEGIN
- FOR p IN SELECT * FROM pg_temp.raa_reconcile_plan LOOP
-  FOR k IN 1..3 LOOP
-   IF internal.raa_general_period_components_v1(p.new_snapshot,k) IS NULL THEN
-    RAISE EXCEPTION 'RAA_RECONCILIATION_INVALID_POLICY';
-   END IF;
-  END LOOP;
- END LOOP;
-END $validate$;
--- The snapshot is immutable. Rehearse the narrow maintenance exception
--- under the table fence and restore the exact original guard before rollback.
--- Only postgres can use the exception; no grant, disabled trigger or public RPC.
-CREATE TEMP TABLE raa_original_guard ON COMMIT DROP AS
- SELECT pg_get_functiondef('internal.raa_offering_snapshot_guard_v1()'::regprocedure) d;
-DO $patch$
-DECLARE d text; old_fragment text; new_fragment text;
-BEGIN
- IF current_user<>'postgres' THEN RAISE EXCEPTION 'RAA_RECONCILIATION_OWNER_REQUIRED'; END IF;
- SELECT g.d INTO STRICT d FROM pg_temp.raa_original_guard g;
- IF md5(d) IS DISTINCT FROM 'e219a54ecc075df6a45a073030a79856' THEN
-   RAISE EXCEPTION 'RAA_SNAPSHOT_GUARD_BASELINE_CHANGED'; END IF;
- old_fragment:='  RAISE EXCEPTION ''RAA_OFFERING_MODEL_IMMUTABLE'' USING ERRCODE=''23514'';'||chr(10)||' END IF;'||chr(10)||' RETURN NEW;';
- new_fragment:=$s$  IF current_user='postgres'
-    AND (to_jsonb(NEW)-'avaliacao_modelo_snapshot') IS NOT DISTINCT FROM (to_jsonb(OLD)-'avaliacao_modelo_snapshot')
-    AND EXISTS(SELECT 1 FROM pg_temp.raa_reconcile_plan p
-      WHERE p.turma_disciplina_id=OLD.id AND p.escola_id=OLD.escola_id
-        AND p.old_snapshot IS NOT DISTINCT FROM OLD.avaliacao_modelo_snapshot
-        AND p.new_snapshot IS NOT DISTINCT FROM NEW.avaliacao_modelo_snapshot)
-  THEN RETURN NEW; END IF;
-  RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514';
- END IF;
- RETURN NEW;$s$;
- IF strpos(d,old_fragment)=0 THEN RAISE EXCEPTION 'RAA_SNAPSHOT_PATCH_MISSING'; END IF;
- EXECUTE replace(d,old_fragment,new_fragment);
-END $patch$;
-DO $apply$
-DECLARE expected integer; changed integer;
-BEGIN
- SELECT count(*) INTO expected FROM pg_temp.raa_reconcile_plan;
- UPDATE public.turma_disciplinas td SET avaliacao_modelo_snapshot=p.new_snapshot
- FROM pg_temp.raa_reconcile_plan p WHERE td.id=p.turma_disciplina_id AND td.escola_id=p.escola_id
- AND td.avaliacao_modelo_snapshot IS NOT DISTINCT FROM p.old_snapshot;
- GET DIAGNOSTICS changed=ROW_COUNT;
- IF changed<>expected THEN RAISE EXCEPTION 'RAA_RECONCILIATION_COUNT_CHANGED'; END IF;
- -- Existing assessment IDs and all notes are preserved. Retired instrument
- -- writes must be rejected by the coordinated period-boundary migration.
- INSERT INTO public.escola_auditoria(escola_id,acao,mensagem,dados)
- SELECT escola_id,'raa_model_reconciliation','RAA 106/26 — rehearsal',
-   jsonb_build_object('offering_id',turma_disciplina_id,'before',old_snapshot,'after',new_snapshot)
- FROM pg_temp.raa_reconcile_plan;
-END $apply$;
-DO $restore$
-DECLARE d text;
-BEGIN
- SELECT g.d INTO STRICT d FROM pg_temp.raa_original_guard g;
- EXECUTE d;
- IF pg_get_functiondef('internal.raa_offering_snapshot_guard_v1()'::regprocedure) IS DISTINCT FROM d THEN
-  RAISE EXCEPTION 'RAA_SNAPSHOT_GUARD_RESTORE_FAILED';
- END IF;
-END $restore$;
-SELECT profile,count(*) FROM pg_temp.raa_reconcile_plan GROUP BY profile;
-ROLLBACK;
- OR jsonb_typeof(i.exam_targets) IS DISTINCT FROM 'object'
-   OR (SELECT count(*) FROM jsonb_object_keys(i.exam_targets)) IS DISTINCT FROM (SELECT count(*) FROM pg_temp.raa_reconcile_plan WHERE profile='exam_class')
-   OR EXISTS(SELECT 1 FROM pg_temp.raa_reconcile_plan p WHERE p.profile='exam_class' AND (
+ IF (SELECT count(*) FROM jsonb_object_keys(i.exam_targets)) IS DISTINCT FROM
+    (SELECT count(*) FROM pg_temp.raa_reconcile_plan WHERE profile='exam_class')
+ OR EXISTS(SELECT 1 FROM pg_temp.raa_reconcile_plan p WHERE p.profile='exam_class' AND (
     coalesce(i.exam_targets->p.turma_disciplina_id::text->>'target','') NOT IN ('required','not_required')
     OR (i.exam_targets->p.turma_disciplina_id::text->>'target'='required' AND (
       jsonb_typeof(i.exam_targets->p.turma_disciplina_id::text->'components') IS DISTINCT FROM 'array'
@@ -207,7 +132,10 @@ ALTER TABLE raa_reconcile_plan ADD COLUMN new_snapshot jsonb;
 UPDATE raa_reconcile_plan p SET new_snapshot=jsonb_build_object(
  'version',1,'tipo','trimestral','estado','resolvido','origem','raa_106_26_reconciliacao','modelo_id',NULL,
  'componentes',i.policy->p.profile->'periods'->'1',
- 'regras',jsonb_build_object('raa_profile',p.profile,'raa_annex_sha256',i.annex_digest),
+ 'regras',jsonb_build_object('raa_profile',p.profile,'raa_annex_sha256',i.annex_digest)||CASE WHEN p.profile='exam_class' THEN jsonb_build_object(
+  'raa_exam_target',i.exam_targets->p.turma_disciplina_id::text->>'target',
+  'raa_exam_scope_sha256',i.exam_scope_digest,
+  'raa_exam_component_codes',i.exam_targets->p.turma_disciplina_id::text->'components') ELSE '{}'::jsonb END,
  'formula',jsonb_build_object('raa_106_26_periods',i.policy->p.profile->'periods'))
 FROM raa_reconcile_input i;
 DO $validate$
