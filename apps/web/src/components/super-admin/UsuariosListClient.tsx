@@ -323,7 +323,7 @@ function ListaUsuarios() {
         title: nextActive ? "Reactivar acesso" : "Suspender acesso",
         message: nextActive
           ? `Restaurar o acesso de ${u.email} à escola ${u.escola_nome || "seleccionada"}, com o cargo anterior?`
-          : `Suspender o acesso de ${u.email} à escola ${u.escola_nome || "seleccionada"}? As sessões serão revogadas. O histórico e o e-mail serão preservados.`,
+          : `Suspender o acesso de ${u.email} à escola ${u.escola_nome || "seleccionada"}? As sessões abertas serão terminadas. O histórico e o e-mail serão preservados.`,
         confirmLabel: nextActive ? "Reactivar" : "Suspender",
         variant: nextActive ? "default" : "danger",
       });
@@ -451,7 +451,7 @@ function ListaUsuarios() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-muted border-b border-border">
-                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Identidade</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Utilizador</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Acesso Global</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Tenant (Escola)</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Último acesso</th>
