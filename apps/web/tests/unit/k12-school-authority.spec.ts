@@ -4,7 +4,19 @@ import { readK12SchoolAuthority } from "../../src/lib/auth/k12-school-authority"
 import { requireRoleInSchool } from "../../src/lib/authz";
 import { assertEscolaAccessAndPermissions } from "../../src/lib/api/assertEscolaAccessAndPermissions";
 import { assertPortalAccess } from "../../src/lib/portalAccess";
-import { authorizeEscolaAction, authorizePedagogicalManage, authorizeTeacherManage } from "../../src/lib/escola/disciplinas";
+import { register } from "node:module";
+
+// Next enforces the server-only marker at build time. This Node-only test
+// substitutes just that marker for this exact module; the real guard and RPC
+// validation still execute. The production module and import remain unchanged.
+register("data:text/javascript,"+encodeURIComponent(`
+export async function resolve(specifier,context,nextResolve) {
+ if(specifier==="server-only" && context.parentURL?.endsWith("/src/lib/institutional-access/authority.server.ts"))
+   return {url:"data:text/javascript,export%20%7B%7D",shortCircuit:true};
+ return nextResolve(specifier,context);
+}
+`),import.meta.url);
+const {authorizeEscolaAction,authorizePedagogicalManage,authorizeTeacherManage}=await import("../../src/lib/escola/disciplinas");
 
 const A="11111111-1111-4111-8111-111111111111", B="22222222-2222-4222-8222-222222222222", U="user-a";
 const context=(papel:string|null="secretaria",roleAllowed:boolean|null=null)=>({user_id:U,school_id:A,membership_role:papel,global_actor:false,profile_role:null,role_allowed:roleAllowed});
@@ -44,21 +56,42 @@ test("setup and portal guards authorize only the returned school and operation",
   assert.equal((await assertPortalAccess(client(context("secretaria",true)).c,U,"secretaria",B)).ok,false);
   assert.equal((await assertPortalAccess(client(context("professor",false)).c,U,"secretaria",A)).ok,false);
 });
+// Setup operations consume the separate, scoped institutional projection.
+// Do not replace its parser with the generic membership-context mock.
+function projectionClient(papel:string) {
+ let calls=0;
+ const caps=papel==="diretor"||papel==="diretor_pedagogico"
+   ? ["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]
+   : ["dashboard.read","operations.summary"];
+ const projection={user_id:U,school_id:A,membership_role:papel,
+   portal:papel==="diretor"||papel==="admin_escola"?"admin":"operacoes",
+   capabilities:caps,approved_route_templates:[]};
+ const c={
+   auth:{getUser:async()=>({data:{user:{id:U}},error:null})},
+   rpc:async(name:string,args:Record<string,unknown>)=>{
+     if(name==="klasse_institutional_membership_authority"){calls++;assert.deepEqual(args,{p_school:A});return {data:projection,error:null};}
+     if(name==="klasse_auth_session_live")return {data:false,error:null};
+     throw new Error("unexpected authorization RPC: "+name);
+   },
+   from:()=>{throw new Error("legacy fallback invoked");},
+ };
+ return {c:c as any,get calls(){return calls;}};
+}
 test("staff grants are never cached and exact pedagogical director cannot inherit legacy grants",async()=>{
-  const c=client(context("admin_escola"));
+  const c=projectionClient("admin_escola");
   assert.equal((await authorizeEscolaAction(c.c,A,U,["configurar_escola"])).allowed,true);
   assert.equal((await authorizeEscolaAction(c.c,A,U,["configurar_escola"])).allowed,true);
   assert.equal(c.calls,2);
   for(const role of ["diretor_pedagogico","aluno","professor"]){
-    assert.equal((await authorizeEscolaAction(client(context(role)).c,A,U,[])).allowed,false);
-    assert.equal((await authorizePedagogicalManage(client(context(role)).c,A,U)).allowed,false);
+    assert.equal((await authorizeEscolaAction(projectionClient(role).c,A,U,[])).allowed,false);
+    assert.equal((await authorizePedagogicalManage(projectionClient(role).c,A,U)).allowed,false);
   }
   // The installed main grants the exact diretor role pedagogical management.
   // No permission-map inheritance for explicit financial or admin mutations.
-  assert.equal((await authorizePedagogicalManage(client(context("diretor")).c,A,U)).allowed,true);
-  assert.equal((await authorizeEscolaAction(client(context("diretor")).c,A,U,["visualizar_financeiro"])).allowed,false);
-  assert.equal((await authorizeTeacherManage(client(context("secretaria")).c,A,U)).allowed,true);
-  assert.equal((await authorizePedagogicalManage(client(context("secretaria")).c,A,U)).allowed,false);
+  assert.equal((await authorizePedagogicalManage(projectionClient("diretor").c,A,U)).allowed,true);
+  assert.equal((await authorizeEscolaAction(projectionClient("diretor").c,A,U,["visualizar_financeiro"])).allowed,false);
+  assert.equal((await authorizeTeacherManage(projectionClient("secretaria").c,A,U)).allowed,true);
+  assert.equal((await authorizePedagogicalManage(projectionClient("secretaria").c,A,U)).allowed,false);
 });
 test("global actors require explicit verified profile returned by SQL",async()=>{
   const global={...context(null,true),global_actor:true,profile_role:"super_admin"};

@@ -1,5 +1,12 @@
 -- Disposable fixture only, after identity_core.sql test has populated history.
 BEGIN;
+-- The preceding expiry/concurrency test deliberately leaves the synthetic
+-- teacher delegation expired. Establish this scenario's own delegation;
+-- transaction rollback preserves the earlier negative test and its history.
+UPDATE klasse_identity.delegations SET valid_until=clock_timestamp()+interval '1 hour'
+ WHERE membership_id=public.test_id(101) AND role_code='teacher' AND revoked_at IS NULL;
+SELECT public.test_assert((SELECT valid_until>clock_timestamp()+interval '10 minutes'
+ FROM klasse_identity.delegations WHERE membership_id=public.test_id(101) AND role_code='teacher' AND revoked_at IS NULL),'independent unexpired teaching delegation');
 INSERT INTO klasse_identity.domain_transition(school_id,domain,mode) VALUES(public.test_id(100),'identity_admin','read_only'),(public.test_id(100),'teaching_access','enforced') ON CONFLICT(school_id,domain) DO UPDATE SET mode=excluded.mode;
 UPDATE klasse_identity.membership_state SET state='active',legacy_blocked=false,session_valid_after='-infinity' WHERE membership_id=public.test_id(102);
 UPDATE public.escola_users SET papel='secretaria' WHERE id=public.test_id(102);

@@ -371,10 +371,12 @@ deny(*rpc("klasse_identity_assign_batch",service,batch,service))
 code,res=rpc("klasse_identity_assign_batch",at,batch)
 assert code==200 and res["authoritative"] is False and len(res["grants"])==2,(code,res)
 assert rpc("klasse_identity_assign_batch",at,batch)==(code,res)
+batch_revocations = []
 for grant in res["grants"]:
     revoke={**cmd,"p_action":"revoke","p_role":grant["role"],"p_assignment":grant["assignment_id"],"p_operation":uid(),"p_until":None}
     code,result=rpc("klasse_identity_change",at,revoke)
     assert code==200 and result==grant["assignment_id"],(code,result)
+    batch_revocations.append(revoke["p_operation"])
 print("PASS real JWT atomic grant batch, rollback, retry and canonical revocation")
 suspend={**cmd,"p_action":"suspend","p_role":None,"p_operation":uid(),"p_reason":"local synthetic suspension","p_until":None}
 code,res=rpc("klasse_identity_change",at,suspend)
@@ -420,7 +422,16 @@ print("PASS legacy revocation: signed JWT role/access helpers and dependent RLS 
 sql(f"delete from auth.sessions where user_id='{itarget}'")
 code,res=rpc("klasse_identity_preview",bt,other)
 assert code==403 and res.get("message")=="SESSION_REVOKED",(code,res)
-assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="4"
+# Assert every committed operation, not a stale pre-batch event count.
+expected_events = {cmd["p_operation"]:"assign",
+    **{g["operation_id"]:"assign" for g in batch["p_grants"]},
+    **{operation:"revoke" for operation in batch_revocations},
+    suspend["p_operation"]:"suspend",recover["p_operation"]:"reactivate",
+    new_grant["p_operation"]:"assign"}
+events = json.loads(sql(f"select coalesce(jsonb_agg(jsonb_build_object('operation',operation_id,'action',action,'actor',actor_id,'target',membership_id)), '[]'::jsonb) from klasse_identity.authority_events where school_id='{ia}'"))
+assert len(events)==len(expected_events)==8,events
+assert {e["operation"]:e["action"] for e in events}==expected_events,events
+assert all(e["actor"]==iactor and e["target"]==target_mem for e in events),events
 # Existing canonical service writer refuses to delete or rewrite a managed
 # membership before lifecycle cutover. No shadow grant is used as permission.
 legacy_manager_email=f"identity-legacy-{uuid.uuid4().hex[:12]}@example.invalid"
@@ -496,6 +507,7 @@ bm=sql(f"select id from public.escola_users where escola_id='{cb}' and user_id='
 sql(f"insert into klasse_identity.membership_state(membership_id,state) values('{cm}','active'),('{tm}','active'),('{bm}','active'); insert into klasse_identity.domain_transition values('{ca}','enrollment','shadow'),('{ca}','teaching_access','enforced'),('{ca}','identity_admin','read_only'); insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{cm}','teacher',clock_timestamp()+interval '1 hour'); insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{tm}','secretary','school','{cu}','{uid()}'),('{cm}','director_general','school','{cu}','{uid()}')")
 sql("create table public.identity_test_composite_records(escola_id uuid,scope text); alter table public.identity_test_composite_records enable row level security; grant select on public.identity_test_composite_records to authenticated; create policy teaching on public.identity_test_composite_records for select to authenticated using(scope='teacher' and public.has_access_to_escola_fast(escola_id) and public.klasse_identity_legacy_role_allowed(escola_id,'teacher')); create policy secretariat on public.identity_test_composite_records for select to authenticated using(scope='secretary' and public.user_has_role_in_school(escola_id,ARRAY['professor','secretaria']));")
 sql(f"insert into public.identity_test_composite_records values('{ca}','teacher'),('{ca}','secretary'),('{cb}','teacher')")
+sql("NOTIFY pgrst,'reload schema'")
 ct,tt=login(ce,cpw),login(te,tpw2)
 grant={"p_school":ca,"p_target":tu,"p_action":"assign","p_role":"teacher","p_assignment":None,"p_operation":uid(),"p_reason":"Explicit synthetic teaching grant","p_until":sql("select (clock_timestamp()+interval '20 minutes')::text")}
 code,tid=rpc("klasse_identity_change",ct,grant)

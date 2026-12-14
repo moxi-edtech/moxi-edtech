@@ -42,7 +42,6 @@ cases.push(
 for (const [file, fragment] of [
   ['.github/workflows/financeiro-reaplicar-preco.yml','PGURL:'],
   ['apps/web/tests/unit/council-minutes.spec.ts','assert.doesNotMatch(route,'],
-  ['apps/web/tests/unit/setup-teacher-proposals.spec.ts','assert.doesNotMatch(preview,'],
 ]) {
   const exact = readFileSync(join(root,file),'utf8').split('\n').find(line=>line.includes(fragment)&&(line.includes('PGURL:')||line.includes('service_'+'role')));
   assert.ok(exact,file);
@@ -52,6 +51,21 @@ for (const [file, fragment] of [
     ['fixture outside approved file: '+file,'docs/unapproved-fixture.txt',exact,false],
   );
 }
+// The teacher-proposal test now spells the role with a character class,
+// so it no longer matches the secret scanner. Keep the historical exact
+// exception under positive AND negative test without reintroducing it in source.
+const teacherFixture = 'apps/web/tests/unit/setup-teacher-proposals.spec.ts';
+const oldTeacherAssertion = ' assert.doesNotMatch(preview,/service' + '_role|\\.insert\\(|\\.update\\(/);';
+const currentTeacherAssertion = readFileSync(join(root,teacherFixture),'utf8').split('\n')
+  .find(line=>line.includes('assert.doesNotMatch(preview,') && line.includes('service[_]role'));
+assert.ok(currentTeacherAssertion,teacherFixture);
+cases.push(
+  ['historical exact teacher assertion',teacherFixture,oldTeacherAssertion,true],
+  ['historical assertion plus credential',teacherFixture,oldTeacherAssertion+' ghp_'+'x'.repeat(36),false],
+  ['historical assertion outside approved file','docs/unapproved-fixture.txt',oldTeacherAssertion,false],
+  ['current escaped assertion',teacherFixture,currentTeacherAssertion,true],
+  ['current assertion plus credential',teacherFixture,currentTeacherAssertion+' ghp_'+'x'.repeat(36),false],
+);
 for (const [name, file, content, allowed] of cases) {
   test(name, () => {
     const dir = mkdtempSync(join(tmpdir(), 'klasse-secret-fixture-'));
