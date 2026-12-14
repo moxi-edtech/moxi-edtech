@@ -436,3 +436,44 @@ assert code==200 and res is True,(code,res)
 sql(f"delete from auth.sessions where user_id='{iactor}'")
 deny(*rpc("klasse_identity_admin_directory",at,{**directory,"p_portal":"admin"}))
 print("PASS signed JWT Identity Admin read-plane isolation, academic projection, opt-in, revocation")
+
+
+# Separate synthetic composite principal, real signed JWT. Do not reuse the
+# whole-membership suspension fixture: this command must leave the account live.
+ca,cb=uid(),uid()
+sql(f"insert into public.escolas(id,nome) values('{ca}','Composite A'),('{cb}','Composite B')")
+ce=f"composite-actor-{uid()}@example.invalid"
+te=f"composite-target-{uid()}@example.invalid"
+cu,cpw=create(ce,ca)
+tu,tpw2=create(te,ca)
+sql(f"update public.profiles set role='secretaria' where user_id in ('{cu}','{tu}'); insert into public.escola_users(escola_id,user_id,papel) values('{ca}','{cu}','secretaria'),('{ca}','{tu}','secretaria'),('{cb}','{tu}','professor')")
+cm=sql(f"select id from public.escola_users where escola_id='{ca}' and user_id='{cu}'")
+tm=sql(f"select id from public.escola_users where escola_id='{ca}' and user_id='{tu}'")
+bm=sql(f"select id from public.escola_users where escola_id='{cb}' and user_id='{tu}'")
+sql(f"insert into klasse_identity.membership_state(membership_id,state) values('{cm}','active'),('{tm}','active'),('{bm}','active'); insert into klasse_identity.domain_transition values('{ca}','enrollment','shadow'); insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{cm}','teacher',clock_timestamp()+interval '1 hour'); insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{tm}','secretary','school','{cu}','{uid()}')")
+sql("create table public.identity_test_composite_records(escola_id uuid,scope text); alter table public.identity_test_composite_records enable row level security; grant select on public.identity_test_composite_records to authenticated; create policy teaching on public.identity_test_composite_records for select to authenticated using(scope='teacher' and public.has_access_to_escola_fast(escola_id) and public.klasse_identity_legacy_role_allowed(escola_id,'teacher')); create policy secretariat on public.identity_test_composite_records for select to authenticated using(scope='secretary' and public.user_has_role_in_school(escola_id,ARRAY['professor','secretaria']));")
+sql(f"insert into public.identity_test_composite_records values('{ca}','teacher'),('{ca}','secretary'),('{cb}','teacher')")
+ct,tt=login(ce,cpw),login(te,tpw2)
+grant={"p_school":ca,"p_target":tu,"p_action":"assign","p_role":"teacher","p_assignment":None,"p_operation":uid(),"p_reason":"Explicit synthetic teaching grant","p_until":sql("select (clock_timestamp()+interval '20 minutes')::text")}
+code,tid=rpc("klasse_identity_change",ct,grant)
+assert code==200 and tid,(code,tid)
+def composite_rows(token):
+    code,rows=http("/rest/v1/identity_test_composite_records",token,method="GET")
+    assert code==200,(code,rows)
+    return {(r["escola_id"],r["scope"]) for r in rows}
+assert composite_rows(tt)=={(ca,"teacher"),(ca,"secretary"),(cb,"teacher")}
+revoke={**grant,"p_action":"revoke","p_assignment":tid,"p_operation":uid(),"p_until":None,"p_reason":"Suspend teaching function only"}
+deny(*rpc("klasse_identity_change",ct,{**revoke,"p_school":cb}))
+code,result=rpc("klasse_identity_change",ct,revoke)
+assert code==200 and result==tid,(code,result)
+assert rpc("klasse_identity_change",ct,revoke)==(code,result)
+assert composite_rows(tt)=={(ca,"secretary"),(cb,"teacher")}
+assert rpc("klasse_identity_legacy_role_allowed",tt,{"p_school":ca,"p_role":"teacher"})==(200,False)
+assert rpc("user_has_role_in_school",tt,{"p_escola_id":ca,"p_roles":["professor","secretaria"]})==(200,True)
+code,res=rpc("klasse_identity_preview",tt,{"p_school":ca,"p_capability":"enrollments.read"})
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+assert rpc("klasse_auth_session_live",tt,{})==(200,True)
+assert sql(f"select count(*) from public.escola_users where user_id='{tu}'")=="2"
+assert sql(f"select state from klasse_identity.membership_state where membership_id='{tm}'")=="active"
+assert sql(f"select count(*) from klasse_identity.authority_events where operation_id='{revoke['p_operation']}'")=="1"
+print("PASS selective teacher revocation with same signed JWT: secretary and other school preserved",flush=True)
