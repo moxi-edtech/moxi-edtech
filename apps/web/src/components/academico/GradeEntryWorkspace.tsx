@@ -3,7 +3,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useMemo, useRef, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
-import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
+import { GradeEntryGrid, calculateMT, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { DashboardHeader } from "@/components/layout/DashboardHeader"
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters"
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context"
@@ -270,6 +270,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
             const items=json.items as PautaDetalhadaRow[];
             const meta=json.meta;
             if(rows.length>50||items.some(r=>!r.matricula_id||!r.versions||typeof r.versions!=='object')||!meta?.codes||typeof meta.codes!=='object'||!Array.isArray(meta.componentes_ativos)||!meta.componentes_ativos.length||meta.componentes_ativos.some((k:string)=>!['MAC','NPP','NPT'].includes(k)||typeof meta.codes[k]!=='string')||typeof meta.read_only!=='boolean')throw new Error('Contrato da pauta inválido.');
+            for(const row of rows)row.mt1=row.is_isento?null:calculateMT(row,meta.peso_por_tipo,meta.componentes_ativos);
             baselines.current=new Map(rows.map((row,index)=>[row.id,{row:{...row},matriculaId:items[index].matricula_id!,versions:items[index].versions!}]));
             setCodes(meta.codes);setReadOnly(meta.read_only);setHasMore(json.has_more===true);
           }
@@ -303,7 +304,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
 
   const handleSaveBatch = async (rows: StudentGradeRow[]) => {
     setSaveError(null)
-    if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId) return
+    if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId) {if(pedagogical)throw new Error('Contexto da pauta indisponível.');return}
     if (academicMode !== "CURRENT") {
       throw new Error("Este ano letivo está disponível apenas para consulta.")
     }

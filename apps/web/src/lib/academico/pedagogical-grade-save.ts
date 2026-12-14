@@ -15,7 +15,7 @@ function isRevision(value:unknown):value is GradeRevision{
 export async function savePedagogicalGrades(
  fetcher:typeof fetch,scope:GradeScope,rows:StudentGradeRow[],codes:Partial<Record<Component,string>>,
  baselines:Map<string,GradeBaseline>,retries:Map<Component,GradeRetry>,isCurrent:()=>boolean,
- makeKey=()=>crypto.randomUUID(),
+ makeKey:()=>string=()=>crypto.randomUUID(),
 ){
  if(!isCurrent()||!Object.values(scope).every(Boolean)||rows.length>50||Object.keys(codes).length===0)throw new Error("Contexto da pauta indisponível.");
  // Validate the entire draft before the first component request.
@@ -34,14 +34,19 @@ export async function savePedagogicalGrades(
  });
  for(const {component,field,code,notes} of batches){
   if(!isCurrent())throw new Error("O contexto da pauta mudou.");
-  const body=JSON.stringify({...scope,tipo_avaliacao:code,is_isento:false,notas:notes});
+  const {escola_id,...academicScope}=scope;
+  const body=JSON.stringify({...academicScope,pedagogical_school_id:escola_id,tipo_avaliacao:code,is_isento:false,notas:notes});
   const pending=retries.get(component);
   if(pending&&pending.body!==body)throw new Error("Confirme a gravação anterior ao recarregar a pauta.");
   const key=pending?.key??makeKey();
   retries.set(component,{body,key});
   const response=await fetcher("/api/secretaria/notas",{method:"POST",headers:{"Content-Type":"application/json","idempotency-key":key},body});
   const json=await response.json().catch(()=>null);
-  if(!response.ok||json?.ok!==true||json?.data?.ok!==true)throw new Error(json?.error||"Gravação não confirmada.");
+  if(!response.ok||json?.ok!==true||json?.data?.ok!==true){
+   // A definitive validation/authorization response is not an ambiguous transport failure.
+   if([400,403,409,422].includes(response.status))retries.delete(component);
+   throw new Error(json?.error||"Gravação não confirmada.");
+  }
   const versions=json.data.versions as Record<string,unknown>|undefined;
   const confirmed=notes.map(n=>({n,version:versions?.[n.matricula_id]}));
   if(!isCurrent()||confirmed.some(({n,version})=>!isRevision(version)||version.valor!==n.valor||version.is_isento!==false))throw new Error("GRADE_REVISION_REQUIRED: confirme a gravação ao recarregar a pauta.");

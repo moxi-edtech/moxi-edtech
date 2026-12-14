@@ -887,6 +887,13 @@ BEGIN
  SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=actor AND eu.tenant_type='k12' AND eu.papel='diretor_pedagogico') INTO v_pedagogical;
  IF v_pedagogical THEN
   PERFORM klasse_private.pedagogical_grade_entry_context(p_escola_id,p_ano_letivo_id,p_turma_id,p_disciplina_id,p_turma_disciplina_id,p_trimestre,true);
+  -- Revalidate current pupil scope even on an idempotent replay.
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_notas) n WHERE NOT EXISTS(
+    SELECT 1 FROM public.matriculas m JOIN public.alunos al ON al.id=m.aluno_id AND al.escola_id=m.escola_id
+    WHERE m.escola_id=p_escola_id AND m.id=(n->>'matricula_id')::uuid AND m.aluno_id=(n->>'aluno_id')::uuid
+    AND m.turma_id=p_turma_id AND m.session_id=p_ano_letivo_id AND m.ativo AND al.deleted_at IS NULL
+    AND cc_security.allowed_aluno(p_escola_id,al.id) AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id)))
+  THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_ENROLLMENT_FORBIDDEN' USING ERRCODE='42501'; END IF;
  ELSE
  PERFORM 1 FROM public.turmas t
   JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo AND y.ativo IS TRUE

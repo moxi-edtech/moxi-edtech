@@ -15,7 +15,7 @@ import {
 
 const GradeRevision = z.object({id:z.string().uuid(),updated_at:z.string().datetime({offset:true}).nullable(),valor:z.number().finite().nullable(),is_isento:z.boolean().nullable()}).strict()
 const Body = z.object({
-  escola_id: z.string().uuid().optional(),
+  pedagogical_school_id: z.string().uuid().optional(),
   turma_id: z.string().uuid(),
   disciplina_id: z.string().uuid().optional(),
   turma_disciplina_id: z.string().uuid().optional(),
@@ -105,10 +105,10 @@ export async function POST(req: Request) {
 
     // Exact pedagogical authority; never inherit the unrelated class-management
     // permission or impersonate a professor. The RPC also checks the live role.
-    if(body.escola_id||body.notas.some(n=>n.expected!==undefined||n.matricula_id)){
+    if(body.pedagogical_school_id||body.notas.some(n=>n.expected!==undefined||n.matricula_id)){
       const pedagogical=await hasPedagogicalCapability(supabase,escolaId,'grades.write',user.id);
-      if(pedagogical||body.escola_id){
-        if(!pedagogical||body.escola_id!==escolaId)return NextResponse.json({ok:false,error:'Sem permissão para lançar notas.'},{status:403,headers:privateHeaders});
+      if(pedagogical||body.pedagogical_school_id){
+        if(!pedagogical||body.pedagogical_school_id!==escolaId)return NextResponse.json({ok:false,error:'Sem permissão para lançar notas.'},{status:403,headers:privateHeaders});
         if(historical||body.is_isento||!body.ano_letivo_id||idempotencyKey.length>256||body.notas.some(n=>!n.matricula_id||n.expected===undefined))
           return NextResponse.json({ok:false,error:'GRADE_REVISION_REQUIRED: confirme a pauta do ano activo.'},{status:409,headers:privateHeaders});
         const context=await resolveAcademicYearContext(supabase,{userId:user.id,requestedAcademicYearId:body.ano_letivo_id,operation:'WRITE'});
