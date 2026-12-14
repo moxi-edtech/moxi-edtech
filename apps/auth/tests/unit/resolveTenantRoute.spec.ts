@@ -67,3 +67,8 @@ test("account switch rejects stale role and school return URLs", () => {
   assert.equal(resolveTenantReturnTarget("/escola/school-a/operacoes/professores",base,t),base+"/escola/school-a/operacoes/professores");
   assert.equal(resolveTenantReturnTarget("/escola/colegio-a/admin/dashboard",base,{...t,role:"diretor_pedagogico"}),base+"/escola/colegio-a/admin/dashboard");
 });
+
+test("legacy composite secretary lands on the existing operations portal", () => {
+  const t = {tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12" as const,role:"admin_secretaria"};
+  assert.equal(resolveTenantRoute(t).path,"/escola/colegio-a/operacoes/dashboard");
+});

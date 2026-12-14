@@ -42,12 +42,11 @@ export async function GET(request: Request) {
 
   const cookieHeader = request.headers.get("cookie") ?? "";
   const cookieNames = Array.from(
-    new Set(
+    new Set(["klasse_ctx", ...(
       cookieHeader
         .split(";")
         .map((part) => part.trim().split("=")[0]?.trim())
-        .filter(Boolean) as string[]
-    )
+        .filter(Boolean) as string[])])
   );
 
   const domain =

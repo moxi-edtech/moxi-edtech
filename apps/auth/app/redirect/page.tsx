@@ -425,7 +425,7 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
   if (tenants.length === 0 && globalRole) {
     const productBase = bases.k12;
     const preferred = normalizeRedirectTarget(params.redirect, productBase);
-    const destination = preferred && !isResolverTarget(preferred)
+    const destination = preferred && /^\/super-admin(?:\/|$)/.test(new URL(preferred).pathname)
       ? preferred
       : `${productBase.replace(/\/$/, "")}/super-admin`;
 
