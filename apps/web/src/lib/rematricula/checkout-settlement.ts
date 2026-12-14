@@ -32,19 +32,24 @@ export function inspectSettledRematriculaCheckout(order: CheckoutOrder, rows: Ch
   let total = 0;
   for (const row of rows) {
     const meta = row.meta;
-    const index = Number(meta?.batch_index);
+    const rawIndex = meta?.batch_index;
+    const index = typeof rawIndex === "number" || (typeof rawIndex === "string" && /^(0|[1-9]\d*)$/.test(rawIndex)) ? Number(rawIndex) : NaN;
     const amount = money(row.valor_pago);
     if (!row.id || ids.has(row.id) || !meta || meta.batch_idempotency_key !== batchKey ||
       meta.batch_fingerprint !== terminal.meta?.batch_fingerprint ||
       (meta.pedido_id !== order.id && meta.servico_pedido_id !== order.id) ||
+      (meta.pedido_id != null && meta.pedido_id !== order.id) ||
+      (meta.servico_pedido_id != null && meta.servico_pedido_id !== order.id) ||
       !Number.isInteger(index) || index < 0 || index >= items.length || indices.has(index) ||
       row.status !== "settled" || !row.settled_at || !row.created_by || !row.settled_by ||
       (row.metodo !== "cash" && row.created_by === row.settled_by) ||
       !Number.isFinite(amount) || amount <= 0 || amount !== money(items[index]?.preco) ||
+      !["mensalidade", "servico"].includes(items[index]?.tipo) ||
       (items[index]?.tipo === "mensalidade" ? row.mensalidade_id !== items[index]?.id : row.mensalidade_id !== null)) return fail;
     indices.add(index);
     ids.add(row.id);
     total += amount;
+    if (!Number.isSafeInteger(total)) return fail;
   }
   if (total <= 0 || total !== money(order.valor_cobrado) || Number(terminal.meta?.batch_index) !== items.length - 1) return fail;
   return { ready: true as const, terminalId: terminal.id };

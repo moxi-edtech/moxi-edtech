@@ -991,8 +991,13 @@ export async function POST(request: Request) {
       });
       paymentJson = await paymentResponse.json().catch(() => null);
       if (!paymentResponse.ok || !paymentJson?.ok) {
-        await (supabase as any).from("servico_pedidos").update({ status: "canceled", reason_code: "PAYMENT_FAILED", reason_detail: paymentJson?.error || "Falha no pagamento" }).eq("id", pedido.id).eq("escola_id", escolaId);
-        return NextResponse.json({ ok: false, error: paymentJson?.error || "Falha ao registar o pagamento.", code: "PAYMENT_REQUIRED" }, { status: 400 });
+        // The internal HTTP response can be lost after the canonical batch commits.
+        // Never cancel a segmented order or permit another charge based on HTTP alone.
+        await (supabase as any).from("servico_pedidos").update({
+          reason_code: "PAYMENT_RESULT_UNKNOWN",
+          reason_detail: "Confirme o estado do pedido original antes de qualquer nova cobrança.",
+        }).eq("id", pedido.id).eq("escola_id", escolaId).eq("status", "pending_payment");
+        return NextResponse.json({ ok: false, status: "pending", error: "Não foi possível confirmar o resultado do pagamento. Retome o pedido original, sem nova cobrança.", code: "PAYMENT_IN_PROGRESS", pedido_id: pedido.id }, { status: 202 });
       }
 
       // The canonical checkout is the only writer. Every item must be
