@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { getUserTenants } from "@/lib/getUserTenants";
 import { logAuthEvent } from "@/lib/auth-log";
-import { resolveTenantRoute } from "@/lib/resolveTenantRoute";
+import { resolveTenantRoute, resolveTenantReturnTarget } from "@/lib/resolveTenantRoute";
 import { createSessionHandoffPayload, shouldUseSessionHandoff } from "@/lib/sessionHandoff";
 import {
   getTenantContextCookieForUser,
@@ -364,7 +364,7 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
       role: cachedContext.role,
     });
     const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-    const preferred = normalizeRedirectTarget(params.redirect, productBase);
+    const preferred = resolveTenantReturnTarget(params.redirect, productBase, cachedTenant);
     const destination = preferred && !isResolverTarget(preferred)
       ? preferred
       : `${productBase.replace(/\/$/, "")}${destinationConfig.path}`;
@@ -462,7 +462,7 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
       const preferredDestinationConfig = resolveTenantRoute(preferredTenant);
       const preferredProductBase =
         preferredDestinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-      const preferred = normalizeRedirectTarget(params.redirect, preferredProductBase);
+      const preferred = resolveTenantReturnTarget(params.redirect, preferredProductBase, preferredTenant);
       const destination = preferred && !isResolverTarget(preferred)
           ? preferred
           : `${preferredProductBase.replace(/\/$/, "")}${preferredDestinationConfig.path}`;
@@ -492,7 +492,7 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
   const destinationConfig = resolveTenantRoute(selected);
 
   const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-  const preferred = normalizeRedirectTarget(params.redirect, productBase);
+  const preferred = resolveTenantReturnTarget(params.redirect, productBase, selected);
   const destination = preferred && !isResolverTarget(preferred)
     ? preferred
     : `${productBase.replace(/\/$/, "")}${destinationConfig.path}`;
