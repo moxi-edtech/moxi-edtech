@@ -1,21 +1,78 @@
-/** Until the official period/annual rendering contract is certified, never
- * emit a recalculated official document for a migrated offering via a legacy reader.
- * Existing legacy offerings and previously stored PDFs are unaffected.
- */
+import { z } from "zod"
+
+const termRowSchema = z.object({
+  matricula_id: z.string().uuid(),
+  turma_disciplina_id: z.string().uuid(),
+  trimestre: z.number().int().min(1).max(3),
+  mac: z.number().finite().nullable(),
+  npt: z.number().finite().nullable(),
+  mt: z.number().finite().nullable(),
+  mfd_percurso: z.number().finite().nullable(),
+})
+export type RaaDocumentTerm = z.infer<typeof termRowSchema>
+export const raaDocumentKey = (enrollment: string, offering: string, term: number) =>
+  enrollment + ":" + offering + ":" + term
+
+/** Read exact, frozen offering identities under the caller's RLS. Never
+ * treat failure or a missing requested offering as a legacy configuration. */
+export async function readMarkedDocumentOffers(
+  supabase: any, escolaId: string, turmaId: string, offeringId?: string,
+): Promise<Set<string>> {
+  const marked = new Set<string>()
+  for (let offset = 0; ; offset += 250) {
+    let query = supabase.from("turma_disciplinas").select("id,avaliacao_modelo_snapshot")
+      .eq("escola_id", escolaId).eq("turma_id", turmaId)
+    if (offeringId) query = query.eq("id", offeringId)
+    const { data, error } = await query.order("id", { ascending: true }).range(offset, offset + 249)
+    if (error) throw new Error("Não foi possível validar o modelo curricular da pauta.")
+    if (offset === 0 && offeringId && (data?.length ?? 0) !== 1) throw new Error("Oferta curricular não encontrada ou fora do escopo.")
+    for (const row of data ?? []) {
+      if (row.avaliacao_modelo_snapshot?.formula?.raa_106_26_periods !== undefined) marked.add(row.id)
+    }
+    if ((data?.length ?? 0) < 250) return marked
+    if (offset >= 9750) throw new Error("Oferta curricular excede o limite seguro de emissão.")
+  }
+}
+
+/** All three terms come from one fresh SQL statement per batch. The RPC is
+ * invoker-only and checks exact tenant, cohort, offering and enrollment.
+ * Explicitly reject truncation, duplicated rows and unexpected identities. */
+export async function loadMarkedDocumentRows(
+  supabase: any, escolaId: string, turmaId: string,
+  offerings: readonly string[], enrollments: readonly string[],
+): Promise<Map<string, RaaDocumentTerm>> {
+  const result = new Map<string, RaaDocumentTerm>()
+  if (new Set(offerings).size !== offerings.length || new Set(enrollments).size !== enrollments.length)
+    throw new Error("RAA_DOCUMENT_SCOPE_DUPLICATE")
+  if (!offerings.length || !enrollments.length) return result
+  for (let i = 0; i < offerings.length; i += 8) {
+    const offerBatch = offerings.slice(i, i + 8)
+    for (let j = 0; j < enrollments.length; j += 25) {
+      const enrollmentBatch = enrollments.slice(j, j + 25)
+      const { data, error } = await supabase.rpc("raa_document_period_rows_v1", {
+        p_escola_id: escolaId, p_turma_id: turmaId,
+        p_offerings: offerBatch, p_matriculas: enrollmentBatch,
+      })
+      if (error) throw new Error("RAA_DOCUMENT_FRESH_READ_FAILED: " + (error.message ?? ""))
+      const rows = z.array(termRowSchema).parse(data)
+      if (rows.length !== offerBatch.length * enrollmentBatch.length * 3)
+        throw new Error("RAA_DOCUMENT_SCOPE_INCOMPLETE")
+      for (const row of rows) {
+        const key = raaDocumentKey(row.matricula_id, row.turma_disciplina_id, row.trimestre)
+        if (!offerBatch.includes(row.turma_disciplina_id) || !enrollmentBatch.includes(row.matricula_id) || result.has(key))
+          throw new Error("RAA_DOCUMENT_SCOPE_MISMATCH")
+        result.set(key, row)
+      }
+    }
+  }
+  return result
+}
+
+/** Only retained for annual/other official readers not yet reconciled with
+ * the subject-specific exam result contract. Never issue guessed MFDs. */
 export async function assertLegacyDocumentContract(
   supabase: any, escolaId: string, turmaId: string, offeringId?: string,
 ): Promise<void> {
-  let query = supabase.from("turma_disciplinas").select("id,avaliacao_modelo_snapshot")
-    .eq("escola_id", escolaId).eq("turma_id", turmaId)
-  if (offeringId) query = query.eq("id", offeringId)
-  for (let offset = 0; ; offset += 250) {
-    const { data, error } = await query.order("id", { ascending: true }).range(offset, offset + 249)
-    if (error) throw new Error("Não foi possível validar o modelo curricular da pauta.")
-    if ((data ?? []).some((row: any) => row.avaliacao_modelo_snapshot?.formula?.raa_106_26_periods !== undefined)) {
-      throw new Error("RAA_DOCUMENT_CONTRACT_PENDING: emissão oficial aguarda validação do contrato trimestral.")
-    }
-    if (offset === 0 && offeringId && (data?.length ?? 0) !== 1) throw new Error("Oferta curricular não encontrada ou fora do escopo.")
-    if ((data?.length ?? 0) < 250) return
-    if (offset >= 9750) throw new Error("Oferta curricular excede o limite seguro de emissão.")
-  }
+  if ((await readMarkedDocumentOffers(supabase, escolaId, turmaId, offeringId)).size)
+    throw new Error("RAA_DOCUMENT_CONTRACT_PENDING: emissão oficial aguarda validação do contrato trimestral.")
 }

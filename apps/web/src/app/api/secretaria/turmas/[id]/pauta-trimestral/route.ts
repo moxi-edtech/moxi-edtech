@@ -1,4 +1,5 @@
-import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
+import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
+import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -124,7 +125,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: 'Período não ativo para esta disciplina' }, { status: 400 })
     }
 
-    await assertLegacyDocumentContract(supabase, escolaId, turmaId, turmaDisciplina.id)
+    const marked = (await readMarkedDocumentOffers(supabase, escolaId, turmaId, turmaDisciplina.id)).has(turmaDisciplina.id)
     const modelo = await resolveModeloAvaliacao({
       supabase,
       escolaId,
@@ -164,7 +165,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
 
     const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
-    const matriculaIds = matriculaRows.map((row: any) => row.id)
+    if (marked && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
+    const selections = marked ? await loadDocumentCurricularSelections(supabase, escolaId, matriculaRows.map((row:any)=>row.id)) : new Map()
+    const eligibleRows = marked ? matriculaRows.filter((row:any)=>documentSubjectEligible(selections,row.id,parsed.data.disciplinaId)) : matriculaRows
+    const matriculaIds = eligibleRows.map((row: any) => row.id)
+    const freshRows = await loadMarkedDocumentRows(supabase, escolaId, turmaId, marked ? [turmaDisciplina.id] : [], matriculaIds)
 
     const notasPorMatricula = new Map<
       string,
@@ -176,7 +181,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     >()
 
-    if (matriculaIds.length > 0) {
+    if (!marked && matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
         .select('valor, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
@@ -293,7 +298,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         emissao: new Date().toLocaleString('pt-PT'),
         hash: crypto.randomUUID(),
       },
-      alunos: matriculaRows.map((row: any, index: number) => {
+      alunos: eligibleRows.map((row: any, index: number) => {
+        if (marked) {
+          const term = (n:number) => {
+            const fresh = freshRows.get(raaDocumentKey(row.id,turmaDisciplina.id,n))
+            if (!fresh) throw new Error('RAA_DOCUMENT_SCOPE_INCOMPLETE')
+            const selected = parsed.data.periodoNumero
+            return { mac: !selected || selected===n ? fresh.mac : null, npp:null, npt: !selected || selected===n ? fresh.npt : null, mt: !selected || selected===n ? fresh.mt : null }
+          }
+          const sexo = row?.alunos?.profiles?.sexo
+          return { id: row.alunos?.id, numero: row.numero_chamada ?? index+1, nome: row.alunos?.nome ?? 'Sem nome', genero: sexo==='F'||sexo==='f'?'F':'M', trim1:term(1), trim2:term(2), trim3:term(3), mfd: null, obs:'' }
+        }
         const stats = notasPorMatricula.get(row.id)
         const t = calcularNota(stats, usarTrimestres ? parsed.data.periodoNumero : 0)
         const generoRaw = row?.alunos?.profiles?.sexo ?? null

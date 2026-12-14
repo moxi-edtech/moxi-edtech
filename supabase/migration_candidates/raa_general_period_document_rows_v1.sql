@@ -46,7 +46,7 @@ REVOKE ALL ON FUNCTION internal.raa_general_final_score_v1(text,integer,numeric,
 
 CREATE FUNCTION public.raa_document_period_rows_v1(
  p_escola_id uuid,p_turma_id uuid,p_offerings uuid[],p_matriculas uuid[]
-) RETURNS TABLE(matricula_id uuid,turma_disciplina_id uuid,trimestre integer,mac numeric,npt numeric,mt numeric)
+) RETURNS TABLE(matricula_id uuid,turma_disciplina_id uuid,trimestre integer,mac numeric,npt numeric,mt numeric,mfd_percurso numeric)
  LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
 BEGIN
  IF NOT coalesce(internal.klasse_grade_staff(p_escola_id),false) THEN
@@ -97,7 +97,8 @@ BEGIN
    CASE WHEN NOT q.exempt THEN (q.s->'notes'->>'NPT')::numeric END,
    CASE WHEN q.exempt THEN NULL
     WHEN q.term=3 AND q.profile='exam_class' THEN CASE WHEN q.complete_terms=3 THEN round(q.year_score,0) END
-    ELSE (q.s->>'score')::numeric END
+    ELSE (q.s->>'score')::numeric END,
+   CASE WHEN q.profile='transition' AND q.complete_terms=3 THEN round(q.year_score,0) END
  FROM projected q ORDER BY q.enrollment,q.offering,q.term;
 END $$;
 -- Pure helpers contain no data access. Grant only execution needed for this

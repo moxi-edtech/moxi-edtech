@@ -1,3 +1,4 @@
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract";
 import { notaParaExtensoPTAO } from "@/lib/academico/extenso";
 import type { BoletimSnapshot as BoletimSnapshotType } from "@/templates/pdf/ministerio/BoletimBatchV1";
 import { clean, toNumber } from "./snapshotUtils";
@@ -14,6 +15,9 @@ export async function buildBoletimSnapshot(params: {
 }) {
   const { supabase, escolaId, turmaId, matriculaId, baseSnapshot, hashValidacao } = params;
 
+  // Batch snapshot includes an annual classification; do not issue a stale
+  // baseSnapshot for a marked contract until the official final reader is ready.
+  await assertLegacyDocumentContract(supabase, escolaId, turmaId);
   const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
     .select("id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo(nome))")

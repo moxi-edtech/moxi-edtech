@@ -9,6 +9,8 @@ on:
       - 'apps/web/src/lib/academico/avaliacao-utils.ts'
       - 'apps/web/tests/unit/raa-assessment-model-defaults.spec.ts'
       - 'apps/web/src/lib/pedagogico/raa-document-contract.ts'
+      - 'apps/web/tests/unit/raa-document-contract.spec.ts'
+      - 'apps/web/src/lib/documentos/boletimSnapshot.ts'
 permissions:
   contents: read
 jobs:
@@ -47,4 +49,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Period and grade completeness regressions
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/raa-assessment-model-defaults.spec.ts tests/unit/grade-completeness.spec.ts
+        run: node --test --import tsx tests/unit/raa-assessment-model-defaults.spec.ts tests/unit/grade-completeness.spec.ts tests/unit/raa-document-contract.spec.ts

@@ -8,7 +8,7 @@ BEGIN
  r:=internal.raa_general_period_summary_v1(f,1,'{"MAC":10}');
  IF r->>'score' IS NOT NULL OR r->>'missing'<>'1' THEN RAISE EXCEPTION 'RAA_INCOMPLETE_SCORE'; END IF;
  r:=internal.raa_general_period_summary_v1(f,3,'{"MAC":12,"NPT":20,"NPP":20}');
- IF r->>'score'<>'12' OR r->>'expected'<>'1' OR r->'notes' ? 'NPT' THEN RAISE EXCEPTION 'RAA_EXAM_COMPONENT_WRONG'; END IF;
+ IF (r->>'score')::numeric IS DISTINCT FROM 12 OR r->>'expected'<>'1' OR r->'notes' ? 'NPT' THEN RAISE EXCEPTION 'RAA_EXAM_COMPONENT_WRONG'; END IF;
  r:=internal.raa_general_period_summary_v1(f,2,'{"MAC":12,"PT":14,"NPT":null}');
  IF r->>'score'<>'13' THEN RAISE EXCEPTION 'RAA_ALIAS_WRONG'; END IF;
  BEGIN
