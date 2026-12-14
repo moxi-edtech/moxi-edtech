@@ -429,6 +429,13 @@ export default async function EscolaAdminDashboardData({
           ? 100
           : 0;
 
+    const academicCount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const academicCounts = {
+      alunos: academicCount(dashboardCounts.data?.alunos_ativos),
+      turmas: academicCount(dashboardCounts.data?.turmas_total),
+      professores: academicCount(dashboardCounts.data?.professores_total),
+      avaliacoes: academicCount(dashboardCounts.data?.avaliacoes_total),
+    };
     const stats: KpiStats = {
       alunos:      dashboardCounts.data?.alunos_ativos   ?? 0,
       turmas:      dashboardCounts.data?.turmas_total    ?? 0,
@@ -590,6 +597,7 @@ export default async function EscolaAdminDashboardData({
         loading={false}
         error={null}
         stats={stats}
+        academicCounts={academicCounts}
         pendingTurmasCount={pendingTurmasCount}
         operationalSnapshot={operationalSnapshot}
         notices={notices}

@@ -130,7 +130,9 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
             {canOpenFocus && (
               <button
                 type="button"
-                onClick={() => setAberto("foco")}
+                aria-haspopup="dialog"
+                aria-expanded={aberto === "foco"}
+                onClick={(event) => { counterTrigger.current = event.currentTarget; setAberto("foco"); }}
                 className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-emerald transition hover:bg-emerald-50"
               >
                 Foco da operação

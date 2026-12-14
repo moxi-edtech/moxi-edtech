@@ -129,6 +129,22 @@ jobs:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
           CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
         run: node apps/web/scripts/visual/institutional-access.mjs
+      - name: Compare Director-Geral and Director Pedagógico dashboard dialogs (synthetic)
+        timeout-minutes: 5
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          KLASSE_PEDAGOGICAL_VITE_CACHE_DIR: ${{ runner.temp }}/klasse-pedagogical-parity-vite
+        run: |
+          /tmp/klasse-visual/node_modules/.bin/vite --config apps/web/visual-harness/pedagogical-parity/vite.config.mjs --host 127.0.0.1 --port 4178 --strictPort > /tmp/klasse-pedagogical-dashboard.log 2>&1 &
+          fixture_pid=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -n 120 /tmp/klasse-pedagogical-dashboard.log; fi; kill "$fixture_pid" 2>/dev/null || true; exit "$status"' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4178/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4178/ >/dev/null || { tail -n 80 /tmp/klasse-pedagogical-dashboard.log; exit 1; }
+          curl --fail-with-body --silent --show-error http://127.0.0.1:4178/main.tsx -o /tmp/klasse-pedagogical-main-built.js
+          node apps/web/scripts/visual/pedagogical-dashboard-parity.mjs
       - name: Test editorial dashboard scenarios
         run: node --test --import tsx apps/web/tests/unit/aluno-dashboard-editorial.spec.ts
       - name: Test editorial grades and payment access

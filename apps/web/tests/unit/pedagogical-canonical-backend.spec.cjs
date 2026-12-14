@@ -249,11 +249,44 @@ test('the proposed institutional bundle covers every current academic dashboard 
   const a=parse({user_id:actor,school_id:school,membership_role:'diretor_pedagogico',portal:'operacoes',capabilities,approved_route_templates:[]},actor,school);
   assert.ok(a);
   const routes=loader()('lib/institutional-access/director-routes.ts');
-  for(const area of ['dashboard','alunos','turmas','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
+  for(const area of ['dashboard','alunos','turmas','classes','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
     assert.equal(routes.canAccessDirectorArea(a,area),true,area);
   const nav=routes.pedagogicalNavigation(a,school,actor,true);
   assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
   assert.equal(routes.directorRouteAlias('/operacoes/turmas?status=pendente','diretor_pedagogico'),'turmas');
+  const transitions=[["historicos","/operacoes/academico/reconciliacao-historica",["students.read","grades.read","classes.read"]],["finalistas","/operacoes/academico/reclassificacao-finalistas",["students.read","grades.read","classes.read"]],["pos-virada","/operacoes/academico/pendencias-pos-virada",["students.read","grades.read","classes.read"]],["virada","/admin/operacoes-academicas/wizard",["academic.close","grades.read","attendance.read"]],["declaracoes","/operacoes/documentos",["documents.academic.read"]],["exportacoes","/operacoes/exportacoes",["documents.academic.read"]]];
+  for (const [area,path,required] of transitions) {
+    const competent={...a,capabilities:[...new Set([...a.capabilities,...required])]};
+    const available=new Set([area]);
+    const visible=(who,areas)=>routes.pedagogicalNavigation(who,school,actor,true,areas)
+      .flatMap(group=>group.children??[]).some(child=>child.href==='/escola/'+school+path);
+    assert.equal(routes.directorRouteAlias(path,'diretor_pedagogico'),area);
+    assert.equal(routes.directorRouteAlias(path+'/extra','diretor_pedagogico'),null);
+    assert.equal(routes.directorRouteAlias(path,'diretor'),null);
+    assert.equal(routes.pedagogicalActiveHref(school,area),'/escola/'+school+path);
+    assert.equal(visible(competent,new Set()),false,area);
+    assert.equal(visible(competent,available),true,area);
+    for(const cap of required)assert.equal(visible({...competent,capabilities:competent.capabilities.filter(c=>c!==cap)},available),false,cap);
+  }
+  const offer='/operacoes/configuracoes/estrutura';
+  assert.equal(routes.directorRouteAlias(offer,'diretor_pedagogico'),'oferta');
+  assert.equal(routes.directorRouteAlias(offer+'/admin','diretor_pedagogico'),null);
+  assert.equal(routes.directorRouteAlias(offer,'diretor'),null);
+  assert.equal(routes.pedagogicalActiveHref(school,'oferta'),'/escola/'+school+offer);
+  const hasOffer=items=>items.flatMap(x=>x.children??[]).some(x=>x.href.endsWith(offer));
+  assert.equal(hasOffer(nav),false);
+  const installer={...a,capabilities:[...new Set([...a.capabilities,'classes.create','classes.edit'])]};
+  assert.equal(hasOffer(routes.pedagogicalNavigation(installer,school,actor,true,new Set(['oferta']))),true);
+  for(const cap of ['classes.read','classes.create','classes.edit','curriculum.read','curriculum.manage']){
+    const restricted={...installer,capabilities:installer.capabilities.filter(x=>x!==cap)};
+    assert.equal(hasOffer(routes.pedagogicalNavigation(restricted,school,actor,true,new Set(['oferta']))),false,cap);
+  }
+  assert.equal(routes.directorRouteAlias('/operacoes/classes','diretor_pedagogico'),'classes');
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/550e8400-e29b-41d4-a716-446655440000','diretor_pedagogico'),'classes');
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/not-a-uuid','diretor_pedagogico'),null);
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/550e8400-e29b-41d4-a716-446655440000/disciplinas','diretor_pedagogico'),null);
+  assert.equal(routes.pedagogicalActiveHref(school,'classes'),`/escola/${school}/operacoes/classes`);
+  assert.equal(routes.canAccessDirectorArea({...a,capabilities:a.capabilities.filter(c=>c!=='curriculum.read')},'classes'),false);
   assert.ok(nav.flatMap(x=>x.children??[]).some(x=>x.label==='Pendentes'&&x.href.endsWith('/operacoes/turmas?status=pendente')));
   const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
   for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])

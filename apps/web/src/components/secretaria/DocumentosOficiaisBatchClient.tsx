@@ -84,7 +84,7 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
   );
 }
 
-export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,embedded=false}:{schoolId?:string;academicOnly?:boolean;canIssue?:boolean;embedded?:boolean}={}) {
+export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;embedded?:boolean}={}) {
   const searchParams = useSearchParams();
   const pathname = usePathname() ?? "";
   const requestedAcademicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null;
@@ -105,7 +105,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [turmas, setTurmas] = useState<TurmaItem[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([]);
   const [periodoId, setPeriodoId] = useState<string>("");
-  const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">("trimestral");
+  const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">(declarationsOnly ? "boletim_trimestral" : "trimestral");
+  const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
   const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
   const [hidePendencias, setHidePendencias] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -174,7 +175,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   };
 
   useEffect(() => {
-    if (!escolaId) return;
+    if (!escolaId || downloadsOnly) return;
     const controller = new AbortController();
     setYearsLoading(true);
     setYearsError(null);
@@ -211,7 +212,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       })
       .finally(() => { if (!controller.signal.aborted) setYearsLoading(false); });
     return () => controller.abort();
-  }, [escolaId, requestedAcademicYearId]);
+  }, [escolaId, requestedAcademicYearId, downloadsOnly]);
 
   const loadTurmas = useCallback(async () => {
     const version = ++turmasFetchVersion.current;
@@ -264,20 +265,23 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (res.status === 503) throw new Error("Servidor ocupado. A tentar novamente…");
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
-        setJobs((json.items || []).filter((job:JobItem)=>!academicOnly || ["trimestral","anual","boletim_trimestral","certificado"].includes(job.tipo)));
+        setJobs((json.items || []).filter((job:JobItem)=>declarationsOnly ? job.tipo==="boletim_trimestral" : !academicOnly || ["trimestral","anual","boletim_trimestral","certificado"].includes(job.tipo)));
       } else {
         throw new Error(json?.error || "Falha ao carregar lotes");
       }
     } catch (e: any) {
+      setJobs([]);
       setJobsError(e?.message || "Falha ao carregar lotes");
     }
-  }, [escolaId,academicOnly]);
+  }, [escolaId,academicOnly,declarationsOnly]);
 
   useEffect(() => {
-    loadTurmas();
-    loadPeriodos();
+    if (!downloadsOnly) {
+      loadTurmas();
+      loadPeriodos();
+    }
     loadJobs();
-  }, [loadTurmas, loadPeriodos, loadJobs]);
+  }, [downloadsOnly, loadTurmas, loadPeriodos, loadJobs]);
 
   const latestJob = jobs[0] ?? null;
   const effectiveStatus = optimisticJob ?? (latestJob?.status === "PROCESSING" ? "RUNNING" : latestJob?.status === "SUCCESS" ? "DONE" : latestJob?.status === "FAILED" ? "FAILED" : "IDLE");
@@ -378,7 +382,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       setToast({ message: "Confirme o ano letivo e aguarde o carregamento das turmas.", type: "error" });
       return;
     }
-    if (tipo === "trimestral" && !periodoId) {
+    if (needsPeriod && !periodos.some(periodo => periodo.id === periodoId)) {
       setToast({ message: "Selecione o trimestre.", type: "error" });
       return;
     }
@@ -394,7 +398,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           turma_ids: Array.from(selected),
           tipo,
           ano_letivo_id: academicYearId,
-          periodo_letivo_id: tipo === "trimestral" ? periodoId : null,
+          periodo_letivo_id: needsPeriod ? periodoId : undefined,
         }),
       });
       const json = await res.json().catch(() => null);
@@ -529,6 +533,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
   return (
     <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-6`}>
+      {downloadsOnly ? <><h1 className="text-2xl font-bold text-klasse-green">Exportações académicas</h1>
+        {jobsError && <p role="alert">{jobsError}</p>}</> : <>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
@@ -558,6 +564,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             </select>
           </label>
           <select
+            disabled={declarationsOnly}
             value={tipo}
             onChange={(e) => setTipo(e.target.value as "trimestral" | "anual" | "boletim_trimestral" | "certificado")}
             className="bg-card border border-border rounded-xl px-4 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-klasse-green/20"
@@ -656,7 +663,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         <select
           value={periodoId}
           onChange={(e) => setPeriodoId(e.target.value)}
-          disabled={tipo !== "trimestral"}
+          disabled={!needsPeriod}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground disabled:opacity-50"
         >
           {periodos.map((p) => (
@@ -676,7 +683,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           onClick={() => setSelected(new Set(selectableTurmas.map((t) => t.id)))}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
         >
-          {isHistoricalYear ? "Selecionar turmas para certificados" : "Selecionar turmas prontas"}
+          {isHistoricalYear ? declarationsOnly ? "Turmas do ano seleccionado" : "Selecionar turmas para certificados" : "Selecionar turmas prontas"}
         </button>}
       </div>
 
@@ -747,7 +754,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isHistoricalYear ? (
+                      {isHistoricalYear && academicOnly ? <span>Consulta</span> : isHistoricalYear ? (
                         <>
                           <a href={`/api/secretaria/turmas/${encodeURIComponent(turma.id)}/alunos/pdf?mode=ano_letivo`}
                             className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold">
@@ -768,14 +775,14 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           <Eye className="h-3 w-3" /> Pendências
                         </button>
                       )}
-                      <button
+                      {!academicOnly && <button
                         type="button"
                         disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <NotebookPen className="h-3 w-3" /> Lançar notas
-                      </button>
-                      <button
+                      </button>}
+                      {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                         type="button"
                         onClick={() => handleDownloadRascunho(turma.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
@@ -788,7 +795,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
                         <ExternalLink className="h-3 w-3" /> Modelo
-                      </button>
+                      </button></>}
                       </>}
                     </div>
                   </td>
@@ -804,15 +811,16 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         </table>
       </div>
 
+      </>}
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-foreground mb-3">{labels.history}</h2>
-        {isHistoricalYear && <p className="mb-3 text-xs text-muted-foreground">Lotes recentes da escola, não filtrados pelo ano letivo selecionado. Para a lista histórica de uma turma, use a ação própria acima.</p>}
+        <h2 className="text-sm font-bold text-foreground mb-3">{downloadsOnly ? "Lotes recentes" : labels.history}</h2>
+        {!downloadsOnly && isHistoricalYear && <p className="mb-3 text-xs text-muted-foreground">Lotes recentes da escola, não filtrados pelo ano letivo selecionado. Para a lista histórica de uma turma, use a ação própria acima.</p>}
         <div className="space-y-2">
           {jobs.map((job) => (
-            <div key={job.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3 text-xs">
+            <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-xs">
               <div>
                 <p className="font-semibold text-foreground">
-                  {job.tipo === "trimestral" ? "Trimestral" : "Anual"} • {new Date(job.created_at).toLocaleString("pt-PT")}
+                  {job.tipo === "boletim_trimestral" ? "Declaração com notas" : job.tipo === "certificado" ? "Certificado" : job.tipo === "trimestral" ? "Trimestral" : "Anual"} • {new Date(job.created_at).toLocaleString("pt-PT")}
                 </p>
                 <p className="text-muted-foreground">
                   Processadas {job.processed}/{job.total_turmas} • Sucesso {job.success_count} • Falhas {job.failed_count}
@@ -907,7 +915,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               Atualizar pendências
             </button>
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              {!academicOnly && <button
                 type="button"
                 onClick={() => {
                   if (!activeTurma) return;
@@ -917,8 +925,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Lançar notas
-              </button>
-              <button
+              </button>}
+              {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                 type="button"
                 onClick={() => activeTurma && handleDownloadRascunho(activeTurma.id)}
                 className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
@@ -931,7 +939,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Baixar modelo
-              </button>
+              </button></>}
             </div>
           </div>
         }
@@ -960,9 +968,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
-                            <button
+                            {!academicOnly && <button
                               type="button"
-                              disabled={academicOnly}
                               onClick={() => {
                                 if (academicOnly || !activeTurma) return;
                                 setPendenciasModalOpen(false);
@@ -971,7 +978,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                               className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-muted-foreground"
                             >
                               <NotebookPen className="h-3 w-3" /> Lançar notas
-                            </button>
+                            </button>}
                             {pendenciaTipo.status === "SEM_AVALIACAO" ? (
                               <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">
                                 Sem avaliação

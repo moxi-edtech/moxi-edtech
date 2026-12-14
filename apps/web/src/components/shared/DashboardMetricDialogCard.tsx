@@ -12,7 +12,7 @@ export function DashboardMetricDialogCard({label,value,icon,description,href,sco
  const [open,setOpen]=useState(false);
  const available=typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
  return <>
-  <OperationalMetricCard label={label} value={available?value:null} icon={icon} description={description} onClick={()=>setOpen(true)} dialogOpen={open}/>
+  <OperationalMetricCard label={label} value={available?value:null} icon={icon} description={description} onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}} dialogOpen={open}/>
   <PortalSheet open={open} onClose={()=>setOpen(false)} title={label} description={scopeLabel} size="compact">
    <p className="text-3xl font-semibold tabular-nums text-primary">{available?value.toLocaleString("pt-AO"):"—"}</p>
    <p className="text-sm text-muted-foreground">{available?(description??"Total apresentado no painel da escola."):"Dados indisponíveis. Actualize o painel para tentar novamente."}</p>

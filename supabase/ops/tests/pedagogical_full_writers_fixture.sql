@@ -1,8 +1,12 @@
 -- Disposable PG17 only. Session and polo doubles are explicit; not GoTrue/JWT proof.
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.school',true),'')::uuid $$;
 CREATE SCHEMA cc_security;
-CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $2<>'80000000-0000-4000-8000-000000000003'::uuid $$;
+CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('test.preferences_full_classes',true),'false')='true' OR $2<>'80000000-0000-4000-8000-000000000003'::uuid $$;
 GRANT USAGE ON SCHEMA cc_security TO authenticated;
+-- School-wide preferences are checked against all active poles, even empty ones.
+CREATE FUNCTION cc_security.is_enforced(uuid) RETURNS boolean LANGUAGE sql STABLE AS $preferences_scope$ SELECT coalesce(current_setting('test.preferences_polo_enforced',true),'false')='true' $preferences_scope$;
+CREATE TABLE public.escola_polos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ativo boolean NOT NULL);
+CREATE TABLE public.escola_user_polos(escola_id uuid NOT NULL,polo_id uuid NOT NULL,user_id uuid NOT NULL);
 ALTER TABLE public.anos_letivos ADD COLUMN ano integer DEFAULT 2026,ADD COLUMN arquivado_em timestamptz;
 ALTER TABLE public.turmas ADD COLUMN ano_letivo integer DEFAULT 2026,ADD COLUMN status_validacao text DEFAULT 'ativo',ADD COLUMN status_fecho text DEFAULT 'ABERTO';
 ALTER TABLE auth.users ADD COLUMN banned_until timestamptz;

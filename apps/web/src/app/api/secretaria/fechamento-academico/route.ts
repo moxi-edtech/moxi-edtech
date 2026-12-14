@@ -1,3 +1,4 @@
+import { readTransitionYears } from "@/lib/institutional-access/academic-transition.server";
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -174,6 +175,13 @@ export async function POST(req: Request) {
     });
 
     if (access.pedagogical) {
+      if (payload.data.acao === "fechar_ano") {
+        if (!payload.data.motivo?.trim()) return NextResponse.json({ok:false,error:"Indique o motivo do fecho anual."},{status:400});
+        const years = await readTransitionYears(supabase, escolaId, false);
+        if (!years?.expired || years.current.id !== payload.data.ano_letivo_id || payload.data.periodo_letivo_id) {
+          return NextResponse.json({ok:false,error:"O fecho anual exige o ano activo terminado e sem trimestre seleccionado."},{status:409});
+        }
+      }
       assertTrustedClosureRequest({
         async:payload.data.executar_assincrono, enrollmentCount:payload.data.matricula_ids?.length ?? 0,
         criticalOverride:payload.data.permitir_excecao_critica, reopenedOverride:payload.data.permitir_reaberto_override,

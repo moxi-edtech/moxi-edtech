@@ -12,13 +12,21 @@ from pedagogical_artifact_boundary_fixture import sql as boundary_sql
 (tmp/'boundary.sql').write_text(boundary_sql(root))
 polo=(root/'supabase/migrations/20271022142000_cc003_canonical_polo_rls.sql').read_text()
 setup="""CREATE OR REPLACE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND role IN ('super_admin','global_admin')) $$;
-CREATE TABLE public.escola_polos(id uuid,escola_id uuid,ativo boolean);
-CREATE TABLE public.escola_user_polos(escola_id uuid,user_id uuid,polo_id uuid);
+-- The full-writers fixture owns the two shared tables; its test transaction rolled back.
+-- Require that baseline instead of recreating tables or masking drift with IF NOT EXISTS.
+DO $archive_polo_fixture$ BEGIN
+ IF to_regclass('public.escola_polos') IS NULL OR to_regclass('public.escola_user_polos') IS NULL THEN
+  RAISE EXCEPTION 'ARCHIVE_SHARED_POLO_FIXTURE_MISSING';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.escola_polos) OR EXISTS(SELECT 1 FROM public.escola_user_polos) THEN
+  RAISE EXCEPTION 'ARCHIVE_SHARED_POLO_FIXTURE_NOT_EMPTY';
+ END IF;
+END $archive_polo_fixture$;
 CREATE TABLE public.escola_turma_polos(escola_id uuid,turma_id uuid,ano_letivo integer,polo_id uuid);
 CREATE TABLE cc_security.enforced_schools(escola_id uuid,enabled boolean);
 INSERT INTO cc_security.enforced_schools VALUES('00000000-0000-4000-8000-000000000001',true);
-INSERT INTO public.escola_polos VALUES('f8670000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000001',true);
-INSERT INTO public.escola_user_polos VALUES('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009','f8670000-0000-4000-8000-000000000080');
+INSERT INTO public.escola_polos(id,escola_id,ativo) VALUES('f8670000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000001',true);
+INSERT INTO public.escola_user_polos(escola_id,user_id,polo_id) VALUES('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009','f8670000-0000-4000-8000-000000000080');
 INSERT INTO public.escola_turma_polos SELECT escola_id,id,ano_letivo,'f8670000-0000-4000-8000-000000000080'::uuid FROM public.turmas WHERE escola_id='00000000-0000-4000-8000-000000000001';
 """
 (tmp/'polo.sql').write_text(setup+polo[polo.index('CREATE OR REPLACE FUNCTION cc_security.is_school_admin'):polo.index('REVOKE ALL ON FUNCTION cc_security.is_school_admin')])

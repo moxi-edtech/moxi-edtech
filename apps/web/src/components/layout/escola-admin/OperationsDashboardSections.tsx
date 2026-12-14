@@ -16,3 +16,15 @@ export function OperationsDashboardOverview({title,description,children}:{title:
     {children}
   </section>;
 }
+
+/** Shared academic flow after the daily counters. Slots contain only data and
+ * actions the caller is already authorized to supply. Finance belongs outside. */
+export function OperationsDashboardAcademicSections({progress,quickActions,metrics}:{
+  progress?:ReactNode;quickActions?:ReactNode;metrics:ReactNode;
+}){
+  return <>
+    {progress}
+    {quickActions}
+    <OperationsDashboardOverview title="Visão geral académica">{metrics}</OperationsDashboardOverview>
+  </>;
+}

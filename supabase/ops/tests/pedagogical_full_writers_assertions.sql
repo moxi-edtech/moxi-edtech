@@ -5,6 +5,11 @@ INSERT INTO public.profiles(user_id,role) VALUES('10000000-0000-4000-8000-000000
 INSERT INTO public.escola_users VALUES('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009','k12','diretor_pedagogico');
 INSERT INTO auth.sessions(id,user_id) VALUES('10000000-0000-4000-8000-000000000099','10000000-0000-4000-8000-000000000009');
 INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('00000000-0000-4000-8000-000000000001',true);
+INSERT INTO public.escola_polos VALUES
+ ('90000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',true),
+ ('90000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',true);
+INSERT INTO public.escola_user_polos VALUES
+ ('00000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009');
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',true),set_config('test.sid','10000000-0000-4000-8000-000000000099',true),set_config('test.school','00000000-0000-4000-8000-000000000001',true);
 DO $test$
@@ -33,9 +38,28 @@ BEGIN
  BEGIN PERFORM public.provas_destinatarios(b,r.id,r.versao,'turmas',ARRAY[]::uuid[],NULL,0,5); RAISE EXCEPTION 'foreign school distribution'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  j:=public.klasse_save_academic_preferences_v1(a,'POR_AULA',75,'SIMPLIFICADO','{"componentes":[{"code":"MAC","peso":100,"ativo":true}]}',NULL,NULL,NULL);
  IF j->>'ok'<>'true' OR (j->>'frequencia_min_percent')::integer<>75 THEN RAISE EXCEPTION 'preferences failed'; END IF;
+ PERFORM set_config('test.preferences_polo_enforced','true',true);
+ BEGIN PERFORM public.klasse_save_academic_preferences_v1(a,'POR_AULA',80,'SIMPLIFICADO','{"componentes":[{"code":"MAC","peso":100,"ativo":true}]}',NULL,NULL,NULL); RAISE EXCEPTION 'partial-polo preferences accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('test.preferences_polo_enforced','false',true);
  BEGIN PERFORM public.klasse_save_academic_preferences_v1(a,'POR_AULA',101,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'invalid preferences accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.klasse_save_academic_preferences_v1(b,'POR_AULA',75,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'foreign preferences'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $test$;
+RESET ROLE;
+INSERT INTO public.escola_user_polos VALUES
+ ('00000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000009');
+-- Even with a stale legacy administrator link, the exact DP must use its own gate.
+INSERT INTO public.escola_administradores VALUES
+ ('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000009');
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; j jsonb; BEGIN
+ PERFORM set_config('test.preferences_polo_enforced','true',true);
+ BEGIN PERFORM public.klasse_save_academic_preferences_v1(a,'POR_AULA',80,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'partial active classes accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('test.preferences_full_classes','true',true);
+ j:=public.klasse_save_academic_preferences_v1(a,'POR_AULA',80,'SIMPLIFICADO','{"componentes":[{"code":"MAC","peso":100,"ativo":true}]}',NULL,NULL,NULL);
+ IF (j->>'frequencia_min_percent')::integer IS DISTINCT FROM 80 THEN RAISE EXCEPTION 'full scope write denied'; END IF;
+ PERFORM set_config('test.preferences_full_classes','false',true);
+ PERFORM set_config('test.preferences_polo_enforced','false',true);
+END $$;
 RESET ROLE;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.fixture_full_writer_baseline b JOIN pg_proc p ON p.oid=b.oid WHERE (b.proowner,b.proacl,b.prosecdef,b.pronargdefaults) IS DISTINCT FROM (p.proowner,p.proacl,p.prosecdef,p.pronargdefaults)) THEN RAISE EXCEPTION 'legacy owner/ACL/security/default drift'; END IF;
@@ -49,7 +73,10 @@ END $$;
 RESET ROLE;
 UPDATE klasse_presence_private.institutional_staff_rollout SET enabled=false;
 SET LOCAL ROLE authenticated;
-DO $$ BEGIN IF public.klasse_institutional_membership_authority('00000000-0000-4000-8000-000000000001') IS NOT NULL THEN RAISE EXCEPTION 'disabled rollout'; END IF; END $$;
+DO $$ BEGIN
+ IF public.klasse_institutional_membership_authority('00000000-0000-4000-8000-000000000001') IS NOT NULL THEN RAISE EXCEPTION 'disabled rollout'; END IF;
+ BEGIN PERFORM public.klasse_save_academic_preferences_v1('00000000-0000-4000-8000-000000000001','POR_AULA',75,'SIMPLIFICADO','{"componentes":[]}',NULL,NULL,NULL); RAISE EXCEPTION 'disabled DP used legacy administrator link'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
 RESET ROLE;
 UPDATE klasse_presence_private.institutional_staff_rollout SET enabled=true;
 DELETE FROM auth.sessions WHERE user_id='10000000-0000-4000-8000-000000000009';

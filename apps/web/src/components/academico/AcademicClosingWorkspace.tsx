@@ -67,7 +67,7 @@ const mapEstadoToStep = (estado?: string | null): JobStep => {
   return "PENDING";
 };
 
-export default function AcademicClosingWorkspace(props:{schoolId?:string;embedded?:boolean;academicOnly?:boolean}={}) {
+export default function AcademicClosingWorkspace(props:{schoolId?:string;embedded?:boolean;academicOnly?:boolean;annualOnly?:boolean}={}) {
   return (
     <Suspense fallback={
       <div className="bg-card rounded-xl shadow-sm border border-border p-12 text-center max-w-4xl mx-auto">
@@ -80,10 +80,10 @@ export default function AcademicClosingWorkspace(props:{schoolId?:string;embedde
   );
 }
 
-function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}:{schoolId?:string;embedded?:boolean;academicOnly?:boolean}) {
+function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,annualOnly=false}:{schoolId?:string;embedded?:boolean;academicOnly?:boolean;annualOnly?:boolean}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [acao, setAcao] = useState<"fechar_trimestre" | "fechar_ano">("fechar_trimestre");
+  const [acao, setAcao] = useState<"fechar_trimestre" | "fechar_ano">(annualOnly ? "fechar_ano" : "fechar_trimestre");
   const [anoLetivoId, setAnoLetivoId] = useState("");
   const [periodoLetivoId, setPeriodoLetivoId] = useState("");
   const [turmaIds, setTurmaIds] = useState("");
@@ -118,14 +118,14 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
     const periodoParam = searchParams.get("periodo_letivo_id");
     const turmasParam = searchParams.get("turma_ids");
 
-    if (acaoParam === "fechar_trimestre" || acaoParam === "fechar_ano") {
+    if (!academicOnly && (acaoParam === "fechar_trimestre" || acaoParam === "fechar_ano")) {
       setAcao(acaoParam);
     }
-    if (anoParam && !anoLetivoId) setAnoLetivoId(anoParam);
-    if (periodoParam && !periodoLetivoId) setPeriodoLetivoId(periodoParam);
-    if (turmasParam && !turmaIds) setTurmaIds(turmasParam);
+    if (!annualOnly && anoParam && !anoLetivoId) setAnoLetivoId(anoParam);
+    if (!annualOnly && periodoParam && !periodoLetivoId) setPeriodoLetivoId(periodoParam);
+    if (!annualOnly && turmasParam && !turmaIds) setTurmaIds(turmasParam);
     setPrefillDone(true);
-  }, [searchParams, anoLetivoId, periodoLetivoId, turmaIds, prefillDone]);
+  }, [annualOnly, academicOnly, searchParams, anoLetivoId, periodoLetivoId, turmaIds, prefillDone]);
 
   useEffect(() => {
     if (autoPrefillDone || !escolaParam) return;
@@ -169,12 +169,10 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
           return today >= inicio && today <= fim;
         });
 
-        if (atual?.id && !periodoLetivoId) {
+        if (acao === "fechar_trimestre" && atual?.id && !periodoLetivoId) {
           setPeriodoLetivoId(atual.id);
         }
-        if (atual?.id && acao !== "fechar_trimestre") {
-          setAcao("fechar_trimestre");
-        }
+
       } catch (err) {
         setErroFatal(err instanceof Error ? err.message : "Falha ao resolver calendário.");
       } finally {
@@ -222,7 +220,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
         acao,
         ano_letivo_id: anoLetivoId,
       });
-      if (periodoLetivoId) params.set("periodo_letivo_id", periodoLetivoId);
+      if (acao === "fechar_trimestre" && periodoLetivoId) params.set("periodo_letivo_id", periodoLetivoId);
       if (turmaIds) params.set("turma_ids", turmaIds);
 
       const res = await fetch(`/api/secretaria/fechamento-academico/sanidade?${params.toString()}`, {
@@ -249,7 +247,13 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
     }
   };
 
+  const closingLock = useRef(false);
+  const [starting, setStarting] = useState(false);
+  const [reason, setReason] = useState("");
   const iniciarFecho = async () => {
+    if (closingLock.current || (annualOnly && !reason.trim())) return;
+    closingLock.current = true;
+    setStarting(true);
     setErroFatal(null);
     setCurrentJobStep("PENDING");
 
@@ -261,20 +265,25 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
           escola_id:escolaId??undefined,
           acao,
           ano_letivo_id: anoLetivoId,
-          periodo_letivo_id: periodoLetivoId || undefined,
+          periodo_letivo_id: acao === "fechar_trimestre" ? periodoLetivoId || undefined : undefined,
           turma_ids: turmaIdsArray,
           executar_assincrono: true,
+          ...(annualOnly ? { motivo: reason.trim() } : {}),
         }),
       });
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao iniciar o fecho de período.");
 
+      if (!json.run_id) throw new Error("Não foi possível confirmar o pedido de fecho.");
       setRunId(json.run_id);
       setCurrentState("rodando");
     } catch (err) {
       setErroFatal(err instanceof Error ? err.message : "Falha ao iniciar o fecho de período.");
       setCurrentState("falha");
+    } finally {
+      closingLock.current = false;
+      setStarting(false);
     }
   };
 
@@ -407,9 +416,9 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
           />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <select className="rounded border p-2" value={acao} onChange={(e) => setAcao(e.target.value as any)}>
-            <option value="fechar_trimestre">Fechar trimestre</option>
-            <option value="fechar_ano">Fechar ano</option>
+          <select className="rounded border p-2" disabled={academicOnly} value={acao} onChange={(e) => setAcao(e.target.value as any)}>
+            {!annualOnly && <option value="fechar_trimestre">Fechar trimestre</option>}
+            {(!academicOnly || annualOnly) && <option value="fechar_ano">Fechar ano</option>}
           </select>
           <div className="space-y-1">
             <label className="text-[10px] font-semibold uppercase text-muted-foreground">Ano letivo</label>
@@ -442,12 +451,12 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
               ))}
             </select>
           </div>
-          <input
+          {!academicOnly && <input
             className="rounded border p-2"
             placeholder="Turmas (opcional, IDs separados por vírgula)"
             value={turmaIds}
             onChange={(e) => setTurmaIds(e.target.value)}
-          />
+          />}
         </div>
         {validacaoMensagem ? <p className="text-sm text-amber-700">{validacaoMensagem}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
@@ -497,13 +506,18 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false}
       ) : null}
 
       {currentState === "pronto" && sanidadeOk && (
-        <div className="mb-6 flex justify-end">
+        <div className="mb-6 flex flex-wrap items-end justify-end gap-3">
+          {annualOnly && <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
+            Motivo do fecho anual
+            <input className="min-h-11 rounded-xl border border-border bg-card px-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" maxLength={500} required value={reason} disabled={starting} onChange={event=>setReason(event.target.value)} />
+          </label>}
           <button
+            disabled={starting || (annualOnly && !reason.trim())}
             onClick={iniciarFecho}
             className="flex items-center gap-2 px-8 py-3 bg-klasse-green text-white rounded-xl text-sm font-bold hover:brightness-110 transition-all shadow-lg shadow-klasse-green/20"
           >
             <Play className="w-4 h-4" fill="currentColor" />
-            Iniciar fecho
+            {starting ? "A iniciar…" : annualOnly ? "Iniciar fecho anual" : "Iniciar fecho"}
           </button>
         </div>
       )}

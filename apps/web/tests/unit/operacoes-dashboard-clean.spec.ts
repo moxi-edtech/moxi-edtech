@@ -9,8 +9,10 @@ test("Operações promotes daily workflows before management indicators without 
   const dashboard = source("components/layout/escola-admin/EscolaAdminDashboardContent.tsx");
   const hub = source("components/layout/operacoes/OperacoesPainelHub.tsx");
   const slot = dashboard.slice(dashboard.indexOf("afterCounters={"), dashboard.indexOf("      {/* ── 5. CHARTS"));
-  assert.ok(slot.indexOf("<QuickActionsSection") < slot.indexOf("Visão geral da escola"));
-  assert.ok(slot.indexOf("Visão geral da escola") < slot.indexOf("Recebido neste mês"));
+  assert.ok(slot.indexOf("<OperationsDashboardAcademicSections") < slot.indexOf('title="Propinas"'));
+  assert.ok(slot.indexOf('title="Propinas"') < slot.indexOf("Recebido neste mês"));
+  assert.match(slot, /quickActions=\{<QuickActionsSection/);
+  assert.match(slot, /metrics=\{<AcademicDashboardMetrics/);
   assert.match(hub, /\{!onlyReopen && afterCounters\}/);
   assert.match(hub, /Aulas por confirmar/);
   assert.match(dashboard, /\{!isOperacoes && <motion.div variants=\{itemVariants\}>\s*<OperacoesPainelHub/);

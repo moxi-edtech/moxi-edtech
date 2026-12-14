@@ -3564,3 +3564,157 @@ Aprovar: `APPROVE: f8670000-0000-4000-8000-000000000001`.
 
 ## Aprovação f867 recebida
 Mensagem exacta do utilizador: APPROVE: f8670000-0000-4000-8000-000000000001. Autoriza exclusivamente o diff do arquivo acima; não constitui aplicação, activação, homologação, merge ou deploy.
+
+
+# Aprovação necessária — Agent 3
+run_id: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d
+timestamp: 2026-12-14T01:55:43.833Z
+
+## Acção proposta
+M05 · Proposta para homologação isolada. Criar uma vista de leitura dos finalistas pendentes com proprietário sem login e sem bypass de RLS. Validar ownership, privilégios efectivos, isolamento dos dois polos, revogação, matrícula e plano de execução antes da activação. Não autoriza resolver, arquivar, matricular ou publicar em produção.
+
+## Diff
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_finalists_pending.sql
+@@ -0,0 +1,47 @@
++BEGIN;
++SET LOCAL lock_timeout='3s';
++CREATE ROLE klasse_finalists_reader NOLOGIN NOINHERIT NOBYPASSRLS;
++GRANT USAGE ON SCHEMA public TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,ano,ativo,data_inicio,data_fim,arquivado_em)
++ ON public.anos_letivos TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,matricula_id,aluno_id,origem_turma_id,destino_turma_id,
++ origem_session_id,destino_session_id,tipo,status)
++ ON public.matricula_reclassificacoes TO klasse_finalists_reader;
++CREATE POLICY finalist_year_scope_v1 ON public.anos_letivos
++ FOR SELECT TO klasse_finalists_reader
++ USING (escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live());
++CREATE POLICY finalist_pending_scope_v1 ON public.matricula_reclassificacoes
++ FOR SELECT TO klasse_finalists_reader USING (
++   escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
++   AND status='aguardando_destino'
++   AND cc_security.allowed_aluno(escola_id,aluno_id)
++   AND public.klasse_institutional_membership_authority(escola_id) @>
++     jsonb_build_object('membership_role','diretor_pedagogico','school_id',escola_id,
++       'user_id',auth.uid(),'capabilities',jsonb_build_array('students.read','classes.read','grades.read'))
++   AND public.klasse_pedagogical_backend_contract_v1(escola_id) @>
++     jsonb_build_object('version',1,'school_id',escola_id,'actor_id',auth.uid(),
++       'worker',false,'privacy',true,'students',true)
++ );
++CREATE VIEW public.vw_pedagogical_finalists_pending_v1 WITH (security_barrier=true) AS
++ SELECT r.id,r.escola_id,r.matricula_id,r.aluno_id,r.origem_turma_id AS turma_id,
++        r.origem_session_id,r.destino_session_id,r.tipo
++ FROM public.matricula_reclassificacoes r
++ JOIN public.anos_letivos y ON y.escola_id=r.escola_id AND y.id=r.destino_session_id
++ JOIN public.anos_letivos p ON p.escola_id=y.escola_id AND p.id=r.origem_session_id
++ WHERE y.ativo AND y.arquivado_em IS NULL AND y.data_inicio <= (now() AT TIME ZONE 'Africa/Luanda')::date
++   AND NOT EXISTS (SELECT FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND a.ativo AND a.arquivado_em IS NULL AND a.id<>y.id)
++   AND p.id=(SELECT a.id FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND NOT a.ativo AND a.ano<y.ano AND a.data_fim<=y.data_inicio
++     AND a.data_fim<(now() AT TIME ZONE 'Africa/Luanda')::date
++     ORDER BY a.ano DESC,a.id LIMIT 1)
++   AND r.origem_turma_id IS NOT NULL AND r.destino_turma_id IS NOT NULL
++   AND cc_security.allowed_turma(r.escola_id,r.origem_turma_id,p.ano)
++   AND cc_security.allowed_turma(r.escola_id,r.destino_turma_id,y.ano);
++REVOKE ALL ON public.vw_pedagogical_finalists_pending_v1 FROM PUBLIC,anon,authenticated,service_role;
++GRANT SELECT ON public.vw_pedagogical_finalists_pending_v1 TO authenticated;
++GRANT CREATE ON SCHEMA public TO klasse_finalists_reader;
++ALTER VIEW public.vw_pedagogical_finalists_pending_v1 OWNER TO klasse_finalists_reader;
++REVOKE CREATE ON SCHEMA public FROM klasse_finalists_reader;
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+Uma política inadequada pode expor vínculos de matrícula de outra escola ou polo. Verificar as políticas existentes, o papel proprietário sem membros operacionais e os privilégios de execução das funções. Não activar se a sessão sem vínculo obtiver linhas ou se a sessão autorizada receber uma lista vazia indevida.
+
+## Como aprovar
+Commit com mensagem `APPROVE: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d`
+
+## Como rejeitar
+Commit com mensagem `REJECT: 9fd6d41b-8c53-438d-b0be-7f37c4d0296d [motivo]`
+
+## Resultado da aprovação 9fd6d41b-8c53-438d-b0be-7f37c4d0296d
+
+Aprovação recebida do utilizador. No Supabase de homologação, o ensaio transaccional do SQL aprovado falhou com `42501: must be able to SET ROLE "klasse_finalists_reader"`. O catálogo confirmou a ausência do papel e da vista depois do rollback. A auditoria de ACL confirmou também que o proprietário precisa de privilégios específicos para executar as funções usadas pelas políticas.
+
+# Aprovação necessária — Agent 3
+run_id: b75156fb-cd4e-43d1-9838-c0e4ac4295be
+timestamp: 2026-12-14T08:41:24.879Z
+
+## Acção proposta
+Aplicar em homologação o incremento de leitura M05 com transferência de ownership e privilégios limitados do papel da vista. O ensaio no PostgreSQL 17.12 completou o DDL, confirmou SELECT para authenticated, ausência de escrita para authenticated, ausência de leitura para anon e service_role, remoção da permissão de SET ROLE para postgres e zero linhas numa consulta sem sessão válida. O ensaio terminou em rollback. A homologação tem zero sessões e zero registos de finalistas. O teste de isolamento por escola e polo com sessões reais e dados sintéticos continua pendente.
+
+## Diff
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/pedagogical_finalists_pending.sql
+@@ -0,0 +1,56 @@
++BEGIN;
++SET LOCAL lock_timeout='3s';
++CREATE ROLE klasse_finalists_reader NOLOGIN NOINHERIT NOBYPASSRLS;
++GRANT USAGE ON SCHEMA public, auth, cc_security, klasse_private TO klasse_finalists_reader;
++GRANT EXECUTE ON FUNCTION auth.uid(),
++ cc_security.allowed_aluno(uuid,uuid), cc_security.allowed_turma(uuid,uuid,integer),
++ public.current_tenant_escola_id(), public.klasse_auth_session_live(),
++ public.klasse_institutional_membership_authority(uuid),
++ klasse_private.institutional_membership_authority(uuid),
++ public.klasse_pedagogical_backend_contract_v1(uuid)
++ TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,ano,ativo,data_inicio,data_fim,arquivado_em)
++ ON public.anos_letivos TO klasse_finalists_reader;
++GRANT SELECT (id,escola_id,matricula_id,aluno_id,origem_turma_id,destino_turma_id,
++ origem_session_id,destino_session_id,tipo,status)
++ ON public.matricula_reclassificacoes TO klasse_finalists_reader;
++CREATE POLICY finalist_year_scope_v1 ON public.anos_letivos
++ FOR SELECT TO klasse_finalists_reader
++ USING (escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live());
++CREATE POLICY finalist_pending_scope_v1 ON public.matricula_reclassificacoes
++ FOR SELECT TO klasse_finalists_reader USING (
++   escola_id=public.current_tenant_escola_id() AND public.klasse_auth_session_live()
++   AND status='aguardando_destino'
++   AND cc_security.allowed_aluno(escola_id,aluno_id)
++   AND public.klasse_institutional_membership_authority(escola_id) @>
++     jsonb_build_object('membership_role','diretor_pedagogico','school_id',escola_id,
++       'user_id',auth.uid(),'capabilities',jsonb_build_array('students.read','classes.read','grades.read'))
++   AND public.klasse_pedagogical_backend_contract_v1(escola_id) @>
++     jsonb_build_object('version',1,'school_id',escola_id,'actor_id',auth.uid(),
++       'worker',false,'privacy',true,'students',true)
++ );
++CREATE VIEW public.vw_pedagogical_finalists_pending_v1 WITH (security_barrier=true) AS
++ SELECT r.id,r.escola_id,r.matricula_id,r.aluno_id,r.origem_turma_id AS turma_id,
++        r.origem_session_id,r.destino_session_id,r.tipo
++ FROM public.matricula_reclassificacoes r
++ JOIN public.anos_letivos y ON y.escola_id=r.escola_id AND y.id=r.destino_session_id
++ JOIN public.anos_letivos p ON p.escola_id=y.escola_id AND p.id=r.origem_session_id
++ WHERE y.ativo AND y.arquivado_em IS NULL AND y.data_inicio <= (now() AT TIME ZONE 'Africa/Luanda')::date
++   AND NOT EXISTS (SELECT FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND a.ativo AND a.arquivado_em IS NULL AND a.id<>y.id)
++   AND p.id=(SELECT a.id FROM public.anos_letivos a WHERE a.escola_id=y.escola_id
++     AND NOT a.ativo AND a.ano<y.ano AND a.data_fim<=y.data_inicio
++     AND a.data_fim<(now() AT TIME ZONE 'Africa/Luanda')::date
++     ORDER BY a.ano DESC,a.id LIMIT 1)
++   AND r.origem_turma_id IS NOT NULL AND r.destino_turma_id IS NOT NULL
++   AND cc_security.allowed_turma(r.escola_id,r.origem_turma_id,p.ano)
++   AND cc_security.allowed_turma(r.escola_id,r.destino_turma_id,y.ano);
++REVOKE ALL ON public.vw_pedagogical_finalists_pending_v1 FROM PUBLIC,anon,authenticated,service_role;
++GRANT SELECT ON public.vw_pedagogical_finalists_pending_v1 TO authenticated;
++GRANT CREATE ON SCHEMA public TO klasse_finalists_reader;
++GRANT klasse_finalists_reader TO postgres WITH INHERIT FALSE, SET TRUE;
++ALTER VIEW public.vw_pedagogical_finalists_pending_v1 OWNER TO klasse_finalists_reader;
++REVOKE SET OPTION FOR klasse_finalists_reader FROM postgres;
++REVOKE CREATE ON SCHEMA public FROM klasse_finalists_reader;
++NOTIFY pgrst,'reload schema';
++COMMIT;
+```
+
+## Risco
+O papel novo recebe acesso a funções de autorização e a colunas específicas das tabelas base. As políticas verificam a sessão, escola, competências e âmbito. O ensaio confirmou a remoção da capacidade temporária de assumir o papel. Validar a leitura positiva, o isolamento e o plano de execução antes de activar o menu.
+
+## Como aprovar
+Commit com mensagem `APPROVE: b75156fb-cd4e-43d1-9838-c0e4ac4295be`
+
+## Como rejeitar
+Commit com mensagem `REJECT: b75156fb-cd4e-43d1-9838-c0e4ac4295be [motivo]`

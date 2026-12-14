@@ -23,8 +23,10 @@ runner+=f'''
 if "${{sql[@]}}" -f "{tests/'pedagogical_closure_queue_integrity_assertions.sql'}" >"$tmp/e662.log" 2>&1; then
  echo 'FAIL: historical e662 regression not reproduced'; exit 1
 fi
-cat "$tmp/e662.log"
 grep -q 'UNVERIFIED_ANNUAL_COMPLETION_ACCEPTED=t; UNVERIFIED_STEP_COMPLETION_ACCEPTED=t' "$tmp/e662.log"
+grep -q 'ERROR:  UNVERIFIED_QUEUE_COMPLETION_ACCEPTED' "$tmp/e662.log"
+echo 'EXPECTED NEGATIVE TEST: reproduced historical e662 vulnerability before containment (disposable PG17 only)'
+cat "$tmp/e662.log"
 "${{sql[@]}}" -f "{root/'supabase/ops/candidates/pedagogical_closure_queue_write_fence.sql'}"
 "${{sql[@]}}" -f "{tests/'pedagogical_closure_queue_fence_assertions.sql'}"
 if "${{sql[@]}}" -f "{root/'supabase/ops/candidates/pedagogical_closure_queue_write_fence.sql'}" >"$tmp/fence-replay.log" 2>&1; then

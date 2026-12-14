@@ -9,9 +9,17 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
+export type DirectorArea = "historicos" | "finalistas" | "pos-virada" | "virada" | "declaracoes" | "exportacoes" | "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "oferta" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
+  ["/operacoes/academico/reconciliacao-historica", "historicos"],
+  ["/operacoes/academico/reclassificacao-finalistas", "finalistas"],
+  ["/operacoes/academico/pendencias-pos-virada", "pos-virada"],
+  ["/admin/operacoes-academicas/wizard", "virada"],
+  ["/operacoes/documentos", "declaracoes"],
+  ["/operacoes/exportacoes", "exportacoes"],
   ["/admin/dashboard", "dashboard"],
+  ["/operacoes/configuracoes/estrutura", "oferta"],
+  ["/operacoes/classes", "classes"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
@@ -42,9 +50,17 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
 const areaCapabilities = {
+  "historicos": ["students.read","grades.read","classes.read"],
+  "finalistas": ["students.read","grades.read","classes.read"],
+  "pos-virada": ["students.read","grades.read","classes.read"],
+  "virada": ["academic.close","grades.read","attendance.read"],
+  "declaracoes": ["documents.academic.read"],
+  "exportacoes": ["documents.academic.read"],
   "visao-academica": ["academic.summary"],
   "preparar-turmas": ["classes.read","classes.create","classes.edit","curriculum.manage"],
   dashboard: ["dashboard.read"], notas: ["grades.read"],
+  oferta: ["classes.read","classes.create","classes.edit","curriculum.read","curriculum.manage"],
+  classes: ["classes.read", "curriculum.read"],
   ocupacao:["classes.read"],
   provas: ["exams.review", "exams.approve"],
   docencia: ["classes.read", "teachers.read", "teachers.assign"],
@@ -64,7 +80,9 @@ const areaCapabilities = {
 
 export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {
   if (role !== "diretor_pedagogico") return null;
-  return pedagogicalAliases.get(suffix.replace(/\/$/, "")) ?? null;
+  const normalized = suffix.replace(/\/$/, "");
+  if (/^\/operacoes\/classes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalized)) return "classes";
+  return pedagogicalAliases.get(normalized) ?? null;
 }
 
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
@@ -105,10 +123,11 @@ export function pedagogicalNavigation(
   if (authority.membershipRole !== "diretor_pedagogico" || !home.length) return [];
   const prefix = "/escola/[escolaId]/operacoes";
   const destination = (href: string): string | null => {
-    if (!href.startsWith(prefix + "/")) return null;
+    if (!href.startsWith(prefix + "/") && href !== "/escola/[escolaId]/admin/operacoes-academicas/wizard") return null;
     const area = directorRouteAlias(href.slice("/escola/[escolaId]".length), authority.membershipRole);
+    if (area && ["historicos","finalistas","pos-virada","virada","declaracoes","exportacoes"].includes(area) && !availableAreas.has(area)) return null;
     if (!area || !canAccessDirectorArea(authority, area) || (area === "curriculo" && !curriculumEnabled) ||
-      ((area === "configuracao-calendario" || area === "arquivo") && !availableAreas.has(area))) return null;
+      ((area === "configuracao-calendario" || area === "arquivo" || area === "oferta") && !availableAreas.has(area))) return null;
     return href.replace("[escolaId]", schoolId);
   };
   const result = [...home];
@@ -116,7 +135,7 @@ export function pedagogicalNavigation(
     if (item.href === prefix + "/dashboard") continue;
     const children = (item.children ?? []).flatMap(child => {
       const href = destination(child.href);
-      return href ? [{ href, label: child.label }] : [];
+      return href ? [{ href, label: child.href === prefix+"/documentos" ? "Declarações com notas" : child.href.endsWith("/wizard") ? "Fecho anual" : child.label }] : [];
     });
     if (item.href === prefix + "/academico" && canAccessDirectorArea(authority, "reaberturas")) {
       children.push({href: home[0].href + "?area=reaberturas", label:"Reaberturas"});
@@ -137,6 +156,12 @@ export function pedagogicalNavigation(
 export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
   const base = "/escola/" + schoolId;
   switch (area) {
+    case "historicos": return base+"/operacoes/academico/reconciliacao-historica";
+    case "finalistas": return base+"/operacoes/academico/reclassificacao-finalistas";
+    case "pos-virada": return base+"/operacoes/academico/pendencias-pos-virada";
+    case "virada": return base+"/admin/operacoes-academicas/wizard";
+    case "declaracoes": return base+"/operacoes/documentos";
+    case "exportacoes": return base+"/operacoes/exportacoes";
     case "arquivo":return base+"/operacoes/academico/arquivo";
     case "configuracao-calendario":return base+"/operacoes/configuracoes/calendario";
     case "preparar-turmas":return base+"/operacoes/turmas/preparar";
@@ -154,6 +179,8 @@ export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
     case "notas": return base + "/operacoes/notas";
     case "provas": return base + "/operacoes/provas";
     case "turmas": return base + "/operacoes/turmas";
+    case "oferta": return base + "/operacoes/configuracoes/estrutura";
+    case "classes": return base + "/operacoes/classes";
     case "docencia":
     case "professores": return base + "/operacoes/professores";
     case "calendario": return base + "/operacoes/calendario";
