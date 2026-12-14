@@ -10,7 +10,7 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
-import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X } from "lucide-react";
+import { Check, Filter, Mail, Pencil, Plus, Search, Shield, ShieldOff, ShieldCheck, X } from "lucide-react";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -25,6 +25,7 @@ type Usuario = {
   papel_escola: string | null;
   escola_id: string | null;
   ativo?: boolean | null;
+  manageable?: boolean;
   status?: string | null;
   last_access?: string | null;
   last_access_ip?: string | null;
@@ -44,7 +45,9 @@ const ROLE_META: Record<string, { bg: string; border: string; text: string; dot:
   secretaria:   { bg: "bg-blue-50",    border: "border-blue-200",  text: "text-blue-700", dot: "bg-blue-500",  label: "Secretaria"   },
   financeiro:   { bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700", dot: "bg-emerald-500", label: "Financeiro" },
   secretaria_financeiro: { bg: "bg-indigo-50", border: "border-indigo-200", text: "text-indigo-700", dot: "bg-indigo-500", label: "Sec. + Fin" },
-  admin_financeiro: { bg: "bg-indigo-50", border: "border-indigo-200", text: "text-indigo-700", dot: "bg-indigo-500", label: "Admin + Fin" },
+  admin_financeiro: { bg: "bg-indigo-50", border: "border-indigo-200", text: "text-indigo-700", dot: "bg-indigo-500", label: "Director-Geral" },
+  diretor: { bg: "bg-muted", border: "border-border", text: "text-foreground", dot: "bg-muted-foreground", label: "Director da escola" },
+  diretor_pedagogico: { bg: "bg-muted", border: "border-border", text: "text-foreground", dot: "bg-muted-foreground", label: "Director Pedagógico" },
   formacao_admin: { bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700", dot: "bg-emerald-500", label: "Centro Admin" },
   formacao_secretaria: { bg: "bg-cyan-50", border: "border-cyan-200", text: "text-cyan-700", dot: "bg-cyan-500", label: "Centro Sec." },
   formacao_financeiro: { bg: "bg-teal-50", border: "border-teal-200", text: "text-teal-700", dot: "bg-teal-500", label: "Centro Fin." },
@@ -59,7 +62,9 @@ const PAPEL_LABEL: Record<string, string> = {
   financeiro:             "Financeiro",
   secretaria:             "Secretário(a)",
   secretaria_financeiro:  "Sec. + Financeiro",
-  admin_financeiro:       "Admin + Financeiro",
+  admin_financeiro:       "Director-Geral",
+  diretor:                "Director da escola",
+  diretor_pedagogico:     "Director Pedagógico",
   professor:              "Professor(a)",
   formacao_admin:         "Administrador(a) do centro",
   formacao_secretaria:    "Secretaria do centro",
@@ -178,6 +183,9 @@ function ListaUsuarios() {
   
   // UI States
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [lifecycleRevision, setLifecycleRevision] = useState(0);
+  const lifecycleFlight = useRef(false);
   const [editingId, setEditingId]   = useState<string | null>(null);
   const [editForm,  setEditForm]    = useState<Partial<Usuario>>({});
   const [saving,    setSaving]      = useState<string | null>(null);
@@ -231,7 +239,7 @@ function ListaUsuarios() {
         setLoading(false);
       }
     })();
-  }, [revision]);
+  }, [revision, lifecycleRevision]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   const handleEdit = (u: Usuario) => {
@@ -306,28 +314,39 @@ function ListaUsuarios() {
     } finally { setSaving(null); }
   };
 
-  const handleDelete = async (uid: string, email: string) => {
-    const ok = await confirm({
-      title: "Revogar acesso",
-      message: `Tem certeza que deseja revogar o acesso de ${email}? O utilizador será desconectado e não poderá mais entrar no sistema.`,
-      confirmLabel: "Revogar acesso",
-      variant: "danger",
-    });
-    if (!ok) return;
-
+  const handleLifecycle = async (u: Usuario) => {
+    if (saving || lifecycleFlight.current || u.manageable !== true || !u.escola_id || !u.email || typeof u.ativo !== 'boolean') return;
+    lifecycleFlight.current = true;
+    const nextActive = !u.ativo;
     try {
-      setSaving(uid);
-      const res = await fetch("/api/super-admin/users/delete", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: uid }),
+      const ok = await confirm({
+        title: nextActive ? "Reactivar acesso" : "Suspender acesso",
+        message: nextActive
+          ? `Restaurar o acesso de ${u.email} à escola ${u.escola_nome || "seleccionada"}, com o cargo anterior?`
+          : `Suspender o acesso de ${u.email} à escola ${u.escola_nome || "seleccionada"}? As sessões abertas serão terminadas. O histórico e o e-mail serão preservados.`,
+        confirmLabel: nextActive ? "Reactivar" : "Suspender",
+        variant: nextActive ? "default" : "danger",
       });
-      if (!res.ok) throw new Error("Falha ao revogar.");
-      setUsuarios(prev => prev.filter(u => u.id !== uid));
-      workspace?.markChanged();
-      success("Acesso revogado", "O utilizador foi removido do sistema com sucesso.");
+      if (!ok) return;
+      setSaving(u.id);
+      setErro(null);
+      const res = await fetch("/api/super-admin/users/lifecycle", {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache:"no-store",
+        body: JSON.stringify({ userId:u.id, escolaId:u.escola_id, email:u.email, ativo:nextActive }),
+      });
+      const result=await res.json().catch(()=>null);
+      if (!res.ok || result?.ok!==true || result.userId!==u.id || result.ativo!==nextActive)
+        throw new Error(result?.error || "Não foi possível confirmar a alteração.");
+      success(nextActive ? "Acesso reactivado" : "Acesso suspenso");
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Erro ao eliminar.");
-    } finally { setSaving(null); }
+      const message=e instanceof Error?e.message:"Não foi possível alterar o acesso.";
+      setErro(message); notifyError(message);
+    } finally {
+      // Refresh even after an ambiguous response; never speculate about the new state.
+      setLifecycleRevision(n=>n+1);
+      lifecycleFlight.current=false;
+      setSaving(null);
+    }
   };
 
   const handleResetPassword = async () => {
@@ -375,9 +394,10 @@ function ListaUsuarios() {
     }
   };
 
-  const filteredUsers = usuarios.filter(u => 
-    u.email.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    (u.nome && u.nome.toLowerCase().includes(searchTerm.toLowerCase()))
+  const filteredUsers = usuarios.filter(u =>
+    (statusFilter === 'all' || (statusFilter === 'suspended' ? u.ativo === false : u.ativo === true)) &&
+    (u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (u.nome && u.nome.toLowerCase().includes(searchTerm.toLowerCase())))
   );
 
   return (
@@ -399,6 +419,11 @@ function ListaUsuarios() {
                 className="w-full sm:w-64 pl-9 pr-4 py-2 rounded-xl text-xs font-geist bg-muted border border-border text-foreground focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/20 transition-all shadow-sm"
               />
             </div>
+            <select aria-label="Estado do acesso" value={statusFilter} onChange={e=>setStatusFilter(e.target.value as typeof statusFilter)} className={inputCls+" w-auto"}>
+              <option value="all">Todos</option>
+              <option value="active">Activos</option>
+              <option value="suspended">Suspensos</option>
+            </select>
             <Link
               href="/super-admin/usuarios/novo"
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-klasse-gold hover:brightness-95 text-klasse-gold-900 text-xs font-bold transition-all shadow-sm"
@@ -426,7 +451,7 @@ function ListaUsuarios() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-muted border-b border-border">
-                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Identidade</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Utilizador</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Acesso Global</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Tenant (Escola)</th>
                   <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Último acesso</th>
@@ -463,6 +488,7 @@ function ListaUsuarios() {
                           <div>
                             <p className="font-semibold text-foreground">{u.nome || "S/ Nome Registado"}</p>
                             <p className="text-xs text-muted-foreground mt-0.5">{u.email}</p>
+                            {u.ativo === false && <span className="inline-flex mt-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">Suspenso</span>}
                           </div>
                         )}
                       </td>
@@ -556,7 +582,8 @@ function ListaUsuarios() {
                             </button>
                           </div>
                         ) : (
-                          <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {u.ativo !== false && <>
                             <button onClick={() => handleEdit(u)} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Editar Perfil">
                               <Pencil className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Editar</span>
@@ -569,10 +596,14 @@ function ListaUsuarios() {
                               <Mail className="w-4 h-4" />
                               <span className="text-xs font-semibold">{isSaving ? "A solicitar..." : "Enviar link"}</span>
                             </button>
-                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
-                              <Trash2 className="w-4 h-4" />
-                              <span className="hidden md:inline text-xs font-semibold">Remover</span>
-                            </button>
+                            </>}
+                            {u.manageable === true && typeof u.ativo === "boolean" && (
+                              <button onClick={() => handleLifecycle(u)} disabled={Boolean(saving)||loading} className={`px-3 py-2 rounded-xl border border-border bg-card text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50 ${u.ativo ? "text-destructive hover:bg-destructive/10" : "text-klasse-green hover:bg-muted"}`}>
+                                {u.ativo ? <ShieldOff className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+                                {u.ativo ? "Suspender" : "Reactivar"}
+                              </button>
+                            )}
+                            {u.ativo === false && u.manageable !== true && <span className="text-xs text-muted-foreground">Gestão reservada</span>}
                           </div>
                         )}
                       </td>

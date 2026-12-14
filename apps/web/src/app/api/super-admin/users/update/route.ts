@@ -66,6 +66,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Usuário não encontrado.' }, { status: 404 })
     }
 
+    // A suspended staff identity can be restored only with the saved role and
+    // membership. Generic profile editing must not recreate or remove that link.
+    if (targetProfile.role === 'guest' || updates.escola_id !== undefined) {
+      const {data:staff,error:staffError}=await (s as any).rpc('global_staff_lifecycle_directory_v1',{p_user:userId})
+      if(staffError||!Array.isArray(staff)) return NextResponse.json({ok:false,error:'Não foi possível confirmar o estado institucional.'},{status:503})
+      const targetStaff=staff.find((item:any)=>item.user_id===userId)
+      if(targetStaff?.active===false || (targetStaff && updates.escola_id!==undefined && updates.escola_id!==targetStaff.school_id)) {
+        return NextResponse.json({ok:false,error:'Utilize a gestão de acesso institucional para suspender ou reactivar este funcionário.'},{status:409})
+      }
+    }
+
     if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
       return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
     }

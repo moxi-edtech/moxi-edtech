@@ -300,3 +300,68 @@ assert sql(f"select numero_processo from public.alunos where id='{student}'")==p
 sql(f"update public.alunos set acesso_bloqueado=true where id='{student}'")
 deny(*rpc("student_access_identity_v1",service,access,service))
 print("PASS student access identity, scope, pending registration, no fabricated number and idempotent binding")
+
+# Super Admin UI uses real caller JWT and the existing staff lifecycle writer.
+# Extend only the disposable fixture with the production reader/audit columns.
+sql("""ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_real text;
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS encarregado_email text;
+CREATE TABLE IF NOT EXISTS public.encarregados(email text);
+CREATE TABLE IF NOT EXISTS public.audit_logs(
+ escola_id uuid,acao text,action text,entity text,tabela text,entity_id text,registro_id text,portal text,
+ actor_id uuid,user_id uuid,actor_role text,details jsonb
+);""")
+subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(candidates/"super_admin_staff_lifecycle_ui.sql")],check=True)
+time.sleep(2)
+global_jwt=login(emails["super"],spw)
+school_jwt=login(emails["admin"],bpw)
+other_jwt=login(emails["target"],vpw)
+teacher_email=f"parallel-teacher-{uuid.uuid4().hex}@example.invalid"
+teacher_id,teacher_pw=create(teacher_email,a)
+sql(f"update public.profiles set role='professor' where user_id='{teacher_id}'; insert into public.escola_users(escola_id,user_id,papel) values('{a}','{teacher_id}','professor'); insert into public.teachers(profile_id,escola_id) values('{teacher_id}','{a}')")
+teacher_jwt=login(teacher_email,teacher_pw)
+directory_args={"p_user":boss}
+life_args={"p_user":boss,"p_school":a,"p_email":emails["admin"],"p_active":False}
+deny(*rpc("global_staff_lifecycle_directory_v1",school_jwt,directory_args))
+deny(*rpc("global_staff_lifecycle_directory_v1",anon,directory_args))
+deny(*rpc("global_staff_lifecycle_by_id_v1",other_jwt,life_args))
+deny(*rpc("global_staff_lifecycle_by_id_v1",anon,life_args))
+deny(*rpc("global_staff_lifecycle_by_id_v1",service,life_args,service))
+deny(*rpc("global_staff_lifecycle_by_id_v1",global_jwt,{**life_args,"p_school":b}))
+code,res=rpc("global_staff_lifecycle_by_id_v1",global_jwt,{**life_args,"p_email":emails["foreign"]})
+assert code==409 and res.get("code")=="PT409",(code,res)
+deny(*rpc("global_staff_lifecycle_by_id_v1",global_jwt,{**life_args,"p_user":teacher_id,"p_email":teacher_email}))
+code,res=rpc("global_staff_lifecycle_directory_v1",global_jwt,directory_args)
+assert code==200 and len(res)==1 and res[0]["active"] and res[0]["manageable"],(code,res)
+# Two independent sessions may request the same suspension; only one audit
+# event and one saved membership, with no mutation to the other identity.
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+second_global_jwt=login(emails["super"],spw)
+barrier=Barrier(2)
+def suspend_with(jwt):
+    barrier.wait(timeout=20)
+    return rpc("global_staff_lifecycle_by_id_v1",jwt,life_args)
+with ThreadPoolExecutor(max_workers=2) as pool:
+    outcomes=list(pool.map(suspend_with,[global_jwt,second_global_jwt]))
+assert all(code==200 and res["active"] is False for code,res in outcomes),outcomes
+assert sql(f"select count(*) from public.audit_logs where entity_id='{boss}' and acao='SCHOOL_STAFF_DEACTIVATED'")=="1"
+assert sql(f"select count(*) from klasse_presence_private.school_staff_suspensions where user_id='{boss}'")=="1"
+assert sql(f"select count(*) from auth.sessions where user_id='{boss}'")=="0"
+assert sql(f"select count(*) from public.escola_users where user_id='{boss}'")=="0"
+assert sql(f"select count(*) from public.teachers where profile_id='{teacher_id}'")=="1"
+code,res=rpc("klasse_password_rotation_status",teacher_jwt,{})
+assert code==200 and res["session_stale"] is False,(code,res)
+deny(*http("/auth/v1/token?grant_type=password",anon,{"email":emails["admin"],"password":bpw}))
+code,res=rpc("global_staff_lifecycle_directory_v1",global_jwt,directory_args)
+assert code==200 and len(res)==1 and res[0]["active"] is False and res[0]["manageable"] and res[0]["papel"]=="admin",(code,res)
+code,res=rpc("global_staff_lifecycle_by_id_v1",global_jwt,{**life_args,"p_active":True})
+assert code==200 and res["active"] is True and res["papel"]=="admin",(code,res)
+assert login(emails["admin"],bpw)
+code,res=rpc("klasse_password_rotation_status",school_jwt,{})
+assert code==200 and res["session_stale"] is True,(code,res)
+assert sql(f"select count(*) from public.audit_logs where entity_id='{boss}' and acao='SCHOOL_STAFF_ACTIVATED'")=="1"
+# Global role revoked after login must fail, despite stale app_metadata.
+sql(f"update public.profiles set role='guest' where user_id='{sa}'")
+deny(*rpc("global_staff_lifecycle_directory_v1",global_jwt,directory_args))
+deny(*rpc("global_staff_lifecycle_by_id_v1",global_jwt,life_args))
+print("PASS global UI directory, exact target, concurrent suspension, preserved teacher, reactivation, audit and stale authority")

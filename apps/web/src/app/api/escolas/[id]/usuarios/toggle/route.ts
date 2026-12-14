@@ -32,6 +32,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaId)
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
+    if (access.globalActor && !await hasLiveDirectorGeneralStaffSession(supabase)) return NextResponse.json({ok:false,error:'Sessão inválida.'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
     if (isInstitutionalStaffRole(papel) && (!canAssignInstitutionalStaff(papelReq, access.globalActor, papel) || (ativo && (!institutionalStaffEnabled() || (papel === "diretor_pedagogico" && process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true")))))
