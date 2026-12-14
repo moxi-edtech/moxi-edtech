@@ -1,3 +1,4 @@
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
 import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
@@ -72,6 +73,7 @@ export async function buildPautaGeralPayload({
     turmaId,
     periodoNumero,
   })
+  await assertLegacyDocumentContract(supabase, escolaId, turmaId)
   const turmaDisciplinaIds = Array.from(turmaDisciplinaToDisciplina.keys())
 
   let matriculasQuery = supabase

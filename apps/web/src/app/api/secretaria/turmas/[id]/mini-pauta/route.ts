@@ -1,3 +1,4 @@
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -116,6 +117,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       requireVerifiedTrimester(periodosRows, { numero: parsed.data.periodoNumero })
     }
 
+    await assertLegacyDocumentContract(supabase, escolaId, turmaId, turmaDisciplina.id)
     const modelo = await resolveModeloAvaliacao({
       supabase,
       escolaId,

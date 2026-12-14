@@ -1,3 +1,4 @@
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -123,6 +124,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: 'Período não ativo para esta disciplina' }, { status: 400 })
     }
 
+    await assertLegacyDocumentContract(supabase, escolaId, turmaId, turmaDisciplina.id)
     const modelo = await resolveModeloAvaliacao({
       supabase,
       escolaId,
