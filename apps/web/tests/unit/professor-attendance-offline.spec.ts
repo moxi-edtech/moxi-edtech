@@ -54,3 +54,29 @@ test("official version is retained in drafts and stale submissions require revie
   assert.match(read("lib/offline/store.ts"),/current.syncAttemptId===item.syncAttemptId/);
   assert.match(read("lib/offline/queue.ts"),/else await syncQueue\(true\)/);
 });
+
+test("attendance GET keeps assignment guards and separates read failures from denied access", () => {
+  const api=read("app/api/professor/presencas/route.ts");
+  const get=api.slice(api.indexOf("export async function GET"),api.indexOf("export async function POST"));
+  assert.match(get,/if \(!assignment \|\| assignment\.professorId !== professor\.id\)/);
+  assert.match(get,/if \(!professor\?\.id\).*status: 403/);
+  assert.match(get,/if \(error\) \{[\s\S]*?teacher identity lookup unavailable[\s\S]*?status: 503/);
+  assert.match(get,/cause instanceof CanonicalPeriodReadError \|\| cause instanceof AcademicYearContextError/);
+  assert.match(get,/cause instanceof TeacherAssignmentReadError/);
+  assert.match(get,/unexpected read failure[\s\S]*?status: 503/);
+  assert.doesNotMatch(get,/cause\.status : 403/);
+});
+
+test("snapshot forwards explicit academic year while the read-only queue probe never guesses write authority", () => {
+  const api=read("app/api/professor/presencas/route.ts");
+  const get=api.slice(api.indexOf("export async function GET"),api.indexOf("export async function POST"));
+  assert.match(get,/const requestedAcademicYearId = params\.get\('ano_letivo_id'\)/);
+  assert.match(get,/resolveAcademicYearContext\(supabase, \{ userId: auth\.user\.id, requestedAcademicYearId, operation: isSnapshot \|\| requestedAcademicYearId !== null \? 'WRITE' : 'READ' \}\)/);
+  assert.match(get,/context\.status !== 'ACTIVE' \|\| context\.warnings\?\.includes\('MULTIPLE_ACTIVE_ACADEMIC_YEARS'\)/);
+  assert.match(get,/parsed\.data\.year !== context\.anoLetivoId/);
+  assert.match(get,/requireActiveYear:true/);
+  assert.doesNotMatch(get,/resolveAcademicYearContext\(supabase, \{ userId: auth\.user\.id, operation: 'WRITE' \}\)/);
+  const post=api.slice(api.indexOf("export async function POST"));
+  assert.match(post,/requestedAcademicYearId: body\.ano_letivo_id/);
+  assert.match(post,/operation: 'WRITE'/);
+});

@@ -1,5 +1,6 @@
 import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
+import { TeacherAssignmentReadError } from "@/lib/professor/read-teacher-assignments";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -31,24 +32,52 @@ export async function GET(req: Request) {
     const supabase = await supabaseServerTyped<Database>()
     const { data: auth } = await supabase.auth.getUser()
     if (!auth.user) return NextResponse.json({ ok: false }, { status: 401 })
-    const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, operation: 'WRITE' })
-    const { data: professor, error } = await supabase.from('professores').select('id').eq('escola_id', context.escolaId).eq('profile_id', auth.user.id).maybeSingle()
-    if (error || !professor?.id) return NextResponse.json({ ok: false }, { status: 403 })
+    // Snapshot requests carry an explicit year; queue scope probes do not.
+    // A scope probe is read-only, but must never authorize a closed or ambiguous year.
     const params = new URL(req.url).searchParams
     const turmaId = params.get('turma_id'), disciplinaId = params.get('disciplina_id'), day = params.get('data')
-    if (turmaId || disciplinaId || day) {
-      const parsed = z.object({ turmaId: z.string().uuid(), disciplinaId: z.string().uuid(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), year: z.string().uuid() }).safeParse({ turmaId, disciplinaId, day, year: params.get('ano_letivo_id') })
-      if (!parsed.success || parsed.data.year !== context.anoLetivoId) return NextResponse.json({ ok:false, error:'Contexto inválido.' }, { status:409 })
+    const requestedAcademicYearId = params.get('ano_letivo_id')
+    const isSnapshot = turmaId !== null || disciplinaId !== null || day !== null
+    const parsed = isSnapshot ? z.object({ turmaId: z.string().uuid(), disciplinaId: z.string().uuid(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), year: z.string().uuid() }).safeParse({ turmaId, disciplinaId, day, year: requestedAcademicYearId }) : null
+    if ((parsed && !parsed.success) || (requestedAcademicYearId !== null && !z.string().uuid().safeParse(requestedAcademicYearId).success)) {
+      return NextResponse.json({ ok: false, error: 'Contexto inválido.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } })
+    }
+    const context = await resolveAcademicYearContext(supabase, { userId: auth.user.id, requestedAcademicYearId, operation: isSnapshot || requestedAcademicYearId !== null ? 'WRITE' : 'READ' })
+    if (context.status !== 'ACTIVE' || context.warnings?.includes('MULTIPLE_ACTIVE_ACADEMIC_YEARS')) {
+      return NextResponse.json({ ok: false, error: 'Ano letivo ativo inequívoco não confirmado.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } })
+    }
+    const { data: professor, error } = await supabase.from('professores').select('id').eq('escola_id', context.escolaId).eq('profile_id', auth.user.id).maybeSingle()
+    if (error) {
+      console.warn('[professor/presencas] teacher identity lookup unavailable', { code: error.code })
+      return NextResponse.json({ ok: false, error: 'Não foi possível identificar o professor.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (!professor?.id) return NextResponse.json({ ok: false, error: 'Professor não encontrado.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    if (parsed?.success) {
+      if (parsed.data.year !== context.anoLetivoId) return NextResponse.json({ ok:false, error:'Contexto inválido.' }, { status:409, headers: { 'Cache-Control': 'no-store' } })
       const assignment = await resolveProfessorAcademicContext({supabase, escolaId: context.escolaId, userId: auth.user.id, turmaId: parsed.data.turmaId, disciplinaId: parsed.data.disciplinaId, anoLetivoId: context.anoLetivoId, requireActiveYear:true, allowAssessmentSubject:true})
       if (!assignment || assignment.professorId !== professor.id) return NextResponse.json({ok:false,error:'Sem atribuição.'},{status:403})
       const periods = await readVerifiedAcademicTrimesters(supabase,{escolaId:context.escolaId,anoLetivoId:context.anoLetivoId,yearBase:Number(context.anoLetivoLabel.split('/')[0])})
       const period = verifiedTrimesterForDate(periods,parsed.data.day)
       const {data,error} = await supabase.rpc('upsert_frequencias_batch',{p_escola_id:context.escolaId,p_turma_id:parsed.data.turmaId,p_disciplina_id:assignment.disciplinaId,p_data:parsed.data.day,p_presencas:{mode:'snapshot',actor_id:auth.user.id,professor_id:professor.id,ano_letivo_id:context.anoLetivoId,turma_disciplina_id:assignment.turmaDisciplinaId,periodo_letivo_id:period.id}})
-      if (error) return NextResponse.json({ok:false,error:error.message},{status:error.code==='42501'?403:409})
+      if (error) {
+        const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 503
+        if (status === 503) console.warn('[professor/presencas] snapshot unavailable', { code: error.code })
+        return NextResponse.json({ok:false,error:status===503?'Consulta de presenças indisponível.':error.message},{status,headers:{'Cache-Control':'no-store'}})
+      }
       return NextResponse.json({ok:true,snapshot:data,scope:{actorId:auth.user.id,escolaId:context.escolaId,professorId:professor.id,anoLetivoId:context.anoLetivoId}},{headers:{'Cache-Control':'no-store'}})
     }
     return NextResponse.json({ ok: true, scope: { actorId: auth.user.id, escolaId: context.escolaId, professorId: professor.id, anoLetivoId: context.anoLetivoId } }, { headers: { 'Cache-Control': 'no-store' } })
-  } catch (cause) { return NextResponse.json({ ok: false, error: cause instanceof Error ? cause.message : 'Consulta indisponível.' }, { status: cause instanceof CanonicalPeriodReadError ? cause.status : 403 }) }
+  } catch (cause) {
+    const headers = { 'Cache-Control': 'no-store' }
+    if (cause instanceof CanonicalPeriodReadError || cause instanceof AcademicYearContextError) {
+      return NextResponse.json({ ok: false, error: cause.message, code: cause.code }, { status: cause.status, headers })
+    }
+    if (cause instanceof TeacherAssignmentReadError) {
+      return NextResponse.json({ ok: false, error: cause.message }, { status: cause.status, headers })
+    }
+    console.warn('[professor/presencas] unexpected read failure', { code: (cause as { code?: string } | null)?.code ?? null })
+    return NextResponse.json({ ok: false, error: 'Consulta de presenças indisponível.' }, { status: 503, headers })
+  }
 }
 
 export async function POST(req: Request) {

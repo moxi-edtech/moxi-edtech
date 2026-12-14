@@ -272,19 +272,20 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   async function handleLogout() {
     setBusy(true);
     try {
-      try {
-        await supabase.auth.signOut({ scope: "local" });
-      } finally {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "include",
-          cache: "no-store",
-        }).catch(() => null);
+      await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+      const result = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      }).catch(() => null);
+      if (!result?.ok) {
+        setError("Não foi possível encerrar a sessão. Tente sair novamente.");
+        return;
       }
       try {
         localStorage.removeItem(LOCK_STORAGE_KEY);
       } catch {}
-      window.location.replace("/");
+      window.location.replace(window.location.hostname === "app.klasse.ao" ? "https://auth.klasse.ao/logout" : "/login");
     } finally {
       setBusy(false);
     }

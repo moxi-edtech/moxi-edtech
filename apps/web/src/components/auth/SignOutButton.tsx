@@ -27,6 +27,7 @@ export default function SignOutButton({
 }: Props) {
   const supabase = createClient()
   const [loading, setLoading] = useState(false)
+  const [logoutError, setLogoutError] = useState(false)
 
   const base = 'inline-flex items-center justify-center rounded-xl transition'
   const variants = {
@@ -42,6 +43,7 @@ export default function SignOutButton({
   async function handleLogout() {
     try {
       setLoading(true)
+      setLogoutError(false)
       // Logging out intentionally clears shared-device data. Never imply that
       // a local-only timetable can be recovered after this explicit purge.
       const pending=await Promise.all([hasPendingTimetableDrafts(),hasPendingAttendanceWork()]).then(results=>results.some(Boolean)).catch(()=>true)
@@ -82,17 +84,22 @@ export default function SignOutButton({
         console.error('Non-blocking clearOfflineData finished or failed:', err)
       }
 
-      try {
-        await supabase.auth.signOut({ scope: 'local' })
-      } finally {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          credentials: 'include',
-          cache: 'no-store',
-        }).catch(() => null)
+      // Clear cookies on the app origin even when the upstream sign-out fails.
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => null)
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+      }).catch(() => null)
+      if (!response?.ok) {
+        setLogoutError(true)
+        return
       }
-
-      window.location.replace(redirectTo)
+      // The auth origin must also clear its host-only cookies. Do not carry
+      // the previous account's dashboard URL into the next login.
+      window.location.replace(window.location.hostname === 'app.klasse.ao'
+        ? 'https://auth.klasse.ao/logout'
+        : redirectTo)
     } finally {
       setLoading(false)
     }
@@ -106,7 +113,7 @@ export default function SignOutButton({
       disabled={loading}
       className={clsx(base, variants[variant], sizes[size], className)}
     >
-      {label}
+      {logoutError ? "Tentar sair novamente" : label}
     </button>
   )
 }

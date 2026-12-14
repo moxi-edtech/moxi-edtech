@@ -692,15 +692,15 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setEditSaving(false) }
   }
 
-  const handleResendInvite = async (email: string) => {
+  const handleResendInvite = async (prof: Professor) => {
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Convite reenviado.", "success")
+      showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
   }
 
@@ -1214,7 +1214,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                   <ProfCard key={p.user_id} prof={p}
                     onView={() => openDetail(p)}
                     onEdit={() => openEdit(p)}
-                    onResend={() => handleResendInvite(p.email)}
+                    onResend={() => handleResendInvite(p)}
                     onReset={() => handleResetPassword(p)} />
                 ))}
                 {filteredProfessores.length === 0 && (
@@ -1284,7 +1284,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 Editar
                               </button>
                               {!p.last_login && (
-                                <button onClick={() => handleResendInvite(p.email)}
+                                <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Reenviar
                                 </button>
