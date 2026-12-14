@@ -68,6 +68,8 @@ jobs:
           node-version: 22
       - name: Verify student access route wiring
         run: node --experimental-strip-types --test apps/web/tests/unit/student-access-reconciliation.spec.ts apps/web/tests/unit/student-access-delivery-contract.spec.ts apps/web/tests/unit/student-access-delivery-runtime.spec.ts apps/web/tests/unit/student-access-recovery-ux.spec.ts
+      - name: Verify Super Admin lifecycle route and UI wiring
+        run: node --experimental-strip-types --test apps/web/tests/unit/super-admin-staff-lifecycle-ui.spec.ts
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail
