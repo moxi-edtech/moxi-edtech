@@ -23,7 +23,7 @@ CREATE FUNCTION klasse_private.trusted_closure_classes(p_school uuid,p_year uuid
 RETURNS uuid[] LANGUAGE sql STABLE SET search_path='' AS $f$
  SELECT coalesce(array_agg(t.id ORDER BY t.id),'{}'::uuid[]) FROM public.turmas t
  WHERE t.escola_id=p_school AND t.session_id=p_year
-   AND NOT (t.status_validacao='arquivado' AND NOT EXISTS(
+   AND NOT (t.status_validacao IS NOT DISTINCT FROM 'arquivado' AND NOT EXISTS(
      SELECT 1 FROM public.matriculas m WHERE m.escola_id=t.escola_id AND m.turma_id=t.id))
 $f$;
 REVOKE ALL ON FUNCTION klasse_private.trusted_closure_classes(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
