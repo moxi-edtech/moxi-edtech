@@ -60,30 +60,29 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
     }
 
-    const academicContext = parsed.data.anoLetivoId
-      ? await resolveAcademicYearContext(supabase as any, {
-          userId: user.id,
-          requestedAcademicYearId: parsed.data.anoLetivoId,
-          operation: 'READ',
-        })
-      : null
-
-    if (academicContext) {
-      await assertAcademicYearEntity(supabase as any, {
-        table: 'turmas',
-        entityId: turmaId,
-        escolaId,
-        anoLetivoId: academicContext.anoLetivoId,
-      })
-    }
-
-    const { data: turma } = await supabase
+    // The class owns its academic session, including direct navigation without
+    // an explicit year in the URL. Never infer the current school's year.
+    const { data: turma, error: turmaError } = await supabase
       .from('turmas')
-      .select('id, curso_id, classe_id, ano_letivo')
+      .select('id, curso_id, classe_id, ano_letivo, session_id')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
       .maybeSingle()
+    if (turmaError) return NextResponse.json({ ok: false, error: turmaError.message }, { status: 400 })
     if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409 })
+
+    const academicContext = await resolveAcademicYearContext(supabase as any, {
+      userId: user.id,
+      requestedAcademicYearId: parsed.data.anoLetivoId ?? turma.session_id,
+      operation: 'READ',
+    })
+    await assertAcademicYearEntity(supabase as any, {
+      table: 'turmas',
+      entityId: turmaId,
+      escolaId,
+      anoLetivoId: academicContext.anoLetivoId,
+    })
 
     let matriz: {
       id: string

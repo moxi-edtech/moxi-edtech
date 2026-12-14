@@ -121,6 +121,7 @@ type PautaDetalhadaRow = {
   npp?: number | null;
   npt?: number | null;
   mt?: number | null;
+  is_isento?: boolean;
 };
 
 type ToastState = { message: string; type: "success" | "error" } | null;
@@ -504,7 +505,7 @@ export default function TurmaDetailClient({
   const [notasPesoPorTipo, setNotasPesoPorTipo] = useState<Record<string, number> | null>(null);
   const [notasAverageMode, setNotasAverageMode] = useState<GradeAverageMode>("legacy")
   const [notasComponentes, setNotasComponentes] = useState<string[]>([]);
-  const [notasScale,setNotasScale]=useState<{max:number;cutoff:number;mode:string}|null>(null);
+  const [notasScale,setNotasScale]=useState<{max:number;cutoff:number;mode:string;anoLetivoId:string;scope:string}|null>(null);
   const [professoresDisponiveis, setProfessoresDisponiveis] = useState<ProfessorOption[]>([]);
   const [professoresLoading, setProfessoresLoading] = useState(false);
   const [professorSearch, setProfessorSearch] = useState("");
@@ -528,6 +529,7 @@ export default function TurmaDetailClient({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM);
+  const notasScope = JSON.stringify([turmaId, academicYearId, actionModal?.disciplina?.turma_disciplina_id, notasPeriodoNumero]);
 
   const alunosScrollRef               = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -671,7 +673,7 @@ export default function TurmaDetailClient({
 
   useEffect(() => {
     if (actionModal?.type !== "notas") return;
-    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id || !academicYearId) {
+    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id) {
       setNotasInitial([]);setNotasScale(null);setNotasError("Não foi possível confirmar a oferta e ano lectivo.");return;
     }
 
@@ -682,9 +684,9 @@ export default function TurmaDetailClient({
       setNotasError(null);
       try {
         const params = new URLSearchParams({
-          disciplinaId: actionModal.disciplina.id,
+          disciplinaId: actionModal.disciplina.disciplina_id ?? actionModal.disciplina.id,
           trimestre: String(notasPeriodoNumero),
-          anoLetivoId:academicYearId,
+          ...(academicYearId ? { anoLetivoId: academicYearId } : {}),
           turmaDisciplinaId:actionModal.disciplina.turma_disciplina_id!,
         });
         const res = await fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
@@ -692,7 +694,7 @@ export default function TurmaDetailClient({
         });
         const json = await res.json().catch(() => ({}));
         if (!active) return;
-        if (res.ok && json.ok && Array.isArray(json.items)) {
+        if (res.ok && json.ok && Array.isArray(json.items) && json.meta?.turma_disciplina_id === actionModal.disciplina.turma_disciplina_id && typeof json.meta?.ano_letivo_id === "string" && (!academicYearId || json.meta.ano_letivo_id === academicYearId)) {
           const mapped = (json.items as PautaDetalhadaRow[]).map((row, index) => ({
             id: row.aluno_id,
             numero: row.numero_chamada ?? index + 1,
@@ -702,19 +704,21 @@ export default function TurmaDetailClient({
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            is_isento: Boolean(row.is_isento),
             _status: "synced" as const,
           }));
           setNotasInitial(mapped);
           setNotasPauta(mapped);
           setNotasPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
           setNotasAverageMode(parseGradeAverageMode(json.meta?.media_modo));
-          setNotasScale(Number.isFinite(json.meta?.nota_maxima)&&Number.isFinite(json.meta?.nota_corte)?{max:json.meta.nota_maxima,cutoff:json.meta.nota_corte,mode:json.meta.academic_mode}:null);
+          setNotasScale(Number.isFinite(json.meta?.nota_maxima)&&Number.isFinite(json.meta?.nota_corte)?{max:json.meta.nota_maxima,cutoff:json.meta.nota_corte,mode:json.meta.academic_mode,anoLetivoId:json.meta.ano_letivo_id,scope:notasScope}:null);
           setNotasComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
         } else {
           setNotasInitial([]);
           setNotasPauta([]);
           setNotasPesoPorTipo(null);
           setNotasComponentes([]);
+          setNotasError(json.error || "Não foi possível confirmar a oferta e ano lectivo.");
         }
       } catch (e: any) {
         if (active) setNotasError(e?.message || "Erro ao carregar pauta");
@@ -727,7 +731,7 @@ export default function TurmaDetailClient({
     return () => {
       active = false;
     };
-  }, [academicYearId, actionModal, turmaId, notasPeriodoNumero]);
+  }, [academicYearId, actionModal, turmaId, notasPeriodoNumero, notasScope]);
 
   useEffect(() => {
     if (actionModal?.type !== "professor" || !escolaId) return;
@@ -896,7 +900,7 @@ export default function TurmaDetailClient({
 
   const handleSaveNotas = useCallback(async (rows: StudentGradeRow[]) => {
     if (actionModal?.type !== "notas") return;
-    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id || !academicYearId || notasScale?.mode!=="CURRENT") throw new Error("Pauta indisponível para lançamento.");
+    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id || notasScale?.mode!=="CURRENT" || notasScale.scope !== notasScope) throw new Error("Pauta indisponível para lançamento.");
     setNotasSaving(true);
     try {
       const configured = requiredGradeComponents(notasComponentes)
@@ -922,8 +926,8 @@ export default function TurmaDetailClient({
           },
           body: JSON.stringify({
             turma_id: turmaId,
-            ano_letivo_id: academicYearId,
-            disciplina_id: actionModal.disciplina.id,
+            ano_letivo_id: notasScale.anoLetivoId,
+            disciplina_id: actionModal.disciplina.disciplina_id ?? actionModal.disciplina.id,
             turma_disciplina_id: actionModal.disciplina.turma_disciplina_id || undefined,
             trimestre: notasPeriodoNumero,
             tipo_avaliacao: tipo,
@@ -943,7 +947,7 @@ export default function TurmaDetailClient({
     } finally {
       setNotasSaving(false);
     }
-  }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, academicYearId, notasScale]);
+  }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, notasScope, notasScale]);
 
   const handleDownloadPautaGeralOficial = useCallback(async () => {
     if (!periodoId) return
@@ -1997,7 +2001,8 @@ export default function TurmaDetailClient({
                     </div>
                   ) : (
                     <GradeEntryGrid
-                      initialData={notasInitial}
+                      key={notasScope}
+                      initialData={notasScale?.scope === notasScope ? notasInitial : []}
                       title=""
                       subtitle={notasSaving ? "Salvando..." : "Atualize as notas do trimestre"}
                       onSave={handleSaveNotas}
@@ -2008,7 +2013,7 @@ export default function TurmaDetailClient({
                       trimestre={notasPeriodoNumero}
                       notaMaxima={notasScale?.max??20}
                       notaCorte={notasScale?.cutoff??10}
-                      readOnly={notasScale?.mode!=="CURRENT"}
+                      readOnly={notasScale?.mode!=="CURRENT" || notasScale.scope !== notasScope}
                     />
                   )}
                 </div>
