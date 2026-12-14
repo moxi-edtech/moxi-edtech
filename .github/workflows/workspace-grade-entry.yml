@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/workspace-grade-entry.yml"
       - "apps/web/src/app/api/secretaria/notas/turmas/route.ts"
