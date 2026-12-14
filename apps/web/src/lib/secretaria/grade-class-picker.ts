@@ -74,6 +74,7 @@ export async function loadAllGradeTurmas(
     json: () => Promise<GradeTurmaResponse>;
   }>,
   anoLetivoId: string,
+  endpoint = "/api/secretaria/notas/turmas",
 ): Promise<GradeTurma[]> {
   if (!anoLetivoId) throw new Error("Ano letivo não identificado.");
   let offset = 0;
@@ -85,7 +86,7 @@ export async function loadAllGradeTurmas(
       ano_letivo_id: anoLetivoId,
       offset: String(offset),
     });
-    const response = await fetcher("/api/secretaria/notas/turmas?" + params.toString(), {
+    const response = await fetcher(endpoint + (endpoint.includes("?") ? "&" : "?") + params.toString(), {
       cache: "no-store",
     });
     const payload = await response.json().catch(() => ({} as GradeTurmaResponse));

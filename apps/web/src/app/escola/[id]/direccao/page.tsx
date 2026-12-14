@@ -32,6 +32,7 @@ import type {ClassChoice,ClassMetadata} from "@/components/institutional-access/
 import DirectorAcademicTeacherList from "@/components/institutional-access/DirectorAcademicTeacherList";
 import DirectorTeacherAssignmentWorkspace from "@/components/institutional-access/DirectorTeacherAssignmentWorkspace";
 import GradeOverview from "@/components/academico/GradeOverview";
+import GradeEntryWorkspace from "@/components/academico/GradeEntryWorkspace";
 import ActivityPautaPreview from "@/components/academico/ActivityPautaPreview";
 import NotasReaberturaPanel from "@/components/layout/operacoes/NotasReaberturaPanel";
 import { gradeNamePattern } from "@/lib/academico/grade-overview";
@@ -240,6 +241,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="relatorios"?<MapaAproveitamentoClient escolaId={escolaId} embedded/>
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="configuracoes"?<SettingsHub escolaId={escolaId} moduleLinks={settingsLinks}/>
+        :query.area==="lancamento-notas"&&exactPedagogical?<GradeEntryWorkspace key={authority.userId+":"+escolaId} schoolId={escolaId}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
         :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>

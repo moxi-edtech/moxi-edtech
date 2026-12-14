@@ -27,7 +27,7 @@ export function preservesPedagogicalContext(pathname:string,scope:DirectionScope
   if(!scope || scope.portal!=="admin" || !userId || scope.userId!==userId)return false;
   const match=pathname.match(/^\/escola\/([^/]+)(\/.*)$/);
   if(!match || match[1]!==scope.schoolParam)return false;
-  return /^\/(?:admin(?:\/|$)|horarios(?:\/|$)|professores(?:\/|$)|operacoes\/(?:academico|alunos|professores|turmas|horarios|configuracoes(?:\/(?:turmas|avaliacao|calendario|estrutura))?)(?:\/|$))/.test(match[2]) &&
+  return /^\/(?:admin(?:\/|$)|horarios(?:\/|$)|professores(?:\/|$)|operacoes\/(?:academico|alunos|professores|turmas|horarios|notas|configuracoes(?:\/(?:turmas|avaliacao|calendario|estrutura))?)(?:\/|$))/.test(match[2]) &&
     !/^\/(?:admin|operacoes)\/(?:fecho-diario|financeiro|funcionarios|comunicacao|avisos|configuracoes\/(?:financeiro|mensalidades|assinatura|identidade|sistema|seguranca|avancado|comunicacao))(?:\/|$)/.test(match[2]);
 }
 
