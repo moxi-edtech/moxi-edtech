@@ -46,6 +46,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
     }
 
+    if (process.env.KLASSE_IDENTITY_ADMIN_READ === "true") {
+      const rpc = s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>}
+      const managed = await rpc.rpc("klasse_identity_admin_managed_user",{p_user:userId})
+      if (managed.error || typeof managed.data !== "boolean")
+        return NextResponse.json({ok:false,error:"Não foi possível verificar a autoridade do utilizador."},{status:503})
+      if (managed.data) return NextResponse.json({ok:false,error:"Utilizador gerido pelo Identity Core. Alterações de autoridade ainda indisponíveis."},{status:409})
+    }
+
     console.log(`[Super Admin] Iniciando exclusão do usuário: ${userId}`)
 
     // The former optional export was not persisted; do not fetch an entire private dossier into this request.
