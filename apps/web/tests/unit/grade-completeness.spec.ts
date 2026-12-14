@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview } from "../../src/lib/academico/grade-completeness.ts"
+import { gradeCompleteness, requiredGradeComponents, missingGradeComponents, calculateGradePreview, resolveGradeAverageMode, parseGradeAverageMode } from "../../src/lib/academico/grade-completeness.ts"
 
 const complete = { mac1: 16, npp1: 12, npt1: 16 }
 const partial = { ...complete, npp1: null }
@@ -48,4 +48,17 @@ test("preview never invents missing grades, weights or unknown models", () => {
   assert.equal(calculateGradePreview(complete, {MAC:40,NPT:-60}, ["MAC","NPT"]),null)
   assert.equal(calculateGradePreview(complete, undefined, ["MAC","EXAME"]),null)
   assert.equal(calculateGradePreview({mac1:10,npp1:20,npt1:15}, {MAC:40,NPP:20,PT:40}, ["MAC","NPP","PT"]),14)
+})
+
+test("period model follows frozen offering and term, not year or a manual toggle", () => {
+  assert.equal(resolveGradeAverageMode(false, "exam_class", 3), "legacy")
+  for (const term of [1,2,3]) assert.equal(resolveGradeAverageMode(true, "transition", term), "period")
+  assert.equal(resolveGradeAverageMode(true, "exam_class", 2), "period")
+  assert.equal(resolveGradeAverageMode(true, "exam_class", 3), "deferred")
+  assert.equal(parseGradeAverageMode("deferred"), "deferred")
+  assert.equal(parseGradeAverageMode(null), "legacy")
+  assert.equal(calculateGradePreview({mac1:15,npp1:null,npt1:null}, {MAC:100}, ["MAC"], "deferred"), null)
+  assert.equal(gradeCompleteness([{mac1:0,npp1:null,npt1:null}], ["MAC"]).missing, 0)
+  assert.equal(calculateGradePreview({mac1:15,npp1:null,npt1:null}, {MAC:100}, ["MAC"]), 15)
+  assert.equal(calculateGradePreview({mac1:13.1,npp1:null,npt1:12.2}, {MAC:50,NPT:50}, ["MAC","NPT"], "period"), 12.65)
 })

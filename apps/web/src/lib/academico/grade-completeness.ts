@@ -1,6 +1,17 @@
 // UI preview only. PostgreSQL remains the authority for publication.
 const fields = { MAC: "mac1", NPP: "npp1", NPT: "npt1" } as const
 type Component = keyof typeof fields
+export type GradeAverageMode = "legacy" | "period" | "deferred"
+
+export function parseGradeAverageMode(value: unknown): GradeAverageMode {
+  return value === "period" || value === "deferred" ? value : "legacy"
+}
+
+export function resolveGradeAverageMode(hasPeriodContract: boolean, profile: unknown, term: number): GradeAverageMode {
+  if (!hasPeriodContract) return "legacy"
+  if (profile === "exam_class" && term === 3) return "deferred"
+  return "period"
+}
 type GradeRow = { mac1: number | null; npp1: number | null; npt1: number | null }
 
 export function requiredGradeComponents(configured: readonly string[] | undefined): Component[] | null {
@@ -44,8 +55,10 @@ export function gradeCompleteness(rows: readonly GradeRow[], configured: readonl
 export function calculateGradePreview(
   row: GradeRow,
   weights?: Readonly<Record<string, number>>,
-  configured?: readonly string[]
+  configured?: readonly string[],
+  averageMode: GradeAverageMode = "legacy"
 ): number | null {
+  if (averageMode === "deferred") return null
   const required = requiredGradeComponents(configured)
   if (!required || missingGradeComponents(row, required).length) return null
 
@@ -64,5 +77,5 @@ export function calculateGradePreview(
     sum += row[fields[code]]! * weight
     total += weight
   }
-  return Number.isFinite(sum / total) ? Number((sum / total).toFixed(1)) : null
+  return Number.isFinite(sum / total) ? Number((sum / total).toFixed(averageMode === "period" ? 2 : 1)) : null
 }

@@ -1,3 +1,4 @@
+import { resolveGradeAverageMode } from "@/lib/academico/grade-completeness"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -161,6 +162,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const periodContract = modelo.formula.raa_106_26_periods !== undefined
     const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
+    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, parsed.data.trimestre)
     const componentesAtivos = buildComponentesAtivos(periodComponents)
     const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const regime = await resolveRegimeAcademico(supabase as any, turmaId)
@@ -307,7 +309,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
         if (periodContract) {
           // T3 in exam class is a raw MAC component, not the final MT3.
-          if (periodComponents.length === 1) return null
+          if (averageMode === 'deferred') return null
           return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
         }
       const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
@@ -363,6 +365,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       items: payload,
       meta: {
         componentes_ativos: componentesAtivos,
+        media_modo: averageMode,
         peso_por_tipo: Object.fromEntries(pesoPorTipo),
         escala: regime.escala,
         nota_maxima: notaMaxima,

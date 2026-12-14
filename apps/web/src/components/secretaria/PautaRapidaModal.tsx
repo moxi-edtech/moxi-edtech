@@ -1,5 +1,6 @@
 "use client";
 
+import { parseGradeAverageMode, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -93,6 +94,7 @@ export function PautaRapidaModal({
   const [loadingDisciplinas, setLoadingDisciplinas] = useState(false);
   const [pautaInitial, setPautaInitial] = useState<StudentGradeRow[]>([]);
   const [pautaPesoPorTipo, setPautaPesoPorTipo] = useState<Record<string, number> | null>(null);
+  const [pautaAverageMode, setPautaAverageMode] = useState<GradeAverageMode>("legacy")
   const [pautaComponentes, setPautaComponentes] = useState<string[]>([]);
   const [pautaNotaMaxima, setPautaNotaMaxima] = useState<number | null>(20);
   const [pautaNotaCorte, setPautaNotaCorte] = useState<number | null>(10);
@@ -274,6 +276,7 @@ export function PautaRapidaModal({
             : mapped;
           setPautaInitial(scoped);
           setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
+          setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
           setPautaNotaMaxima(typeof json.meta?.nota_maxima === "number" ? json.meta.nota_maxima : null);
           setPautaNotaCorte(typeof json.meta?.nota_corte === "number" ? json.meta.nota_corte : null);
@@ -616,6 +619,8 @@ export function PautaRapidaModal({
             }}
             pesoPorTipo={pautaPesoPorTipo ?? undefined}
             componentesAtivos={pautaComponentes}
+                      averageMode={pautaAverageMode}
+                      trimestre={periodoNumero}
             showIsento={true}
             studentMode={Boolean(focusAlunoId)}
             readOnly={academicMode !== "CURRENT" || pautaNotaMaxima === null}

@@ -12,7 +12,7 @@ import { CheckCircle2, Loader2, Clipboard, AlertCircle, TrendingUp, Users, Check
 import { SyncIndicator } from "@/components/feedback/FeedbackSystem"
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { MotionFeedback } from "@/components/portal/motion/MotionFeedback"
-import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requiredGradeComponents } from "@/lib/academico/grade-completeness"
+import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requiredGradeComponents, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 
 export type StudentGradeRow = {
   id: string
@@ -39,6 +39,8 @@ type GradeEntryGridProps = {
   onDataChange?: (rows: StudentGradeRow[]) => void
   pesoPorTipo?: Record<string, number>
   componentesAtivos?: string[]
+  averageMode?: GradeAverageMode
+  trimestre?: number
   showIsento?: boolean
   studentMode?: boolean
   compact?: boolean
@@ -80,6 +82,8 @@ export function GradeEntryGrid({
   onDataChange,
   pesoPorTipo,
   componentesAtivos,
+  averageMode = "legacy",
+  trimestre,
   showIsento = false,
   studentMode = false,
   compact = false,
@@ -88,6 +92,8 @@ export function GradeEntryGrid({
   notaCorte = 10,
   showCompleteness = false,
 }: GradeEntryGridProps) {
+  const deferredAverage = averageMode === "deferred"
+  const averageLabel = trimestre && trimestre >= 1 && trimestre <= 3 ? `MT${trimestre}` : "MT"
   const [data, setData] = useState<StudentGradeRow[]>(initialData)
   const [savedRows, setSavedRows] = useState<StudentGradeRow[]>(initialData)
   const dataRef = useRef<StudentGradeRow[]>(initialData)
@@ -172,10 +178,10 @@ export function GradeEntryGrid({
     let lancados = 0
 
     for (const row of data) {
-      const hasAny = row.mac1 !== null || row.npp1 !== null || row.npt1 !== null
+      const hasAny = deferredAverage ? typeof row.mac1 === "number" : row.mac1 !== null || row.npp1 !== null || row.npt1 !== null
       if (showCompleteness ? required && missingGradeComponents(row, required).length === 0 : hasAny) lancados++
 
-      if (row.mt1 !== null && (!showCompleteness || (required && missingGradeComponents(row, required).length === 0))) {
+      if (!deferredAverage && row.mt1 !== null && (!showCompleteness || (required && missingGradeComponents(row, required).length === 0))) {
         totalMT += row.mt1
         countMT++
         if (row.mt1 >= notaCorte) aprovados++
@@ -194,7 +200,7 @@ export function GradeEntryGrid({
       reprovados,
       percAprovados,
     }
-  }, [data, notaCorte, required, showCompleteness])
+  }, [data, notaCorte, required, showCompleteness, deferredAverage])
 
   const flushSave = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current
@@ -304,7 +310,7 @@ export function GradeEntryGrid({
           [columnId]: numericValue,
           _status: "pending" as const,
         }
-        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos)
+        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
         return updatedRow
       })
 
@@ -313,7 +319,7 @@ export function GradeEntryGrid({
       pendingIdsRef.current.add(target.id)
       scheduleSave()
     },
-    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima]
+    [scheduleSave, pesoPorTipo, componentesAtivos, notaMaxima, averageMode]
   )
 
   // Manipulador para colar lote do Excel/Sheets
@@ -336,7 +342,7 @@ export function GradeEntryGrid({
           [columnId]: numericValue,
           _status: "pending" as const,
         }
-        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos)
+        updatedRow.mt1 = calculateMT(updatedRow, pesoPorTipo, componentesAtivos, averageMode)
         pendingIdsRef.current.add(row.id)
         return updatedRow
       })
@@ -345,7 +351,7 @@ export function GradeEntryGrid({
       setData(next)
       scheduleSave()
     },
-    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima]
+    [pesoPorTipo, componentesAtivos, scheduleSave, notaMaxima, averageMode]
   )
 
   const closePaste = () => {
@@ -471,9 +477,10 @@ export function GradeEntryGrid({
             })
           ),
           columnHelper.accessor("mt1", {
-            header: "MT1",
+            header: averageLabel,
             size: 80,
             cell: (info) => {
+              if (deferredAverage) return <span className="text-xs text-muted-foreground">A calcular</span>
               const val = info.getValue()
               if (val === null) return <span className="text-muted-foreground/60 font-bold">—</span>
               if (showCompleteness && (!required || missingGradeComponents(info.row.original, required).length)) return <span className="inline-flex flex-col text-xs font-semibold text-amber-700 dark:text-amber-300"><span>{val}</span><span>Provisória</span></span>
@@ -494,7 +501,7 @@ export function GradeEntryGrid({
         ],
       }),
     ],
-    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness]
+    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage]
   )
 
   const table = useReactTable({
@@ -566,11 +573,11 @@ export function GradeEntryGrid({
 
             <div className="rounded-xl border border-border bg-muted p-3">
               <p className="text-xs font-medium text-muted-foreground">
-                Média
+                {averageLabel}
               </p>
               <p className="mt-2 text-xl font-semibold tabular-nums text-foreground">
-                {row.mt1 ?? "—"}
-                {row.mt1 !== null ? <span className="ml-1 text-xs font-bold text-muted-foreground">/ {notaMaxima}</span> : null}
+                {deferredAverage ? "A calcular" : row.mt1 ?? "—"}
+                {!deferredAverage && row.mt1 !== null ? <span className="ml-1 text-xs font-bold text-muted-foreground">/ {notaMaxima}</span> : null}
               </p>
             </div>
           </div>
@@ -588,7 +595,7 @@ export function GradeEntryGrid({
   return (
     <div ref={gridRef} className="space-y-4">
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
-      {!studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {!studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
@@ -787,11 +794,11 @@ export function GradeEntryGrid({
                       </div>
                     ))}
                     <div className="rounded-xl border border-border bg-card p-2.5 text-center">
-                      <p className="text-[10px] font-black uppercase text-muted-foreground">MT1</p>
+                      <p className="text-[10px] font-black uppercase text-muted-foreground">{averageLabel}</p>
                       <div className="mt-1.5 text-base font-black text-foreground">
-                        {row.original.mt1 ?? "—"}
+                        {deferredAverage ? "A calcular" : row.original.mt1 ?? "—"}
                       </div>
-                      {showCompleteness && row.original.mt1 !== null && (!required || missingGradeComponents(row.original, required).length > 0) && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Provisória</p>}
+                      {!deferredAverage && showCompleteness && row.original.mt1 !== null && (!required || missingGradeComponents(row.original, required).length > 0) && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Provisória</p>}
                     </div>
                   </div>
                 </div>

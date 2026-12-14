@@ -1,3 +1,4 @@
+import { resolveGradeAverageMode } from "@/lib/academico/grade-completeness"
 import { filterCurricularRoster } from '@/lib/academico/matricula-curricular'
 import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
@@ -195,6 +196,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'RAA_ANNUAL_READER_PENDING' }, { status: 409 })
     }
     const periodComponents = periodContract ? resolvePeriodComponents(modelo, trimestreValue!) : modelo.componentes
+    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, trimestreValue!)
     const componentesAtivos = buildComponentesAtivos(periodComponents)
     const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const usarTrimestres = modelo.tipo === 'trimestral'
@@ -217,6 +219,7 @@ export async function GET(req: Request) {
       'x-klasse-grade-max': notaMaxima === null ? '' : String(notaMaxima),
       'x-klasse-grade-cutoff': notaCorte === null ? '' : String(notaCorte),
       'x-klasse-grade-components': componentesAtivos.join(','),
+      'x-klasse-grade-average-mode': averageMode,
       'x-klasse-grade-weights': encodeURIComponent(JSON.stringify(Object.fromEntries(pesoPorTipo))),
     }
 
@@ -365,7 +368,7 @@ export async function GET(req: Request) {
       const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
         if (periodContract) {
           // T3 in exam class is a raw MAC component, not the final MT3.
-          if (periodComponents.length === 1) return null
+          if (averageMode === 'deferred') return null
           return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
         }
         const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{

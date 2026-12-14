@@ -1,4 +1,5 @@
 "use client";
+import { parseGradeAverageMode, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import AttendancePeriodClosure from "@/components/secretaria/AttendancePeriodClosure";
 import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
@@ -501,6 +502,7 @@ export default function TurmaDetailClient({
   const [notasError, setNotasError] = useState<string | null>(null);
   const [notasSaving, setNotasSaving] = useState(false);
   const [notasPesoPorTipo, setNotasPesoPorTipo] = useState<Record<string, number> | null>(null);
+  const [notasAverageMode, setNotasAverageMode] = useState<GradeAverageMode>("legacy")
   const [notasComponentes, setNotasComponentes] = useState<string[]>([]);
   const [professoresDisponiveis, setProfessoresDisponiveis] = useState<ProfessorOption[]>([]);
   const [professoresLoading, setProfessoresLoading] = useState(false);
@@ -699,6 +701,7 @@ export default function TurmaDetailClient({
           setNotasInitial(mapped);
           setNotasPauta(mapped);
           setNotasPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
+          setNotasAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setNotasComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
         } else {
           setNotasInitial([]);
@@ -889,11 +892,13 @@ export default function TurmaDetailClient({
     if (!turmaId || !actionModal.disciplina?.id) return;
     setNotasSaving(true);
     try {
+      const configured = new Set(notasComponentes.map(tipo => tipo.toUpperCase()));
+      if (!configured.size) throw new Error("Componentes de avaliação indisponíveis.");
       const payloads = [
         { tipo: "MAC", campo: "mac1" as const },
         { tipo: "NPP", campo: "npp1" as const },
         { tipo: "NPT", campo: "npt1" as const },
-      ];
+      ].filter(({ tipo }) => configured.has(tipo) || (tipo === "NPT" && configured.has("PT")));
 
       for (const { tipo, campo } of payloads) {
         const notas = rows
@@ -935,7 +940,7 @@ export default function TurmaDetailClient({
     } finally {
       setNotasSaving(false);
     }
-  }, [actionModal, turmaId, notasPeriodoNumero]);
+  }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, academicYearId]);
 
   const handleDownloadPautaGeralOficial = useCallback(async () => {
     if (!periodoId) return
@@ -1996,6 +2001,8 @@ export default function TurmaDetailClient({
                       onDataChange={(next) => setNotasPauta(next)}
                       pesoPorTipo={notasPesoPorTipo ?? undefined}
                       componentesAtivos={notasComponentes}
+                      averageMode={notasAverageMode}
+                      trimestre={notasPeriodoNumero}
                     />
                   )}
                 </div>

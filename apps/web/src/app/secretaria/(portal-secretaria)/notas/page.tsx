@@ -1,4 +1,5 @@
 "use client"
+import { parseGradeAverageMode, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useMemo, useState, Suspense } from "react"
@@ -80,6 +81,7 @@ function SecretariaNotasContent() {
   const [disciplinaNome, setDisciplinaNome] = useState<string | null>(null)
   const [pauta, setPauta] = useState<StudentGradeRow[]>([])
   const [pautaPesoPorTipo, setPautaPesoPorTipo] = useState<Record<string, number>>({})
+  const [pautaAverageMode, setPautaAverageMode] = useState<GradeAverageMode>("legacy")
   const [pautaComponentes, setPautaComponentes] = useState<string[]>([])
   const [pautaNotaMaxima, setPautaNotaMaxima] = useState<number | null>(20)
   const [pautaNotaCorte, setPautaNotaCorte] = useState<number | null>(10)
@@ -244,6 +246,7 @@ function SecretariaNotasContent() {
             }))
           )
           setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? {})
+          setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : [])
           setPautaNotaMaxima(typeof json.meta?.nota_maxima === "number" ? json.meta.nota_maxima : null)
           setPautaNotaCorte(typeof json.meta?.nota_corte === "number" ? json.meta.nota_corte : null)
@@ -454,6 +457,8 @@ function SecretariaNotasContent() {
           onSaveError={(error) => setSaveError(error instanceof Error ? error.message : "Não foi possível guardar as notas.")}
           showIsento={true}
           componentesAtivos={pautaComponentes}
+                      averageMode={pautaAverageMode}
+                      trimestre={periodoNumero}
           pesoPorTipo={pautaPesoPorTipo}
           notaMaxima={pautaNotaMaxima ?? 20}
           notaCorte={pautaNotaCorte ?? 10}
