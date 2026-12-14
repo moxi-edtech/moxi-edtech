@@ -234,3 +234,46 @@ export const buildComponentesAtivos = (componentes: ComponentConfig[]) =>
   componentes
     .filter((comp) => comp?.code && comp?.ativo !== false)
     .map((comp) => comp.code!.toString().trim().toUpperCase())
+
+/** Period contracts are frozen at offering level. Missing or malformed rules
+ * must not silently fall back to the school-wide legacy model. */
+export function resolvePeriodComponents(model: ResolvedModelo, trimestre: number): ComponentConfig[] {
+  const periods = model.formula.raa_106_26_periods
+  if (periods === undefined) return model.componentes
+  if (!Number.isInteger(trimestre) || trimestre < 1 || trimestre > 3 ||
+      model.tipo !== "trimestral" || !periods || typeof periods !== "object" || Array.isArray(periods)) {
+    throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  }
+  const raw = (periods as Record<string, unknown>)[String(trimestre)]
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  const seen = new Set<string>()
+  const components: ComponentConfig[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || typeof item.code !== "string" ||
+        !["MAC", "NPT"].includes(item.code) || seen.has(item.code) ||
+        typeof item.peso !== "number" || !Number.isFinite(item.peso) || item.peso <= 0 ||
+        item.ativo === false) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+    seen.add(item.code)
+    components.push({ code: item.code, peso: item.peso, ativo: true })
+  }
+  if (!seen.has("MAC") || (trimestre !== 3 && !seen.has("NPT"))) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  return components
+}
+
+/** This is a component preview, not the annual or exam classification. */
+export function calculatePeriodComponentPreview(
+  components: ComponentConfig[],
+  values: Readonly<Record<string, number | null>>,
+): number | null {
+  if (!components.length) return null
+  let sum = 0
+  let weights = 0
+  for (const item of components) {
+    const value = item.code ? values[item.code] : null
+    if (typeof value !== "number" || !Number.isFinite(value) ||
+        typeof item.peso !== "number" || !Number.isFinite(item.peso) || item.peso <= 0) return null
+    sum += value * item.peso
+    weights += item.peso
+  }
+  return Number((sum / weights).toFixed(2))
+}

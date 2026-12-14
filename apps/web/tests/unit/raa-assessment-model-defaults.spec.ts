@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { resolveModeloAvaliacao, resolveProfessionalDefaultModelo } from "../../src/lib/academico/avaliacao-utils";
+import { resolveModeloAvaliacao, resolveProfessionalDefaultModelo, resolvePeriodComponents, calculatePeriodComponentPreview } from "../../src/lib/academico/avaliacao-utils";
 
 const e = "school-a", c = "course-a";
 const model = (tipo: string, curso_id: string | null, escola_id = e, code = tipo) => ({
@@ -79,4 +79,17 @@ test("RAA and bulletin SQL readers freeze formula and avoid mutable model joins 
   assert.equal((sql.match(/WHEN n\.avaliacao_modelo_snapshot IS NOT NULL THEN n\.avaliacao_modelo_snapshot->'formula'/g) ?? []).length,2);
   assert.equal((sql.match(/LEFT JOIN modelos_avaliacao ma_curso ON n\.avaliacao_modelo_snapshot IS NULL/g) ?? []).length,2);
   assert.equal((sql.match(/AND n\.avaliacao_modelo_snapshot->>'estado'='resolvido' THEN 'CUSTOM'/g) ?? []).length,2);
+});
+
+test("frozen exam period contract selects MAC only in T3; legacy remains unchanged", () => {
+  const two = [{code:"MAC",peso:50},{code:"NPT",peso:50}];
+  const one = [{code:"MAC",peso:100}];
+  const model = {tipo:"trimestral",componentes:two,regras:{},formula:{raa_106_26_periods:{"1":two,"2":two,"3":one}}};
+  assert.deepEqual(resolvePeriodComponents(model,3).map(x=>x.code),["MAC"]);
+  assert.deepEqual(resolvePeriodComponents(model,2).map(x=>x.code),["MAC","NPT"]);
+  assert.equal(calculatePeriodComponentPreview(resolvePeriodComponents(model,1),{MAC:0,NPT:16,NPP:20}),8);
+  assert.equal(calculatePeriodComponentPreview(resolvePeriodComponents(model,1),{MAC:10,NPT:null}),null);
+  assert.deepEqual(resolvePeriodComponents({...model,formula:{}},3),two);
+  assert.throws(()=>resolvePeriodComponents({...model,formula:{raa_106_26_periods:{}}},3),/RAA_PERIOD_CONTRACT_INVALID/);
+  assert.throws(()=>resolvePeriodComponents({...model,formula:{raa_106_26_periods:{"2":one}}},2),/RAA_PERIOD_CONTRACT_INVALID/);
 });

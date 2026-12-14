@@ -9,6 +9,8 @@ import {
   buildComponentesAtivos,
   buildPesoPorTipo,
   resolveModeloAvaliacao,
+  resolvePeriodComponents,
+  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
@@ -157,8 +159,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       turmaDisciplinaId: turmaDisciplina.id,
     })
 
-    const componentesAtivos = buildComponentesAtivos(modelo.componentes)
-    const pesoPorTipo = buildPesoPorTipo(modelo.componentes)
+    const periodContract = modelo.formula.raa_106_26_periods !== undefined
+    const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
+    const componentesAtivos = buildComponentesAtivos(periodComponents)
+    const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const regime = await resolveRegimeAcademico(supabase as any, turmaId)
     const notaMaxima =
       regime.escala === 'quantitativa_primario'
@@ -301,6 +305,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
 
     const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
+        if (periodContract) {
+          // T3 in exam class is a raw MAC component, not the final MT3.
+          if (periodComponents.length === 1) return null
+          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
+        }
       const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
         tipo: string
         valor: number

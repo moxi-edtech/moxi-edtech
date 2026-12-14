@@ -9,6 +9,8 @@ import {
   buildComponentesAtivos,
   buildPesoPorTipo,
   resolveModeloAvaliacao,
+  resolvePeriodComponents,
+  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import type { Database } from '~types/supabase'
@@ -187,8 +189,14 @@ export async function GET(req: Request) {
       turmaDisciplinaId: turmaDisciplina.id,
     })
 
-    const componentesAtivos = buildComponentesAtivos(modelo.componentes)
-    const pesoPorTipo = buildPesoPorTipo(modelo.componentes)
+    const periodContract = modelo.formula.raa_106_26_periods !== undefined
+    // Annual aggregate has a different legal formula. Do not expose a misleading average.
+    if (periodContract && (!detalhado || !trimestreValue)) {
+      return NextResponse.json({ error: 'RAA_ANNUAL_READER_PENDING' }, { status: 409 })
+    }
+    const periodComponents = periodContract ? resolvePeriodComponents(modelo, trimestreValue!) : modelo.componentes
+    const componentesAtivos = buildComponentesAtivos(periodComponents)
+    const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const usarTrimestres = modelo.tipo === 'trimestral'
     const regime = await resolveRegimeAcademico(admin as any, turmaIdValue)
     const notaMaxima =
@@ -355,6 +363,11 @@ export async function GET(req: Request) {
       }
 
       const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
+        if (periodContract) {
+          // T3 in exam class is a raw MAC component, not the final MT3.
+          if (periodComponents.length === 1) return null
+          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
+        }
         const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
           tipo: string
           valor: number
