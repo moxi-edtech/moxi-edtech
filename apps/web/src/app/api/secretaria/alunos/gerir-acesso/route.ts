@@ -42,7 +42,7 @@ export async function POST(req: Request) {
 
     const resultados: Array<{ id: string; status: string; data?: any; error?: string }> = [];
     if (action === "bloquear") {
-      const { error } = await s
+      const { data: affected, error } = await s
         .from("alunos")
         .update({
           acesso_bloqueado: true,
@@ -51,11 +51,14 @@ export async function POST(req: Request) {
           bloqueado_por: user.id,
         })
         .in("id", alunoIds)
-        .eq("escola_id", escolaId);
+        .eq("escola_id", escolaId)
+        .is("deleted_at", null)
+        .select("id");
       if (error) throw error;
+      if (affected?.length !== alunoIds.length) return NextResponse.json({ ok: false, error: "Nem todos os acessos foram bloqueados. Actualize a lista.", affected: affected?.length ?? 0 }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
     } else if (action === "restaurar") {
-      // Remover flag de bloqueio manual
-      const { error } = await s
+      // Restore portal access only. Academic status belongs to its canonical workflow.
+      const { data: affected, error } = await s
         .from("alunos")
         .update({
           acesso_bloqueado: false,
@@ -64,16 +67,12 @@ export async function POST(req: Request) {
           bloqueado_por: null,
         })
         .in("id", alunoIds)
-        .eq("escola_id", escolaId);
-      if (error) throw error;
-      
-      // Se algum estiver suspenso, restaurar para ativo
-      await s
-        .from("alunos")
-        .update({ status: "ativo" })
-        .in("id", alunoIds)
         .eq("escola_id", escolaId)
-        .eq("status", "suspenso");
+        .is("deleted_at", null)
+        .eq("status", "ativo")
+        .select("id");
+      if (error) throw error;
+      if (affected?.length !== alunoIds.length) return NextResponse.json({ ok: false, error: "Nem todos os acessos foram restaurados. Actualize a lista e confirme a situação académica.", affected: affected?.length ?? 0 }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
 
     } else if (action === "reset-senha") {
       // Explicit recovery; never reset blocked, archived or unbound identities.
