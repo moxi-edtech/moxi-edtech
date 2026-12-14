@@ -83,13 +83,15 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/recovery-http"
           python3 - <<'PY'
-          import json, subprocess, os
+          import json, subprocess, os, secrets
           from urllib.parse import urlparse
           s=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
           assert urlparse(s["API_URL"]).hostname in {"127.0.0.1","localhost"}
           for k in ("ANON_KEY","SERVICE_ROLE_KEY"): print("::add-mask::"+s[k])
+          job_token=secrets.token_hex(32)
+          print("::add-mask::"+job_token)
           with open(os.environ["RUNNER_TEMP"]+"/recovery-env","w") as f:
-              for k,v in {"NEXT_PUBLIC_SUPABASE_URL":s["API_URL"],"SUPABASE_URL":s["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":s["SERVICE_ROLE_KEY"],"RECOVERY_TEST_APP":"http://localhost:3100","NEXT_TELEMETRY_DISABLED":"1"}.items():
+              for k,v in {"NEXT_PUBLIC_SUPABASE_URL":s["API_URL"],"SUPABASE_URL":s["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":s["SERVICE_ROLE_KEY"],"RECOVERY_TEST_APP":"http://localhost:3100","NEXT_TELEMETRY_DISABLED":"1","AUTH_ADMIN_JOB_TOKEN":job_token}.items():
                   f.write("export "+k+"="+v+"\n")
           PY
           source "$RUNNER_TEMP/recovery-env"
