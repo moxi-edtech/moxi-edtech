@@ -220,3 +220,6 @@ Base `a887ac737`. Em `apps/web/src/lib/sidebarNav.ts`, linhas 59–228, há 80 r
 
 Consulta agregada em `hjmcxqchhqrjxdwrootk` em 14/12/2026 UTC. Seis utilizadores, zero com início de sessão anterior. Alfa tem admin_financeiro, admin_escola, secretaria, professor e aluno. Beta tem admin_financeiro. Não há vínculo director pedagógico, polos, turmas ou notas. Falta provisionar o cenário sintético e obter sessões de DG, DP e controlo negativo. Nenhum resultado de CI substitui estes percursos. Medir p95 das grelhas abaixo de 300 ms e comparar os mesmos registos nos dois portais.
 
+### Matriz JWT isolada · implementação 90d429747
+
+A suite `pedagogical_documents_agenda_http.py` usa GoTrue, PostgREST e Storage descartáveis. O controlo sem vínculo recebe a mesma escola no token. Espera-se autoridade nula para ele, competência financeira apenas na DG entre os directores, rejeição 42501 de ambos os controlos na RPC exclusiva do DP, duas páginas sem a turma do outro polo e sessão DG válida após revogar a do DP. O resultado deve ser lido na execução do SHA da PR. A fixture reduzida não comprova as páginas Next.js, o PDF completo ou a virada anual alojada.
