@@ -97,7 +97,7 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  const actions=src("components/layout/escola-admin/academic-dashboard-actions.ts");
  assert.match(actions,/\["turmas","Turmas"/);
  assert.match(actions,/\["professores","Professores"/);
- assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<DashboardHeader title="Visão académica"/);
+ assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/<OperationsDashboardHeading title="Direção Pedagógica"/);
 });
 
 test("exact pedagogical menu projects canonical general-direction items without widening route authority",()=>{

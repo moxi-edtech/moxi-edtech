@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabaseClient'
 import { clsx } from 'clsx'
 import { useState } from 'react'
-import { clearOfflineData, hasPendingTimetableDrafts } from '@/lib/offline/store'
+import { clearOfflineData, hasPendingTimetableDrafts, hasPendingAttendanceWork } from '@/lib/offline/store'
 import { clearIdentityCardCache } from '@/lib/offline/identity-card-cache'
 
 type Props = {
@@ -44,8 +44,8 @@ export default function SignOutButton({
       setLoading(true)
       // Logging out intentionally clears shared-device data. Never imply that
       // a local-only timetable can be recovered after this explicit purge.
-      const pendingTimetable=await hasPendingTimetableDrafts().catch(()=>false)
-      if(pendingTimetable&&!window.confirm('Existem rascunhos de horários por sincronizar neste dispositivo. Sair elimina os dados locais. Pretende sair mesmo assim?'))return
+      const pending=await Promise.all([hasPendingTimetableDrafts(),hasPendingAttendanceWork()]).then(results=>results.some(Boolean)).catch(()=>true)
+      if(pending&&!window.confirm('Podem existir horários ou chamadas por sincronizar neste dispositivo. Sair elimina os dados locais. Pretende sair mesmo assim?'))return
 
       // Never leave admission / rematrícula drafts containing minor details
       // for the next operator using this browser. Best effort on private mode.
@@ -71,7 +71,8 @@ export default function SignOutButton({
         navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_DATA_CACHE' })
       }
 
-      // Clear IndexedDB Offline Data with a 1s timeout to prevent database locks from blocking logout
+      // Explicit logout purges shared-device offline data.
+      // A 1s timeout prevents local storage locks from blocking logout.
       try {
         await Promise.race([
           clearOfflineData(),

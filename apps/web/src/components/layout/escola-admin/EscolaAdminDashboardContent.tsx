@@ -11,6 +11,7 @@ import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
 import AcademicSection from "./AcademicSection";
 import PostWizardChecklist from "./PostWizardChecklist";
+import { OperationsDashboardHeading, OperationsDashboardOverview } from "./OperationsDashboardSections";
 import QuickActionsSection from "./QuickActionsSection";
 import ChartsSection   from "./ChartsSection";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
@@ -452,14 +453,13 @@ export default function EscolaAdminDashboardContent({
     >
 
       {/* ── 1. HEADER ────────────────────────────────────────────────────────── */}
-      <motion.div variants={itemVariants} className="flex items-start justify-between gap-4">
+      <motion.div variants={itemVariants}>
+        {isOperacoes ? <OperationsDashboardHeading title="Direção" description={escolaNome || "Visão geral da escola"}/> : <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className={isOperacoes ? "text-2xl font-semibold tracking-tight text-foreground" : "text-2xl font-black leading-none tracking-tight text-foreground min-[1700px]:text-3xl"}>
-            {isOperacoes ? "Direção" : dashboardTitle}
+          <h1 className="text-2xl font-black leading-none tracking-tight text-foreground min-[1700px]:text-3xl">
+            {dashboardTitle}
           </h1>
-          {isOperacoes ? (
-            <p className="mt-1 text-sm text-muted-foreground">{escolaNome || "Visão geral da escola"}</p>
-          ) : <div className="mt-2 flex flex-wrap items-center gap-2 min-[1700px]:flex-nowrap">
+          <div className="mt-2 flex flex-wrap items-center gap-2 min-[1700px]:flex-nowrap">
             <p className="text-sm font-medium text-muted-foreground">{saudacao}</p>
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5">
@@ -478,8 +478,9 @@ export default function EscolaAdminDashboardContent({
               </button>
             </div>
             {escolaNome && <p className="text-sm font-medium text-muted-foreground">· {escolaNome}</p>}
-          </div>}
+          </div>
         </div>
+        </div>}
       </motion.div>
 
       {/* Na secretaria, contexto e pendências formam uma única região de leitura.
@@ -512,6 +513,7 @@ export default function EscolaAdminDashboardContent({
       {isOperacoes ? (
         <OperacoesPainelHub
           escolaId={escolaId}
+          dashboardLayout
           operationalSnapshot={operationalSnapshot}
           charts={charts}
           onRefreshDashboard={handleRefresh}
@@ -519,13 +521,9 @@ export default function EscolaAdminDashboardContent({
           afterCounters={
             <>
               <QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />
-              <section aria-label="Visão geral da escola" className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                  <h2 className="text-base font-semibold text-foreground">Visão geral da escola</h2>
-                  <p className="text-xs text-muted-foreground">Propinas do ano activo · pendentes não vencidas</p>
-                </div>
+              <OperationsDashboardOverview title="Visão geral da escola" description="Propinas do ano activo · pendentes não vencidas">
                 {kpiSection}
-              </section>
+              </OperationsDashboardOverview>
               {hasMovimentoReceita && (
                 <section aria-label="Recebido neste mês" className="rounded-xl border border-border bg-card p-5 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">

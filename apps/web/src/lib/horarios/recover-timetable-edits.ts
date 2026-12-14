@@ -1,4 +1,4 @@
-import type {PedagogicalLesson} from "./pedagogical-scheduler-adapter";
+import type {PedagogicalLesson,PedagogicalSubject} from "./pedagogical-scheduler-adapter";
 import type {TimetableEditorSnapshot} from "./timetable-editor-contract";
 
 const same=(a:PedagogicalLesson|undefined,b:PedagogicalLesson|undefined)=>
@@ -33,4 +33,19 @@ export function projectRecoveredGrid(items:readonly PedagogicalLesson[],slotLook
  const grid:Record<string,string|null>={};
  for(const item of items){const key=reverse.get(item.slot_id);if(!key||grid[key])throw new Error("Os tempos foram alterados. Actualize a configuração antes de recuperar o quadro.");grid[key]=item.disciplina_id;}
  return grid;
+}
+
+
+// Only teacher identity follows the canonical assignment. Distribution and
+// room choices remain user-owned, and the CAS writer still validates conflicts.
+export function rebindConfirmedTeachers(items:readonly PedagogicalLesson[],subjects:readonly PedagogicalSubject[]){
+ const owners=new Map(subjects.map(s=>[s.id,s.professor_id]));
+ let changed=false;
+ const rebound=items.map(item=>{
+  if(!owners.has(item.disciplina_id))return item;
+  const professor_id=owners.get(item.disciplina_id)??null;
+  if(professor_id===item.professor_id)return item;
+  changed=true;return {...item,professor_id};
+ });
+ return {items:rebound,changed};
 }

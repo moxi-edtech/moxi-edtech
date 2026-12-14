@@ -37,3 +37,11 @@ test("both timetable editors mount the compact picker; full class assignment rem
  assert.match(host,/canAssignTeachers=\{assignmentPermissions\?\.assign===true\}/);
  assert.match(host,/canReplaceTeachers=\{assignmentPermissions\?\.replace===true\}/);
 });
+
+test("manual selection accepts a fourth teacher even without matching subject or preferred shift",()=>{
+ const fourth={professorId:"fourth",profileId:"u4",name:"Professor EVP",recommended:false,preferredShift:false};
+ const item={...unassigned,candidates:[candidate,{...candidate,profileId:"u2"},{...candidate,profileId:"u3"},fourth]};
+ const [selected]=selectQuickAssignmentProposals({...data,items:[item]},scope);
+ assert.equal(selected.candidates.length,4);
+ assert.equal(quickAssignmentRequest(scope,selected,"u4").body.professor_user_id,"u4");
+});

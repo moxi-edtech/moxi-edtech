@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {useEffect,useState} from "react";
 import {
   AlertTriangle,
   Banknote,
@@ -16,10 +17,8 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import type { OperationalSnapshot } from "./dashboard.types";
 
-type Props = {
-  escolaId: string;
-  snapshot: OperationalSnapshot;
-};
+export type AcademicFocusItem = {key:"provas"|"turmas"|"horarios"|"documentos"|"fechos"|"planos"|"reabertura";label:string;count:number|null;description:string;href:string};
+type Props = {escolaId:string;snapshot:OperationalSnapshot;academicItems?:never} | {escolaId:string;snapshot?:never;academicItems:AcademicFocusItem[]};
 
 type FocusCard = {
   key: string;
@@ -58,7 +57,27 @@ function FocusMetricCard({ card }: { card: FocusCard }) {
   );
 }
 
-export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
+export default function OperationalFocusSection(props: Props) {
+  if (props.academicItems) return <AcademicOperationalFocus escolaId={props.escolaId} items={props.academicItems}/>;
+  return <GeneralOperationalFocus escolaId={props.escolaId} snapshot={props.snapshot}/>;
+}
+function AcademicOperationalFocus({escolaId,items}:{escolaId:string;items:AcademicFocusItem[]}){
+    const hasSchedules=items.some(item=>item.key==="horarios");
+    const [scheduleCount,setScheduleCount]=useState<number|null>(null);
+    useEffect(()=>{
+      setScheduleCount(null);
+      if(!hasSchedules)return;
+      const controller=new AbortController();
+      fetch(`/api/escolas/${encodeURIComponent(escolaId)}/horarios/overview`,{cache:"no-store",signal:controller.signal})
+      .then(async response=>{const body=await response.json();if(!response.ok||!body.ok||!Array.isArray(body.items)||body.items.some((row:{horario_status?:string})=>!["sem_horario","rascunho","publicado"].includes(row.horario_status??"")))return;
+        if(!controller.signal.aborted)setScheduleCount(body.items.filter((row:{horario_status:string})=>row.horario_status!=="publicado").length);
+      }).catch(()=>{});
+      return()=>controller.abort();
+    },[escolaId,hasSchedules]);
+    const icons={provas:ClipboardCheck,turmas:Layers3,horarios:CalendarClock,documentos:FileClock,fechos:AlertTriangle,planos:ClipboardCheck,reabertura:FileClock};
+    return <FocusGrid cards={items.map(item=>{const count=item.key==="horarios"?scheduleCount:item.count;return {key:item.key,label:item.label,value:count,description:item.description,href:item.href,cta:"Consultar",icon:icons[item.key],tone:count===null?"bg-muted text-muted-foreground":count>0?"bg-amber/15 text-amber-600":"bg-emerald/10 text-emerald"};})}/>;
+}
+function GeneralOperationalFocus({ escolaId, snapshot }: {escolaId:string;snapshot:OperationalSnapshot}) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const horarioQuadroHref = snapshot.primeiraTurmaSemHorarioPublicadoId
@@ -152,11 +171,15 @@ export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
     },
   ];
 
+  return <FocusGrid cards={cards}/>;
+}
+function FocusGrid({cards}:{cards:FocusCard[]}) {
   return (
     // Vive dentro do modal "Fila operacional", por isso não repete título próprio.
     <section className="space-y-3">
       <SecaoLabel>Foco da operação</SecaoLabel>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {!cards.length && <p className="text-sm text-muted-foreground">Nenhuma pendência disponível.</p>}
         {cards.map((card) => (
           <FocusMetricCard key={card.key} card={card} />
         ))}

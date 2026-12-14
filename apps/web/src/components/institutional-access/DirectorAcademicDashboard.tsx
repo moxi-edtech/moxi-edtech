@@ -2,10 +2,11 @@ import "server-only";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {academicDashboardLinks} from "@/components/layout/escola-admin/academic-dashboard-actions";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
-import PedagogicalDashboardPresentation,{type AcademicPending} from "@/components/layout/escola-admin/PedagogicalDashboardPresentation";
+import PedagogicalDashboardPresentation from "@/components/layout/escola-admin/PedagogicalDashboardPresentation";
 import AcademicDashboardMetrics,{type AcademicCounts} from "@/components/layout/escola-admin/AcademicDashboardMetrics";
 import {canAccessDirectorArea} from "@/lib/institutional-access/director-routes";
 import type {InstitutionalAuthority} from "@/lib/institutional-access/authority-contract";
+import type {AcademicFocusItem} from "@/components/layout/escola-admin/OperationalFocusSection";
 import type {EstadoVital} from "@/components/layout/escola-admin/dashboard.types";
 
 const count=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
@@ -29,15 +30,25 @@ export default async function DirectorAcademicDashboard({db,schoolId,authority,c
  const canAssign=authority.capabilities.includes("teachers.assign");
  const canGrades=authority.capabilities.includes("grades.read");
  const links=academicDashboardLinks(schoolId,area=>canAccessDirectorArea(authority,area)&&(area!=="curriculo"||canManage)&&(area!=="alunos"||canStudents));
+ const quickLinks=links.filter(link=>link.area==="horarios"||link.area==="provas");
  const canCalendar=canAccessDirectorArea(authority,"calendario");
  const canExams=canAccessDirectorArea(authority,"provas");
  // Same RLS-backed queues and predicates as the existing approval summary.
  const exams=canExams?await db.from("provas_pedagogicas").select("id",{count:"exact",head:true}).eq("escola_id",schoolId).eq("estado","em_revisao"):null;
- const pending:AcademicPending[]=[];
- if(canExams)pending.push({key:"provas",label:"Provas em revisão",count:exams&&!exams.error?count(exams.count):null,description:"Aguardam revisão pedagógica",href:base+"?area=provas"});
+ const focus:AcademicFocusItem[]=[];
+ if(canExams)focus.push({key:"provas",label:"Provas em revisão",count:exams&&!exams.error?count(exams.count):null,description:"Aguardam revisão pedagógica",href:base+"?area=provas"});
+ if(canAccessDirectorArea(authority,"planos"))focus.push({key:"planos",label:"Planos por rever",count:null,description:"Planos submetidos",href:base+"?area=planos"});
+ if(canAccessDirectorArea(authority,"reaberturas"))focus.push({key:"reabertura",label:"Reabertura de notas",count:null,description:"Pedidos a decidir",href:base+"?area=reaberturas"});
+ if(canAccessDirectorArea(authority,"documentos"))focus.push({key:"documentos",label:"Documentos em fila",count:null,description:"Pendências de documentos académicos",href:base+"?area=documentos"});
+ if(canAccessDirectorArea(authority,"fechos"))focus.push({key:"fechos",label:"Fechos académicos",count:null,description:"Pendências de encerramento",href:base+"?area=fechos"});
+ if(canAccessDirectorArea(authority,"horarios"))focus.push({key:"horarios",label:"Sem horário publicado",count:null,description:"Turmas activas sem quadro oficial",href:base+"?area=horarios"});
  const estado=!calendar.error&&validEstado(calendar.data,schoolId,year)?{...calendar.data,evento_hoje_nome:canCalendar?calendar.data.evento_hoje_nome:null}:null;
- return <PedagogicalDashboardPresentation description={[schoolName,year!==null?`Ano lectivo ${year}`:null].filter(Boolean).join(" · ")}
+ if(canAccessDirectorArea(authority,"turmas")){
+  const pendingClasses=estado?.session_id?await db.from("turmas").select("id",{count:"exact",head:true}).eq("escola_id",schoolId).eq("session_id",estado.session_id).eq("ano_letivo_id",estado.session_id).eq("status_validacao","pendente"):null;
+  focus.push({key:"turmas",label:"Turmas pendentes",count:pendingClasses&&!pendingClasses.error?count(pendingClasses.count):null,description:"Turmas a validar",href:base+"?area=turmas&status=pendente"});
+ }
+ return <PedagogicalDashboardPresentation schoolId={schoolId} scopedTimetable canManageTimetable={authority.capabilities.includes("schedules.manage")} description={[schoolName,year!==null?`Ano lectivo ${year}`:null].filter(Boolean).join(" · ")}
  estado={estado} calendarHref={canCalendar?`/escola/${schoolId}/operacoes/calendario`:undefined}
  metrics={<AcademicDashboardMetrics counts={counts} scoped scope={schoolId+":"+authority.userId+":"+year} links={{alunos:canStudents?base+"?area=alunos":undefined,turmas:canAssign?base+"?area=turmas":undefined,professores:canAssign?base+"?area=professores":undefined,avaliacoes:canGrades?`/escola/${schoolId}/admin/notas`:undefined}}/>}
- links={links} pending={pending} activity={<OperacoesPainelHub escolaId={schoolId} academicOnly academicPanels={{aulas:authority.capabilities.includes("attendance.read"),planos:canAccessDirectorArea(authority,"planos"),reabertura:canAccessDirectorArea(authority,"reaberturas")}}/>}/>;
+ links={quickLinks} gradeSchoolId={canGrades?schoolId:undefined} activity={<OperacoesPainelHub escolaId={schoolId} academicOnly dashboardLayout academicFocus={focus} academicPanels={{aulas:authority.capabilities.includes("attendance.read"),planos:canAccessDirectorArea(authority,"planos"),reabertura:canAccessDirectorArea(authority,"reaberturas")}}/>}/>;
 }

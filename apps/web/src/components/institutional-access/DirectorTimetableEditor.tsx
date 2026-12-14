@@ -13,7 +13,7 @@ import {useOfflineStatus} from "@/hooks/useOfflineStatus";
 import {TeachingLoadQuickEditor} from "@/components/escola/horarios/TeachingLoadQuickEditor";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {TimetablePendingActions} from "@/components/escola/horarios/TimetablePendingActions";
-import {recoverTimetableEdits} from "@/lib/horarios/recover-timetable-edits";
+import {recoverTimetableEdits,rebindConfirmedTeachers} from "@/lib/horarios/recover-timetable-edits";
 import {generateTimetableDraft,regenerateConfirmation,TimetableGenerationError,type TimetablePending} from "@/lib/horarios/generate-timetable-draft";
 import {useConfirm} from "@/components/feedback/FeedbackSystem";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
@@ -22,8 +22,9 @@ const days:Record<number,string>={1:"Segunda-feira",2:"Terça-feira",3:"Quarta-f
 const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
 
-export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,onResolveCurriculum,curriculumScope}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string}}){
- const [open,setOpen]=useState(false);
+export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,onResolveCurriculum,curriculumScope,initialOpen=false}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string};initialOpen?:boolean}){
+ const [open,setOpen]=useState(initialOpen);
+ const openedInitially=useRef(false);
  const {online}=useOfflineStatus();
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
@@ -68,11 +69,16 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) têm tempos, disciplinas ou salas que já não existem. Retirar apenas essas aulas da edição? O horário oficial não será alterado.",confirmLabel:"Recuperar quadro"})))return;
        next=recovered.items;changed=recovered.dirty;
      }
-     setSnapshot(data);setItems(next);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
+     // A confirmed assignment is the source of teacher identity. Keep every
+     // slot/room and never overwrite another curricular draft.
+     const rebound=rebindConfirmedTeachers(next,data.subjects);
+     changed=changed||rebound.changed;
+     setSnapshot(data);setItems(rebound.items);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
      if(preserve)setMessage("Quadro actualizado. Reveja e publique quando estiver pronto.");
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
  }
+ useEffect(()=>{if(initialOpen&&!openedInitially.current){openedInitially.current=true;void load();}},[initialOpen]);
  const lessons=new Map(items.map(i=>[i.slot_id,i]));
  const subjects=new Map(snapshot?.subjects.map(s=>[s.id,s])??[]);
  const unavailable=!!snapshot&&items.some(i=>!snapshot.slots.some(s=>s.id===i.slot_id)||!subjects.has(i.disciplina_id)||!!i.sala_id&&!snapshot.rooms.some(r=>r.id===i.sala_id));
@@ -179,7 +185,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      const recovered=recoverTimetableEdits(record.base,record.items,snapshot);
      if(recovered.conflicts.length&&!(await confirm({title:"Rever alterações concorrentes?",message:recovered.conflicts.length+" tempo(s) foram alterados também no servidor. Manter as suas alterações?",confirmLabel:"Manter as minhas alterações"})))return;
      if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) estão fora da configuração actual. Retirar apenas essas aulas?",confirmLabel:"Recuperar quadro"})))return;
-     setItems(recovered.items);setDirty(recovered.dirty);setUndo([]);setRedo([]);persistence.acceptRecovery(!recovered.dirty);
+     const rebound=rebindConfirmedTeachers(recovered.items,snapshot.subjects);
+     setItems(rebound.items);setDirty(recovered.dirty||rebound.changed);setUndo([]);setRedo([]);persistence.acceptRecovery(!recovered.dirty&&!rebound.changed);
    }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível recuperar o rascunho.");}
    finally{lock.current=false;setBusy(false);}
  }

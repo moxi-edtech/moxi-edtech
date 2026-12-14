@@ -1,4 +1,4 @@
-import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { reconcileMissingTeachers, type AcademicOwner, type ScheduleTeacherRow } from '@/lib/horarios/reconcile-missing-teachers'
 import { resourceConflicts, slotsOverlap, type LessonSlot } from '@/lib/horarios/temporal-conflicts'
@@ -40,6 +40,16 @@ type PublishWarning = {
   details: Array<{ disciplina_id: string; disciplina_nome?: string | null }>
 }
 
+async function canUseAtomicTimetableEditor(supabase:any, schoolId:string, actor:string) {
+  const authority = await readInstitutionalAuthority(supabase, schoolId, actor)
+  if (!authority) return false
+  if (authority.membershipRole === 'diretor_pedagogico') {
+    return process.env.KLASSE_INSTITUTIONAL_PORTAL === 'true' && authority.capabilities.includes('schedules.manage')
+  }
+  return ['admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','diretor'].includes(authority.membershipRole)
+}
+
+
 async function resolveVersionForRead(
   supabase: any,
   escolaId: string,
@@ -78,7 +88,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { searchParams } = new URL(req.url)
     if (searchParams.get('editor') === '1') {
-      if (!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage'))) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if ((!authz.allowed && escolaIdResolved!==escolaId) || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       const parsed=z.object({turma:z.string().uuid(),year:z.string().uuid()}).safeParse({turma:searchParams.get('turma_id'),year:searchParams.get('ano_letivo_id')})
       if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
       const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
@@ -150,7 +160,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
     const pedagogical = !authz.allowed && escolaIdResolved === escolaId &&
-      await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.publish_initial')
+      (await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.publish_initial',user.id) || await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage',user.id))
     if (!authz.allowed && !pedagogical) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = BodySchema.safeParse(await req.json().catch(() => ({})))
@@ -164,7 +174,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // The DP editor submits one complete revision to the same canonical writer,
     // under the PostgreSQL CAS and global locks. No split ensure/upsert requests.
     if(parsed.data.expected_revision!==undefined){
-      if(!authz.allowed && (escolaIdResolved!==escolaId || !await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.manage'))) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
+      if((!authz.allowed && escolaIdResolved!==escolaId) || !await canUseAtomicTimetableEditor(supabase,escolaIdResolved,user.id)) return NextResponse.json({ok:false,error:'Sem permissão.'},{status:403})
       if(!['draft','publish'].includes(parsed.data.mode??'')||parsed.data.versao_id||parsed.data.sync_missing_teachers||parsed.data.only_unpublished)
         return NextResponse.json({ok:false,error:'Contexto de edição inválido.'},{status:400})
       const {data,error}=await supabase.rpc('upsert_quadro_horarios_versao_atomic',{
@@ -187,7 +197,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // This delegation does not include draft overwrite, school-wide setup,
     // synchronization, or a preview that might omit conflicts in other polos.
     // The canonical PostgreSQL publication checks the entire school under lock.
-    if (pedagogical && (parsed.data.mode !== 'publish' || parsed.data.only_unpublished !== true || parsed.data.sync_missing_teachers)) {
+    if (pedagogical && (!await hasPedagogicalCapability(supabase,escolaIdResolved,'schedules.publish_initial',user.id) || parsed.data.mode !== 'publish' || parsed.data.only_unpublished !== true || parsed.data.sync_missing_teachers)) {
       return NextResponse.json({ ok:false,error:'O Pedagógico pode apenas efectuar a primeira publicação validada.' },{status:403})
     }
 

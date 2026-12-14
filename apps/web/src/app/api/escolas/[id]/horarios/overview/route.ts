@@ -1,8 +1,8 @@
-import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizePedagogicalManage } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalManage, authorizeTeacherManage } from "@/lib/escola/disciplinas";
 import { timetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 
 export const dynamic = "force-dynamic";
@@ -65,5 +65,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     curso: Array.isArray(t.curso) ? t.curso[0] ?? null : t.curso,
     horario_status: timetablePublicationState(versionsByTurma.get(t.id) || []),
   }));
-  return NextResponse.json({ ok: true, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
+  const authority=await readInstitutionalAuthority(supabase,escolaId,auth.user.id);
+  const exactDP=authority?.membershipRole==="diretor_pedagogico";
+  const assign=exactDP?authority.capabilities.includes("teachers.assign"):Boolean((await authorizeTeacherManage(supabase,escolaId,auth.user.id)).allowed);
+  const replace=exactDP?authority.capabilities.includes("teachers.replace"):assign;
+  const canEdit=exactDP?authority.capabilities.includes("schedules.manage"):legacy?.allowed===true;
+  const canManageCurriculum=exactDP?authority.capabilities.includes("curriculum.manage"):legacy?.allowed===true;
+  return NextResponse.json({ ok: true, permissions:{assign,replace,canEdit,canManageCurriculum}, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
 }
