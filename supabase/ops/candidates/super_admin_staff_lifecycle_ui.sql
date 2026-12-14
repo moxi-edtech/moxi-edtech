@@ -68,12 +68,12 @@ GRANT EXECUTE ON FUNCTION public.global_staff_lifecycle_directory_v1(uuid) TO au
 
 CREATE FUNCTION public.global_staff_lifecycle_by_id_v1(p_user uuid,p_school uuid,p_email text,p_active boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $writer$
-DECLARE actor uuid:=auth.uid(); rotation jsonb; target record; r jsonb;
+DECLARE actor uuid:=auth.uid(); actor_role text; rotation jsonb; target record; r jsonb;
 BEGIN
  IF actor IS NULL OR p_user IS NULL OR p_school IS NULL OR p_active IS NULL OR actor=p_user
  OR nullif(trim(p_email),'') IS NULL OR NOT public.klasse_auth_session_live()
  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
- PERFORM 1 FROM public.profiles p WHERE p.user_id=actor AND p.deleted_at IS NULL AND p.role::text IN ('super_admin','global_admin') FOR UPDATE;
+ SELECT p.role::text INTO actor_role FROM public.profiles p WHERE p.user_id=actor AND p.deleted_at IS NULL AND p.role::text IN ('super_admin','global_admin') FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  rotation:=public.klasse_password_rotation_status();
  IF (rotation->>'required') IS DISTINCT FROM 'false' OR (rotation->>'session_stale') IS DISTINCT FROM 'false'
@@ -95,7 +95,7 @@ BEGIN
  INSERT INTO public.audit_logs(escola_id,acao,action,entity,tabela,entity_id,registro_id,portal,actor_id,user_id,actor_role,details)
  VALUES(p_school,CASE WHEN p_active THEN 'SCHOOL_STAFF_ACTIVATED' ELSE 'SCHOOL_STAFF_DEACTIVATED' END,
  CASE WHEN p_active THEN 'SCHOOL_STAFF_ACTIVATED' ELSE 'SCHOOL_STAFF_DEACTIVATED' END,
- 'escola_users','escola_users',p_user::text,p_user::text,'super_admin',actor,actor,'super_admin',
+ 'escola_users','escola_users',p_user::text,p_user::text,'super_admin',actor,actor,actor_role,
  jsonb_build_object('source','super_admin_staff_lifecycle_ui','papel',target.papel,'active',p_active));
  RETURN r;
 END $writer$;
