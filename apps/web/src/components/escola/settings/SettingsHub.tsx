@@ -25,7 +25,9 @@ import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
   escolaId: string;
-  onOpenWizard: () => void;
+  onOpenWizard?: () => void;
+  /** Server-projected module destinations for the pedagogical portal. */
+  moduleLinks?: Record<string, string>;
 }
 
 type QuickCard = {
@@ -62,7 +64,7 @@ function matchesQuery(module: { label: string; description: string }, query: str
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps) {
+export default function SettingsHub({ escolaId, onOpenWizard, moduleLinks }: SettingsHubProps) {
   const escolaParam = escolaId;
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
@@ -70,30 +72,31 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
   const [query, setQuery] = useState("");
 
   const hrefFor = (module: ConfigModule) => {
-    const href = portalHref(configModulePath(module));
+    const href = moduleLinks?.[module.id] ?? portalHref(configModulePath(module));
     return module.id === "horarios" ? `${href}?configurar=1` : href;
   };
 
   // One manifest drives navigation. Quick access is limited to modules that are
   // not already in the full settings grid, so no destination is listed twice.
-  const configModules = getConfigModules({ menu: true }).map((module) => ({
+  const scoped = (module: ConfigModule) => moduleLinks === undefined || Object.prototype.hasOwnProperty.call(moduleLinks,module.id);
+  const configModules = getConfigModules({ menu: true }).filter(scoped).map((module) => ({
     id: module.id,
     label: module.label,
     description: module.description,
     area: module.area,
     icon: CONFIG_MODULE_ICONS[module.icon],
-    href: portalHref(configModulePath(module)),
+    href: hrefFor(module),
   }));
 
   const quickCards: QuickCard[] = [
-    {
+    ...(moduleLinks===undefined&&onOpenWizard?[{
       title: "Assistente de configuração",
       desc: "Reconfigurar ano letivo e estrutura.",
       icon: Wand2,
       action: onOpenWizard,
       highlight: true,
-    },
-    ...getConfigModules({ quick: true }).map((module) => ({
+    }]:[]),
+    ...getConfigModules({ quick: true }).filter(scoped).map((module) => ({
       title: module.label,
       desc: module.description,
       icon: CONFIG_MODULE_ICONS[module.icon],
@@ -104,7 +107,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
   const normalizedQuery = query.trim().toLowerCase();
   const filteredModules = configModules.filter((module) => matchesQuery(module, normalizedQuery));
   const sandboxModule = CONFIG_MODULES.find((module) => module.id === "sandbox");
-  const showSandbox = Boolean(sandboxModule && matchesQuery(sandboxModule, normalizedQuery));
+  const showSandbox = Boolean(moduleLinks===undefined && sandboxModule && matchesQuery(sandboxModule, normalizedQuery));
   const moduleGroups = MODULE_GROUP_ORDER.map((key) => ({
     key,
     label: MODULE_GROUP_LABELS[key],
@@ -116,7 +119,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
     <div className={`${PORTAL_PAGE_INSET} min-h-full space-y-8 bg-background sm:space-y-10`}>
 
       {/* ── 1. QUICK CARDS ───────────────────────────────────────────────────── */}
-      <div>
+      {quickCards.length>0&&<div>
         <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-4">
           Acesso rápido
         </h2>
@@ -170,7 +173,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* ── 3. FULL SCREEN MODULES ───────────────────────────────────────────── */}
       <div className="space-y-5">
@@ -238,7 +241,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
       </div>
 
       {/* ── 5. DANGER ZONE (collapsible, isolated) ───────────────────────────── */}
-      <div className="rounded-2xl border border-rose-200 bg-rose-50/50 overflow-hidden">
+      {moduleLinks===undefined&&<div className="rounded-2xl border border-rose-200 bg-rose-50/50 overflow-hidden">
         <button
           type="button"
           onClick={() => setDangerOpen((v) => !v)}
@@ -272,7 +275,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
     </div>
   );

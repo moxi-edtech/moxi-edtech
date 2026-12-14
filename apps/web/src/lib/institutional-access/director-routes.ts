@@ -9,7 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "historicos" | "finalistas" | "pos-virada" | "virada" | "declaracoes" | "exportacoes" | "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "oferta" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
+export type DirectorArea = "configuracoes" | "historicos" | "finalistas" | "pos-virada" | "virada" | "declaracoes" | "exportacoes" | "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "oferta" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/operacoes/academico/reconciliacao-historica", "historicos"],
   ["/operacoes/academico/reclassificacao-finalistas", "finalistas"],
@@ -18,7 +18,8 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/operacoes/documentos", "declaracoes"],
   ["/operacoes/exportacoes", "exportacoes"],
   ["/admin/dashboard", "dashboard"],
-  ["/operacoes/configuracoes/estrutura", "oferta"],
+  ["/operacoes/configuracoes", "configuracoes"], ["/admin/configuracoes", "configuracoes"],
+  ["/operacoes/configuracoes/estrutura", "oferta"], ["/admin/configuracoes/estrutura", "oferta"],
   ["/operacoes/classes", "classes"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
@@ -50,6 +51,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
 const areaCapabilities = {
+  configuracoes: ["dashboard.read"],
   "historicos": ["students.read","grades.read","classes.read"],
   "finalistas": ["students.read","grades.read","classes.read"],
   "pos-virada": ["students.read","grades.read","classes.read"],
@@ -100,6 +102,8 @@ export function canAccessDirectorArea(authority: InstitutionalAuthority | null, 
   if (!authority || authority.membershipRole !== "diretor_pedagogico") return false;
   const selected = area === undefined ? "dashboard" : area;
   if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(areaCapabilities, selected)) return false;
+  if (selected === "configuracoes") return authority.capabilities.includes("dashboard.read") &&
+    (["oferta","curriculo","avaliacao","configuracao-calendario"] as const).some(area=>canAccessDirectorArea(authority,area));
   return areaCapabilities[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
 }
 
@@ -107,6 +111,17 @@ export function directorNavigation(authority: InstitutionalAuthority | null, sch
   if (!authority || authority.schoolId !== schoolId || authority.userId !== userId ||
       !isDirectorRole(authority.membershipRole) || !authority.capabilities.includes("dashboard.read")) return [];
   return [{href: getDefaultK12PortalPathForRole(authority.membershipRole, schoolId), label: "Dashboard", icon: "LayoutDashboard"}];
+}
+
+/** The settings hub and sidebar share the exact same authorized destinations.
+ * Presentation only: target pages, APIs and RPCs independently recheck authority. */
+export function pedagogicalSettingsLinks(authority: InstitutionalAuthority, schoolId: string, userId: string,
+  curriculumEnabled: boolean, availableAreas: ReadonlySet<DirectorArea> = new Set()): Record<string,string> {
+  if (authority.schoolId!==schoolId || authority.userId!==userId || !canAccessDirectorArea(authority,"configuracoes")) return {};
+  const modules = [["estrutura","oferta"],["calendario","configuracao-calendario"],["avaliacao","avaliacao"],["turmas","curriculo"]] as const;
+  return Object.fromEntries(modules.filter(([,area])=>canAccessDirectorArea(authority,area) &&
+    (area==="curriculo"?curriculumEnabled:area==="oferta"||area==="configuracao-calendario"?availableAreas.has(area):true))
+    .map(([id,area])=>[id,pedagogicalActiveHref(schoolId,area)]));
 }
 
 /** Project the Director-General navigation onto already-authorized pedagogical
@@ -122,9 +137,11 @@ export function pedagogicalNavigation(
   const home = directorNavigation(authority, schoolId, userId);
   if (authority.membershipRole !== "diretor_pedagogico" || !home.length) return [];
   const prefix = "/escola/[escolaId]/operacoes";
+  const settingsReady=Object.keys(pedagogicalSettingsLinks(authority,schoolId,userId,curriculumEnabled,availableAreas)).length>0;
   const destination = (href: string): string | null => {
     if (!href.startsWith(prefix + "/") && href !== "/escola/[escolaId]/admin/operacoes-academicas/wizard") return null;
     const area = directorRouteAlias(href.slice("/escola/[escolaId]".length), authority.membershipRole);
+    if(area==="configuracoes"&&!settingsReady)return null;
     if (area && ["historicos","finalistas","pos-virada","virada","declaracoes","exportacoes"].includes(area) && !availableAreas.has(area)) return null;
     if (!area || !canAccessDirectorArea(authority, area) || (area === "curriculo" && !curriculumEnabled) ||
       ((area === "configuracao-calendario" || area === "arquivo" || area === "oferta") && !availableAreas.has(area))) return null;
@@ -156,6 +173,7 @@ export function pedagogicalNavigation(
 export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
   const base = "/escola/" + schoolId;
   switch (area) {
+    case "configuracoes": return base+"/operacoes/configuracoes";
     case "historicos": return base+"/operacoes/academico/reconciliacao-historica";
     case "finalistas": return base+"/operacoes/academico/reclassificacao-finalistas";
     case "pos-virada": return base+"/operacoes/academico/pendencias-pos-virada";

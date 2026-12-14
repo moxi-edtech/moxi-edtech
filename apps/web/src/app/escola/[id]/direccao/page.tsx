@@ -47,7 +47,8 @@ import { readPedagogicalBackendContract } from "@/lib/institutional-access/backe
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
-import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalNavigation, pedagogicalActiveHref } from "@/lib/institutional-access/director-routes";
+import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalNavigation, pedagogicalActiveHref, pedagogicalSettingsLinks } from "@/lib/institutional-access/director-routes";
+import SettingsHub from "@/components/escola/settings/SettingsHub";
 
 export const dynamic = "force-dynamic";
 
@@ -223,6 +224,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
 
   const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
   const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
+  const settingsLinks=exactPedagogical&&query.area==="configuracoes"?pedagogicalSettingsLinks(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):{};
+  if(query.area==="configuracoes"&&!Object.keys(settingsLinks).length)notFound();
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {showTeachers&&!selectedClass&&<DirectorAcademicTeacherList db={db} schoolId={escolaId} query={query.q} pageParam={query.page} classQuery={query.turma_q} canManageWorkload={authority.capabilities.includes("teachers.workload.manage")} canRegister={teacherRegistrationAllowed}/>}
@@ -236,6 +239,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>
         :query.area==="relatorios"?<MapaAproveitamentoClient escolaId={escolaId} embedded/>
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
+        :query.area==="configuracoes"?<SettingsHub escolaId={escolaId} moduleLinks={settingsLinks}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
         :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>
