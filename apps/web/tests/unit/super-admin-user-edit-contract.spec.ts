@@ -6,7 +6,7 @@ const source = (path: string) => readFileSync(new URL("../../src/" + path, impor
 
 test("email edit sends only changed fields and never resubmits an unchanged school or role", () => {
   const ui = source("components/super-admin/UsuariosListClient.tsx");
-  const handler = ui.slice(ui.indexOf("const handleSave ="), ui.indexOf("const handleDelete ="));
+  const handler = ui.slice(ui.indexOf("const handleSave ="), ui.indexOf("const handleLifecycle ="));
   assert.match(handler, /const updates: Partial<Usuario> = \{\}/);
   assert.match(handler, /if \(nextSchool !== original.escola_id\)/);
   assert.match(handler, /nextPapel !== original.papel_escola/);
