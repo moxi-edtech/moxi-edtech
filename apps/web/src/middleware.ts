@@ -1219,6 +1219,8 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             const target=request.nextUrl.clone();
             target.pathname=`/escola/${resolved.id}/direccao`;
             rewriteDirectorQuery(target.searchParams, directorArea);
+            const classDetail=suffix.match(/^\/operacoes\/classes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i);
+            if(directorArea==="classes"&&classDetail)target.searchParams.set("classe",classDetail[1]);
             const rewrite=NextResponse.rewrite(target);
             applyResponseCookies(response,rewrite);
             return finalizeResponse(request,rewrite,allowedOrigin);

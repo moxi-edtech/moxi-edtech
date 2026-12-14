@@ -1,5 +1,7 @@
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { canUsePedagogicalClassDefinitions } from "@/lib/institutional-access/class-definition-release.server";
+import ClassesListClient from "@/components/secretaria/ClassesListClient";
+import ClasseDetailClient from "@/components/secretaria/ClasseDetailClient";
 import Link from "next/link";
 import AcademicArchiveHub from "@/components/academico/AcademicArchiveHub";
 import { canUsePedagogicalArchive } from "@/lib/institutional-access/archive-release.server";
@@ -46,7 +48,7 @@ import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalN
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; classe?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -72,6 +74,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const query=await searchParams;
   const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&(await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null))?.students===true;
   const showStudent=query.area==="alunos";
+  const classDetailId=typeof query.classe==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.classe)?query.classe:null;
+  if(query.area==="classes"&&query.classe!==undefined&&!classDetailId)notFound();
   const studentId=typeof query.aluno==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.aluno)?query.aluno:null;
   if(showStudent&&query.aluno!==undefined&&!studentId)notFound();
   const studentState=academicAlunoListState(query);
@@ -197,6 +201,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
+        :query.area==="classes"?classDetailId?<ClasseDetailClient classeId={classDetailId}/>:<ClassesListClient/>
         :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId+":"+(canManage?"manage":"install")} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={courseInstallAllowed} installationOnly={!canManage} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Alunos</h1>

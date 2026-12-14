@@ -9,9 +9,10 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
+export type DirectorArea = "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/dashboard", "dashboard"],
+  ["/operacoes/classes", "classes"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
   ["/admin/notas", "notas"], ["/operacoes/notas", "notas"],
   ["/admin/provas", "provas"], ["/operacoes/provas", "provas"],
@@ -45,6 +46,7 @@ const areaCapabilities = {
   "visao-academica": ["academic.summary"],
   "preparar-turmas": ["classes.read","classes.create","classes.edit","curriculum.manage"],
   dashboard: ["dashboard.read"], notas: ["grades.read"],
+  classes: ["classes.read", "curriculum.read"],
   ocupacao:["classes.read"],
   provas: ["exams.review", "exams.approve"],
   docencia: ["classes.read", "teachers.read", "teachers.assign"],
@@ -64,7 +66,9 @@ const areaCapabilities = {
 
 export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {
   if (role !== "diretor_pedagogico") return null;
-  return pedagogicalAliases.get(suffix.replace(/\/$/, "")) ?? null;
+  const normalized = suffix.replace(/\/$/, "");
+  if (/^\/operacoes\/classes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalized)) return "classes";
+  return pedagogicalAliases.get(normalized) ?? null;
 }
 
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
@@ -154,6 +158,7 @@ export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
     case "notas": return base + "/operacoes/notas";
     case "provas": return base + "/operacoes/provas";
     case "turmas": return base + "/operacoes/turmas";
+    case "classes": return base + "/operacoes/classes";
     case "docencia":
     case "professores": return base + "/operacoes/professores";
     case "calendario": return base + "/operacoes/calendario";

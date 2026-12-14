@@ -249,11 +249,17 @@ test('the proposed institutional bundle covers every current academic dashboard 
   const a=parse({user_id:actor,school_id:school,membership_role:'diretor_pedagogico',portal:'operacoes',capabilities,approved_route_templates:[]},actor,school);
   assert.ok(a);
   const routes=loader()('lib/institutional-access/director-routes.ts');
-  for(const area of ['dashboard','alunos','turmas','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
+  for(const area of ['dashboard','alunos','turmas','classes','professores','docencia','horarios','curriculo','notas','provas','reaberturas','planos','frequencia','fechos','fechos-cockpit','fechos-sanidade','calendario','calendario-avaliacoes','relatorios','documentos','avaliacao'])
     assert.equal(routes.canAccessDirectorArea(a,area),true,area);
   const nav=routes.pedagogicalNavigation(a,school,actor,true);
   assert.equal(routes.directorRouteAlias('/operacoes/academico/sanidade','diretor_pedagogico'),'fechos-sanidade');
   assert.equal(routes.directorRouteAlias('/operacoes/turmas?status=pendente','diretor_pedagogico'),'turmas');
+  assert.equal(routes.directorRouteAlias('/operacoes/classes','diretor_pedagogico'),'classes');
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/550e8400-e29b-41d4-a716-446655440000','diretor_pedagogico'),'classes');
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/not-a-uuid','diretor_pedagogico'),null);
+  assert.equal(routes.directorRouteAlias('/operacoes/classes/550e8400-e29b-41d4-a716-446655440000/disciplinas','diretor_pedagogico'),null);
+  assert.equal(routes.pedagogicalActiveHref(school,'classes'),`/escola/${school}/operacoes/classes`);
+  assert.equal(routes.canAccessDirectorArea({...a,capabilities:a.capabilities.filter(c=>c!=='curriculum.read')},'classes'),false);
   assert.ok(nav.flatMap(x=>x.children??[]).some(x=>x.label==='Pendentes'&&x.href.endsWith('/operacoes/turmas?status=pendente')));
   const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
   for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])
