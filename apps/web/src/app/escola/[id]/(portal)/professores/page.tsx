@@ -2,6 +2,7 @@
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
 import {ProfCard,ProfDetailDrawer,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import { printStudentAccessCredentials } from "@/lib/client/student-access-print"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
 import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDraft } from "@/lib/professores/teacher-workload-form"
@@ -126,9 +127,10 @@ function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => voi
 
 // ─── Credentials banner ───────────────────────────────────────────────────────
 
-function CredentialsBanner({ creds, onCopy, onDismiss }: {
+function CredentialsBanner({ creds, onCopy, onPrint, onDismiss }: {
   creds: { email: string; senha: string }
   onCopy: () => void
+  onPrint: () => void
   onDismiss: () => void
 }) {
   return (
@@ -144,10 +146,13 @@ function CredentialsBanner({ creds, onCopy, onDismiss }: {
           <X size={14} />
         </button>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2">
       <button onClick={onCopy}
         className="mt-3 rounded-lg border border-klasse-green/30 bg-card px-3 py-1.5 text-xs font-bold text-klasse-green dark:text-klasse-green-300 hover:bg-klasse-green/5 transition-colors">
         Copiar credenciais
       </button>
+      <button type="button" onClick={onPrint} className="mt-3 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground">Imprimir credenciais</button>
+      </div>
     </div>
   )
 }
@@ -644,6 +649,13 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setRemoving(false) }
   }
 
+  const handlePrintCredentials = () => {
+    if (!lastCredentials || lastCredentials.escolaId !== escolaId) return
+    if (!printStudentAccessCredentials([{ login: lastCredentials.email, senha: lastCredentials.senha }], "teacher")) {
+      showToast("Permita a abertura da janela de impressão e tente novamente.", "error")
+    }
+  }
+
   const handleCopyCredentials = async () => {
     if (!lastCredentials || lastCredentials.escolaId !== escolaId) return
     try {
@@ -718,7 +730,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     finally { setEditSaving(false) }
   }
 
+  const recoveryFlight = useRef(new Set<string>())
   const handleResendInvite = async (prof: Professor) => {
+    if (recoveryFlight.current.has(prof.user_id)) return
+    recoveryFlight.current.add(prof.user_id)
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -727,7 +742,8 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
       showToast("Pedido de recuperação aceite. Verifique a caixa de e-mail.", "success")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao reenviar convite", "error") }
+    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao enviar recuperação", "error") }
+    finally { recoveryFlight.current.delete(prof.user_id) }
   }
 
   const handleResetPassword = (prof: Professor) => {
@@ -877,7 +893,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
       <PillTabs active={tab} onChange={setTab} />
 
       {(tab === "gerenciar" || tab === "atribuir") && lastCredentials?.escolaId === escolaId && (
-        <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials}
+        <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials} onPrint={handlePrintCredentials}
           onDismiss={() => { setLastCredentials(null); localStorage.removeItem("lastTeacherCredentials") }} />
       )}
 
@@ -1309,10 +1325,10 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Editar
                               </button>
-                              {p.login_history_available !== false && !p.last_login && (
+                              {Boolean(p.email) && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
-                                  Reenviar
+                                  Enviar recuperação
                                 </button>
                               )}
                               <button onClick={() => handleResetPassword(p)}
