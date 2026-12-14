@@ -1,3 +1,4 @@
+import { inspectSettledRematriculaCheckout, isDeferredBalcaoCheckout } from "@/lib/rematricula/checkout-settlement";
 import { readPriorYears } from "@/lib/rematricula/prior-years";
 import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from "@/lib/academico/authorize-balcao-academic-write";
 import { NextResponse } from "next/server";
@@ -420,10 +421,11 @@ export async function GET(request: Request) {
         .limit(1);
       const { data: pagamentos, error: pagamentosError } = await supabase
         .from("pagamentos")
-        .select("id, status, meta")
+        .select("id,status,valor_pago,mensalidade_id,metodo,created_by,settled_by,settled_at,meta")
         .eq("escola_id", escolaId)
         .eq("aluno_id", aluno_id)
-        .limit(50);
+        .or(`meta->>pedido_id.eq.${pedidoExistente.id},meta->>servico_pedido_id.eq.${pedidoExistente.id}`)
+        .limit(51);
       if (intentsError || pagamentosError) throw intentsError ?? pagamentosError;
       pedidoTemPagamentoAssociado = Boolean(
         (intents ?? []).length > 0 ||
@@ -446,6 +448,10 @@ export async function GET(request: Request) {
         !String(intent.evidence_url ?? "").trim(),
       ) && pagamentosDoPedido.length === 0;
       if (tentativaReiniciavel) pedidoTemPagamentoAssociado = false;
+      if (isDeferredBalcaoCheckout(pedidoExistente)) {
+        pedidoPagamentoLiquidado = inspectSettledRematriculaCheckout(pedidoExistente, pagamentosDoPedido).ready;
+        pedidoTemPagamentoAssociado = true;
+      }
     }
 
     // ── Check comprovante for granted pedido ──────────────────────────────

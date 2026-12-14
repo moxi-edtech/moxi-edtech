@@ -218,6 +218,7 @@ const ERROR_MESSAGES: Record<string, string> = {
     "O emolumento ainda não foi configurado pela escola.",
   PAYMENT_REQUIRED: "O pagamento não foi confirmado.",
   PAYMENT_IN_PROGRESS: "Já existe um pagamento em andamento.",
+  PAYMENT_SETTLEMENT_REQUIRED: "Pagamento registado. Aguarde a confirmação nos Recebimentos, sem nova cobrança.",
   REMATRICULA_RECONCILIATION_REQUIRED:
     "Pagamento confirmado; atendimento enviado para reconciliação.",
   REMATRICULA_PROGRESSION_INVALID:
@@ -877,6 +878,7 @@ export function useRematriculaBalcao(opts: {
             return;
           }
         }
+        if (code === "PAYMENT_SETTLEMENT_REQUIRED" || code === "PAYMENT_IN_PROGRESS") await fetchStatus();
         const mapped = code ? ERROR_MESSAGES[code] : null;
         setApiError(mapped ?? data.error ?? "Ocorreu um erro desconhecido.");
       }

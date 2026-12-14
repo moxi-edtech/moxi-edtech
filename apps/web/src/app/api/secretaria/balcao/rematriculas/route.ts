@@ -835,6 +835,10 @@ export async function POST(request: Request) {
       // checkout abandonado. Pode ser encerrado com segurança antes de
       // prosseguir com o método escolhido no atendimento actual.
       let pagamentoAssociado = false;
+      if (pedidoExistente.contexto?.payment_confirmation_mode === "segregated") {
+        // The existing order may still be in-flight. Never cancel it and charge again from a retry.
+        return NextResponse.json({ ok: false, error: "Retome o pedido existente no Balcão, sem nova cobrança.", code: "PAYMENT_IN_PROGRESS", pedido_id: pedidoExistente.id }, { status: 409 });
+      }
       if (!pedidoExistente.contexto?.reason_code && !pedidoExistente.reason_code) {
         const { data: intents, error: intentsError } = await (supabase as any)
           .from("pagamento_intents")
@@ -929,6 +933,7 @@ export async function POST(request: Request) {
         valor_cobrado: totalPagamento,
         contexto: {
           origem: "rematricula_balcao",
+          payment_confirmation_mode: "segregated",
           origem_matricula_id: origemMatriculaId,
           ano_letivo_id: academicContext.anoLetivoId,
           destino_turma_id: body.destino_turma_id,
