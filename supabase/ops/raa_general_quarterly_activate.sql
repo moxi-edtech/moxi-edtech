@@ -199,24 +199,8 @@ BEGIN
  SELECT pg_get_functiondef(p.oid) INTO STRICT d FROM pg_proc p WHERE p.oid='internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid)'::regprocedure;
  SELECT proowner,proacl,prosecdef,proconfig INTO STRICT old_acl FROM pg_proc WHERE oid='internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid)'::regprocedure;
  IF md5(d) IS DISTINCT FROM '8b3e8513d653126da6300fc42f1749b5' THEN RAISE EXCEPTION 'RAA_RESULT_BASELINE_CHANGED'; END IF;
- prev:=$f$OR coalesce(v_raa_snapshot->'regras'->>'raa_annex_sha256','') !~ '^[0-9a-f]{64} DECLARE note_baseline record; BEGIN
- SELECT * INTO STRICT note_baseline FROM pg_temp.raa_original_notes;
- IF note_baseline.n IS DISTINCT FROM (SELECT count(*) FROM public.notas) OR note_baseline.digest IS DISTINCT FROM (SELECT md5(string_agg(md5(to_jsonb(n)::text),',' ORDER BY n.id)) FROM public.notas n) THEN RAISE EXCEPTION 'RAA_ACTIVATION_NOTES_CHANGED'; END IF;
- IF (SELECT count(*) FROM pg_temp.raa_original_offerings) IS DISTINCT FROM (SELECT count(*) FROM public.turma_disciplinas) OR EXISTS(SELECT 1 FROM pg_temp.raa_original_offerings b LEFT JOIN public.turma_disciplinas t ON t.id=b.id AND t.escola_id=b.escola_id LEFT JOIN pg_temp.raa_reconcile_plan p ON p.turma_disciplina_id=b.id AND p.escola_id=b.escola_id WHERE t.id IS NULL OR to_jsonb(t) IS DISTINCT FROM CASE WHEN p.turma_disciplina_id IS NULL THEN b.row_data ELSE jsonb_set(b.row_data,'{avaliacao_modelo_snapshot}',p.new_snapshot) END) THEN RAISE EXCEPTION 'RAA_ACTIVATION_OFFERINGS_CHANGED'; END IF;
- IF (SELECT count(*) FROM public.escola_auditoria a CROSS JOIN pg_temp.raa_reconcile_input i WHERE a.acao='raa_model_reconciliation' AND a.dados->>'manifest'=i.expected_manifest AND a.dados->>'approval_ref'=i.approval_ref) IS DISTINCT FROM (SELECT count(*) FROM pg_temp.raa_reconcile_plan) THEN RAISE EXCEPTION 'RAA_ACTIVATION_AUDIT_MISMATCH'; END IF;
-END $postcheck$;
-SELECT escola_id,ano_letivo_id,profile,count(*) FROM pg_temp.raa_reconcile_plan GROUP BY escola_id,ano_letivo_id,profile ORDER BY escola_id,ano_letivo_id,profile;
-COMMIT;
-$f$;
- nxt:=$f$OR (coalesce(v_raa_snapshot->'regras'->>'raa_annex_sha256','') !~ '^[0-9a-f]{64} DECLARE note_baseline record; BEGIN
- SELECT * INTO STRICT note_baseline FROM pg_temp.raa_original_notes;
- IF note_baseline.n IS DISTINCT FROM (SELECT count(*) FROM public.notas) OR note_baseline.digest IS DISTINCT FROM (SELECT md5(string_agg(md5(to_jsonb(n)::text),',' ORDER BY n.id)) FROM public.notas n) THEN RAISE EXCEPTION 'RAA_ACTIVATION_NOTES_CHANGED'; END IF;
- IF (SELECT count(*) FROM pg_temp.raa_original_offerings) IS DISTINCT FROM (SELECT count(*) FROM public.turma_disciplinas) OR EXISTS(SELECT 1 FROM pg_temp.raa_original_offerings b LEFT JOIN public.turma_disciplinas t ON t.id=b.id AND t.escola_id=b.escola_id LEFT JOIN pg_temp.raa_reconcile_plan p ON p.turma_disciplina_id=b.id AND p.escola_id=b.escola_id WHERE t.id IS NULL OR to_jsonb(t) IS DISTINCT FROM CASE WHEN p.turma_disciplina_id IS NULL THEN b.row_data ELSE jsonb_set(b.row_data,'{avaliacao_modelo_snapshot}',p.new_snapshot) END) THEN RAISE EXCEPTION 'RAA_ACTIVATION_OFFERINGS_CHANGED'; END IF;
- IF (SELECT count(*) FROM public.escola_auditoria a CROSS JOIN pg_temp.raa_reconcile_input i WHERE a.acao='raa_model_reconciliation' AND a.dados->>'manifest'=i.expected_manifest AND a.dados->>'approval_ref'=i.approval_ref) IS DISTINCT FROM (SELECT count(*) FROM pg_temp.raa_reconcile_plan) THEN RAISE EXCEPTION 'RAA_ACTIVATION_AUDIT_MISMATCH'; END IF;
-END $postcheck$;
-SELECT escola_id,ano_letivo_id,profile,count(*) FROM pg_temp.raa_reconcile_plan GROUP BY escola_id,ano_letivo_id,profile ORDER BY escola_id,ano_letivo_id,profile;
-COMMIT;
-
+ prev:=$f$OR coalesce(v_raa_snapshot->'regras'->>'raa_annex_sha256','') !~ '^[0-9a-f]{64}$'$f$;
+ nxt:=$f$OR (coalesce(v_raa_snapshot->'regras'->>'raa_annex_sha256','') !~ '^[0-9a-f]{64}$'
      AND NOT coalesce(v_raa_profile='transition'
        AND v_raa_snapshot->'regras'->>'raa_policy_source'='owner-quarterly-50-50-2026-12-15'
        AND v_raa_snapshot->'formula'->'raa_106_26_periods'='{"1":[{"code":"MAC","peso":50},{"code":"NPT","peso":50}],"2":[{"code":"MAC","peso":50},{"code":"NPT","peso":50}],"3":[{"code":"MAC","peso":50},{"code":"NPT","peso":50}]}'::jsonb
