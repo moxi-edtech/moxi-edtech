@@ -2,19 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read=(p:string)=>readFileSync(new URL("../../"+p,import.meta.url),"utf8");
-test("teacher proposals use read-only preview and explicit canonical confirmation",()=>{
- const panel=read("src/components/professores/TeacherAssignmentProposals.tsx");
+test("teacher assignment is manual only: no generated proposals or automatic assignment in the Assist",()=>{
+ const resolver=read("src/components/professores/PendingTeacherResolution.tsx");
  const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
  const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const quick=read("src/lib/professores/quick-assignment.ts");
+ // O Assist oferece só a atribuição manual, no lugar, pelo componente canónico.
+ assert.match(resolver,/<TurmaAtribuirProfessoresModal embedded/);
+ assert.match(resolver,/Atribuir professores/);
+ assert.doesNotMatch(resolver,/TeacherAssignmentProposals|Gerar propostas|auto-resolve|auto_assign/);
+ // O leitor de candidatos continua a servir a escolha manual contextual
+ // (horários), com autorização e sem escrita própria.
  assert.match(preview,/authorizeTeacherManage/);
  assert.match(preview,/school_teacher_proposals_v1/);
  assert.doesNotMatch(preview,/service[_]role|\.insert\(|\.update\(/);
- assert.match(panel,/replace_existing:false,proposal_year_id:yearId/);
- assert.match(panel,/Confirma a atribuição/);
+ assert.match(quick,/replace_existing:false,proposal_year_id:scope.yearId/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
- assert.match(panel,/restrições ou preferências de horário/);
  assert.match(preview,/PT409/);
  assert.match(writer,/PT409/);
+});
+
+test("automatic teacher assignment is not offered or callable from any setup surface",()=>{
+ const curriculum=read("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx");
+ const client=read("src/lib/setupStateClient.ts");
+ const autoResolve=read("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts");
+ for(const source of [curriculum,client,autoResolve])
+  assert.doesNotMatch(source,/auto_assign_school_teachers_by_specialty|Atribuir automaticamente|Auto-atribuir professores|Tentar atribuição automática/);
+ assert.doesNotMatch(autoResolve,/action: z\.enum\(\['teachers'/);
+ assert.match(autoResolve,/action: z\.enum\(\['horarios'\]\)/);
+ // Pendências docentes apontam para a gestão manual, nunca para uma acção automática.
+ assert.match(client,/TEAM_TEACHER_CONSISTENCY[\s\S]{0,300}label: "Gerir professores"/);
 });
 
 test("DP proposal delegation is limited to these exact reader and confirmation routes",()=>{
@@ -54,23 +71,23 @@ test("selected pedagogical class shares the timetable state without mounting the
 test("DP specialist changes reuse the existing CAS routes, never the administrative titular fallback",()=>{
  const swap=read("src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts");
  const remove=read("src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts");
- const ui=read("src/components/professores/TeacherAssignmentProposals.tsx");
+ const ui=read("src/components/secretaria/TurmaAtribuirProfessoresModal.tsx");
+ const quick=read("src/lib/professores/quick-assignment.ts");
  assert.match(swap,/hasPedagogicalCapability\(supabase, escolaId, "teachers.replace"\)/);
  assert.match(swap,/!pedagogical && error\?\.message\?\.includes\('TEACHER_REGIME_TITULAR_LAST_SUBJECT'\)/);
  assert.match(remove,/requestedEscolaId === escolaId && parsed.data.scope === 'subject'/);
  assert.match(remove,/hasPedagogicalCapability\(supabase, escolaId, "teachers.remove"\)/);
- assert.match(ui,/json.assignedItems.filter\(isAssignedItem\)/);
- assert.match(ui,/professor_anterior_id:removal.currentProfessorId,scope:"subject"/);
- assert.match(ui,/professor_anterior_id:selected.item.currentProfessorId/);
+ assert.match(quick,/Array.isArray\(data.assignedItems\)/);
+ assert.match(ui,/professor_anterior_id:removal.professor.id,scope:"subject"/);
+ assert.match(ui,/professor_anterior_id: previousId/);
  assert.match(ui,/\/professores\/trocar-atribuicao/);
 });
 
 test("official synchronization reuses the existing assignment confirmation UI and preserves conflict feedback",()=>{
- const ui=read("src/components/professores/TeacherAssignmentProposals.tsx");
+ const ui=read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
  for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
- assert.match(ui,/synchronizesOfficial===true/);
- assert.match(ui,/preservando os tempos e salas/);
- assert.match(ui,/O horário oficial está sincronizado/);
+ assert.match(ui,/row.synchronizesOfficial/);
+ assert.match(ui,/mantendo os tempos e salas/);
 });
 
 test("pedagogical class organization uses the existing curricular generator and CAS metadata route",()=>{
