@@ -4,13 +4,16 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
-import { AssistConfirmation, AssistErrorState, AssistLoading, AssistQueueHeader } from "@/components/assist/AssistExperience";
+import { AssistConfirmation, AssistErrorState, AssistEvidence, AssistImpactPreview, AssistLoading, AssistQueueHeader } from "@/components/assist/AssistExperience";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
 import { pendingClassScope, type OperationalReadiness } from "@/lib/setupStateContract";
-import { priceResolutionEvidence, priceDiagnosticConfirmed } from "@/lib/financeiro/pending-price-resolution";
+import { priceDiagnosticConfirmed, priceResolutionEvidence } from "@/lib/financeiro/pending-price-resolution";
+import { assistResolutionFacts, assistResolutionProof } from "@/lib/assist-resolution-evidence";
+import { writeAssistDeferral, clearAssistDeferral, readAssistDeferral } from "@/lib/assist-deferral-storage";
+import { nextAssistDeferral } from "@/lib/assistant/operational-assist-session";
 import { createAssistSessionMetrics, type AssistSessionMetrics } from "@/lib/assistant/operational-assist-session";
-import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
+import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent, assistAssignmentTarget, ASSIST_ASSIGNMENT_LABELS } from "@/lib/setupContextualResolution";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <AssistLoading message="A preparar…" /> });
 type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
@@ -83,7 +86,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
     const measure=(event:"verified"|"still_pending"|"unavailable")=>{
       const key=queueIndex+":"+attempt+":"+event;
       if(measuredAttempt.current===key)return;
-      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined);
+      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined,{presentation:previousTarget.current?.policy.presentation==="workspace"?"workspace":"modal",kind:previousTarget.current?.kind,source:request.queue?"queue":"host"});
     };
     // Opening is explicit. Always check live server authority and current snapshot.
     invalidateSetupStateCache(request.school);
@@ -95,12 +98,20 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       }
       pinnedYear.current=result.data?.ano_letivo_id??null;
       const readiness=result.data?.operational_readiness??null;
-      const proof=previousReadiness.current?priceResolutionEvidence(previousReadiness.current,readiness):null;
+      const proofKind=previousTarget.current?.kind;
+      const proof=previousReadiness.current&&proofKind
+        ? (proofKind==="prices"
+          ? (()=>{const p=priceResolutionEvidence(previousReadiness.current,readiness);return p?{cleared:p.cleared,remaining:p.remaining,before:null,after:null}:null;})()
+          : assistResolutionProof(proofKind,codes[0],previousReadiness.current,readiness))
+        : null;
       setEvidence(proof?.cleared??[]);
       lastReadiness.current=readiness;
       const next=authorizedContextualTarget(result.data,codes);
       const previous=previousTarget.current;
       setFollowup("");
+      if(next && previous && next.code===previous.code && next.kind!=="prices" && proof && proof.before!==null && proof.after!==null && proof.after<proof.before) {
+        setFollowup(`A configuração avançou: de ${proof.before} para ${proof.after} por concluir.`);
+      }
       if(next && previous && next.code===previous.code && next.kind==="prices" && typeof next.expectedCount==="number" && typeof previous.expectedCount==="number" && next.expectedCount<previous.expectedCount) {
         const scope=pendingClassScope((next.snapshot?.prices ?? []).filter(t=>t.reason===(next.code==="FINANCE_ZERO_PRICE_REVIEW"?"gratuidade":"preco")),next.expectedCount);
         const remaining=next.code==="FINANCE_ZERO_PRICE_REVIEW"?"confirmar a gratuitidade":"completar os preços";
@@ -111,7 +122,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       const historyKey=JSON.stringify([pinnedYear.current,...codes]);
       if(phaseNext==="unavailable")measure("unavailable");
       else if(phaseNext==="ready"&&attempt>0&&previousTarget.current)measure("still_pending");
-      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
+      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
       if(phaseNext==="ready"&&history.delete(historyKey))metrics.record("recurred");
       if(request.queue && phaseNext==="resolved")setConfirmedCodes(old=>old.includes(codes[0])?old:[...old,codes[0]]);
       if(request.queue && phaseNext==="ready")setConfirmedCodes(old=>old.filter(code=>code!==codes[0]));
@@ -126,13 +137,19 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   }
   function recheck(saved=true) {
     if(!live.current)return;
-    if(saved){previousTarget.current=target;previousReadiness.current=target?.kind==="prices"?lastReadiness.current:null;setRechecked(true);}
+    if(saved){previousTarget.current=target;previousReadiness.current=lastReadiness.current;setRechecked(true);}
     else {previousTarget.current=null;previousReadiness.current=null;setRechecked(false);}
     setWarning(false);setAttempt(n=>n+1);
   }
   function moveItem(index:number,skip=false) {
     if(guard.current?.()){setWarning(true);return;}
-    if(skip)metrics.record("skipped");
+    if(skip){
+      metrics.record("skipped",undefined,{kind:target?.kind,source:"queue"});
+      metrics.record("deferred",undefined,{kind:target?.kind,source:"queue"});
+      const code=request.codes[queueIndex];
+      const prior=readAssistDeferral(request.actor,request.school,pinnedYear.current,code);
+      writeAssistDeferral(request.actor,request.school,pinnedYear.current,code,nextAssistDeferral(prior?.count??0,Date.now()));
+    }
     if(!request.queue||index>=request.codes.length){finish(true);return;}
     if(index<0||index===queueIndex)return;
     previousTarget.current=null;previousReadiness.current=null;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
@@ -141,7 +158,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   function nextItem(skip=false){moveItem(queueIndex+1,skip);}
   function close() {
     if(guard.current?.()){setWarning(true);return;}
-    if(phase==="ready")metrics.record("abandoned");
+    if(phase==="ready")metrics.record("abandoned",undefined,{kind:target?.kind,source:request.queue?"queue":"host"});
     finish(attempt>0||phase==="ready"||phase==="resolved"||queueIndex>0);
   }
   return <ModalShell open title={target?.policy.actionLabel??"Configuração"} size={target?.policy.presentation==="workspace"?"workspace":target?.policy.kind==="banking"?"default":"wide"} mobileFullscreen onClose={close}
@@ -159,10 +176,13 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
         onDefer={phase==="ready"||phase==="unavailable"?()=>nextItem(true):undefined}/>}
       {phase==="loading"?<AssistLoading message="A verificar…"/>
       :phase==="unavailable"?<AssistErrorState message="Não consegui confirmar o estado agora. Pode tentar novamente." onRetry={()=>setAttempt(n=>n+1)}/>
-      :phase==="resolved"?<AssistConfirmation evidence={evidence}
+      :phase==="resolved"?<AssistConfirmation evidence={evidence} evidenceIntro="Já não constam das pendências na nova verificação:"
         message={rechecked?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}
         primaryLabel={request.queue&&queueIndex+1<request.codes.length?"Próxima":"Continuar"} onPrimary={()=>nextItem()}/>
-      :target?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>}
+      :target?<div className="space-y-4">{target.detail?<p className="text-sm text-muted-foreground">{target.detail}</p>:null}
+        {target.kind!=="prices"&&<ResolutionFacts kind={target.kind} code={target.code} readiness={lastReadiness.current}/>}
+        <AssignFinding request={request} code={target.code} metrics={metrics}/>
+        {evidence.length>0&&<PriceEvidence labels={evidence}/>}
         {followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}
         <Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={()=>recheck()} onComplete={()=>recheck()} onRefresh={()=>recheck(false)}/></div>:null}
     </div>
@@ -176,4 +196,45 @@ function PriceEvidence({labels}:{labels:string[]}) {
     <p className="mt-2 text-muted-foreground">Estas classes já não constam das pendências de propina ou vencimento na nova verificação.</p>
     <ul className="mt-2 space-y-1">{labels.map((label,index)=><li key={label+":"+index}>{label}</li>)}</ul>
   </details>;
+}
+
+function ResolutionFacts({kind,code,readiness}:{kind:Parameters<typeof assistResolutionFacts>[0];code:string;readiness:OperationalReadiness|null}) {
+  const facts=assistResolutionFacts(kind,code,readiness);
+  if(!facts.evidence.length&&!facts.impact)return null;
+  return <div className="space-y-2">
+    {facts.impact&&<AssistImpactPreview impact={facts.impact} pendingIntro="Continuam por concluir:"/>}
+    <AssistEvidence items={facts.evidence} intro="O que a configuração actual mostra:"/>
+  </div>;
+}
+
+/** Hand the finding to the responsible role without leaving this place.
+ * The server re-derives recipients from the code and revalidates the
+ * finding; this button only reports intent. */
+function AssignFinding({request,code,metrics}:{request:Request;code:string;metrics:AssistSessionMetrics}) {
+  const target=assistAssignmentTarget(code);
+  const [state,setState]=useState<"idle"|"busy"|"done"|"error">("idle");
+  if(!target)return null;
+  const label=ASSIST_ASSIGNMENT_LABELS[target];
+  async function assign(){
+    if(state==="busy"||state==="done")return;
+    setState("busy");
+    try{
+      const response=await fetch(`/api/escola/${encodeURIComponent(request.school)}/admin/setup/assign`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({code,ano_letivo_id:request.sessionId}),
+      });
+      const payload=await response.json().catch(()=>null) as {ok?:boolean}|null;
+      if(!response.ok||payload?.ok!==true)throw new Error("assign_failed");
+      metrics.record("assigned",undefined,{source:"host"});
+      setState("done");
+    }catch{setState("error");}
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <button type="button" disabled={state==="busy"||state==="done"} onClick={()=>void assign()}
+      className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none">
+      {state==="done"?`Passado para ${label}`:`Passar para ${label}`}
+    </button>
+    {state==="error"&&<p role="alert" className="text-sm text-muted-foreground">Não consegui passar esta pendência agora. Pode tentar novamente.</p>}
+    {state==="done"&&<p role="status" className="text-sm text-muted-foreground">A equipa de {label} foi avisada; a pendência continua aqui até ser resolvida.</p>}
+  </div>;
 }

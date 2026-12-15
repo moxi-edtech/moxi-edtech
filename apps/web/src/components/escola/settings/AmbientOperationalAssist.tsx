@@ -5,6 +5,7 @@ import { useOptionalFeedback } from "@/components/feedback/FeedbackSystem";
 import { deriveOperationalAssistContext } from "@/lib/assistant/derive-widget-context";
 import { nextAssistDeferral, type AssistSessionMetrics } from "@/lib/assistant/operational-assist-session";
 import { ambientResolutionCandidate } from "@/lib/setupContextualResolution";
+import { readAssistDeferral, writeAssistDeferral, pruneAssistDeferrals } from "@/lib/assist-deferral-storage";
 import { fetchSetupState, getSetupStateAuthEpoch, subscribeSetupStateRevision } from "@/lib/setupStateClient";
 
 const IDLE_DELAY_MS=2400;
@@ -70,8 +71,12 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
         const result=await fetchSetupState(school,sessionId);
         if(!valid()||hasActiveOperation()||latest.current.feedback?.toasts.length||!result.ok||result.data?.actor_id!==actor)return;
         const findingKeyFor=(code:string)=>JSON.stringify([actor,result.data?.escola_id,result.data?.ano_letivo_id,code]);
+        pruneAssistDeferrals();
         const candidate=ambientResolutionCandidate(result.data,pathname,code=>{
           const key=findingKeyFor(code);
+          // Persistent deferral survives refresh (same browser, scoped).
+          const persisted=readAssistDeferral(actor,result.data?.escola_id??school,result.data?.ano_letivo_id??sessionId,code);
+          if(persisted){deferred.current.set(key,persisted.until);deferCount.current.set(key,persisted.count);}
           const until=deferred.current.get(key);
           // A deferred finding can return after its cooldown; other shown
           // findings stay quiet for this mounted session. Select the next
@@ -84,14 +89,15 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
         seen.current.add(findingKey);
         if(seen.current.size>MAX_SCOPES)seen.current.delete(seen.current.values().next().value!);
         remember(shown.current,displayKey,Date.now());
-        metrics.record("shown");
+        metrics.record("shown",undefined,{presentation:"ambient",source:"ambient"});
         toastId=toast({ambient:true,variant:"info",duration:0,title:candidate.title,message:candidate.detail,
           onDefer:()=>{
             if(!valid())return;
             const next=nextAssistDeferral(deferCount.current.get(findingKey)??0,Date.now());
             remember(deferCount.current,findingKey,next.count);
             remember(deferred.current,findingKey,next.until);
-            metrics.record("deferred");
+            writeAssistDeferral(actor,school,sessionId,candidate.code,next);
+            metrics.record("deferred",undefined,{presentation:"ambient",source:"ambient"});
             stop();
           },
           action:{label:candidate.actionLabel,onClick:()=>{

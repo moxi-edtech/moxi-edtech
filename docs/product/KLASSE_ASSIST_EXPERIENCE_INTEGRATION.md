@@ -109,3 +109,47 @@ popover limitado à largura do ecrã.
 
 Sem homologação visual/HTTP real nesta entrega: a validação foi leitura de
 código do PR #694, testes unitários da lógica de apresentação e CI do PR.
+
+## Fecho sobre a branch consolidada (`feat/assist-experience-closure`)
+
+- **Impacto e «Ver detalhes» em todos os resolvedores**: adaptador puro
+  `lib/assist-resolution-evidence.ts` deriva âmbito, entidades pendentes e
+  evidência factual do snapshot autorizado (professores, horários,
+  currículo, calendário, início financeiro, avaliações, académico,
+  bancário sem identificadores, avaliação). O host mostra detalhe,
+  preview e evidência antes do resolvedor; preços mantêm o preview
+  populacional próprio. Sem estimativas: onde o snapshot não tem
+  entidades, mostra-se só o que a pendência garante.
+- **Prova antes/depois generalizada**: o host retém o snapshot anterior
+  para todos os tipos e compara entidades limpas e contagens na mesma
+  sessão/ano (`assistResolutionProof`); preços mantêm a prova verificada
+  própria.
+- **Popover como resolução**: a taxa geral de rematrícula
+  (`rematricula-catalogo`, caso inequívoco já delimitado por
+  `feeResolutionPolicy`) passa de inline para popover ancorado, com o
+  mesmo escritor, guarda de fecho com valor por guardar, foco no campo,
+  Escape com retorno de foco e alinhamento automático em ecrã estreito.
+- **Adiar sobrevive ao refresh**: preferência local versionada e com
+  escopo actor/escola/ano/pendência (`lib/assist-deferral-storage.ts`),
+  expiração até 8h, poda e validação estrita; sem conteúdo da pendência.
+  Não atravessa dispositivos — isso exigiria tabela nova com RLS.
+- **Métricas**: eventos mostrado/adiado/aberto/resolvido/abandonado (e
+  restantes) agregados por modalidade/tipo/origem com buckets de tempo
+  até resolver, sem identificadores, persistidos localmente. Envio em
+  rede continua gated pela revisão de privacidade do precedente Balcão.
+- **Atribuir sem sair do lugar**: «Passar para Financeiro/Secretaria/
+  Direção» no host, rota com a mesma fence de `setup/state`, pendência
+  revalidada no snapshot autorizado, destinatários derivados no servidor
+  por papel sobre `eventos`/`notificacoes` (auditoria imutável, dedupe
+  24h). Requer a migração `20280208000100` (novo valor do enum).
+  Bloqueios reais restantes: `get_users_by_role` instalado ainda não tem
+  o endurecimento de âmbito que está em candidate; notificações de
+  pendências já resolvidas não são arquivadas automaticamente; o clique
+  na notificação abre o Estado da escola (intercepção para abrir o host
+  no contexto actual fica como evolução, no padrão de recebimentos).
+- **Copy**: reposta a linguagem conversacional de
+  `ASSESSMENT_REALIZATION_PENDING`, preservando detalhe factual do
+  servidor quando existe, com a asserção do teste ajustada.
+
+Sem homologação visual/HTTP nesta entrega: validação foi testes
+unitários focados e CI do PR draft.
