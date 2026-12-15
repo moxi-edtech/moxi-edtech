@@ -703,7 +703,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             presetKey,
-            options: { autoPublish: true, generateTurmas: true },
+            options: { autoPublish: true, generateTurmas: false },
           }),
         });
         const json = await res.json().catch(() => null);
@@ -716,7 +716,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
             json?.applied?.message || "Já existe currículo publicado para este curso/ano letivo."
           );
         } else {
-          success("Curso instalado e turmas preparadas.");
+          success("Curso instalado. Defina as turmas e a capacidade no currículo.");
         }
         await fetchCourses();
         await loadCurriculoStatus();

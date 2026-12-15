@@ -21,11 +21,14 @@ import {
   type ConfigModuleArea,
 } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
+import { SURFACE_ROLES, type ModulePendencyState } from "@/lib/config/hubStateConsolidation";
 import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
   escolaId: string;
   onOpenWizard: () => void;
+  /** Canonical pendency state per module, same snapshot as Estado da escola. */
+  moduleStates?: Record<string, ModulePendencyState>;
 }
 
 type QuickCard = {
@@ -62,7 +65,7 @@ function matchesQuery(module: { label: string; description: string }, query: str
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps) {
+export default function SettingsHub({ escolaId, onOpenWizard, moduleStates }: SettingsHubProps) {
   const escolaParam = escolaId;
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
@@ -102,7 +105,8 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
   ];
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredModules = configModules.filter((module) => matchesQuery(module, normalizedQuery));
+  const filteredModules = configModules.filter((module) =>
+    matchesQuery({ ...module, description: `${module.description} ${moduleStates?.[module.id]?.label ?? ""}` }, normalizedQuery));
   const sandboxModule = CONFIG_MODULES.find((module) => module.id === "sandbox");
   const showSandbox = Boolean(sandboxModule && matchesQuery(sandboxModule, normalizedQuery));
   const moduleGroups = MODULE_GROUP_ORDER.map((key) => ({
@@ -175,7 +179,10 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
       {/* ── 3. FULL SCREEN MODULES ───────────────────────────────────────────── */}
       <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
+          <div>
+            <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{SURFACE_ROLES.hub.purpose} Sugestões opcionais não bloqueiam; o Estado diagnostica e o Assist resolve no lugar.</p>
+          </div>
           <div className="relative w-full sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
@@ -184,7 +191,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Procurar configuração"
               aria-label="Procurar configuração"
-              className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-klasse-gold/60 focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-klasse-gold/60 focus:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
             />
           </div>
         </div>
@@ -204,6 +211,17 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
                       <div>
                         <span className="text-sm font-semibold text-foreground">{item.label}</span>
                         <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+                        {moduleStates?.[item.id] && moduleStates[item.id].status !== "sem-diagnostico" && (
+                          <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            moduleStates[item.id].status === "pendente"
+                              ? "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
+                              : moduleStates[item.id].status === "pronta"
+                                ? "bg-emerald/10 text-foreground"
+                                : "bg-muted text-muted-foreground"
+                          }`}>
+                            {moduleStates[item.id].label}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
@@ -242,7 +260,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
         <button
           type="button"
           onClick={() => setDangerOpen((v) => !v)}
-          className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-rose-50 transition-colors"
+          className="min-h-11 w-full flex items-center justify-between px-6 py-4 text-left hover:bg-rose-50 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
         >
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-4 h-4 text-rose-500 flex-shrink-0" />

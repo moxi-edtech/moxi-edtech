@@ -33,7 +33,9 @@ import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { classDefinitionDraft, prepareClassDefinitionBatch, saveClassDefinitionBatch, ClassDefinitionSaveError, type ClassDefinitionDraft } from "@/lib/academico/class-definition-batch";
 import { fetchAcademicCataloguePages, AcademicCatalogueReadError, fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
-import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
+import { publishCurriculum, reviewCurriculumPublication } from "@/lib/academico/curriculum-publication-client";
+import { ClassCapacityField } from "@/components/academico/ClassCapacityField";
+import { parseClassCapacity } from "@/lib/academico/class-capacity";
 import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
@@ -149,7 +151,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const generationRetry=useRef<{body:string;key:string}|null>(null);
   const generationLock=useRef(false);
-  const [generationCapacity,setGenerationCapacity]=useState("35");
+  const [generationCapacity,setGenerationCapacity]=useState("");
   const [generationPole,setGenerationPole]=useState(polos.length===1?polos[0].id:"");
   const [loading, setLoading] = useState(true);
   const [loadError,setLoadError]=useState("");
@@ -383,6 +385,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModal(key);
     setModalLoading(true);
     if (key === "publish") setPublishIdempotencyKey(crypto.randomUUID());
+    if (key === "generate") setGenerationCapacity("");
 
     try {
       let classesBase: Classe[] | undefined;
@@ -526,6 +529,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
+      if(!await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm))return;
       const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
@@ -558,6 +562,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModalActionLoading(true);
     const courseId = selectedCursoId;
     try {
+      if(!await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm))return;
       const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
         cursoId: courseId,
         classeId: disciplineClassId,
@@ -672,8 +677,8 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const handleGenerateTurmas = async () => {
     if (!canManageClasses || !escolaId || !selectedCursoId || !anoLetivo || generationLock.current) return;
-    const capacity=Number(generationCapacity);
-    if(!Number.isInteger(capacity)||capacity<1||capacity>80||(polos.length>0&&!polos.some(p=>p.id===generationPole))){error("Confirme a capacidade e o polo das turmas.");return;}
+    const capacity=parseClassCapacity(generationCapacity);
+    if(capacity===null||(polos.length>0&&!polos.some(p=>p.id===generationPole))){error("Confirme a capacidade e o polo das turmas.");return;}
     if (!selectedCurriculoAllPublished) {
       const names = pendingPublishedClasses.map((cls) => cls.nome).join(", ");
       error(
@@ -1128,6 +1133,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
+                  if(!await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm))return;
                   const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
                       cursoId: selectedCursoId,
                       anoLetivoId: selectedCurriculo.ano_letivo_id,
@@ -1536,12 +1542,12 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
           footer={
             <div className="flex items-center justify-between">
               <div className="text-xs text-muted-foreground">
-                {totalGeneratePreview} turmas
+                {totalGeneratePreview} turmas · {parseClassCapacity(generationCapacity)===null?"Capacidade por confirmar":`${parseClassCapacity(generationCapacity)} alunos/turma`}
               </div>
               <button
                 type="button"
                 onClick={handleGenerateTurmas}
-                disabled={modalActionLoading || modalLoading || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
+                disabled={modalActionLoading || modalLoading || parseClassCapacity(generationCapacity)===null || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
@@ -1556,7 +1562,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium"><span>Capacidade máxima</span><input aria-label="Capacidade máxima" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" type="number" min={1} max={80} value={generationCapacity} onChange={e=>setGenerationCapacity(e.target.value)} disabled={modalActionLoading}/></label>{polos.length>0&&<label className="space-y-1 text-sm font-medium"><span>Polo</span><select aria-label="Polo" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={generationPole} onChange={e=>setGenerationPole(e.target.value)} disabled={modalActionLoading}><option value="">Seleccionar</option>{polos.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>}</div>
+              <div className="grid gap-3 sm:grid-cols-2"><ClassCapacityField value={generationCapacity} onChange={setGenerationCapacity} disabled={modalActionLoading}/>{polos.length>0&&<label className="space-y-1 text-sm font-medium"><span>Polo</span><select aria-label="Polo" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={generationPole} onChange={e=>setGenerationPole(e.target.value)} disabled={modalActionLoading}><option value="">Seleccionar</option>{polos.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>}</div>
               {generateRows.map((row) => (
                 <div key={row.classId} className="rounded-xl border border-border bg-card p-3 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">

@@ -211,7 +211,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  assert.match(workspace,/hidden overflow-x-auto md:block/);
 });
 
-test("horários: bootstrap and onboarding use atomic writes, not direct publication", () => {
+test("horários: explicit bootstrap uses atomic writes; curriculum and onboarding do not mutate schedules", () => {
   const auto = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
   assert.match(auto,/rpc\('prepare_base_horarios'/);
   assert.match(auto,/rpc\('apply_base_horarios_bulk'/);
@@ -230,7 +230,12 @@ test("horários: bootstrap and onboarding use atomic writes, not direct publicat
     "src/app/api/escolas/[id]/onboarding/core/finalize/route.ts",
   ]) {
     const source=readFileSync(path,"utf8");
-    if (!path.includes("/auto-resolve/")) assert.match(source,/rpc\('upsert_quadro_horarios_versao_atomic'/);
+    if (!path.includes("/auto-resolve/")) {
+      // Curriculum publication and onboarding only report readiness.
+      // Timetable mutations belong to the explicit scheduling workflow.
+      assert.doesNotMatch(source,/rpc\(['"](?:upsert_quadro_horarios_versao_atomic|ensure_horario_versao|horario_auto_configurar_cargas|apply_base_horarios_bulk|prepare_base_horarios)['"]/);
+      assert.doesNotMatch(source,/\.from\(['"]horario_slots['"]\)\s*\.(?:insert|upsert|delete|update)\(/);
+    }
     assert.doesNotMatch(source,/\.from\('quadro_horarios'\)\s*\.(?:insert|delete|update)\(/);
     assert.doesNotMatch(source,/\.from\('horario_versoes'\)\s*\.update\(\{ status: 'publicada'/);
   }

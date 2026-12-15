@@ -9,11 +9,8 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink, getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch, getSetupStateRevision, subscribeSetupStateRevision } from "@/lib/setupStateClient";
 import {
-  isSchoolOperational,
   schoolStatusFindings,
-  operationalAreaStates,
   setupBlockerOwner,
-  setupStepSummary,
   feeConfigurationReviews, operationalFeeConfiguration, type OperationalFeeConfiguration,
 } from "@/lib/setupStateContract";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
@@ -27,6 +24,8 @@ import { AssistPopover } from "@/components/assist/AssistExperience";
 import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
 import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
+import { PendencyOverview } from "@/components/escola/settings/PendencyOverview";
+import { SURFACE_ROLES, derivePendencyPresentation } from "@/lib/config/hubStateConsolidation";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
 type Blocker = NonNullable<State["blockers"]>[number];
@@ -121,13 +120,22 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const queueCodes=host?.available?contextualQueueCodes(state??undefined):[];
   const feeReviews=feeState==="ready"?feeConfigurationReviews(feeFacts):[];
-  const feeUnverified = feeState==="unavailable" || feeState==="loading";
-  const ready = isSchoolOperational(readiness) && sortedPending.length === 0 && !feeUnverified;
+  // Estado diagnoses with the exact same presentation model as the Hub:
+  // same snapshot, same counts, same headline. Resolution delegates to the
+  // Assist in place; Estado is not a second editing hub.
+  const presentation = derivePendencyPresentation({
+    badges: state?.badges,
+    blockers: state?.blockers,
+    readiness,
+    readOnly,
+    feeVisibility: feeState,
+    feeSuggestionCount: feeReviews.length,
+  });
+  const ready = presentation.ready;
+  const [showChecklist, setShowChecklist] = useState(false);
   const readinessReported = readiness?.ok === true;
   const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
   const showAcademic=state?.onboarding_finalizado===true||academic.length>0;
-  const stepSummary = setupStepSummary(state?.badges);
-  const areas = operationalAreaStates(readiness);
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
     const disposition=setupFindingDisposition(blocker.code);
     const fallback=setupFindingFallback(blocker.code,state??undefined);
@@ -160,50 +168,22 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
     : error === "auth" ? <AuthRequiredNotice compact nextPath={href("/admin/configuracoes/sistema")} description="Inicie sessão novamente para continuar." />
     : error || !state ? <div className="space-y-3"><p role="alert" className="text-sm text-foreground">Não foi possível consultar o estado da escola.</p><button type="button" onClick={refresh} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Tentar novamente</button></div>
     : <div className="space-y-5" aria-live="polite">
-        <section className="space-y-4 rounded-xl border border-border bg-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-foreground">{readOnly ? "Ano lectivo em consulta" : ready ? "Escola pronta a funcionar" : readinessReported ? "Há tarefas por concluir" : "Não foi possível verificar todas as áreas"}</h2>
-            <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground/80">
-              Configuração académica: {stepSummary.completed} de {stepSummary.total} etapas
-            </span>
-          </div>
-          <details className="text-sm"><summary className="cursor-pointer font-medium text-muted-foreground">Ver etapas académicas</summary><ol aria-label="Passos da configuração académica" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-1.5">
-            {stepSummary.steps.map((step) => (
-              <li key={step.key}>
-                <div className={`h-2 rounded-full ${step.ok ? "bg-klasse-green" : "bg-muted"}`} />
-                <p className={`mt-1.5 text-[11px] leading-tight ${step.ok ? "text-foreground" : "text-muted-foreground"}`}>{step.label}</p>
-              </li>
-            ))}
-          </ol></details>
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Áreas da escola</p>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {areas.map((area) => {
-                const status = area.ok === true ? "Pronta" : area.ok === false ? "Pendente" : "Por verificar";
-                return (
-                  <div
-                    key={area.key}
-                    aria-label={`${area.label}: ${status}`}
-                    className={`rounded-xl border px-3 py-2 ${
-                      area.ok === true
-                        ? "border-emerald/20 bg-emerald/10"
-                        : area.ok === false
-                          ? "border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10"
-                          : "border-border bg-muted"
-                    }`}
-                  >
-                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${area.ok === true ? "bg-emerald" : area.ok === false ? "bg-amber-500" : "bg-border"}`} aria-hidden="true" />
-                    <p className="mt-1 text-xs font-medium text-foreground">{area.label}</p>
-                    <p className="text-[11px] text-muted-foreground">{status}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
+        <PendencyOverview
+          presentation={presentation}
+          secondaryHref={base}
+          secondaryLabel={SURFACE_ROLES.hub.actionLabel + " no hub"}
+          secondaryTitle={SURFACE_ROLES.hub.purpose}
+          showChecklist={showChecklist}
+          onToggleChecklist={() => setShowChecklist((prev) => !prev)}
+          {...(!readOnly && queueCodes.length > 0 ? {
+            primaryLabel: queueCodes.length > 1 ? `Resolver em sequência com o Assist (${queueCodes.length})` : "Resolver agora com o Assist",
+            onPrimary: () => { const opened = queueCodes.length > 1 ? host?.open(queueCodes,{queue:true}) : host?.open(queueCodes); if (!opened) toast.info("Termine a operação aberta para continuar."); },
+          } : {})}
+        />
+        <p className="text-sm text-muted-foreground">{SURFACE_ROLES.estado.purpose}</p>
         {!readOnly && state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>{queueCodes.length>1&&<button type="button" className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30" onClick={()=>{if(!host?.open(queueCodes,{queue:true}))toast.info("Termine a operação aberta para continuar.");}}>Resolver em sequência</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3></div>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
         {ready && <p className="text-sm text-muted-foreground">Não há configurações obrigatórias por concluir.</p>}
@@ -214,7 +194,6 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
           {!readOnly&&state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
           {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
         </section>}
-        {feeState==="denied"&&<p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Não tens permissão para ver as taxas opcionais neste portal. Isto é apenas uma limitação de visibilidade e não conta como pendência obrigatória da escola.</p>}
         {(advisory.length>0||feeReviews.length>0||feeState==="unavailable")&&<details className="rounded-xl border border-border bg-card p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">Sugestões do Assist ({advisory.length+feeReviews.length+(feeState==="unavailable"?1:0)})</summary><ul className="mt-3 divide-y divide-border">
           {advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}
           {feeReviews.map(review=>{const policy=feeResolutionPolicy(review,feeFacts,host?.canInlineForYear(feeSession)===true);

@@ -8,7 +8,6 @@ import { readInstitutionalAuthority } from '@/lib/institutional-access/authority
 import { emitirEvento } from '@/lib/eventos/emitirEvento';
 import { afterCurriculumPublication } from '@/lib/curriculo/afterPublication';
 import { buildSyncTurmasSummary, requiresNoRebuildConfirmation } from '@/lib/academico/curriculo-operacao';
-import { buildBaseHorarioAssignments } from '@/lib/horarios/buildBaseHorarioAssignments';
 import type { Database } from '~types/supabase';
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context';
 
@@ -20,11 +19,13 @@ const bodySchema = z.object({
   version: z.number().int().min(1),
   rebuildTurmas: z.boolean().optional().default(true),
   confirmNoRebuildWithExistingTurmas: z.boolean().optional().default(false),
-  autoGenerateTurmas: z.boolean().optional().default(true),
+  autoGenerateTurmas: z.boolean().optional().default(false),
+  capacidadeMaxima: z.number().int().min(1).max(80).optional(),
   syncMode: z.enum(['additive', 'reconcile']).optional().default('additive'),
   confirmReconcileSync: z.boolean().optional().default(false),
   classeId: z.string().uuid().optional().nullable(),
   bulk: z.boolean().optional().default(false),
+  previewOnly: z.boolean().optional().default(false),
 });
 
 const pendenciaMessages: Record<string, string> = {
@@ -82,190 +83,6 @@ const buildPendenciasMessage = (args: {
   return `${base}. Por favor, adicione para continuar.`;
 };
 
-type SyncMode = 'additive' | 'reconcile';
-
-function normalizeText(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
-function isPracticalDiscipline(name: string) {
-  const value = normalizeText(name);
-  return (
-    value.includes('laborat') ||
-    value.includes('oficina') ||
-    value.includes('pratica') ||
-    value.includes('atelier') ||
-    value.includes('ateli')
-  );
-}
-
-function getTurnoIdFromTurma(turno?: string | null) {
-  const rawTurno = String(turno || '').toUpperCase();
-  if (rawTurno === 'T') return 'tarde';
-  if (rawTurno === 'N') return 'noite';
-  return 'matinal';
-}
-
-function buildDefaultSlots(escolaId: string, turnoId: string) {
-  const timeConfigs = turnoId === 'tarde'
-    ? [
-        { ordem: 1, inicio: '13:00:00', fim: '13:50:00', is_intervalo: false },
-        { ordem: 2, inicio: '13:50:00', fim: '14:40:00', is_intervalo: false },
-        { ordem: 3, inicio: '14:40:00', fim: '15:30:00', is_intervalo: false },
-        { ordem: 4, inicio: '15:30:00', fim: '15:50:00', is_intervalo: true },
-        { ordem: 5, inicio: '15:50:00', fim: '16:40:00', is_intervalo: false },
-        { ordem: 6, inicio: '16:40:00', fim: '17:30:00', is_intervalo: false },
-      ]
-    : turnoId === 'noite'
-      ? [
-          { ordem: 1, inicio: '18:00:00', fim: '18:50:00', is_intervalo: false },
-          { ordem: 2, inicio: '18:50:00', fim: '19:40:00', is_intervalo: false },
-          { ordem: 3, inicio: '19:40:00', fim: '20:30:00', is_intervalo: false },
-          { ordem: 4, inicio: '20:30:00', fim: '20:45:00', is_intervalo: true },
-          { ordem: 5, inicio: '20:45:00', fim: '21:35:00', is_intervalo: false },
-          { ordem: 6, inicio: '21:35:00', fim: '22:25:00', is_intervalo: false },
-        ]
-      : [
-          { ordem: 1, inicio: '07:30:00', fim: '08:20:00', is_intervalo: false },
-          { ordem: 2, inicio: '08:20:00', fim: '09:10:00', is_intervalo: false },
-          { ordem: 3, inicio: '09:10:00', fim: '10:00:00', is_intervalo: false },
-          { ordem: 4, inicio: '10:00:00', fim: '10:20:00', is_intervalo: true },
-          { ordem: 5, inicio: '10:20:00', fim: '11:10:00', is_intervalo: false },
-          { ordem: 6, inicio: '11:10:00', fim: '12:00:00', is_intervalo: false },
-        ];
-
-  const slots: Array<Record<string, unknown>> = [];
-  for (let dia = 1; dia <= 5; dia += 1) {
-    for (const cfg of timeConfigs) {
-      slots.push({
-        escola_id: escolaId,
-        turno_id: turnoId,
-        dia_semana: dia,
-        ordem: cfg.ordem,
-        inicio: cfg.inicio,
-        fim: cfg.fim,
-        is_intervalo: cfg.is_intervalo,
-      });
-    }
-  }
-  return slots;
-}
-
-async function silentlyPrepareSchedulesForCourse(args: {
-  supabase: any;
-  escolaId: string;
-  cursoId: string;
-  anoLetivoId: string;
-}) {
-  const { supabase, escolaId, cursoId, anoLetivoId } = args;
-  const draftTurmas: string[] = [];
-
-  const { data: turmas } = await supabase
-    .from('turmas')
-    .select('id, nome, turno')
-    .eq('escola_id', escolaId)
-    .eq('curso_id', cursoId)
-    .eq('ano_letivo_id', anoLetivoId);
-
-  for (const turma of turmas || []) {
-    const { data: publishedVer } = await supabase
-      .from('horario_versoes')
-      .select('id')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id)
-      .eq('status', 'publicada')
-      .limit(1)
-      .maybeSingle();
-
-    if (publishedVer?.id) continue;
-
-    await supabase.rpc('horario_auto_configurar_cargas', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_strategy: 'preset_then_default',
-      p_overwrite: false,
-    });
-
-    const { data: versionId } = await supabase.rpc('ensure_horario_versao', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_versao_id: undefined,
-      p_status: 'draft',
-    });
-    if (!versionId) continue;
-
-    const { data: subjects } = await supabase
-      .from('turma_disciplinas')
-      .select('id, curso_matriz_id, professor_id, entra_no_horario, carga_horaria_semanal, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id);
-
-    const activeSubjects = (subjects || []).filter((s: any) => s.entra_no_horario !== false);
-    if (activeSubjects.length === 0) continue;
-
-    const turnoId = getTurnoIdFromTurma(turma.turno);
-    let { data: slots } = await supabase
-      .from('horario_slots')
-      .select('id, dia_semana, ordem, turno_id, is_intervalo')
-      .eq('escola_id', escolaId)
-      .eq('turno_id', turnoId)
-      .order('dia_semana', { ascending: true })
-      .order('ordem', { ascending: true });
-
-    if (!slots || slots.length === 0) {
-      const { data: insertedSlots } = await supabase
-        .from('horario_slots')
-        .insert(buildDefaultSlots(escolaId, turnoId))
-        .select('id, dia_semana, ordem, turno_id, is_intervalo');
-      slots = insertedSlots || [];
-    }
-
-    const activeSlots = (slots || []).filter((slot: any) => slot.is_intervalo === false);
-    if (activeSlots.length === 0) continue;
-
-    const itemsToInsert = buildBaseHorarioAssignments(
-      activeSubjects
-        .map((subject: any) => ({
-          disciplinaId: subject.curso_matriz?.disciplina_id ?? null,
-          professorId: subject.professor_id ?? null,
-          cargaSemanal: Number(subject.carga_horaria_semanal ?? subject.curso_matriz?.carga_horaria_semanal ?? 0),
-          requiresDouble: Number(subject.carga_horaria_semanal ?? subject.curso_matriz?.carga_horaria_semanal ?? 0) >= 3,
-          isPractical: isPracticalDiscipline(String(subject.curso_matriz?.disciplina?.nome ?? '')),
-        }))
-        .filter((subject) => Boolean(subject.disciplinaId)),
-      activeSlots.map((slot: any) => ({
-        id: slot.id,
-        day: slot.dia_semana,
-        ordem: slot.ordem,
-        isIntervalo: Boolean(slot.is_intervalo),
-      })),
-    ).map((assignment) => ({
-      escola_id: escolaId,
-      turma_id: turma.id,
-      disciplina_id: assignment.disciplinaId,
-      professor_id: assignment.professorId,
-      slot_id: assignment.slotId,
-      versao_id: String(versionId),
-    }));
-
-    if (itemsToInsert.length === 0) continue;
-
-    const { error: insertErr } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
-      p_escola_id: escolaId, p_turma_id: turma.id, p_versao_id: String(versionId),
-      p_items: itemsToInsert, p_publish: false,
-    });
-
-    if (insertErr) continue;
-
-    draftTurmas.push(String(turma.nome || turma.id));
-  }
-
-  return { draftTurmas };
-}
-
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: requestedEscolaId } = await params;
@@ -308,6 +125,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     if (academicContext.escolaId !== resolvedEscolaId) {
       return NextResponse.json({ ok: false, error: 'ACADEMIC_YEAR_NOT_FOUND' }, { status: 404 });
+    }
+    // Preview shares publication authorization and academic-year validation.
+    if (parsed.data.previewOnly) {
+      const scopeClass = bulk ? null : (classeId ?? null);
+      let versionQuery = supabase.from('curso_curriculos')
+        .select('id,classe_id,status', {count:'exact'})
+        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId)
+        .eq('ano_letivo_id',anoLetivoId).eq('version',version);
+      if(scopeClass) versionQuery=versionQuery.eq('classe_id',scopeClass);
+      const {data:versions,error:versionError,count:versionCount}=await versionQuery.limit(200);
+      if(versionError || !versions || versionCount===null || versions.length!==versionCount || !versions.length)
+        return NextResponse.json({ok:false,error:'Não foi possível confirmar a versão do currículo. Actualize antes de publicar.'},{status:409});
+      const classIds=[...new Set(versions.map(v=>v.classe_id).filter((id):id is string=>typeof id==='string'))];
+      const exactClasses=scopeClass?[scopeClass]:classIds;
+      const scopedVersions=exactClasses.length?versions.filter(v=>v.classe_id!==null):versions;
+      if(!scopedVersions.length)return NextResponse.json({ok:false,error:'Não foi possível confirmar o âmbito da publicação.'},{status:409});
+      let turmaQuery=supabase.from('turmas').select('id',{count:'exact',head:true})
+        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId).eq('ano_letivo_id',anoLetivoId);
+      if(exactClasses.length)turmaQuery=turmaQuery.in('classe_id',exactClasses);
+      const {count:turmaCount,error:turmaError}=await turmaQuery;
+      const {count:matrixCount,error:matrixError}=await supabase.from('curso_matriz')
+        .select('id',{count:'exact',head:true}).eq('escola_id',resolvedEscolaId)
+        .eq('curso_id',cursoId).in('curso_curriculo_id',scopedVersions.map(v=>v.id)).eq('ativo',true);
+      if(turmaError||matrixError||turmaCount===null||matrixCount===null)
+        return NextResponse.json({ok:false,error:'Não foi possível verificar o impacto. Tente novamente.'},{status:503});
+      return NextResponse.json({ok:true,preview:{cursoId,anoLetivoId,version,classeId:scopeClass,
+        classes:exactClasses.length||null,turmas:turmaCount,disciplineRows:matrixCount,
+        assessmentsMayBeCreated:turmaCount>0,exactAssessmentCount:null}},
+        {headers:{'Cache-Control':'private, no-store'}});
     }
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
 
@@ -560,10 +406,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       eventContext: { rebuild_turmas: rebuildTurmas, existing_turmas_before_publish: existingTurmasCount, pendencias_count: result?.pendencias_count ?? 0 },
     });
 
-    const shouldGenerateTurmas = rebuildTurmas || autoGenerateTurmas;
+    const shouldGenerateTurmas = autoGenerateTurmas;
+    const generationCapacity=parsed.data.capacidadeMaxima;
     let autoGenerateExecuted = false;
     let autoGenerateSkippedReason: string | null = null;
-    let silentScheduleDraftTurmas: string[] = [];
     // The RPC returns the committed counts; never issue a second write or
     // remove an archived offering after publication. Reconciliation is a
     // separate review, even if an older client sent confirmReconcileSync.
@@ -593,7 +439,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       skipped_reason: null,
     };
 
-    if (shouldGenerateTurmas) {
+    if (shouldGenerateTurmas && generationCapacity===undefined) {
+      autoGenerateSkippedReason='capacity_confirmation_required';
+    } else if (shouldGenerateTurmas) {
       const { data: anoLetivoRow } = await supabase
         .from('anos_letivos')
         .select('ano')
@@ -662,6 +510,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             p_generation_params: {
               cursoId,
               anoLetivo: anoLetivoRow.ano,
+              capacidadeMaxima:generationCapacity,
               turmas: turmasPayload,
             },
             p_idempotency_key: idempotencyKey,
@@ -681,17 +530,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             console.warn('Falha ao atualizar mv_turmas_para_matricula:', refreshErr);
           }
 
-          try {
-            const schedulePrep = await silentlyPrepareSchedulesForCourse({
-              supabase,
-              escolaId: resolvedEscolaId,
-              cursoId,
-              anoLetivoId,
-            });
-            silentScheduleDraftTurmas = schedulePrep.draftTurmas;
-          } catch (scheduleErr) {
-            console.warn('Falha ao preparar horários silenciosamente após gerar turmas:', scheduleErr);
-          }
+
           }
         } else {
           autoGenerateSkippedReason = 'all_published_classes_already_have_turmas';
@@ -732,7 +571,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       pending: { archived_offerings: retained, auto_generate: ['auto_generate_failed', 'auto_generate_read_failed', 'ano_letivo_not_found'].includes(autoGenerateSkippedReason ?? '') },
       sync_existing_turmas: syncExistingTurmas,
       silent_schedule: {
-        draft_turmas: silentScheduleDraftTurmas,
+        draft_turmas: [], // Schedules are configured and published explicitly by the school.
       },
     });
   } catch (e) {
