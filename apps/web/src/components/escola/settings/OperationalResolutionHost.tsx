@@ -17,7 +17,7 @@ import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResol
 import { parseAssistDeepLink, stripAssistDeepLink } from "@/lib/notificacoes/assistNotificationLink";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <AssistLoading message="A preparar…" /> });
-type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean; source?:AssistSource}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
+type Access = { available: boolean; deferralScope: { actor: string; school: string; sessionId: string | null } | null; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean; source?:AssistSource}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
 type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; source:AssistSource; trigger: HTMLElement | null };
 const ResolutionContext = createContext<Access | null>(null);
 export const useOperationalResolution = () => useContext(ResolutionContext);
@@ -66,21 +66,31 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(deepLinkHandled.current === key) return;
     const strip = () => window.history.replaceState(null, "", window.location.pathname + stripAssistDeepLink(window.location.search) + window.location.hash);
     const attempt = () => {
+      // Never pull focus to the bell while another dialog owns it, and
+      // only claim the link once the host actually accepted it: a failed
+      // attempt keeps ?assist= so a later scope change can retry instead
+      // of silently dropping the notification click.
+      if(document.querySelector('[role="dialog"][data-state="open"], [data-balcao-workspace-modal]')) return false;
       document.querySelector<HTMLElement>("[data-assist-notification-trigger]")?.focus({preventScroll:true});
       return open([link.code], {source:"alerta"});
     };
     if(attempt()){ deepLinkHandled.current = key; strip(); return; }
-    // The notification modal may still be closing: one retry next frame.
-    const frame = requestAnimationFrame(()=>{
+    // The notification sheet may still be closing (Radix exit animation
+    // outlives one frame): retry briefly, then leave the parameter in
+    // place for the next scope/blocked change rather than losing it.
+    let frames = 0;
+    let frame = 0;
+    const retry = () => {
       if(deepLinkHandled.current === key) return;
-      deepLinkHandled.current = key;
-      attempt(); strip();
-    });
+      if(attempt()){ deepLinkHandled.current = key; strip(); return; }
+      if(++frames < 90) frame = requestAnimationFrame(retry);
+    };
+    frame = requestAnimationFrame(retry);
     return ()=>cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope,blocked]);
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
-  return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open,getSessionMetrics:metrics.snapshot}}>
+  return <ResolutionContext.Provider value={{available:scope!==null,deferralScope:scope!==null&&actor&&school?{actor,school,sessionId}:null,canInlineForYear,open,getSessionMetrics:metrics.snapshot}}>
     {children}
     <AmbientOperationalAssist school={school} actor={actor} sessionId={sessionId} pathname={pathname} epoch={epoch} enabled={scope!==null} blocked={blocked||!!active} onOpen={open} metrics={metrics}/>
     {active&&<ResolutionDialog key={active.scope} request={active} onDismiss={()=>dismiss(active)} metrics={metrics} history={history}/>}
@@ -105,6 +115,10 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   const lastReadiness=useRef<OperationalReadiness|null>(null);
   const previousReadiness=useRef<OperationalReadiness|null>(null);
   const pinnedYear=useRef<string|null>(request.sessionId);
+  // Deferral storage is read back by the ambient layer under the canonical
+  // school/year from the authorized snapshot; write/clear under the same
+  // scope (the route param may be a slug and the year may be unselected).
+  const canonicalSchool=useRef<string>(request.school);
   const [rechecked,setRechecked]=useState(false);
   const [evidence,setEvidence]=useState<string[]>([]);
   const [warning,setWarning]=useState(false);
@@ -143,6 +157,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
         measure("unavailable");setPhase("unavailable");return;
       }
       pinnedYear.current=result.data?.ano_letivo_id??null;
+      if(result.data?.escola_id)canonicalSchool.current=result.data.escola_id;
       const readiness=result.data?.operational_readiness??null;
       const proofKind=previousTarget.current?.kind;
       const proof=previousReadiness.current&&proofKind
@@ -168,17 +183,17 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       const historyKey=JSON.stringify([pinnedYear.current,...codes]);
       if(phaseNext==="unavailable")measure("unavailable");
       else if(phaseNext==="ready"&&attempt>0&&previousTarget.current)measure("still_pending");
-      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
+      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");clearAssistDeferral(request.actor,canonicalSchool.current,pinnedYear.current,codes[0]);history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
       else if(phaseNext==="resolved"&&!actedOnItem.current&&!history.has(historyKey)&&!(request.queue&&confirmedCodes.length>0)){
         // Revalidation confirms the finding is gone and the user did not
         // resolve it in this session (queue: an earlier item may have
         // cleared it, so that case stays unattributed): a false alert,
         // not a verified.
         measureOnce("false_alert",null);
-        clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);
+        clearAssistDeferral(request.actor,canonicalSchool.current,pinnedYear.current,codes[0]);
       }
       if(phaseNext==="ready"&&history.delete(historyKey))measureOnce("recurred",next);
-      else if(phaseNext==="ready"&&!deferredHere.current.has(codes[0])&&readAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0])){
+      else if(phaseNext==="ready"&&!deferredHere.current.has(codes[0])&&readAssistDeferral(request.actor,canonicalSchool.current,pinnedYear.current,codes[0])){
         // A previously deferred finding is present again and was opened.
         // (Expiry-return while only shown is the ambient layer's to record:
         // the expired deferral entry no longer exists for the host to see.)
@@ -208,9 +223,9 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       metrics.record("skipped",undefined,dimensions);
       metrics.record("deferred",undefined,dimensions);
       const code=request.codes[queueIndex];
-      const prior=readAssistDeferral(request.actor,request.school,pinnedYear.current,code);
+      const prior=readAssistDeferral(request.actor,canonicalSchool.current,pinnedYear.current,code);
       const next=nextAssistDeferral(prior?.count??0,Date.now());
-      writeAssistDeferral(request.actor,request.school,pinnedYear.current,code,next);
+      writeAssistDeferral(request.actor,canonicalSchool.current,pinnedYear.current,code,next);
       deferredHere.current.add(code);
       // Second deferral without a verified in between crosses into
       // abandonment; recorded once, at the crossing (not again at 3).
@@ -237,7 +252,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       if(event.key==="ArrowRight"&&queueIndex+1<request.codes.length){event.preventDefault();nextItem(phase!=="resolved");}
     }}>
       {request.queue&&<AssistQueueHeader queue={{position:queueIndex+1,total:request.codes.length,resolved:confirmedCodes.length}}
-        busy={phase==="loading"} onPrevious={queueIndex>0?()=>moveItem(queueIndex-1):undefined}
+        busy={phase==="loading"} nextLabel={phase==="resolved"?"Pendência seguinte":"Adiar esta e ver a seguinte"} onPrevious={queueIndex>0?()=>moveItem(queueIndex-1):undefined}
         onNext={queueIndex+1<request.codes.length?()=>nextItem(phase!=="resolved"):undefined}
         onDefer={phase==="ready"||phase==="unavailable"?()=>nextItem(true):undefined}/>}
       {phase==="loading"?<AssistLoading message="A verificar…"/>
@@ -258,7 +273,7 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
 
 function PriceEvidence({labels}:{labels:string[]}) {
   return <details className="text-sm">
-    <summary className="cursor-pointer font-medium text-foreground">Preçário verificado</summary>
+    <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl px-1 font-medium text-foreground transition hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">Preçário verificado</summary>
     <p className="mt-2 text-muted-foreground">Estas classes já não constam das pendências de propina ou vencimento na nova verificação.</p>
     <ul className="mt-2 space-y-1">{labels.map((label,index)=><li key={label+":"+index}>{label}</li>)}</ul>
   </details>;

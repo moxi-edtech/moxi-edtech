@@ -11,6 +11,8 @@ import { usePathname } from "next/navigation";
 import { classCourseLabel, pendingClassScope } from "@/lib/setupStateContract";
 import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
 import { AssistEvidence } from "@/components/assist/AssistExperience";
+import { readAssistDeferral, writeAssistDeferral } from "@/lib/assist-deferral-storage";
+import { nextAssistDeferral } from "@/lib/assistant/operational-assist-session";
 const REASON_LABELS: Record<MissingItem["missing_type"], string> = {
   sem_configuracao: "Preçário por definir",
   gratuidade_por_confirmar: "Gratuidade por confirmar",
@@ -38,6 +40,7 @@ export function MissingPricingAlert({
   const [isVisible, setIsVisible] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [items, setItems] = useState<MissingItem[] | null>(initialItems ?? null);
+  const deferralScope = host?.deferralScope ?? null;
   const initialItemsProvided = initialItems !== undefined;
 
   useEffect(() => {
@@ -84,6 +87,19 @@ export function MissingPricingAlert({
   }, [escolaId, anoLetivo, initialItemsProvided, initialItems, epoch, revision]);
 
   if (!isVisible || !escolaId || !anoLetivo) return null;
+  // «Mais tarde» persistente: o mesmo adiamento (actor/escola/ano/pendência)
+  // que a sugestão ambiente usa. Sobrevive ao refresh neste navegador e não
+  // altera a pendência — o Estado da escola continua a mostrá-la.
+  const pricingCodes = items?.length && items.every(item=>item.missing_type==="gratuidade_por_confirmar")
+    ? ["FINANCE_ZERO_PRICE_REVIEW"] : ["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];
+  if (items?.length && deferralScope && pricingCodes.every(code=>readAssistDeferral(deferralScope.actor,deferralScope.school,deferralScope.sessionId,code))) return null;
+  const defer = () => {
+    if (deferralScope) for (const code of pricingCodes) {
+      const previous = readAssistDeferral(deferralScope.actor,deferralScope.school,deferralScope.sessionId,code);
+      writeAssistDeferral(deferralScope.actor,deferralScope.school,deferralScope.sessionId,code,nextAssistDeferral(previous?.count ?? 0,Date.now()));
+    }
+    setIsVisible(false);
+  };
   if (unavailable) return <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Não foi possível verificar o preçário deste ano lectivo.</p>;
   if (!items || items.length === 0) return null;
 
@@ -97,12 +113,12 @@ export function MissingPricingAlert({
        : (scope ? `Reparei que falta definir a propina ou o vencimento para: ${scope}. Pode completar o preçário.` : "Reparei que ainda faltam valores de propina ou dias de vencimento. Pode completar o preçário.");
   const actionLabel = onlyFree ? "Confirmar gratuidade" : onlyDue ? "Definir vencimento" : "Configurar preços";
   return (
-    <section className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
+    <section {...(!readOnly && host?.available ? {"data-assist-pricing-panel": true} : {})} className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
       <p className="text-sm leading-relaxed text-foreground">{message}</p>
       <AssistEvidence items={items.map(item=>({label:classCourseLabel(item),value:REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}))}/>
       <div className="flex flex-wrap items-center gap-3">
         {!readOnly && host?.available ? <button type="button" onClick={()=>{const codes=onlyFree?["FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></button> : !readOnly && <Link href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></Link>}
-        <button type="button" onClick={()=>setIsVisible(false)} className="inline-flex min-h-11 items-center rounded-xl px-2 py-2 text-sm text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">Mais tarde</button>
+        <button type="button" onClick={defer} className="inline-flex min-h-11 items-center rounded-xl px-2 py-2 text-sm text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">Mais tarde</button>
       </div>
       {actionError&&<p role="status" className="text-sm text-muted-foreground">Termine a operação aberta para continuar.</p>}
     </section>

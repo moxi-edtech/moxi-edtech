@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore,type MutableRefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -21,7 +21,7 @@ import { CONFIG_MODULES, configModulePath } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIcons";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 import { contextualQueueCodes, contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
-import { ContextualResolution } from "./ContextualResolution";
+import { ContextualResolution } from "@/components/escola/settings/ContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
@@ -29,30 +29,29 @@ type Blocker = NonNullable<State["blockers"]>[number];
 
 const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.id !== "sistema" && (module.menu || module.quick || module.statusGrid));
 
-export function SistemaStatusContent({ embedded = false, closeGuardRef }: { embedded?: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+export function SistemaStatusContent() {
   const params = useParams() as { id?: string };
   const pathname = usePathname();
   const sessionId = useSearchParams()?.get("ano_letivo_id")?.toLowerCase() ?? null;
   const authEpoch = useSyncExternalStore(subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch, () => 0);
   const escolaParam = params?.id && params.id !== "null" ? params.id : null;
-  return escolaParam ? <SchoolStatus key={JSON.stringify([escolaParam,authEpoch,sessionId])} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} /> : <SchoolStatusFromContext key={JSON.stringify([authEpoch,sessionId])} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
+  return escolaParam ? <SchoolStatus key={JSON.stringify([escolaParam,authEpoch,sessionId])} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} /> : <SchoolStatusFromContext key={JSON.stringify([authEpoch,sessionId])} sessionId={sessionId} pathname={pathname} />;
 }
 
-function SchoolStatusFromContext({ pathname, embedded, closeGuardRef, sessionId }: { sessionId: string | null; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+function SchoolStatusFromContext({ pathname, sessionId }: { sessionId: string | null; pathname: string | null }) {
   const { escolaSlug, escolaId } = useEscolaId();
   const escolaParam = escolaSlug ?? escolaId;
   if (!escolaParam) return <p className="text-sm text-muted-foreground">A identificar a escola...</p>;
-  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
+  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} />;
 }
 
-function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRef:outerGuard }: { escolaParam: string; sessionId: string | null; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: string; sessionId: string | null; pathname: string | null }) {
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"auth" | "load" | null>(null);
   const revision = useSyncExternalStore(subscribeSetupStateRevision, getSetupStateRevision, () => 0);
   const host = useOperationalResolution();
-  const localGuard=useRef<(()=>boolean)|null>(null);
-  const closeGuardRef=outerGuard??localGuard;
+  const closeGuardRef=useRef<(()=>boolean)|null>(null);
   const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string; year?: number | null } | null>(null);
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = href("/admin/configuracoes");
@@ -97,7 +96,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
   const readiness = state?.operational_readiness;
   const readOnly = state?.ano_letivo_id != null && state.ano_letivo_ativo !== true;
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
-  const queueCodes=!embedded&&host?.available?contextualQueueCodes(state??undefined):[];
+  const queueCodes=host?.available?contextualQueueCodes(state??undefined):[];
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
   const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
@@ -126,7 +125,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
           {disposition.owner==="unverified" && <p className="mt-1 text-xs text-muted-foreground">Pendência por verificar</p>}
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
-          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
+          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
           : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30":primary}>{action?.label ?? "Consultar"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
@@ -208,7 +207,6 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
 
   const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextualExpectedCount(state??undefined,contextual.code)} snapshot={readiness?.resolution} closeGuardRef={closeGuardRef} onSaved={refresh} onComplete={completeContextual} /> : null;
   const contextualBody = contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : null;
-  if (embedded) return contextualBody ?? body;
   return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="" menuItems={buildConfigMenuItems(base)} showInternalMenu={false} compact saveDisabled>
     {contextualBody ?? body}
   </ConfigSystemShell>;
