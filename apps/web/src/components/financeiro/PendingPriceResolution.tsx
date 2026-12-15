@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from "react";
 import { CalendarClock, Check, Pencil } from "lucide-react";
 import { PriceRuleFields } from "./PriceRuleFields";
-import { getSetupStateAuthEpoch, getSetupStateRevision, getSetupStateAuthScope } from "@/lib/setupStateClient";
+import { getSetupStateAuthEpoch, getSetupStateRevision, getSetupStateAuthScope, subscribeSetupStateAuthEpoch, subscribeSetupStateRevision } from "@/lib/setupStateClient";
 import type { PriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
 import { saveFinanceiroPriceRule, fetchFinanceiroRuleImpact, fetchFinanceiroNewRuleImpact, fetchTuitionDuePolicy, fetchCompleteFinanceiroPriceRows } from "@/lib/financeiroTabelasClient";
 import { pendingClassPriceTarget, pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview } from "@/lib/financeiro/pending-price-resolution";
@@ -30,6 +30,8 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
   onRefresh: () => void;
   closeGuardRef?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const epoch=useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);
+  const revision=useSyncExternalStore(subscribeSetupStateRevision,getSetupStateRevision,()=>0);
   const [edit, setEdit] = useState<{ key: string; target:SetupPriceTarget; values: PriceRuleValues; confirmFree: boolean; specific:boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,7 +82,8 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     loadImpact(key,selected);
   };
   const dueScope=JSON.stringify([escolaId,snapshot.session_id,year]);
-  const dueReady=dueEdit?.status==="ready"&&dueEdit.scope===dueScope&&dueEdit.epoch===getSetupStateAuthEpoch()&&dueEdit.revision===getSetupStateRevision();
+  const dueCurrent=dueEdit?.scope===dueScope&&dueEdit.epoch===epoch&&dueEdit.revision===revision;
+  const dueReady=dueCurrent&&dueEdit?.status==="ready";
   const openCommonDue=()=>{
     if(saving.current||edit||!snapshot.session_id||getSetupStateAuthScope()===null)return;
     const token=++dueRequest.current,epoch=getSetupStateAuthEpoch(),revision=getSetupStateRevision();
@@ -96,7 +99,7 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     }).catch(()=>{if(token===dueRequest.current&&epoch===getSetupStateAuthEpoch())setDueEdit({...initial,status:"unavailable"});});
   };
   const saveCommonDue=async()=>{
-    if(!dueEdit||!dueReady||saving.current||edit)return;
+    if(!dueEdit||!dueReady||saving.current||edit||dueEdit.epoch!==getSetupStateAuthEpoch()||dueEdit.revision!==getSetupStateRevision())return;
     const day=dueEdit.mode==="specific"?null:Number(dueEdit.day);
     if(day!==null&&!validDueDay(day)||day===dueEdit.expectedDay)return;
     saving.current=true;setBusy(true);setError("");
@@ -129,7 +132,7 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Vencimento das propinas</h3>
         {!dueEdit&&<button type="button" className={secondary} disabled={busy||!!edit} onClick={openCommonDue}><CalendarClock size={16}/> Definir vencimento comum</button>}</div>
       {dueEdit&&<div className="space-y-3">
-        {dueEdit.status==="loading"?<p role="status">A consultar os vencimentos…</p>:!dueReady?<AssistErrorState message="Não consegui confirmar o preçário completo." onRetry={openCommonDue} retryLabel="Verificar novamente"/>:
+        {dueCurrent&&dueEdit.status==="loading"?<p role="status">A consultar os vencimentos…</p>:!dueReady?<AssistErrorState message="Não consegui confirmar o preçário completo." onRetry={openCommonDue} retryLabel="Verificar novamente"/>:
           <form className="space-y-3" onSubmit={e=>{e.preventDefault();void saveCommonDue();}}>
             <fieldset disabled={busy} className="space-y-2">
               <legend className="sr-only">Modo de vencimento</legend>
@@ -173,8 +176,8 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
           {shared&&!edit.specific && <p className="text-sm text-muted-foreground">Esta regra também pode ser utilizada por classes sem pendências. A alteração não se limita à lista acima.</p>}
           {edit.specific&&<p className="text-sm text-muted-foreground">As outras classes mantêm os valores actuais. Confirme também os valores herdados de matrícula, rematrícula e multa.</p>}
           {preview&&<AssistImpactPreview impact={{scope:preview.scope,changes:preview.changes,pendingLabels:preview.pendingLabels}}/>}
-          {impact?.key===key&&impact.status==="loading"&&<p role="status" className="text-sm text-muted-foreground">A verificar as classes abrangidas…</p>}
-          {impact?.key===key&&(impact.status==="unavailable"||impact.status==="ready"&&!impactReady(key,selectedTarget))&&<AssistErrorState message="Não consegui confirmar o alcance desta regra." onRetry={()=>loadImpact(key,selectedTarget)} retryLabel="Verificar novamente"/>}
+          {impact?.key===key&&impact.epoch===epoch&&impact.revision===revision&&impact.status==="loading"&&<p role="status" className="text-sm text-muted-foreground">A verificar as classes abrangidas…</p>}
+          {impact?.key===key&&(impact.status==="unavailable"||impact.epoch!==epoch||impact.revision!==revision||impact.status==="ready"&&!impactReady(key,selectedTarget))&&<AssistErrorState message="Não consegui confirmar o alcance desta regra." onRetry={()=>loadImpact(key,selectedTarget)} retryLabel="Verificar novamente"/>}
           {impactReady(key,selectedTarget)&&impact?.value&&<p className="text-sm text-muted-foreground">{selectedTarget.rule?"Esta regra é utilizada em":"A nova regra abrangerá"} {impact.value.coveredClasses} {impact.value.coveredClasses===1?"classe":"classes"}, com {impact.value.activeEnrollments} {impact.value.activeEnrollments===1?"matrícula activa":"matrículas activas"}. São os dados no momento da consulta.</p>}
           {error && <p role="alert" aria-live="assertive" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
