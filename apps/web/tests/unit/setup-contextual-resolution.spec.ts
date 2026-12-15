@@ -138,3 +138,17 @@ test("a present but unresolvable price finding is not resolved",()=>{
  assert.equal(contextualFindingPresent(state,["FINANCE_PRICING_MISSING"]),true);
  assert.equal(authorizedContextualTarget({...state,operational_readiness_unavailable:true},["FINANCE_PRICING_MISSING"]),null);
 });
+
+test("price navigation cannot substitute the active year for an explicit destination",async()=>{
+ const {selectPriceSession}=await import("../../src/lib/financeiro/price-rule-form");
+ const sessions=[{id:"active",status:"ativa"},{id:"destination",status:"planeada"}];
+ assert.equal(selectPriceSession(sessions,null),"active");
+ assert.equal(selectPriceSession(sessions,"destination"),"destination");
+ for(const invalid of ["","foreign","deleted"])assert.equal(selectPriceSession(sessions,invalid),"");
+ const {readFileSync}=await import("node:fs");
+ const page=readFileSync(new URL("../../src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/page.tsx",import.meta.url),"utf8");
+ const editor=readFileSync(new URL("../../src/components/financeiro/PropinasPrecosClient.tsx",import.meta.url),"utf8");
+ assert.match(page,/initialSessionId=\{initialSessionId\}/);
+ assert.match(editor,/!targetUnavailable && !loading/);
+ assert.match(editor,/disabled=\{loading \|\| busy \|\| initialSessionId!=null\}/);
+});

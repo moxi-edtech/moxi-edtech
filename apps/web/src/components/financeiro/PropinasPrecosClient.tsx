@@ -6,7 +6,7 @@ import ReaplicarPrecoModal from "@/components/financeiro/ReaplicarPrecoModal";
 import CalendarioCobrancaClient from "@/components/financeiro/CalendarioCobrancaClient";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { PriceRuleFields } from "./PriceRuleFields";
-import { decimal, rawPriceValue as raw } from "@/lib/financeiro/price-rule-form";
+import { decimal, rawPriceValue as raw, selectPriceSession } from "@/lib/financeiro/price-rule-form";
 import { inheritedPrice, priceScopeKey } from "@/lib/financeiro/price-scope";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
@@ -66,10 +66,10 @@ async function prices(escolaId: string, year: number): Promise<Price[]> {
   return rows;
 }
 
-export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; onSaved?: () => void }) {
+export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, initialSessionId, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; initialSessionId?: string | null; onSaved?: () => void }) {
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionId] = useState(initialSessionId??"");
   const [classes, setClasses] = useState<Classe[]>([]);
   const [courses, setCourses] = useState<Curso[]>([]);
   const [rows, setRows] = useState<Price[]>([]);
@@ -100,11 +100,11 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         if (!live) return;
         const list = ss.data ?? [];
         setSessions(list); setClasses(cs); setCourses(cr);
-        setSessionId(old => list.some(s => s.id === old) ? old : (list.find(s => s.status === "ativa")?.id ?? list[0]?.id ?? ""));
+        setSessionId(old => initialSessionId != null ? selectPriceSession(list,initialSessionId) : list.some(s => s.id === old) ? old : selectPriceSession(list,null));
       }).catch(e => { if (live) setFailure(String(e.message ?? e)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [escolaId, refresh]);
+  }, [escolaId, refresh, initialSessionId]);
   useEffect(() => {
     let live = true;
     setLoadedYear(null); setRows([]); setSelected([]);
@@ -115,7 +115,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     return () => { live = false; };
   }, [escolaId, year, ambiguous, loading, refresh]);
   const duplicateScopes=useMemo(()=>{const seen=new Set<string>();return rows.some(p=>{const k=(p.curso_id??"")+"/"+(p.classe_id??"");if(seen.has(k))return true;seen.add(k);return false;});},[rows]);
-  const ready = !loading && !failure && year !== null && loadedYear === year && !ambiguous && !duplicateScopes;
+  const targetUnavailable=initialSessionId!=null&&!sessions.some(s=>s.id===initialSessionId);
+  const ready = !targetUnavailable && !loading && !failure && year !== null && loadedYear === year && !ambiguous && !duplicateScopes;
   const targets = useMemo(() => {
     const courseNames = new Map(courses.map(c => [c.id, c.nome]));
     const byKey = new Map<string, Price>();
@@ -223,8 +224,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   return <div className="space-y-5 text-sm">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="block min-w-48 space-y-1 font-medium">Ano lectivo
-        <select className={field} value={sessionId} disabled={loading || busy} onChange={e => { setSessionId(e.target.value); setNotice(""); setEdit(null); setReprice(null); }}>
-          {!sessions.length && <option value="">Sem ano lectivo</option>}
+        <select className={field} value={sessionId} disabled={loading || busy || initialSessionId!=null} onChange={e => { setSessionId(e.target.value); setNotice(""); setEdit(null); setReprice(null); }}>
+          {!sessions.length||targetUnavailable ? <option value="">Ano lectivo indisponível</option> : null}
           {sessions.map(s => <option key={s.id} value={s.id}>{s.nome || yearOf(s) || "Ano sem identificação"}{s.status === "ativa" ? " · Actual" : ""}</option>)}
         </select>
       </label>
@@ -233,7 +234,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     <nav aria-label="Configuração de preços" className="flex flex-wrap gap-2 border-b border-border pb-2">
       {tabs.map(t => <button key={t.id} type="button" aria-pressed={tab === t.id} className={tab === t.id ? "rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 font-semibold text-foreground" : secondary} onClick={() => { setTab(t.id); setSelected([]); setOnlyMissing(false); }}>{t.label}</button>)}
     </nav>
-    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : duplicateScopes ? <p role="alert" className="rounded-xl border border-border p-4">Existem regras de preço duplicadas neste ano lectivo. A edição está temporariamente indisponível.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
+    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : !loading&&targetUnavailable ? <p role="alert" className="rounded-xl border border-border p-4 text-sm">O ano lectivo solicitado não está disponível nesta escola. Nenhum outro ano foi seleccionado.</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : duplicateScopes ? <p role="alert" className="rounded-xl border border-border p-4">Existem regras de preço duplicadas neste ano lectivo. A edição está temporariamente indisponível.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {[["Classes", targets.length], ["Com preço no ano", configured], ["Sem preço no ano", targets.length-configured]].map(([label,value]) => <div key={label} className="rounded-xl border border-border bg-card p-3 sm:p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-bold text-foreground">{value}</p></div>)}
       </div>
