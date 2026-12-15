@@ -116,7 +116,7 @@ export function setupFindingDisposition(code?: string) {
   switch(code) {
     case "SCHOOL_STATUS_BLOCKED":
     case "PORTAL_ALUNO_DISABLED": return {mode:"information",owner:"klasse",label:"Responsabilidade da equipa KLASSE"} as const;
-    case "ACADEMIC_COURSES_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/configuracoes/estrutura",label:"Gerir oferta formativa"} as const;
+    case "ACADEMIC_COURSES_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/configuracoes/estrutura",label:"Gerir cursos e classes"} as const;
     case "FINANCE_CONFIG_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/configuracoes/financeiro",label:"Configurar regras de cobrança"} as const;
     case "TEAM_ADMIN_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/funcionarios",label:"Gerir funcionários"} as const;
     case "PORTAL_PROFESSOR_BLOCKED": return {mode:"dependency",owner:"escola",path:"/admin/professores",label:"Gerir professores"} as const;

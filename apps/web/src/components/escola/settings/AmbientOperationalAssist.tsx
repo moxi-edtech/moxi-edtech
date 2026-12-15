@@ -33,7 +33,7 @@ function hasActiveOperation() {
  */
 export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,enabled,blocked,onOpen,metrics}:{
   school:string|null;actor:string|null;sessionId:string|null;pathname:string;epoch:number;
-  enabled:boolean;blocked:boolean;onOpen:(codes:readonly string[])=>boolean;metrics:AssistSessionMetrics;
+  enabled:boolean;blocked:boolean;onOpen:(codes:readonly string[],options?:{source:"ambient"})=>boolean;metrics:AssistSessionMetrics;
 }) {
   const feedback=useOptionalFeedback();
   const toast=feedback?.toast,dismiss=feedback?.dismiss;
@@ -73,9 +73,19 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
         const findingKeyFor=(code:string)=>JSON.stringify([actor,result.data?.escola_id,result.data?.ano_letivo_id,code]);
         pruneAssistDeferrals();
         const candidate=ambientResolutionCandidate(result.data,pathname,code=>{
+          // O painel de preços do Financeiro (MissingPricingAlert) já mostra
+          // esta pendência no lugar, com evidência por classe/curso e o mesmo
+          // host. Sugerir também em ambiente duplicaria a faixa; sem painel
+          // visível (adiado, indisponível ou outra superfície), o ambiente
+          // continua a ser a rede de segurança.
+          if((code==="FINANCE_PRICING_MISSING"||code==="FINANCE_ZERO_PRICE_REVIEW")&&document.querySelector("[data-assist-pricing-panel]"))return false;
           const key=findingKeyFor(code);
           // Persistent deferral survives refresh (same browser, scoped).
-          const persisted=readAssistDeferral(actor,result.data?.escola_id??school,result.data?.ano_letivo_id??sessionId,code);
+          // Chave do snapshot e chave de escrita (escola/ano da rota, usada pelo
+          // painel de preços e pelo host) podem divergir slug/UUID ou ano
+          // implícito: respeitar qualquer adiamento válido das duas.
+          const persisted=readAssistDeferral(actor,result.data?.escola_id??school,result.data?.ano_letivo_id??sessionId,code)
+            ??readAssistDeferral(actor,school,sessionId,code);
           if(persisted){deferred.current.set(key,persisted.until);deferCount.current.set(key,persisted.count);}
           const until=deferred.current.get(key);
           // A deferred finding can return after its cooldown; other shown
@@ -96,7 +106,9 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
             const next=nextAssistDeferral(deferCount.current.get(findingKey)??0,Date.now());
             remember(deferCount.current,findingKey,next.count);
             remember(deferred.current,findingKey,next.until);
-            writeAssistDeferral(actor,school,sessionId,candidate.code,next);
+            // Same canonical scope the read above uses, so the deferral
+            // survives refresh even with a slug route / unselected year.
+            writeAssistDeferral(actor,result.data?.escola_id??school,result.data?.ano_letivo_id??sessionId,candidate.code,next);
             metrics.record("deferred",undefined,{presentation:"ambient",source:"ambient"});
             stop();
           },
@@ -104,7 +116,7 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
             if(!valid()||hasActiveOperation()){stop();return;}
             const open=latest.current.onOpen;
             // Clear suggestion before the existing host performs live revalidation.
-            stop();open([candidate.code]);
+            stop();open([candidate.code],{source:"ambient"});
           }}});
       }catch{/* Optional assistance must never interrupt the page. */}
     },IDLE_DELAY_MS);

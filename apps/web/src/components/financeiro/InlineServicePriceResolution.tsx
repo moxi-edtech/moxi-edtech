@@ -39,12 +39,13 @@ function PriceForm({school,yearId,expected,onSaved,onDirtyChange}:{school:string
     finally{saving.current=false;if(live.current&&epoch===getSetupStateAuthEpoch())setBusy(false);}
   }
   const hintId=inputId+"-hint";
+  const invalidId=inputId+"-invalid";
   const errorId=inputId+"-error";
   return <form className="mt-3 max-w-xl space-y-2" onSubmit={e=>{e.preventDefault();void save();}}>
     <label className="block text-xs font-medium text-foreground" htmlFor={inputId}>Taxa geral de rematrícula</label>
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3 focus-within:border-klasse-gold focus-within:ring-4 focus-within:ring-klasse-gold/20">
-        <input id={inputId} aria-describedby={error?errorId:hintId} aria-invalid={raw.trim()&&!valid?true:undefined} className="min-h-11 min-w-0 w-full bg-transparent py-2.5 text-sm text-foreground outline-none" inputMode="decimal" placeholder="Insira o valor…" value={raw} disabled={busy||saved} onChange={e=>{setRaw(e.target.value);setError("");onDirtyChange?.(e.target.value.trim().length>0);}}/>
+        <input id={inputId} aria-describedby={error?errorId:raw.trim()&&!valid?`${hintId} ${invalidId}`:hintId} aria-invalid={raw.trim()&&!valid?true:undefined} className="min-h-11 min-w-0 w-full bg-transparent py-2.5 text-sm text-foreground outline-none" inputMode="decimal" placeholder="Insira o valor…" value={raw} disabled={busy||saved} onChange={e=>{setRaw(e.target.value);setError("");onDirtyChange?.(e.target.value.trim().length>0);}}/>
         <span className="shrink-0 text-xs text-muted-foreground">Kz</span>
       </div>
       {raw.trim()&&!saved&&<button type="submit" disabled={!valid||busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none"><Check size={16} aria-hidden="true"/>{busy?"A guardar…":"Guardar"}</button>}
@@ -55,7 +56,7 @@ function PriceForm({school,yearId,expected,onSaved,onDirtyChange}:{school:string
         : `Valor actual: ${assistMoneyLabel(expected)}. É utilizado nas classes sem taxa própria.`}
     </p>
     {valid&&amount!==null&&!saved&&<AssistImpactPreview impact={{scope:"Taxa geral de rematrícula",changes:[{label:"Valor",before:assistMoneyLabel(expected),after:assistMoneyLabel(amount)}],note:"Aplica-se às classes sem taxa própria de rematrícula."}}/>}
-    {raw.trim()&&!valid&&<p className="text-xs text-muted-foreground">Introduza um valor positivo com até duas casas decimais.</p>}
+    {raw.trim()&&!valid&&<p id={invalidId} className="text-xs text-muted-foreground">Introduza um valor positivo com até duas casas decimais.</p>}
     {error&&<p id={errorId} role="alert" aria-live="assertive" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
     {saved&&<p role="status" aria-live="polite" className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check size={14} aria-hidden="true"/>A verificar…</p>}
   </form>;

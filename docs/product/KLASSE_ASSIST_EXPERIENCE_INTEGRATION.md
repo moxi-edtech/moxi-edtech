@@ -302,3 +302,87 @@ focados e CI do PR draft.
 
 ## Consolidation with #694
 Integrated S7 head cd32e09030f5a41a92e30df2b893c5a0b12b75be with engineering head 4f1a07907b5cb3f4e36f53e13607dee497958beb. Preserve canonical transactional assignment route and dispatcher from #694; enum migration identical. Installed hardened recipient resolver verified in both environments. The presentation maps only exact assignment codes supported by SQL; it sends snapshot's actual year UUID and distinguishes zero new notifications from delivery confirmation. No added permissions, no historical replay. UI and aggregate metrics remain local; effective composite/DP/Financeiro-only authorization, prospective rule impact, historic import adoption, HTTP/browser/performance and legacy retirement remain explicit gates. CI must validate the combined head.
+
+## Fecho definitivo — redundâncias legadas (frente B)
+
+Verificação na head consolidada `b5907c9` (consumidores por `search_code` na
+branch default confirmados ficheiro a ficheiro nessa head, mais grep nos
+snapshots S7/fecho; sem clone). Remover componente não remove dados: nenhuma
+alteração a SQL, RLS, autorização, escritores ou workflows.
+
+| Redundância | Paridade (evidência) | Decisão |
+|---|---|---|
+| `SistemaStatusModal` | Sem consumidor de código (só docs/inventário de tema); único chamador do modo `embedded` de `SistemaStatusContent`. A superfície canónica é `admin/configuracoes/sistema` + host/fila. | **Removido**; `embedded`/`closeGuardRef` retirados de `SistemaStatusContent` (o resolvedor local fica só como fallback sem host, na página do Estado). |
+| Re-export `admin/configuracoes/_components/ContextualResolution.tsx` | Único importador era `SistemaStatusContent`; implementação partilhada em `components/escola/settings/ContextualResolution`. | **Removido**; import directo da implementação partilhada. |
+| `NeedsAcademicSetupBanner` | Sem consumidor de código (só docs antigos); levava para outra tela. Coberto pelo cartão do hub de configurações, Estado da escola e sugestão ambiente. | **Removido**. |
+| `MissingPricingAlert` + sugestão ambiente de preços | Painel tem evidência por classe/curso, estado indisponível e leitura de ano não activo que o ambiente (cooldown, um candidato, só ano activo) não garante — sem paridade para apagar o painel. Mas os dois podiam empilhar a mesma pendência e o «Mais tarde» do painel não persistia. | **Mantido, deduplicado**: com painel visível e accionável, o ambiente não sugere `FINANCE_PRICING_MISSING`/`FINANCE_ZERO_PRICE_REVIEW`; «Mais tarde» usa o adiamento persistente existente (actor/escola/ano/pendência), partilhado com ambiente/host. Sem painel, o ambiente continua rede de segurança. |
+| `FinanceiroAlerts` (tabela legada `notifications`) | Sem paridade com o sino (`notificacoes`, por utilizador): `notifications` é por papel e tem escritores activos (ex.: rejeição de candidatura, matrículas em massa, importação). Apagar a apresentação perderia alertas reais e a acção «marcar como lida». | **Mantido. Bloqueio ChatGPT/dados**: migrar escritores para `notificacoes` (ou ponte) e só depois retirar leitura/escrita do cliente; tabela e RLS fora desta frente. |
+| `SistemaStatusContent` vs. `admin/configuracoes/page.tsx` | O hub não é só resumo: é entrada do wizard de configuração académica, próximo passo e `SettingsHub`; o Estado é a lista/fila de pendências. O cartão-resumo do hub duplica áreas/etapas, mas removê-lo tira a entrada «Ver pendências» e o contexto do wizard sem homologação. | **Mantidos. Bloqueio**: decisão de produto/homologação visual sobre fundir cartão do hub com Estado; sem expansão nem redesenho nesta frente. |
+| `getOperationalBlockerLink`/`getOperationalBlockerAction` | Já delega nas disposições (`workspace`/`dependency`/`information`); o resto é destino de fallback para códigos contextuais sem host (onboarding público, workspace de currículo, Estado em leitura) e acções `auto` usadas pelo wizard. As disposições contextuais não têm `path`. | **Mantido. Bloqueio**: paridade exige acrescentar destinos de fallback à disposição canónica e migrar os três consumidores + wizard, com testes de destino por código — mudança de contrato de apresentação a validar com homologação, não remoção cirúrgica. |
+| Painéis sobrepostos a `useAcademicActionSummary` | Aprovações (reaberturas/planos/documentos/provas/fechos) são domínio distinto das pendências de configuração; `useOperacoesPendencias` já consome as contagens partilhadas quando disponíveis e só faz fetch próprio como fallback. `OperationalFeedSection` é actividade, não resolução. | **Mantidos** — função distinta, sem duplicação de diagnóstico comprovada. |
+| Empilhamento de faixas (`AcademicContextBanner`, `MaintenanceBanner`, `PortalActionBanner`, painel de preços, `FinanceiroAlerts`, feed) | Cada faixa tem fonte e acção próprias; só a duplicação preços painel+ambiente era a mesma pendência (tratada acima). Orçamento visual comum é decisão de design system. | **Mantido. Bloqueio**: homologação visual/design para orçamento de faixas; nenhuma faixa removida sem paridade. |
+| `ConfigHealthBanner` | Consumidor activo no super-admin (`SchoolsTableClient`), fora dos portais da escola. | **Mantido** — não é redundância do Assist. |
+
+Testes: `tests/unit/assist-final-legacy.spec.ts` (ausência dos ficheiros
+removidos, nenhum import pendurado nas superfícies tocadas, superfícies
+canónicas ligadas: host/fila no Estado, painel de preços com adiamento
+persistente e marcador anti-duplicação, ambiente a respeitar o painel).
+Sem homologação visual/HTTP nesta frente.
+
+## Fecho definitivo — preview, homologação e validação (frentes A/C)
+
+Branch `feat/assist-final-closure` sobre a head consolidada `b5907c9` da
+PR #694. Sem SQL, RLS, autorização, escritores, workflows, polling,
+Realtime, replay ou dependências novas.
+
+### Preview populacional no preçário geral
+
+`PropinasPrecosClient` mostra, dentro do modal de criação e antes de
+guardar, o âmbito populacional de cada regra nova (regra padrão e classes
+sem regra própria, incluindo massa, uma linha factual por classe),
+reutilizando `fetchFinanceiroNewRuleImpact` e o contrato existente
+`get_school_new_price_rule_impact` sem alterações, e os componentes
+`AssistLoading`/`AssistErrorState`/`AssistImpactPreview`. Apenas
+`covered_classes`/`active_enrollments` do contrato são apresentados —
+populações de âmbitos diferentes nunca são somadas e zero só aparece com
+resposta completa. Estado indisponível degrada com «Verificar novamente» e
+nunca bloqueia guardar (a criação `create_only` é revalidada pelo escritor
+existente). Se já existir regra no âmbito exacto, não há preview: a
+mensagem aponta para a lista de regras padrão. Lógica pura em
+`lib/financeiro/new-price-rule-preview.ts`, testes em
+`tests/unit/new-price-rule-preview.spec.ts` (12).
+
+### Homologação de percursos e validação
+
+Matriz percurso → evidência executável (suites focadas sobre a head +
+auditoria de código; nenhum percurso com sessão real declarado homologado —
+HTTP autenticado/visual é frente ChatGPT/David): popover taxa de
+rematrícula, modal preços/bancário, workspace multi-entidade, ambiente
+discreto, fila com adiamento, encaminhamento Financeiro/Secretaria/Direção,
+clique na notificação `?assist=<code>` a abrir o host no lugar, navegação
+entre portais/contextos, confirmação após revalidação com antes/depois e
+preservação de contexto/refresh. Desvios corrigidos nesta frente (só
+apresentação/testes): popover a fechar formulário sujo com guarda antiga,
+rótulo da fila a revelar o adiamento, retry do deep-link de notificação,
+adiamento a gravar no escopo canónico do snapshot (sobrevive a refresh com
+rota slug), alvos <44px e foco visível nos resolvedores/banner/sino/Dialog,
+labels bancários e `aria-describedby` da taxa, copy sem «ofertas», Dialog
+«Fechar», reduced-motion e métrica de abertura ambiente. Testes novos em
+`tests/unit/assist-final-homologation.spec.ts` (7); suites focadas do
+Assist: baseline 87/87 → 94/94 após correções (frente C), mais 12/12 do
+preview (frente A) e 6/6 de legados (frente B), corridos localmente sobre
+árvores montadas da head. Typecheck completo e CI ficam para o PR draft.
+
+### Dependências restantes para a consolidação final (ChatGPT/David)
+
+Autoridade efectiva KLASSE ID, segurança, HTTP autenticado ponta-a-ponta de
+todos os percursos (gravações, encaminhamento com notificação real,
+refresh com adiamento), homologação visual 320/390/768/1280 e
+teclado/leitor de ecrã reais, performance, migração dos escritores da
+tabela legada `notifications`, destinos de fallback na disposição canónica
+para retirar `getOperationalBlockerLink`, decisão sobre cartão do hub vs.
+Estado da escola e orçamento visual de faixas, transporte de métricas após
+revisão de privacidade e integração final das PRs.
+
+## Consolidated final closure
+Integrated #704 head bda3428d0255dd5d9ed918c3108cfe1b1005ea67 over #694 b5907c9ef40b9f8be0f3365613e10cc3a313f28f. Corrected the common failure of three parent workflows: reading lastReadiness.current during React render. Rendered evidence now uses state; no lint suppression. Popover guard updates after commit. Preview requests and displayed results are scoped to actor epoch and setup revision; the general price editor pins actor, school and session on open and each bulk write checks the original epoch. Preview remains informational in general configuration, while contextual Assist requires a verified impact. No migration, RLS, shared workflow or infrastructure changes in this integration. Legacy notifications still have active consumers; preserve them rather than silently discard data. Full Identity Core authority cutover belongs to #690; current Assist preserves existing authority and must be tested against actual permitted/denied roles. Authenticated HTTP, browser and representative performance still require runtime evidence.

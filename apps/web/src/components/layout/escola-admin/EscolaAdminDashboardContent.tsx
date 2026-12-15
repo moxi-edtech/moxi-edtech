@@ -341,7 +341,7 @@ export default function EscolaAdminDashboardContent({
       id: "precos-pendentes",
       severity: "warning",
       categoria: "financeiro",
-      titulo: `${missingPricingCount} oferta${missingPricingCount > 1 ? "s" : ""} com propina ou vencimento por rever`,
+      titulo: `Propina ou vencimento por rever em ${missingPricingCount} ${missingPricingCount > 1 ? "classes e cursos" : "classe ou curso"}`,
       descricao: "Confirme o valor mensal, a gratuidade quando aplicável ou o dia de vencimento.",
       link: buildPortalHref(escolaParam, isOperacoes ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
       link_label: "Configurar preços",

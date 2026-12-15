@@ -224,12 +224,15 @@ export function AssistQueueHeader({
   onNext,
   onDefer,
   busy = false,
+  nextLabel = "Pendência seguinte",
 }: {
   queue: AssistQueueState;
   onPrevious?: () => void;
   onNext?: () => void;
   onDefer?: () => void;
   busy?: boolean;
+  /** Name the side effect when advancing also defers the current item. */
+  nextLabel?: string;
 }) {
   if (queue.total <= 1) return null;
   const progress = assistQueueProgress(queue);
@@ -264,7 +267,7 @@ export function AssistQueueHeader({
             className={textButton}
             onClick={onNext}
             disabled={busy || !onNext}
-            aria-label="Pendência seguinte"
+            aria-label={nextLabel}
           >
             <ChevronRight size={16} aria-hidden="true" />
           </button>
@@ -311,10 +314,14 @@ export function AssistPopover({
 }) {
   const [open, setOpenState] = useState(false);
   const [blockedClose, setBlockedClose] = useState(false);
+  // The Escape/outside-press listeners are bound once per open; they must
+  // consult the latest guard (dirty/saving), not the one from opening.
+  const beforeCloseRef = useRef(onBeforeClose);
+  useEffect(() => { beforeCloseRef.current = onBeforeClose; }, [onBeforeClose]);
   const [effectiveAlign, setEffectiveAlign] = useState(align);
   const [panelShift, setPanelShift] = useState(0);
   const setOpen = (next: boolean, returnFocus = true) => {
-    if (!next && onBeforeClose && !onBeforeClose()) { setBlockedClose(true); return; }
+    if (!next && beforeCloseRef.current && !beforeCloseRef.current()) { setBlockedClose(true); return; }
     setBlockedClose(false);
     setOpenState(next);
     onOpenChange?.(next);
@@ -361,7 +368,7 @@ export function AssistPopover({
         className={`${quietButton} max-w-full`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={open ? panelId : undefined}
         onClick={() => {
           if (!open && triggerRef.current) {
             const rect = triggerRef.current.getBoundingClientRect();
