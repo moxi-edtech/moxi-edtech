@@ -10,7 +10,7 @@ import { decimal, rawPriceValue as raw, selectPriceSession } from "@/lib/finance
 import { inheritedPrice, priceScopeKey } from "@/lib/financeiro/price-scope";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
 import { invalidateSetupStateCache, getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch } from "@/lib/setupStateClient";
-import { fetchTuitionDuePolicy, invalidateFinanceiroTabelasCache, saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
+import { fetchCompleteFinanceiroPriceRows, fetchTuitionDuePolicy, invalidateFinanceiroTabelasCache, saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
 import { priceScopeComplete, uniformDueDay, validDueDay, type ExplicitPriceScope, type TuitionDuePolicy } from "@/lib/financeiro/tuition-due-policy";
 import NewPriceRuleImpactPreview from "./NewPriceRuleImpactPreview";
 import { hasPriceRuleScope, newPriceRulePreviewScopes, newPriceRuleScopeLabel } from "@/lib/financeiro/new-price-rule-preview";
@@ -55,19 +55,7 @@ async function catalogue<T>(path: string): Promise<T[]> {
   } while (cursor);
   return rows;
 }
-async function prices(escolaId: string, year: number): Promise<Price[]> {
-  const rows: Price[] = [];
-  let page: number | null = 0;
-  while (page !== null) {
-    const query = new URLSearchParams({ escola_id: escolaId, ano_letivo: String(year), page: String(page) });
-    const result = await json("/api/financeiro/tabelas?" + query);
-    if (!Array.isArray(result.items)) throw new Error("Preços indisponíveis.");
-    rows.push(...result.items);
-    if (result.next_page !== null && result.next_page !== page + 1) throw new Error("Lista de preços incompleta.");
-    page = result.next_page;
-  }
-  return rows;
-}
+const prices=(escolaId:string,year:number)=>fetchCompleteFinanceiroPriceRows<Price>(escolaId,year);
 
 export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, initialSessionId, onSaved, canManagePrices=true }: { canManagePrices?:boolean; escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; initialSessionId?: string | null; onSaved?: () => void }) {
   const epoch=useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview, priceResolutionEvidence, priceDiagnosticConfirmed } from "../../src/lib/financeiro/pending-price-resolution";
+import { pendingClassPriceTarget, pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview, priceResolutionEvidence, priceDiagnosticConfirmed } from "../../src/lib/financeiro/pending-price-resolution";
 import type { SetupPriceTarget, SetupResolutionSnapshot, SetupPriceRule } from "../../src/lib/setupStateContract";
 
 const rule: SetupPriceRule = { id:"rule",curso_id:"course",classe_id:null,valor_mensalidade:12000,valor_matricula:5000,valor_confirmacao:2000,dia_vencimento:null,multa_atraso_percentual:5,propina_zero_confirmada:false,updated_at:"2026-12-08T00:00:00Z" };
@@ -61,4 +61,22 @@ test("resolution evidence requires complete canonical snapshots and never treats
  assert.equal(priceDiagnosticConfirmed({...after,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0},resolution:{...snapshot,prices:[]}},["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]),true);
  assert.equal(priceDiagnosticConfirmed(undefined,["FINANCE_PRICING_MISSING"]),false);
  assert.equal(priceDiagnosticConfirmed(undefined,["TEAM_TEACHERS_MISSING"]),true);
+});
+
+test("a class selected under a school-wide zero rule creates only an exact override",()=>{
+ const inherited={...rule,curso_id:null,valor_mensalidade:0,dia_vencimento:15};
+ const target:SetupPriceTarget={...due,reason:"gratuidade",missing_due:false,rule:inherited};
+ const sibling={...target,classe_id:"b"};
+ const original={...snapshot,prices:[target,sibling]};
+ const selected=pendingClassPriceTarget(target);
+ const mutation=pendingPriceMutation(selected,original,2026,{...pendingPriceValues(target),propina:"25000"});
+ assert.equal(mutation.method,"POST");
+ assert.equal(mutation.payload.classe_id,"a");assert.equal(mutation.payload.curso_id,"course");
+ assert.equal(mutation.payload.valor_matricula,5000);assert.equal(mutation.payload.valor_confirmacao,2000);
+ assert.equal(mutation.payload.dia_vencimento,15);assert.equal(mutation.payload.multa_atraso_percentual,5);
+ assert.equal(mutation.payload.id,undefined);assert.equal(target.rule?.valor_mensalidade,0);
+ assert.equal(pendingPricePreview(selected,original,2026,{...pendingPriceValues(target),propina:"25000"}).pendingLabels.length,1);
+ assert.throws(()=>pendingClassPriceTarget({...target,classe_id:null}),/classe/);
+ const own={...target,rule:{...inherited,curso_id:"course",classe_id:"a"}};
+ assert.equal(pendingClassPriceTarget(own),own);
 });

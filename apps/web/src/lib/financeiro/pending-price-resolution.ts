@@ -126,3 +126,12 @@ export function priceDiagnosticConfirmed(readiness: OperationalReadiness | null 
   if (!verifiedPriceMap(readiness)) return false;
   return priceCodes.every(code=>readiness?.metrics?.[code==="FINANCE_PRICING_MISSING"?"ofertas_sem_preco":"ofertas_preco_zero_revisao"]===0);
 }
+
+/** A class-specific edit never PATCHes its inherited school/course rule.
+ * The caller pre-fills the fields from the original target and the server's
+ * prospective impact validates the exact new scope before creation. */
+export function pendingClassPriceTarget(target:SetupPriceTarget):SetupPriceTarget {
+  if(!target.classe_id)throw new Error("Seleccione uma classe.");
+  if(target.rule?.classe_id===target.classe_id&&target.rule.curso_id===target.curso_id)return target;
+  return {...target,rule:null};
+}
