@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import {validPresetCohortPlan} from "@/lib/admission/curricular-cohort";
 import type { CurriculumKey, CurriculumDisciplineBlueprint } from "@/lib/onboarding";
 import type { CourseType } from "@/lib/courseTypes";
+import type { ExistingDueSnapshot, OnboardingDueMode } from "@/lib/financeiro/onboarding-due";
 import type {
   AcademicSession as BaseAcademicSession,
   AcademicPeriod as BaseAcademicPeriod,
@@ -75,11 +76,14 @@ export interface AcademicStepFinancialProps {
   onValorMatriculaChange: (val: number) => void;
   valorMensalidade: number;
   onValorMensalidadeChange: (val: number) => void;
-  diaVencimento: number | null;
-  onDiaVencimentoChange: (val: number | null) => void;
-  dueMode: "common" | "specific" | null;
-  onDueModeChange: (val: "common" | "specific") => void;
-  existingCommonDay?: number | null;
+  dueMode: OnboardingDueMode | null;
+  onDueModeChange: (val: OnboardingDueMode) => void;
+  commonDueDay: number | null;
+  onCommonDueDayChange: (val: number | null) => void;
+  specificDueDays: Readonly<Record<string, number | null>>;
+  onSpecificDueDayChange: (scopeId: string, val: number | null) => void;
+  onApplyDueDayToAllScopes: (day: number) => void;
+  existingDue: ExistingDueSnapshot;
   pricingRules: {
     id: string;
     cursoNome: string;
