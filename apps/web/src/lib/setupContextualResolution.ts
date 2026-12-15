@@ -68,12 +68,17 @@ export function contextualExpectedCount(state: SetupStateResponse["data"], code?
     code === "FINANCE_ZERO_PRICE_REVIEW" ? metrics?.ofertas_preco_zero_revisao : metrics?.ofertas_sem_preco;
 }
 
+export function contextualSnapshotIsActive(state: SetupStateResponse["data"]): boolean {
+  const readiness = state?.operational_readiness;
+  return !!state?.escola_id && state.ano_letivo_ativo === true && !!state.ano_letivo_id &&
+    readiness?.ok === true && readiness.ano_letivo === state.ano_letivo &&
+    readiness.resolution?.session_id === state.ano_letivo_id && readiness.resolution.active === true;
+}
+
 /** Global entry points can request a code, never supply their own school, snapshot or privileges. */
 export function authorizedContextualTarget(state: SetupStateResponse["data"], codes: readonly string[]) {
-  const readiness = state?.operational_readiness;
-  if (!state?.escola_id || state.ano_letivo_ativo !== true || !state.ano_letivo_id ||
-      readiness?.ok !== true || readiness.ano_letivo !== state.ano_letivo ||
-      readiness.resolution?.session_id !== state.ano_letivo_id || readiness.resolution.active !== true) return null;
+  if (!contextualSnapshotIsActive(state) || !state?.escola_id || !state.operational_readiness?.resolution) return null;
+  const readiness = state.operational_readiness;
   const {pending, advisory, academic} = schoolStatusFindings(state.badges, state.blockers, readiness);
   const findings: SetupBlocker[] = [...pending, ...advisory, ...academic];
   for (const code of codes) {

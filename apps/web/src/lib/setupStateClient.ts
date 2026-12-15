@@ -76,7 +76,7 @@ function remember(key: string, value: SetupStateResponse, ttl: number) {
 export async function fetchSetupState(escolaIdOrSlug: string, anoLetivoId: string | null = null): Promise<SetupStateResponse> {
   const requestedSchool = String(escolaIdOrSlug ?? "").trim();
   const school = schoolAliases.get(requestedSchool) ?? requestedSchool;
-  const session = anoLetivoId?.trim() || null;
+  const session = anoLetivoId?.trim().toLowerCase() || null;
   if (!school) return { ok: false, error: "Missing escola id" };
   if (actorScope === null) return { ok: false, error: "UNAUTHORIZED" };
   const key = cacheKey(school, session);
@@ -99,7 +99,7 @@ export async function fetchSetupState(escolaIdOrSlug: string, anoLetivoId: strin
         return result;
       }
       const canonical = json.data.escola_id;
-      if (!canonical || (schoolAliases.has(requestedSchool) && canonical !== school) ||
+      if (!canonical || ((schoolAliases.has(requestedSchool) || /^[0-9a-f-]{36}$/i.test(school)) && canonical.toLowerCase() !== school.toLowerCase()) ||
           (expectedActor !== null && json.data.actor_id !== expectedActor) ||
           (session !== null && json.data.ano_letivo_id !== session)) return { ok: false, error: "STALE_SCOPE" };
       const result: SetupStateResponse = { ok: true, data: json.data };
@@ -124,7 +124,7 @@ export function invalidateSetupStateCache(escolaIdOrSlug?: string) {
     // Remove every annual scope for this school, including alias requests in flight.
     for (const map of [cache, inFlight]) for (const key of map.keys()) {
       const [, entrySchool] = JSON.parse(key) as [string | null,string,string | null];
-      if ((schoolAliases.get(entrySchool) ?? entrySchool) === canonical) map.delete(key);
+      if ((schoolAliases.get(entrySchool) ?? entrySchool) === canonical || (map === inFlight && !schoolAliases.has(entrySchool))) map.delete(key);
     }
   }
   revision += 1;

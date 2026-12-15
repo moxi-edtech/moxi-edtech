@@ -397,7 +397,7 @@ export default function AppShell({
       (event, session) => {
         if (cancelled) return;
         const scope = session?.user ? JSON.stringify([session.user.id, session.user.app_metadata?.escola_id ?? null, session.user.app_metadata?.role ?? null]) : null;
-        if (setSetupStateAuthScope(scope, event === "USER_UPDATED", session?.user.id ?? null)) invalidateFinanceiroTabelasCache();
+        if (setSetupStateAuthScope(scope, event === "USER_UPDATED" || event === "TOKEN_REFRESHED", session?.user.id ?? null)) invalidateFinanceiroTabelasCache();
         if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
           authVersion += 1;
           const nextUserId = session?.user.id ?? null;

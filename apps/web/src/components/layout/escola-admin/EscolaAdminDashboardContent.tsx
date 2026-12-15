@@ -255,7 +255,8 @@ export default function EscolaAdminDashboardContent({
   const handleRadarAction = (alert: OperationalAlert) => {
     if (alert.id === "precos-indisponiveis") { void handleRefresh(); return; }
     if (alert.id === "precos-pendentes") {
-      if (resolutionHost?.available) { resolutionHost.open(["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]); return; }
+      if (resolutionHost?.available && resolutionHost.open(["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"])) return;
+      if (resolutionHost?.available) return;
       setPricingModalOpen(true);
       return;
     }

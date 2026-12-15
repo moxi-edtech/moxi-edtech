@@ -32,7 +32,7 @@ const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.id !== "sistema"
 export function SistemaStatusContent({ embedded = false, closeGuardRef }: { embedded?: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const params = useParams() as { id?: string };
   const pathname = usePathname();
-  const sessionId = useSearchParams()?.get("ano_letivo_id") ?? null;
+  const sessionId = useSearchParams()?.get("ano_letivo_id")?.toLowerCase() ?? null;
   const authEpoch = useSyncExternalStore(subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch, () => 0);
   const escolaParam = params?.id && params.id !== "null" ? params.id : null;
   return escolaParam ? <SchoolStatus key={JSON.stringify([escolaParam,authEpoch,sessionId])} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} /> : <SchoolStatusFromContext key={JSON.stringify([authEpoch,sessionId])} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
@@ -120,7 +120,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
           {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
-          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){host.open([blocker.code]);return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>Resolver</button>
+          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>Resolver</button>
           : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
