@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronRight, X } from "lucide-react";
 import Link from "next/link";
-import { buildPortalHref } from "@/lib/navigation";
+import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { usePathname } from "next/navigation";
 
 type MissingItem = {
   curso_nome: string;
@@ -20,11 +21,16 @@ export function MissingPricingAlert({
   anoLetivo: number;
   initialItems?: MissingItem[];
 }) {
+  const pathname = usePathname();
   const [isVisible, setIsVisible] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [items, setItems] = useState<MissingItem[] | null>(initialItems ?? null);
   const initialItemsProvided = initialItems !== undefined;
 
   useEffect(() => {
+    setUnavailable(false);
+    setIsVisible(true);
+    setItems(null);
     if (!escolaId || !anoLetivo) return;
     if (initialItemsProvided) {
       setItems(initialItems ?? []);
@@ -45,10 +51,10 @@ export function MissingPricingAlert({
         const json = await res.json();
         if (!active) return;
 
-        if (json?.ok) {
-          setItems((json.items as MissingItem[]) || []);
+        if (json?.ok && Array.isArray(json.items)) {
+          setItems(json.items as MissingItem[]);
         } else {
-          setItems([]);
+          setUnavailable(true);
         }
       } catch (err) {
         console.error("Erro ao carregar gaps de preços", err);
@@ -64,6 +70,7 @@ export function MissingPricingAlert({
   }, [escolaId, anoLetivo, initialItemsProvided, initialItems]);
 
   if (!isVisible || !escolaId || !anoLetivo) return null;
+  if (unavailable) return <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Não foi possível verificar o preçário deste ano lectivo.</p>;
   if (!items || items.length === 0) return null;
 
   return (
@@ -76,7 +83,7 @@ export function MissingPricingAlert({
         <div className="flex-1">
           <h3 className="text-sm font-bold text-amber-900 dark:text-amber-100 mb-1">Atenção: Configuração de Preços Incompleta</h3>
           <p className="text-xs text-amber-700 dark:text-amber-200 mb-3">
-            Detectamos cursos ativos sem preços definidos para o ano {anoLetivo}. Isso impedirá a cobrança correta das matrículas e mensalidades.
+            Existem configurações de preços por rever no ano {anoLetivo}. Consulte o tipo de pendência antes de iniciar a operação.
           </p>
 
           <div className="bg-card/60 rounded-lg p-3 border border-amber-100 dark:border-amber-900/60 mb-3 max-h-40 overflow-y-auto custom-scrollbar">
@@ -99,7 +106,7 @@ export function MissingPricingAlert({
 
           <div className="flex gap-3">
             <Link
-              href={buildPortalHref(escolaId, "/financeiro/configuracoes/precos")}
+              href={buildContextualPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade", pathname)}
               className="inline-flex items-center gap-1 text-xs font-bold text-klasse-gold-900 bg-klasse-gold hover:brightness-95 px-4 py-2 rounded-lg transition-colors shadow-sm"
             >
               Resolver Agora <ChevronRight className="w-3 h-3" />
