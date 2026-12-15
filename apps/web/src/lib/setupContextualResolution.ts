@@ -1,5 +1,5 @@
 import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker, type FeeConfigurationReview, type OperationalFeeConfiguration } from "./setupStateContract";
-import { deriveOperationalAssistContext } from "./assistant/derive-widget-context";
+import { deriveOperationalAssistContext, type OperationalAssistContext } from "./assistant/derive-widget-context";
 import type { SetupStateResponse } from "./setupStateClient";
 export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
@@ -25,7 +25,17 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
     case "ACADEMIC_MED_PROFILE_MISSING":
-    case "ACADEMIC_PERIODS_INVALID": return "calendar";
+    case "ACADEMIC_PERIODS_INVALID":
+    // Issues de perfil oficial (SetupMedProfile.issue em
+    // resolution.official_profiles, setupStateContract): cursos/classes por
+    // conciliar com o calendário oficial. Não são pendências de preço; o
+    // resolvedor de calendário é quem consome official_profiles/prazos.
+    // Como código de pendência só abre se o servidor o emitir como finding
+    // real (authorizedContextualTarget exige-o); caso contrário degrada
+    // honestamente para indisponível, sem formulário errado.
+    case "OFFERING_MISSING":
+    case "OFFERING_AMBIGUOUS":
+    case "OFFICIAL_PROFILE_MISSING_OR_INVALID": return "calendar";
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
     case "ACADEMIC_OFFER_CURRICULUM_MISSING":
@@ -37,6 +47,36 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     default: return null;
   }
 }
+/**
+ * Lista canónica dos códigos de pendência conhecidos no cliente: todos os que
+ * contextualResolution mapeia, os com disposição explícita em
+ * setupFindingDisposition e as issues de perfil oficial do snapshot.
+ * Não inventar códigos de domínio aqui — um código novo do servidor entra
+ * nesta lista com a sua disposição, ou degrada honestamente para
+ * owner:"unverified" (nunca um formulário adivinhado). A cobertura total
+ * código→disposição é testada em tests/unit/assist-s7-distribution.spec.ts.
+ */
+export const KNOWN_SETUP_FINDING_CODES = [
+  // Resolvedor contextual (contextualResolution).
+  "HORARIOS_SLOTS_MISSING", "HORARIOS_PUBLISH_MISSING",
+  "TEAM_TEACHERS_MISSING", "TEAM_TEACHER_CONSISTENCY", "TEACHER_ASSIGNMENTS_MISSING",
+  "TEACHER_ASSIGNMENT_MIRROR_PENDING", "TEACHER_ASSIGNMENT_INCONSISTENCY",
+  "FINANCE_START_PENDING", "FINANCE_ZERO_PRICE_REVIEW", "FINANCE_PRICING_MISSING",
+  "FINANCE_IBAN_MISSING", "ASSESSMENT_REALIZATION_PENDING",
+  "NO_AVALIACAO_MODEL", "ACADEMIC_EVALUATION_MISSING",
+  "CONFIGURE_ANO_LETIVO", "NO_ACTIVE_ANO_LETIVO", "PERIODOS_INVALID", "PERIODOS_OVERLAP",
+  "PESOS_NOT_100", "ACADEMIC_YEAR_MISSING", "ACADEMIC_MED_PROFILE_MISSING", "ACADEMIC_PERIODS_INVALID",
+  "OFFERING_MISSING", "OFFERING_AMBIGUOUS", "OFFICIAL_PROFILE_MISSING_OR_INVALID",
+  "NO_CURRICULO_DRAFT", "NO_CURRICULO_PUBLISHED", "ACADEMIC_OFFER_CURRICULUM_MISSING",
+  "ACADEMIC_CURRICULUM_UNPUBLISHED",
+  "NO_TURMAS", "TURMAS_MISSING_DISCIPLINAS", "ACADEMIC_TURMAS_INVALID", "ONBOARDING_NOT_FINISHED",
+  // Disposição explícita sem formulário de mutação (setupFindingDisposition).
+  "SCHOOL_STATUS_BLOCKED", "PORTAL_ALUNO_DISABLED",
+  "ACADEMIC_COURSES_MISSING", "FINANCE_CONFIG_MISSING", "TEAM_ADMIN_MISSING",
+  "PORTAL_PROFESSOR_BLOCKED", "STUDENTS_MISSING", "ACADEMIC_ROOMS_REVIEW",
+] as const;
+export type KnownSetupFindingCode = (typeof KNOWN_SETUP_FINDING_CODES)[number];
+
 /**
  * Presentation is policy, not write authority. Keep it beside the existing
  * code-to-resolver mapping. Domain forms and server guards own validation,
@@ -103,7 +143,7 @@ export function setupFindingFallback(code: string | undefined, state: SetupState
 }
 
 export type FeeResolutionPolicy = ResolutionPolicy & (
-  | {presentation:"inline"; renderer:"service-price"; expectedValue:number|null}
+  | {presentation:"popover"; renderer:"service-price"; expectedValue:number|null}
   | {presentation:"workspace"; renderer:"existing-workspace"}
 );
 
@@ -114,7 +154,7 @@ export type FeeResolutionPolicy = ResolutionPolicy & (
 export function feeResolutionPolicy(review: FeeConfigurationReview, facts: OperationalFeeConfiguration | null, canInline: boolean): FeeResolutionPolicy {
   const service = facts?.servico_rematricula;
   if (review.code==="rematricula-catalogo" && canInline && service && (service.valor_base===null || service.valor_base===0)) {
-    return {presentation:"inline",renderer:"service-price",expectedValue:service.valor_base,risk:"medium",confirmation:"explicit-submit",actionLabel:"Insira o valor"};
+    return {presentation:"popover",renderer:"service-price",expectedValue:service.valor_base,risk:"medium",confirmation:"explicit-submit",actionLabel:"Insira o valor"};
   }
   return {presentation:"workspace",renderer:"existing-workspace",risk:"high",confirmation:"domain",actionLabel:review.actionLabel};
 }
@@ -190,17 +230,50 @@ export function contextualQueueCodes(state: SetupStateResponse["data"]): string[
   return [...new Set(pending.flatMap(f=>f.code&&canonical.has(f.code)&&authorizedContextualTarget(state,[f.code])?[f.code]:[]))];
 }
 
+/**
+ * Kinds que cada superfície pode sugerir em ambiente. Distribuição apenas:
+ * o snapshot autorizado e o servidor continuam a decidir; um kind fora da
+ * superfície nunca é sugerido aqui, mesmo que a pendência exista.
+ * - dashboard é a única superfície transversal, e mesmo assim sem
+ *   assessment-realization/council-minutes (acompanhamento, não pendência
+ *   obrigatória — a realização de avaliações é advisory em setupStateContract);
+ * - secretaria não recebe kinds financeiros; financeiro não recebe kinds
+ *   académicos/docentes.
+ */
+export const AMBIENT_RESOLUTION_KINDS: Record<OperationalAssistContext, readonly ResolutionKind[]> = {
+  teachers: ["teachers"],
+  classes: ["curriculum", "academic"],
+  academic: ["evaluation", "calendar", "curriculum"],
+  finance: ["prices", "financial-start", "banking"],
+  secretaria: ["teachers", "academic"],
+  timetables: ["timetables"],
+  evaluation: ["evaluation", "assessment-realization"],
+  dashboard: ["prices", "financial-start", "teachers", "timetables", "banking", "evaluation", "calendar", "curriculum", "academic"],
+};
+
 export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string, isEligible: (code: string) => boolean = () => true) {
   const context = deriveOperationalAssistContext(pathname);
   if (!context || !contextualSnapshotIsActive(state) || state?.operational_readiness_unavailable) return null;
+  // Preservação de contexto: nunca sugerir pendências de outra escola nesta
+  // rota. O segmento da rota pode ser slug (o fetch resolve o alias e
+  // valida o canónico); só um segmento UUID divergente do escola_id do
+  // snapshot é prova de desencontro — mesma regra de fetchSetupState.
+  const schoolSegment = /^\/escola\/([^/]+)(?:\/|$)/.exec(pathname)?.[1];
+  if (schoolSegment && /^[0-9a-f-]{36}$/i.test(schoolSegment) &&
+      state?.escola_id?.toLowerCase() !== schoolSegment.toLowerCase()) return null;
   const readiness = state?.operational_readiness;
   const codes = new Set(readiness?.blockers?.map(b=>b.code));
   const {pending} = schoolStatusFindings(state?.badges,state?.blockers,readiness);
-  const allowed: readonly ResolutionKind[] = context==="teachers"?["teachers"]:context==="classes"?["curriculum"]:["evaluation","calendar"];
+  const allowed = AMBIENT_RESOLUTION_KINDS[context];
   for(const finding of pending) {
     if(!finding.code || !codes.has(finding.code) || !isEligible(finding.code))continue;
     const target=authorizedContextualTarget(state,[finding.code]);
     if(!target || !allowed.includes(target.kind))continue;
+    // Guardas de snapshot existentes por kind: sem os dados do resolvedor
+    // no snapshot autorizado, não sugerir. Kinds sem guarda aqui
+    // (prices/financial-start já exigem contagem positiva em
+    // authorizedContextualTarget) não ganham guardas inventadas que
+    // pudessem suprimir pendências reais se o servidor omitir o campo.
     if(target.kind==="teachers" && !target.snapshot?.teachers)continue;
     if(target.kind==="curriculum" && !target.snapshot?.curricula?.length)continue;
     if(target.kind==="calendar" && !target.snapshot?.calendar)continue;
@@ -209,3 +282,27 @@ export function ambientResolutionCandidate(state: SetupStateResponse["data"], pa
   }
   return null;
 }
+
+/** Who a pending finding can be handed to, by resolver kind. The server
+ * re-derives this from the code; the client never chooses recipients. */
+export type AssistAssignmentTarget = "financeiro" | "secretaria" | "direcao";
+export function assistAssignmentTarget(code?: string): AssistAssignmentTarget | null {
+  // Presentation matches the narrow canonical assignment writer, not every
+  // local alias or resolver. SQL independently revalidates actual findings.
+  switch(code){
+    case "FINANCE_PRICING_MISSING": case "FINANCE_ZERO_PRICE_REVIEW":
+    case "FINANCE_START_PENDING": case "FINANCE_IBAN_MISSING": return "financeiro";
+    case "TEAM_TEACHERS_MISSING": case "TEAM_TEACHER_CONSISTENCY":
+    case "TEACHER_ASSIGNMENTS_MISSING": case "TEACHER_ASSIGNMENT_MIRROR_PENDING":
+    case "TEACHER_ASSIGNMENT_INCONSISTENCY": case "ACADEMIC_TURMAS_INVALID":
+    case "ONBOARDING_NOT_FINISHED": return "secretaria";
+    case "HORARIOS_SLOTS_MISSING": case "HORARIOS_PUBLISH_MISSING":
+    case "ACADEMIC_EVALUATION_MISSING": case "ACADEMIC_CURRICULUM_UNPUBLISHED":
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING": case "ACADEMIC_PERIODS_INVALID":
+    case "ACADEMIC_MED_PROFILE_MISSING": case "ASSESSMENT_REALIZATION_PENDING": return "direcao";
+    default:return null;
+  }
+}
+export const ASSIST_ASSIGNMENT_LABELS: Record<AssistAssignmentTarget, string> = {
+  financeiro: "Financeiro", secretaria: "Secretaria", direcao: "Direção",
+};

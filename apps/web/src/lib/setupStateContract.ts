@@ -316,6 +316,7 @@ const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
   TEACHER_ASSIGNMENTS_MISSING: { title: "Professores por atribuir", detail: "Há turmas ou disciplinas sem professor atribuído. Pode completar as atribuições para organizar as aulas." },
   TEACHER_ASSIGNMENT_MIRROR_PENDING: { title: "Atribuições por confirmar", detail: "Algumas atribuições de professores ainda precisam de confirmação para ficarem consistentes nos horários." },
   TEACHER_ASSIGNMENT_INCONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Reparei em diferenças entre as atribuições registadas. Vale a pena rever antes de publicar os horários." },
+  ASSESSMENT_REALIZATION_PENDING: { title: "Avaliações por confirmar", detail: "Há avaliações previstas que ainda precisam de confirmação de realização." },
   NO_AVALIACAO_MODEL: { title: "Modelo de avaliação por definir", detail: "Ainda falta definir como as avaliações são registadas neste ano lectivo." },
   ACADEMIC_EVALUATION_MISSING: { title: "Avaliação por configurar", detail: "Falta concluir a configuração da avaliação para o lançamento de notas." },
   CONFIGURE_ANO_LETIVO: { title: "Ano lectivo por configurar", detail: "Vamos preparar o ano lectivo para organizar períodos, turmas e prazos." },
@@ -331,7 +332,7 @@ export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
   const copy = blocker.code ? SCHOOL_LANGUAGE[blocker.code] : undefined;
   // These two findings can carry precise counts from the canonical reader.
   // Prefer the factual detail; natural-language copy is a fallback only.
-  if (copy && (blocker.code === "FINANCE_START_PENDING" || blocker.code === "ACADEMIC_ROOMS_REVIEW") && blocker.detail?.trim()) {
+  if (copy && (blocker.code === "FINANCE_START_PENDING" || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "ASSESSMENT_REALIZATION_PENDING") && blocker.detail?.trim()) {
     return { ...blocker, ...copy, detail: blocker.detail };
   }
   return copy ? { ...blocker, ...copy } : blocker;

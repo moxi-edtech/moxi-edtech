@@ -159,7 +159,9 @@ export function NotificacoesSurface({ triggerRef, notificacoes, naoLidas, loadin
   </>;
 
   return <div ref={ref} className="relative">
-    <button ref={triggerRef} type="button" onClick={() => {
+    {/* data-assist-notification-trigger: ponto de retorno de foco quando o
+        host abre um resolvedor a partir do deep-link desta notificação. */}
+    <button ref={triggerRef} data-assist-notification-trigger="" type="button" onClick={() => {
       restoreFocus.current = true;
       setMobile(window.matchMedia("(max-width: 767px)").matches);
       setOpen(previous => !previous);

@@ -4,17 +4,21 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
-import { AssistConfirmation, AssistErrorState, AssistLoading, AssistQueueHeader } from "@/components/assist/AssistExperience";
+import { AssistConfirmation, AssistErrorState, AssistEvidence, AssistImpactPreview, AssistLoading, AssistQueueHeader } from "@/components/assist/AssistExperience";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
 import { pendingClassScope, type OperationalReadiness } from "@/lib/setupStateContract";
-import { priceResolutionEvidence, priceDiagnosticConfirmed } from "@/lib/financeiro/pending-price-resolution";
-import { createAssistSessionMetrics, type AssistSessionMetrics } from "@/lib/assistant/operational-assist-session";
-import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
+import { priceDiagnosticConfirmed, priceResolutionEvidence } from "@/lib/financeiro/pending-price-resolution";
+import { assistResolutionFacts, assistResolutionProof } from "@/lib/assist-resolution-evidence";
+import { writeAssistDeferral, clearAssistDeferral, readAssistDeferral } from "@/lib/assist-deferral-storage";
+import { nextAssistDeferral } from "@/lib/assistant/operational-assist-session";
+import { createAssistSessionMetrics, type AssistSessionMetrics, type AssistSource } from "@/lib/assistant/operational-assist-session";
+import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualResolutionPolicy, contextualFindingPresent, assistAssignmentTarget, ASSIST_ASSIGNMENT_LABELS } from "@/lib/setupContextualResolution";
+import { parseAssistDeepLink, stripAssistDeepLink } from "@/lib/notificacoes/assistNotificationLink";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <AssistLoading message="A preparar…" /> });
-type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
-type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; trigger: HTMLElement | null };
+type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean; source?:AssistSource}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
+type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; source:AssistSource; trigger: HTMLElement | null };
 const ResolutionContext = createContext<Access | null>(null);
 export const useOperationalResolution = () => useContext(ResolutionContext);
 
@@ -35,18 +39,46 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(opening.current && opening.current.scope!==scope)opening.current=null;
     setRequest(old=>old&&old.scope!==scope?null:old);
   },[scope]);
-  function open(codes: readonly string[], options?:{queue?:boolean}) {
+  function open(codes: readonly string[], options?:{queue?:boolean; source?:AssistSource}) {
     if (!scope || !school || !actor || blocked || opening.current?.scope===scope ||
         !codes.length || codes.some(code=>!contextualResolution(code)) ||
         (new URLSearchParams(window.location.search).get("ano_letivo_id")||null)!==sessionId ||
         document.querySelector('[role="dialog"][data-state="open"], [data-balcao-workspace-modal]')) return false;
-    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],queue:options?.queue===true,trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
-    opening.current=next;setRequest(next);metrics.record("opened");return true;
+    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],queue:options?.queue===true,source:options?.source??"host",trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
+    // "opened" is recorded by the dialog once per finding actually
+    // presented (queue items only when reached), with real dimensions.
+    opening.current=next;setRequest(next);return true;
   }
   function dismiss(which:Request) {
     if(opening.current===which)opening.current=null;
     setRequest(old=>old===which?null:old);
   }
+  // Notification deep-link (?assist=<code>): the code is only a request.
+  // The dialog revalidates it against the authorized snapshot for this
+  // actor/school/year; the parameter is stripped either way, preserving
+  // year/polo/filters, and closing returns focus to the notification bell.
+  const deepLinkHandled = useRef<string|null>(null);
+  useEffect(()=>{
+    if(!scope || blocked) return;
+    const link = parseAssistDeepLink(window.location.search);
+    if(!link) return;
+    const key = scope + ":" + link.code;
+    if(deepLinkHandled.current === key) return;
+    const strip = () => window.history.replaceState(null, "", window.location.pathname + stripAssistDeepLink(window.location.search) + window.location.hash);
+    const attempt = () => {
+      document.querySelector<HTMLElement>("[data-assist-notification-trigger]")?.focus({preventScroll:true});
+      return open([link.code], {source:"alerta"});
+    };
+    if(attempt()){ deepLinkHandled.current = key; strip(); return; }
+    // The notification modal may still be closing: one retry next frame.
+    const frame = requestAnimationFrame(()=>{
+      if(deepLinkHandled.current === key) return;
+      deepLinkHandled.current = key;
+      attempt(); strip();
+    });
+    return ()=>cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[scope,blocked]);
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
   return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open,getSessionMetrics:metrics.snapshot}}>
     {children}
@@ -65,6 +97,9 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   const [startedAt]=useState(()=>Date.now());
   const itemStarted=useRef(startedAt);
   const measuredAttempt=useRef("");
+  const measuredOnce=useRef(new Set<string>());
+  const actedOnItem=useRef(false);
+  const deferredHere=useRef(new Set<string>());
   const [followup,setFollowup]=useState("");
   const previousTarget=useRef<ReturnType<typeof authorizedContextualTarget>>(null);
   const lastReadiness=useRef<OperationalReadiness|null>(null);
@@ -80,10 +115,24 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
     let current=true;
     setPhase("loading");setTarget(null);
     const codes=request.queue?[request.codes[queueIndex]]:request.codes;
+    const source:AssistSource=request.queue?"queue":request.source;
+    // Presentation/kind come from the authorized target when there is one,
+    // otherwise from the same policy the target would have used — never a
+    // modal default for a workspace finding (or vice versa).
+    const dims=(target:ReturnType<typeof authorizedContextualTarget>)=>{
+      const policy=target?.policy??contextualResolutionPolicy(codes[0]);
+      return {presentation:policy?.presentation,kind:target?.kind??policy?.kind,source};
+    };
+    const measureOnce=(event:"opened"|"false_alert"|"recurred"|"recurred_after_deferral",target:ReturnType<typeof authorizedContextualTarget>)=>{
+      const key=queueIndex+":"+event;
+      if(measuredOnce.current.has(key))return;
+      measuredOnce.current.add(key);metrics.record(event,undefined,dims(target));
+    };
+    measureOnce("opened",null);
     const measure=(event:"verified"|"still_pending"|"unavailable")=>{
       const key=queueIndex+":"+attempt+":"+event;
       if(measuredAttempt.current===key)return;
-      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined);
+      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined,dims(previousTarget.current));
     };
     // Opening is explicit. Always check live server authority and current snapshot.
     invalidateSetupStateCache(request.school);
@@ -95,12 +144,20 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       }
       pinnedYear.current=result.data?.ano_letivo_id??null;
       const readiness=result.data?.operational_readiness??null;
-      const proof=previousReadiness.current?priceResolutionEvidence(previousReadiness.current,readiness):null;
+      const proofKind=previousTarget.current?.kind;
+      const proof=previousReadiness.current&&proofKind
+        ? (proofKind==="prices"
+          ? (()=>{const p=priceResolutionEvidence(previousReadiness.current,readiness);return p?{cleared:p.cleared,remaining:p.remaining,before:null,after:null}:null;})()
+          : assistResolutionProof(proofKind,codes[0],previousReadiness.current,readiness))
+        : null;
       setEvidence(proof?.cleared??[]);
       lastReadiness.current=readiness;
       const next=authorizedContextualTarget(result.data,codes);
       const previous=previousTarget.current;
       setFollowup("");
+      if(next && previous && next.code===previous.code && next.kind!=="prices" && proof && proof.before!==null && proof.after!==null && proof.after<proof.before) {
+        setFollowup(`A configuração avançou: de ${proof.before} para ${proof.after} por concluir.`);
+      }
       if(next && previous && next.code===previous.code && next.kind==="prices" && typeof next.expectedCount==="number" && typeof previous.expectedCount==="number" && next.expectedCount<previous.expectedCount) {
         const scope=pendingClassScope((next.snapshot?.prices ?? []).filter(t=>t.reason===(next.code==="FINANCE_ZERO_PRICE_REVIEW"?"gratuidade":"preco")),next.expectedCount);
         const remaining=next.code==="FINANCE_ZERO_PRICE_REVIEW"?"confirmar a gratuitidade":"completar os preços";
@@ -111,8 +168,22 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       const historyKey=JSON.stringify([pinnedYear.current,...codes]);
       if(phaseNext==="unavailable")measure("unavailable");
       else if(phaseNext==="ready"&&attempt>0&&previousTarget.current)measure("still_pending");
-      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
-      if(phaseNext==="ready"&&history.delete(historyKey))metrics.record("recurred");
+      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
+      else if(phaseNext==="resolved"&&!actedOnItem.current&&!history.has(historyKey)&&!(request.queue&&confirmedCodes.length>0)){
+        // Revalidation confirms the finding is gone and the user did not
+        // resolve it in this session (queue: an earlier item may have
+        // cleared it, so that case stays unattributed): a false alert,
+        // not a verified.
+        measureOnce("false_alert",null);
+        clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);
+      }
+      if(phaseNext==="ready"&&history.delete(historyKey))measureOnce("recurred",next);
+      else if(phaseNext==="ready"&&!deferredHere.current.has(codes[0])&&readAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0])){
+        // A previously deferred finding is present again and was opened.
+        // (Expiry-return while only shown is the ambient layer's to record:
+        // the expired deferral entry no longer exists for the host to see.)
+        measureOnce("recurred_after_deferral",next);
+      }
       if(request.queue && phaseNext==="resolved")setConfirmedCodes(old=>old.includes(codes[0])?old:[...old,codes[0]]);
       if(request.queue && phaseNext==="ready")setConfirmedCodes(old=>old.filter(code=>code!==codes[0]));
       setTarget(next);setPhase(phaseNext);
@@ -126,22 +197,34 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   }
   function recheck(saved=true) {
     if(!live.current)return;
-    if(saved){previousTarget.current=target;previousReadiness.current=target?.kind==="prices"?lastReadiness.current:null;setRechecked(true);}
+    if(saved){actedOnItem.current=true;previousTarget.current=target;previousReadiness.current=lastReadiness.current;setRechecked(true);}
     else {previousTarget.current=null;previousReadiness.current=null;setRechecked(false);}
     setWarning(false);setAttempt(n=>n+1);
   }
   function moveItem(index:number,skip=false) {
     if(guard.current?.()){setWarning(true);return;}
-    if(skip)metrics.record("skipped");
+    if(skip){
+      const dimensions={presentation:target?.policy.presentation,kind:target?.kind,source:"queue" as const};
+      metrics.record("skipped",undefined,dimensions);
+      metrics.record("deferred",undefined,dimensions);
+      const code=request.codes[queueIndex];
+      const prior=readAssistDeferral(request.actor,request.school,pinnedYear.current,code);
+      const next=nextAssistDeferral(prior?.count??0,Date.now());
+      writeAssistDeferral(request.actor,request.school,pinnedYear.current,code,next);
+      deferredHere.current.add(code);
+      // Second deferral without a verified in between crosses into
+      // abandonment; recorded once, at the crossing (not again at 3).
+      if(next.count===2)metrics.record("repeated_deferral",undefined,dimensions);
+    }
     if(!request.queue||index>=request.codes.length){finish(true);return;}
     if(index<0||index===queueIndex)return;
-    previousTarget.current=null;previousReadiness.current=null;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
+    previousTarget.current=null;previousReadiness.current=null;actedOnItem.current=false;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
     itemStarted.current=Date.now();setPhase("loading");setTarget(null);setQueueIndex(index);
   }
   function nextItem(skip=false){moveItem(queueIndex+1,skip);}
   function close() {
     if(guard.current?.()){setWarning(true);return;}
-    if(phase==="ready")metrics.record("abandoned");
+    if(phase==="ready")metrics.record("abandoned",undefined,{presentation:target?.policy.presentation,kind:target?.kind,source:request.queue?"queue":request.source});
     finish(attempt>0||phase==="ready"||phase==="resolved"||queueIndex>0);
   }
   return <ModalShell open title={target?.policy.actionLabel??"Configuração"} size={target?.policy.presentation==="workspace"?"workspace":target?.policy.kind==="banking"?"default":"wide"} mobileFullscreen onClose={close}
@@ -159,10 +242,13 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
         onDefer={phase==="ready"||phase==="unavailable"?()=>nextItem(true):undefined}/>}
       {phase==="loading"?<AssistLoading message="A verificar…"/>
       :phase==="unavailable"?<AssistErrorState message="Não consegui confirmar o estado agora. Pode tentar novamente." onRetry={()=>setAttempt(n=>n+1)}/>
-      :phase==="resolved"?<AssistConfirmation evidence={evidence}
+      :phase==="resolved"?<AssistConfirmation evidence={evidence} evidenceIntro="Já não constam das pendências na nova verificação:"
         message={rechecked?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}
         primaryLabel={request.queue&&queueIndex+1<request.codes.length?"Próxima":"Continuar"} onPrimary={()=>nextItem()}/>
-      :target?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>}
+      :target?<div className="space-y-4">{target.detail?<p className="text-sm text-muted-foreground">{target.detail}</p>:null}
+        {target.kind!=="prices"&&<ResolutionFacts kind={target.kind} code={target.code} readiness={lastReadiness.current}/>}
+        <AssignFinding key={target.code+":"+target.snapshot?.session_id} request={request} sessionId={target.snapshot?.session_id??null} code={target.code} metrics={metrics}/>
+        {evidence.length>0&&<PriceEvidence labels={evidence}/>}
         {followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}
         <Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={()=>recheck()} onComplete={()=>recheck()} onRefresh={()=>recheck(false)}/></div>:null}
     </div>
@@ -176,4 +262,54 @@ function PriceEvidence({labels}:{labels:string[]}) {
     <p className="mt-2 text-muted-foreground">Estas classes já não constam das pendências de propina ou vencimento na nova verificação.</p>
     <ul className="mt-2 space-y-1">{labels.map((label,index)=><li key={label+":"+index}>{label}</li>)}</ul>
   </details>;
+}
+
+function ResolutionFacts({kind,code,readiness}:{kind:Parameters<typeof assistResolutionFacts>[0];code:string;readiness:OperationalReadiness|null}) {
+  const facts=assistResolutionFacts(kind,code,readiness);
+  if(!facts.evidence.length&&!facts.impact)return null;
+  return <div className="space-y-2">
+    {facts.impact&&<AssistImpactPreview impact={facts.impact} pendingIntro="Continuam por concluir:"/>}
+    <AssistEvidence items={facts.evidence} intro="O que a configuração actual mostra:"/>
+  </div>;
+}
+
+/** Hand the finding to the responsible role without leaving this place.
+ * The server re-derives recipients from the code and revalidates the
+ * finding; this button only reports intent. */
+function AssignFinding({request,sessionId,code,metrics}:{request:Request;sessionId:string|null;code:string;metrics:AssistSessionMetrics}) {
+  const target=assistAssignmentTarget(code);
+  const [state,setState]=useState<"idle"|"busy"|"done"|"none"|"error">("idle");
+  const busy=useRef(false);
+  const generation=useRef(0);
+  useEffect(()=>()=>{generation.current++;},[]);
+  if(!target||!sessionId)return null;
+  const label=ASSIST_ASSIGNMENT_LABELS[target];
+  async function assign(){
+    if(busy.current||state==="done"||!sessionId)return;
+    const epoch=getSetupStateAuthEpoch(),token=++generation.current;
+    busy.current=true;setState("busy");
+    try{
+      const response=await fetch(`/api/escola/${encodeURIComponent(request.school)}/admin/setup/assign`,{
+        method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({code,ano_letivo_id:sessionId}),
+      });
+      const payload=await response.json().catch(()=>null) as {ok?:boolean;notified?:number;target?:string}|null;
+      if(token!==generation.current||epoch!==getSetupStateAuthEpoch())return;
+      if(!response.ok||payload?.ok!==true||payload.target!==target||typeof payload.notified!=="number"||!Number.isSafeInteger(payload.notified)||payload.notified<0)throw new Error("assign_failed");
+      if(payload.notified===0){setState("none");return;}
+      const policy=contextualResolutionPolicy(code);
+      metrics.record("assigned",undefined,{presentation:policy?.presentation,kind:policy?.kind,source:"host"});
+      setState("done");
+    }catch{if(token===generation.current&&epoch===getSetupStateAuthEpoch())setState("error");}
+    finally{busy.current=false;}
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <button type="button" disabled={state==="busy"||state==="done"} onClick={()=>void assign()}
+      className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none">
+      {state==="done"?`Passado para ${label}`:`Passar para ${label}`}
+    </button>
+    {state==="error"&&<p role="alert" className="text-sm text-muted-foreground">Não consegui passar esta pendência agora. Pode tentar novamente.</p>}
+    {state==="none"&&<p role="status" className="text-sm text-muted-foreground">Não foram enviados novos avisos. A pendência continua por resolver.</p>}
+    {state==="done"&&<p role="status" className="text-sm text-muted-foreground">A equipa de {label} foi avisada; a pendência continua aqui até ser resolvida.</p>}
+  </div>;
 }
