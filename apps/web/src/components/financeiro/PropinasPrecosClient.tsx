@@ -11,6 +11,8 @@ import { inheritedPrice, priceScopeKey } from "@/lib/financeiro/price-scope";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { invalidateFinanceiroTabelasCache, saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
+import NewPriceRuleImpactPreview from "./NewPriceRuleImpactPreview";
+import { hasPriceRuleScope, newPriceRulePreviewScopes, newPriceRuleScopeLabel } from "@/lib/financeiro/new-price-rule-preview";
 
 type Session = { id: string; nome?: string | null; status?: string | null; ano_letivo?: number | null; data_inicio?: string | null };
 type Classe = { id: string; nome: string; curso_id?: string | null; ano_letivo_id?: string | null };
@@ -20,9 +22,9 @@ type Tab = "propinas" | "matriculas" | "cobranca";
 type WorkspaceTab = Tab | "calendario";
 type Target = { classe: Classe; curso: string; own: Price | undefined; inherited: Price | undefined };
 type Edit = { ids: string[]; defaultRule?: Price; newScope?: {curso:string;classe:string}; tab: Tab; propina: string; matricula: string; confirmacao: string; dia: string; multa: string };
-const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
-const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2.5 text-sm font-semibold text-amber-900 hover:brightness-95 disabled:opacity-50";
-const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50";
+const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2.5 text-sm font-semibold text-amber-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
+const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
 const money = (n: number | null | undefined) => n == null ? "Não definido" : new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(n) + " Kz";
 const configuredPrice = (p?: Price) => !!p && p.valor_mensalidade !== null && (Number(p.valor_mensalidade)>0 || (Number(p.valor_mensalidade)===0 && p.propina_zero_confirmada===true));
 const yearOf = (s: Session | undefined) => {
@@ -146,6 +148,20 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   }
   const editTargets = targets.filter(t => edit?.ids.includes(t.classe.id));
   const needsNew = Boolean(edit?.newScope)||editTargets.some(t => !t.own);
+  // Population preview for rules being created, in the exact scope that
+  // will be saved. Informational only: saving is never blocked by it.
+  const newScopeExists = Boolean(edit?.newScope) && hasPriceRuleScope(rows, edit!.newScope!.curso || null, edit!.newScope!.classe || null);
+  const previewScopes = !edit || newScopeExists ? [] : newPriceRulePreviewScopes({
+    newScope: edit.newScope ? {
+      cursoId: edit.newScope.curso || null,
+      classeId: edit.newScope.classe || null,
+      label: newPriceRuleScopeLabel({
+        cursoNome: edit.newScope.curso ? courses.find(c => c.id === edit.newScope!.curso)?.nome : null,
+        classeNome: edit.newScope.classe ? classes.find(c => c.id === edit.newScope!.classe)?.nome : null,
+      }),
+    } : null,
+    targets: editTargets.map(t => ({ cursoId: t.classe.curso_id ?? null, classeId: t.classe.id, label: t.curso + " · " + t.classe.nome, hasOwnRule: Boolean(t.own) })),
+  });
   const inheritedRules=rows.filter(p=>!p.curso_id||!p.classe_id);
   function openDefault(rule:Price){if(!ready||tab==="calendario"||busy)return;setEditError("");setNotice("");setEdit({ids:[],defaultRule:rule,tab,propina:raw(rule.valor_mensalidade),matricula:raw(rule.valor_matricula),confirmacao:raw(rule.valor_confirmacao),dia:raw(rule.dia_vencimento),multa:raw(rule.multa_atraso_percentual)});}
   function openNewDefault(){if(!ready||tab==='calendario'||busy)return;setEditError('');setEdit({ids:[],newScope:{curso:'',classe:''},tab,propina:'',matricula:'',confirmacao:'',dia:'',multa:''});}
@@ -279,6 +295,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
           fields={[...(edit.tab==="propinas" || needsNew ? ["propina" as const] : []),
             ...(edit.tab==="matriculas" || needsNew ? ["matricula" as const,"confirmacao" as const] : []),
             ...(edit.tab==="cobranca" || needsNew ? ["dia" as const,"multa" as const] : [])]} />
+        {newScopeExists && <p role="status" className="text-sm text-muted-foreground">Já existe uma regra neste âmbito. Edite a regra existente na lista de regras padrão.</p>}
+        {previewScopes.length > 0 && sessionId && year !== null && <NewPriceRuleImpactPreview escolaId={escolaId} sessionId={sessionId} year={year} scopes={previewScopes} />}
         <p className="text-xs text-muted-foreground">Guardar preços não altera propinas já emitidas.</p>
         {editError && <p role="alert" className="text-red-600">{editError}</p>}
       </div>}
