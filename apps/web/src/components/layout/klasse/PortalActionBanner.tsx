@@ -22,7 +22,7 @@ export function PortalActionRow({ icon: Icon, title, description, label, onOpen,
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
       <button ref={triggerRef} type="button" aria-haspopup={expanded === undefined ? undefined : "dialog"} aria-expanded={expanded} onClick={onOpen}
-        className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900">
+        className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">
         {label}
       </button>
     </div>
