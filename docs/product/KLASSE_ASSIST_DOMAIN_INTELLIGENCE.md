@@ -7,68 +7,73 @@ Base: PR #694 (`refactor/canonical-operational-assistance`)
 
 Consolidar a inteligência operacional do KLASSE Assist sobre os contratos canónicos de prontidão de propinas já existentes, sem duplicar regras de negócio no frontend e sem alterar componentes visuais nem o host transversal de assistência.
 
-## Contratos reutilizados (#694)
+## Contratos
 
-- `klasse_private.school_tuition_readiness_rows`
-- `public.get_school_tuition_readiness`
-- `public.financeiro_resolver_preco_v1`
-- Fence exacto de tenant / sessão viva / papel / cerca pedagógica
-- Cache de contexto actor/tenant/sessão e `OperationalResolutionHost`
+### Fundação — `20280207000100_assist_domain_intelligence.sql`
+- `klasse_private.school_domain_impact_rows`
+- `public.get_school_domain_intelligence`
 
-## Contrato de inteligência (fundação)
-
-### SQL — `20280207000100_assist_domain_intelligence.sql`
-
-- `klasse_private.school_domain_impact_rows(p_escola_id, p_ano_letivo)`  
-  Projecção factual de impacto: rule_source (`own` | `inherited` | `catalog` | `missing`), rule_id, valores, `matriculas_activas` (contagem real), missing_type.
-
-- `public.get_school_domain_intelligence(p_escola_id, p_ano_letivo)`  
-  API pública. Mesmo fence da #694. Devolve snapshot_version + agregados + items.
+### Revalidação / importação / rematrícula — `20280207000200_assist_revalidation_and_rematriculation.sql`
+- `public.reconcile_import_finance_pendencias`
+- `public.get_rematriculation_eligibility`
 
 ### TypeScript
+- `domain-intelligence.ts`, `revalidate.ts`, `after-canonical-write.ts`
+- `import-finance-reconcile.ts`, `rematriculation-eligibility.ts`
+- `write-revalidation-contract.ts`
 
-- `apps/web/src/lib/assist/domain-intelligence.ts` — reader único, zero estimativa.
+### Escritores canónicos ligados
+- `api/escola/[id]/admin/servicos` → `revalidate_required` após preço
+- `api/migracao/alunos/importar` → `revalidate_required` após import
+- Cliente: `afterCanonicalWrite` = `invalidateSetupStateCache` + `revalidateDomainIntelligence`
 
-## Revalidação, reconciliação e elegibilidade
+## Suite multi-tenant / permissões / performance
 
-### SQL — `20280207000200_assist_revalidation_and_rematriculation.sql`
+### Unit (`apps/web/tests/unit/assist-domain-intelligence.spec.ts`)
+Correr:
+```bash
+cd apps/web && node --test --import tsx tests/unit/assist-domain-intelligence.spec.ts
+```
+Cobre:
+- contrato `revalidate_required`
+- rejeição de ano inválido antes de RPC
+- contagens factuais (soma items = agregado)
+- reconcile fail-closed (`RECONCILIATION_REQUIRED`)
+- elegibilidade de rematrícula sem RPC em ano inválido
+- ordem fence SQL (tenant antes da projecção)
+- SQL de elegibilidade sem mutação de pagamentos
+- reconcile sem DELETE de diagnósticos
+- writers devolvem obrigação de revalidação
+- `afterCanonicalWrite` invalida cache antes de releitura
+- projecção set-based (sem LOOP por oferta)
 
-- `public.reconcile_import_finance_pendencias(p_escola_id, p_import_id, p_expected_imported, p_pendencias)`  
-  Inserção transaccional. Se já existir relatório para o lote → `IMPORT_FINANCE_REPORT_RECONCILIATION_REQUIRED`. Nunca apaga diagnóstico anterior.
+### SQL homologação (`supabase/tests/assist_domain_intelligence_acl.sql`)
+- Transacção descartável + ROLLBACK
+- Presença estrutural das RPCs
+- Fail-closed sem sessão
+- Orçamento de performance documentado (≤250 ms em fixture vazia quando o harness injecta claims)
 
-- `public.get_rematriculation_eligibility(p_escola_id, p_aluno_id, p_ano_destino)`  
-  Elegibilidade no ano de destino apenas. Origem académica + serviço SERV_REMATRICULA. Não cria matrícula nem altera pagamentos históricos.
-
-### TypeScript
-
-- `apps/web/src/lib/assist/revalidate.ts` — `revalidateDomainIntelligence` (gravação ≠ resolução).
-- `apps/web/src/lib/assist/import-finance-reconcile.ts` — `reconcileImportFinancePendencias`.
-- `apps/web/src/lib/assist/rematriculation-eligibility.ts` — `checkRematriculationEligibility`.
+Gates ainda dependentes de fixture hosted com seis actores (admin, DG, secretaria, financeiro, professor, aluno) em Alfa/Beta — alinhar ao ensaio `canonical_tuition_six_actors_acl_passed` da #694.
 
 ## Escopo coberto
+- Preview de impacto no servidor
+- Classes/cursos/matrículas abrangidos + própria/herdada
+- Evidência factual
+- Revalidação pós-escrita + invalidação S4/S5
+- Reconciliação transaccional de pendências de importação
+- Elegibilidade de rematrícula no ano de destino
+- Suite unitária de isolamento / permissões / performance (fonte + contrato)
 
-- Preview de impacto calculado no servidor.
-- Identificação das classes, cursos e matrículas efectivamente abrangidos.
-- Distinção entre regras próprias e herdadas.
-- Evidência factual das pendências.
-- Revalidação efectiva após operações de escrita.
-- Reconciliação transaccional das pendências de importação.
-- Validação da elegibilidade de rematrícula no ano lectivo de destino.
-
-## Ainda por fechar nesta branch
-
-- Ligação explícita dos escritores canónicos (preço, import route) à revalidação + invalidação do cache S4/S5.
-- Suite de isolamento multi-tenant, permissões e performance.
-- Tratamento fino de concorrência/idempotência/versão nos pontos de escrita restantes.
-- Testes de falso positivo (import + rematrícula).
+## Ainda por fechar
+- Fixture hosted seis actores + JWT HTTP reais para as novas RPCs
+- Concorrência/idempotência nos restantes pontos de escrita
+- Testes de falso positivo end-to-end em homologação
 
 ## Regras invioláveis
-
 - PostgreSQL = fonte única de verdade
 - Reutilizar escritores e resolvedores canónicos
-- Não confundir gravação bem-sucedida com resolução efectiva
-- Não estimar quantidades de alunos sem evidência
-- Não alterar pagamentos históricos automaticamente
-- Preservar RLS, atomicidade, auditoria e integridade financeira/académica
-- SQL apenas incremental (sem replay de migrações históricas)
-- Não alterar componentes visuais nem o host transversal de assistência
+- Não confundir gravação com resolução
+- Não estimar quantidades de alunos
+- Não alterar pagamentos históricos
+- SQL apenas incremental
+- Sem alteração a componentes visuais nem ao host transversal
