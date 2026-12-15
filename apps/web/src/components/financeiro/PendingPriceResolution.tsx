@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Check, Pencil } from "lucide-react";
 import { PriceRuleFields } from "./PriceRuleFields";
 import { saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
-import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues } from "@/lib/financeiro/pending-price-resolution";
+import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview } from "@/lib/financeiro/pending-price-resolution";
 import { classCourseLabel, pendingClassScope, type SetupPriceTarget, type SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { PriceRuleValues } from "@/lib/financeiro/price-rule-form";
 
@@ -63,20 +63,38 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     {groups.map(({key,target,targets})=>{
       const shared = !!target.rule && (!target.rule.curso_id || !target.rule.classe_id);
       const ruleLabel = !target.rule ? null : !target.rule.curso_id && !target.rule.classe_id ? "Regra de toda a escola" : shared ? "Regra partilhada" : null;
+      let preview: ReturnType<typeof pendingPricePreview> | null = null;
+      if (edit?.key===key) {
+        try { preview=pendingPricePreview(target,snapshot,year,edit.values,edit.confirmFree); }
+        catch { /* Incomplete input: never display an estimated change. */ }
+      }
       return <article key={key} className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="space-y-1">
           {ruleLabel && <p className="font-semibold">{ruleLabel}</p>}
           {targets.map(t=><p key={String(t.curso_id)+":"+String(t.classe_id)} className={ruleLabel?"text-muted-foreground":"font-semibold"}>{classCourseLabel(t)}</p>)}
           <p className="text-muted-foreground">{reason==="gratuidade" ? "Propina de 0 Kz por confirmar" : [target.missing_amount && "Propina por definir",target.missing_due && "Vencimento por definir"].filter(Boolean).join(" · ")}</p>
-          {target.rule?.valor_mensalidade != null && !target.missing_amount && reason!=="gratuidade" && <p>Propina actual: {new Intl.NumberFormat("pt-AO").format(target.rule.valor_mensalidade)} Kz</p>}
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted-foreground">Ver detalhes</summary>
+            <dl className="mt-2 space-y-1 text-sm">
+              <div><dt className="text-muted-foreground">Ano lectivo</dt><dd>{year}</dd></div>
+              <div><dt className="text-muted-foreground">Propina</dt><dd>{!target.rule?"Sem regra definida":target.rule.valor_mensalidade==null?"Não definida":new Intl.NumberFormat("pt-AO").format(target.rule.valor_mensalidade)+" Kz"}{target.rule?.valor_mensalidade===0?(target.rule.propina_zero_confirmada?" · Gratuitidade confirmada":" · Gratuitidade por confirmar"):""}</dd></div>
+              <div><dt className="text-muted-foreground">Vencimento</dt><dd>{target.rule?.dia_vencimento==null?"Não definido":"Dia "+target.rule.dia_vencimento}</dd></div>
+              <div><dt className="text-muted-foreground">Regra</dt><dd>{!target.rule?"Por criar":shared?ruleLabel:"Própria da classe e curso"}</dd></div>
+            </dl>
+          </details>
         </div>
         {edit?.key === key ? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save(target);}}>
           {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
-          {shared && <p className="text-xs text-muted-foreground">O valor aplica-se a todas as classes abrangidas por esta regra.</p>}
+          {shared && <p className="text-sm text-muted-foreground">Esta regra também pode ser utilizada por classes sem pendências. A alteração não se limita à lista acima.</p>}
+          {preview&&<div className="space-y-2 border-t border-border pt-3">
+            <p className="text-sm font-medium">{preview.scope}</p>
+            {preview.changes.map(change=><div key={change.label} className="text-sm flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{change.label}</span><span className="text-muted-foreground">{change.before} → <span className="font-medium text-foreground">{change.after}</span></span></div>)}
+            {preview.pendingLabels.length>0&&<details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Classes com pendências nesta regra</summary><ul className="mt-2 space-y-1">{preview.pendingLabels.map(label=><li key={label}>{label}</li>)}</ul></details>}
+          </div>
           {error && <p role="alert" className="text-red-600">{error}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
             <button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button>
-            <button type="submit" className={primary} disabled={busy}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>
+            <button type="submit" className={primary} disabled={busy||!preview||!preview.changes.length}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>
           </div>
         </form> : <div className="flex flex-wrap gap-2">
           {reason==="gratuidade" && <button type="button" disabled={busy||!!edit} className={primary} onClick={()=>open(key,target,true)}><Check size={16}/> Confirmar gratuidade</button>}

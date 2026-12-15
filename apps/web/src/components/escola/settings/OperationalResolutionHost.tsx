@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
-import { pendingClassScope } from "@/lib/setupStateContract";
+import { pendingClassScope, type OperationalReadiness } from "@/lib/setupStateContract";
+import { priceResolutionEvidence, priceDiagnosticConfirmed } from "@/lib/financeiro/pending-price-resolution";
 import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar configuração…</p> });
@@ -56,6 +57,11 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
   const [attempt,setAttempt]=useState(0);
   const [followup,setFollowup]=useState("");
   const previousTarget=useRef<ReturnType<typeof authorizedContextualTarget>>(null);
+  const lastReadiness=useRef<OperationalReadiness|null>(null);
+  const previousReadiness=useRef<OperationalReadiness|null>(null);
+  const pinnedYear=useRef<string|null>(request.sessionId);
+  const [rechecked,setRechecked]=useState(false);
+  const [evidence,setEvidence]=useState<string[]>([]);
   const [warning,setWarning]=useState(false);
   const guard=useRef<(()=>boolean)|null>(null);
   const live=useRef(true);
@@ -65,12 +71,17 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
     setPhase("loading");setTarget(null);
     // Opening is explicit. Always check live server authority and current snapshot.
     invalidateSetupStateCache(request.school);
-    fetchSetupState(request.school,request.sessionId).then(result=>{
+    fetchSetupState(request.school,pinnedYear.current).then(result=>{
       if(!current)return;
       if(!result.ok || result.data?.actor_id!==request.actor || !contextualSnapshotIsActive(result.data) ||
-        (request.sessionId!==null&&result.data?.ano_letivo_id!==request.sessionId)) {
+        (pinnedYear.current!==null&&result.data?.ano_letivo_id!==pinnedYear.current)) {
         setPhase("unavailable");return;
       }
+      pinnedYear.current=result.data?.ano_letivo_id??null;
+      const readiness=result.data?.operational_readiness??null;
+      const proof=previousReadiness.current?priceResolutionEvidence(previousReadiness.current,readiness):null;
+      setEvidence(proof?.cleared??[]);
+      lastReadiness.current=readiness;
       const next=authorizedContextualTarget(result.data,request.codes);
       const previous=previousTarget.current;
       setFollowup("");
@@ -79,7 +90,7 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
         const remaining=next.code==="FINANCE_ZERO_PRICE_REVIEW"?"confirmar a gratuitidade":"completar os preços";
         setFollowup(scope?`A configuração avançou. Ainda falta ${remaining} para: ${scope}.`:`A configuração avançou. Ainda falta ${remaining} neste ano lectivo.`);
       }
-      setTarget(next);setPhase(next?"ready":contextualFindingPresent(result.data,request.codes)?"unavailable":"resolved");
+      setTarget(next);setPhase(next?"ready":contextualFindingPresent(result.data,request.codes)||!priceDiagnosticConfirmed(readiness,request.codes)?"unavailable":"resolved");
     }).catch(()=>{if(current)setPhase("unavailable");});
     return()=>{current=false;};
   },[request,attempt]);
@@ -91,6 +102,8 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
   function recheck() {
     if(!live.current)return;
     previousTarget.current=target;
+    previousReadiness.current=target?.kind==="prices"?lastReadiness.current:null;
+    setRechecked(true);
     setWarning(false);setAttempt(n=>n+1);
   }
   function close() {
@@ -102,7 +115,16 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
     footer={warning?<p role="status" className="text-sm text-muted-foreground">Guarde ou cancele a edição antes de fechar.</p>:undefined}>
     {phase==="loading"?<p role="status" className="text-sm text-muted-foreground">A verificar…</p>
     :phase==="unavailable"?<div className="space-y-3"><p role="alert" className="text-sm">Não consegui confirmar o estado. Pode tentar novamente.</p><button type="button" className="rounded-xl border border-border px-4 py-2 text-sm font-medium" onClick={()=>setAttempt(n=>n+1)}>Tentar novamente</button></div>
-    :phase==="resolved"?<div className="space-y-4"><p role="status" className="text-sm">{previousTarget.current?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}</p><button type="button" className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900" onClick={()=>finish(true)}>Continuar</button></div>
-    :target?<div className="space-y-4">{followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}<Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={recheck} onComplete={recheck}/></div>:null}
+    :phase==="resolved"?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>}<p role="status" className="text-sm">{rechecked?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}</p><button type="button" className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900" onClick={()=>finish(true)}>Continuar</button></div>
+    :target?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>} {followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}<Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={recheck} onComplete={recheck}/></div>:null}
   </ModalShell>;
+}
+
+
+function PriceEvidence({labels}:{labels:string[]}) {
+  return <details className="text-sm">
+    <summary className="cursor-pointer font-medium text-foreground">Preçário verificado</summary>
+    <p className="mt-2 text-muted-foreground">Estas classes já não constam das pendências de propina ou vencimento na nova verificação.</p>
+    <ul className="mt-2 space-y-1">{labels.map((label,index)=><li key={label+":"+index}>{label}</li>)}</ul>
+  </details>;
 }
