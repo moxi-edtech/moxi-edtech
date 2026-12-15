@@ -599,6 +599,7 @@ export default async function EscolaAdminDashboardData({
         charts={charts}
         setupStatus={setupStatus}
         missingPricingCount={missingPricingCount}
+        feeConfiguration={feeConfiguration}
         financeiroHref={financeiroHref}
         inadimplenciaTop={inadimplenciaTop}
         pagamentosRecentes={pagamentosRecentes}

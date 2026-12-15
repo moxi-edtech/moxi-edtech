@@ -7,6 +7,7 @@ import {
   operationalAreaStates,
   operationalTuitionPendingCount,
   operationalFeeConfiguration,
+  feeConfigurationReviews,
   setupBlockerOwner,
   setupProgressFromBadges,
   setupStepSummary,
@@ -167,4 +168,12 @@ test("fee configuration stays separate from tuition and rejects an incomplete or
   assert.equal(operationalFeeConfiguration(r,"a",2025),null);
   assert.equal(operationalFeeConfiguration({...r,fee_configuration:{...facts,confirmacao_zero:1}},"a",2026),null);
   assert.equal(operationalFeeConfiguration({...r,fee_configuration:undefined},"a",2026),null);
+});
+
+test("fee review uses the existing service fallback without classifying zero enrollment as missing tuition",()=>{
+  const facts={offers:11,matricula_zero:11,confirmacao_zero:0,confirmacao_sem_valor_proprio:11,servico_rematricula:{valor_base:0}};
+  assert.deepEqual(feeConfigurationReviews(facts).map(x=>x.code),["matricula-zero","rematricula-catalogo"]);
+  assert.deepEqual(feeConfigurationReviews({...facts,servico_rematricula:{valor_base:5000}}).map(x=>x.code),["matricula-zero"]);
+  assert.deepEqual(feeConfigurationReviews({...facts,matricula_zero:0,confirmacao_zero:1,confirmacao_sem_valor_proprio:10,servico_rematricula:{valor_base:5000}}).map(x=>x.code),["rematricula-zero"]);
+  assert.deepEqual(feeConfigurationReviews(null),[]);
 });

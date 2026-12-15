@@ -24,7 +24,7 @@ import { RadarOperacional, type OperationalAlert } from "@/components/feedback/F
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
-import type { OperationalFeeConfiguration } from "@/lib/setupStateContract";
+import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
@@ -340,28 +340,13 @@ export default function EscolaAdminDashboardContent({
     });
   }
 
-  // These are scoped configuration reviews, not new academic/financial blockers.
-  if (isOperacoes && feeConfiguration && feeConfiguration.offers > 0) {
+  // The shared contract owns review wording and destinations, not this surface.
+  if (isOperacoes) {
     const prices = buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade");
-    if (feeConfiguration.matricula_zero > 0) radarAlerts.push({
-      id: "matricula-zero", severity: "info", categoria: "financeiro",
-      titulo: "Matrícula a 0 Kz",
-      descricao: "Há ofertas com taxa de matrícula a zero. Reveja apenas se a escola pretende cobrar pela inscrição.",
-      count: feeConfiguration.matricula_zero, link: prices + "?view=precos", link_label: "Rever matrícula",
-    });
-    const service = feeConfiguration.servico_rematricula;
-    const missingGlobal = !service || service.valor_base === null || service.valor_base <= 0;
-    if (!service || (missingGlobal && feeConfiguration.confirmacao_sem_valor_proprio > 0)) radarAlerts.push({
-      id: "rematricula-catalogo", severity: "warning", categoria: "financeiro",
-      titulo: "Serviço de rematrícula por rever",
-      descricao: "O portal do aluno precisa de um serviço activo e de uma taxa positiva no ano de destino. Confira o catálogo antes de abrir as rematrículas.",
-      link: prices + "?view=catalogo", link_label: "Rever serviço",
-    });
-    if (feeConfiguration.confirmacao_zero > 0) radarAlerts.push({
-      id: "rematricula-zero", severity: "info", categoria: "financeiro",
-      titulo: "Rematrícula a 0 Kz",
-      descricao: "Há ofertas com taxa própria de rematrícula a zero. Confirme a política antes de disponibilizar a confirmação ao aluno.",
-      count: feeConfiguration.confirmacao_zero, link: prices + "?view=precos", link_label: "Rever rematrícula",
+    for (const review of feeConfigurationReviews(feeConfiguration)) radarAlerts.push({
+      id: review.code, severity: "info", categoria: "financeiro",
+      titulo: review.title, descricao: review.detail, count: review.count,
+      link: prices + "?view=" + review.view, link_label: review.actionLabel,
     });
   }
 
