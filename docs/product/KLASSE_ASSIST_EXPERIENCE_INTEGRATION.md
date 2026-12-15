@@ -258,11 +258,20 @@ distinta, manter: `PortalActionBanner`/`ApprovalInbox` (aprovações),
 `OperationalFeedSection`/`useOperacoesPendencias` (actividade/resumo, não
 resolução), banners de aluno/professor (portais fora da fence).
 Redundâncias identificadas, aguardar consolidação (não removidas nesta
-branch por risco de regressão sem homologação): `NeedsAcademicSetupBanner`
-e `ConfigHealthBanner` sobrepõem-se ao Estado da escola/host onde o host
-está activo; `SistemaStatusModal` duplica a entrada do estado. Removidas
-nesta frente: nenhuma — só classificadas, com a entrada morta do host fora
-de `operacoes` corrigida pela distribuição.
+branch por risco de regressão sem homologação): `MissingPricingAlert`
+(diagnóstico próprio e «Mais tarde» não persistente, a coexistir com
+`FinanceiroAlerts` — lista da tabela legada `notifications`, sistema
+paralelo ao sino — e com o feed operacional na mesma página);
+`SistemaStatusContent` duplica leitura/apresentação com
+`admin/configuracoes/page.tsx` e, embedded/sem host, substitui a lista
+pelo resolvedor local sem revalidação do host; `getOperationalBlockerLink`
+é mapa legado code→link paralelo às disposições; painéis de pendências
+sobrepostos a `useAcademicActionSummary`; empilhamento de faixas sem
+orçamento visual comum. Candidatos a remoção após confirmação branch-wide:
+re-export `admin/configuracoes/_components/ContextualResolution.tsx`,
+`NeedsAcademicSetupBanner`, `SistemaStatusModal`. Removidas nesta frente:
+nenhuma — só classificadas, com a entrada morta do host fora de
+`operacoes` corrigida pela distribuição.
 
 ### Dependências para a frente ChatGPT
 

@@ -64,10 +64,19 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(!link) return;
     const key = scope + ":" + link.code;
     if(deepLinkHandled.current === key) return;
-    deepLinkHandled.current = key;
-    window.history.replaceState(null, "", window.location.pathname + stripAssistDeepLink(window.location.search) + window.location.hash);
-    document.querySelector<HTMLElement>("[data-assist-notification-trigger]")?.focus({preventScroll:true});
-    open([link.code], {source:"alerta"});
+    const strip = () => window.history.replaceState(null, "", window.location.pathname + stripAssistDeepLink(window.location.search) + window.location.hash);
+    const attempt = () => {
+      document.querySelector<HTMLElement>("[data-assist-notification-trigger]")?.focus({preventScroll:true});
+      return open([link.code], {source:"alerta"});
+    };
+    if(attempt()){ deepLinkHandled.current = key; strip(); return; }
+    // The notification modal may still be closing: one retry next frame.
+    const frame = requestAnimationFrame(()=>{
+      if(deepLinkHandled.current === key) return;
+      deepLinkHandled.current = key;
+      attempt(); strip();
+    });
+    return ()=>cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope,blocked]);
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
