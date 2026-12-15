@@ -54,13 +54,7 @@ interface TransacaoBancaria {
   matchConfianca: number; // 0-100
 }
 
-interface MatchSugerido {
-  transacaoId: string;
-  alunoId: string;
-  mensalidadeId?: string;
-  confianca: number;
-  razao: string;
-}
+
 
 type TransacaoBancariaApi = Omit<TransacaoBancaria, "data"> & {
   data: string | Date;
@@ -286,7 +280,7 @@ const ConciliacaoBancaria: React.FC = () => {
   const [bancoSelecionado, setBancoSelecionado] = useState<string>("BAI");
   const [contaSelecionada, setContaSelecionada] = useState<string>("");
   const [filtroStatus, setFiltroStatus] = useState<string>("pendente");
-  const [matchSugestoes, setMatchSugestoes] = useState<MatchSugerido[]>([]);
+  const matchSugestoes = useMemo(() => transacoes.filter((t) => t.status === 'pendente' && t.tipo === 'credito' && t.alunoMatch), [transacoes]);
   const [mostrarConfiguracoes, setMostrarConfiguracoes] = useState(false);
 
   const [processingUpload, setProcessingUpload] = useState(false);
@@ -297,7 +291,6 @@ const ConciliacaoBancaria: React.FC = () => {
     diasToleranciaVencimento: 5,
     usarNomeSimilar: true,
     confiancaMinima: 70,
-    autoConciliarAltaConfianca: true,
   });
 
   // -------- Fetch transactions
@@ -405,29 +398,23 @@ const ConciliacaoBancaria: React.FC = () => {
   });
 
   // -------- Actions
-  const processarMatchingAutomatico = () => {
-    const sugestoes: MatchSugerido[] = transacoes
-      .filter((t) => t.status === "pendente")
-      .map((t) => ({
-        transacaoId: t.id,
-        alunoId: "1",
-        confianca: t.matchConfianca,
-        razao: t.referencia ? "referencia_exata" : "valor_similar",
-      }));
-
-    setMatchSugestoes(sugestoes);
-
-    if (configMatching.autoConciliarAltaConfianca) {
-      setTransacoes((prev) =>
-        prev.map((t) =>
-          t.status === "pendente" && t.matchConfianca >= configMatching.confiancaMinima
-            ? { ...t, status: "conciliado" as const }
-            : t
-        )
-      );
+  const processarMatchingAutomatico = async () => {
+    if (!escolaId) return;
+    setProcessingUpload(true);
+    try {
+      const response = await fetch(`/api/financeiro/conciliacao/matching?escolaId=${encodeURIComponent(escolaId)}`, { method: "POST", cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true) {
+        error(result.error || "Não foi possível processar as sugestões.");
+        return;
+      }
+      await fetchTransactions();
+      success("Sugestões actualizadas.", "Revise os movimentos antes de confirmar.");
+    } catch {
+      error("Não foi possível processar as sugestões.");
+    } finally {
+      setProcessingUpload(false);
     }
-
-    success("Matching processado.", "Revise as sugestões antes de confirmar.");
   };
 
   const conciliarTransacao = async (transacaoId: string, alunoId: string, mensalidadeId?: string) => {
@@ -436,7 +423,7 @@ const ConciliacaoBancaria: React.FC = () => {
     try {
       const response = await fetch("/api/financeiro/conciliacao/settle", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": `conciliacao:${transacaoId}` },
         cache: "no-store",
         body: JSON.stringify({
           escolaId,
@@ -463,8 +450,9 @@ const ConciliacaoBancaria: React.FC = () => {
   };
 
   const ignorarTransacao = (transacaoId: string) => {
-    setTransacoes((prev) => prev.map((t) => (t.id === transacaoId ? { ...t, status: "ignorado" } : t)));
-    rawToast({ variant: "info", title: "Transação marcada como ignorada." });
+    // No persisted ignore operation exists here. Do not claim a local change was saved.
+    void transacaoId;
+    rawToast({ variant: "info", title: "A transação permanece pendente." });
   };
 
   const resumo = useMemo(() => {
@@ -511,7 +499,7 @@ const ConciliacaoBancaria: React.FC = () => {
                 onClick={processarMatchingAutomatico}
                 disabled={!hasPendentes || processingUpload || loadingTransactions}
               >
-                Matching automático
+                Rever sugestões
               </SoftButton>
 
               <SoftButton
@@ -633,20 +621,7 @@ const ConciliacaoBancaria: React.FC = () => {
                 <span className="text-sm text-foreground">Usar matching por nome</span>
               </label>
 
-              <label className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-3">
-                <input
-                  type="checkbox"
-                  checked={configMatching.autoConciliarAltaConfianca}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({
-                      ...p,
-                      autoConciliarAltaConfianca: e.target.checked,
-                    }))
-                  }
-                  className="h-4 w-4 rounded border-border"
-                />
-                <span className="text-sm text-foreground">Auto-conciliar alta confiança</span>
-              </label>
+
             </div>
           </div>
         ) : null}
@@ -911,7 +886,7 @@ const ConciliacaoBancaria: React.FC = () => {
 
                         <td className="px-6 py-4 align-top whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            {t.status === "pendente" && t.alunoMatch ? (
+                            {t.status === "pendente" && t.tipo === "credito" && t.alunoMatch ? (
                               <button
                                 onClick={() =>
                                   conciliarTransacao(

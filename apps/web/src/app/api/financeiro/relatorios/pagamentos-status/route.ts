@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
@@ -30,12 +32,18 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const { searchParams } = new URL(req.url);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, searchParams.get("escolaId"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Perfil sem escola vinculada" }, { status: 400 });
     }
 
-    const { searchParams } = new URL(req.url);
+    const roleCheck = await requireRoleInSchool({ supabase: supabase as any, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "diretor"] });
+    if (roleCheck.error) return roleCheck.error;
+    const { data: tenantId, error: tenantError } = await supabase.rpc("current_tenant_escola_id");
+    if (tenantError) return NextResponse.json({ ok: false, error: "Não foi possível confirmar o contexto da escola" }, { status: 503 });
+    if (tenantId !== escolaId) return NextResponse.json({ ok: false, error: "A escola seleccionada não corresponde à sessão activa" }, { status: 403 });
+
     const anoScope = await resolveAnoLetivoScope(supabase, escolaId, {
       anoLetivoId: searchParams.get("ano_letivo_id") || searchParams.get("session_id"),
       ano: searchParams.get("ano") ? Number(searchParams.get("ano")) : null,

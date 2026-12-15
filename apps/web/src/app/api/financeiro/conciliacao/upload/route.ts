@@ -23,7 +23,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const formData = await request.formData();
+    const requestedSchool = formData.get('escolaId');
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, typeof requestedSchool === 'string' ? requestedSchool : null);
     if (!escolaId) {
       return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
     }
@@ -35,7 +37,6 @@ export async function POST(request: Request) {
     });
     if (roleError) return roleError;
 
-    const formData = await request.formData();
     const file = formData.get('file') as File;
     const banco = formData.get('banco') as string;
     const conta = formData.get('conta') as string;
@@ -186,7 +187,8 @@ export async function POST(request: Request) {
     }
 
     // Atualiza o status do upload para 'parsed'
-    await supabase.from('conciliacao_uploads').update({ status: 'parsed', processed_at: new Date().toISOString() }).eq('id', importId);
+    const { data: finished, error: finishError } = await supabase.from('conciliacao_uploads').update({ status: 'parsed', processed_at: new Date().toISOString() }).eq('id', importId).eq('escola_id', escolaId).select('id').maybeSingle();
+    if (finishError || !finished) return NextResponse.json({ ok: false, error: 'Não foi possível concluir o registo do extrato.' }, { status: 409 });
 
     return NextResponse.json({ ok: true, transactions: insertedTransactions, importId: importId });
   } catch (e: unknown) {

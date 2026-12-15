@@ -7,6 +7,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { emitirComprovanteMatricula } from "@/lib/documentos/emitirComprovanteMatricula";
 import { recordAuditServer } from "@/lib/audit";
+import { inspectSettledRematriculaCheckout, isDeferredBalcaoCheckout } from "@/lib/rematricula/checkout-settlement";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
 
     const { data: pedido } = await supabase
       .from("servico_pedidos")
-      .select("id, status, servico_codigo, contexto, aluno_id, matricula_id")
+      .select("id, status, servico_codigo, contexto, aluno_id, matricula_id, valor_cobrado, reason_code")
       .eq("id", parsed.data.pedido_id)
       .eq("escola_id", escolaId)
       .maybeSingle();
@@ -70,6 +71,12 @@ export async function POST(request: Request) {
     }
 
     if (parsed.data.action === "cancel") {
+      // A checkout may be between order creation and its financial commit.
+      // Do not cancel a marked order using a stale, non-transactional read.
+      if (isDeferredBalcaoCheckout(pedido)) return NextResponse.json({
+        ok: false, code: "PAYMENT_ASSOCIATED",
+        error: "Retome o pedido original; a anulação exige revisão financeira."
+      }, { status: 409 });
       if (pedido.status !== "pending_payment") {
         return NextResponse.json({ ok: false, error: "Só é possível cancelar um pedido pendente", code: "PEDIDO_NOT_PENDING" }, { status: 409 });
       }
@@ -121,6 +128,79 @@ export async function POST(request: Request) {
         details: { aluno_id: pedido.aluno_id, motivo: intentsReiniciaveis ? "tentativa_sem_liquidacao" : "sem_pagamento_associado" },
       });
       return NextResponse.json({ ok: true, pedido_id: pedido.id, result: data, action: "cancel" });
+    }
+
+    if (parsed.data.action === "complete" && isDeferredBalcaoCheckout(pedido)) {
+      // Resume the stored checkout, never rerun pagamentos/processar.
+      const ctx = pedido.contexto;
+      const yearId = String(ctx?.ano_letivo_id ?? "");
+      const turmaId = String(ctx?.destino_turma_id ?? "");
+      const origemId = String(ctx?.origem_matricula_id ?? "");
+      if (!pedido.aluno_id || !yearId || !turmaId || !origemId ||
+          (parsed.data.ano_letivo_id && parsed.data.ano_letivo_id !== yearId) ||
+          (parsed.data.destino_turma_id && parsed.data.destino_turma_id !== turmaId) ||
+          parsed.data.decisao_fonte || parsed.data.decisao_resultado) {
+        return NextResponse.json({ ok: false, code: "RECONCILIATION_DESTINATION_MISMATCH", error: "Retome a turma e o ano do pedido original, sem alterar a decisão académica." }, { status: 409 });
+      }
+      const academicContext = await resolveAcademicYearContext(supabase, {
+        userId: user.id, requestedAcademicYearId: yearId, operation: "WRITE",
+      });
+      if (academicContext.anoLetivoId !== yearId) return NextResponse.json({ ok: false, error: "Ano lectivo inválido" }, { status: 409 });
+      const { data: rows, error: paymentError } = await supabase.from("pagamentos")
+        .select("id,status,valor_pago,mensalidade_id,metodo,created_by,settled_by,settled_at,meta")
+        .eq("escola_id", escolaId).eq("aluno_id", pedido.aluno_id)
+        .or(`meta->>pedido_id.eq.${pedido.id},meta->>servico_pedido_id.eq.${pedido.id}`).limit(51);
+      if (paymentError) throw paymentError;
+      const checkout = inspectSettledRematriculaCheckout(pedido, rows ?? []);
+      if (!checkout.ready) return NextResponse.json({ ok: false, code: "PAYMENT_NOT_SETTLED", error: "Aguarde a confirmação integral do checkout por outro responsável, sem nova cobrança.", pedido_id: pedido.id }, { status: 409 });
+      const { data: receipt, error: receiptError } = await supabase.rpc("emitir_recibo_servicos", { p_pagamento_id: checkout.terminalId });
+      if (receiptError || receipt?.ok !== true || !receipt.doc_id) {
+        return NextResponse.json({ ok: false, code: "RECEIPT_PENDING", error: "Pagamento confirmado. O recibo precisa de emissão antes da rematrícula.", pedido_id: pedido.id }, { status: 409 });
+      }
+      phase = "finalization";
+      // The original reconfirmation path only links an already active
+      // destination. It does not create or change another enrollment.
+      let matriculaId: string;
+      if (ctx?.reconfirmacao_apenas === true) {
+        const { data: existing, error: existingError } = await supabase.from("matriculas")
+          .select("id,ativo,status").eq("escola_id", escolaId).eq("aluno_id", pedido.aluno_id)
+          .eq("session_id", yearId).eq("turma_id", turmaId).eq("ativo", true)
+          .in("status", ["ativo", "ativa", "active"]).maybeSingle();
+        if (existingError) throw existingError;
+        if (!existing || (ctx.matricula_destino_preparada_id && ctx.matricula_destino_preparada_id !== existing.id)) return NextResponse.json({ ok: false, code: "RECONCILIATION_DESTINATION_MISMATCH", error: "A matrícula activa do pedido deve ser revista, sem nova cobrança." }, { status: 409 });
+        matriculaId = existing.id;
+      } else {
+        const { data: finalizacao, error: finalizacaoError } = await supabase.rpc("finalizar_rematricula_balcao", {
+          p_escola_id: escolaId, p_aluno_id: pedido.aluno_id, p_matricula_origem_id: origemId,
+          p_ano_letivo_id: yearId, p_destino_turma_id: turmaId, p_pedido_id: pedido.id,
+        });
+        if (finalizacaoError || finalizacao?.ok !== true || !finalizacao.matricula_id) {
+          return diagnostic.failure(finalizacaoError, phase, 409, "Pagamento confirmado. Não foi possível concluir a matrícula; mantenha o pedido para nova tentativa.", "RECONCILIATION_FAILED");
+        }
+        matriculaId = String(finalizacao.matricula_id);
+      }
+      const { data: link, error: linkError } = await supabase.rpc("garantir_vinculo_financeiro_rematricula", {
+        p_escola_id: escolaId, p_matricula_id: matriculaId, p_ano_letivo_id: yearId,
+      });
+      if (linkError || link?.ok !== true) return NextResponse.json({ ok: false, code: "FINANCIAL_LINK_REQUIRED", error: "Pagamento confirmado; falta garantir o vínculo financeiro da matrícula.", pedido_id: pedido.id }, { status: 409 });
+      const { data: current, error: currentError } = await supabase.from("servico_pedidos")
+        .select("contexto,status").eq("id", pedido.id).eq("escola_id", escolaId).single();
+      if (currentError) throw currentError;
+      const { data: linked, error: saveError } = await supabase.from("servico_pedidos").update({
+        status: "granted", matricula_id: matriculaId, reason_code: null, reason_detail: null,
+        contexto: { ...(current.contexto ?? {}), matricula_destino_id: matriculaId, recibo_doc_id: receipt.doc_id },
+      }).eq("id", pedido.id).eq("escola_id", escolaId).eq("aluno_id", pedido.aluno_id)
+        .in("status", ["pending_payment", "granted"]).select("id").maybeSingle();
+      if (saveError || !linked) return NextResponse.json({ ok: false, code: "RECONCILIATION_UPDATE_REQUIRED", error: "Pedido preservado para nova tentativa, sem nova cobrança." }, { status: 409 });
+      const comprovante = await emitirComprovanteMatricula({
+        supabase, escolaId, matriculaId, dataHoraEfetivacao: new Date().toISOString(),
+        tipoOperacao: "rematricula", createdBy: user.id,
+        itensPagos: checkout.itensPagos,
+        audit: { portal: "secretaria", acao: "REMATRICULA_RECONCILIADA_COMPROVANTE" },
+      });
+      const recibo = { ok: true, doc_id: receipt.doc_id, public_id: receipt.public_id, print_url: `/secretaria/documentos/${receipt.doc_id}/recibo/print` };
+      if (!comprovante.ok) return NextResponse.json({ ok: false, code: "DOCUMENT_PENDING", error: "Rematrícula concluída; comprovativo pendente de emissão.", pedido_id: pedido.id, rematricula: { matricula_id: matriculaId }, recibo, comprovante }, { status: 202 });
+      return NextResponse.json({ ok: true, pedido_id: pedido.id, rematricula: { matricula_id: matriculaId, turma_id: turmaId, ano_letivo_id: yearId }, recibo, comprovante });
     }
 
     if (parsed.data.action === "complete") {

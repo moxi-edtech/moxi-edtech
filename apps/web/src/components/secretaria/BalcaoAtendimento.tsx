@@ -1350,7 +1350,7 @@ function Catalogo({
   rematriculaAcademic: RaaBalcaoAcademic | null | undefined;
   rematriculaOrigemAno: number | null;
   rematriculaCanWriteGrades: boolean;
-  rematriculaReconciliation?: { can_link_existing_enrollment?: boolean } | null;
+  rematriculaReconciliation?: { can_link_existing_enrollment?: boolean; can_resume_paid_checkout?: boolean } | null;
   rematriculaCohort: { codigo: string; nome: string; modo: string } | null;
   raaMatriculaId: string | null;
   raaAlunoId: string | null;
@@ -1404,7 +1404,7 @@ function Catalogo({
   // not an invitation to choose another turma or force academic grades.
   const paidExistingDestination = view === "reenrollment" &&
     rematriculaState === "RECONCILIATION_REQUIRED" &&
-    rematriculaReconciliation?.can_link_existing_enrollment === true;
+    (rematriculaReconciliation?.can_link_existing_enrollment === true || rematriculaReconciliation?.can_resume_paid_checkout === true);
   // A paid or pre-enrolled destination must never hide a separate origin
   // academic blocker. This changes presentation, not RAA eligibility.
   const academicBlocker = raaBalcaoPlan(
@@ -1540,7 +1540,7 @@ function Catalogo({
                       ? "Pagamento confirmado · matrícula por concluir"
                       : "Pagamento confirmado · matrícula por concluir"}</strong>
                     <p className="mt-1 text-amber-900/80">{paidExistingDestination
-                      ? "Concluir a matrícula existente, sem nova cobrança."
+                      ? "Concluir o pedido original, sem nova cobrança."
                       : "Resolva as pendências para concluir, sem cobrar novamente."}</p>
                     <CodigoEstado estado="RECONCILIATION_REQUIRED" />
                   </div>
@@ -3271,7 +3271,9 @@ export default function BalcaoAtendimento({
                   onResolverPedido={rematricula.resolveLegacyPedido}
                   onResolverReconciliacao={rematricula.reconciliation?.can_link_existing_enrollment
                     ? rematricula.resolveReconciliation
-                    : rematricula.openReconciliationModal}
+                    : rematricula.reconciliation?.can_resume_paid_checkout
+                      ? rematricula.resolveReconciliation
+                      : rematricula.openReconciliationModal}
                   onCancelPendingPedido={rematricula.cancelPendingPedido}
                   onRefreshRematricula={rematricula.refreshStatus}
                   onStartEnrollment={onNavigateAction &&

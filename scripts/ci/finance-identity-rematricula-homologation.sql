@@ -1,0 +1,103 @@
+-- Run only in an empty homologation project in the same transaction as the exact identity and finance candidates. Roll back. Claims are simulated, not signed JWTs.
+
+DO $fixture$
+DECLARE s uuid; op uuid; rev uuid; om uuid; rm uuid; other uuid; y1 uuid; y2 uuid; course uuid; c1 uuid; c2 uuid; t1 uuid; t2 uuid; cc1 uuid; cc2 uuid; subject uuid; a uuid; m1 uuid; cohort uuid; service_id uuid; order_id uuid; sid uuid; opsid uuid; revsid uuid; v jsonb; pay uuid; receipt jsonb; receipt2 jsonb; batch jsonb; batch_key text:=gen_random_uuid()::text; items jsonb; payment_meta jsonb; destination uuid; month uuid; legacy_intent uuid; legacy_order uuid; legacy_service uuid;
+BEGIN
+ SELECT eu.escola_id,eu.user_id,f.user_id,eu.id,f.id INTO s,op,rev,om,rm FROM public.escola_users eu JOIN public.escola_users f ON f.escola_id=eu.escola_id AND f.papel='admin_financeiro' WHERE eu.papel='secretaria' AND eu.tenant_type='k12' LIMIT 1;
+ IF s IS NULL OR op=rev THEN RAISE EXCEPTION 'MISSING_FIXTURE'; END IF;
+ SELECT id INTO other FROM public.escolas WHERE id<>s LIMIT 1;
+ INSERT INTO klasse_identity.membership_state(membership_id,state) VALUES(om,'active'),(rm,'active');
+ INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) VALUES (om,'secretary','school',op,gen_random_uuid()),(om,'finance','school',op,gen_random_uuid()),(rm,'finance','school',rev,gen_random_uuid());
+ INSERT INTO klasse_identity.domain_transition(school_id,domain,mode) VALUES(s,'finance_checkout','enforced'),(other,'finance_checkout','enforced');
+ opsid:=gen_random_uuid(); revsid:=gen_random_uuid();
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,not_after) VALUES(opsid,op,now(),now(),now()+interval '10 minutes'),(revsid,rev,now(),now(),now()+interval '10 minutes');
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',op,'role','authenticated','escola_id',s,'session_id',opsid)::text,true);
+ IF public.current_tenant_escola_id() IS DISTINCT FROM s THEN RAISE EXCEPTION 'FIXTURE_TENANT_MISSING'; END IF;
+ SELECT id INTO y2 FROM public.anos_letivos WHERE escola_id=s AND ano=2026 AND ativo;
+ INSERT INTO public.anos_letivos(escola_id,ano,data_inicio,data_fim,ativo) VALUES(s,2025,'2025-09-01','2026-07-31',false) RETURNING id INTO y1;
+ INSERT INTO public.cursos(escola_id,codigo,nome,nivel,tipo) VALUES(s,'FIX-REM','Ensino Primário Teste','primario','geral') RETURNING id INTO course;
+ INSERT INTO public.classes(escola_id,nome,numero,curso_id,ano_letivo_id,nivel) VALUES(s,'3ª Classe',3,course,y1,'primario') RETURNING id INTO c1;
+ INSERT INTO public.classes(escola_id,nome,numero,curso_id,ano_letivo_id,nivel) VALUES(s,'4ª Classe',4,course,y2,'primario') RETURNING id INTO c2;
+ INSERT INTO public.disciplinas_catalogo(escola_id,nome,sigla,carga_horaria_semana,is_core) VALUES(s,'Matemática','MAT',5,true) RETURNING id INTO subject;
+ INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status) VALUES(s,course,c1,y1,1,'published') RETURNING id INTO cc1;
+ INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status) VALUES(s,course,c2,y2,1,'published') RETURNING id INTO cc2;
+ INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,ordem) VALUES(s,course,c1,subject,cc1,5,5,1),(s,course,c2,subject,cc2,5,5,1);
+ INSERT INTO public.turmas(escola_id,nome,ano_letivo,session_id,ano_letivo_id,curso_id,classe_id,classe_num,nivel_ensino,turno,status_validacao,capacidade_maxima) VALUES(s,'3ª A Teste',2025,y1,y1,course,c1,3,'primario','M','ativo',40) RETURNING id INTO t1;
+ INSERT INTO public.turmas(escola_id,nome,ano_letivo,session_id,ano_letivo_id,curso_id,classe_id,classe_num,nivel_ensino,turno,status_validacao,capacidade_maxima) VALUES(s,'4ª A Teste',2026,y2,y2,course,c2,4,'primario','M','ativo',40) RETURNING id INTO t2;
+ INSERT INTO public.alunos(escola_id,nome) VALUES(s,'TESTE REMATRICULA SEGREGADA') RETURNING id INTO a;
+ INSERT INTO public.matriculas(escola_id,aluno_id,turma_id,session_id,ano_letivo,status,ativo,status_fecho_origem) VALUES(s,a,t1,y1,2025,'concluido',false,'override_admin') RETURNING id INTO m1;
+ INSERT INTO public.historico_anos(escola_id,aluno_id,ano_letivo,matricula_id,ano_letivo_id,turma_id,resultado_final,status_final,snapshot_status) VALUES(s,a,2025,m1,y1,t1,'aprovado','aprovado','aberto');
+ INSERT INTO public.academic_transition_cohorts(escola_id,codigo,nome,ano_origem,ano_destino,modo,ativo,expira_em,motivo) VALUES(s,'FIX-REM','Teste transaccional',2025,2026,'virada_assistida_sem_notas',true,current_date+365,'Teste isolado rollback') RETURNING id INTO cohort;
+ INSERT INTO public.academic_transition_cohort_members(escola_id,cohort_id,aluno_id,matricula_origem_id,status,motivo_inclusao) VALUES(s,cohort,a,m1,'elegivel','Teste isolado');
+ INSERT INTO public.servicos_escola(escola_id,codigo,nome,valor_base,ativo) VALUES(s,'SERV_REMATRICULA','Rematrícula',2000,true) ON CONFLICT DO NOTHING;
+ SELECT id INTO service_id FROM public.servicos_escola WHERE escola_id=s AND codigo='SERV_REMATRICULA' AND ativo;
+ INSERT INTO public.financeiro_tabelas(escola_id,ano_letivo,curso_id,classe_id,valor_confirmacao,valor_mensalidade,dia_vencimento) VALUES(s,2026,course,c2,2000,1000,10);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',rev,'role','authenticated','escola_id',s,'session_id',revsid)::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ PERFORM public.ratificar_resultado_historico_escola(s,m1,'aprovado','FIXTURE-PAUTA-2025','Documento fictício para teste transaccional sem persistência');
+ PERFORM public.historico_set_snapshot_state(s,ARRAY[m1],y1,'fechado','Teste transaccional de origem ratificada',NULL);
+ v:=public.resolve_raa_progression_for_matricula(s,m1);
+ IF v->>'decision'<>'transitou' THEN RAISE EXCEPTION 'RAA decision %',v; END IF;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',op,'role','authenticated','escola_id',s,'session_id',opsid)::text,true);
+ INSERT INTO public.servico_pedidos(escola_id,aluno_id,matricula_id,servico_escola_id,status,servico_codigo,servico_nome,valor_cobrado,created_by,contexto) VALUES(s,a,m1,service_id,'pending_payment','SERV_REMATRICULA','Rematrícula',2000,op,jsonb_build_object('origem','rematricula_balcao','payment_confirmation_mode','segregated','origem_matricula_id',m1,'ano_letivo_id',y2,'destino_turma_id',t2,'idempotency_key',batch_key)) RETURNING id INTO order_id;
+ items:=jsonb_build_array(jsonb_build_object('id',service_id,'tipo','servico','nome','Rematrícula','preco',2000));
+ payment_meta:=jsonb_build_object('origem','rematricula_balcao','pedido_id',order_id,'matricula_id',m1,'ano_letivo_id',y2);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ IF NOT klasse_identity.checkout_capability_allowed(s,'payments.receive') OR NOT klasse_identity.checkout_capability_allowed(s,'payments.validate') THEN RAISE EXCEPTION 'COMPOSITE_MISSING'; END IF;
+ IF klasse_identity.checkout_capability_allowed(other,'payments.receive') THEN RAISE EXCEPTION 'CROSS_SCHOOL_ALLOWED'; END IF;
+ batch:=public.financeiro_registrar_pagamentos_secretaria_batch(s,a,items,'tpa',batch_key,'FIX-TPA',NULL,NULL,payment_meta);
+ IF batch->>'ok'<>'true' OR batch->'data'->>'status'<>'pending' THEN RAISE EXCEPTION 'batch failed %',batch; END IF;
+ pay:=(batch->'data'->>'id')::uuid;
+ BEGIN PERFORM public.finalizar_rematricula_balcao(s,a,m1,y2,t2,order_id); RAISE EXCEPTION 'premature completion'; EXCEPTION WHEN check_violation THEN IF SQLERRM<>'REMATRICULA_PAYMENT_NOT_SETTLED' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.validar_lote_pagamentos(pay,true,NULL); RAISE EXCEPTION 'self approval'; EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%self_approval%' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
+ UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=om AND role_code='finance';
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ IF klasse_identity.checkout_capability_allowed(s,'payments.validate') OR NOT klasse_identity.checkout_capability_allowed(s,'payments.receive') THEN RAISE EXCEPTION 'ROLE_REVOCATION_FAILED'; END IF;
+ BEGIN PERFORM public.validar_lote_pagamentos(pay,true,NULL); RAISE EXCEPTION 'revoked validation'; EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',rev,'role','authenticated','escola_id',s,'session_id',revsid)::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ v:=public.validar_lote_pagamentos(pay,true,NULL);
+ IF v->>'ok'<>'true' THEN RAISE EXCEPTION 'approval failed %',v; END IF;
+ receipt:=public.emitir_recibo_servicos(pay);
+ receipt2:=public.emitir_recibo_servicos(pay);
+ IF receipt->>'ok'<>'true' OR receipt->>'doc_id' IS DISTINCT FROM receipt2->>'doc_id' THEN RAISE EXCEPTION 'receipt failure % %',receipt,receipt2; END IF;
+ EXECUTE 'RESET ROLE';
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',op,'role','authenticated','escola_id',s,'session_id',opsid)::text,true);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ v:=public.finalizar_rematricula_balcao(s,a,m1,y2,t2,order_id);
+ IF v->>'ok'<>'true' THEN RAISE EXCEPTION 'finalizer failed %',v; END IF;
+ destination:=(v->>'matricula_id')::uuid;
+ v:=public.garantir_vinculo_financeiro_rematricula(s,destination,y2);
+ IF v->>'ok'<>'true' THEN RAISE EXCEPTION 'finance link failed %',v; END IF;
+ v:=public.finalizar_rematricula_balcao(s,a,m1,y2,t2,order_id);
+ IF v->>'idempotent'<>'true' OR (v->>'matricula_id')::uuid IS DISTINCT FROM destination THEN RAISE EXCEPTION 'duplicate enrollment %',v; END IF;
+ SELECT id INTO month FROM public.mensalidades WHERE escola_id=s AND aluno_id=a AND matricula_id=destination ORDER BY data_vencimento LIMIT 1;
+ IF month IS NULL THEN RAISE EXCEPTION 'MISSING_CARNET'; END IF;
+ BEGIN PERFORM public.registrar_pagamento(month,'cash','legacy blocked',100,NULL); RAISE EXCEPTION 'legacy settlement allowed'; EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CANONICAL_REQUIRED' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
+ INSERT INTO public.servicos_escola(escola_id,codigo,nome,valor_base,ativo) VALUES(s,'FIX_LEGACY','Teste documental legado',100,true) RETURNING id INTO legacy_service;
+ INSERT INTO public.servico_pedidos(escola_id,aluno_id,matricula_id,servico_escola_id,status,servico_codigo,servico_nome,valor_cobrado,created_by,contexto)
+ VALUES(s,a,destination,legacy_service,'pending_payment','FIX_LEGACY','Teste documental legado',100,op,jsonb_build_object('origem','fixture_legacy','ano_letivo_id',y2)) RETURNING id INTO legacy_order;
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ INSERT INTO public.pagamento_intents(escola_id,aluno_id,servico_pedido_id,amount,method,status,idempotency_key)
+ VALUES(s,a,legacy_order,100,'tpa','draft',gen_random_uuid()::text) RETURNING id INTO legacy_intent;
+ EXECUTE 'RESET ROLE';
+ UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=om AND role_code='secretary';
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN
+  INSERT INTO public.pagamento_intents(escola_id,aluno_id,servico_pedido_id,amount,method,status,idempotency_key)
+  VALUES(s,a,legacy_order,100,'tpa','draft',gen_random_uuid()::text);
+  RAISE EXCEPTION 'REVOKED_LEGACY_INTENT_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.financeiro_registrar_pagamento_secretaria(s,a,month,100,'cash',NULL,NULL,NULL,jsonb_build_object('idempotency_key',gen_random_uuid()::text));
+  RAISE EXCEPTION 'REVOKED_CANONICAL_RECEIVE_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'IDENTITY_CHECKOUT_CAPABILITY_REQUIRED' THEN RAISE; END IF; END;
+ EXECUTE 'RESET ROLE';
+ IF (SELECT count(*) FROM public.pagamentos WHERE escola_id=s AND aluno_id=a AND meta->>'pedido_id'=order_id::text)<>1 OR (SELECT count(*) FROM public.matriculas WHERE escola_id=s AND aluno_id=a AND session_id=y2 AND ativo)<>1 THEN RAISE EXCEPTION 'duplicate checkout or enrollment'; END IF;
+END $fixture$;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT 'PASS enforced checkout, independent approval, revoked capability, receipt, enrollment, financial link, blocked legacy writer, revoked direct intent and canonical receive, and retry' AS result;

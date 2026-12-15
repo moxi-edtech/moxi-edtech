@@ -32,7 +32,9 @@ test("pending intents, mismatched year/turma and same origin cannot be reinterpr
 test("status response verifies settled payment and school-scoped existing enrollment before exposing bridge", () => {
   const api = read("app/api/secretaria/balcao/rematriculas/status/route.ts");
   assert.match(api, /pedidoPagamentoLiquidado = pagamentosDoPedido\.some/);
-  assert.match(api, /\.select\("id, status, meta"\)/);
+  assert.match(api, /\.select\("id,status,valor_pago,mensalidade_id,metodo,created_by,settled_by,settled_at,meta"\)/);
+  assert.match(api, /meta->>pedido_id\.eq\.\$\{pedidoExistente\.id\},meta->>servico_pedido_id\.eq\.\$\{pedidoExistente\.id\}/);
+  assert.match(api, /pedidoPagamentoLiquidado = inspectSettledRematriculaCheckout\(pedidoExistente, pagamentosDoPedido\)\.ready/);
   assert.match(api, /canLinkPaidOrderToExistingEnrollment\(/);
   assert.match(api, /can_link_existing_enrollment: podeAssociarMatriculaExistente/);
   assert.match(api, /\.eq\("escola_id", escolaId\)/);
@@ -109,4 +111,14 @@ test("verified absence-justification decisions provide an in-place action, witho
   const source=read("app/api/secretaria/faltas/justificacoes/route.ts");
   assert.match(source,/requireRoleInSchool/);
   assert.match(source,/\.eq\("matricula_id", matriculaId\)/);
+});
+
+test("segregated checkout resumes original destination without opening academic overrides", () => {
+  const status = read("app/api/secretaria/balcao/rematriculas/status/route.ts");
+  const balc = read("components/secretaria/BalcaoAtendimento.tsx");
+  const route = read("app/api/secretaria/balcao/rematriculas/reconcile/route.ts");
+  assert.match(status, /can_resume_paid_checkout: true/);
+  assert.match(status, /pedidoPagamentoLiquidado && pedidoExistente.contexto\?\.ano_letivo_id === targetAnoLetivoId/);
+  assert.match(balc, /can_resume_paid_checkout\s*\? rematricula\.resolveReconciliation/);
+  assert.match(route, /if \(isDeferredBalcaoCheckout\(pedido\)\) return NextResponse.json/);
 });

@@ -2,6 +2,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
+import { requireRoleInSchool } from '@/lib/authz';
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,12 +15,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const { searchParams } = new URL(request.url);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, searchParams.get('escolaId'));
     if (!escolaId) {
       return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
     }
 
-    const { searchParams } = new URL(request.url);
+    const { error: roleError } = await requireRoleInSchool({ supabase, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP] });
+    if (roleError) return roleError;
+    const { data: tenantId, error: tenantError } = await supabase.rpc('current_tenant_escola_id');
+    if (tenantError || tenantId !== escolaId) return NextResponse.json({ ok: false, error: 'Contexto escolar inválido' }, { status: 403 });
     const importId = searchParams.get('import_id') ?? undefined; // import_id é opcional para processar todos
 
     const { data: result, error: rpcError } = await supabase.rpc('conciliar_transacoes_auto_match', {
