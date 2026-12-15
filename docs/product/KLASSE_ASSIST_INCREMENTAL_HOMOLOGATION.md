@@ -1,0 +1,18 @@
+# KLASSE Assist — incremental homologation, 15 Dec 2026
+PR #694, candidate commit aba1cc8eaf457103cc6a641299541d01f1ff3ff5. No historical migration replay or production writes.
+Reviewed candidate Git blobs:
+- supabase/migrations/20280206000100_canonical_tuition_readiness.sql: 64202eb8a4487f96fde6e96fd7d319be30203358
+- supabase/migrations/20280207000100_assist_domain_intelligence.sql: e635835af3510b5caa6258261cc012cc1d863144
+
+## Hosted rollback evidence
+- Exact two candidates installed within BEGIN/ROLLBACK in homologation. Source guards matched. Private report helper denied to authenticated, direct report INSERT revoked, ledger marker UPDATE denied, existing canonical writer integrated.
+- Synthetic Alfa/Beta only: four published classes with real matrix and turma guards, shared course rule plus two exact rules, five student staging rows through real execute_student_staging. Shared rule: two classes, three active enrolments; exact rule: one class, one active enrolment. Zero tuition unconfirmed produced one pending finding; confirmation and repeated reconciliation closed exactly one finding with actor/date and kept the historical row. Five valid, zero pending. Stale price, stale revision, replay of initial import, and Beta access denied. Billing fingerprint unchanged by reconciliation; all deferred constraints enforced. Result assist_fixture_rollback_passed.
+- Verified after rollback: zero synthetic students/batches, candidate functions/marker absent, original writer hash e5ea155927bc5fa2929ed99da2a9facf.
+- Connect original test_full_schema.sql executed on installed homologation schema with temporary fixture catalogue (20 production reference template definitions, 12 implemented; no student or communication data). Result connect_installed_schema_contract_passed. Catalogue was empty before and after rollback. This is a runtime test, not historical replay.
+- Diagnostics original super_admin_diagnostics_rpc_access.sql executed against installed functions; homologation lacks pg_cron, so temporary synthetic cron.job_run_details was created only within rollback. All existing denied roles and service role execution passed. Production read-only metadata confirms real pg_cron present and ACL fenced. Result diagnostics_installed_acl_with_synthetic_cron_passed.
+- Connect installed non-trigger PL/pgSQL lint: temporary plpgsql_check extension within rollback, 29 functions checked, 0 errors. No extension persisted. Trigger-specific lint and generated full-schema TypeScript artifact not claimed; existing web typecheck remains.
+- CI replaces replay only for the exact authorised PR/branch/base, with pinned candidate hashes, actual ACL/REST regression, existing Connect ledger/provisioning/concurrency checks and unchanged operational reporting/web jobs. Other PRs retain previous full-schema job. Hosted evidence must be repeated if a candidate blob changes.
+- Dedicated disposable PG17 fixture executes exact installed source definitions and reviewed forward report candidate; tests two genuine concurrent canonical calls, rollback of a failed replacement, history and ACL. This fixture deliberately stubs membership/session only and tests the reconciliation branch; actual identity import was exercised separately on hosted schema. CI result is pending until the new head completes.
+
+## Remaining release gates
+No durable migrations installed. Existing batches without the new verified report marker require reviewed adoption, not automatic replay; CRM unchanged. Real hosted signed JWT HTTP and browser visual/performance remain required. No production promotion from this evidence alone.
