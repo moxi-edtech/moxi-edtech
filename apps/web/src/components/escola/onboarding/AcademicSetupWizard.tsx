@@ -42,16 +42,20 @@ import { setupStepSummary,isAcademicFollowup } from "@/lib/setupStateContract";
 import {
   fetchCompleteFinanceiroPriceRows,
   fetchTuitionDuePolicy,
-  saveFinanceiroPriceRule,
 } from "@/lib/financeiroTabelasClient";
+import { ClassCapacityField } from "@/components/academico/ClassCapacityField";
+import { parseClassCapacity } from "@/lib/academico/class-capacity";
 import { validDueDay } from "@/lib/financeiro/tuition-due-policy";
 import {
   applyDueDayToScopes,
   buildDueImpact,
+  buildOnboardingFinancePayload,
   dueDayForScope,
   dueSelectionProblems,
   dueSelectionRecordableNow,
   dueSelectionSignature,
+  onboardingFinanceConfirmed,
+  onboardingFinanceErrorMessage,
   setScopeDueDay,
   type ExistingDueSnapshot,
   type OnboardingDueMode,
@@ -415,8 +419,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const [confirmedDueSignature, setConfirmedDueSignature] = useState<string | null>(null);
   const dueMode = dueSelection.mode;
   const existingCommonDay = existingDue.status === "loaded" ? existingDue.commonDay : null;
-  const [duePolicyError, setDuePolicyError] = useState<string | null>(null);
-  const [applyingDuePolicy, setApplyingDuePolicy] = useState(false);
+  // Capacidade explícita das novas turmas (#711): sugestão visível/editável,
+  // nunca default presumido. Vazio = por escolher, bloqueia concluir.
+  const [generationCapacity, setGenerationCapacity] = useState("");
+  const financeAttemptRef = useRef<{ signature: string; key: string } | null>(null);
   const [pricingRules, setPricingRules] = useState<PricingRule[]>([]);
 
   // --- STATES (STEP 3 & 5) ---
@@ -897,45 +903,6 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     return ok;
   };
 
-  const applyCommonDuePolicy = async (): Promise<void> => {
-    if (dueMode !== "common" || !validDueDay(dueSelection.commonDay)) return;
-    if (!escolaUuidResolved || !anoLetivoId) {
-      throw new Error("Não foi possível confirmar a escola e o ano lectivo para activar o vencimento comum.");
-    }
-    const policy = await fetchTuitionDuePolicy(escolaUuidResolved, anoLetivoId, anoLetivo);
-    if (!policy) throw new Error("Não foi possível confirmar a política de vencimento actual.");
-    if (policy.active && policy.commonDay === dueSelection.commonDay) return;
-    const rows = await fetchCompleteFinanceiroPriceRows<{ id: string; ano_letivo: number; updated_at?: string | null }>(
-      escolaUuidResolved,
-      anoLetivo,
-    );
-    const result = await saveFinanceiroPriceRule(escolaUuidResolved, "PATCH", {
-      collection_policy: true,
-      session_id: anoLetivoId,
-      ano_letivo: anoLetivo,
-      common_day: dueSelection.commonDay,
-      expected_day: policy.commonDay ?? null,
-      expected_rules: rows.map(({ id, updated_at }) => ({ id, updated_at: updated_at ?? null })),
-    });
-    if (result?.common_day !== dueSelection.commonDay) {
-      throw new Error("O vencimento comum não ficou confirmado. Tente novamente.");
-    }
-    setExistingDue((current) => current.status === "loaded" ? { ...current, commonDay: dueSelection.commonDay } : current);
-  };
-
-  const retryCommonDuePolicy = async () => {
-    setApplyingDuePolicy(true);
-    try {
-      await applyCommonDuePolicy();
-      setDuePolicyError(null);
-      success("Vencimento comum guardado.");
-    } catch (e: any) {
-      setDuePolicyError(e?.message || "Não foi possível activar o vencimento comum.");
-    } finally {
-      setApplyingDuePolicy(false);
-    }
-  };
-
   const handleGenerateTurmas = async () => {
     if (!isContextReady) return;
     if (sessionLoadedContext !== escolaContextId || sessionLoadError) { error("Carregue a sessão antes de finalizar."); return; }
@@ -945,20 +912,58 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     if (dueError) { error(dueError); setStep(4); return; }
     const recordable = dueSelectionRecordableNow(pricingRules, dueSelection, existingCommonDay);
     if (!recordable.recordable) { error(recordable.reason); setStep(4); return; }
+    const capacidadeMaxima = parseClassCapacity(generationCapacity);
+    if (capacidadeMaxima === null) { error("Indique a capacidade das novas turmas."); setStep(5); return; }
+    if (!escolaUuidResolved || !anoLetivoId) { error("Não foi possível confirmar a escola e o ano lectivo."); return; }
     if (!(await confirmDueReplacement())) return;
     setFinalizing(true);
     try {
+      // Expectativas CAS lidas imediatamente antes: política comum e regras
+      // existentes observadas. Sem leitura confirmada não se grava às cegas.
+      const policy = await fetchTuitionDuePolicy(escolaUuidResolved, anoLetivoId, anoLetivo);
+      if (!policy) throw new Error("Não foi possível confirmar a política de vencimento actual. Tente novamente.");
+      const rows = await fetchCompleteFinanceiroPriceRows<{ id: string; ano_letivo: number; updated_at?: string | null }>(
+        escolaUuidResolved,
+        anoLetivo,
+      );
+      // Uma chave por tentativa de conclusão com esta selecção: repetir o
+      // mesmo pedido devolve o mesmo resultado sem duplicar.
+      const signature = dueSelectionSignature(pricingRules, dueSelection) + "|" + capacidadeMaxima;
+      if (financeAttemptRef.current?.signature !== signature) {
+        financeAttemptRef.current = {
+          signature,
+          key: typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `onboarding-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        };
+      }
+      const finance = buildOnboardingFinancePayload({
+        idempotencyKey: financeAttemptRef.current.key,
+        anoLetivo,
+        sessionId: anoLetivoId,
+        prices: pricingRules.map(({ cursoNome, classeNome, valorMatricula, valorMensalidade }) => ({
+          cursoNome, classeNome, valorMatricula, valorMensalidade,
+        })),
+        scopes: pricingRules,
+        selection: dueSelection,
+        expectedCommonDay: policy.active ? policy.commonDay : null,
+        expectedRules: rows.map(({ id, updated_at }) => ({ id, updated_at: updated_at ?? null })),
+      });
+      // Um único pedido atómico (#711): preços + vencimento + capacidade.
+      // Sem segunda chamada de activação do vencimento comum.
       const response = await fetch(`/api/escolas/${escolaContextId}/onboarding/core/finalize`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo: "academico",
+          sessionId: anoLetivoId,
           iban,
           valorMatricula,
           valorMensalidade,
-          diaVencimento: recordable.finalizeDay,
+          ...(recordable.finalizeDay !== null ? { diaVencimento: recordable.finalizeDay } : {}),
           anoLetivo,
+          capacidadeMaxima,
+          finance,
           schoolName: schoolDisplayName,
-          pricingRules,
           turnos,
           matrix,
           curriculumOverrides,
@@ -966,7 +971,12 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao finalizar o setup.");
+        throw new Error(onboardingFinanceErrorMessage(json?.code, json?.error || "Falha ao finalizar o setup."));
+      }
+      if (!onboardingFinanceConfirmed(json)) {
+        // Servidor sem o contrato atómico: não anunciar sucesso nem activar
+        // vencimento numa segunda chamada. Dependência: integração da #711.
+        throw new Error(onboardingFinanceErrorMessage("ONBOARDING_FINANCE_UNAVAILABLE"));
       }
       if (escolaContextId) {
         invalidateSetupStateCache(escolaContextId);
@@ -975,16 +985,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         invalidateSetupStateCache(escolaUuidResolved);
       }
       setFinalSummary((json?.summary as FinalizeSummary | null) ?? null);
-      try {
-        await applyCommonDuePolicy();
-        setDuePolicyError(null);
-        success("Setup concluído.");
-      } catch (e: any) {
-        // Prices are already saved with the chosen day copied per rule;
-        // never claim the common policy is active until it is confirmed.
-        setDuePolicyError(e?.message || "Não foi possível activar o vencimento comum.");
-        warning("Preços guardados; vencimento comum por activar.");
-      }
+      success("Setup concluído.");
       setShowFinalSuccess(true);
       if (escolaContextId) {
         await refreshSetupGuide(escolaContextId);
@@ -1289,21 +1290,6 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                     </p>
                   </div>
 
-                  {duePolicyError && (
-                    <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-                      <p className="font-bold">Preços guardados; vencimento comum por activar.</p>
-                      <p className="mt-1 text-xs leading-relaxed">{duePolicyError}</p>
-                      <button
-                        type="button"
-                        onClick={retryCommonDuePolicy}
-                        disabled={applyingDuePolicy}
-                        className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
-                      >
-                        {applyingDuePolicy ? "A activar…" : "Tentar novamente"}
-                      </button>
-                    </div>
-                  )}
-
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Currículo</p>
@@ -1460,6 +1446,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                         <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Total Turmas</span>
                       </div>
                     </div>
+                    <ClassCapacityField value={generationCapacity} onChange={setGenerationCapacity} disabled={finalizing} />
+                    <p className="text-xs text-muted-foreground">A lotação indicada aplica-se apenas às novas turmas dos cursos seleccionados. Turmas existentes mantêm a capacidade.</p>
                     <div className="pt-2 space-y-1.5">
                       <p><strong>Turnos Ativos:</strong> {Object.entries(turnos).filter(([_, active]) => active).map(([name]) => name).join(", ")}</p>
                       <p><strong>Exemplo de Nome:</strong> <code className="bg-muted border border-border/60 px-1 py-0.5 rounded text-[10.5px] font-mono text-foreground leading-normal">{sampleNomeTurma}</code></p>
@@ -1496,14 +1484,6 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                           </li>
                         ))}
                       </ul>
-                      {(() => {
-                        const recordable = dueSelectionRecordableNow(pricingRules, dueSelection, existingCommonDay);
-                        return recordable.recordable ? null : (
-                          <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-                            {recordable.reason}
-                          </p>
-                        );
-                      })()}
                       <p><strong>IBAN da Escola:</strong> {iban || <span className="text-amber-600 font-semibold italic">Não configurado</span>}</p>
                     </div>
                   </div>
@@ -1628,7 +1608,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               ) : null}
             </div>
           ) : (
-            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || sessionLoadedContext !== escolaContextId || sessionLoadError || (step === 1 && !Object.values(turnos).some(Boolean)) || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
+            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || sessionLoadedContext !== escolaContextId || sessionLoadError || (step === 1 && !Object.values(turnos).some(Boolean)) || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0) || (step === 5 && !showFinalSuccess && parseClassCapacity(generationCapacity) === null)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
               {applyingPreset || creatingSession || savingPreferences || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
               <ChevronRight className="h-4 w-4" />
             </button>

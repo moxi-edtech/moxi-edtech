@@ -1,23 +1,22 @@
 import { validDueDay } from "./tuition-due-policy";
 
 /**
- * Vencimento no onboarding: estado por âmbito, impacto e contrato esperado.
+ * Vencimento no onboarding: estado por âmbito, impacto e contrato atómico.
  *
  * Sem default silencioso: dia ausente é estado inválido visível, nunca um
  * dia assumido. Âmbito = combinação curso/classe das regras de preço que o
  * onboarding já define (`pricingRules`).
  *
- * CONTRATO TRANSACCIONAL ESPERADO (frente backend — ainda NÃO existe; a UI
- * não envia este payload enquanto o servidor o ignorar):
- * um único pedido grava preços + política de vencimento atomicamente.
- * Ver `buildOnboardingFinancePayload` e `OnboardingFinanceResult`.
- * Enquanto não existir: modo comum grava pelo finalize actual e activa a
- * política depois, com retry visível; vencimento próprio com dias distintos
- * por classe/curso (ou com política comum activa) fica definido e resumido,
- * mas a conclusão é bloqueada com explicação — nunca se anuncia gravado o
- * que o servidor não confirmou. O servidor ainda aplica um dia por omissão
- * quando o dia falta e o mesmo dia a todas as regras específicas; a UI nunca
- * envia dia ausente.
+ * CONTRATO ATÓMICO (#711, consumido tal como está): um único pedido ao
+ * finalize grava preços + vencimento (comum ou próprio por classe/curso,
+ * dias distintos incluídos) atomicamente, com chave de idempotência e
+ * expectativas CAS (`expected.common_day` + regras observadas). Não há
+ * segunda chamada de activação do vencimento comum. Sucesso só é
+ * anunciado quando a resposta confirma a parte financeira
+ * (`onboardingFinanceConfirmed`); se o servidor ainda não expuser o
+ * contrato (integração da #711 pendente), a UI detecta-o e bloqueia só
+ * esse caminho com explicação honesta — sem fallback silencioso e sem
+ * anunciar gravado o que não foi confirmado.
  */
 
 export type OnboardingDueMode = "common" | "specific";
@@ -119,36 +118,22 @@ export function specificDueDays(
 }
 
 /**
- * O que o contrato actual consegue gravar com verdade:
- * - comum: dia único nas regras + activação da política depois do finalize;
- * - próprio com um só dia e sem política comum activa: esse dia em cada regra;
- * - próprio com dias distintos, ou com política comum activa: ainda não.
+ * O contrato atómico grava comum e próprio (dias distintos incluídos),
+ * também substituindo política comum activa após confirmação de impacto.
+ * Só bloqueia selecção incompleta/inválida.
  */
 export function dueSelectionRecordableNow(
   scopes: readonly OnboardingDueScope[],
   selection: OnboardingDueSelection,
-  existingCommonDay: number | null,
-): { recordable: true; finalizeDay: number } | { recordable: false; reason: string } {
+  _existingCommonDay: number | null,
+): { recordable: true; finalizeDay: number | null } | { recordable: false; reason: string } {
   if (dueSelectionProblems(scopes, selection).length > 0) {
     return { recordable: false, reason: "Complete a escolha do vencimento antes de concluir." };
   }
-  if (selection.mode === "common") {
-    return { recordable: true, finalizeDay: selection.commonDay as number };
-  }
-  const distinct = specificDueDays(scopes, selection) ?? [];
-  if (existingCommonDay !== null) {
-    return {
-      recordable: false,
-      reason: `Esta escola já tem vencimento comum no dia ${existingCommonDay}. Para usar vencimento próprio por classe ou curso, desactive primeiro o vencimento comum em Taxas e propinas e volte a esta configuração. As suas escolhas ficam guardadas nesta sessão.`,
-    };
-  }
-  if (distinct.length !== 1) {
-    return {
-      recordable: false,
-      reason: "Ainda não é possível gravar dias de vencimento diferentes por classe ou curso nesta configuração inicial. As suas escolhas ficam guardadas nesta sessão: escolha vencimento comum para concluir agora, ou conclua com um único dia e ajuste depois cada classe ou curso em Taxas e propinas.",
-    };
-  }
-  return { recordable: true, finalizeDay: distinct[0] };
+  return {
+    recordable: true,
+    finalizeDay: selection.mode === "common" ? (selection.commonDay as number) : null,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -232,7 +217,7 @@ export function dueSelectionSignature(
 }
 
 /* ------------------------------------------------------------------ */
-/* Contrato transaccional esperado (backend; ainda não enviado)        */
+/* Contrato atómico do finalize (#711; enviado num único pedido)      */
 /* ------------------------------------------------------------------ */
 
 export interface OnboardingFinancePriceRule {
@@ -243,7 +228,7 @@ export interface OnboardingFinancePriceRule {
 }
 
 /**
- * Payload único esperado: preços + modo + dia por âmbito + expectativas de
+ * Payload único: preços + modo + dia por âmbito + expectativas de
  * concorrência que a UI consegue fornecer + chave de idempotência gerada
  * pela UI (uma por tentativa de conclusão; repetir com a mesma chave tem de
  * devolver o mesmo resultado sem duplicar). O servidor valida dia 1–28 por
@@ -325,4 +310,32 @@ export function buildOnboardingFinancePayload(input: {
       rules: input.expectedRules.map((rule) => ({ ...rule })),
     },
   };
+}
+
+/**
+ * Sucesso financeiro só com confirmação atómica do servidor. Uma resposta
+ * sem confirmação financeira (servidor anterior ao contrato da #711) não
+ * é sucesso: a UI bloqueia esse caminho e regista a dependência.
+ */
+export function onboardingFinanceConfirmed(json: unknown): boolean {
+  if (!json || typeof json !== "object") return false;
+  const body = json as { ok?: unknown; finance?: { ok?: unknown }; summary?: { finance?: { ok?: unknown } } };
+  return body.ok === true && (body.finance?.ok === true || body.summary?.finance?.ok === true);
+}
+
+/** Mensagens honestas por código do contrato; nunca sucesso fingido. */
+export function onboardingFinanceErrorMessage(code: string | null | undefined, fallback?: string): string {
+  switch (code) {
+    case "ONBOARDING_FINANCE_UNAVAILABLE":
+    case "ONBOARDING_FINANCE_CONFIRM_REQUIRED":
+      return "A gravação atómica de preços e vencimento ainda não está disponível neste servidor. Nada foi anunciado como gravado; tente novamente após a actualização.";
+    case "TUITION_DUE_STALE":
+      return "Os preços ou o vencimento mudaram entretanto. Actualize, reveja o impacto e confirme novamente.";
+    case "TUITION_DUE_CONCURRENT_CHANGE":
+      return "Outra alteração financeira está em curso. Tente novamente daqui a pouco.";
+    case "ONBOARDING_GENERAL_DUE_REQUIRED":
+      return "Seleccione o vencimento geral da escola antes de concluir.";
+    default:
+      return fallback?.trim() ? fallback : "Não foi possível concluir a configuração financeira.";
+  }
 }

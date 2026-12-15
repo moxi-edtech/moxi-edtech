@@ -9,6 +9,8 @@ import {
   dueSelectionRecordableNow,
   dueSelectionSignature,
   emptyDueSelection,
+  onboardingFinanceConfirmed,
+  onboardingFinanceErrorMessage,
   setScopeDueDay,
 } from "../../src/lib/financeiro/onboarding-due";
 
@@ -108,26 +110,43 @@ test("unavailable existing data is honest and confirmation is signature-bound", 
   );
 });
 
-test("specific days are defined fully but only recorded when the contract is truthful", () => {
+test("specific distinct days now conclude through the atomic contract", () => {
   const distinct = {
     mode: "specific" as const, commonDay: null,
     specificDays: { [scopes[0].id]: 5, [scopes[1].id]: 15 },
   };
-  const blocked = dueSelectionRecordableNow(scopes, distinct, null);
-  assert.equal(blocked.recordable, false);
-  if (!blocked.recordable) assert.match(blocked.reason, /Ainda não é possível gravar dias/);
+  assert.deepEqual(dueSelectionRecordableNow(scopes, distinct, null), {
+    recordable: true, finalizeDay: null,
+  });
+  // Replacing an active common policy is allowed after impact confirmation.
+  assert.equal(dueSelectionRecordableNow(scopes, distinct, 5).recordable, true);
   const uniform = { ...distinct, specificDays: { [scopes[0].id]: 15, [scopes[1].id]: 15 } };
   assert.deepEqual(dueSelectionRecordableNow(scopes, uniform, null), {
-    recordable: true, finalizeDay: 15,
+    recordable: true, finalizeDay: null,
   });
-  assert.equal(dueSelectionRecordableNow(scopes, uniform, 5).recordable, false);
   assert.deepEqual(
     dueSelectionRecordableNow(scopes, { mode: "common", commonDay: 5, specificDays: {} }, 10),
     { recordable: true, finalizeDay: 5 },
   );
-  // The unknown transactional fields are never sent to today's finalize.
-  assert.doesNotMatch(wizard(), /buildOnboardingFinancePayload\(/);
-  assert.doesNotMatch(wizard(), /idempotency_key/);
+  assert.equal(
+    dueSelectionRecordableNow(scopes, { mode: null, commonDay: null, specificDays: {} }, null).recordable,
+    false,
+  );
+  // The atomic payload is what the wizard sends, in one finalize call.
+  assert.match(wizard(), /buildOnboardingFinancePayload\(/);
+  assert.match(wizard(), /finance,/);
+  assert.doesNotMatch(wizard(), /pricingRules,\s*\n\s*turnos,/);
+});
+
+test("finance success requires atomic confirmation; unavailable contract blocks honestly", () => {
+  assert.equal(onboardingFinanceConfirmed({ ok: true, finance: { ok: true } }), true);
+  assert.equal(onboardingFinanceConfirmed({ ok: true, summary: { finance: { ok: true } } }), true);
+  assert.equal(onboardingFinanceConfirmed({ ok: true, summary: {} }), false);
+  assert.equal(onboardingFinanceConfirmed({ ok: false, finance: { ok: true } }), false);
+  assert.equal(onboardingFinanceConfirmed(null), false);
+  assert.match(onboardingFinanceErrorMessage("ONBOARDING_FINANCE_UNAVAILABLE"), /ainda não está disponível/);
+  assert.match(onboardingFinanceErrorMessage("TUITION_DUE_STALE"), /mudaram/);
+  assert.match(wizard(), /onboardingFinanceConfirmed\(json\)/);
 });
 
 test("transactional payload builder covers common, specific, CAS and idempotency", () => {
@@ -207,20 +226,36 @@ test("onboarding never promises automatic invoice generation", () => {
   assert.match(financial(), /quando as mensalidades forem geradas no Financeiro/);
 });
 
-test("common due policy is only activated after finalize, with CAS snapshot", () => {
+test("single atomic finalize: no second common-due activation call", () => {
   const source = wizard();
-  assert.match(source, /collection_policy: true/);
-  assert.match(source, /expected_rules: rows\.map/);
-  assert.match(source, /fetchCompleteFinanceiroPriceRows/);
+  assert.doesNotMatch(source, /applyCommonDuePolicy/);
+  assert.doesNotMatch(source, /collection_policy: true/);
+  assert.doesNotMatch(source, /saveFinanceiroPriceRule/);
+  assert.doesNotMatch(source, /Preços guardados; vencimento comum por activar/);
+  // CAS snapshot is read before the single finalize and sent as expected.
   assert.match(source, /fetchTuitionDuePolicy/);
-  assert.match(source, /result\?\.common_day !== dueSelection\.commonDay/);
-  assert.match(source, /Preços guardados; vencimento comum por activar/);
-  assert.match(source, /Tentar novamente/);
-  assert.match(source, /diaVencimento: recordable\.finalizeDay/);
+  assert.match(source, /fetchCompleteFinanceiroPriceRows/);
+  assert.match(source, /expectedCommonDay: policy\.active \? policy\.commonDay : null/);
+  assert.match(source, /expectedRules: rows\.map/);
   const generate = source.slice(source.indexOf("const handleGenerateTurmas"));
-  const finalizeAt = generate.indexOf("onboarding/core/finalize");
-  const policyAt = generate.indexOf("await applyCommonDuePolicy()");
-  assert.ok(finalizeAt > -1 && policyAt > finalizeAt);
+  assert.equal(generate.split("onboarding/core/finalize").length - 1, 1);
+  assert.ok(generate.indexOf("buildOnboardingFinancePayload") < generate.indexOf("onboarding/core/finalize"));
+  assert.ok(generate.indexOf("onboardingFinanceConfirmed(json)") > generate.indexOf("onboarding/core/finalize"));
+});
+
+test("class capacity is explicit: suggested 70 visible, never presumed", () => {
+  const source = wizard();
+  assert.match(source, /ClassCapacityField value=\{generationCapacity\}/);
+  assert.match(source, /useState\(""\)/);
+  assert.match(source, /parseClassCapacity\(generationCapacity\)/);
+  assert.match(source, /capacidadeMaxima,/);
+  const field = read("components/academico/ClassCapacityField.tsx");
+  assert.match(field, /SUGGESTED_CLASS_CAPACITY/);
+  assert.match(field, /Usar \{SUGGESTED_CLASS_CAPACITY\}/);
+  assert.match(field, /min-h-11/);
+  const capacity = read("lib/academico/class-capacity.ts");
+  assert.match(capacity, /SUGGESTED_CLASS_CAPACITY = 70/);
+  assert.match(capacity, />=1&&n<=80/);
 });
 
 test("dead price clients are absent and the old route stays a redirect", () => {
