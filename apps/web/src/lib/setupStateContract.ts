@@ -340,3 +340,15 @@ export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[]
   const academic=sortSetupBlockers(mergeSetupBlockers(findings.filter(isAcademicFollowup),readiness?.ok===true?readiness.resolution?.academic_followups??[]:[])).map(schoolFacingBlocker);
   return { pending, advisory: findings.filter(item=>isSetupAdvisory(item)&&!isAcademicFollowup(item)), academic };
 }
+
+/** Read the canonical tuition/vencimento summary, never infer missing prices from other fees. */
+export function operationalTuitionPendingCount(readiness: unknown, escolaId: string, year: number | null): number | null {
+  if (!readiness || typeof readiness !== "object" || year === null) return null;
+  const r = readiness as OperationalReadiness & { escola_id?: string };
+  if (r.ok !== true || r.escola_id !== escolaId || r.ano_letivo !== year) return null;
+  const missing = r.metrics?.ofertas_sem_preco;
+  const review = r.metrics?.ofertas_preco_zero_revisao;
+  if (typeof missing !== "number" || !Number.isSafeInteger(missing) || missing < 0 ||
+      typeof review !== "number" || !Number.isSafeInteger(review) || review < 0 || !Number.isSafeInteger(missing + review)) return null;
+  return missing + review;
+}
