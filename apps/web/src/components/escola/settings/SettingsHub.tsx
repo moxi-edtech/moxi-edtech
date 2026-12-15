@@ -21,11 +21,14 @@ import {
   type ConfigModuleArea,
 } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
+import type { ModulePendencyState } from "@/lib/config/hubStateConsolidation";
 import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
   escolaId: string;
   onOpenWizard: () => void;
+  /** Canonical pendency state per module, same snapshot as Estado da escola. */
+  moduleStates?: Record<string, ModulePendencyState>;
 }
 
 type QuickCard = {
@@ -62,7 +65,7 @@ function matchesQuery(module: { label: string; description: string }, query: str
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps) {
+export default function SettingsHub({ escolaId, onOpenWizard, moduleStates }: SettingsHubProps) {
   const escolaParam = escolaId;
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
@@ -102,7 +105,8 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
   ];
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredModules = configModules.filter((module) => matchesQuery(module, normalizedQuery));
+  const filteredModules = configModules.filter((module) =>
+    matchesQuery({ ...module, description: `${module.description} ${moduleStates?.[module.id]?.label ?? ""}` }, normalizedQuery));
   const sandboxModule = CONFIG_MODULES.find((module) => module.id === "sandbox");
   const showSandbox = Boolean(sandboxModule && matchesQuery(sandboxModule, normalizedQuery));
   const moduleGroups = MODULE_GROUP_ORDER.map((key) => ({
@@ -204,6 +208,17 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
                       <div>
                         <span className="text-sm font-semibold text-foreground">{item.label}</span>
                         <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+                        {moduleStates?.[item.id] && moduleStates[item.id].status !== "sem-diagnostico" && (
+                          <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            moduleStates[item.id].status === "pendente"
+                              ? "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
+                              : moduleStates[item.id].status === "pronta"
+                                ? "bg-emerald/10 text-foreground"
+                                : "bg-muted text-muted-foreground"
+                          }`}>
+                            {moduleStates[item.id].label}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
