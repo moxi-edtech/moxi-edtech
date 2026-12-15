@@ -39,20 +39,24 @@ REVOKE ALL ON FUNCTION klasse_private.school_tuition_readiness_rows(uuid,integer
 -- Move the classification out of the existing core while preserving its exact
 -- aggregate and snapshot payload. Hash guard above prevents patching unknown code.
 DO $patch$
-DECLARE d text; a integer; b integer; old_cte text;
+DECLARE d text; a integer; b integer; z integer; old_cte text; select_part text;
 BEGIN
   SELECT pg_get_functiondef(oid) INTO STRICT d FROM pg_proc
     WHERE oid='klasse_private.school_operational_readiness_core(uuid,integer,boolean)'::regprocedure;
-  a:=strpos(d,'    WITH offers AS (');
+  a:=strpos(d,'-- Resolve price once per distinct offer');
+  IF a=0 THEN RAISE EXCEPTION 'TUITION_READINESS_ANCHOR_NOT_FOUND'; END IF;
+  a:=a+strpos(substring(d from a),'    WITH offers AS (')-1;
   b:=strpos(d,'    SELECT count(*) FILTER (WHERE reason=''preco'')');
   IF a=0 OR b<=a THEN RAISE EXCEPTION 'TUITION_READINESS_BLOCK_NOT_FOUND'; END IF;
   old_cte:=substring(d from a for b-a);
-  IF strpos(old_cte,'financeiro_resolver_preco_v1')=0 OR strpos(old_cte,'classified AS')=0 THEN
+  IF strpos(old_cte,'financeiro_resolver_preco_v1')=0 OR strpos(old_cte,'classified AS')=0 OR strpos(old_cte,';')>0 THEN
     RAISE EXCEPTION 'TUITION_READINESS_BLOCK_DRIFT';
   END IF;
-  d:=replace(d,old_cte,'');
-  IF strpos(d,'FROM classified r')=0 THEN RAISE EXCEPTION 'TUITION_READINESS_FROM_DRIFT'; END IF;
-  d:=replace(d,'FROM classified r','FROM klasse_private.school_tuition_readiness_rows(p_escola_id,v_ano_letivo) r');
+  z:=strpos(substring(d from b),';');
+  IF z=0 THEN RAISE EXCEPTION 'TUITION_READINESS_SELECT_END_NOT_FOUND'; END IF;
+  select_part:=substring(d from b for z);
+  IF strpos(select_part,'FROM classified r')=0 THEN RAISE EXCEPTION 'TUITION_READINESS_FROM_DRIFT'; END IF;
+  d:=substring(d from 1 for a-1)||replace(select_part,'FROM classified r','FROM klasse_private.school_tuition_readiness_rows(p_escola_id,v_ano_letivo) r')||substring(d from b+z);
   EXECUTE d;
 END $patch$;
 
@@ -68,7 +72,7 @@ BEGIN
   IF p_escola_id IS NULL OR auth.uid() IS NULL
     OR NOT coalesce(public.klasse_auth_session_live(),false)
     OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
-    OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','financeiro']),false)
+    OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','financeiro','secretaria','diretor']),false)
     OR coalesce(klasse_private.pedagogical_domain_restricted(p_escola_id),false)
   THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
   SELECT a.ano INTO y FROM public.anos_letivos a WHERE a.escola_id=p_escola_id
