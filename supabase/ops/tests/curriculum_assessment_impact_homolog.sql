@@ -34,7 +34,9 @@ DO $verify$ DECLARE f jsonb:=current_setting('domino.fixture')::jsonb; s uuid:=(
 SELECT array_agg(a.id) INTO before_ids FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.escola_id=s AND td.turma_id=t;
 p:=internal.curriculum_assessment_impact_v1(s,c,y,v,cl);
 IF (p->>'assessments_created')::int<>2 OR p IS DISTINCT FROM internal.curriculum_assessment_impact_v1(s,c,y,v,cl) THEN RAISE EXCEPTION 'IMPACT_NOT_EXACT %',p; END IF;
-SELECT * INTO STRICT r FROM public.curriculo_publish_atomic_v2(s,c,y,v,false,cl);
+BEGIN PERFORM public.curriculo_publish_reviewed_v1(s,c,y,v,cl,repeat('0',32)); RAISE EXCEPTION 'STALE_DIGEST_ACCEPTED'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+IF public.curriculum_assessment_preview_v1(s,c,y,v,cl) IS DISTINCT FROM p THEN RAISE EXCEPTION 'STALE_REQUEST_MUTATED_STATE'; END IF;
+SELECT * INTO STRICT r FROM public.curriculo_publish_reviewed_v1(s,c,y,v,cl,p->>'digest');
 IF NOT r.ok OR (r.sync_summary->>'assessments_created')::int<>2 THEN RAISE EXCEPTION 'WRITER_MISMATCH %',r; END IF;
 SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.turma_id,q.disciplina_id,q.trimestre,q.tipo,q.periodo_letivo_id),'[]'::jsonb) INTO actual FROM (
 SELECT t.id turma_id,t.nome turma_nome,cm.disciplina_id,dc.nome disciplina_nome,a.periodo_letivo_id,a.trimestre,a.tipo,a.nota_max,a.peso
