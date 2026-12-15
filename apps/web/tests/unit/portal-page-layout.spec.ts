@@ -144,7 +144,9 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
     "app/escola/[id]/(portal)/admin/ai/KlasseAiCockpitClient.tsx",
     "app/escola/[id]/(portal)/admin/ai/actions/AiActionsCenterClient.tsx",
     "app/escola/[id]/(portal)/admin/operacoes-academicas/wizard/page.tsx",
-    "app/escola/[id]/(portal)/admin/configuracoes/avaliacao-frequencia/page.tsx",
+    // avaliacao-frequencia is a legacy redirect stub to configuracoes/avaliacao
+    // (no rendered page, so no page inset); the redirect is guarded by
+    // configuration-coverage.spec.ts.
     "components/secretaria/DocumentosOficiaisBatchClient.tsx",
     "components/secretaria/OcupacaoClient.tsx",
     "components/secretaria/ProfessoresListClient.tsx",
