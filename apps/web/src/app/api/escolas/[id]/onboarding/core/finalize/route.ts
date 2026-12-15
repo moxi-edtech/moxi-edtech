@@ -316,6 +316,7 @@ export async function POST(
       classeNome: z.string().trim().min(1),
       valorMatricula: z.number().min(0),
       valorMensalidade: z.number().min(0),
+      diaVencimento: z.number().int().min(1).max(28).optional(),
     })
 
     const MatrixRowSchema = z.object({
@@ -345,7 +346,10 @@ export async function POST(
       iban: z.string().optional(),
       valorMatricula: z.number().min(0).optional(),
       valorMensalidade: z.number().min(0).optional(),
-      diaVencimento: z.number().int().min(1).max(31).optional(),
+      diaVencimento: z.number().int().min(1).max(28).optional(),
+      dueMode: z.enum(["common","specific"]).optional(),
+      expectedDueDay: z.number().int().min(1).max(28).nullable().optional(),
+      expectedPriceRules: z.array(z.object({id:z.string().uuid(),updated_at:z.string().refine(v=>Number.isFinite(Date.parse(v))).nullable()}).strict()).max(50000).optional(),
       anoLetivo: z.number().int().min(2020).max(2050).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
       matrix: z.array(MatrixRowSchema).optional(),
@@ -379,6 +383,9 @@ export async function POST(
       valorMatricula,
       valorMensalidade,
       diaVencimento,
+      dueMode,
+      expectedDueDay,
+      expectedPriceRules,
       anoLetivo,
       pricingRules,
       matrix,
@@ -392,6 +399,14 @@ export async function POST(
       staffEmail,
     } = payload;
     if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
+    // Rollout compatibility: old clients may send an explicit day only;
+    // new clients must include the reviewed version of the annual catalogue.
+    if (tipo === 'academico' && diaVencimento === undefined)
+      return NextResponse.json({ok:false,error:'Seleccione o dia de vencimento.'},{status:422})
+    if (tipo === 'academico' && ((dueMode && (expectedDueDay === undefined || !expectedPriceRules || (dueMode==='specific' && expectedDueDay!==null))) ||
+      (!dueMode && (expectedDueDay!==undefined || expectedPriceRules!==undefined)) ||
+      (pricingRules??[]).some(rule=>rule.diaVencimento!==undefined && (dueMode!=='specific' && rule.diaVencimento!==diaVencimento))))
+      return NextResponse.json({ok:false,error:'Confirme o modo de vencimento e reveja os preços do ano lectivo.'},{status:422})
     const anoParaSetup = anoLetivo || new Date().getFullYear()
     const normalizedPricingRules = (pricingRules ?? [])
       .map((rule) => ({
@@ -399,6 +414,7 @@ export async function POST(
         classeNome: rule.classeNome.trim(),
         valorMatricula: Number(rule.valorMatricula ?? 0),
         valorMensalidade: Number(rule.valorMensalidade ?? 0),
+        diaVencimento: rule.diaVencimento,
       }))
       .filter((rule) => rule.cursoNome && rule.classeNome)
     const normalizedMatrix = (matrix ?? [])
@@ -715,7 +731,7 @@ export async function POST(
         }
       }
 
-      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number}> = []
+      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number; dia_vencimento: number}> = []
       if (normalizedPricingRules.length > 0) {
         if (normalizedMatrix.length === 0) {
           throw new Error('Defina a matriz académica antes de gravar preços por curso e classe.')
@@ -748,7 +764,7 @@ export async function POST(
             ano_letivo: anoParaSetup,
             curso_id: cursoId,
             classe_id: classeId,
-            dia_vencimento: diaVencimento || 10,
+            dia_vencimento: rule.diaVencimento ?? diaVencimento!,
             valor_matricula: rule.valorMatricula,
             valor_mensalidade: rule.valorMensalidade,
             multa_atraso_percentual: 0,
@@ -831,12 +847,17 @@ export async function POST(
       }
       const { data: committed, error: commitError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', {
         ...finalizeArgs, p_action:'commit', p_plan:[...completionPlan.values()],
-        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:diaVencimento??null,prices:pricingRows},
+        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:diaVencimento??null,prices:dueMode?{due_mode:dueMode,expected_day:expectedDueDay,expected_rules:expectedPriceRules,rules:pricingRows}:pricingRows},
         p_summary:finalizeSummary,
       })
       if (commitError || committed?.ok !== true || committed?.completed !== true) {
         console.error('Onboarding commit failed:', commitError)
         const errors: Record<string,string> = {
+          ONBOARDING_DUE_CHOICE_REQUIRED:'Seleccione e confirme o vencimento antes de finalizar.',
+          TUITION_DUE_STALE:'O preçário mudou. Actualize e reveja os vencimentos antes de finalizar.',
+          TUITION_DUE_COMMON_ACTIVE:'Já existe vencimento comum. Reveja a configuração antes de finalizar.',
+          TUITION_DUE_CONCURRENT_CHANGE:'O preçário está a ser alterado. Actualize e tente novamente.',
+          INVALID_PRICING:'Reveja os preços e os vencimentos antes de finalizar.',
           PRICING_RECONCILIATION_REQUIRED:'Existem preços gerais duplicados. Reveja os preços antes de finalizar.',
           ONBOARDING_PREFERENCES_MISSING:'Guarde primeiro as regras de avaliação e frequência.',
           ONBOARDING_CALENDAR_MISSING:'Confirme o calendário lectivo antes de finalizar.',
