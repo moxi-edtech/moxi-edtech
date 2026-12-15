@@ -103,7 +103,7 @@ function ConfiguracoesScope({ params }: Props) {
     readOnly,
   });
   const moduleStates = deriveModulePendencyStates(presentation);
-  const queueCodes = host?.available && !readOnly ? contextualQueueCodes(data) : [];
+  const queueCodes = host?.available && !readOnly ? contextualQueueCodes(data ?? undefined) : [];
   const nextActionWizardStep = mapSetupActionKeyToWizardStep(data?.next_action?.key);
   const suggestedWizardStep =
     Number.isFinite(requestedStep) && requestedStep >= 1 && requestedStep <= 5
