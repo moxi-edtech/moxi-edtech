@@ -14,6 +14,7 @@ import {
   operationalAreaStates,
   setupBlockerOwner,
   setupStepSummary,
+  feeConfigurationReviews, operationalFeeConfiguration, type OperationalFeeConfiguration,
 } from "@/lib/setupStateContract";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
@@ -22,6 +23,9 @@ import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIc
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 import { contextualQueueCodes, contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
 import { ContextualResolution } from "@/components/escola/settings/ContextualResolution";
+import { AssistPopover } from "@/components/assist/AssistExperience";
+import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
+import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
@@ -51,6 +55,25 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
   const [error, setError] = useState<"auth" | "load" | null>(null);
   const revision = useSyncExternalStore(subscribeSetupStateRevision, getSetupStateRevision, () => 0);
   const host = useOperationalResolution();
+  const [feeFacts,setFeeFacts]=useState<OperationalFeeConfiguration|null>(null);
+  const [feeState,setFeeState]=useState<"idle"|"loading"|"ready"|"unavailable"|"denied">("idle");
+  const [feePopoverDirty,setFeePopoverDirty]=useState(false);
+  const feeSchool=state?.escola_id,feeYear=state?.ano_letivo,feeSession=state?.ano_letivo_id,feeActive=state?.ano_letivo_ativo===true;
+  useEffect(()=>{
+    setFeeFacts(null);setFeeState("idle");
+    if(!feeSchool||!feeSession||feeYear==null||!feeActive)return;
+    const controller=new AbortController();
+    setFeeState("loading");
+    const query=new URLSearchParams({escola_id:feeSchool,session_id:feeSession,ano_letivo:String(feeYear),fee_review:"1"});
+    fetch("/api/financeiro/tabelas?"+query,{cache:"no-store",signal:controller.signal}).then(async response=>{
+      const body=await response.json().catch(()=>null);
+      if(controller.signal.aborted)return;
+      if(response.status===403){setFeeState("denied");return;}
+      const facts=response.ok?operationalFeeConfiguration(body,feeSchool,feeYear):null;
+      setFeeFacts(facts);setFeeState(facts?"ready":"unavailable");
+    }).catch(()=>{if(!controller.signal.aborted)setFeeState("unavailable");});
+    return ()=>controller.abort();
+  },[feeSchool,feeSession,feeYear,feeActive,revision]);
   const closeGuardRef=useRef<(()=>boolean)|null>(null);
   const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string; year?: number | null } | null>(null);
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
@@ -97,6 +120,7 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
   const readOnly = state?.ano_letivo_id != null && state.ano_letivo_ativo !== true;
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const queueCodes=host?.available?contextualQueueCodes(state??undefined):[];
+  const feeReviews=feeState==="ready"?feeConfigurationReviews(feeFacts):[];
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
   const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
@@ -189,7 +213,15 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
           {!readOnly&&state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
           {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
         </section>}
-        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul></details>}
+        {(advisory.length>0||feeReviews.length>0||feeState==="unavailable")&&<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões do Assist ({advisory.length+feeReviews.length})</summary><ul className="mt-3 divide-y divide-border">
+          {advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}
+          {feeReviews.map(review=>{const policy=feeResolutionPolicy(review,feeFacts,host?.canInlineForYear(feeSession)===true);
+            const query=new URLSearchParams({view:review.view});if(feeSession)query.set("ano_letivo_id",feeSession);
+            return <li key={review.code} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{review.title}</p><p className="text-sm text-muted-foreground">{review.detail}</p></div>
+              {policy.renderer==="service-price"&&feeSchool&&feeSession?<AssistPopover label="Definir taxa geral" autoFocusFirst onBeforeClose={()=>!feePopoverDirty}><InlineServicePriceResolution school={feeSchool} yearId={feeSession} expected={policy.expectedValue} onDirtyChange={setFeePopoverDirty} onSaved={refresh}/></AssistPopover>:<Link href={href("/financeiro/tabelas-mensalidade?"+query.toString())} className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium">{policy.actionLabel}</Link>}</li>;
+          })}
+          {feeState==="unavailable"&&<li className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">Taxas por verificar <button type="button" className="min-h-11 rounded-xl border border-border px-3" onClick={refresh}>Tentar novamente</button></li>}
+        </ul></details>}
         <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {
             const Icon = CONFIG_MODULE_ICONS[mod.icon];

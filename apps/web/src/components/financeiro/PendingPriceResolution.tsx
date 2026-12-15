@@ -5,7 +5,7 @@ import { Check, Pencil } from "lucide-react";
 import { PriceRuleFields } from "./PriceRuleFields";
 import { getSetupStateAuthEpoch, getSetupStateRevision } from "@/lib/setupStateClient";
 import type { PriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
-import { saveFinanceiroPriceRule, fetchFinanceiroRuleImpact, fetchFinanceiroNewRuleImpact } from "@/lib/financeiroTabelasClient";
+import { saveFinanceiroPriceRule, fetchFinanceiroRuleImpact, fetchFinanceiroNewRuleImpact, fetchTuitionDuePolicy } from "@/lib/financeiroTabelasClient";
 import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview } from "@/lib/financeiro/pending-price-resolution";
 import { classCourseLabel, pendingClassScope, type SetupPriceTarget, type SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { PriceRuleValues } from "@/lib/financeiro/price-rule-form";
@@ -30,7 +30,7 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const saving = useRef(false);
-  const [impact,setImpact]=useState<{key:string;scopeKey:string;epoch:number;revision:number;status:"loading"|"unavailable"|"ready";value?:PriceRuleImpact}|null>(null);
+  const [impact,setImpact]=useState<{key:string;scopeKey:string;epoch:number;revision:number;status:"loading"|"unavailable"|"ready";value?:PriceRuleImpact;commonDay?:number|null}|null>(null);
   const impactRequest=useRef(0);
   useEffect(()=>()=>{impactRequest.current++;},[]);
   useEffect(() => {
@@ -59,8 +59,12 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     const request=target.rule
       ?fetchFinanceiroRuleImpact({...scope,ruleId:target.rule.id},target.rule.updated_at)
       :fetchFinanceiroNewRuleImpact({...scope,cursoId:target.curso_id??null,classeId:target.classe_id??null});
-    void request.then(value=>{
-      if(token===impactRequest.current&&epoch===getSetupStateAuthEpoch())setImpact(value?{...state,status:"ready",value}:{...state,status:"unavailable"});
+    void Promise.all([request,fetchTuitionDuePolicy(escolaId,snapshot.session_id,year)]).then(([value,policy])=>{
+      if(token===impactRequest.current&&epoch===getSetupStateAuthEpoch()&&revision===getSetupStateRevision()){
+        if(!value||!policy||!policy.active){setImpact({...state,status:"unavailable"});return;}
+        setImpact({...state,status:"ready",value,commonDay:policy.commonDay});
+        if(policy.commonDay!==null)setEdit(old=>old?.key===key?{...old,values:{...old.values,dia:String(policy.commonDay)}}:old);
+      }
     }).catch(()=>{if(token===impactRequest.current&&epoch===getSetupStateAuthEpoch())setImpact({...state,status:"unavailable"});});
   };
   const open = (key: string,target: SetupPriceTarget,confirmFree = false) => {
@@ -105,7 +109,8 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
           ]}/>
         </div>
         {edit?.key === key ? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save(target);}}>
-          {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
+          {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target).filter(field=>field!=="dia"||impact?.commonDay==null)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
+          {impactReady(key,target)&&impact?.commonDay!=null&&!edit.confirmFree&&<p className="text-sm text-muted-foreground">Vencimento comum: dia {impact.commonDay}.</p>}
           {shared && <p className="text-sm text-muted-foreground">Esta regra também pode ser utilizada por classes sem pendências. A alteração não se limita à lista acima.</p>}
           {preview&&<AssistImpactPreview impact={{scope:preview.scope,changes:preview.changes,pendingLabels:preview.pendingLabels}}/>}
           {impact?.key===key&&impact.status==="loading"&&<p role="status" className="text-sm text-muted-foreground">A verificar as classes abrangidas…</p>}

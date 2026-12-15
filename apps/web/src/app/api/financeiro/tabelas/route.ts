@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import { parseTuitionDuePolicy } from "@/lib/financeiro/tuition-due-policy";
+import { operationalFeeConfiguration } from "@/lib/setupStateContract";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
@@ -56,6 +59,25 @@ export async function GET(req: Request) {
       metaEscolaId ? String(metaEscolaId) : null
     );
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
+
+    const collection=url.searchParams.get("collection_policy");
+    const feeReview=url.searchParams.get("fee_review");
+    if(collection!==null||feeReview!==null){
+      const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+      const session=url.searchParams.get("session_id");
+      if(escolaParam!==escolaId||!z.string().uuid().safeParse(session).success||!anoParam||String(anoLetivo)!==anoParam||
+        (collection!==null&&collection!=="1")||(feeReview!==null&&feeReview!=="1")||(collection!==null&&feeReview!==null))
+        return reply({ok:false,error:"Contexto inválido."},400);
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro","secretaria","diretor"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const {data,error}=await (s as any).rpc("get_school_tuition_due_policy",{p_school:escolaId,p_session:session,p_year:anoLetivo});
+      const policy=parseTuitionDuePolicy(data,escolaId,session!,anoLetivo);
+      if(error||!policy)return reply({ok:false,error:"Não foi possível consultar o vencimento."},error?.code==="42501"?403:error?.code==="22023"?400:503);
+      if(collection==="1")return reply(data);
+      const tuition=await (s as any).rpc("get_school_tuition_readiness",{p_escola_id:escolaId,p_ano_letivo:anoLetivo});
+      if(tuition.error||!operationalFeeConfiguration(tuition.data,escolaId,anoLetivo))return reply({ok:false,error:"Não foi possível verificar as taxas."},tuition.error?.code==="42501"?403:503);
+      return reply(tuition.data);
+    }
 
     const newImpact=url.searchParams.get("impact_new_rule");
     if(newImpact!==null){
@@ -223,7 +245,7 @@ export async function POST(req: Request) {
     }
     const {data,error}=await s.from("financeiro_tabelas").insert(payload).select().single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.code==="23505"?"Já existe uma regra para este âmbito. Actualize a lista.":error.message }, { status: error.code==="23505"?409:400 });
+    if (error) return NextResponse.json({ ok: false, error: error.code==="23505"?"Já existe uma regra para este âmbito. Actualize a lista.":error.code==="40001"?"O vencimento ou o preçário mudou. Actualize e tente novamente.":error.message }, { status: error.code==="23505"||error.code==="40001"?409:400 });
 
     const { data: escolaRow } = await s
       .from("escolas")
@@ -265,6 +287,22 @@ export async function PATCH(req: Request) {
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
+    if(body?.collection_policy===true){
+      const reply=(payload:object,status=200)=>NextResponse.json(payload,{status,headers:{"Cache-Control":"private, no-store"}});
+      const parsed=z.object({collection_policy:z.literal(true),escola_id:z.string().uuid(),session_id:z.string().uuid(),ano_letivo:z.number().int().min(1900).max(3000),
+        common_day:z.number().int().min(1).max(31).nullable(),expected_day:z.number().int().min(1).max(31).nullable(),
+        expected_rules:z.array(z.object({id:z.string().uuid(),updated_at:z.string().refine(v=>Number.isFinite(Date.parse(v))).nullable()})).max(50000)}).strict().safeParse(body);
+      if(!parsed.success)return reply({ok:false,error:"Verifique o vencimento e actualize os preços."},400);
+      const p=parsed.data;
+      const escolaId=await resolveEscolaIdForUser(s as any,user.id,p.escola_id,(user.app_metadata as {escola_id?:string}|null)?.escola_id??null);
+      if(escolaId!==p.escola_id)return reply({ok:false,error:"Sem permissão."},403);
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const {data,error}=await (s as any).rpc("set_school_tuition_due_policy",{p_school:escolaId,p_session:p.session_id,p_year:p.ano_letivo,p_day:p.common_day,p_expected_day:p.expected_day,p_expected_rules:p.expected_rules});
+      if(error||data?.ok!==true||data.common_day!==p.common_day||!Number.isSafeInteger(data.changed_rules)||data.changed_rules<0)
+        return reply({ok:false,error:error?.code==="40001"?"O preçário mudou. Actualize antes de guardar.":"Não foi possível guardar o vencimento."},error?.code==="42501"?403:error?.code==="40001"?409:error?.code==="22023"?400:503);
+      return reply(data);
+    }
     const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id, confirmar_propina_zero } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
     // Both active price editors already send the exact nullable row version.
@@ -339,7 +377,7 @@ export async function PATCH(req: Request) {
     updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
     const { data, error } = await updateQuery.select().maybeSingle();
 
-    if (error) return NextResponse.json({ ok: false, error: "Não foi possível guardar a regra." }, { status: 400 });
+    if (error) return NextResponse.json({ ok: false, error: error.code==="40001"?"O vencimento ou o preçário mudou. Actualize e tente novamente.":"Não foi possível guardar a regra." }, { status: error.code==="40001"?409:400 });
     if (!data) return NextResponse.json({ok:false,error:"A regra mudou ou já não está disponível. Actualize antes de guardar."},{status:expected_updated_at!==undefined?409:404});
     if (confirmar_propina_zero) return NextResponse.json({ok:true,item:data});
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { parseTuitionDuePolicy } from "./financeiro/tuition-due-policy";
 import { parsePriceRuleImpact, parseNewPriceRuleImpact, type NewPriceRuleImpactScope, type PriceRuleImpactScope } from "./financeiro/price-rule-impact";
 import { getSetupStateAuthEpoch, getSetupStateAuthScope, getSetupStateRevision, invalidateSetupStateCache, subscribeSetupStateAuthEpoch } from "./setupStateClient";
 
@@ -146,4 +147,13 @@ export async function fetchFinanceiroNewRuleImpact(scope:NewPriceRuleImpactScope
   const body=await res.json().catch(()=>null);
   if(epoch!==getSetupStateAuthEpoch()||revision!==getSetupStateRevision())return null;
   return res.ok?parseNewPriceRuleImpact(body,scope):null;
+}
+
+export async function fetchTuitionDuePolicy(school:string,session:string,year:number){
+  const epoch=getSetupStateAuthEpoch(),revision=getSetupStateRevision();
+  if(getSetupStateAuthScope()===null)return null;
+  const query=new URLSearchParams({escola_id:school,session_id:session,ano_letivo:String(year),collection_policy:"1"});
+  const response=await fetch("/api/financeiro/tabelas?"+query,{cache:"no-store"});
+  const body=await response.json().catch(()=>null);
+  return response.ok&&epoch===getSetupStateAuthEpoch()&&revision===getSetupStateRevision()?parseTuitionDuePolicy(body,school,session,year):null;
 }
