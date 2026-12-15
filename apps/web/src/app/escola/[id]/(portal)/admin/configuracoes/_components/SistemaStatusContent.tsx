@@ -20,7 +20,7 @@ import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { CONFIG_MODULES, configModulePath } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIcons";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
-import { contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
+import { contextualQueueCodes, contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
 import { ContextualResolution } from "./ContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
@@ -97,6 +97,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
   const readiness = state?.operational_readiness;
   const readOnly = state?.ano_letivo_id != null && state.ano_letivo_ativo !== true;
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
+  const queueCodes=!embedded&&host?.available?contextualQueueCodes(state??undefined):[];
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
   const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
@@ -177,7 +178,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
         </section>
         {!readOnly && state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>{queueCodes.length>1&&<button type="button" className="rounded-xl border border-border px-3 py-2 text-sm font-medium" onClick={()=>{if(!host?.open(queueCodes,{queue:true}))toast.info("Termine a operação aberta para continuar.");}}>Resolver em sequência</button>}</div>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
         {ready && <p className="text-sm text-muted-foreground">Não há configurações obrigatórias por concluir.</p>}

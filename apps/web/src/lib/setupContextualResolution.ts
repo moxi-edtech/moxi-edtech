@@ -170,7 +170,7 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
     if (!blocker || setupBlockerOwner(blocker)!=="escola" || !policy || (policy.kind==="academic" && state.onboarding_finalizado)) continue;
     const count=contextualExpectedCount(state,code);
     if ((policy.kind==="prices" || policy.kind==="financial-start") && (typeof count!=="number" || !Number.isSafeInteger(count) || count<=0)) continue;
-    return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
+    return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", detail: blocker.detail, escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
   }
   return null;
 }
@@ -179,6 +179,15 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
 export function contextualFindingPresent(state: SetupStateResponse["data"], codes:readonly string[]):boolean {
   const f=schoolStatusFindings(state?.badges,state?.blockers,state?.operational_readiness);
   return [...f.pending,...f.advisory,...f.academic].some(b=>!!b.code&&codes.includes(b.code));
+}
+
+/** Opt-in queue: only mandatory findings actually emitted by the canonical reader,
+ * already mapped to a supported resolver. Keep server ordering; no new task store. */
+export function contextualQueueCodes(state: SetupStateResponse["data"]): string[] {
+  if(!contextualSnapshotIsActive(state)||!Array.isArray(state?.operational_readiness?.blockers))return [];
+  const canonical=new Set(state.operational_readiness.blockers.map(b=>b.code));
+  const {pending}=schoolStatusFindings(state.badges,state.blockers,state.operational_readiness);
+  return [...new Set(pending.flatMap(f=>f.code&&canonical.has(f.code)&&authorizedContextualTarget(state,[f.code])?[f.code]:[]))];
 }
 
 export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string, isEligible: (code: string) => boolean = () => true) {

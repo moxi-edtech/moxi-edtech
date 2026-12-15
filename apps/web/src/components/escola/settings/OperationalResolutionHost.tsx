@@ -4,15 +4,17 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
+import { AssistConfirmation, AssistErrorState, AssistLoading, AssistQueueHeader } from "@/components/assist/AssistExperience";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
 import { pendingClassScope, type OperationalReadiness } from "@/lib/setupStateContract";
 import { priceResolutionEvidence, priceDiagnosticConfirmed } from "@/lib/financeiro/pending-price-resolution";
+import { createAssistSessionMetrics, type AssistSessionMetrics } from "@/lib/assistant/operational-assist-session";
 import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
 
-const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar configuração…</p> });
-type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[]) => boolean };
-type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; trigger: HTMLElement | null };
+const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <AssistLoading message="A preparar…" /> });
+type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
+type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; trigger: HTMLElement | null };
 const ResolutionContext = createContext<Access | null>(null);
 export const useOperationalResolution = () => useContext(ResolutionContext);
 
@@ -23,6 +25,9 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
   const epoch = useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);
   const scope = enabled && school && actor ? JSON.stringify([actor,school,sessionId,epoch,pathname]) : null;
   const [request,setRequest] = useState<Request|null>(null);
+  const [metrics]=useState(createAssistSessionMetrics);
+  const [history]=useState(()=>new Set<string>());
+  useEffect(()=>{metrics.reset();history.clear();},[actor,school,epoch,metrics,history]);
   const opening = useRef<Request|null>(null);
   const active = request && scope===request.scope ? request : null;
   // Reset only the dialog, never remount the portal's children on navigation.
@@ -30,31 +35,36 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(opening.current && opening.current.scope!==scope)opening.current=null;
     setRequest(old=>old&&old.scope!==scope?null:old);
   },[scope]);
-  function open(codes: readonly string[]) {
+  function open(codes: readonly string[], options?:{queue?:boolean}) {
     if (!scope || !school || !actor || blocked || opening.current?.scope===scope ||
         !codes.length || codes.some(code=>!contextualResolution(code)) ||
         (new URLSearchParams(window.location.search).get("ano_letivo_id")||null)!==sessionId ||
         document.querySelector('[role="dialog"][data-state="open"], [data-balcao-workspace-modal]')) return false;
-    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
-    opening.current=next;setRequest(next);return true;
+    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],queue:options?.queue===true,trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
+    opening.current=next;setRequest(next);metrics.record("opened");return true;
   }
   function dismiss(which:Request) {
     if(opening.current===which)opening.current=null;
     setRequest(old=>old===which?null:old);
   }
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
-  return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open}}>
+  return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open,getSessionMetrics:metrics.snapshot}}>
     {children}
-    <AmbientOperationalAssist school={school} actor={actor} sessionId={sessionId} pathname={pathname} epoch={epoch} enabled={scope!==null} blocked={blocked||!!active} onOpen={open}/>
-    {active&&<ResolutionDialog key={active.scope} request={active} onDismiss={()=>dismiss(active)}/>}
+    <AmbientOperationalAssist school={school} actor={actor} sessionId={sessionId} pathname={pathname} epoch={epoch} enabled={scope!==null} blocked={blocked||!!active} onOpen={open} metrics={metrics}/>
+    {active&&<ResolutionDialog key={active.scope} request={active} onDismiss={()=>dismiss(active)} metrics={metrics} history={history}/>}
   </ResolutionContext.Provider>;
 }
 
-function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>void}) {
+function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;onDismiss:()=>void;metrics:AssistSessionMetrics;history:Set<string>}) {
   const router=useRouter();
   const [target,setTarget]=useState<ReturnType<typeof authorizedContextualTarget>>(null);
   const [phase,setPhase]=useState<"loading"|"unavailable"|"resolved"|"ready">("loading");
   const [attempt,setAttempt]=useState(0);
+  const [queueIndex,setQueueIndex]=useState(0);
+  const [confirmedCodes,setConfirmedCodes]=useState<string[]>([]);
+  const [startedAt]=useState(()=>Date.now());
+  const itemStarted=useRef(startedAt);
+  const measuredAttempt=useRef("");
   const [followup,setFollowup]=useState("");
   const previousTarget=useRef<ReturnType<typeof authorizedContextualTarget>>(null);
   const lastReadiness=useRef<OperationalReadiness|null>(null);
@@ -69,20 +79,26 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
   useEffect(()=>{
     let current=true;
     setPhase("loading");setTarget(null);
+    const codes=request.queue?[request.codes[queueIndex]]:request.codes;
+    const measure=(event:"verified"|"still_pending"|"unavailable")=>{
+      const key=queueIndex+":"+attempt+":"+event;
+      if(measuredAttempt.current===key)return;
+      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined);
+    };
     // Opening is explicit. Always check live server authority and current snapshot.
     invalidateSetupStateCache(request.school);
     fetchSetupState(request.school,pinnedYear.current).then(result=>{
       if(!current)return;
       if(!result.ok || result.data?.actor_id!==request.actor || !contextualSnapshotIsActive(result.data) ||
         (pinnedYear.current!==null&&result.data?.ano_letivo_id!==pinnedYear.current)) {
-        setPhase("unavailable");return;
+        measure("unavailable");setPhase("unavailable");return;
       }
       pinnedYear.current=result.data?.ano_letivo_id??null;
       const readiness=result.data?.operational_readiness??null;
       const proof=previousReadiness.current?priceResolutionEvidence(previousReadiness.current,readiness):null;
       setEvidence(proof?.cleared??[]);
       lastReadiness.current=readiness;
-      const next=authorizedContextualTarget(result.data,request.codes);
+      const next=authorizedContextualTarget(result.data,codes);
       const previous=previousTarget.current;
       setFollowup("");
       if(next && previous && next.code===previous.code && next.kind==="prices" && typeof next.expectedCount==="number" && typeof previous.expectedCount==="number" && next.expectedCount<previous.expectedCount) {
@@ -90,33 +106,66 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
         const remaining=next.code==="FINANCE_ZERO_PRICE_REVIEW"?"confirmar a gratuitidade":"completar os preços";
         setFollowup(scope?`A configuração avançou. Ainda falta ${remaining} para: ${scope}.`:`A configuração avançou. Ainda falta ${remaining} neste ano lectivo.`);
       }
-      setTarget(next);setPhase(next?"ready":contextualFindingPresent(result.data,request.codes)||!priceDiagnosticConfirmed(readiness,request.codes)?"unavailable":"resolved");
-    }).catch(()=>{if(current)setPhase("unavailable");});
+      const unavailable=!Array.isArray(readiness?.blockers)||(!next&&(contextualFindingPresent(result.data,codes)||!priceDiagnosticConfirmed(readiness,codes)));
+      const phaseNext=unavailable?"unavailable":next?"ready":"resolved";
+      const historyKey=JSON.stringify([pinnedYear.current,...codes]);
+      if(phaseNext==="unavailable")measure("unavailable");
+      else if(phaseNext==="ready"&&attempt>0&&previousTarget.current)measure("still_pending");
+      else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
+      if(phaseNext==="ready"&&history.delete(historyKey))metrics.record("recurred");
+      if(request.queue && phaseNext==="resolved")setConfirmedCodes(old=>old.includes(codes[0])?old:[...old,codes[0]]);
+      if(request.queue && phaseNext==="ready")setConfirmedCodes(old=>old.filter(code=>code!==codes[0]));
+      setTarget(next);setPhase(phaseNext);
+    }).catch(()=>{if(current){measure("unavailable");setPhase("unavailable");}});
     return()=>{current=false;};
-  },[request,attempt]);
+  },[request,attempt,queueIndex,metrics,history]);
   function finish(refresh:boolean) {
     if(!live.current)return;
     onDismiss();
     if(refresh){invalidateSetupStateCache(request.school);router.refresh();}
   }
-  function recheck() {
+  function recheck(saved=true) {
     if(!live.current)return;
-    previousTarget.current=target;
-    previousReadiness.current=target?.kind==="prices"?lastReadiness.current:null;
-    setRechecked(true);
+    if(saved){previousTarget.current=target;previousReadiness.current=target?.kind==="prices"?lastReadiness.current:null;setRechecked(true);}
+    else {previousTarget.current=null;previousReadiness.current=null;setRechecked(false);}
     setWarning(false);setAttempt(n=>n+1);
   }
+  function moveItem(index:number,skip=false) {
+    if(guard.current?.()){setWarning(true);return;}
+    if(skip)metrics.record("skipped");
+    if(!request.queue||index>=request.codes.length){finish(true);return;}
+    if(index<0||index===queueIndex)return;
+    previousTarget.current=null;previousReadiness.current=null;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
+    itemStarted.current=Date.now();setPhase("loading");setTarget(null);setQueueIndex(index);
+  }
+  function nextItem(skip=false){moveItem(queueIndex+1,skip);}
   function close() {
     if(guard.current?.()){setWarning(true);return;}
-    finish(attempt>0||phase==="ready"||phase==="resolved");
+    if(phase==="ready")metrics.record("abandoned");
+    finish(attempt>0||phase==="ready"||phase==="resolved"||queueIndex>0);
   }
   return <ModalShell open title={target?.policy.actionLabel??"Configuração"} size={target?.policy.presentation==="workspace"?"workspace":target?.policy.kind==="banking"?"default":"wide"} mobileFullscreen onClose={close}
     onRestoreFocus={()=>{if(request.trigger?.isConnected)request.trigger.focus({preventScroll:true});}}
     footer={warning?<p role="status" className="text-sm text-muted-foreground">Guarde ou cancele a edição antes de fechar.</p>:undefined}>
-    {phase==="loading"?<p role="status" className="text-sm text-muted-foreground">A verificar…</p>
-    :phase==="unavailable"?<div className="space-y-3"><p role="alert" className="text-sm">Não consegui confirmar o estado. Pode tentar novamente.</p><button type="button" className="rounded-xl border border-border px-4 py-2 text-sm font-medium" onClick={()=>setAttempt(n=>n+1)}>Tentar novamente</button></div>
-    :phase==="resolved"?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>}<p role="status" className="text-sm">{rechecked?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}</p><button type="button" className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900" onClick={()=>finish(true)}>Continuar</button></div>
-    :target?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>} {followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}<Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={recheck} onComplete={recheck}/></div>:null}
+    <div className="space-y-4" onKeyDown={event=>{
+      if(!request.queue||phase==="loading"||!event.altKey||event.defaultPrevented)return;
+      if((event.target as HTMLElement|null)?.closest?.("input,textarea,select,[contenteditable=true]"))return;
+      if(event.key==="ArrowLeft"&&queueIndex>0){event.preventDefault();moveItem(queueIndex-1);}
+      if(event.key==="ArrowRight"&&queueIndex+1<request.codes.length){event.preventDefault();nextItem(phase!=="resolved");}
+    }}>
+      {request.queue&&<AssistQueueHeader queue={{position:queueIndex+1,total:request.codes.length,resolved:confirmedCodes.length}}
+        busy={phase==="loading"} onPrevious={queueIndex>0?()=>moveItem(queueIndex-1):undefined}
+        onNext={queueIndex+1<request.codes.length?()=>nextItem(phase!=="resolved"):undefined}
+        onDefer={phase==="ready"||phase==="unavailable"?()=>nextItem(true):undefined}/>}
+      {phase==="loading"?<AssistLoading message="A verificar…"/>
+      :phase==="unavailable"?<AssistErrorState message="Não consegui confirmar o estado agora. Pode tentar novamente." onRetry={()=>setAttempt(n=>n+1)}/>
+      :phase==="resolved"?<AssistConfirmation evidence={evidence}
+        message={rechecked?"Já não encontro esta pendência. Pode continuar.":"Esta pendência já não consta da configuração actual."}
+        primaryLabel={request.queue&&queueIndex+1<request.codes.length?"Próxima":"Continuar"} onPrimary={()=>nextItem()}/>
+      :target?<div className="space-y-4">{evidence.length>0&&<PriceEvidence labels={evidence}/>}
+        {followup&&<p role="status" className="text-sm text-foreground">{followup}</p>}
+        <Resolver key={target.code+":"+attempt} {...target} closeGuardRef={guard} onSaved={()=>recheck()} onComplete={()=>recheck()} onRefresh={()=>recheck(false)}/></div>:null}
+    </div>
   </ModalShell>;
 }
 

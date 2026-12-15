@@ -4,7 +4,8 @@ import { useState,type MutableRefObject } from "react";
 import { academicResolutionStep, type ResolutionKind } from "@/lib/setupContextualResolution";
 import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { BankingData } from "@/app/escola/[id]/(portal)/admin/configuracoes/identidade/BankingDataForm";
-const loading = () => <p role="status" className="text-sm text-muted-foreground">A carregar configuração...</p>;
+import { AssistLoading } from "@/components/assist/AssistExperience";
+const loading = () => <AssistLoading message="A preparar…" />;
 const CouncilMinutes = dynamic(() => import("@/components/academico/CouncilMinutesPanel"), { loading });
 const AssessmentRealization = dynamic(() => import("@/components/academico/AssessmentRealizationPanel"), { loading });
 const Timetables = dynamic(() => import("@/components/escola/horarios/PendingTimetableResolution"), { loading });
@@ -21,14 +22,14 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
   const [data,setData] = useState<BankingData>({banco:"",titular_conta:"",iban:"",numero_conta:"",kwik_chave:""});
   return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} compact />;
 }
-export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete, closeGuardRef }:  { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete, onRefresh, closeGuardRef }:  { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void;onRefresh?:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   switch (kind) {
     case "council-minutes": return <CouncilMinutes escolaId={escolaId} yearId={snapshot?.session_id} closeGuardRef={closeGuardRef}/>;
     case "assessment-realization": return <AssessmentRealization escolaId={escolaId} sessionId={snapshot?.session_id} onSaved={onComplete}/>;
     case "timetables": return <Timetables escolaId={escolaId} snapshot={snapshot} code={code} closeGuardRef={closeGuardRef} onComplete={onComplete}/>;
     case "teachers": return <Teachers escolaId={escolaId} snapshot={snapshot} code={code} onSaved={onComplete} closeGuardRef={closeGuardRef}/>;
     case "financial-start": return <FinancialStart escolaId={escolaId} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete}/>;
-    case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} closeGuardRef={closeGuardRef} />;
+    case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onRefresh??onComplete} closeGuardRef={closeGuardRef} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
     case "calendar": if (year == null) return <p className="text-sm">Ano lectivo por preparar pela equipa KLASSE.</p>; return <Calendar escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
