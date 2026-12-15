@@ -25,9 +25,10 @@ export type ReconcileResult =
     };
 
 /**
- * Transactional reconciliation of import finance pendencies.
+ * Transactional reconciliation of import finance pendencias.
  * Never deletes a prior diagnostic. When a report already exists the server
  * returns RECONCILIATION_REQUIRED; the caller must decide the explicit path.
+ * Optional idempotencyKey makes retries safe under concurrent clients.
  */
 export async function reconcileImportFinancePendencias(
   client: SupabaseClient<Database>,
@@ -36,16 +37,22 @@ export async function reconcileImportFinancePendencias(
     importId: string;
     expectedImported: number;
     pendencias: ImportFinancePendency[];
+    idempotencyKey?: string | null;
   }
 ): Promise<ReconcileResult> {
+  const args: Record<string, unknown> = {
+    p_escola_id: params.escolaId,
+    p_import_id: params.importId,
+    p_expected_imported: params.expectedImported,
+    p_pendencias: params.pendencias,
+  };
+  if (params.idempotencyKey != null && String(params.idempotencyKey).trim() !== "") {
+    args.p_idempotency_key = String(params.idempotencyKey).trim();
+  }
+
   const { data, error } = await (client as unknown as SupabaseClient).rpc(
     "reconcile_import_finance_pendencias",
-    {
-      p_escola_id: params.escolaId,
-      p_import_id: params.importId,
-      p_expected_imported: params.expectedImported,
-      p_pendencias: params.pendencias,
-    }
+    args
   );
 
   if (error) throw error;

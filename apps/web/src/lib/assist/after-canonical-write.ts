@@ -24,6 +24,9 @@ export type AfterCanonicalWriteResult = {
  *    fetch cannot return a pre-write snapshot.
  * 2. Re-read domain intelligence from PostgreSQL. A successful write is never
  *    treated as resolution.
+ *
+ * Idempotent under concurrency: multiple callers may invalidate and re-read;
+ * PostgreSQL remains the source of truth. No client-side merge of snapshots.
  */
 export async function afterCanonicalWrite(
   client: SupabaseClient<Database>,
