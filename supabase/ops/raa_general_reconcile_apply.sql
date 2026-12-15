@@ -12,6 +12,10 @@ DO $approve$ DECLARE a jsonb; BEGIN
  IF jsonb_typeof(a) IS DISTINCT FROM 'object' OR coalesce(a->>'approval_ref','')='' OR coalesce(a->>'annex_digest','') !~ '^[0-9a-f]{64}$' OR coalesce(a->>'exam_scope_digest','') !~ '^[0-9a-f]{64}$' OR jsonb_typeof(a->'policy') IS DISTINCT FROM 'object' OR jsonb_typeof(a->'exam_targets') IS DISTINCT FROM 'object' OR coalesce(a->>'expected_manifest','') !~ '^[0-9a-f]{32}$' OR coalesce(a->>'expected_count','') !~ '^[1-9][0-9]*$' THEN RAISE EXCEPTION 'RAA_ACTIVATION_EVIDENCE_REQUIRED'; END IF;
  IF a->>'exam_scope_digest' IS DISTINCT FROM encode(sha256(convert_to((a->'exam_targets')::text,'UTF8')),'hex') THEN RAISE EXCEPTION 'RAA_ACTIVATION_EXAM_DIGEST_MISMATCH'; END IF;
  IF to_regprocedure('public.raa_document_period_rows_v1(uuid,uuid,uuid[],uuid[])') IS NULL OR to_regprocedure('internal.raa_general_period_summary_v1(jsonb,integer,jsonb)') IS NULL THEN RAISE EXCEPTION 'RAA_ACTIVATION_CONTRACTS_REQUIRED'; END IF;
+ IF to_regprocedure('internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid)') IS NULL
+ OR coalesce(md5(pg_get_functiondef(to_regprocedure('internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid)'))),'') NOT IN ('8b3e8513d653126da6300fc42f1749b5','f9f73acfcfcc05f9f30657fe91be7a54')
+ OR to_regprocedure('internal.raa_general_exam_final_from_percurso_v1(integer,numeric,text,numeric,integer,integer)') IS NULL
+ THEN RAISE EXCEPTION 'RAA_ACTIVATION_FINAL_RESOLVER_REQUIRED'; END IF;
 END $approve$;
 LOCK TABLE public.escolas,public.anos_letivos,public.turmas,public.turma_disciplinas,public.cursos,
  public.curso_matriz,public.classes,public.school_education_offerings,public.avaliacoes,public.notas,public.lancamentos,public.notas_avaliacoes,

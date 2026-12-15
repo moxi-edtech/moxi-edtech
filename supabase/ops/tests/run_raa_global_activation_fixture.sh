@@ -26,6 +26,11 @@ CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SE
 -- This stub satisfies the installed-contract presence check only. Real signed
 -- JWT document reads are exercised in the existing separate workflow job.
 CREATE FUNCTION public.raa_document_period_rows_v1(uuid,uuid,uuid[],uuid[]) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+-- This fixture is disposable; test the same pinned-definition gate using a
+-- synthetic definition digest. The production script never accepts a
+-- caller-supplied digest or a mock resolver.
+CREATE FUNCTION internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"fixture":true}'::jsonb $$;
+CREATE FUNCTION internal.raa_general_exam_final_from_percurso_v1(integer,numeric,text,numeric,integer,integer) RETURNS numeric LANGUAGE sql AS $$ SELECT NULL::numeric $$;
 INSERT INTO public.avaliacoes(id,escola_id,turma_disciplina_id,ano_letivo,trimestre,tipo)
  VALUES(public.fixture_uuid(9000),public.fixture_uuid(1),public.fixture_uuid(1260),2026,1,'NPP');
 INSERT INTO public.notas(id,escola_id,avaliacao_id,matricula_id,valor,is_isento)
@@ -47,7 +52,16 @@ policy="""{"transition":{"periods":{"1":[{"code":"MAC","peso":50},{"code":"NPT",
 (out/'manifest.sql').write_text("WITH p AS ("+plan+"), c AS (SELECT * FROM p WHERE decision='candidate_pending_annex'), e AS (SELECT jsonb_object_agg(turma_disciplina_id::text,jsonb_build_object('target','required','components',jsonb_build_array('fixture_written'))) AS targets FROM c WHERE profile='exam_class') SELECT jsonb_build_object('expected_count',count(*),'expected_manifest',md5(string_agg(turma_disciplina_id::text||':'||old_snapshot_digest,',' ORDER BY turma_disciplina_id)),'policy','"+policy+"'::jsonb,'annex_digest',encode(sha256(convert_to('SYNTHETIC FIXTURE NOT OFFICIAL','UTF8')),'hex'),'exam_targets',e.targets,'exam_scope_digest',encode(sha256(convert_to(e.targets::text,'UTF8')),'hex'),'approval_ref','synthetic-fixture-only') FROM c CROSS JOIN e GROUP BY e.targets;")
 PY
 manifest=$("${p[@]}" -At -f "$work/manifest.sql")
-script="$root/supabase/ops/raa_general_reconcile_apply.sql"
+# Production pins cannot be satisfied by this isolated fixture. The unmodified
+# writer must fail closed first; only then adapt its exact pins for fixture tests.
+production_script="$root/supabase/ops/raa_general_reconcile_apply.sql"
+if "${p[@]}" -v activation_manifest="$manifest" -f "$production_script" >"$work/resolver.log" 2>&1; then
+ echo "unverified final resolver accepted"; exit 1
+fi
+grep RAA_ACTIVATION_FINAL_RESOLVER_REQUIRED "$work/resolver.log"
+fixture_digest=$("${p[@]}" -Atc "select md5(pg_get_functiondef('internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid)'::regprocedure))")
+script="$work/activation.sql"
+sed -e "s/8b3e8513d653126da6300fc42f1749b5/$fixture_digest/g" -e "s/f9f73acfcfcc05f9f30657fe91be7a54/$fixture_digest/g" "$production_script" > "$script"
 bad=$(python3 -c 'import json,sys; x=json.loads(sys.argv[1]); x["expected_count"]+=1; print(json.dumps(x))' "$manifest")
 if "${p[@]}" -v activation_manifest='{}' -f "$script" >"$work/missing.log" 2>&1; then
  echo "missing evidence accepted"; exit 1
