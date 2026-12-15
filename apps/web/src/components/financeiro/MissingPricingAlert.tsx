@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronRight, X } from "lucide-react";
-import Link from "next/link";
-import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
+import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 
 import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
@@ -19,10 +19,12 @@ export function MissingPricingAlert({
   escolaId,
   anoLetivo,
   initialItems,
+  readOnly = false,
 }: {
   escolaId?: string | null;
   anoLetivo: number;
   initialItems?: MissingItem[];
+  readOnly?: boolean;
 }) {
   const pathname = usePathname();
   const [isVisible, setIsVisible] = useState(true);
@@ -61,7 +63,7 @@ export function MissingPricingAlert({
         }
       } catch (err) {
         console.error("Erro ao carregar gaps de preços", err);
-        if (active) setItems([]);
+        if (active) setUnavailable(true);
       }
     };
 
@@ -108,12 +110,12 @@ export function MissingPricingAlert({
           </div>
 
           <div className="flex gap-3">
-            <Link
-              href={buildContextualPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade", pathname)}
+            {!readOnly && <Link
+              href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")}
               className="inline-flex items-center gap-1 text-xs font-bold text-klasse-gold-900 bg-klasse-gold hover:brightness-95 px-4 py-2 rounded-lg transition-colors shadow-sm"
             >
-              Resolver Agora <ChevronRight className="w-3 h-3" />
-            </Link>
+              Resolver agora <ChevronRight className="w-3 h-3" />
+            </Link>}
             <button
               onClick={() => setIsVisible(false)}
               className="text-xs font-bold text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-100 px-2 py-2"

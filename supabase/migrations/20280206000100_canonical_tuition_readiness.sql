@@ -1,4 +1,4 @@
--- Candidate only; reconcile migration version against main and hosted history before promotion.
+-- Incremental migration. Source hash guards are mandatory; do not replay history.
 -- Extract the installed readiness classification, do not create a parallel rule.
 DO $guard$
 BEGIN

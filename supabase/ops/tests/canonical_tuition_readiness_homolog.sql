@@ -15,7 +15,7 @@ BEGIN
 END $fixture$;
 CREATE TEMP TABLE tuition_before AS SELECT klasse_private.school_operational_readiness_core('4089c237-b2f8-4317-b2d5-8a9db07284af',2026,true) j;
 -- psql only; for API-based homologation concatenate the referenced candidate at this point.
-\ir ../../migration_candidates/canonical_tuition_readiness.sql
+\ir ../../migrations/20280206000100_canonical_tuition_readiness.sql
 -- POST:
 DO $parity$
 DECLARE j jsonb; old jsonb;

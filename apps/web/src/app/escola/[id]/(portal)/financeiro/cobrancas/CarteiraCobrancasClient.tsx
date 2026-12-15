@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -16,6 +16,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
+import { buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
 import { ModalPagamentoRapido } from "@/components/secretaria/ModalPagamentoRapido";
 
@@ -121,16 +122,12 @@ export default function CarteiraCobrancasClient() {
   const params = useParams<{ id: string }>();
   const escolaId = params?.id;
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
   const navigateWithinFinance = (path: "turmas-alunos" | "radar") => {
     if (!escolaId) return;
-    const query = anoLetivoId
-      ? `?ano_letivo_id=${encodeURIComponent(anoLetivoId)}`
-      : "";
-    router.push(
-      `/escola/${encodeURIComponent(escolaId)}/financeiro/${path}${query}`
-    );
+    router.push(buildFinancialWorkspaceHref(escolaId, path, pathname, anoLetivoId));
   };
 
   const confirm = useConfirm();
