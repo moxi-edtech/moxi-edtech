@@ -140,3 +140,6 @@ não vira segundo hub de edição. Ligação cruzada por papel: hub →
 «Ver estado da escola» (diagnosticar), Estado → «Configurar no hub».
 Testes focados 13/13 local (igualdade hub=Estado com taxas incluídas).
 Sem homologação visual/HTTP com sessão real; PR em draft.
+Checks do head reconciliado verificados sequencialmente; falha de
+`full-unit-suite` em diagnóstico (build/typecheck verdes, testes focados
+13/13 também contra os contratos da main pós-#707).
