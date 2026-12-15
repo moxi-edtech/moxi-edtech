@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, ChevronRight, X } from "lucide-react";
 import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
+import { getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch, getSetupStateRevision, subscribeSetupStateRevision } from "@/lib/setupStateClient";
 import { usePathname } from "next/navigation";
 
 import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
@@ -27,12 +29,17 @@ export function MissingPricingAlert({
   readOnly?: boolean;
 }) {
   const pathname = usePathname();
+  const host = useOperationalResolution();
+  const epoch = useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);
+  const revision = useSyncExternalStore(subscribeSetupStateRevision,getSetupStateRevision,()=>0);
+  const [actionError,setActionError] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [items, setItems] = useState<MissingItem[] | null>(initialItems ?? null);
   const initialItemsProvided = initialItems !== undefined;
 
   useEffect(() => {
+    setActionError(false);
     setUnavailable(false);
     setIsVisible(true);
     setItems(null);
@@ -72,7 +79,7 @@ export function MissingPricingAlert({
     return () => {
       active = false;
     };
-  }, [escolaId, anoLetivo, initialItemsProvided, initialItems]);
+  }, [escolaId, anoLetivo, initialItemsProvided, initialItems, epoch, revision]);
 
   if (!isVisible || !escolaId || !anoLetivo) return null;
   if (unavailable) return <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Não foi possível verificar o preçário deste ano lectivo.</p>;
@@ -110,11 +117,11 @@ export function MissingPricingAlert({
           </div>
 
           <div className="flex gap-3">
-            {!readOnly && <Link
+            {!readOnly && host?.available ? <button type="button" onClick={()=>{const codes=items.some(i=>i.missing_type!=="gratuidade_por_confirmar")?["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">Configurar preços <ChevronRight size={16}/></button> : !readOnly && <Link
               href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")}
               className="inline-flex items-center gap-1 text-xs font-bold text-klasse-gold-900 bg-klasse-gold hover:brightness-95 px-4 py-2 rounded-lg transition-colors shadow-sm"
             >
-              Resolver agora <ChevronRight className="w-3 h-3" />
+              Configurar preços <ChevronRight className="w-3 h-3" />
             </Link>}
             <button
               onClick={() => setIsVisible(false)}
@@ -123,6 +130,7 @@ export function MissingPricingAlert({
               Lembrar depois
             </button>
           </div>
+          {actionError&&<p role="status" className="mt-2 text-xs text-muted-foreground">Conclua a operação aberta antes de configurar os preços.</p>}
         </div>
 
         <button onClick={() => setIsVisible(false)} className="text-amber-700 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-100">

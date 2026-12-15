@@ -1,4 +1,5 @@
 import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker, type FeeConfigurationReview, type OperationalFeeConfiguration } from "./setupStateContract";
+import { deriveOperationalAssistContext } from "./assistant/derive-widget-context";
 import type { SetupStateResponse } from "./setupStateClient";
 export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
@@ -136,6 +137,27 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
     const policy = contextualResolutionPolicy(code);
     if (!blocker || setupBlockerOwner(blocker)!=="escola" || !policy || (policy.kind==="academic" && state.onboarding_finalizado)) continue;
     return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
+  }
+  return null;
+}
+
+/** Presentation of actual readiness findings, never an independent diagnosis. */
+export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string) {
+  const context = deriveOperationalAssistContext(pathname);
+  if (!context || !contextualSnapshotIsActive(state) || state?.operational_readiness_unavailable) return null;
+  const readiness = state?.operational_readiness;
+  const codes = new Set(readiness?.blockers?.map(b=>b.code));
+  const {pending} = schoolStatusFindings(state?.badges,state?.blockers,readiness);
+  const allowed: readonly ResolutionKind[] = context==="teachers"?["teachers"]:context==="classes"?["curriculum"]:["evaluation","calendar"];
+  for(const finding of pending) {
+    if(!finding.code || !codes.has(finding.code))continue;
+    const target=authorizedContextualTarget(state,[finding.code]);
+    if(!target || !allowed.includes(target.kind))continue;
+    if(target.kind==="teachers" && !target.snapshot?.teachers)continue;
+    if(target.kind==="curriculum" && !target.snapshot?.curricula?.length)continue;
+    if(target.kind==="calendar" && !target.snapshot?.calendar)continue;
+    if(!finding.title || !finding.detail)continue;
+    return {code:target.code,title:finding.title,detail:finding.detail,actionLabel:target.policy.actionLabel};
   }
   return null;
 }

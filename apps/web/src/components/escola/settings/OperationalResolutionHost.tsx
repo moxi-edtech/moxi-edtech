@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
 import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution } from "@/lib/setupContextualResolution";
@@ -42,6 +43,7 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
   return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open}}>
     {children}
+    <AmbientOperationalAssist school={school} actor={actor} sessionId={sessionId} pathname={pathname} epoch={epoch} enabled={scope!==null} blocked={blocked||!!active} onOpen={open}/>
     {active&&<ResolutionDialog key={active.scope} request={active} onDismiss={()=>dismiss(active)}/>}
   </ResolutionContext.Provider>;
 }

@@ -60,3 +60,10 @@ export function deriveWidgetContext(pathname: string): AiWidgetContext {
   }
   return { module: "dashboard" };
 }
+
+/** Conservative pilot surfaces. Never infer safe landing pages from prefixes. */
+export function deriveOperationalAssistContext(pathname: string): "teachers"|"classes"|"academic" | null {
+  const match = /^\/escola\/[^/]+\/operacoes\/(professores|turmas|academico)\/?$/.exec(pathname);
+  if (!match) return null;
+  return match[1]==="professores"?"teachers":match[1]==="turmas"?"classes":"academic";
+}

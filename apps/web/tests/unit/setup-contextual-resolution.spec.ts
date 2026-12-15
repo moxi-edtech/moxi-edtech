@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feeConfigurationReviews } from "../../src/lib/setupStateContract";
-import { authorizedContextualTarget, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
+import { ambientResolutionCandidate, authorizedContextualTarget, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
@@ -107,4 +107,14 @@ test("inline only for an active catalogue entry and a matching presentation scop
  const inline=feeResolutionPolicy(renewal,f,true);
  assert.equal(inline.confirmation,"explicit-submit");
  assert.equal(inline.risk,"medium");
+});
+
+test("ambient only surfaces real, relevant active-year findings on pilot landing pages",()=>{
+ const path="/escola/school/operacoes/professores";
+ const state={escola_id:"school",actor_id:"actor",ano_letivo_id:"year",ano_letivo_ativo:true,ano_letivo:2026,operational_readiness:{ok:true,ano_letivo:2026,blockers:[{code:"TEAM_TEACHERS_MISSING",title:"Professores por cadastrar",detail:"Faltam professores."}],resolution:{session_id:"year",active:true,prices:[],teachers:{registered:0,checks:[],classes:[]}}}};
+ assert.equal(ambientResolutionCandidate(state,path)?.code,"TEAM_TEACHERS_MISSING");
+ for(const route of ["dashboard","financeiro/recebimentos","notas","turmas/123/editar","professores/123","rematricula/janelas","turmas"])assert.equal(ambientResolutionCandidate(state,"/escola/school/operacoes/"+route),null);
+ assert.equal(ambientResolutionCandidate({...state,ano_letivo_ativo:false},path),null);
+ assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path),null);
+ assert.equal(ambientResolutionCandidate({...state,operational_readiness:{...state.operational_readiness,blockers:[]},blockers:state.operational_readiness.blockers},path),null);
 });

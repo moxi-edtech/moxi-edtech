@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
 import { useRouter } from "next/navigation"
 
 import {
@@ -50,6 +50,7 @@ export type Toast = {
   action?: { label: string; onClick: () => void }
   duration?: number
   icon?: React.ReactNode
+  ambient?: boolean
 }
 
 type ToastAction =
@@ -98,6 +99,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     </ToastCtx.Provider>
   )
 }
+
+/** Nonessential assistance may run in shells without a feedback provider. */
+export function useOptionalFeedback() { return useContext(ToastCtx) }
 
 export function useToast() {
   const ctx = useContext(ToastCtx)
@@ -291,6 +295,7 @@ const TOAST_CONFIG: Record<
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const cfg = TOAST_CONFIG[toast.variant]
   const duration = toast.duration ?? 4000
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     if (duration === 0) return
@@ -298,6 +303,23 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     return () => clearTimeout(timer)
   }, [duration, onDismiss])
 
+  if (toast.ambient) return (
+    <motion.div data-ambient-assist="" initial={reduceMotion?false:{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion?0:0.18}}
+      className="pointer-events-auto relative w-full max-w-sm rounded-xl border border-border bg-card p-4 text-foreground shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">KLASSE Assist</p>
+          <p role="status" className="text-sm font-semibold break-words">{toast.title}</p>
+          {toast.message && <p className="text-xs leading-relaxed text-muted-foreground break-words">{toast.message}</p>}
+        </div>
+        <button type="button" onClick={onDismiss} aria-label="Adiar sugestão" className="shrink-0 rounded-xl p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><X size={16}/></button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+        <button type="button" onClick={onDismiss} className="text-xs font-medium text-muted-foreground hover:text-foreground">Mais tarde</button>
+        {toast.action && <button type="button" onClick={toast.action.onClick} className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{toast.action.label}<ArrowRight size={16}/></button>}
+      </div>
+    </motion.div>
+  )
   return (
     <motion.div
       layout
@@ -352,13 +374,18 @@ function ToastStack() {
   const { toasts, dismiss } = ctx
 
   return (
-    <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
-      <AnimatePresence mode="popLayout">
-        {toasts.map((t) => (
-          <ToastItem key={t.id} toast={t} onDismiss={() => dismiss(t.id)} />
-        ))}
-      </AnimatePresence>
-    </div>
+    <>
+      <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
+        <AnimatePresence mode="popLayout">
+          {toasts.filter(t=>!t.ambient).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-end sm:left-auto sm:right-6 sm:w-96" aria-label="Assistência contextual">
+        <AnimatePresence>
+          {!toasts.some(t=>!t.ambient)&&toasts.filter(t=>t.ambient).slice(-1).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+    </>
   )
 }
 
