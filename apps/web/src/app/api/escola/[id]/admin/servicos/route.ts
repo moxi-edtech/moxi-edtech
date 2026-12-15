@@ -4,6 +4,8 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
 import { isServicePrice } from "@/lib/financeiro/service-price";
 import { SERVICOS_ESCOLA_PADRAO } from "@/lib/secretaria/servicos-catalogo-padrao";
+import { canonicalWriteRevalidation } from "@/lib/assist/write-revalidation-contract";
+import { getDomainIntelligence } from "@/lib/assist/domain-intelligence";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +65,19 @@ async function resolveEscolaIdFromRequest(requestedId: string | null) {
   return { supabase, escolaId };
 }
 
+/** Post-write: attempt domain intelligence snapshot. Failure does not undo the write. */
+async function postWriteRevalidation(supabase: Awaited<ReturnType<typeof createRouteClient>>, escolaId: string) {
+  try {
+    const intelligence = await getDomainIntelligence(supabase as any, escolaId, null);
+    return canonicalWriteRevalidation(escolaId, {
+      domainSnapshotVersion: intelligence.snapshot_version,
+      anoLetivo: intelligence.ano_letivo,
+    });
+  } catch {
+    return canonicalWriteRevalidation(escolaId);
+  }
+}
+
 export async function POST(req: Request, context: { params: Promise<{ id?: string }> }) {
   try {
     const { id } = await context.params;
@@ -117,7 +132,8 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
         .limit(100);
 
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-      return NextResponse.json({ ok: true, inserted: missing.length, items: data ?? [] });
+      const revalidation = await postWriteRevalidation(supabase, escolaId);
+      return NextResponse.json({ ok: true, inserted: missing.length, items: data ?? [], ...revalidation });
     }
 
     if (payload?.action === "update_price") {
@@ -133,7 +149,9 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
       const {data,error} = await update.select(SERVICO_SELECT).maybeSingle();
       if(error)return NextResponse.json({ok:false,error:"Não foi possível guardar o preço."},{status:500});
       if(!data)return NextResponse.json({ok:false,error:"O serviço mudou ou já não está disponível. Actualize antes de guardar."},{status:409});
-      return NextResponse.json({ok:true,item:data});
+      // Successful price write is not resolution. Client must invalidate S4/S5 cache.
+      const revalidation = await postWriteRevalidation(supabase, escolaId);
+      return NextResponse.json({ok:true,item:data, ...revalidation});
     }
 
     if (!payload?.codigo?.trim() || !payload?.nome?.trim()) {
@@ -164,7 +182,8 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
         .maybeSingle();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
       if(!data)return NextResponse.json({ok:false,error:"Serviço não encontrado ou sem permissão."},{status:404});
-      return NextResponse.json({ ok: true, item: data });
+      const revalidation = await postWriteRevalidation(supabase, escolaId);
+      return NextResponse.json({ ok: true, item: data, ...revalidation });
     }
 
     const { data, error } = await supabase
@@ -173,7 +192,8 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
       .select(SERVICO_SELECT)
       .maybeSingle();
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true, item: data });
+    const revalidation = await postWriteRevalidation(supabase, escolaId);
+    return NextResponse.json({ ok: true, item: data, ...revalidation });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erro ao salvar serviço";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
