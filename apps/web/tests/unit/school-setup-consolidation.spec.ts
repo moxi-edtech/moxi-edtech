@@ -141,10 +141,10 @@ test("ongoing assessments never count towards configuration or onboarding readin
  assert.deepEqual(before.pending,after.pending);
  assert.deepEqual(after.pending,[]);
  assert.deepEqual(after.advisory,[]);
- assert.deepEqual(after.academic,[event]);
+ assert.deepEqual(after.academic,[{...event,title:"Avaliações por confirmar",detail:"Há avaliações previstas que ainda precisam de confirmação de realização."}]);
  const legacy=schoolStatusFindings(badges,[],{...base,blockers:[event]});
  assert.deepEqual(legacy.pending,[]);
- assert.deepEqual(legacy.academic,[event]);
+ assert.deepEqual(legacy.academic,[{...event,title:"Avaliações por confirmar",detail:"Há avaliações previstas que ainda precisam de confirmação de realização."}]);
 });
 
  test("tuition count is the canonical annual projection, not a count of other fees",()=>{

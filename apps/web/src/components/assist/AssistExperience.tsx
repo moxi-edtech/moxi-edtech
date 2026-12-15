@@ -104,7 +104,7 @@ export function AssistEvidence({
  * What will change, shown before saving: scope, before → after per field,
  * and the classes/courses the snapshot still lists as pending.
  */
-export function AssistImpactPreview({ impact }: { impact: AssistImpact }) {
+export function AssistImpactPreview({ impact, pendingIntro = "Estas classes e cursos continuam na lista de pendências:" }: { impact: AssistImpact; pendingIntro?: string }) {
   if (!impact.changes.length && !impact.scope && !impact.note) return null;
   return (
     <div className="space-y-2 border-t border-border pt-3" aria-label="O que vai mudar">
@@ -124,7 +124,7 @@ export function AssistImpactPreview({ impact }: { impact: AssistImpact }) {
       ))}
       {impact.pendingLabels?.length ? (
         <AssistEvidence
-          intro="Estas classes e cursos continuam na lista de pendências desta regra:"
+          intro={pendingIntro}
           items={impact.pendingLabels.map((label) => ({ label, value: "Por concluir" }))}
         />
       ) : null}
@@ -141,6 +141,7 @@ export function AssistImpactPreview({ impact }: { impact: AssistImpact }) {
 export function AssistConfirmation({
   message,
   evidence,
+  evidenceIntro = "Estas classes e cursos já não constam das pendências na nova verificação:",
   remaining,
   primaryLabel,
   onPrimary,
@@ -149,6 +150,7 @@ export function AssistConfirmation({
 }: {
   message: string;
   evidence?: readonly string[];
+  evidenceIntro?: string;
   remaining?: number;
   primaryLabel?: string;
   onPrimary?: () => void;
@@ -171,7 +173,7 @@ export function AssistConfirmation({
       {evidence?.length ? (
         <div className="pl-7">
           <AssistEvidence
-            intro="Estas classes e cursos já não constam das pendências na nova verificação:"
+            intro={evidenceIntro}
             items={evidence.map((label) => ({ label, value: "Confirmado" }))}
           />
         </div>
@@ -278,12 +280,28 @@ export function AssistPopover({
   label,
   children,
   align = "start",
+  onBeforeClose,
+  autoFocusFirst = false,
+  onOpenChange,
 }: {
   label: string;
   children: ReactNode;
   align?: "start" | "end";
+  /** Return false to keep the panel open (dirty form / saving). */
+  onBeforeClose?: () => boolean;
+  autoFocusFirst?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const [blockedClose, setBlockedClose] = useState(false);
+  const [effectiveAlign, setEffectiveAlign] = useState(align);
+  const setOpen = (next: boolean) => {
+    if (!next && onBeforeClose && !onBeforeClose()) { setBlockedClose(true); return; }
+    setBlockedClose(false);
+    setOpenState(next);
+    onOpenChange?.(next);
+    if (!next) triggerRef.current?.focus({ preventScroll: true });
+  };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -300,7 +318,6 @@ export function AssistPopover({
       if (event.key !== "Escape") return;
       event.stopPropagation();
       setOpen(false);
-      triggerRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
@@ -309,6 +326,12 @@ export function AssistPopover({
       document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (open && autoFocusFirst) {
+      panelRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus({ preventScroll: true });
+    }
+  }, [open, autoFocusFirst]);
 
   return (
     <span className="relative inline-block max-w-full">
@@ -319,7 +342,13 @@ export function AssistPopover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (!open && triggerRef.current) {
+            const rect = triggerRef.current.getBoundingClientRect();
+            setEffectiveAlign(rect.left > window.innerWidth / 2 ? "end" : align);
+          }
+          setOpen(!open);
+        }}
       >
         {label}
       </button>
@@ -329,8 +358,8 @@ export function AssistPopover({
           id={panelId}
           role="dialog"
           aria-label={label}
-          className={`absolute top-[calc(100%+0.5rem)] z-40 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-lg ${
-            align === "end" ? "right-0" : "left-0"
+          className={`absolute top-[calc(100%+0.5rem)] z-40 max-h-[min(70dvh,36rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-lg ${
+            effectiveAlign === "end" ? "right-0" : "left-0"
           }`}
         >
           <div className="mb-2 flex items-start justify-between gap-3">
@@ -339,15 +368,13 @@ export function AssistPopover({
               type="button"
               className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none"
               aria-label="Fechar"
-              onClick={() => {
-                setOpen(false);
-                triggerRef.current?.focus({ preventScroll: true });
-              }}
+              onClick={() => setOpen(false)}
             >
               <X size={16} aria-hidden="true" />
             </button>
           </div>
           {children}
+          {blockedClose ? <p role="status" className="mt-2 text-sm text-muted-foreground">Guarde ou limpe o valor antes de fechar.</p> : null}
         </div>
       ) : null}
     </span>
