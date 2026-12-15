@@ -9,6 +9,8 @@ on:
       - "apps/web/src/lib/escola/disciplinas.ts"
       - "apps/web/tests/unit/curriculo-operacao.spec.ts"
       - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
+      - "supabase/migration_candidates/curriculum_stability_*"
+      - "supabase/ops/tests/curriculum_stability_*"
       - "supabase/migration_candidates/curriculum_director_*"
       - "supabase/migration_candidates/curriculum_atomic_edit_v1.sql"
       - "supabase/migration_candidates/curricular_language_transition_v1.sql"
@@ -160,11 +162,13 @@ jobs:
       - name: Install exact writer baseline, candidates and test both director roles
         run: |
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_stability_enum_fixture.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_fixture.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_writer_baseline.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_writer_authority_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_stability_status_enum_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
