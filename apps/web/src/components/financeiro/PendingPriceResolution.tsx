@@ -90,7 +90,7 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
             <p className="text-sm font-medium">{preview.scope}</p>
             {preview.changes.map(change=><div key={change.label} className="text-sm flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{change.label}</span><span className="text-muted-foreground">{change.before} → <span className="font-medium text-foreground">{change.after}</span></span></div>)}
             {preview.pendingLabels.length>0&&<details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Classes com pendências nesta regra</summary><ul className="mt-2 space-y-1">{preview.pendingLabels.map(label=><li key={label}>{label}</li>)}</ul></details>}
-          </div>
+          </div>}
           {error && <p role="alert" className="text-red-600">{error}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
             <button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button>
