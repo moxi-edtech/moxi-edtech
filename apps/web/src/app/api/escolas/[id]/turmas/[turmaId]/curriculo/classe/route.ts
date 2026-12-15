@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
+import { authorizeCurriculumOperation, authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
 import { cohortGroupsForClass, parseCohortChoices, validCohortChoices } from "@/lib/admission/curricular-cohort";
 import { POST as publishCurriculum } from "@/app/api/escola/[id]/admin/curriculo/publish/route";
@@ -36,7 +36,7 @@ function cohortErrorResponse(error: any) {
   return NextResponse.json({ ok: false, error: "Não foi possível guardar a escolha." }, { status: 500 });
 }
 
-async function auth(req: Request, ctx: Ctx) {
+async function auth(ctx: Ctx, turmaChoicesOnly = false) {
   const supabase = await createRouteClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return { error: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
@@ -44,7 +44,8 @@ async function auth(req: Request, ctx: Ctx) {
   const escolaId = await resolveEscolaIdForUser(supabase as any, data.user.id, id);
   if (!escolaId || escolaId !== id) return { error: NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 404 }) };
   const authz = await authorizeDisciplinaManage(supabase as any, escolaId, data.user.id);
-  if (!authz.allowed) return { error: NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 }) };
+  const allowed = authz.allowed || (turmaChoicesOnly && (await authorizeCurriculumOperation(supabase as any, escolaId, data.user.id, "manage")).allowed);
+  if (!allowed) return { error: NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 }) };
   return { supabase, escolaId, turmaId };
 }
 
@@ -104,12 +105,14 @@ async function getClassCohortState(
   escolaId: string,
   scope: { turma: any; anoLetivoId: string },
   items: any[],
+  turmaId?: string,
 ) {
-  const turmasResponse = await supabase.from("turmas")
+  const turmasQuery = supabase.from("turmas")
     .select("id, nome, turno, opcoes_curriculares_turma")
     .eq("escola_id", escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id)
     .eq("ano_letivo_id", scope.anoLetivoId).eq("status_validacao", "ativo").eq("status_fecho", "ABERTO")
     .order("nome", { ascending: true });
+  const turmasResponse = await (turmaId ? turmasQuery.eq("id", turmaId) : turmasQuery);
   if (turmasResponse.error && isMissingColumn(turmasResponse.error, "opcoes_curriculares_turma")) {
     return { supported: false, turmas: [] as any[] };
   }
@@ -204,10 +207,11 @@ async function resolveDefaultWeeklyHours({
 
 export async function GET(req: Request, ctx: Ctx) {
   try {
-    const c = await auth(req, ctx); if (c.error) return c.error;
+    const turmaChoicesOnly = new URL(req.url).searchParams.get("scope") === "turma";
+    const c = await auth(ctx, turmaChoicesOnly); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
-    const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows);
+    const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows, turmaChoicesOnly ? c.turmaId : undefined);
     const cohortSupported = curriculum.groupsSupported && cohort.supported;
     return NextResponse.json({ ok: true, turma: scope.turma, classe_id: scope.turma.classe_id, ano_letivo_id: scope.anoLetivoId, curriculum: curriculum.current, items: curriculum.rows, available: curriculum.available, catalog_count: curriculum.catalogCount, available_count: curriculum.availableCount, is_draft: curriculum.current?.status === "draft", cohort_supported: cohortSupported, turmas: cohortSupported ? cohort.turmas : [] });
   } catch (error) {
@@ -228,9 +232,14 @@ const setChoiceSchema = z.object({
 
 export async function POST(req: Request, ctx: Ctx) {
   try {
-    const c = await auth(req, ctx); if (c.error) return c.error;
-    const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
+    const turmaChoicesOnly = new URL(req.url).searchParams.get("scope") === "turma";
+    const c = await auth(ctx, turmaChoicesOnly); if (c.error) return c.error;
     const body = await req.json().catch(() => null);
+    const setChoice = setChoiceSchema.safeParse(body);
+    if (turmaChoicesOnly && (!setChoice.success || setChoice.data.turma_id !== c.turmaId || !setChoice.data.curriculum_id)) {
+      return NextResponse.json({ ok: false, error: "Seleccione e guarde as alternativas da turma aberta." }, { status: 400 });
+    }
+    const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     if (applySchema.safeParse(body).success) {
       const { data: draft } = await c.supabase.from("curso_curriculos").select("id, version").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId).eq("status", "draft").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!draft) return NextResponse.json({ ok: false, error: "Não há alterações de currículo para aplicar." }, { status: 409 });
@@ -283,7 +292,6 @@ export async function POST(req: Request, ctx: Ctx) {
         pending: publishJson.pending ?? { archived_offerings: retained },
         sync: publishJson.sync_existing_turmas ?? null });
     }
-    const setChoice = setChoiceSchema.safeParse(body);
     if (setChoice.success) {
       const targetResponse = await c.supabase.from("turmas")
         .select("id, curso_id, classe_id, ano_letivo_id")
@@ -349,7 +357,7 @@ export async function POST(req: Request, ctx: Ctx) {
 
 export async function DELETE(req: Request, ctx: Ctx) {
   try {
-    const c = await auth(req, ctx); if (c.error) return c.error;
+    const c = await auth(ctx); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const parsed = removeSchema.safeParse({ ...(await req.json().catch(() => ({}))), action: "remove" });
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Disciplina inválida" }, { status: 400 });
