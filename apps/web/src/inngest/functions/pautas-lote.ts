@@ -50,6 +50,7 @@ export const pautasLote = inngest.createFunction(
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
     const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
     let actorClient:SupabaseClient<Database>|undefined
+    let markedActorClient:SupabaseClient<Database>|undefined
     let mayWriteFailure=false
     const verifyActorClass=async(turmaId:string)=>{
       if(!actorClient)return
@@ -109,6 +110,21 @@ export const pautasLote = inngest.createFunction(
         if((currentJob.periodo_letivo_id??null)!==(periodo_letivo_id??null))throw new Error("DOCUMENT_PERIOD_IMMUTABLE")
         if((tipo==="trimestral"||tipo==="anual")&&!officialBatch)throw new Error("DOCUMENT_CANONICAL_CUTOVER_REQUIRED")
         if(currentJob.status!=="PROCESSING")return {ok:true,skipped:true}
+      }
+      // Marked quarterly jobs must use an authenticated original actor.
+      if (!pedagogical && tipo === "trimestral" && event.data.executor_access_token) {
+        const token=event.data.executor_access_token
+        const url=(process.env.SUPABASE_URL??process.env.NEXT_PUBLIC_SUPABASE_URL??"").trim()
+        const key=(process.env.SUPABASE_ANON_KEY??process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY??"").trim()
+        if(!url||!key)throw new Error("DOCUMENT_ACTOR_REQUIRED")
+        markedActorClient=createClient<Database>(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}})
+        const {data,error}=await markedActorClient.auth.getUser(token)
+        if(error||!data.user||data.user.id!==currentJob.created_by||data.user.id!==event.data.actor_id)
+          throw new Error("DOCUMENT_ACTOR_MISMATCH")
+        if((currentJob.periodo_letivo_id??null)!==(periodo_letivo_id??null))throw new Error("DOCUMENT_PERIOD_IMMUTABLE")
+        const { authorizeTurmasManage } = await import("@/lib/escola/disciplinas")
+        if(!(await authorizeTurmasManage(markedActorClient,escola_id,data.user.id)).allowed)
+          throw new Error("DOCUMENT_ACTOR_SCOPE_REVOKED")
       }
       const scopedYear = backend.documentJobsYear && "ano_letivo_id" in currentJob &&
         typeof currentJob.ano_letivo_id === "string" ? currentJob.ano_letivo_id : null
@@ -230,7 +246,7 @@ export const pautasLote = inngest.createFunction(
                let nominalRows: number | null = null
               if ((tipo === "trimestral" || tipo === "anual") && !officialBatch) {
                 const { publishLegacyBatchPauta } = await import("@/lib/pedagogico/legacy-pauta-publication")
-                const legacy = await publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo})
+                const legacy = await publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo, markedDocumentClient:markedActorClient})
                 pdfBuffer = legacy.pdf
                 pdfPath = legacy.path
               } else if (tipo === "trimestral" || tipo === "anual") {
@@ -239,7 +255,7 @@ export const pautasLote = inngest.createFunction(
                 }
                 const { publishBatchPauta } = await import("@/lib/pedagogico/pauta-lote-publication")
                 const official = await publishBatchPauta({supabase, jobId: job_id, escolaId: escola_id, turmaId,
-                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id,authorityClient:actorClient})
+                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id,authorityClient:actorClient,markedDocumentClient:actorClient??markedActorClient})
                 pdfBuffer = official.pdf
                 pdfPath = official.path
                 filePrefix = tipo === "anual" ? "pauta_anual" : "pauta_geral"

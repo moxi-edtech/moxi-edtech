@@ -110,7 +110,24 @@ test("marked quarterly batch uses the verified actor for the invoker RPC, not pr
  const batch=read("src/lib/pedagogico/pauta-lote-publication.ts");
  const builder=read("src/lib/pedagogico/pauta-geral.ts");
  assert.match(worker,/authorityClient:actorClient/);
- assert.match(batch,/buildPautaGeralPayload\(\{[^}]*markedDocumentClient:authorityClient\}/);
- assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient \?\? supabase,/);
+ assert.match(batch,/buildPautaGeralPayload\(\{[^}]*markedDocumentClient:markedDocumentClient\?\?authorityClient\?\?null\}/);
+ assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient === undefined \? supabase : markedDocumentClient,/);
  assert.match(batch,/supabase\.storage\.from\("pautas_oficiais_fechadas"\)\.upload/);
+});
+
+
+test("regular quarterly batch dispatch and retry bind marked reads to the original actor",()=>{
+ const worker=read("src/inngest/functions/pautas-lote.ts");
+ const legacy=read("src/lib/pedagogico/legacy-pauta-publication.ts");
+ assert.match(worker,/markedActorClient\.auth\.getUser\(token\)/);
+ assert.match(worker,/data\.user\.id!==currentJob\.created_by/);
+ assert.match(worker,/authorizeTurmasManage\(markedActorClient,escola_id,data\.user\.id\)/);
+ assert.match(worker,/markedDocumentClient:actorClient\?\?markedActorClient/);
+ assert.match(legacy,/markedDocumentClient: markedDocumentClient \?\? null/);
+ for(const path of ["src/app/api/secretaria/documentos-oficiais/lote/route.ts","src/app/api/secretaria/documentos-oficiais/lote/reprocess/route.ts"]){
+  const route=read(path);
+  assert.match(route,/needsMarkedQuarterlyActor\(/);
+  assert.match(route,/session\.user\.id !== user\.id/);
+  assert.match(route,/executor_access_token:executorAccessToken/);
+ }
 });

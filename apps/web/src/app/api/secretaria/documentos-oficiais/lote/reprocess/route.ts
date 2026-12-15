@@ -91,6 +91,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Nenhuma falha para reprocessar" }, { status: 400 })
     }
 
+    let executorAccessToken: string | undefined
+    if (job.tipo === "trimestral") {
+      const { needsMarkedQuarterlyActor } = await import("@/lib/pedagogico/raa-document-contract")
+      if (await needsMarkedQuarterlyActor(supabase, escolaId, turmaIds)) {
+        // Do not silently transfer ownership of an official job.
+        if (job.created_by !== user.id)
+          return NextResponse.json({ok:false,error:"O responsável original deve reprocessar este lote."},{status:403})
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token || session.user.id !== user.id)
+          return NextResponse.json({ok:false,error:"A sessão de emissão expirou."},{status:401})
+        executorAccessToken = session.access_token
+      }
+    }
     const { data: canStart, error: startError } = await supabase
       .rpc("try_start_pautas_lote_job", { p_job_id: job.id, p_escola_id: escolaId })
 
@@ -113,6 +126,7 @@ export async function POST(req: Request) {
       data: {
         job_id: job.id,
         actor_id: user.id,
+        ...(executorAccessToken ? {executor_access_token:executorAccessToken} : {}),
         escola_id: escolaId,
         turma_ids: turmaIds,
         tipo: job.tipo,

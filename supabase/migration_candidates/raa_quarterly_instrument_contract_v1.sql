@@ -59,6 +59,14 @@ BEGIN
      AND p.prosrc LIKE '%curriculo_self_service_allowed_v1%'
  ) THEN RAISE EXCEPTION 'RAA_GENERATOR_BASELINE_CHANGED'; END IF;
 END $guard$;
+-- Hosted postgres is not a superuser. Preserve the dedicated owner and ACL.
+DO $owner_fence$ BEGIN
+ IF NOT pg_has_role(current_user,'klasse_curriculum_writer','SET')
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_OWNER_BASELINE_CHANGED'; END IF;
+END $owner_fence$;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 CREATE OR REPLACE FUNCTION public.curriculo_create_avaliacoes_for_turmas(p_escola_id uuid, p_curso_id uuid, p_ano_letivo_id uuid, p_classe_id uuid DEFAULT NULL::uuid)
  RETURNS integer
  LANGUAGE plpgsql SECURITY DEFINER
@@ -110,6 +118,12 @@ BEGIN
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   RETURN v_rows;
 END $function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+DO $owner_restore$ BEGIN
+ IF has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_SCHEMA_ACL_CHANGED'; END IF;
+END $owner_restore$;
 -- CREATE OR REPLACE retains existing owner and ACL; verify after replacement.
 DO $guard$
 BEGIN

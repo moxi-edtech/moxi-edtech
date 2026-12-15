@@ -10,9 +10,10 @@ type Input = {
  supabase: SupabaseClient<Database>; jobId: string; escolaId: string; turmaId: string;
  periodId: string; periodNumber: number | null; tipo: "anual" | "trimestral"; actorId: string
  authorityClient?: SupabaseClient<Database>
+ markedDocumentClient?: SupabaseClient<Database>
 }
 const Claim = z.object({id:z.string().uuid(),status:z.enum(["PROCESSING","SUCCESS","FAILED"]),pdf_path:z.string().min(1),token:z.string().uuid().optional(),source_version:z.string().nullable().optional(),period_number:z.number().int().optional()})
-export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId,authorityClient}:Input) {
+export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId,authorityClient,markedDocumentClient}:Input) {
  const writer=authorityClient??supabase
  const context = {p_job:jobId,p_school:escolaId,p_turma:turmaId,p_period:periodId,p_tipo:tipo,p_actor:actorId}
  const publication = async (action:"reserve"|"confirm"|"fail",token?:string) => {
@@ -57,7 +58,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
   }
   const pdf=tipo==="anual"
     ? await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}))
-    : await renderPautaGeralBuffer(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient}))
+    : await renderPautaGeralBuffer(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:markedDocumentClient??authorityClient??null}))
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
   const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf"})
   if(error)throw error

@@ -60,7 +60,8 @@ export async function buildPautaGeralPayload({
   turmaId: string
   periodoNumero: number
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
-  markedDocumentClient?: Client
+  // undefined: interactive authenticated caller; null: batch without a verified actor.
+  markedDocumentClient?: Client | null
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -115,7 +116,7 @@ export async function buildPautaGeralPayload({
   const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
   if (marked.size && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
-  const freshRows = await loadMarkedDocumentRows(markedDocumentClient ?? supabase, escolaId, turmaId, [...marked], matriculaIds)
+  const freshRows = await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
 
   const alunoInfo = new Map<
     string,
