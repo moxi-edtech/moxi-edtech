@@ -183,7 +183,7 @@ export default async function EscolaAdminDashboardData({
     const currentMonthStart = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
 
     // One canonical summary, using the active academic year resolved by PostgreSQL.
-    const missingPricingQuery = (s as any).rpc("get_school_operational_readiness", { p_escola_id: validId, p_ano_letivo: null });
+    const missingPricingQuery = (s as any).rpc("get_school_tuition_readiness", { p_escola_id: validId, p_ano_letivo: null });
 
     let financeiroKpiQuery = (s as any)
       .from("vw_financeiro_kpis_mes_ano")
