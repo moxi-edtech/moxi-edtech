@@ -1,0 +1,40 @@
+# P0 — evidência de runtime e implementação
+
+14/12/2026. Produção consultada exclusivamente em leitura. Homologação SQL em transacção descartável.
+
+## Zinga, ano activo 2026 (2026/2027)
+
+| Evidência | Resultado |
+|---|---:|
+| Ofertas distintas curso/classe com turmas | 11 |
+| Ofertas com propina positiva | 11 |
+| Ofertas com vencimento válido | 11 |
+| Taxa de matrícula 0 | 11 |
+| Taxa de rematrícula NULL | 11 |
+| Pendências de propina/vencimento no core de prontidão | 0 |
+| Gratuidade de propina por confirmar | 0 |
+| Linhas da RPC legada classificadas como matricula_zero | 11 |
+| Contagem da MV consumida pelo Radar | 11 |
+| Matrículas com início financeiro pendente | 0 |
+
+A causa do falso alerta foi confirmada: a MV interna conta classes com matrícula zero como preço incompleto e não distingue a natureza do preço. O leitor legacy tem também precedência divergente; o dashboard lia o ano mais recente em vez de verificar explicitamente o ano activo. Não inferir que 0 Kz de matrícula é erro nem que NULL de rematrícula é gratuidade. Validar regra de negócio separadamente (S3). O core também reportou IBAN em falta; não é pendência de propina.
+
+## Alterações na branch
+
+- Extracção da classificação de propinas/vencimentos do core instalado para um leitor privado partilhado. Hash guards impedem alterar versões desconhecidas. O core mantém a agregação e o snapshot.
+- Projecção financeira estreita, sem carregar todos os domínios da prontidão. Dashboard/Radar, API de preço em falta e API financeira deixam de usar classificação independente. Sem fallback por TypeScript, sem truncar contagem a 50, erro distinto de zero pendências.
+- A RPC legada não tinha guarda explícita de tenant e era SECURITY DEFINER, EXECUTE authenticated. Candidato converte-a em adapter INVOKER da projecção autorizada, com tenant actual, sessão viva, papel e cerca pedagógica. Não foi efectuado teste de exposição contra outra escola real.
+- CTA financeiro e acções de navegação no assistente usam o contexto existente; dashboard e checklist apontam à rota canónica de taxas. Rewrites de Operações existentes confirmados no contrato de testes. Auditoria integral de destinos, redirects, ano seleccionado e percurso visual ainda pendente.
+- A MV antiga deixa de alimentar este dashboard; manter até inventariar consumidores e política de refresh. Não efectuar DROP nesta etapa.
+
+## Validações
+
+- Hashes das três funções de origem coincidem entre produção e homologação.
+- Candidato executado em homologação com rollback e sessão SQL sintética de DG: paridade do core sem ofertas, própria escola autorizada, outra escola recusada pelo novo contrato e pela RPC legada, ACL privada e anon fechadas. Resultado `canonical_tuition_structural_acl_rollback_passed`.
+- A tentativa de fixture com quatro ofertas não avançou: o guard real exige currículo publicado com matriz antes da criação de turma. Não desactivámos o guard nem alterámos dados reais. Falta provisionar ofertas sintéticas por caminho canónico e testar herança, gratuidade e vencimentos.
+- Teste de regressão TS adicionado para escola/ano, zero vs desconhecido e separação de taxas; CI ainda não certificado.
+- PR #614 aberta toca carteira de cobranças, recebimentos, turmas/alunos e sidebar; #648 e #690 também têm relação com a frente. Não duplicar essas intervenções. Reconciliar antes de fechar S1/S2.
+
+## GO/NO-GO
+
+NO-GO para merge/deploy. O SQL está em migration_candidates, ainda não formalizado no histórico incremental. As APIs novas dependem da instalação da RPC; não publicar frontend antes de instalar contrato homologado. Confirmar fixture de preços, Financeiro/Secretaria/DP/perfis compostos e revogação, JWT HTTP reais, todos os links afectados, custo da consulta e CI integral. A separação de matrícula/rematrícula/emolumentos, host global e assistência ambient pertencem às etapas seguintes. Nenhuma migração ou deploy de produção efectuado.
