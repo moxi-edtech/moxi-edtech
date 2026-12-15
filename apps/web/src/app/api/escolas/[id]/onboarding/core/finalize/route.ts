@@ -10,7 +10,6 @@ import { hasPermission } from "@/lib/permissions"
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions"
 import { invalidateEscolaSlugCache } from "@/lib/tenant/resolveEscolaParam"
 import { supabaseServerRole } from "@/lib/supabaseServerRole"
-import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
 import { ensureCurriculumCourseOffering } from "@/lib/academico/curriculo-operacao"
 import { validPresetCohortPlan } from "@/lib/admission/curricular-cohort"
 import { prepareCanonicalMedCalendar } from "@/lib/academico/prepare-canonical-calendar"
@@ -36,230 +35,29 @@ type FinalizeSummary = {
   next_steps: string[]
 }
 
-function normalizeText(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-}
-
-function isPracticalDiscipline(name: string) {
-  const value = normalizeText(name)
-  return (
-    value.includes("laborat") ||
-    value.includes("oficina") ||
-    value.includes("pratica") ||
-    value.includes("atelier") ||
-    value.includes("ateli")
-  )
-}
-
-function getTurnoIdFromTurma(turno?: string | null) {
-  const rawTurno = String(turno || "").toUpperCase()
-  if (rawTurno === "T") return "tarde"
-  if (rawTurno === "N") return "noite"
-  return "matinal"
-}
-
-function buildDefaultSlots(escolaId: string, turnoId: string) {
-  const timeConfigs = turnoId === 'tarde'
-    ? [
-        { ordem: 1, inicio: '13:00:00', fim: '13:50:00', is_intervalo: false },
-        { ordem: 2, inicio: '13:50:00', fim: '14:40:00', is_intervalo: false },
-        { ordem: 3, inicio: '14:40:00', fim: '15:30:00', is_intervalo: false },
-        { ordem: 4, inicio: '15:30:00', fim: '15:50:00', is_intervalo: true },
-        { ordem: 5, inicio: '15:50:00', fim: '16:40:00', is_intervalo: false },
-        { ordem: 6, inicio: '16:40:00', fim: '17:30:00', is_intervalo: false },
-      ]
-    : turnoId === 'noite'
-      ? [
-          { ordem: 1, inicio: '18:00:00', fim: '18:50:00', is_intervalo: false },
-          { ordem: 2, inicio: '18:50:00', fim: '19:40:00', is_intervalo: false },
-          { ordem: 3, inicio: '19:40:00', fim: '20:30:00', is_intervalo: false },
-          { ordem: 4, inicio: '20:30:00', fim: '20:45:00', is_intervalo: true },
-          { ordem: 5, inicio: '20:45:00', fim: '21:35:00', is_intervalo: false },
-          { ordem: 6, inicio: '21:35:00', fim: '22:25:00', is_intervalo: false },
-        ]
-      : [
-          { ordem: 1, inicio: '07:30:00', fim: '08:20:00', is_intervalo: false },
-          { ordem: 2, inicio: '08:20:00', fim: '09:10:00', is_intervalo: false },
-          { ordem: 3, inicio: '09:10:00', fim: '10:00:00', is_intervalo: false },
-          { ordem: 4, inicio: '10:00:00', fim: '10:20:00', is_intervalo: true },
-          { ordem: 5, inicio: '10:20:00', fim: '11:10:00', is_intervalo: false },
-          { ordem: 6, inicio: '11:10:00', fim: '12:00:00', is_intervalo: false },
-        ]
-
-  const slots: Array<Record<string, unknown>> = []
-  for (let dia = 1; dia <= 5; dia += 1) {
-    for (const cfg of timeConfigs) {
-      slots.push({
-        escola_id: escolaId,
-        turno_id: turnoId,
-        dia_semana: dia,
-        ordem: cfg.ordem,
-        inicio: cfg.inicio,
-        fim: cfg.fim,
-        is_intervalo: cfg.is_intervalo,
-      })
-    }
-  }
-  return slots
-}
-
-async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessionId: string) {
-  let professoresAutoAtribuidos = 0
-  let cargasAutoCorrigidas = 0
+// Academic provisioning does not choose teaching slots, change workloads or publish schedules.
+async function readOperationalBase(supabase: any, escolaId: string, sessionId: string) {
   const horariosPublicadosTurmas: string[] = []
   const horariosPendentesTurmas: string[] = []
-
-  // The legacy matcher searches the teacher's name, not a verified specialty.
-  // Do not create unverified assignments during academic provisioning.
-
-  const { data: turmas, error: turmasErr } = await supabase
-    .from('turmas')
-    .select('id, nome, turno')
-    .eq('escola_id', escolaId).eq('ano_letivo_id', sessionId)
-
-  if (turmasErr) {
-    throw new Error(`Erro ao preparar horários: ${turmasErr.message}`)
+  const pageSize = 200
+  for (let offset = 0; ; offset += pageSize) {
+    const { data: turmas, error } = await supabase.from('turmas')
+      .select('id, nome').eq('escola_id', escolaId).eq('ano_letivo_id', sessionId)
+      .order('id').range(offset, offset + pageSize - 1)
+    if (error || !turmas) throw new Error('Não foi possível verificar os horários existentes.')
+    if (!turmas.length) break
+    const { data: versions, error: versionsError } = await supabase.from('horario_versoes')
+      .select('turma_id').eq('escola_id', escolaId).eq('status', 'publicada')
+      .in('turma_id', turmas.map((t: any) => t.id))
+    if (versionsError || !versions) throw new Error('Não foi possível verificar os horários publicados.')
+    const published = new Set(versions.map((v: any) => v.turma_id))
+    for (const turma of turmas) {
+      const target = published.has(turma.id) ? horariosPublicadosTurmas : horariosPendentesTurmas
+      target.push(String(turma.nome || turma.id))
+    }
+    if (turmas.length < pageSize) break
   }
-
-  for (const turma of turmas || []) {
-    const { data: cargas, error: cargasError } = await supabase.rpc('horario_auto_configurar_cargas', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_strategy: 'preset_then_default',
-      p_overwrite: false,
-    })
-    if (cargasError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    cargasAutoCorrigidas += Array.isArray(cargas) ? cargas.length : 0
-
-    const { data: publishedVer, error: publishedError } = await supabase
-      .from('horario_versoes')
-      .select('id')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id)
-      .eq('status', 'publicada')
-      .limit(1)
-      .maybeSingle()
-
-    if (publishedError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    if (publishedVer?.id) {
-      horariosPublicadosTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: versionId, error: verErr } = await supabase.rpc('ensure_horario_versao', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_versao_id: undefined,
-      p_status: 'draft',
-    })
-
-    if (verErr || !versionId) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: subjects, error: subjectsError } = await supabase
-      .from('turma_disciplinas')
-      .select('id, curso_matriz_id, professor_id, entra_no_horario, carga_horaria_semanal, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id)
-
-    if (subjectsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    const activeSubjects = (subjects || []).filter((s: any) => s.entra_no_horario !== false)
-    if (activeSubjects.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const turnoId = getTurnoIdFromTurma(turma.turno)
-    let { data: slots, error: slotsError } = await supabase
-      .from('horario_slots')
-      .select('id, dia_semana, ordem, turno_id, is_intervalo')
-      .eq('escola_id', escolaId)
-      .eq('turno_id', turnoId)
-      .order('dia_semana', { ascending: true })
-      .order('ordem', { ascending: true })
-
-    if (slotsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    if (!slots || slots.length === 0) {
-      const { data: insertedSlots, error: insertSlotsErr } = await supabase
-        .from('horario_slots')
-        .insert(buildDefaultSlots(escolaId, turnoId))
-        .select('id, dia_semana, ordem, turno_id, is_intervalo')
-
-      if (insertSlotsErr || !insertedSlots) {
-        horariosPendentesTurmas.push(String(turma.nome || turma.id))
-        continue
-      }
-      slots = insertedSlots
-    }
-
-    const activeSlots = (slots || []).filter((slot: any) => slot.is_intervalo === false)
-    if (activeSlots.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const itemsToInsert: Array<Record<string, unknown>> = buildBaseHorarioAssignments(
-      activeSubjects
-        .map((subject: any) => ({
-          disciplinaId: subject.curso_matriz?.disciplina_id ?? null,
-          professorId: subject.professor_id ?? null,
-          cargaSemanal: Number(
-            subject.carga_horaria_semanal ??
-            subject.curso_matriz?.carga_horaria_semanal ??
-            0,
-          ),
-          requiresDouble: Number(
-            subject.carga_horaria_semanal ??
-            subject.curso_matriz?.carga_horaria_semanal ??
-            0,
-          ) >= 3,
-          isPractical: isPracticalDiscipline(String(subject.curso_matriz?.disciplina?.nome ?? "")),
-        }))
-        .filter((subject) => Boolean(subject.disciplinaId)),
-      activeSlots.map((slot: any) => ({
-        id: slot.id,
-        day: slot.dia_semana,
-        ordem: slot.ordem,
-        isIntervalo: Boolean(slot.is_intervalo),
-      })),
-    ).map((assignment) => ({
-      escola_id: escolaId,
-      turma_id: turma.id,
-      disciplina_id: assignment.disciplinaId,
-      professor_id: assignment.professorId,
-      slot_id: assignment.slotId,
-      versao_id: String(versionId),
-    }))
-
-    if (itemsToInsert.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: published, error: insertErr } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
-      p_escola_id: escolaId, p_turma_id: turma.id, p_versao_id: String(versionId),
-      p_items: itemsToInsert, p_publish: true,
-    })
-
-    if (insertErr || published?.ok !== true || !published?.published_id) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    horariosPublicadosTurmas.push(String(turma.nome || turma.id))
-  }
-
-  return {
-    professoresAutoAtribuidos,
-    cargasAutoCorrigidas,
-    horariosPublicadosTurmas,
-    horariosPendentesTurmas,
-  }
+  return { professoresAutoAtribuidos: 0, cargasAutoCorrigidas: 0, horariosPublicadosTurmas, horariosPendentesTurmas }
 }
 
 // POST /api/escolas/[id]/onboarding
@@ -345,7 +143,7 @@ export async function POST(
       iban: z.string().optional(),
       valorMatricula: z.number().min(0).optional(),
       valorMensalidade: z.number().min(0).optional(),
-      diaVencimento: z.number().int().min(1).max(31).optional(),
+      diaVencimento: z.number().int().min(1).max(28).optional(),
       anoLetivo: z.number().int().min(2020).max(2050).optional(),
       capacidadeMaxima: z.number().int().min(1).max(80).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
@@ -394,6 +192,7 @@ export async function POST(
     } = payload;
     if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
     if(tipo==='academico' && payload.capacidadeMaxima===undefined) return NextResponse.json({ok:false,error:'Confirme a capacidade das novas turmas.'},{status:422});
+    if (tipo === 'academico' && diaVencimento === undefined) return NextResponse.json({ ok: false, error: 'Seleccione o dia de vencimento.' }, { status: 422 })
     const anoParaSetup = anoLetivo || new Date().getFullYear()
     const normalizedPricingRules = (pricingRules ?? [])
       .map((rule) => ({
@@ -751,7 +550,7 @@ export async function POST(
             ano_letivo: anoParaSetup,
             curso_id: cursoId,
             classe_id: classeId,
-            dia_vencimento: diaVencimento || 10,
+            dia_vencimento: diaVencimento,
             valor_matricula: rule.valorMatricula,
             valor_mensalidade: rule.valorMensalidade,
             multa_atraso_percentual: 0,
@@ -780,14 +579,14 @@ export async function POST(
         // best effort only
       }
 
-      const operationalBase = await autoPrepareOperationalBase(sserver as any, escolaIdResolved, anoLetivoRow.id)
+      const operationalBase = await readOperationalBase(sserver as any, escolaIdResolved, anoLetivoRow.id)
       nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
       const pendingActions: FinalizePendingAction[] = []
 
       if (operationalBase.horariosPendentesTurmas.length > 0) {
         pendingActions.push({
           title: 'Revisar horários pendentes',
-          detail: `${operationalBase.horariosPendentesTurmas.length} turma(s) ainda precisam de ajuste fino no quadro.`,
+          detail: `${operationalBase.horariosPendentesTurmas.length} turma(s) ainda precisam de configuração ou publicação no quadro.`,
           href: `/escola/${escolaParam}/admin/configuracoes/sistema`,
         })
       }
