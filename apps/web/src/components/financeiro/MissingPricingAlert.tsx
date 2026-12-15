@@ -6,10 +6,13 @@ import Link from "next/link";
 import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { usePathname } from "next/navigation";
 
-type MissingItem = {
-  curso_nome: string;
-  classe_nome: string;
-  missing_type: string;
+import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
+const REASON_LABELS: Record<MissingItem["missing_type"], string> = {
+  sem_configuracao: "Preçário por definir",
+  gratuidade_por_confirmar: "Gratuidade por confirmar",
+  propina_e_vencimento: "Propina e vencimento",
+  propina_ausente: "Propina por definir",
+  vencimento_ausente: "Vencimento por definir",
 };
 
 export function MissingPricingAlert({
@@ -81,9 +84,9 @@ export function MissingPricingAlert({
         </div>
 
         <div className="flex-1">
-          <h3 className="text-sm font-bold text-amber-900 dark:text-amber-100 mb-1">Atenção: Configuração de Preços Incompleta</h3>
+          <h3 className="text-sm font-bold text-amber-900 dark:text-amber-100 mb-1">Propinas ou vencimentos por rever</h3>
           <p className="text-xs text-amber-700 dark:text-amber-200 mb-3">
-            Existem configurações de preços por rever no ano {anoLetivo}. Consulte o tipo de pendência antes de iniciar a operação.
+            Confirme o valor mensal, a gratuidade ou o dia de vencimento destas ofertas no ano {anoLetivo}.
           </p>
 
           <div className="bg-card/60 rounded-lg p-3 border border-amber-100 dark:border-amber-900/60 mb-3 max-h-40 overflow-y-auto custom-scrollbar">
@@ -97,7 +100,7 @@ export function MissingPricingAlert({
                     {item.curso_nome} <span className="text-amber-500">•</span> {item.classe_nome}
                   </span>
                   <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-900/50 rounded text-[10px] font-bold uppercase tracking-wide">
-                    {item.missing_type.replace("_", " ")}
+                    {REASON_LABELS[item.missing_type] ?? "Preçário por rever"}
                   </span>
                 </li>
               ))}
