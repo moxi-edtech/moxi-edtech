@@ -1,0 +1,3 @@
+# Curtume — provisionamento RAA 2026/2027
+
+Owner-maintenance scope: exactly 87 already-marked offers, 488 new instruments; 104 at max 10, 384 at max 20. Manifest 9617116ecd9d93f6ace0f438cc43a484. The normal RPC requires a real actor and school context; do not impersonate a staff session. This one-time SQL uses the canonical period resolver and curriculum joins with the existing triggers intact, validates exact identities, notes, existing assessment rows and audit records, and aborts on any drift. No historical replay or grade writes. The generator scale candidate corrects only marked offers; the dedicated owner and ACLs remain unchanged. Existing NPP instrument IDs are preserved but cannot be used for marked grades. Exam final scope remains pending.

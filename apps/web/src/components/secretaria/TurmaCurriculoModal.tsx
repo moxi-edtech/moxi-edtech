@@ -5,6 +5,8 @@ import { BookOpen, Check, Loader2, Plus, Search, Trash2, X } from "lucide-react"
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
+import GenericLanguageChoices from "@/components/escola/settings/_components/GenericLanguageChoices";
+import { genericSubjectKind } from "@/lib/academico/curricular-language-choice";
 import {
   choicesMatch,
   cohortGroupLabel,
@@ -353,6 +355,22 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     setChoiceReview((prev) => ({ ...prev, [turmaId]: false }));
   };
 
+  const saveGenericLanguages = async (choices: Record<string, "en" | "fr">) => {
+    if (!curriculumScope?.curriculo_id) throw new Error("Actualize o currículo e tente novamente.");
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "define_languages", curriculum_id: curriculumScope.curriculo_id, choices }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível guardar as escolhas.");
+      await load();
+      onUpdated?.();
+      success("Escolhas guardadas", "Línguas estrangeiras actualizadas.");
+    } finally { setSaving(false); }
+  };
+
   const applyBlockedReason = useMemo(() => {
     if (groups.length === 0) return null;
     const pending = classTurmas.some((row) => {
@@ -436,6 +454,13 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
         <main className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
           {loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-center"><p className="text-sm font-semibold text-rose-800">{errorKind === "load" ? "Não foi possível carregar o currículo." : "Não foi possível atualizar o currículo."}</p><p className="mt-1 text-xs text-rose-700">{loadError}</p><button type="button" onClick={() => void load()} disabled={loading} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"><Loader2 size={13} className={loading ? "animate-spin" : "hidden"} />Tentar novamente</button></div> : loading ? <div className="flex h-48 items-center justify-center text-muted-foreground"><Loader2 className="animate-spin text-klasse-gold-700 dark:text-klasse-gold-300" /></div> : (
             <>
+              {cohortSupported && !isDraft && !groups.length && curriculumScope?.curriculo_id
+                && classTurmas.length > 0 && items.filter(item => genericSubjectKind(item.nome) === "language").length === 1
+                && items.filter(item => genericSubjectKind(item.nome) === "language2").length <= 1 && (
+                <GenericLanguageChoices key={curriculumScope.curriculo_id} turmas={classTurmas}
+                  dual={items.some(item => genericSubjectKind(item.nome) === "language2")}
+                  disabled={saving || Boolean(editingDiscipline)} onSave={saveGenericLanguages}/>
+              )}
               <section>
                 <div className="mb-2 flex items-center justify-between">
                   <div>

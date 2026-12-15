@@ -5,6 +5,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
 import { cohortGroupsForClass, parseCohortChoices, validCohortChoices } from "@/lib/admission/curricular-cohort";
+import { completeLanguageChoices, genericSubjectKind, languageChoiceError, languageChoiceSchema } from "@/lib/academico/curricular-language-choice";
 import { POST as publishCurriculum } from "@/app/api/escola/[id]/admin/curriculo/publish/route";
 
 export const dynamic = "force-dynamic";
@@ -231,6 +232,40 @@ export async function POST(req: Request, ctx: Ctx) {
     const c = await auth(req, ctx); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const body = await req.json().catch(() => null);
+    if (body?.action === "define_languages") {
+      const parsed = languageChoiceSchema.safeParse(body);
+      if (!parsed.success) return NextResponse.json({ ok: false, error: "Seleccione uma opção válida para cada turma." }, { status: 400 });
+      const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
+      if (curriculum.current?.status !== "published" || curriculum.current.id !== parsed.data.curriculum_id) {
+        return NextResponse.json({ ok: false, error: "O currículo foi actualizado. Volte a tentar." }, { status: 409 });
+      }
+      const kinds = curriculum.rows.map((row: any) => genericSubjectKind(row.nome));
+      const dual = kinds.filter((kind: string | null) => kind === "language2").length === 1;
+      if (!curriculum.groupsSupported || kinds.filter((kind: string | null) => kind === "language").length !== 1
+        || kinds.filter((kind: string | null) => kind === "language2").length > 1
+        || curriculum.rows.some((row: any) => row.grupo_opcao_turma)) {
+        return NextResponse.json({ ok: false, error: "Não foi possível guardar as escolhas desta classe." }, { status: 409 });
+      }
+      const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows);
+      if (!cohort.supported || !completeLanguageChoices(cohort.turmas.map((row: any) => String(row.id)), parsed.data.choices, dual)) {
+        return NextResponse.json({ ok: false, error: "Seleccione uma opção para cada turma." }, { status: 400 });
+      }
+      const { data, error } = await (c.supabase as any).rpc("curriculo_language_transition_v1", {
+        p_school: c.escolaId,
+        p_course: scope.turma.curso_id,
+        p_class: scope.turma.classe_id,
+        p_year: scope.anoLetivoId,
+        p_expected: parsed.data.curriculum_id,
+        p_choices: parsed.data.choices,
+        p_provisional: false,
+      });
+      if (error) {
+        const failure = languageChoiceError(error.code, error.message);
+        return NextResponse.json({ ok: false, error: failure.error }, { status: failure.status });
+      }
+      if (data?.ok !== true) return NextResponse.json({ ok: false, error: "Não foi possível guardar as escolhas." }, { status: 409 });
+      return NextResponse.json({ ok: true });
+    }
     if (applySchema.safeParse(body).success) {
       const { data: draft } = await c.supabase.from("curso_curriculos").select("id, version").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId).eq("status", "draft").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!draft) return NextResponse.json({ ok: false, error: "Não há alterações de currículo para aplicar." }, { status: 409 });
