@@ -8,8 +8,8 @@ import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-regist
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
 import type {SetupResolutionSnapshot,SetupTeacherSnapshot} from "@/lib/setupStateContract";
 
-const primary="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50";
-const secondary="rounded-xl border border-border px-4 py-2 text-sm font-medium";
+const primary="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none disabled:opacity-50";
+const secondary="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none disabled:opacity-50";
 const labels:Record<string,string>={
  teachers_without_professor:"Registos docentes sem vínculo académico",
  professores_without_teacher:"Professores sem cadastro docente completo",

@@ -1,5 +1,7 @@
 "use client";
 
+import { parseServicePrice as parsePrice } from "@/lib/financeiro/service-price";
+import { saveServicePrice } from "@/lib/financeiro/service-price-client";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useEffect, useState, useMemo } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -37,7 +39,6 @@ const DEFAULT_SERVICO: ServicoItem = {
 
 type CatalogType = "documento" | "servico";
 type FilterPricing = "todos" | "com_preco" | "gratuito";
-const parsePrice=(raw:string|number):number|null=>{const s=String(raw).trim();if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))return null;const n=Number(s.replace(",", "."));return Number.isFinite(n)&&n>=0&&n<=99999999999.99?n:null;};
 
 function formatarKwanza(valor: number): string {
   return new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 2 })
@@ -225,16 +226,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
     }
     setPriceSavingId(item.id);
     try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildServicoPayload(item, { valor_base: valor })),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.ok || !json?.item) {
-        throw new Error(json?.error || "Falha ao guardar preço");
-      }
-      upsertCatalogItem(json.item);
+      const saved = await saveServicePrice(escolaParam, item, valor);
+      upsertCatalogItem(saved);
       success(valor === 0 ? "Serviço marcado como gratuito." : "Preço atualizado com sucesso.");
     } catch (err) {
       error(err instanceof Error ? err.message : "Erro ao guardar preço");
@@ -255,16 +248,11 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
         const raw = priceDrafts[id] ?? "0";
         const valor = parsePrice(raw);
         if (valor === null) { failed.push(item.nome); continue; }
-        const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildServicoPayload(item, { valor_base: valor })),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (res.ok && json?.ok && json?.item) {
-          upsertCatalogItem(json.item);
+        try {
+          const saved = await saveServicePrice(escolaParam,item,valor);
+          upsertCatalogItem(saved);
           savedCount++;
-        } else failed.push(item.nome);
+        } catch { failed.push(item.nome); }
       }
       if (failed.length) error(`${savedCount} preço(s) guardado(s). Não guardados: ${failed.join(", ")}.`);
       else success(`${savedCount} preço(s) actualizado(s).`);

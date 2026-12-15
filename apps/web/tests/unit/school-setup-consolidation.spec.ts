@@ -5,6 +5,9 @@ import {
   isSchoolOperational,
   mergeSetupBlockers,
   operationalAreaStates,
+  operationalTuitionPendingCount,
+  operationalFeeConfiguration,
+  feeConfigurationReviews,
   setupBlockerOwner,
   setupProgressFromBadges,
   setupStepSummary,
@@ -138,8 +141,48 @@ test("ongoing assessments never count towards configuration or onboarding readin
  assert.deepEqual(before.pending,after.pending);
  assert.deepEqual(after.pending,[]);
  assert.deepEqual(after.advisory,[]);
- assert.deepEqual(after.academic,[event]);
+ assert.deepEqual(after.academic,[{...event,title:"Avaliações por confirmar",detail:"Há avaliações previstas que ainda precisam de confirmação de realização."}]);
  const legacy=schoolStatusFindings(badges,[],{...base,blockers:[event]});
  assert.deepEqual(legacy.pending,[]);
- assert.deepEqual(legacy.academic,[event]);
+ assert.deepEqual(legacy.academic,[{...event,title:"Avaliações por confirmar",detail:"Há avaliações previstas que ainda precisam de confirmação de realização."}]);
+});
+
+ test("tuition count is the canonical annual projection, not a count of other fees",()=>{
+  const readiness={ok:true,escola_id:"a",ano_letivo:2026,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0,matricula_zero:11,rematricula_ausente:11}};
+  assert.equal(operationalTuitionPendingCount(readiness,"a",2026),0);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:2,ofertas_preco_zero_revisao:1}},"a",2026),3);
+  assert.equal(operationalTuitionPendingCount(readiness,"b",2026),null);
+  assert.equal(operationalTuitionPendingCount(readiness,"a",2025),null);
+  assert.equal(operationalTuitionPendingCount(readiness,"a",null),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:0}},"a",2026),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,ok:false},"a",2026),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:-1,ofertas_preco_zero_revisao:0}},"a",2026),null);
+});
+
+test("fee configuration stays separate from tuition and rejects an incomplete or cross-school projection",()=>{
+  const facts={offers:11,matricula_zero:11,confirmacao_zero:0,confirmacao_sem_valor_proprio:11,servico_rematricula:{valor_base:0}};
+  const r={ok:true,escola_id:"a",ano_letivo:2026,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0},fee_configuration:facts};
+  assert.equal(operationalTuitionPendingCount(r,"a",2026),0);
+  assert.deepEqual(operationalFeeConfiguration(r,"a",2026),facts);
+  assert.equal(operationalFeeConfiguration(r,"b",2026),null);
+  assert.equal(operationalFeeConfiguration(r,"a",2025),null);
+  assert.equal(operationalFeeConfiguration({...r,fee_configuration:{...facts,confirmacao_zero:1}},"a",2026),null);
+  assert.equal(operationalFeeConfiguration({...r,fee_configuration:undefined},"a",2026),null);
+});
+
+test("fee review uses the existing service fallback without classifying zero enrollment as missing tuition",()=>{
+  const facts={offers:11,matricula_zero:11,confirmacao_zero:0,confirmacao_sem_valor_proprio:11,servico_rematricula:{valor_base:0}};
+  assert.deepEqual(feeConfigurationReviews(facts).map(x=>x.code),["matricula-zero","rematricula-catalogo"]);
+  assert.deepEqual(feeConfigurationReviews({...facts,servico_rematricula:{valor_base:5000}}).map(x=>x.code),["matricula-zero"]);
+  assert.deepEqual(feeConfigurationReviews({...facts,matricula_zero:0,confirmacao_zero:1,confirmacao_sem_valor_proprio:10,servico_rematricula:{valor_base:5000}}).map(x=>x.code),["rematricula-zero"]);
+  assert.deepEqual(feeConfigurationReviews(null),[]);
+});
+
+
+test("conversational fallback never replaces precise canonical room or financial-start details",async()=>{
+ const {schoolFacingBlocker}=await import("../../src/lib/setupStateContract");
+ for (const [code,detail] of [["FINANCE_START_PENDING","23 matrículas aguardam confirmação"],["ACADEMIC_ROOMS_REVIEW","27 turmas sem sala fixa"]]) {
+   assert.equal(schoolFacingBlocker({code,detail}).detail,detail);
+   assert.ok(schoolFacingBlocker({code}).detail?.length);
+ }
 });

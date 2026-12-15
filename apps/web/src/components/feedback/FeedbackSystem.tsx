@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
 import { useRouter } from "next/navigation"
 
 import {
@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
+import { AssistSuggestion } from "@/components/assist/AssistExperience"
 
 // ═════════════════════════════════════════════════════════════════════════════
 // TOAST SYSTEM
@@ -50,6 +51,8 @@ export type Toast = {
   action?: { label: string; onClick: () => void }
   duration?: number
   icon?: React.ReactNode
+  ambient?: boolean
+  onDefer?: () => void
 }
 
 type ToastAction =
@@ -98,6 +101,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     </ToastCtx.Provider>
   )
 }
+
+/** Nonessential assistance may run in shells without a feedback provider. */
+export function useOptionalFeedback() { return useContext(ToastCtx) }
 
 export function useToast() {
   const ctx = useContext(ToastCtx)
@@ -291,6 +297,7 @@ const TOAST_CONFIG: Record<
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const cfg = TOAST_CONFIG[toast.variant]
   const duration = toast.duration ?? 4000
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     if (duration === 0) return
@@ -298,6 +305,18 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     return () => clearTimeout(timer)
   }, [duration, onDismiss])
 
+  const defer = () => { toast.onDefer?.(); onDismiss(); };
+  if (toast.ambient) return (
+    <motion.div data-ambient-assist="" initial={reduceMotion?false:{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion?0:0.18}}>
+      <AssistSuggestion
+        title={toast.title}
+        detail={toast.message}
+        actionLabel={toast.action?.label}
+        onAction={toast.action?.onClick}
+        onDefer={defer}
+      />
+    </motion.div>
+  )
   return (
     <motion.div
       layout
@@ -352,13 +371,18 @@ function ToastStack() {
   const { toasts, dismiss } = ctx
 
   return (
-    <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
-      <AnimatePresence mode="popLayout">
-        {toasts.map((t) => (
-          <ToastItem key={t.id} toast={t} onDismiss={() => dismiss(t.id)} />
-        ))}
-      </AnimatePresence>
-    </div>
+    <>
+      <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
+        <AnimatePresence mode="popLayout">
+          {toasts.filter(t=>!t.ambient).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-end sm:left-auto sm:right-6 sm:w-96" aria-label="Assistência contextual">
+        <AnimatePresence>
+          {!toasts.some(t=>!t.ambient)&&toasts.filter(t=>t.ambient).slice(-1).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+    </>
   )
 }
 
@@ -460,6 +484,7 @@ export type OperationalAlert = {
   link?: string
   link_label?: string
   desde?: string
+  inlineResolution?: React.ReactNode
 }
 
 function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (alert: OperationalAlert) => void }) {
@@ -489,9 +514,9 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
   }[alert.severity]
 
   return (
-    <div className={`flex items-start gap-3 rounded-xl border ${cfg.border} ${cfg.bg} px-4 py-3 shadow-sm transition-all hover:shadow-md group/alert`}>
+    <div className={`flex min-w-0 flex-wrap items-start gap-3 rounded-xl border ${cfg.border} ${cfg.bg} px-4 py-3 shadow-sm transition-all hover:shadow-md group/alert`}>
       {cfg.icon}
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-sm font-bold text-foreground leading-tight">{alert.titulo}</p>
           {alert.count !== undefined && (
@@ -500,9 +525,10 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
             </span>
           )}
         </div>
-        <p className="text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
+        <p className="break-words text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
+        {alert.inlineResolution}
       </div>
-      {(alert.link || onAction) && (
+      {!alert.inlineResolution && (alert.link || onAction) && (
         <button
           onClick={() => {
             if (onAction) {
@@ -511,7 +537,7 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
             }
             if (alert.link) router.push(alert.link)
           }}
-          className={`flex items-center gap-1.5 flex-shrink-0 text-[10px] font-black uppercase tracking-widest text-foreground
+          className={`ml-auto flex max-w-full items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-foreground
             hover:text-emerald rounded-lg border border-border px-3 py-2 bg-card shadow-sm
             hover:border-emerald/30 transition-all active:scale-95 hover:shadow-md`}
         >
@@ -563,9 +589,9 @@ function RadarCompacto({
           : "Sem pendências no radar"
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex items-center gap-3">
+    <div className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="flex min-w-0 items-center gap-3">
           <div
             className={`rounded-xl border p-2 ${
               limpo
@@ -584,7 +610,7 @@ function RadarCompacto({
         </div>
 
         {total > 0 && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs">
             {critical.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <AlertCircle className="h-3.5 w-3.5 text-muted-foreground" />

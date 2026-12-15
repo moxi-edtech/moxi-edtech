@@ -1,5 +1,6 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
+import { operationalFeeConfiguration, operationalTuitionPendingCount } from "@/lib/setupStateContract";
 
 import {academicDashboardLinks} from "./academic-dashboard-actions";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
@@ -181,15 +182,8 @@ export default async function EscolaAdminDashboardData({
     const currentMonth = now.getMonth() + 1;
     const currentMonthStart = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
 
-    let missingPricingQuery = s
-      .from("vw_financeiro_missing_pricing_count")
-      .select("ano_letivo, missing_count")
-      .eq("escola_id", validId);
-    missingPricingQuery = applyKf2ListInvariants(missingPricingQuery, {
-      defaultLimit: 1,
-      order: [{ column: "ano_letivo", ascending: false }],
-      tieBreakerColumn: "ano_letivo",
-    });
+    // One canonical summary, using the active academic year resolved by PostgreSQL.
+    const missingPricingQuery = (s as any).rpc("get_school_tuition_readiness", { p_escola_id: validId, p_ano_letivo: null });
 
     let financeiroKpiQuery = (s as any)
       .from("vw_financeiro_kpis_mes_ano")
@@ -475,9 +469,10 @@ export default async function EscolaAdminDashboardData({
     const anoLetivo        = deriveAnoLetivo(anoLetivoResult.data?.ano ?? undefined);
     const anoAtivoNumero   = Number(anoLetivoResult.data?.ano ?? 0);
     const escolaParam = escolaNomeResult.data?.slug ? String(escolaNomeResult.data.slug) : escolaId;
-    financeiroHref = `/escola/${escolaParam}/financeiro`;
+    financeiroHref = `/escola/${escolaParam}/operacoes/financeiro`;
     const pendingTurmasCount = pendingTurmasResult.data?.pendentes_total ?? 0;
-    const missingPricingCount = Number(missingPricingResult.data?.[0]?.missing_count ?? 0);
+    const missingPricingCount = missingPricingResult.error || anoLetivoResult.error ? null : operationalTuitionPendingCount(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
+    const feeConfiguration = missingPricingResult.error || anoLetivoResult.error ? null : operationalFeeConfiguration(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
     const meses = ["Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez", "Jan", "Fev", "Mar", "Abr", "Mai"];
     const matriculasMesRows = (matriculasMesResult.data ?? []) as MatriculasPorMesRow[];
     const nowRef = new Date();
@@ -520,7 +515,7 @@ export default async function EscolaAdminDashboardData({
       !setupStatus.avaliacaoFrequenciaOk,
       !setupStatus.curriculoOk,
       !setupStatus.turmasOk,
-      missingPricingCount > 0,
+      missingPricingCount === null || missingPricingCount > 0,
     ].filter(Boolean).length;
 
     const admissoesCounts = (admissoesCountsResult.data ?? null) as AdmissoesCountsRow | null;
@@ -604,6 +599,7 @@ export default async function EscolaAdminDashboardData({
         charts={charts}
         setupStatus={setupStatus}
         missingPricingCount={missingPricingCount}
+        feeConfiguration={feeConfiguration}
         financeiroHref={financeiroHref}
         inadimplenciaTop={inadimplenciaTop}
         pagamentosRecentes={pagamentosRecentes}
@@ -654,7 +650,7 @@ export default async function EscolaAdminDashboardData({
         notices={[]}
         charts={undefined}
         setupStatus={emptySetupStatus}
-        missingPricingCount={0}
+        missingPricingCount={null}
         financeiroHref={financeiroHref}
         inadimplenciaTop={[]}
         pagamentosRecentes={[]}

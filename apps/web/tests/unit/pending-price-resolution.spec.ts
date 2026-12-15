@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues } from "../../src/lib/financeiro/pending-price-resolution";
+import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview, priceResolutionEvidence, priceDiagnosticConfirmed } from "../../src/lib/financeiro/pending-price-resolution";
 import type { SetupPriceTarget, SetupResolutionSnapshot, SetupPriceRule } from "../../src/lib/setupStateContract";
 
 const rule: SetupPriceRule = { id:"rule",curso_id:"course",classe_id:null,valor_mensalidade:12000,valor_matricula:5000,valor_confirmacao:2000,dia_vencimento:null,multa_atraso_percentual:5,propina_zero_confirmada:false,updated_at:"2026-12-08T00:00:00Z" };
@@ -38,4 +38,27 @@ test("free confirmation changes only explicit intent on an existing zero rule",(
 test("invalid or stale values never create a mutation",()=>{
   for (const dia of ["","0","32","1.5"]) assert.throws(()=>pendingPriceMutation(due,snapshot,2026,{...pendingPriceValues(due),dia}),/vencimento/);
   assert.throws(()=>pendingPriceMutation(due,{...snapshot,session_id:null},2026,{...pendingPriceValues(due),dia:"10"}),/lectivo/);
+});
+
+
+test("preview shows actual mutation fields and identifies a shared rule without inventing affected students",()=>{
+ const preview=pendingPricePreview(due,snapshot,2026,{...pendingPriceValues(due),dia:"10"});
+ assert.equal(preview.shared,true);
+ assert.equal(preview.scope,"Regra do curso");
+ assert.deepEqual(preview.changes,[{label:"Vencimento",before:"Não definido",after:"Dia 10"}]);
+ assert.deepEqual(preview.pendingLabels,["11.ª · Informática","12.ª · Informática"]);
+ assert.throws(()=>pendingPricePreview(due,snapshot,2026,{...pendingPriceValues(due),dia:"32"}),/vencimento/);
+});
+
+test("resolution evidence requires complete canonical snapshots and never treats a change of pending reason as resolved",()=>{
+ const before={ok:true,ano_letivo:2026,metrics:{ofertas_sem_preco:2,ofertas_preco_zero_revisao:0},resolution:snapshot};
+ const after={...before,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:1},resolution:{...snapshot,prices:[{...due,reason:"gratuidade" as const}]}};
+ assert.deepEqual(priceResolutionEvidence(before,after),{cleared:["12.ª · Informática"],remaining:1});
+ assert.equal(priceResolutionEvidence(before,{...after,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0}}),null);
+ assert.equal(priceResolutionEvidence(before,{...after,resolution:{...after.resolution,session_id:"other"}}),null);
+ assert.equal(priceResolutionEvidence(before,{...after,ok:false}),null);
+ assert.equal(priceDiagnosticConfirmed(after,["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]),false);
+ assert.equal(priceDiagnosticConfirmed({...after,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0},resolution:{...snapshot,prices:[]}},["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]),true);
+ assert.equal(priceDiagnosticConfirmed(undefined,["FINANCE_PRICING_MISSING"]),false);
+ assert.equal(priceDiagnosticConfirmed(undefined,["TEAM_TEACHERS_MISSING"]),true);
 });

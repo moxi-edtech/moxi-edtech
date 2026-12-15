@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
+import { parsePriceRuleImpact, parseNewPriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
@@ -55,6 +56,41 @@ export async function GET(req: Request) {
       metaEscolaId ? String(metaEscolaId) : null
     );
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
+
+    const newImpact=url.searchParams.get("impact_new_rule");
+    if(newImpact!==null){
+      const session=url.searchParams.get("session_id");
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(newImpact!=="1"||!session||!uuid.test(session)||!anoParam||String(anoLetivo)!==anoParam||
+        !url.searchParams.has("curso_id")||!url.searchParams.has("classe_id")||
+        (cursoId&&!uuid.test(cursoId))||(classeId&&!uuid.test(classeId)))return NextResponse.json({ok:false,error:"Contexto inválido."},{status:400});
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const scope={escolaId,sessionId:session.toLowerCase(),year:anoLetivo,cursoId:cursoId?.toLowerCase()||null,classeId:classeId?.toLowerCase()||null};
+      const {data,error}=await (s as any).rpc("get_school_new_price_rule_impact",{
+        p_escola_id:escolaId,p_session_id:scope.sessionId,p_curso_id:scope.cursoId,p_classe_id:scope.classeId,
+      });
+      if(error||!parseNewPriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da nova regra. Actualize e tente novamente."},
+        {status:error?.code==="42501"?403:error?.code==="40001"?409:error?.code==="22023"?400:503,headers:{"Cache-Control":"private, no-store"}});
+      return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
+    }
+    const impactRule=url.searchParams.get("impact_rule_id");
+    if(impactRule!==null){
+      const session=url.searchParams.get("session_id");
+      const version=url.searchParams.get("expected_updated_at");
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(!uuid.test(impactRule)||!session||!uuid.test(session)||!anoParam||String(anoLetivo)!==anoParam||
+        version===null||(version!==""&&!Number.isFinite(Date.parse(version))))return NextResponse.json({ok:false,error:"Contexto inválido."},{status:400});
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const scope={escolaId,sessionId:session.toLowerCase(),year:anoLetivo,ruleId:impactRule.toLowerCase()};
+      const {data,error}=await (s as any).rpc("get_school_price_rule_impact",{
+        p_escola_id:escolaId,p_session_id:scope.sessionId,p_rule_id:scope.ruleId,p_expected_updated_at:version||null,
+      });
+      if(error||!parsePriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da regra. Actualize e tente novamente."},
+        {status:error?.code==="42501"?403:error?.code==="40001"?409:503,headers:{"Cache-Control":"private, no-store"}});
+      return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
+    }
 
     let query = s
       .from("financeiro_tabelas")
@@ -231,6 +267,11 @@ export async function PATCH(req: Request) {
     const body = await req.json().catch(() => ({}));
     const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id, confirmar_propina_zero } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
+    // Both active price editors already send the exact nullable row version.
+    // Legacy route redirects to the canonical editor; stale clients refresh.
+    if (expected_updated_at === undefined || (expected_updated_at !== null &&
+      (typeof expected_updated_at !== "string" || !Number.isFinite(Date.parse(expected_updated_at)))))
+      return NextResponse.json({ok:false,error:"Actualize a regra antes de guardar."},{status:409});
 
     const { data: existente, error: findErr } = await s
       .from("financeiro_tabelas")
@@ -247,7 +288,7 @@ export async function PATCH(req: Request) {
       (existente as any).escola_id as string,
       metaEscolaId ? String(metaEscolaId) : null
     );
-    if (!allowedEscolaId || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    if (!allowedEscolaId || allowedEscolaId !== existente.escola_id || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const auth=await requireRoleInSchool({supabase:s,escolaId:allowedEscolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
     if(auth.error)return auth.error;
@@ -295,12 +336,11 @@ export async function PATCH(req: Request) {
     }
 
     let updateQuery = s.from("financeiro_tabelas").update(updates).eq("id", id).eq("escola_id", allowedEscolaId);
-    if (expected_updated_at !== undefined) {
-      updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
-    }
-    const { data, error } = await updateQuery.select().single();
+    updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
+    const { data, error } = await updateQuery.select().maybeSingle();
 
-    if (error) return NextResponse.json({ ok: false, error: confirmar_propina_zero ? "Não foi possível confirmar. Actualize a regra e tente novamente." : error.message }, { status: confirmar_propina_zero ? 409 : 400 });
+    if (error) return NextResponse.json({ ok: false, error: "Não foi possível guardar a regra." }, { status: 400 });
+    if (!data) return NextResponse.json({ok:false,error:"A regra mudou ou já não está disponível. Actualize antes de guardar."},{status:expected_updated_at!==undefined?409:404});
     if (confirmar_propina_zero) return NextResponse.json({ok:true,item:data});
 
     const { data: escolaRow } = await s

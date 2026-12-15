@@ -2,6 +2,7 @@
 
 import Sidebar from "./Sidebar";
 import dynamic from "next/dynamic";
+import { OperationalResolutionHost } from "@/components/escola/settings/OperationalResolutionHost";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { BellRing } from "lucide-react";
 import { approvalTotal, type ApprovalItem, type ApprovalKind } from "@/lib/portal-actions/queue";
@@ -396,7 +397,7 @@ export default function AppShell({
       (event, session) => {
         if (cancelled) return;
         const scope = session?.user ? JSON.stringify([session.user.id, session.user.app_metadata?.escola_id ?? null, session.user.app_metadata?.role ?? null]) : null;
-        if (setSetupStateAuthScope(scope, event === "USER_UPDATED")) invalidateFinanceiroTabelasCache();
+        if (setSetupStateAuthScope(scope, event === "USER_UPDATED" || event === "TOKEN_REFRESHED", session?.user.id ?? null)) invalidateFinanceiroTabelasCache();
         if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
           authVersion += 1;
           const nextUserId = session?.user.id ?? null;
@@ -576,9 +577,18 @@ export default function AppShell({
               label="Ver aprovações" onOpen={openInbox} triggerRef={inboxTrigger} expanded={Boolean(activeInbox)} />
           </PortalActionBanner>
           <AcademicActionContext.Provider value={academic}>
+          {/* Host nos portais com fence de setup (operacoes/admin/secretaria/
+              financeiro); o servidor continua a decidir via setup/state.
+              directorPresentation fica de fora de propósito: é apresentação
+              pedagógica delimitada (sem módulos financeiros) e sem sync do
+              ano lectivo na URL, por isso não deve expor resolvedores
+              transversais nem arriscar o sessionId. Professor/aluno nunca. */}
+          <OperationalResolutionHost school={navEscolaId ?? null} actor={userScope} sessionId={new URLSearchParams(currentSearch).get(ACADEMIC_YEAR_PARAM)} pathname={safePathname}
+            enabled={(navRole === "operacoes" || navRole === "admin" || navRole === "secretaria" || navRole === "financeiro") && !directorPresentation && !staleDirectionScope} blocked={Boolean(activeInbox || activeReceivingModal || activeAcademicModal || activeExamModal || activeDocument || mobileMenuOpen)}>
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
             <div className={`mx-auto w-full min-w-0 ${isWidePage ? "max-w-7xl" : "max-w-6xl"}`} key={inferredRole === "professor" ? JSON.stringify([escolaIdFromPath ?? escolaIdFromSession, userScope]) : undefined}>{inferredRole !== "professor" || userScope ? children : null}</div>
           </main>
+          </OperationalResolutionHost>
           </AcademicActionContext.Provider>
         </div>
       </div>

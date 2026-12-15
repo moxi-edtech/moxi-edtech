@@ -11,17 +11,26 @@ const historicalFiles = inventory.files.map(({ name }) => name);
 const retired = new Set([
   "apps/web/src/components/secretaria/virada-ano/CutoverResolveActions.tsx",
   "apps/web/src/components/secretaria/virada-ano/RetroactivePendingPanel.tsx",
+  // KLASSE Assist final closure: the modal had no code consumer; the
+  // canonical school-status surface below replaces it in place.
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusModal.tsx",
 ]);
-const replacement = "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx";
-const files = [...historicalFiles.filter(path => !retired.has(path)), replacement];
+const replacements = [
+  "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx",
+];
+const files = [...historicalFiles.filter(path => !retired.has(path)), ...replacements];
 
-test("retired technical controls are absent and their replacement is theme-checked", () => {
+test("retired technical controls are absent and their replacements are theme-checked", () => {
   for (const path of retired) {
     assert.ok(historicalFiles.includes(path), path);
     assert.throws(() => repoFile(path), { code: "ENOENT" });
   }
-  assert.ok(files.includes(replacement));
-  assert.equal(files.length, historicalFiles.length - retired.size + 1);
+  for (const replacement of replacements) {
+    assert.ok(!historicalFiles.includes(replacement), replacement);
+    assert.ok(files.includes(replacement), replacement);
+  }
+  assert.equal(files.length, historicalFiles.length - retired.size + replacements.length);
 });
 
 // The invariant applies to standard operating chrome (surfaces, text, borders).

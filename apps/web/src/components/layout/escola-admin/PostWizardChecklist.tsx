@@ -32,7 +32,7 @@ type Props = {
     professores: number;
     turmas: number;
   };
-  missingPricingCount: number;
+  missingPricingCount: number | null;
   portalBase?: "admin" | "operacoes";
 };
 
@@ -77,10 +77,10 @@ export default function PostWizardChecklist({
         {
           id: "financeiro",
           title: "Preçário & Cobrança",
-          description: "Propinas e cobrança inicial desbloqueadas.",
+          description: missingPricingCount === null ? "Preçário por verificar." : "Verifique propinas e vencimentos.",
           completed: missingPricingCount === 0,
-          current: missingPricingCount > 0,
-          href: portalHref("configuracoes/mensalidades"),
+          current: missingPricingCount !== null && missingPricingCount > 0,
+          href: buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade"),
           icon: Banknote,
         },
         {
@@ -125,11 +125,11 @@ export default function PostWizardChecklist({
       },
       {
         id: "financeiro",
-        title: "Preçário & IBAN",
-        description: "Definir valores de propinas e coordenadas.",
+        title: "Preçário",
+        description: missingPricingCount === null ? "Preçário por verificar." : "Definir valores de propinas e vencimentos.",
         completed: missingPricingCount === 0 && setupStatus.setupComplete,
-        current: setupStatus.setupComplete && missingPricingCount > 0,
-        href: portalHref("configuracoes/mensalidades"),
+        current: setupStatus.setupComplete && missingPricingCount !== null && missingPricingCount > 0,
+        href: buildPortalHref(escolaParam, "/financeiro/tabelas-mensalidade"),
         icon: Banknote,
       },
       {

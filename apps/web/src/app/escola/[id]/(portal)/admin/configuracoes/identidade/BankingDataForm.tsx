@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 export type BankingData = { banco: string; titular_conta: string; iban: string; numero_conta: string; kwik_chave: string };
@@ -7,7 +7,8 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
   const { error, success } = useToast();
   const [savingBanking, setSavingBanking] = useState(false);
   const saving = useRef(false);
-  const inputClass = "mt-1 w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+  const fieldId = useId();
+  const inputClass = "mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
   async function saveBankingData() {
     if(saving.current || (compact && !data.iban.trim())) return;
     saving.current=true;setSavingBanking(true);
@@ -52,8 +53,8 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                 {compact&&<p className="text-sm text-muted-foreground">Indique a conta utilizada para receber pagamentos.</p>}
 
                 {!compact && <><div>
-                  <label className="text-sm font-medium text-foreground">Banco</label>
-                  <input
+                  <label className="text-sm font-medium text-foreground" htmlFor={`${fieldId}-banco`}>Banco</label>
+                  <input id={`${fieldId}-banco`} name="banco" autoComplete="organization"
                     disabled={savingBanking} className={inputClass}
                     value={data.banco}
                     onChange={(e) =>
@@ -64,8 +65,8 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                 </div>
 
                 <div>
-                  <label className="text-sm font-medium text-foreground">Titular da conta</label>
-                  <input
+                  <label className="text-sm font-medium text-foreground" htmlFor={`${fieldId}-titular`}>Titular da conta</label>
+                  <input id={`${fieldId}-titular`} name="titular_conta" autoComplete="name"
                     disabled={savingBanking} className={inputClass}
                     value={data.titular_conta}
                     onChange={(e) =>
@@ -77,8 +78,8 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
 
                 </>}
                 <div>
-                  <label className="text-sm font-medium text-foreground">IBAN</label>
-                  <input
+                  <label className="text-sm font-medium text-foreground" htmlFor={`${fieldId}-iban`}>IBAN</label>
+                  <input id={`${fieldId}-iban`} name="iban" autoComplete="off" autoCapitalize="characters" spellCheck={false}
                     disabled={savingBanking} className={`${inputClass} font-mono uppercase`}
                     value={data.iban}
                     onChange={(e) =>
@@ -88,10 +89,10 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                   />
                 </div>
 
-                {!compact && <details open={true} className="space-y-3"><summary className="cursor-pointer text-sm font-medium text-muted-foreground">Outros dados (opcional)</summary>
+                {!compact && <details open={true} className="space-y-3"><summary className="flex min-h-11 cursor-pointer list-none items-center rounded-xl px-1 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">Outros dados (opcional)</summary>
                 <div>
-                  <label className="text-sm font-medium text-foreground">Chave KWIK</label>
-                  <input
+                  <label className="text-sm font-medium text-foreground" htmlFor={`${fieldId}-kwik`}>Chave KWIK</label>
+                  <input id={`${fieldId}-kwik`} name="kwik_chave" autoComplete="tel"
                     disabled={savingBanking} className={inputClass}
                     value={data.kwik_chave}
                     onChange={(e) =>
@@ -102,8 +103,8 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                 </div>
 
                 <div>
-                  <label className="text-sm font-medium text-foreground">Número da conta</label>
-                  <input
+                  <label className="text-sm font-medium text-foreground" htmlFor={`${fieldId}-conta`}>Número da conta</label>
+                  <input id={`${fieldId}-conta`} name="numero_conta" autoComplete="off"
                     disabled={savingBanking} className={inputClass}
                     value={data.numero_conta}
                     onChange={(e) =>
@@ -113,6 +114,6 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                   />
                 </div>
                 </details>}
-                <div className="flex justify-end"><button type="button" className="rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50" disabled={savingBanking||(compact&&!data.iban.trim())} onClick={()=>void saveBankingData()}>{savingBanking?"A guardar…":"Guardar dados bancários"}</button></div>
+                <div className="flex justify-end"><button type="button" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none disabled:opacity-50" disabled={savingBanking||(compact&&!data.iban.trim())} onClick={()=>void saveBankingData()}>{savingBanking?"A guardar…":"Guardar dados bancários"}</button></div>
               </div>);
 }

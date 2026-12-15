@@ -24,6 +24,11 @@ import { RadarOperacional, type OperationalAlert } from "@/components/feedback/F
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
+import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
+import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
+import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
+import { AssistPopover } from "@/components/assist/AssistExperience";
+import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
@@ -57,7 +62,8 @@ type Props = {
   operationalSnapshot?: OperationalSnapshot;
   curriculoPendencias?: CurriculoPendencias;
   setupStatus:          SetupStatus;
-  missingPricingCount?: number;
+  missingPricingCount?: number | null;
+  feeConfiguration?: OperationalFeeConfiguration | null;
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
@@ -215,7 +221,8 @@ export default function EscolaAdminDashboardContent({
   operationalSnapshot,
   curriculoPendencias,
   setupStatus,
-  missingPricingCount = 0,
+  missingPricingCount = null,
+  feeConfiguration = null,
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
@@ -227,7 +234,9 @@ export default function EscolaAdminDashboardContent({
 }: Props) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
+  const resolutionHost = useOperationalResolution();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [feePopoverDirty, setFeePopoverDirty] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
   const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [revenueDetailsOpen, setRevenueDetailsOpen] = useState(false);
@@ -248,7 +257,10 @@ export default function EscolaAdminDashboardContent({
   };
 
   const handleRadarAction = (alert: OperationalAlert) => {
+    if (alert.id === "precos-indisponiveis") { void handleRefresh(); return; }
     if (alert.id === "precos-pendentes") {
+      if (resolutionHost?.available && resolutionHost.open(["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"])) return;
+      if (resolutionHost?.available) return;
       setPricingModalOpen(true);
       return;
     }
@@ -322,16 +334,38 @@ export default function EscolaAdminDashboardContent({
       link_label: "Ver turmas",
     });
   }
-  if (missingPricingCount > 0) {
+  if (missingPricingCount === null) {
+    radarAlerts.push({ id: "precos-indisponiveis", severity: "warning", categoria: "financeiro", titulo: "Preçário por verificar", descricao: "Não foi possível confirmar a configuração das propinas deste ano lectivo.", link_label: "Verificar" });
+  } else if (missingPricingCount > 0) {
     radarAlerts.push({
       id: "precos-pendentes",
       severity: "warning",
       categoria: "financeiro",
-      titulo: `${missingPricingCount} turma${missingPricingCount > 1 ? "s" : ""} sem preço completo`,
-      descricao: "Defina matrícula e mensalidade aqui, sem sair do radar.",
-      link: buildPortalHref(escolaParam, `/${portalBase}/configuracoes/mensalidades`),
+      titulo: `Propina ou vencimento por rever em ${missingPricingCount} ${missingPricingCount > 1 ? "classes e cursos" : "classe ou curso"}`,
+      descricao: "Confirme o valor mensal, a gratuidade quando aplicável ou o dia de vencimento.",
+      link: buildPortalHref(escolaParam, isOperacoes ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
       link_label: "Configurar preços",
     });
+  }
+
+  // The shared contract owns review wording and destinations, not this surface.
+  if (isOperacoes) {
+    const prices = buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade");
+    for (const review of feeConfigurationReviews(feeConfiguration)) {
+      const policy = feeResolutionPolicy(review, feeConfiguration, resolutionHost?.canInlineForYear(academicYearId) === true);
+      const params = new URLSearchParams({view:review.view});
+      if (academicYearId) params.set("ano_letivo_id",academicYearId);
+      radarAlerts.push({
+        id: review.code, severity: "info", categoria: "financeiro",
+        titulo: review.title, descricao: review.detail, count: review.count,
+        link: prices + "?" + params.toString(), link_label: policy.actionLabel,
+        inlineResolution: policy.presentation==="popover" && policy.renderer==="service-price" && academicYearId
+          ? <AssistPopover label="Definir taxa geral" autoFocusFirst onBeforeClose={()=>!feePopoverDirty}>
+              <p className="text-sm text-muted-foreground">{review.detail}</p>
+              <InlineServicePriceResolution school={escolaId} yearId={academicYearId} expected={policy.expectedValue} onDirtyChange={setFeePopoverDirty} onSaved={()=>{void handleRefresh();}}/>
+            </AssistPopover> : undefined,
+      });
+    }
   }
 
   const kpiSection = (
