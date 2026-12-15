@@ -92,12 +92,12 @@ test("presentation policy keeps complex and sensitive work out of inline control
  assert.equal(contextualResolutionPolicy("FINANCE_PRICING_MISSING")?.presentation,"modal");
  for(const code of ["SCHOOL_STATUS_BLOCKED","PORTAL_ALUNO_DISABLED","__proto__","unknown"])assert.equal(contextualResolutionPolicy(code),null);
 });
-test("inline only for an active catalogue entry and a matching presentation scope",()=>{
+test("popover only for an active catalogue entry and a matching presentation scope",()=>{
  const f={offers:11,matricula_zero:11,confirmacao_zero:1,confirmacao_sem_valor_proprio:10,servico_rematricula:{valor_base:0}};
  const reviews=feeConfigurationReviews(f);
  for(const review of reviews){
    const policy=feeResolutionPolicy(review,f,true);
-   assert.equal(policy.presentation,review.code==="rematricula-catalogo"?"inline":"workspace");
+   assert.equal(policy.presentation,review.code==="rematricula-catalogo"?"popover":"workspace");
    assert.equal(feeResolutionPolicy(review,f,false).presentation,"workspace");
  }
  const renewal=reviews.find(r=>r.code==="rematricula-catalogo")!;
