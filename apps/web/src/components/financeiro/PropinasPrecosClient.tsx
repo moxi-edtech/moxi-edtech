@@ -69,7 +69,7 @@ async function prices(escolaId: string, year: number): Promise<Price[]> {
   return rows;
 }
 
-export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, initialSessionId, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; initialSessionId?: string | null; onSaved?: () => void }) {
+export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, initialSessionId, onSaved, canManagePrices=true }: { canManagePrices?:boolean; escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; initialSessionId?: string | null; onSaved?: () => void }) {
   const epoch=useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);
   const [loadedScope,setLoadedScope]=useState<string|null>(null);
   const zeroEpoch=useRef(-1);
@@ -143,6 +143,15 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         inherited: inheritedPrice(byKey,course,classe.id) };
     }).sort((a,b) => a.curso.localeCompare(b.curso, "pt") || a.classe.nome.localeCompare(b.classe.nome, "pt", { numeric: true }));
   }, [classes, courses, rows, sessionId]);
+  function selectNewScope(scope:ExplicitPriceScope){
+    const target=scope.mode==="class"?targets.find(t=>t.classe.id===scope.classe):undefined;
+    const base=scope.mode==="class"?target?.own??target?.inherited:
+      rows.find(p=>p.curso_id===(scope.curso||null)&&p.classe_id===null)??rows.find(p=>p.curso_id===null&&p.classe_id===null);
+    const valid=priceScopeComplete(scope);
+    setEdit(old=>old?.newScope?{...old,newScope:scope,propina:valid?raw(base?.valor_mensalidade):"",matricula:valid?raw(base?.valor_matricula):"",
+      confirmacao:valid?raw(base?.valor_confirmacao):"",dia:raw(commonDay??(valid?base?.dia_vencimento:null)),multa:valid?raw(base?.multa_atraso_percentual):""}:old);
+    setEditError("");
+  }
   const configured = targets.filter(t => configuredPrice(t.own ?? t.inherited)).length;
   const visible = targets.filter(t => (!onlyFreeReview || ((t.own ?? t.inherited)?.valor_mensalidade===0 && !(t.own ?? t.inherited)?.propina_zero_confirmada)) && (!onlyMissing || !configuredPrice(t.own ?? t.inherited)) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   const groups = new Map<string, Target[]>();
@@ -151,7 +160,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     setSelected(old => checked ? [...new Set([...old, ...ids])] : old.filter(id => !ids.includes(id)));
   }
   function open(ids: string[]) {
-    if (!ready || !ids.length || tab === "calendario") return;
+    if (!canManagePrices || !ready || !ids.length || tab === "calendario" || busy) return;
     const target = ids.length === 1 ? targets.find(t => t.classe.id === ids[0]) : undefined;
     const p = target?.own ?? target?.inherited;
     setEditError(""); setNotice("");
@@ -174,12 +183,12 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     targets: editTargets.map(t => ({ cursoId: t.classe.curso_id ?? null, classeId: t.classe.id, label: t.curso + " · " + t.classe.nome, hasOwnRule: Boolean(t.own) })),
   });
   const inheritedRules=rows.filter(p=>!p.curso_id||!p.classe_id);
-  function openDefault(rule:Price){if(!ready||tab==="calendario"||busy)return;setEditError("");setNotice("");setEdit({epoch,school:escolaId,session:sessionId,ids:[],defaultRule:rule,tab,propina:raw(rule.valor_mensalidade),matricula:raw(rule.valor_matricula),confirmacao:raw(rule.valor_confirmacao),dia:raw(commonDay??rule.dia_vencimento),multa:raw(rule.multa_atraso_percentual)});}
-  function openNewDefault(){if(!ready||tab==='calendario'||busy)return;setEditError('');setEdit({epoch,school:escolaId,session:sessionId,ids:[],newScope:{mode:"class",curso:'',classe:''},tab,propina:'',matricula:'',confirmacao:'',dia:raw(commonDay),multa:''});}
+  function openDefault(rule:Price){if(!canManagePrices||!ready||tab==="calendario"||busy)return;setEditError("");setNotice("");setEdit({epoch,school:escolaId,session:sessionId,ids:[],defaultRule:rule,tab,propina:raw(rule.valor_mensalidade),matricula:raw(rule.valor_matricula),confirmacao:raw(rule.valor_confirmacao),dia:raw(commonDay??rule.dia_vencimento),multa:raw(rule.multa_atraso_percentual)});}
+  function openNewDefault(){if(!canManagePrices||!ready||tab==='calendario'||busy)return;setEditError('');setEdit({epoch,school:escolaId,session:sessionId,ids:[],newScope:{mode:"class",curso:'',classe:''},tab,propina:'',matricula:'',confirmacao:'',dia:raw(commonDay),multa:''});}
   const defaultLabel=(p:Price)=>[p.curso_id?courses.find(c=>c.id===p.curso_id)?.nome??"Curso indisponível":null,p.classe_id?classes.find(c=>c.id===p.classe_id)?.nome??"Classe indisponível":null].filter(Boolean).join(" · ")||"Toda a escola";
-  function openZeroConfirmation(p:Price) { if (!ready || busy || p.valor_mensalidade!==0 || p.propina_zero_confirmada) return; setZeroError("");zeroEpoch.current=epoch;setZeroRule(p); }
+  function openZeroConfirmation(p:Price) { if (!canManagePrices || !ready || busy || p.valor_mensalidade!==0 || p.propina_zero_confirmada) return; setZeroError("");zeroEpoch.current=epoch;setZeroRule(p); }
   async function confirmZero() {
-    if(!zeroRule||!ready||saving.current)return;
+    if(!canManagePrices||!zeroRule||!ready||saving.current)return;
     saving.current=true;setBusy(true);setZeroError("");
     try {
       await saveFinanceiroPriceRule(escolaId, "PATCH", {id:zeroRule.id,escola_id:escolaId,expected_updated_at:zeroRule.updated_at??null,confirmar_propina_zero:true},zeroEpoch.current);
@@ -192,7 +201,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     setEdit(old => old ? { ...old, [key]: value } : old);
   }
   async function save() {
-    if (!edit || !ready || year === null || saving.current || edit.epoch!==getSetupStateAuthEpoch() || edit.school!==escolaId || edit.session!==sessionId) return;
+    if (!canManagePrices || !edit || !ready || year === null || saving.current || edit.epoch!==getSetupStateAuthEpoch() || edit.school!==escolaId || edit.session!==sessionId) return;
     if(edit.newScope&&(!priceScopeComplete(edit.newScope)||newScopeExists)){setEditError("Seleccione um âmbito sem regra própria ou edite a regra existente.");return;}
     const propina = decimal(edit.propina, 0.01), matricula = decimal(edit.matricula, 0), confirmacao = edit.confirmacao === "" ? null : decimal(edit.confirmacao, 0);
     const dia = commonDay??Number(edit.dia), multa = edit.multa === "" ? null : decimal(edit.multa, 0, 100);
@@ -253,7 +262,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   const collectionMode=collectionEdit?.mode??(commonDay===null?"specific":"common");
   const collectionDay=collectionEdit?.day??raw(commonDay);
   async function saveCollection(){
-    if(!ready||!collectionPolicy?.active||!collectionEdit||year===null||saving.current||epoch!==getSetupStateAuthEpoch())return;
+    if(!canManagePrices||!ready||!collectionPolicy?.active||!collectionEdit||year===null||saving.current||epoch!==getSetupStateAuthEpoch())return;
     const day=collectionEdit.mode==="specific"?null:Number(collectionEdit.day);
     if(day!==null&&!validDueDay(day)){setCollectionError("Seleccione o dia de vencimento.");return;}
     if(day===commonDay)return;
@@ -284,12 +293,12 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : !loading&&targetUnavailable ? <p role="alert" className="rounded-xl border border-border p-4 text-sm">O ano lectivo solicitado não está disponível nesta escola. Nenhum outro ano foi seleccionado.</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : duplicateScopes ? <p role="alert" className="rounded-xl border border-border p-4">Existem regras de preço duplicadas neste ano lectivo. A edição está temporariamente indisponível.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
       {tab==="cobranca"&&collectionPolicy&&<section aria-label="Vencimento das propinas" className="space-y-3 rounded-xl border border-border bg-card p-4">
         <h2 className="text-base font-semibold">Vencimento das propinas</h2>
-        <fieldset disabled={busy||!collectionPolicy.active} className="space-y-3">
+        <fieldset disabled={busy||!canManagePrices||!collectionPolicy.active} className="space-y-3">
           <legend className="sr-only">Modo de vencimento</legend>
           <label className="flex min-h-11 items-center gap-3"><input type="radio" name="tuition-due-mode" checked={collectionMode==="common"} onChange={()=>setCollectionEdit({mode:"common",day:raw(commonDay??uniformDueDay(rows))})}/> Mesmo vencimento para todas as classes</label>
           <label className="flex min-h-11 items-center gap-3"><input type="radio" name="tuition-due-mode" checked={collectionMode==="specific"} onChange={()=>setCollectionEdit({mode:"specific",day:""})}/> Vencimento por classe ou curso</label>
           {collectionMode==="common"&&<label className="block space-y-1 font-medium">Dia de vencimento mensal
-            <select className={field} value={collectionDay} onChange={e=>setCollectionEdit({mode:"common",day:e.target.value})}><option value="">Seleccionar dia</option>{Array.from({length:31},(_,i)=><option key={i+1} value={i+1}>Dia {i+1}</option>)}</select></label>}
+            <select className={field} value={collectionDay} onChange={e=>setCollectionEdit({mode:"common",day:e.target.value})}><option value="">Seleccionar dia</option>{Array.from({length:28},(_,i)=><option key={i+1} value={i+1}>Dia {i+1}</option>)}</select></label>}
           {collectionEdit&&<><p className="text-sm text-muted-foreground">{collectionMode==="common"?"Aplica-se a todas as regras deste ano lectivo, incluindo as novas. Não altera os valores nem as propinas já emitidas.":"Os vencimentos actuais mantêm-se. Poderá definir outros por classe ou curso."}</p>
             <button type="button" className={primary} disabled={busy||!ready||(collectionMode==="common"&&(!validDueDay(Number(collectionDay))||Number(collectionDay)===commonDay))||(collectionMode==="specific"&&commonDay===null)} onClick={()=>void saveCollection()}><Check size={16}/>{busy?"A guardar…":"Guardar vencimento"}</button></>}
         </fieldset>
@@ -305,8 +314,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 text-muted-foreground" size={16}/><input aria-label="Pesquisar curso ou classe" placeholder="Pesquisar curso ou classe" value={search} onChange={e=>setSearch(e.target.value)} className={field+" pl-9"}/></div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={onlyMissing} onChange={e=>setOnlyMissing(e.target.checked)}/> Sem propina no ano</label>
         {initialOnlyFreeReview&&<label className="flex items-center gap-2"><input type="checkbox" checked={onlyFreeReview} onChange={e=>setOnlyFreeReview(e.target.checked)}/> Apenas gratuidades por confirmar</label>}
-        <button type="button" className={primary} disabled={busy||!ready} onClick={openNewDefault}><Plus size={16}/> {tab==="propinas"?"Definir propina":tab==="matriculas"?"Definir taxa":"Nova regra"}</button>
-        {selected.length>0&&<button type="button" className={secondary} disabled={busy} onClick={()=>open(selected)}><Pencil size={16}/> Definir para seleccionadas ({selected.length})</button>}
+        <button type="button" className={primary} disabled={busy||!ready||!canManagePrices} onClick={openNewDefault}><Plus size={16}/> {tab==="propinas"?"Definir propina":tab==="matriculas"?"Definir taxa":"Nova regra"}</button>
+        {selected.length>0&&<button type="button" className={secondary} disabled={busy||!canManagePrices} onClick={()=>open(selected)}><Pencil size={16}/> Definir para seleccionadas ({selected.length})</button>}
       </div>
       <label className="flex items-center gap-2"><input type="checkbox" checked={visible.length>0 && visible.every(t=>selected.includes(t.classe.id))} disabled={!visible.length} onChange={e=>toggle(visible.map(t=>t.classe.id),e.target.checked)}/> Seleccionar classes visíveis</label>
       {groups.size === 0 && <p className="rounded-xl border border-border p-5">Nenhuma classe encontrada.</p>}
@@ -318,11 +327,11 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
             <input type="checkbox" aria-label={"Seleccionar "+t.curso+" "+t.classe.nome} checked={selected.includes(t.classe.id)} onChange={e=>toggle([t.classe.id],e.target.checked)}/>
             <div className="min-w-24 flex-1"><p className="font-medium">{t.classe.nome}</p><p className="text-xs text-muted-foreground">{t.own ? "Preço próprio" : p ? "Herdado no ano" : "Sem regra no ano"}</p></div>
             <div className="text-right font-semibold">{tab==="propinas" ? <>{money(p?.valor_mensalidade)}{p?.valor_mensalidade===0&&<div className="text-xs font-normal text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</div>}</> : tab==="matriculas" ? <><div>{money(p?.valor_matricula)}</div><div className="text-xs font-normal text-muted-foreground">Rematrícula: {p?.valor_confirmacao == null ? "Segue o catálogo de serviços" : money(p.valor_confirmacao)}</div></> : <><div>{p?.dia_vencimento ? "Dia "+p.dia_vencimento : "Não definido"}</div><div className="text-xs font-normal text-muted-foreground">Multa: {p?.multa_atraso_percentual == null ? "Não definida" : p.multa_atraso_percentual+"%"}</div></>}</div>
-            <div className="flex flex-wrap gap-2">{tab==="propinas"&&t.own?.valor_mensalidade===0&&!t.own.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(t.own!)}>Confirmar gratuidade</button>}<button type="button" className={secondary} onClick={()=>open([t.classe.id])}><Pencil size={16}/> Editar</button>{tab==="propinas" && sessions.find(s=>s.id===sessionId)?.status==="ativa" && t.own && t.classe.curso_id && <button type="button" className={secondary} onClick={()=>{if(t.own)setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}}>{Number(t.own.valor_mensalidade??0)>0?"Actualizar propinas":t.own.propina_zero_confirmada?"Definir preço":"Configurar e gerar"}</button>}</div>
+            <div className="flex flex-wrap gap-2">{canManagePrices&&tab==="propinas"&&t.own?.valor_mensalidade===0&&!t.own.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(t.own!)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy||!canManagePrices} onClick={()=>open([t.classe.id])}><Pencil size={16}/> Editar</button>{canManagePrices && tab==="propinas" && sessions.find(s=>s.id===sessionId)?.status==="ativa" && t.own && t.classe.curso_id && <button type="button" className={secondary} onClick={()=>{if(t.own)setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}}>{Number(t.own.valor_mensalidade??0)>0?"Actualizar propinas":t.own.propina_zero_confirmada?"Definir preço":"Configurar e gerar"}</button>}</div>
           </div>;})}
         </div>
       </details>)}
-      {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.filter(p=>!onlyFreeReview||(p.valor_mensalidade===0&&!p.propina_zero_confirmada)).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
+      {inheritedRules.length>0&&<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 divide-y divide-border">{inheritedRules.filter(p=>!onlyFreeReview||(p.valor_mensalidade===0&&!p.propina_zero_confirmada)).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{canManagePrices&&tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy||!canManagePrices} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
 
     </>}
     {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" sem alteração."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);onSaved?.();}}/>}
@@ -335,11 +344,11 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         {!edit.defaultRule&&!edit.newScope&&<div className="max-h-32 overflow-auto rounded-xl border border-border p-3 text-xs">{editTargets.map(t=><p key={t.classe.id}>{t.curso} · {t.classe.nome}</p>)}</div>}
         {edit.newScope&&<div className="space-y-3">
           <label className="block space-y-1 font-medium">Aplicar a
-            <select className={field} value={edit.newScope.mode} disabled={busy} onChange={e=>{const mode=e.target.value as ExplicitPriceScope["mode"];setEdit(old=>old?.newScope?{...old,newScope:{mode,curso:"",classe:""}}:old);}}>
+            <select className={field} value={edit.newScope.mode} disabled={busy} onChange={e=>{const mode=e.target.value as ExplicitPriceScope["mode"];selectNewScope({mode,curso:"",classe:""});}}>
               <option value="class">Uma classe</option><option value="course">Um curso</option><option value="school">Toda a escola</option>
             </select></label>
-          {edit.newScope.mode==="course"&&<label className="block space-y-1 font-medium">Curso<select className={field} value={edit.newScope.curso} disabled={busy} onChange={e=>{const curso=e.target.value;setEdit(old=>old?.newScope?{...old,newScope:{mode:"course",curso,classe:""}}:old);}}><option value="">Seleccionar curso</option>{courses.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>}
-          {edit.newScope.mode==="class"&&<label className="block space-y-1 font-medium">Classe<select className={field} value={edit.newScope.classe} disabled={busy} onChange={e=>{const classe=e.target.value;const target=targets.find(t=>t.classe.id===classe);setEdit(old=>old?.newScope?{...old,newScope:{mode:"class",curso:target?.classe.curso_id??"",classe}}:old);}}><option value="">Seleccionar classe</option>{targets.map(t=><option key={t.classe.id} value={t.classe.id}>{t.classe.nome} · {t.curso}</option>)}</select></label>}
+          {edit.newScope.mode==="course"&&<label className="block space-y-1 font-medium">Curso<select className={field} value={edit.newScope.curso} disabled={busy} onChange={e=>{const curso=e.target.value;selectNewScope({mode:"course",curso,classe:""});}}><option value="">Seleccionar curso</option>{courses.map(c=><option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>}
+          {edit.newScope.mode==="class"&&<label className="block space-y-1 font-medium">Classe<select className={field} value={edit.newScope.classe} disabled={busy} onChange={e=>{const classe=e.target.value;const target=targets.find(t=>t.classe.id===classe);selectNewScope({mode:"class",curso:target?.classe.curso_id??"",classe});}}><option value="">Seleccionar classe</option>{targets.map(t=><option key={t.classe.id} value={t.classe.id}>{t.classe.nome} · {t.curso}</option>)}</select></label>}
           {edit.newScope.mode==="class"&&!targets.length&&<p role="status">Não há classes neste ano lectivo.</p>}
         </div>}
         {needsNew && <p className="text-sm text-muted-foreground">Preencha os valores das classes sem preço próprio.</p>}

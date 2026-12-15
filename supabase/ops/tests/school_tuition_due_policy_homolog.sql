@@ -20,8 +20,15 @@ r:=public.set_school_tuition_due_policy(s,y,2026,12,NULL,expected);
 IF r->>'changed_rules'<>'2' OR EXISTS(SELECT 1 FROM public.financeiro_tabelas WHERE escola_id=s AND dia_vencimento<>12) THEN RAISE EXCEPTION 'COMMON_DUE_FAILED %',r; END IF;
 IF (SELECT sum(valor_mensalidade) FROM public.financeiro_tabelas WHERE escola_id=s)<>35000 OR (SELECT sum(valor_matricula) FROM public.financeiro_tabelas WHERE escola_id=s)<>5000 THEN RAISE EXCEPTION 'PRICE_CHANGED'; END IF;
 BEGIN UPDATE public.financeiro_tabelas SET dia_vencimento=20 WHERE id=(f->>'f')::uuid; RAISE EXCEPTION 'CONFLICT_NOT_DENIED'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+BEGIN PERFORM public.set_school_tuition_due_policy(s,y,2026,30,12,expected); RAISE EXCEPTION 'UNSUPPORTED_DAY_ACCEPTED'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
 BEGIN PERFORM public.set_school_tuition_due_policy(s,y,2026,20,NULL,expected); RAISE EXCEPTION 'STALE_NOT_DENIED'; EXCEPTION WHEN serialization_failure THEN NULL; END;
 BEGIN PERFORM public.get_school_tuition_due_policy('bc4c3a28-d60d-43e7-b8f7-24604fe3dfce',y,2026); RAISE EXCEPTION 'TENANT_BREACH'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+-- A newly created class rule inherits the common date without changing amounts.
+INSERT INTO public.classes(id,escola_id,nome,numero,curso_id,ano_letivo_id)
+ VALUES('f0000000-0000-4000-8000-000000000012',s,'12.ª classe',12,(f->>'c')::uuid,y);
+INSERT INTO public.financeiro_tabelas(escola_id,ano_letivo,session_id,curso_id,classe_id,valor_mensalidade,valor_matricula,dia_vencimento)
+ VALUES(s,2026,y,(f->>'c')::uuid,'f0000000-0000-4000-8000-000000000012',25000,0,NULL);
+IF NOT EXISTS(SELECT 1 FROM public.financeiro_tabelas WHERE escola_id=s AND classe_id='f0000000-0000-4000-8000-000000000012' AND dia_vencimento=12 AND valor_mensalidade=25000) THEN RAISE EXCEPTION 'NEW_RULE_NOT_INHERITED'; END IF;
 SELECT jsonb_agg(jsonb_build_object('id',id,'updated_at',updated_at)) INTO expected FROM public.financeiro_tabelas WHERE escola_id=s AND ano_letivo=2026;
 PERFORM public.set_school_tuition_due_policy(s,y,2026,NULL,12,expected);
 UPDATE public.financeiro_tabelas SET dia_vencimento=20 WHERE id=(f->>'f')::uuid;

@@ -4,12 +4,15 @@ CREATE TABLE klasse_private.school_tuition_due_policy (
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
  ano_letivo integer NOT NULL,
  session_id uuid NOT NULL REFERENCES public.anos_letivos(id) ON DELETE CASCADE,
- dia integer NOT NULL CHECK (dia BETWEEN 1 AND 31),
+ id uuid GENERATED ALWAYS AS (session_id) STORED,
+ dia integer NOT NULL CHECK (dia BETWEEN 1 AND 28),
  PRIMARY KEY(escola_id,ano_letivo),
  UNIQUE(session_id)
 );
 ALTER TABLE klasse_private.school_tuition_due_policy ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON klasse_private.school_tuition_due_policy FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_audit_school_tuition_due_policy AFTER INSERT OR UPDATE OR DELETE ON klasse_private.school_tuition_due_policy
+ FOR EACH ROW EXECUTE FUNCTION public.audit_dml_trigger();
 
 CREATE FUNCTION klasse_private.tuition_due_authority(p_school uuid,p_write boolean)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
@@ -37,6 +40,7 @@ CREATE FUNCTION klasse_private.tuition_due_lock(p_school uuid,p_year integer)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=''
 AS $fn$
 BEGIN
+ IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'TUITION_DUE_RETRY' USING ERRCODE='40001'; END IF;
  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:tuition-due:'||p_school::text||':'||p_year::text,0))
  THEN RAISE EXCEPTION 'TUITION_DUE_CONCURRENT_CHANGE' USING ERRCODE='40001'; END IF;
 END $fn$;
@@ -79,6 +83,8 @@ BEGIN
  SELECT y.ativo INTO active FROM public.anos_letivos y WHERE y.id=p_session AND y.escola_id=p_school AND y.ano=p_year;
  IF NOT FOUND OR (SELECT count(*) FROM public.anos_letivos y WHERE y.escola_id=p_school AND y.ano=p_year)<>1
  THEN RAISE EXCEPTION 'TUITION_DUE_YEAR_INVALID' USING ERRCODE='22023'; END IF;
+ IF EXISTS(SELECT 1 FROM klasse_private.school_tuition_due_policy p WHERE p.escola_id=p_school AND p.ano_letivo=p_year AND p.session_id<>p_session)
+ THEN RAISE EXCEPTION 'TUITION_DUE_SESSION_DRIFT' USING ERRCODE='40001'; END IF;
  SELECT p.dia INTO day FROM klasse_private.school_tuition_due_policy p WHERE p.escola_id=p_school AND p.ano_letivo=p_year AND p.session_id=p_session;
  RETURN jsonb_build_object('ok',true,'escola_id',p_school,'session_id',p_session,'ano_letivo',p_year,'active',active,'common_day',day);
 END $fn$;
@@ -96,15 +102,17 @@ AS $fn$
 DECLARE before_day integer; snapshot jsonb; expected jsonb; changed integer;
 BEGIN
  PERFORM klasse_private.tuition_due_authority(p_school,true);
- IF (p_day IS NOT NULL AND p_day NOT BETWEEN 1 AND 31)
+ IF (p_day IS NOT NULL AND p_day NOT BETWEEN 1 AND 28)
  OR jsonb_typeof(p_expected_rules) IS DISTINCT FROM 'array'
  OR jsonb_array_length(p_expected_rules)>50000
  THEN RAISE EXCEPTION 'TUITION_DUE_INVALID' USING ERRCODE='22023'; END IF;
  PERFORM klasse_private.tuition_due_lock(p_school,p_year);
  PERFORM klasse_private.tuition_due_authority(p_school,true);
- IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_session AND y.escola_id=p_school AND y.ano=p_year AND y.ativo)
- OR (SELECT count(*) FROM public.anos_letivos y WHERE y.escola_id=p_school AND y.ano=p_year)<>1
+ PERFORM 1 FROM public.anos_letivos y WHERE y.id=p_session AND y.escola_id=p_school AND y.ano=p_year AND y.ativo FOR SHARE;
+ IF NOT FOUND OR (SELECT count(*) FROM public.anos_letivos y WHERE y.escola_id=p_school AND y.ano=p_year)<>1
  THEN RAISE EXCEPTION 'TUITION_DUE_YEAR_INVALID' USING ERRCODE='22023'; END IF;
+ IF EXISTS(SELECT 1 FROM klasse_private.school_tuition_due_policy p WHERE p.escola_id=p_school AND p.ano_letivo=p_year AND p.session_id<>p_session)
+ THEN RAISE EXCEPTION 'TUITION_DUE_SESSION_DRIFT' USING ERRCODE='40001'; END IF;
  SELECT p.dia INTO before_day FROM klasse_private.school_tuition_due_policy p WHERE p.escola_id=p_school AND p.ano_letivo=p_year AND p.session_id=p_session;
  IF before_day IS DISTINCT FROM p_expected_day OR EXISTS(SELECT 1 FROM public.financeiro_tabelas f WHERE f.escola_id=p_school AND f.ano_letivo=p_year AND f.session_id IS DISTINCT FROM p_session)
  THEN RAISE EXCEPTION 'TUITION_DUE_STALE' USING ERRCODE='40001'; END IF;

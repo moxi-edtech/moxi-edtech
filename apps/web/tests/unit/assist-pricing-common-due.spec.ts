@@ -10,7 +10,7 @@ test("common due is explicit, annual and never inferred from mixed or missing pr
  const payload={ok:true,escola_id:"school",session_id:"year",ano_letivo:2026,active:true,common_day:15};
  assert.deepEqual(parseTuitionDuePolicy(payload,"school","year",2026),{commonDay:15,active:true});
  assert.equal(parseTuitionDuePolicy(payload,"other","year",2026),null);
- assert.equal(parseTuitionDuePolicy({...payload,common_day:32},"school","year",2026),null);
+ assert.equal(parseTuitionDuePolicy({...payload,common_day:29},"school","year",2026),null);
  assert.equal(parseTuitionDuePolicy({...payload,common_day:null},"school","year",2026)?.commonDay,null);
 });
 test("specific scope never silently becomes school-wide",()=>{

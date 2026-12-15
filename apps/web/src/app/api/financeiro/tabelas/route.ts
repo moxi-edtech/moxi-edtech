@@ -290,7 +290,7 @@ export async function PATCH(req: Request) {
     if(body?.collection_policy===true){
       const reply=(payload:object,status=200)=>NextResponse.json(payload,{status,headers:{"Cache-Control":"private, no-store"}});
       const parsed=z.object({collection_policy:z.literal(true),escola_id:z.string().uuid(),session_id:z.string().uuid(),ano_letivo:z.number().int().min(1900).max(3000),
-        common_day:z.number().int().min(1).max(31).nullable(),expected_day:z.number().int().min(1).max(31).nullable(),
+        common_day:z.number().int().min(1).max(28).nullable(),expected_day:z.number().int().min(1).max(28).nullable(),
         expected_rules:z.array(z.object({id:z.string().uuid(),updated_at:z.string().refine(v=>Number.isFinite(Date.parse(v))).nullable()})).max(50000)}).strict().safeParse(body);
       if(!parsed.success)return reply({ok:false,error:"Verifique o vencimento e actualize os preços."},400);
       const p=parsed.data;

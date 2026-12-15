@@ -1,6 +1,6 @@
 export type TuitionDuePolicy={commonDay:number|null;active:boolean};
 export function validDueDay(value:unknown):value is number {
-  return typeof value==="number"&&Number.isInteger(value)&&value>=1&&value<=31;
+  return typeof value==="number"&&Number.isInteger(value)&&value>=1&&value<=28;
 }
 export function parseTuitionDuePolicy(value:unknown,school:string,session:string,year:number):TuitionDuePolicy|null {
   if(!value||typeof value!=="object")return null;
