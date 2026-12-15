@@ -75,7 +75,11 @@ test("operational selections, warnings and the financial reversal preserve seman
   assert.match(schedule, /role="region" aria-label="Matriz de turmas por turno" tabIndex=\{0\}/);
   assert.match(payment, /bg-card/);
   assert.match(payment, /dark:text-rose-300/);
-  assert.match(pricing, /dark:bg-amber-950\/40/);
+  // Assist uses a neutral semantic surface in both themes, not a warning wash.
+  assert.match(pricing, /border-border bg-card/);
+  assert.match(pricing, /text-foreground/);
+  assert.match(pricing, /text-muted-foreground/);
+  assert.doesNotMatch(pricing, /bg-amber-(?:50|100|950)\b/);
   assert.match(pricing, /bg-klasse-gold/);
   assert.match(students, /text-klasse-gold-900/);
   assert.match(students, /bg-klasse-green/);

@@ -317,6 +317,11 @@ const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
 };
 export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
   const copy = blocker.code ? SCHOOL_LANGUAGE[blocker.code] : undefined;
+  // These two findings can carry precise counts from the canonical reader.
+  // Prefer the factual detail; natural-language copy is a fallback only.
+  if (copy && (blocker.code === "FINANCE_START_PENDING" || blocker.code === "ACADEMIC_ROOMS_REVIEW") && blocker.detail?.trim()) {
+    return { ...blocker, ...copy, detail: blocker.detail };
+  }
   return copy ? { ...blocker, ...copy } : blocker;
 }
 

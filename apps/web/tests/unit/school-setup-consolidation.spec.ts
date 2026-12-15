@@ -177,3 +177,12 @@ test("fee review uses the existing service fallback without classifying zero enr
   assert.deepEqual(feeConfigurationReviews({...facts,matricula_zero:0,confirmacao_zero:1,confirmacao_sem_valor_proprio:10,servico_rematricula:{valor_base:5000}}).map(x=>x.code),["rematricula-zero"]);
   assert.deepEqual(feeConfigurationReviews(null),[]);
 });
+
+
+test("conversational fallback never replaces precise canonical room or financial-start details",async()=>{
+ const {schoolFacingBlocker}=await import("../../src/lib/setupStateContract");
+ for (const [code,detail] of [["FINANCE_START_PENDING","23 matrículas aguardam confirmação"],["ACADEMIC_ROOMS_REVIEW","27 turmas sem sala fixa"]]) {
+   assert.equal(schoolFacingBlocker({code,detail}).detail,detail);
+   assert.ok(schoolFacingBlocker({code}).detail?.length);
+ }
+});
