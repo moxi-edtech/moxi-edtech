@@ -7,9 +7,11 @@ import { saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
 import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview } from "@/lib/financeiro/pending-price-resolution";
 import { classCourseLabel, pendingClassScope, type SetupPriceTarget, type SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { PriceRuleValues } from "@/lib/financeiro/price-rule-form";
+import { AssistErrorState, AssistEvidence, AssistImpactPreview, AssistPopover } from "@/components/assist/AssistExperience";
+import { assistErrorMessage, assistMoneyLabel } from "@/lib/assist-experience";
 
-const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50";
-const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50";
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
+const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
 
 
 export default function PendingPriceResolution({ escolaId, year, snapshot, reason, expectedCount, onSaved, onRefresh, closeGuardRef }: {
@@ -33,12 +35,12 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     return () => { if (closeGuardRef.current === guard) closeGuardRef.current = null; };
   }, [closeGuardRef, edit]);
   if (!snapshot || !snapshot.active || !snapshot.session_id || year == null || !Array.isArray(snapshot.prices)) {
-    return <div className="space-y-3"><p role="alert">Não consegui carregar a configuração deste ano lectivo.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+    return <AssistErrorState message="Não consegui carregar os preços deste ano lectivo. Nada foi alterado." onRetry={onRefresh} retryLabel="Verificar outra vez"/>;
   }
   const groups = pendingPriceGroups(snapshot, reason);
   const count = groups.reduce((total,g)=>total+g.targets.length,0);
   if (typeof expectedCount !== "number" || expectedCount !== count) {
-    return <div className="space-y-3"><p role="alert">Não consegui confirmar a lista de preços por configurar.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+    return <AssistErrorState message="Não consegui confirmar quais classes e cursos ainda precisam de preço. Nada foi alterado." onRetry={onRefresh} retryLabel="Verificar outra vez"/>;
   }
   const open = (key: string,target: SetupPriceTarget,confirmFree = false) => {
     setError(""); setEdit({key, values: pendingPriceValues(target), confirmFree});
@@ -53,12 +55,12 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
       setEdit(null);
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível guardar.");
+      setError(assistErrorMessage(e, "Não foi possível guardar. Verifique os valores e tente novamente."));
     } finally { saving.current=false; setBusy(false); }
   };
   const scope = pendingClassScope(groups.flatMap(g=>g.targets),count);
   return <section className="space-y-3 text-sm">
-    <p className="font-medium">{reason==="gratuidade"?"Gratuidade por confirmar":"Preços por configurar"}{scope?` · ${scope}`:""} · {year}</p>
+    <p className="text-muted-foreground">{reason==="gratuidade"?"Estas propinas estão a 0 Kz. Confirme se a gratuitidade é mesmo intencional.":"Vamos completar o que falta, aqui mesmo."}{scope?` ${scope} · ${year}.`:` Ano lectivo ${year}.`}</p>
     {count===0 && <p role="status">Não há pendências deste tipo.</p>}
     {groups.map(({key,target,targets})=>{
       const shared = !!target.rule && (!target.rule.curso_id || !target.rule.classe_id);
@@ -70,28 +72,21 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
       }
       return <article key={key} className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="space-y-1">
-          {ruleLabel && <p className="font-semibold">{ruleLabel}</p>}
+          {ruleLabel && <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{ruleLabel}</p><AssistPopover label="O que significa?"><p className="text-muted-foreground">O mesmo valor serve para várias classes e cursos. Ao alterar aqui, a mudança aplica-se a todos os que usam esta regra — mostro o alcance antes de guardar.</p></AssistPopover></div>}
           {targets.map(t=><p key={String(t.curso_id)+":"+String(t.classe_id)} className={ruleLabel?"text-muted-foreground":"font-semibold"}>{classCourseLabel(t)}</p>)}
           <p className="text-muted-foreground">{reason==="gratuidade" ? "Propina de 0 Kz por confirmar" : [target.missing_amount && "Propina por definir",target.missing_due && "Vencimento por definir"].filter(Boolean).join(" · ")}</p>
-          <details className="text-sm">
-            <summary className="cursor-pointer text-muted-foreground">Ver detalhes</summary>
-            <dl className="mt-2 space-y-1 text-sm">
-              <div><dt className="text-muted-foreground">Ano lectivo</dt><dd>{year}</dd></div>
-              <div><dt className="text-muted-foreground">Propina</dt><dd>{!target.rule?"Sem regra definida":target.rule.valor_mensalidade==null?"Não definida":new Intl.NumberFormat("pt-AO").format(target.rule.valor_mensalidade)+" Kz"}{target.rule?.valor_mensalidade===0?(target.rule.propina_zero_confirmada?" · Gratuitidade confirmada":" · Gratuitidade por confirmar"):""}</dd></div>
-              <div><dt className="text-muted-foreground">Vencimento</dt><dd>{target.rule?.dia_vencimento==null?"Não definido":"Dia "+target.rule.dia_vencimento}</dd></div>
-              <div><dt className="text-muted-foreground">Regra</dt><dd>{!target.rule?"Por criar":shared?ruleLabel:"Própria da classe e curso"}</dd></div>
-            </dl>
-          </details>
+          <AssistEvidence items={[
+            {label:"Ano lectivo",value:String(year)},
+            {label:"Propina",value:!target.rule?"Sem regra definida":assistMoneyLabel(target.rule.valor_mensalidade)+(target.rule.valor_mensalidade===0?(target.rule.propina_zero_confirmada?" · Gratuitidade confirmada":" · Gratuitidade por confirmar"):"")},
+            {label:"Vencimento",value:target.rule?.dia_vencimento==null?"Não definido":"Dia "+target.rule.dia_vencimento},
+            {label:"Regra",value:!target.rule?"Por criar":shared?(ruleLabel??"Partilhada"):"Própria da classe e curso"},
+          ]}/>
         </div>
         {edit?.key === key ? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save(target);}}>
           {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
           {shared && <p className="text-sm text-muted-foreground">Esta regra também pode ser utilizada por classes sem pendências. A alteração não se limita à lista acima.</p>}
-          {preview&&<div className="space-y-2 border-t border-border pt-3">
-            <p className="text-sm font-medium">{preview.scope}</p>
-            {preview.changes.map(change=><div key={change.label} className="text-sm flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span>{change.label}</span><span className="text-muted-foreground">{change.before} → <span className="font-medium text-foreground">{change.after}</span></span></div>)}
-            {preview.pendingLabels.length>0&&<details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Classes com pendências nesta regra</summary><ul className="mt-2 space-y-1">{preview.pendingLabels.map(label=><li key={label}>{label}</li>)}</ul></details>}
-          </div>}
-          {error && <p role="alert" className="text-red-600">{error}</p>}
+          {preview&&<AssistImpactPreview impact={{scope:preview.scope,changes:preview.changes,pendingLabels:preview.pendingLabels}}/>}
+          {error && <p role="alert" aria-live="assertive" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
             <button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button>
             <button type="submit" className={primary} disabled={busy||!preview||!preview.changes.length}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>

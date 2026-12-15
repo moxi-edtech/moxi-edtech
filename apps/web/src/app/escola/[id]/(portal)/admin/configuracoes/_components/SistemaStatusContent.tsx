@@ -21,6 +21,7 @@ import { CONFIG_MODULES, configModulePath } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIcons";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 import { contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
+import { assistQueueOrder } from "@/lib/assist-experience";
 import { ContextualResolution } from "./ContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
@@ -114,7 +115,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
     const candidate = policy?.kind ?? null;
     const kind = readOnly || fallback ? null : (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
-    const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
+    const primary = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
     return (
       <li key={blocker.code ? blocker.code + ":" + index : index} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
         <div className="min-w-0 flex-1">
@@ -124,7 +125,19 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
           {disposition.owner==="unverified" && <p className="mt-1 text-xs text-muted-foreground">Pendência por verificar</p>}
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
-          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
+          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){
+              // Queue presentation only: start at the chosen finding and keep
+              // the contract's order for the rest. The host revalidates each
+              // code before showing it; nothing here authorizes a write.
+              const queueCodes=assistQueueOrder(
+                [...sortedPending,...advisory,...academic]
+                  .filter(item=>item.code && setupBlockerOwner(item)==="escola" && contextualResolutionPolicy(item.code) && !(contextualResolutionPolicy(item.code)?.kind==="academic" && state?.onboarding_finalizado))
+                  .map(item=>item.code as string),
+                blocker.code,
+              );
+              if(!host.open(queueCodes.length?queueCodes:[blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");
+              return;
+            }setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
           : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{action?.label ?? "Consultar"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );

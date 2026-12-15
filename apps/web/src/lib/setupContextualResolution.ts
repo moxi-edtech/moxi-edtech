@@ -170,7 +170,7 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
     if (!blocker || setupBlockerOwner(blocker)!=="escola" || !policy || (policy.kind==="academic" && state.onboarding_finalizado)) continue;
     const count=contextualExpectedCount(state,code);
     if ((policy.kind==="prices" || policy.kind==="financial-start") && (typeof count!=="number" || !Number.isSafeInteger(count) || count<=0)) continue;
-    return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
+    return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", detail: blocker.detail, escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
   }
   return null;
 }

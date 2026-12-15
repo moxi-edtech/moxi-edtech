@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 
 import { classCourseLabel, pendingClassScope } from "@/lib/setupStateContract";
 import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
+import { AssistEvidence } from "@/components/assist/AssistExperience";
 const REASON_LABELS: Record<MissingItem["missing_type"], string> = {
   sem_configuracao: "Preçário por definir",
   gratuidade_por_confirmar: "Gratuidade por confirmar",
@@ -98,15 +99,10 @@ export function MissingPricingAlert({
   return (
     <section className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
       <p className="text-sm leading-relaxed text-foreground">{message}</p>
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Ver classes e cursos</summary>
-        <ul className="mt-2 divide-y divide-border">
-          {items.map((item,idx)=><li key={`${item.curso_nome}-${item.classe_nome}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"><span>{classCourseLabel(item)}</span><span className="text-muted-foreground">{REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}</span></li>)}
-        </ul>
-      </details>
+      <AssistEvidence items={items.map(item=>({label:classCourseLabel(item),value:REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}))}/>
       <div className="flex flex-wrap items-center gap-3">
-        {!readOnly && host?.available ? <button type="button" onClick={()=>{const codes=onlyFree?["FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">{actionLabel}<ChevronRight size={16}/></button> : !readOnly && <Link href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">{actionLabel}<ChevronRight size={16}/></Link>}
-        <button type="button" onClick={()=>setIsVisible(false)} className="px-2 py-2 text-sm text-muted-foreground hover:text-foreground">Mais tarde</button>
+        {!readOnly && host?.available ? <button type="button" onClick={()=>{const codes=onlyFree?["FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></button> : !readOnly && <Link href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></Link>}
+        <button type="button" onClick={()=>setIsVisible(false)} className="inline-flex min-h-11 items-center rounded-xl px-2 py-2 text-sm text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">Mais tarde</button>
       </div>
       {actionError&&<p role="status" className="text-sm text-muted-foreground">Termine a operação aberta para continuar.</p>}
     </section>

@@ -4,7 +4,8 @@ import { useState,type MutableRefObject } from "react";
 import { academicResolutionStep, type ResolutionKind } from "@/lib/setupContextualResolution";
 import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { BankingData } from "@/app/escola/[id]/(portal)/admin/configuracoes/identidade/BankingDataForm";
-const loading = () => <p role="status" className="text-sm text-muted-foreground">A carregar configuração...</p>;
+import { AssistLoading } from "@/components/assist/AssistExperience";
+const loading = () => <AssistLoading message="A preparar…" />;
 const CouncilMinutes = dynamic(() => import("@/components/academico/CouncilMinutesPanel"), { loading });
 const AssessmentRealization = dynamic(() => import("@/components/academico/AssessmentRealizationPanel"), { loading });
 const Timetables = dynamic(() => import("@/components/escola/horarios/PendingTimetableResolution"), { loading });
@@ -31,7 +32,7 @@ export function ContextualResolution({ kind, code, escolaId, year, expectedCount
     case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} closeGuardRef={closeGuardRef} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
-    case "calendar": if (year == null) return <p className="text-sm">Ano lectivo por preparar pela equipa KLASSE.</p>; return <Calendar escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
+    case "calendar": if (year == null) return <p role="status" className="text-sm text-muted-foreground">O ano lectivo ainda está a ser preparado pela equipa KLASSE. Assim que estiver pronto, pode concluir o calendário aqui.</p>; return <Calendar escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
     case "curriculum": return <Curriculum escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} closeGuardRef={closeGuardRef} />;
     case "academic": return <Academic key={escolaId} escolaId={escolaId} initialStep={academicResolutionStep(code)} onComplete={onComplete} />;
   }
