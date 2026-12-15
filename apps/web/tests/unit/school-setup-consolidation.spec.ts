@@ -5,6 +5,7 @@ import {
   isSchoolOperational,
   mergeSetupBlockers,
   operationalAreaStates,
+  operationalTuitionPendingCount,
   setupBlockerOwner,
   setupProgressFromBadges,
   setupStepSummary,
@@ -142,4 +143,16 @@ test("ongoing assessments never count towards configuration or onboarding readin
  const legacy=schoolStatusFindings(badges,[],{...base,blockers:[event]});
  assert.deepEqual(legacy.pending,[]);
  assert.deepEqual(legacy.academic,[event]);
+});
+
+ test("tuition count is the canonical annual projection, not a count of other fees",()=>{
+  const readiness={ok:true,escola_id:"a",ano_letivo:2026,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0,matricula_zero:11,rematricula_ausente:11}};
+  assert.equal(operationalTuitionPendingCount(readiness,"a",2026),0);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:2,ofertas_preco_zero_revisao:1}},"a",2026),3);
+  assert.equal(operationalTuitionPendingCount(readiness,"b",2026),null);
+  assert.equal(operationalTuitionPendingCount(readiness,"a",2025),null);
+  assert.equal(operationalTuitionPendingCount(readiness,"a",null),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:0}},"a",2026),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,ok:false},"a",2026),null);
+  assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:-1,ofertas_preco_zero_revisao:0}},"a",2026),null);
 });
