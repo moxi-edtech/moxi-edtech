@@ -66,7 +66,7 @@ export function pendingPricePreview(target: SetupPriceTarget, snapshot: SetupRes
     ["valor_confirmacao", "Rematrícula"], ["dia_vencimento", "Vencimento"],
     ["multa_atraso_percentual", "Multa de atraso"],
   ] as const;
-  const changes = labels.flatMap(([field,label]) => {
+  const changes: {label:string;before:string;after:string}[] = labels.flatMap(([field,label]) => {
     if (!(field in mutation.payload)) return [];
     const before = rule?.[field] ?? null;
     const after = mutation.payload[field] as number | null;
