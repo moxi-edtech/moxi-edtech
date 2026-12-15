@@ -8,6 +8,7 @@ import { useOperationalResolution } from "@/components/escola/settings/Operation
 import { getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch, getSetupStateRevision, subscribeSetupStateRevision } from "@/lib/setupStateClient";
 import { usePathname } from "next/navigation";
 
+import { classCourseLabel, pendingClassScope } from "@/lib/setupStateContract";
 import type { MissingPricingItem as MissingItem } from "@/lib/financeiro/missing-pricing";
 const REASON_LABELS: Record<MissingItem["missing_type"], string> = {
   sem_configuracao: "Preçário por definir",
@@ -87,19 +88,20 @@ export function MissingPricingAlert({
 
   const onlyFree = items.every(item=>item.missing_type==="gratuidade_por_confirmar");
   const onlyDue = items.every(item=>item.missing_type==="vencimento_ausente");
+  const scope = pendingClassScope(items,items.length);
   const message = onlyFree
-    ? "Reparei que há propinas a 0 Kz por confirmar. Pode indicar quais devem ser gratuitas."
+    ? (scope ? `Reparei que há propinas a 0 Kz por confirmar: ${scope}. Pode confirmar a gratuitidade.` : "Reparei que há propinas a 0 Kz por confirmar. Pode confirmar a gratuitidade.")
     : onlyDue
-      ? "As propinas destas ofertas estão definidas, mas falta o dia de vencimento. Pode configurá-lo para organizar as cobranças."
-      : "Reparei que algumas ofertas ainda precisam de propina ou vencimento. Pode completar o preçário para organizar as cobranças.";
+      ? (scope ? `As propinas estão definidas, mas falta o vencimento para: ${scope}. Pode configurá-lo para organizar as cobranças.` : "As propinas estão definidas, mas ainda faltam dias de vencimento.")
+       : (scope ? `Reparei que falta definir a propina ou o vencimento para: ${scope}. Pode completar o preçário.` : "Reparei que ainda faltam valores de propina ou dias de vencimento. Pode completar o preçário.");
   const actionLabel = onlyFree ? "Confirmar gratuidade" : onlyDue ? "Definir vencimento" : "Configurar preços";
   return (
     <section className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
       <p className="text-sm leading-relaxed text-foreground">{message}</p>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">{items.length===1?"Ver oferta":`Ver ${items.length} ofertas`}</summary>
+        <summary className="cursor-pointer text-muted-foreground">Ver classes e cursos</summary>
         <ul className="mt-2 divide-y divide-border">
-          {items.map((item,idx)=><li key={`${item.curso_nome}-${item.classe_nome}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"><span>{item.curso_nome} · {item.classe_nome}</span><span className="text-muted-foreground">{REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}</span></li>)}
+          {items.map((item,idx)=><li key={`${item.curso_nome}-${item.classe_nome}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"><span>{classCourseLabel(item)}</span><span className="text-muted-foreground">{REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}</span></li>)}
         </ul>
       </details>
       <div className="flex flex-wrap items-center gap-3">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { feeConfigurationReviews } from "../../src/lib/setupStateContract";
+import { feeConfigurationReviews, pendingClassScope, classCourseLabel } from "../../src/lib/setupStateContract";
 import { ambientResolutionCandidate, authorizedContextualTarget, contextualFindingPresent, setupFindingDisposition, setupFindingFallback, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
@@ -171,4 +171,19 @@ test("assist presents plain-language observations from canonical facts",()=>{
  assert.match(suggestion?.detail??"",/professores registados/);
  assert.equal(suggestion?.actionLabel,"Gerir professores");
  assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path),null);
+});
+
+
+test("school-facing price terminology preserves course and class identity without misleading counts",()=>{
+ const first={curso_id:"humanas",curso_nome:"Ciências Humanas",classe_id:"10",classe_nome:"10.ª classe"};
+ const second={...first,classe_id:"11",classe_nome:"11.ª classe"};
+ const other={...first,curso_id:"economicas",curso_nome:"Ciências Económico-Jurídicas"};
+ assert.equal(classCourseLabel(first),"10.ª classe · Ciências Humanas");
+ assert.equal(pendingClassScope([first],1),"10.ª classe · Ciências Humanas");
+ assert.equal(pendingClassScope([first,second],2),"2 classes");
+ assert.equal(pendingClassScope([first,other],2),"classes de diferentes cursos");
+ assert.equal(pendingClassScope([first,first],2),null);
+ assert.equal(pendingClassScope([first],3),null);
+ assert.equal(pendingClassScope([{...first,classe_id:null}],1),null);
+ assert.equal(pendingClassScope([],0),null);
 });

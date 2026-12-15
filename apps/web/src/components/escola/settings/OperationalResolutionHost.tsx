@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
+import { pendingClassScope } from "@/lib/setupStateContract";
 import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar configuração…</p> });
@@ -74,7 +75,9 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
       const previous=previousTarget.current;
       setFollowup("");
       if(next && previous && next.code===previous.code && next.kind==="prices" && typeof next.expectedCount==="number" && typeof previous.expectedCount==="number" && next.expectedCount<previous.expectedCount) {
-        setFollowup(next.expectedCount===1?"A configuração avançou. Falta apenas uma oferta deste ano lectivo.":`A configuração avançou. Ainda há ${next.expectedCount} ofertas por configurar neste ano lectivo.`);
+        const scope=pendingClassScope(next.snapshot.prices.filter(t=>t.reason===(next.code==="FINANCE_ZERO_PRICE_REVIEW"?"gratuidade":"preco")),next.expectedCount);
+        const remaining=next.code==="FINANCE_ZERO_PRICE_REVIEW"?"confirmar a gratuitidade":"completar os preços";
+        setFollowup(scope?`A configuração avançou. Ainda falta ${remaining} para: ${scope}.`:`A configuração avançou. Ainda falta ${remaining} neste ano lectivo.`);
       }
       setTarget(next);setPhase(next?"ready":contextualFindingPresent(result.data,request.codes)?"unavailable":"resolved");
     }).catch(()=>{if(current)setPhase("unavailable");});
