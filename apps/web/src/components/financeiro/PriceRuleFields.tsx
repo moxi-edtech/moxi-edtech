@@ -2,7 +2,7 @@
 
 import type { PriceRuleField, PriceRuleValues } from "@/lib/financeiro/price-rule-form";
 
-const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const field = "min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const labels: Record<PriceRuleField, string> = {
   propina: "Propina mensal (Kz)", matricula: "Matrícula (Kz)",
   confirmacao: "Rematrícula (Kz)", dia: "Dia de vencimento", multa: "Multa por atraso (%)",
