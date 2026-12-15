@@ -177,7 +177,7 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
           onToggleChecklist={() => setShowChecklist((prev) => !prev)}
           {...(!readOnly && queueCodes.length > 0 ? {
             primaryLabel: queueCodes.length > 1 ? `Resolver em sequência com o Assist (${queueCodes.length})` : "Resolver agora com o Assist",
-            onPrimary: () => { if (!host?.open(queueCodes, { queue: queueCodes.length > 1 })) toast.info("Termine a operação aberta para continuar."); },
+            onPrimary: () => { const opened = queueCodes.length > 1 ? host?.open(queueCodes,{queue:true}) : host?.open(queueCodes); if (!opened) toast.info("Termine a operação aberta para continuar."); },
           } : {})}
         />
         <p className="text-sm text-muted-foreground">{SURFACE_ROLES.estado.purpose}</p>
