@@ -1,20 +1,12 @@
-import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
-import { use } from "react";
-// Fallback inline component used when the external AvaliacaoFrequenciaClient module is missing
-function AvaliacaoFrequenciaClient({ escolaId }: { escolaId: string }) {
-  return <div className={PORTAL_PAGE_INSET}>Configurações de avaliação para escola {escolaId}</div>;
-}
-
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
-type Props = {
-  params: Promise<{ id: string }>;
-};
-
-export default function AvaliacaoFrequenciaPage({ params }: Props) {
-  const resolvedParams = use(params);
-  const escolaId = resolvedParams.id;
-
-  return <AvaliacaoFrequenciaClient escolaId={escolaId} />;
+import { redirect } from "next/navigation";
+export const dynamic = "force-dynamic";
+/** Rota legada: avaliação e frequência vivem em Avaliação e notas. */
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ id }, incoming] = await Promise.all([params, searchParams]);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(incoming)) {
+    if (Array.isArray(value)) value.forEach((v) => query.append(key, v));
+    else if (value !== undefined) query.set(key, value);
+  }
+  redirect(`/escola/${encodeURIComponent(id)}/admin/configuracoes/avaliacao${query.size ? "?" + query : ""}`);
 }
