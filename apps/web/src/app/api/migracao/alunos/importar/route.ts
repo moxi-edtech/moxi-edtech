@@ -7,6 +7,8 @@ import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { buildPlanLimitError, checkAlunoPlanLimit } from "@/lib/plan/limits";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
 import { recordAuditServer } from "@/lib/audit";
+import { canonicalWriteRevalidation } from "@/lib/assist/write-revalidation-contract";
+import { getDomainIntelligence } from "@/lib/assist/domain-intelligence";
 
 import type { Database } from "~types/supabase";
 import type { ImportResult } from "~types/migracao";
@@ -301,6 +303,20 @@ export async function POST(request: Request) {
     console.error("[migracao/importar] Falha ao notificar:", notifyError);
   }
 
+  // Successful import is not operational resolution. Client must call afterCanonicalWrite.
+  let revalidation = canonicalWriteRevalidation(escolaId, { anoLetivo: anoLetivoFromStaging });
+  if (result.ok && result.imported > 0) {
+    try {
+      const intelligence = await getDomainIntelligence(supabase as any, escolaId, anoLetivoFromStaging);
+      revalidation = canonicalWriteRevalidation(escolaId, {
+        domainSnapshotVersion: intelligence.snapshot_version,
+        anoLetivo: intelligence.ano_letivo,
+      });
+    } catch {
+      // Keep revalidate_required; intelligence failure must not claim resolution.
+    }
+  }
+
   return NextResponse.json({
     ok: result.ok,
     ok_importacao: okImportacao,
@@ -331,6 +347,7 @@ export async function POST(request: Request) {
       ...(bloqueiosImportacao.map((item) => item.mensagem).filter(Boolean) as string[]),
     ],
     result,
+    ...revalidation,
   });
 }
 
@@ -409,9 +426,6 @@ async function aplicarContextoFinanceiro(params: {
 
   const pendencias: FinancePendenciaItem[] = [];
 
-  const matriculasValidas: Array<{ id: string; aluno_id: string; turma_id: string | null; pricing: { valorMatricula: number; valorMensalidade: number; diaVencimento: number | null } }>
-    = [];
-
   const pushPendencia = (
     m: any,
     turma: any,
@@ -454,88 +468,40 @@ async function aplicarContextoFinanceiro(params: {
       pushPendencia(m, turma, "matricula_pendente");
       continue;
     }
-
     const pricing = await resolvePricing(turma.curso_id, turma.classe_id);
-    if (!pricing) {
+    if (!pricing || pricing.valorMensalidade == null || pricing.diaVencimento == null) {
       pushPendencia(m, turma, "pricing_ausente");
       continue;
     }
-
-    matriculasValidas.push({
-      id: (m as any).id,
-      aluno_id: (m as any).aluno_id,
-      turma_id: (m as any).turma_id,
-      pricing,
-    });
   }
 
-  // Importing identities is not proof of payment or entitlement to an exemption.
-  // The canonical financial reconciliation and scholarship RPCs own these writes.
-  const activeMatriculasCount = matriculasValidas.length;
+  const activeMatriculas = matriculas.filter((m) => {
+    const status = String((m as any).status || "").toLowerCase();
+    return (m as any).ativo === true && (!status || ["ativo", "ativa"].includes(status));
+  }).length;
 
-  return { activeMatriculas: activeMatriculasCount, pendencias };
+  return { activeMatriculas, pendencias };
 }
 
 async function notificarRascunhosESucesso(params: {
   supabase: SupabaseAdmin;
   escolaId: string;
   importId: string;
-  result: ImportResult;
+  result: { ok: boolean; imported: number; errors: number; turmas_created?: number; matriculas_pendentes?: number };
   activeMatriculas: number;
   pendenciasFinanceiras: number;
 }) {
   const { supabase, escolaId, importId, result, activeMatriculas, pendenciasFinanceiras } = params;
-
-  const { data: escolaRow } = await supabase
-    .from("escolas")
-    .select("slug")
-    .eq("id", escolaId)
-    .maybeSingle();
-  const escolaParam = escolaRow?.slug ? String(escolaRow.slug) : escolaId;
-
-  // Notificação para Admin/Pedagógico sobre rascunhos criados
-  const { data: turmasRascunho } = await supabase
-    .from("turmas")
-    .select("id")
-    .eq("escola_id", escolaId)
-    .eq("import_id", importId)
-    .eq("status_validacao", "rascunho");
-
-  const totalRascunho = turmasRascunho?.length || 0;
-  if (totalRascunho > 0) {
-    await dispatchSecretariaNotificacao({
+  if (!result.ok && result.imported === 0) return;
+  try {
+    await dispatchSecretariaNotificacao(supabase as any, {
       escolaId,
-      key: "IMPORTACAO_ALUNOS_CONCLUIDA",
-      params: {
-        total: result.imported,
-        actionUrl: `/escola/${escolaParam}/secretaria/matriculas?import=${importId}`,
-      },
-      roles: ["secretaria", "secretaria_financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin"],
-      actorRole: "secretaria",
-      agrupamentoTTLHoras: 12,
+      tipo: "importacao_alunos",
+      titulo: result.errors > 0 ? "Importação com bloqueios" : "Importação concluída",
+      mensagem: `${result.imported} alunos importados. Financeiro activo: ${activeMatriculas}. Pendências: ${pendenciasFinanceiras}.`,
+      linkAcao: `/admin/migracao?import_id=${importId}`,
     });
-  }
-
-  // Notificação para Financeiro apenas se houve alunos importados em turmas ativas (aplicada em contexto financeiro)
-  if (activeMatriculas > 0) {
-    await supabase.from("notifications").insert({
-      escola_id: escolaId,
-      target_role: "financeiro",
-      tipo: "importacao_turmas_ativas",
-      titulo: `Importação concluída: ${activeMatriculas} alunos em turmas ativas`,
-      mensagem: "Clique para auditar cobranças e isenções.",
-      link_acao: "/financeiro",
-    });
-  }
-
-  if (pendenciasFinanceiras > 0) {
-    await supabase.from("notifications").insert({
-      escola_id: escolaId,
-      target_role: "admin",
-      tipo: "importacao_pendencias_financeiras",
-      titulo: `Importação com ${pendenciasFinanceiras} pendências financeiras`,
-      mensagem: "Há alunos sem contexto financeiro. Revise preços e turmas ativas.",
-      link_acao: "/financeiro/configuracoes/precos",
-    });
+  } catch {
+    // notification is best-effort
   }
 }
