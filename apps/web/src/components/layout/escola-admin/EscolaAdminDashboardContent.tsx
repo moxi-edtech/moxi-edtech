@@ -57,7 +57,7 @@ type Props = {
   operationalSnapshot?: OperationalSnapshot;
   curriculoPendencias?: CurriculoPendencias;
   setupStatus:          SetupStatus;
-  missingPricingCount?: number;
+  missingPricingCount?: number | null;
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
@@ -215,7 +215,7 @@ export default function EscolaAdminDashboardContent({
   operationalSnapshot,
   curriculoPendencias,
   setupStatus,
-  missingPricingCount = 0,
+  missingPricingCount = null,
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
@@ -322,14 +322,16 @@ export default function EscolaAdminDashboardContent({
       link_label: "Ver turmas",
     });
   }
-  if (missingPricingCount > 0) {
+  if (missingPricingCount === null) {
+    radarAlerts.push({ id: "precos-indisponiveis", severity: "warning", categoria: "financeiro", titulo: "Preçário por verificar", descricao: "Não foi possível confirmar a configuração das propinas deste ano lectivo." });
+  } else if (missingPricingCount > 0) {
     radarAlerts.push({
       id: "precos-pendentes",
       severity: "warning",
       categoria: "financeiro",
-      titulo: `${missingPricingCount} turma${missingPricingCount > 1 ? "s" : ""} sem preço completo`,
-      descricao: "Defina matrícula e mensalidade aqui, sem sair do radar.",
-      link: buildPortalHref(escolaParam, `/${portalBase}/configuracoes/mensalidades`),
+      titulo: `${missingPricingCount} oferta${missingPricingCount > 1 ? "s" : ""} com propina ou vencimento por rever`,
+      descricao: "Confirme o valor mensal, a gratuidade quando aplicável ou o dia de vencimento.",
+      link: buildPortalHref(escolaParam, isOperacoes ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
       link_label: "Configurar preços",
     });
   }
