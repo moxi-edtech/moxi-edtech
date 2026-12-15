@@ -51,6 +51,7 @@ export type Toast = {
   duration?: number
   icon?: React.ReactNode
   ambient?: boolean
+  onDefer?: () => void
 }
 
 type ToastAction =
@@ -303,6 +304,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     return () => clearTimeout(timer)
   }, [duration, onDismiss])
 
+  const defer = () => { toast.onDefer?.(); onDismiss(); };
   if (toast.ambient) return (
     <motion.div data-ambient-assist="" initial={reduceMotion?false:{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion?0:0.18}}
       className="pointer-events-auto relative w-full max-w-sm rounded-xl border border-border bg-card p-4 text-foreground shadow-sm">
@@ -312,10 +314,10 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
           <p role="status" className="text-sm font-semibold break-words">{toast.title}</p>
           {toast.message && <p className="text-xs leading-relaxed text-muted-foreground break-words">{toast.message}</p>}
         </div>
-        <button type="button" onClick={onDismiss} aria-label="Adiar sugestão" className="shrink-0 rounded-xl p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><X size={16}/></button>
+        <button type="button" onClick={defer} aria-label="Adiar sugestão" className="shrink-0 rounded-xl p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><X size={16}/></button>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
-        <button type="button" onClick={onDismiss} className="text-xs font-medium text-muted-foreground hover:text-foreground">Mais tarde</button>
+        <button type="button" onClick={defer} className="text-xs font-medium text-muted-foreground hover:text-foreground">Mais tarde</button>
         {toast.action && <button type="button" onClick={toast.action.onClick} className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{toast.action.label}<ArrowRight size={16}/></button>}
       </div>
     </motion.div>

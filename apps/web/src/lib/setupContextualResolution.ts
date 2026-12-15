@@ -181,7 +181,7 @@ export function contextualFindingPresent(state: SetupStateResponse["data"], code
   return [...f.pending,...f.advisory,...f.academic].some(b=>!!b.code&&codes.includes(b.code));
 }
 
-export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string) {
+export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string, isEligible: (code: string) => boolean = () => true) {
   const context = deriveOperationalAssistContext(pathname);
   if (!context || !contextualSnapshotIsActive(state) || state?.operational_readiness_unavailable) return null;
   const readiness = state?.operational_readiness;
@@ -189,7 +189,7 @@ export function ambientResolutionCandidate(state: SetupStateResponse["data"], pa
   const {pending} = schoolStatusFindings(state?.badges,state?.blockers,readiness);
   const allowed: readonly ResolutionKind[] = context==="teachers"?["teachers"]:context==="classes"?["curriculum"]:["evaluation","calendar"];
   for(const finding of pending) {
-    if(!finding.code || !codes.has(finding.code))continue;
+    if(!finding.code || !codes.has(finding.code) || !isEligible(finding.code))continue;
     const target=authorizedContextualTarget(state,[finding.code]);
     if(!target || !allowed.includes(target.kind))continue;
     if(target.kind==="teachers" && !target.snapshot?.teachers)continue;

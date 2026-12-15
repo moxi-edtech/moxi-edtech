@@ -152,3 +152,13 @@ test("price navigation cannot substitute the active year for an explicit destina
  assert.match(editor,/!targetUnavailable && !loading/);
  assert.match(editor,/disabled=\{loading \|\| busy \|\| initialSessionId!=null\}/);
 });
+
+
+test("ambient skips deferred or already shown findings without starving another eligible finding",()=>{
+ const path="/escola/school/operacoes/professores";
+ const state={escola_id:"school",actor_id:"actor",ano_letivo_id:"year",ano_letivo_ativo:true,ano_letivo:2026,operational_readiness:{ok:true,ano_letivo:2026,blockers:[{code:"TEAM_TEACHERS_MISSING",title:"Professores por cadastrar",detail:"Faltam professores."},{code:"TEAM_TEACHER_CONSISTENCY",title:"Vínculos por conferir",detail:"Conferir docentes."}],resolution:{session_id:"year",active:true,prices:[],teachers:{registered:0,checks:[],classes:[]}}}};
+ assert.equal(ambientResolutionCandidate(state,path,()=>false),null);
+ assert.equal(ambientResolutionCandidate(state,path,code=>code==="TEAM_TEACHER_CONSISTENCY")?.code,"TEAM_TEACHER_CONSISTENCY");
+ assert.equal(ambientResolutionCandidate(state,path,code=>code==="FINANCE_PRICING_MISSING"),null);
+ assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path,()=>true),null);
+});

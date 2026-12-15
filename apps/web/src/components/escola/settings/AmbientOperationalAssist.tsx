@@ -10,6 +10,10 @@ const IDLE_DELAY_MS=2400;
 const READ_COOLDOWN_MS=5*60*1000;
 const DISPLAY_COOLDOWN_MS=30*60*1000;
 const MAX_SCOPES=48;
+const DEFER_COOLDOWN_MS=2*60*60*1000;
+
+// Presentation preference only: never alters a finding or domain authority.
+// Explicit defer is distinct from navigation, activity, refresh or successful resolution.
 
 function remember(map:Map<string,number>,key:string,value:number) {
   map.delete(key);map.set(key,value);
@@ -37,9 +41,10 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
   const reads=useRef(new Map<string,number>());
   const shown=useRef(new Map<string,number>());
   const seen=useRef(new Set<string>());
+  const deferred=useRef(new Map<string,number>());
   const owner=useRef<string|null>(null);
   useEffect(()=>{
-    if(owner.current!==actor){owner.current=actor;reads.current.clear();shown.current.clear();seen.current.clear();}
+    if(owner.current!==actor){owner.current=actor;reads.current.clear();shown.current.clear();seen.current.clear();deferred.current.clear();}
     const context=deriveOperationalAssistContext(pathname);
     if(!enabled||blocked||!school||!actor||!context||!toast||!dismiss)return;
     const contextKey=JSON.stringify([actor,school,sessionId,context]);
@@ -61,14 +66,27 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
       try{
         const result=await fetchSetupState(school,sessionId);
         if(!valid()||hasActiveOperation()||latest.current.feedback?.toasts.length||!result.ok||result.data?.actor_id!==actor)return;
-        const candidate=ambientResolutionCandidate(result.data,pathname);
+        const findingKeyFor=(code:string)=>JSON.stringify([actor,result.data?.escola_id,result.data?.ano_letivo_id,code]);
+        const candidate=ambientResolutionCandidate(result.data,pathname,code=>{
+          const key=findingKeyFor(code);
+          const until=deferred.current.get(key);
+          // A deferred finding can return after its cooldown; other shown
+          // findings stay quiet for this mounted session. Select the next
+          // eligible finding rather than starving it behind the first one.
+          return until!==undefined?Date.now()>=until:!seen.current.has(key);
+        });
         if(!candidate)return;
-        const findingKey=JSON.stringify([actor,result.data.escola_id,result.data.ano_letivo_id,candidate.code]);
-        if(seen.current.has(findingKey))return;
+        const findingKey=findingKeyFor(candidate.code);
+        deferred.current.delete(findingKey);
         seen.current.add(findingKey);
         if(seen.current.size>MAX_SCOPES)seen.current.delete(seen.current.values().next().value!);
         remember(shown.current,displayKey,Date.now());
         toastId=toast({ambient:true,variant:"info",duration:0,title:candidate.title,message:candidate.detail,
+          onDefer:()=>{
+            if(!valid())return;
+            remember(deferred.current,findingKey,Date.now()+DEFER_COOLDOWN_MS);
+            stop();
+          },
           action:{label:candidate.actionLabel,onClick:()=>{
             if(!valid()||hasActiveOperation()){stop();return;}
             const open=latest.current.onOpen;
