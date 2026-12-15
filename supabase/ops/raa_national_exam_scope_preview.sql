@@ -14,7 +14,8 @@ WITH reference(academic_year,grade,subject,exam_code,duration_minutes,max_grade)
  (2025,12,'História das Artes','133',120,20),(2025,12,'Teoria e Prática do Design','134',120,20)
 ), scope AS (
  SELECT td.id AS offering_id,td.escola_id,t.ano_letivo_id,y.ano AS academic_year,
- cl.numero AS grade,c.curriculum_key,dc.id AS evaluation_subject_id,dc.nome AS subject,
+ cl.numero AS grade,c.curriculum_key,dc.id AS evaluation_subject_id,dc.nome AS subject,cm.preset_subject_id,cm.grupo_opcao_turma,
+ t.opcoes_curriculares_turma AS selected_options,
  td.avaliacao_modelo_snapshot AS snapshot
  FROM public.turma_disciplinas td
  JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
@@ -30,11 +31,11 @@ WITH reference(academic_year,grade,subject,exam_code,duration_minutes,max_grade)
  SELECT s.*,r.exam_code,r.duration_minutes,r.max_grade,
  CASE WHEN s.evaluation_subject_id IS NULL OR s.subject IS NULL THEN 'review_identity'
  WHEN r.exam_code IS NOT NULL THEN 'reference_required'
- WHEN s.subject IN ('Língua Estrangeira','Língua Estrangeira II','Opção') THEN 'review_identity'
+ WHEN s.grade=12 AND s.subject IN ('Língua Estrangeira','Língua Estrangeira II','Opção') THEN 'review_identity'
  ELSE 'reference_not_listed' END AS reference_status
  FROM scope s LEFT JOIN reference r ON r.grade=s.grade AND r.subject=s.subject
 )
 SELECT offering_id,escola_id,ano_letivo_id,academic_year,grade,curriculum_key,evaluation_subject_id,subject,reference_status,
- exam_code,duration_minutes,max_grade,2025 AS reference_year,'DE 81/26, Anexo I' AS reference_source,
+ preset_subject_id,grupo_opcao_turma,selected_options,exam_code,duration_minutes,max_grade,2025 AS reference_year,'DE 81/26, Anexo I' AS reference_source,
  'pending_2026_2027_official_scope' AS activation_status,md5(snapshot::text) AS snapshot_digest
 FROM classified;
