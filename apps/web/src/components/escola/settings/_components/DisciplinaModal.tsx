@@ -463,7 +463,7 @@ export function DisciplinaModal({
 
   return (
     <div className={embedded ? "w-full min-w-0" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-6"}>
-      <div className={embedded ? "flex min-h-0 w-full flex-col overflow-hidden rounded-xl bg-card" : "flex min-h-0 w-full max-w-3xl max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl sm:max-h-[calc(100dvh-3rem)]"}>
+      <div className={embedded ? "flex min-w-0 w-full flex-col rounded-xl bg-card" : "flex min-h-0 w-full max-w-3xl max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl sm:max-h-[calc(100dvh-3rem)]"}>
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-card px-4 py-3 sm:px-6">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="text-base font-semibold text-foreground">
@@ -522,7 +522,8 @@ export function DisciplinaModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 sm:px-6">
+        {/* The host owns scrolling in embedded mode; nested scroll containers swallow wheel/touch gestures. */}
+        <div className={embedded ? "min-w-0 px-4 py-4 space-y-4 sm:px-6" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 sm:px-6"}>
           {!matrixOnly && escolaId && mode === "edit" && initial?.nome && isLinguaEstrangeira(initial.nome) && (
             <ForeignLanguageConfig key={escolaId} escolaId={escolaId} />
           )}
@@ -1020,7 +1021,7 @@ export function DisciplinaModal({
           </details>
         </div>
 
-        <div className="shrink-0 max-h-[38dvh] overflow-y-auto border-t border-border bg-card px-4 py-3 space-y-2 sm:px-6">
+        <div className={embedded ? "border-t border-border bg-card px-4 py-3 space-y-2 sm:px-6" : "shrink-0 max-h-[38dvh] overflow-y-auto border-t border-border bg-card px-4 py-3 space-y-2 sm:px-6"}>
           <p className="text-sm text-muted-foreground">
             {form.periodos_ativos.length} trimestre(s) · {form.carga_horaria_semanal} tempos por semana
             {classOptions.length > 0 && " · " + (applyScope === "all" ? allClassIds.length : classIds.length) + " classe(s)"}
