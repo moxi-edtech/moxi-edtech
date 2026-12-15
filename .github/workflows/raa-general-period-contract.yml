@@ -15,6 +15,7 @@ on:
       - 'supabase/ops/raa_general_reconcile_apply.sql'
       - 'supabase/ops/raa_general_quarterly_activate.sql'
       - 'supabase/ops/raa_general_provision_curtume.sql'
+      - 'supabase/ops/raa_general_align_curtume_open_notes.sql'
       - 'supabase/migration_candidates/raa_general_period_generator_scale_v1.sql'
       - 'supabase/ops/tests/run_raa_global_activation_fixture.sh'
       - 'supabase/ops/raa_106_26_general_reconciliation_preflight.sql'

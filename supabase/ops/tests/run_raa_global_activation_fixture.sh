@@ -30,7 +30,7 @@ CREATE FUNCTION public.raa_document_period_rows_v1(uuid,uuid,uuid[],uuid[]) RETU
 -- synthetic definition digest. The production script never accepts a
 -- caller-supplied digest or a mock resolver.
 CREATE FUNCTION internal.klasse_raw_resolve_estado_resultado_academico_base(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"fixture":true}'::jsonb $$;
-CREATE FUNCTION internal.raa_general_exam_final_from_percurso_v1(integer,numeric,text,numeric,integer,integer) RETURNS numeric LANGUAGE sql AS $$ SELECT NULL::numeric $$;
+-- The existing pure helper regression has already installed the real exam helper.
 INSERT INTO public.avaliacoes(id,escola_id,turma_disciplina_id,ano_letivo,trimestre,tipo)
  VALUES(public.fixture_uuid(9000),public.fixture_uuid(1),public.fixture_uuid(1260),2026,1,'NPP');
 INSERT INTO public.notas(id,escola_id,avaliacao_id,matricula_id,valor,is_isento)
