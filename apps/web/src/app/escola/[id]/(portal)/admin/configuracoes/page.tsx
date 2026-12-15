@@ -1,7 +1,7 @@
 "use client";
 import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
@@ -13,6 +13,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import {
   fetchSetupState,
   invalidateSetupStateCache,
+  getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch, getSetupStateRevision, subscribeSetupStateRevision,
 } from "@/lib/setupStateClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import {
@@ -47,7 +48,12 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
   }
 }
 
-export default function ConfiguracoesPage({ params }: Props) {
+export default function ConfiguracoesPage(props: Props) {
+  const {id}=use(props.params);
+  const epoch=useSyncExternalStore(subscribeSetupStateAuthEpoch,getSetupStateAuthEpoch,()=>0);
+  return <ConfiguracoesScope key={JSON.stringify([id,epoch])} {...props}/>;
+}
+function ConfiguracoesScope({ params }: Props) {
   // 1. Desembrulha os params (Obrigatório no Next.js 15)
   const resolvedParams = use(params);
   const escolaId = resolvedParams.id;
@@ -56,6 +62,7 @@ export default function ConfiguracoesPage({ params }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaId && escolaId !== "null" ? escolaId : (escolaSlug ?? escolaId);
 
+  const revision=useSyncExternalStore(subscribeSetupStateRevision,getSetupStateRevision,()=>0);
   const [statusLoading, setStatusLoading] = useState(false);
   const [forceWizard, setForceWizard] = useState(false);
   const [showChecklist, setShowChecklist] = useState(false);
@@ -174,7 +181,7 @@ export default function ConfiguracoesPage({ params }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [escolaParam]);
+  }, [escolaParam, revision]);
 
   const cameFromPublicOnboarding = searchParams?.get("source") === "public-onboarding";
   const requestedWizardView = searchParams?.get("setup") === "wizard";

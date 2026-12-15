@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contextualResolution, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
+import { authorizedContextualTarget, contextualResolution, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
@@ -68,4 +68,14 @@ test("conflicting teachers require a selected owner and expected pair; offering 
  assert.match(api,/p_expected:input.action/);
  assert.match(calendar,/p.grade_deadlines/);
  assert.match(calendar,/Não constituem prazos próprios de classificação/);
+});
+
+test("global host accepts only an actual authorised active-year finding",()=>{
+ const state={escola_id:"school",actor_id:"actor",ano_letivo_id:"year",ano_letivo_ativo:true,ano_letivo:2026,operational_readiness:{ok:true,ano_letivo:2026,blockers:[{code:"FINANCE_PRICING_MISSING",title:"Propinas"}],metrics:{ofertas_sem_preco:1},resolution:{session_id:"year",active:true,prices:[]}}};
+ assert.equal(authorizedContextualTarget(state,["FINANCE_PRICING_MISSING"])?.kind,"prices");
+ assert.equal(authorizedContextualTarget(state,["FINANCE_PRICING_MISSING"])?.expectedCount,1);
+ assert.equal(authorizedContextualTarget(state,["FINANCE_ZERO_PRICE_REVIEW"]),null);
+ assert.equal(authorizedContextualTarget({...state,ano_letivo_ativo:false},["FINANCE_PRICING_MISSING"]),null);
+ assert.equal(authorizedContextualTarget({...state,ano_letivo_id:"other"},["FINANCE_PRICING_MISSING"]),null);
+ assert.equal(authorizedContextualTarget(state,["SCHOOL_STATUS_BLOCKED"]),null);
 });

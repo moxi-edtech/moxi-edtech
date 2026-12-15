@@ -1,3 +1,5 @@
+import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker } from "./setupStateContract";
+import type { SetupStateResponse } from "./setupStateClient";
 export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
@@ -57,5 +59,28 @@ export function priceResolutionReason(price?: {
       price.valor_mensalidade < 0 || !Number.isInteger(price.dia_vencimento) ||
       Number(price.dia_vencimento) < 1 || Number(price.dia_vencimento) > 31) return "preco";
   if (price.valor_mensalidade === 0 && price.propina_zero_confirmada !== true) return "gratuidade";
+  return null;
+}
+
+export function contextualExpectedCount(state: SetupStateResponse["data"], code?: string) {
+  const metrics = state?.operational_readiness?.metrics;
+  return code === "FINANCE_START_PENDING" ? metrics?.matriculas_inicio_financeiro_pendente :
+    code === "FINANCE_ZERO_PRICE_REVIEW" ? metrics?.ofertas_preco_zero_revisao : metrics?.ofertas_sem_preco;
+}
+
+/** Global entry points can request a code, never supply their own school, snapshot or privileges. */
+export function authorizedContextualTarget(state: SetupStateResponse["data"], codes: readonly string[]) {
+  const readiness = state?.operational_readiness;
+  if (!state?.escola_id || state.ano_letivo_ativo !== true || !state.ano_letivo_id ||
+      readiness?.ok !== true || readiness.ano_letivo !== state.ano_letivo ||
+      readiness.resolution?.session_id !== state.ano_letivo_id || readiness.resolution.active !== true) return null;
+  const {pending, advisory, academic} = schoolStatusFindings(state.badges, state.blockers, readiness);
+  const findings: SetupBlocker[] = [...pending, ...advisory, ...academic];
+  for (const code of codes) {
+    const blocker = findings.find(b=>b.code===code);
+    const kind = contextualResolution(code);
+    if (!blocker || setupBlockerOwner(blocker)!=="escola" || !kind || (kind==="academic" && state.onboarding_finalizado)) continue;
+    return {kind, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
+  }
   return null;
 }

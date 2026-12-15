@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Check, Pencil } from "lucide-react";
 import { PriceRuleFields } from "./PriceRuleFields";
 import { saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
@@ -12,7 +12,7 @@ const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-kla
 const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50";
 const offerLabel = (t: SetupPriceTarget) => [t.curso_nome ?? "Ensino geral", t.classe_nome ?? "Classe por associar"].join(" · ");
 
-export default function PendingPriceResolution({ escolaId, year, snapshot, reason, expectedCount, onSaved, onRefresh }: {
+export default function PendingPriceResolution({ escolaId, year, snapshot, reason, expectedCount, onSaved, onRefresh, closeGuardRef }: {
   escolaId: string;
   year?: number | null;
   snapshot?: SetupResolutionSnapshot;
@@ -20,11 +20,18 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
   expectedCount?: number | null;
   onSaved: () => void;
   onRefresh: () => void;
+  closeGuardRef?: MutableRefObject<(() => boolean) | null>;
 }) {
   const [edit, setEdit] = useState<{ key: string; values: PriceRuleValues; confirmFree: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const saving = useRef(false);
+  useEffect(() => {
+    if (!closeGuardRef) return;
+    const guard = () => saving.current || edit !== null;
+    closeGuardRef.current = guard;
+    return () => { if (closeGuardRef.current === guard) closeGuardRef.current = null; };
+  }, [closeGuardRef, edit]);
   if (!snapshot || !snapshot.active || !snapshot.session_id || year == null || !Array.isArray(snapshot.prices)) {
     return <div className="space-y-3"><p role="alert">Não foi possível carregar a resolução desta pendência para este perfil ou ano lectivo.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
   }

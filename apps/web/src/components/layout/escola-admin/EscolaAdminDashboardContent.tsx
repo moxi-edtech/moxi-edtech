@@ -25,6 +25,7 @@ import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
+import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
@@ -230,6 +231,7 @@ export default function EscolaAdminDashboardContent({
 }: Props) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
+  const resolutionHost = useOperationalResolution();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
   const [pricingModalOpen, setPricingModalOpen] = useState(false);
@@ -253,6 +255,7 @@ export default function EscolaAdminDashboardContent({
   const handleRadarAction = (alert: OperationalAlert) => {
     if (alert.id === "precos-indisponiveis") { void handleRefresh(); return; }
     if (alert.id === "precos-pendentes") {
+      if (resolutionHost?.available) { resolutionHost.open(["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"]); return; }
       setPricingModalOpen(true);
       return;
     }
