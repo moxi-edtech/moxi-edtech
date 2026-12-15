@@ -121,7 +121,8 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const queueCodes=host?.available?contextualQueueCodes(state??undefined):[];
   const feeReviews=feeState==="ready"?feeConfigurationReviews(feeFacts):[];
-  const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
+  const feeUnverified = feeState==="unavailable" || feeState==="loading";
+  const ready = isSchoolOperational(readiness) && sortedPending.length === 0 && !feeUnverified;
   const readinessReported = readiness?.ok === true;
   const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
   const showAcademic=state?.onboarding_finalizado===true||academic.length>0;
@@ -213,7 +214,8 @@ function SchoolStatus({ escolaParam, pathname, sessionId }: { escolaParam: strin
           {!readOnly&&state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
           {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
         </section>}
-        {(advisory.length>0||feeReviews.length>0||feeState==="unavailable")&&<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões do Assist ({advisory.length+feeReviews.length})</summary><ul className="mt-3 divide-y divide-border">
+        {feeState==="denied"&&<p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Não tens permissão para ver as taxas opcionais neste portal. Isto é apenas uma limitação de visibilidade e não conta como pendência obrigatória da escola.</p>}
+        {(advisory.length>0||feeReviews.length>0||feeState==="unavailable")&&<details className="rounded-xl border border-border bg-card p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">Sugestões do Assist ({advisory.length+feeReviews.length+(feeState==="unavailable"?1:0)})</summary><ul className="mt-3 divide-y divide-border">
           {advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}
           {feeReviews.map(review=>{const policy=feeResolutionPolicy(review,feeFacts,host?.canInlineForYear(feeSession)===true);
             const query=new URLSearchParams({view:review.view});if(feeSession)query.set("ano_letivo_id",feeSession);
