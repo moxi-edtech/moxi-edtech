@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, Wallet, TrendingUp, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence, Variants } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import KpiSection      from "./KpiSection";
 import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
@@ -20,16 +20,10 @@ import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub
 import { EstadoVitalBanner } from "./EstadoVitalBanner";
 import RadarFinanceiroCard from "./RadarFinanceiroCard";
 import SecaoLabel from "@/components/shared/SecaoLabel";
-import { RadarOperacional, type OperationalAlert } from "@/components/feedback/FeedbackSystem";
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
+import { buildPortalHref, buildContextualPortalHref } from "@/lib/navigation";
 import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
-import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
-import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
-import { AssistPopover } from "@/components/assist/AssistExperience";
-import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
-import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
 import type {
@@ -234,11 +228,9 @@ export default function EscolaAdminDashboardContent({
 }: Props) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
-  const resolutionHost = useOperationalResolution();
+  const pathname=usePathname();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [feePopoverDirty, setFeePopoverDirty] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
-  const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [revenueDetailsOpen, setRevenueDetailsOpen] = useState(false);
 
   useEffect(() => {
@@ -254,22 +246,6 @@ export default function EscolaAdminDashboardContent({
     setIsRefreshing(true);
     router.refresh();
     setTimeout(() => setIsRefreshing(false), 800);
-  };
-
-  const handleRadarAction = (alert: OperationalAlert) => {
-    if (alert.id === "precos-indisponiveis") { void handleRefresh(); return; }
-    if (alert.id === "precos-pendentes") {
-      if (resolutionHost?.available && resolutionHost.open(["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"])) return;
-      if (resolutionHost?.available) return;
-      setPricingModalOpen(true);
-      return;
-    }
-    if (alert.link) router.push(alert.link);
-  };
-
-  const closePricingModal = () => {
-    setPricingModalOpen(false);
-    router.refresh();
   };
 
   const { escolaSlug } = useEscolaId();
@@ -321,52 +297,10 @@ export default function EscolaAdminDashboardContent({
     return () => clearTimeout(timer);
   }, [percentualReceitaBar]);
 
-  const radarAlerts: OperationalAlert[] = [];
-  if (typeof pendingTurmasCount === "number" && pendingTurmasCount > 0) {
-    radarAlerts.push({
-      id: "turmas-pendentes",
-      severity: pendingTurmasCount >= 5 ? "critical" : "warning",
-      categoria: "academico",
-      titulo: `${pendingTurmasCount} turma${pendingTurmasCount > 1 ? "s" : ""} pendente${pendingTurmasCount > 1 ? "s" : ""} de validação`,
-      descricao: "Revise turmas para liberar matrículas e financeiro.",
-      count: pendingTurmasCount,
-      link: buildPortalHref(escolaParam, `/${portalBase}/turmas?status=pendente`),
-      link_label: "Ver turmas",
-    });
-  }
-  if (missingPricingCount === null) {
-    radarAlerts.push({ id: "precos-indisponiveis", severity: "warning", categoria: "financeiro", titulo: "Preçário por verificar", descricao: "Não foi possível confirmar a configuração das propinas deste ano lectivo.", link_label: "Verificar" });
-  } else if (missingPricingCount > 0) {
-    radarAlerts.push({
-      id: "precos-pendentes",
-      severity: "warning",
-      categoria: "financeiro",
-      titulo: `Propina ou vencimento por rever em ${missingPricingCount} ${missingPricingCount > 1 ? "classes e cursos" : "classe ou curso"}`,
-      descricao: "Confirme o valor mensal, a gratuidade quando aplicável ou o dia de vencimento.",
-      link: buildPortalHref(escolaParam, isOperacoes ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
-      link_label: "Configurar preços",
-    });
-  }
-
-  // The shared contract owns review wording and destinations, not this surface.
-  if (isOperacoes) {
-    const prices = buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade");
-    for (const review of feeConfigurationReviews(feeConfiguration)) {
-      const policy = feeResolutionPolicy(review, feeConfiguration, resolutionHost?.canInlineForYear(academicYearId) === true);
-      const params = new URLSearchParams({view:review.view});
-      if (academicYearId) params.set("ano_letivo_id",academicYearId);
-      radarAlerts.push({
-        id: review.code, severity: "info", categoria: "financeiro",
-        titulo: review.title, descricao: review.detail, count: review.count,
-        link: prices + "?" + params.toString(), link_label: policy.actionLabel,
-        inlineResolution: policy.presentation==="popover" && policy.renderer==="service-price" && academicYearId
-          ? <AssistPopover label="Definir taxa geral" autoFocusFirst onBeforeClose={()=>!feePopoverDirty}>
-              <p className="text-sm text-muted-foreground">{review.detail}</p>
-              <InlineServicePriceResolution school={escolaId} yearId={academicYearId} expected={policy.expectedValue} onDirtyChange={setFeePopoverDirty} onSaved={()=>{void handleRefresh();}}/>
-            </AssistPopover> : undefined,
-      });
-    }
-  }
+  // The canonical Assist/Estado da escola owns the actual findings. Only a
+  // discreet entry point remains when there is something to check.
+  const assistReview=(pendingTurmasCount??0)>0||missingPricingCount===null||missingPricingCount>0||feeConfigurationReviews(feeConfiguration).length>0;
+  const assistHref=buildContextualPortalHref(escolaParam,"/admin/configuracoes/sistema"+(academicYearId?"?ano_letivo_id="+encodeURIComponent(academicYearId):""),pathname);
 
   const kpiSection = (
     <motion.div variants={itemVariants}>
@@ -530,21 +464,8 @@ export default function EscolaAdminDashboardContent({
             <EstadoVitalBanner estado={estadoVital} compact={isOperacoes} calendarHref={isOperacoes ? buildPortalHref(escolaParam, "/operacoes/calendario") : undefined} />
           </motion.div>
         )}
-        {(!isOperacoes || radarAlerts.length > 0) && <motion.div variants={itemVariants} className="min-w-0">
-          <RadarOperacional
-            alerts={radarAlerts}
-            role={isOperacoes ? "secretaria" : "admin"}
-            variant={isOperacoes ? "compact" : "default"}
-            onAction={handleRadarAction}
-          />
-        </motion.div>}
+        {assistReview&&<div className="flex justify-end"><Link href={assistHref} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 rounded-xl">Assist · Ver pendências <ArrowRight size={16}/></Link></div>}
       </div>
-
-      <PricingConfigurationModal
-        open={pricingModalOpen}
-        escolaId={escolaParam}
-        onClose={closePricingModal}
-      />
 
       {/* Foco da operação e Fila operacional vivem agora no OperacoesPainelHub,
           abertos por modal — mantêm-se acessíveis sem pesar na página. */}

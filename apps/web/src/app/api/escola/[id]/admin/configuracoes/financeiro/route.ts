@@ -88,6 +88,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       );
     }
 
+    const duePolicy=await (supabase as any).rpc("get_school_tuition_due_policy",{p_school:resolvedEscolaId,p_session:anoLetivo.id,p_year:anoLetivo.ano});
+    if(duePolicy.error||duePolicy.data?.ok!==true)return withNoStore(NextResponse.json({ok:false,error:"Não foi possível consultar o vencimento."},{status:503}),start);
     const { data: configuracoes, error: configError } = await fetchConfiguracoesFinanceiro(supabase, resolvedEscolaId);
     if (configError) {
       return withNoStore(NextResponse.json({ ok: false, error: configError.message }, { status: 500 }), start);
@@ -120,7 +122,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     return withNoStore(NextResponse.json({
       ok: true,
       data: {
-        dia_vencimento_padrao: configuracoes?.dia_vencimento_padrao ?? data?.dia_vencimento ?? 10,
+        dia_vencimento_padrao: duePolicy.data.common_day ?? configuracoes?.dia_vencimento_padrao ?? data?.dia_vencimento ?? 10,
         multa_atraso_percent: Number(configuracoes?.multa_atraso_percent ?? data?.multa_atraso_percentual ?? 0),
         juros_diarios_percent: Number(configuracoes?.juros_diarios_percent ?? data?.multa_diaria ?? 0),
         bloquear_inadimplentes: configuracoes?.bloquear_inadimplentes ?? false,
@@ -190,12 +192,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     }
 
+    const duePolicy=await (supabase as any).rpc("get_school_tuition_due_policy",{p_school:resolvedEscolaId,p_session:anoLetivo.id,p_year:anoLetivo.ano});
+    if(duePolicy.error||duePolicy.data?.ok!==true)return withNoStore(NextResponse.json({ok:false,error:"Não foi possível consultar o vencimento."},{status:503}),start);
+    // Vencimento é editado exclusivamente no preçário, nunca nesta gravação.
     // A policy is not a price. Never create a zero-priced general rule or overwrite
     // existing matriculation/tuition values when adjusting collection conditions.
     const { data, error } = await supabase
       .from("financeiro_tabelas")
       .update({
-        dia_vencimento: parsed.data.dia_vencimento_padrao,
         multa_atraso_percentual: parsed.data.multa_atraso_percent,
         multa_diaria: parsed.data.juros_diarios_percent,
         updated_at: new Date().toISOString(),
@@ -212,7 +216,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const configPayload = {
       escola_id: resolvedEscolaId,
-      dia_vencimento_padrao: parsed.data.dia_vencimento_padrao,
+      dia_vencimento_padrao: duePolicy.data.common_day ?? parsed.data.dia_vencimento_padrao,
       multa_atraso_percent: parsed.data.multa_atraso_percent,
       juros_diarios_percent: parsed.data.juros_diarios_percent,
       bloquear_inadimplentes: parsed.data.bloquear_inadimplentes ?? false,

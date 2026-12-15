@@ -301,24 +301,10 @@ export default function FinanceiroConfiguracoesPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               
-              {/* Dia de Vencimento */}
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
-                  Dia de Vencimento Padrão
-                </label>
-                <select
-                  value={config.dia_vencimento_padrao}
-                  onChange={(e) => setConfig({ ...config, dia_vencimento_padrao: Number(e.target.value) })}
-                  className="w-full rounded-xl border-border bg-muted text-sm font-medium text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
-                >
-                  {Array.from({length:31},(_,i)=>i+1).map(d => (
-                    <option key={d} value={d}>Dia {d}</option>
-                  ))}
-                </select>
-                <p className="mt-1.5 text-[10px] text-muted-foreground">
-                  Data limite padrão para evitar multas.
-                </p>
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold"><CalendarClock className="h-3.5 w-3.5 text-muted-foreground"/> Vencimento das propinas</p>
+                <Link href={buildContextualPortalHref(escolaParam,"/financeiro/tabelas-mensalidade?tab=cobranca",pathname)} className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium">Definir vencimento</Link>
+                <p className="text-xs text-muted-foreground">Comum a toda a escola ou por classe.</p>
               </div>
 
               {/* Multa Fixa */}
@@ -364,7 +350,7 @@ export default function FinanceiroConfiguracoesPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-muted p-4 text-sm"><p className="font-semibold">Resumo da cobrança</p><p className="mt-1">Vencimento: dia {config.dia_vencimento_padrao} · Multa: {config.multa_atraso_percent}% · Juros diários: {config.juros_diarios_percent}%</p><p className="mt-2 text-xs text-muted-foreground">Zero desactiva a respectiva taxa. Os valores específicos continuam na área Propinas e preços.</p></div></>}
+          <div className="rounded-xl border border-border bg-muted p-4 text-sm"><p className="font-semibold">Resumo da cobrança</p><p className="mt-1">Multa: {config.multa_atraso_percent}% · Juros diários: {config.juros_diarios_percent}%</p><p className="mt-2 text-xs text-muted-foreground">Zero desactiva a respectiva taxa. Os valores específicos continuam na área Propinas e preços.</p></div></>}
           {tab==="descontos" && <>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/30 p-6">
             <div className="flex items-start gap-4">

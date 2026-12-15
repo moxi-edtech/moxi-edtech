@@ -27,7 +27,8 @@ test("academic context retains blocking and event details and finance does not i
   assert.match(banner, /estado.evento_hoje_nome/);
   assert.match(dashboard, /Sem previsão definida/);
   assert.match(dashboard, /<PortalSheet open=\{revenueDetailsOpen && hasMovimentoReceita\}/);
-  assert.match(dashboard, /!isOperacoes \|\| radarAlerts.length > 0/);
+  assert.doesNotMatch(dashboard, /<RadarOperacional|radarAlerts/);
+  assert.match(dashboard,/assistReview&&[\s\S]*?Assist · Ver pendências/);
 });
 
 test("single dashboard refresh and compact cards preserve actions", () => {
