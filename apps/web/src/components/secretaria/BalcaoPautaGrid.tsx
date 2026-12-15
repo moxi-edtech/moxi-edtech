@@ -31,6 +31,7 @@ export function BalcaoPautaGrid(props: Props) {
   const [term, setTerm] = useState(1);
   const [terms, setTerms] = useState<Record<number, Row[]>>({});
   const rows = terms[term] ?? [];
+  const visibleTypes = types.filter(type => rows.some(row => row.active.includes(type)));
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -199,10 +200,10 @@ export function BalcaoPautaGrid(props: Props) {
       {!rows.length && !error && <p className="text-sm">Nenhuma disciplina atribuída à turma.</p>}
       <div className="overflow-x-auto rounded-xl border border-border">
         <table className="w-full text-left text-sm"><thead><tr className="border-b border-border">
-          <th scope="col" className="p-3">Disciplina</th>{types.map(type => <th scope="col" key={type} className="p-3">{type}</th>)}
+          <th scope="col" className="p-3">Disciplina</th>{visibleTypes.map(type => <th scope="col" key={type} className="p-3">{type}</th>)}
         </tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-b border-border last:border-0">
           <th scope="row" className="p-3 font-medium">{row.nome}{row.error && <span className="block text-xs text-red-600">{row.error}</span>}</th>
-          {types.map(type => { const key = term + ":" + row.id + ":" + type; return <td key={type} className="p-2">
+          {visibleTypes.map(type => { const key = term + ":" + row.id + ":" + type; return <td key={type} className="p-2">
             {row.active.includes(type) ? <><input aria-label={`${row.nome} · ${type} · ${term}.º trimestre`}
               aria-invalid={Boolean(errors[key])}
               aria-describedby={errors[key] ? `${matriculaId}-${key}-${term}-error` : undefined} disabled={saving || row.blocked} inputMode="decimal"
