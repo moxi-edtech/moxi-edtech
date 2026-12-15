@@ -1,0 +1,10 @@
+# Assist — assignment contract (S7)
+Backend ownership: PR #694; experience #703 keeps existing POST shape. The two files
+`apps/web/src/app/api/escola/[id]/admin/setup/assign/route.ts` and `apps/web/src/lib/notificacoes/dispatchAssistNotificacao.ts` in #703 must be resolved in favour of this implementation during consolidation; no UI files changed.
+- Exact installed recipient resolver source hash verified in both hosted environments.
+- Same canonical readiness, explicit live session, exact school and active year, no caller-provided title/recipient/role/URL. Restrict to legacy-compatible setup roles. Revoked/suspended/disabled recipients excluded. Identity-only/composite grants that require uninstalled capability contracts remain fail-closed; no authority inferred from UI.
+- One DB transaction inserts event and notifications. Per school/session/code/target advisory lock under READ COMMITTED serializes retries. Dedupe uses immutable event payload and notification recipient, including archived notifications for 24h. No new table, worker or queue. Direct Assist event spoofing blocked; notification metadata immutable for clients; TRUNCATE privileges revoked for both existing tables. Other event types untouched.
+- Valid priority 'info' (installed enum has info/aviso/urgente), not 'normal'. Push signal existing path after commit only.
+- Enum migration exactly identical to #703. PostgreSQL requires a committed enum addition before using its value; rollback-only hosted structural check passed, actual insertion/concurrency tests must run on a disposable committed schema. No hosted migration installed.
+- Conservative recipient scope: only existing setup-compatible legacy roles; no pure Financeiro or institutional DP notification until destination/capability parity proven. Canonical readiness codes only; setup aliases and missing-year findings unsupported rather than guessed.
+- New migrations will require extending the #694 exact-scope CI guard with new validated blob hashes before final promotion. No historical replay.
