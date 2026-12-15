@@ -9,7 +9,6 @@ import { useRouter, usePathname } from "next/navigation";
 import KpiSection      from "./KpiSection";
 import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
-import AcademicSection from "./AcademicSection";
 import PostWizardChecklist from "./PostWizardChecklist";
 import { OperationsDashboardHeading, OperationsDashboardOverview, OperationsDashboardAcademicSections } from "./OperationsDashboardSections";
 import AcademicDashboardMetrics, { type AcademicCounts } from "./AcademicDashboardMetrics";

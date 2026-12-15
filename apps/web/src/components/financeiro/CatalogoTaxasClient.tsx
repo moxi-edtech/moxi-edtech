@@ -360,7 +360,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground font-mono text-[11px]">{item.codigo}</p>
+                {item.codigo==="SERV_REMATRICULA"?<p className="mt-0.5 text-xs text-muted-foreground">Taxa geral da escola: aplica-se às classes sem taxa própria de rematrícula.</p>:<p className="mt-0.5 text-xs text-muted-foreground">{item.codigo}</p>}
                 {item.descricao && (
                   <p className="mt-1 text-xs text-muted-foreground line-clamp-1">{item.descricao}</p>
                 )}
@@ -378,7 +378,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 {inferCatalogType(item.codigo) === "servico" && (
                   <button
                     type="button"
-                    onClick={() => void handleToggleServico(item)}
+                    onClick={() => { if (!item.ativo || window.confirm("Desactivar este serviço? Deixa de estar disponível para novas cobranças.")) void handleToggleServico(item); }}
                     disabled={!!togglingItemId || batchSaving || dirty}
                     className="ml-3 mt-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
                   >
@@ -423,6 +423,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 <button
                   type="button"
                   onClick={() => {
+                    if (!window.confirm(item.codigo==="SERV_REMATRICULA"?"Definir a taxa geral de rematrícula como gratuita (0 Kz) para as classes sem taxa própria?":"Definir este preço como gratuito (0 Kz)?")) return;
                     setPriceDrafts((prev) => ({ ...prev, [item.id]: "0" }));
                     void handleSavePrice(item, 0);
                   }}

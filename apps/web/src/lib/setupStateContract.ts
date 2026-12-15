@@ -419,7 +419,7 @@ export function feeConfigurationReviews(f: OperationalFeeConfiguration | null): 
   const reviews: FeeConfigurationReview[] = [];
   if (f.matricula_zero > 0) reviews.push({code:"matricula-zero",title:"Matrícula a 0 Kz",detail:"Há classes com taxa de matrícula a 0 Kz. Se pretende cobrar pela inscrição, pode definir o valor.",count:f.matricula_zero,view:"precos",actionLabel:"Definir por curso ou classe"});
   const service = f.servico_rematricula;
-  if (!service || ((service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0)) reviews.push({code:"rematricula-catalogo",title:"Serviço de rematrícula por rever",detail:"A taxa geral de rematrícula precisa de configuração. Sem uma taxa válida no destino, algumas confirmações podem ficar impedidas.",view:"catalogo",actionLabel:"Configurar serviço"});
+  if (( !service || service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0) reviews.push({code:"rematricula-catalogo",title:"Taxa geral de rematrícula por rever",detail:"Há classes sem taxa própria de rematrícula e a taxa geral da escola não está válida. Defina a taxa geral ou uma taxa própria nessas classes.",count:f.confirmacao_sem_valor_proprio,view:"catalogo",actionLabel:"Definir taxa geral"});
   if (f.confirmacao_zero > 0) reviews.push({code:"rematricula-zero",title:"Rematrícula a 0 Kz",detail:"Há classes com taxa de rematrícula a 0 Kz. Confirme o valor antes de disponibilizar a rematrícula aos alunos.",count:f.confirmacao_zero,view:"precos",actionLabel:"Definir taxa própria"});
   return reviews;
 }
