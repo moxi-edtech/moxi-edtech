@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Check } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { completeLanguageChoices } from "@/lib/academico/curricular-language-choice";
 
 type Row = { id: string; nome: string | null; turno: string | null };
@@ -44,9 +45,8 @@ export default function GenericLanguageChoices({ turmas, dual, disabled, onSave 
         </label>)}
       </div>}
     </fieldset>)}
-    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    <div className="flex justify-end"><button type="button" disabled={!valid || busy || disabled}
-      className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50"
-      onClick={() => void save()}><Check size={16}/>{busy ? "A guardar…" : "Guardar escolhas"}</button></div>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <div className="flex justify-end"><Button type="button" tone="gold" loading={busy} disabled={!valid || busy || disabled}
+      onClick={() => void save()}><Check size={16}/>{busy ? "A guardar…" : "Guardar escolhas"}</Button></div>
   </section>;
 }
