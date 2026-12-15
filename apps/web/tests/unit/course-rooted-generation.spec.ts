@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+test("onboarding confirms capacity before any provisioning and binds it to course idempotency",()=>{
+ const wizard=read("components/escola/onboarding/AcademicSetupWizard.tsx");
+ const route=read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+ assert.match(wizard,/<ClassCapacityField value=\{generationCapacity\}/);
+ assert.match(wizard,/const capacidadeMaxima=parseClassCapacity\(generationCapacity\)/);
+ assert.match(wizard,/tipo: "academico",\s*capacidadeMaxima,/);
+ assert.ok(route.indexOf("payload.capacidadeMaxima===undefined")<route.indexOf("p_action: 'begin'"));
+ assert.match(route,/p_curso_id: cursoId,[\s\S]*?capacidadeMaxima: payload.capacidadeMaxima/);
+ assert.match(route,/stableKey\('turmas', cursoId, \{capacidadeMaxima:payload.capacidadeMaxima,turmas:turmasPayload\}\)/);
+});
+test("course generation rejects implicit or unrelated classes and requires explicit capacity",()=>{
+ const route=read("app/api/escola/[id]/admin/turmas/generate/route.ts");
+ assert.match(route,/capacidadeMaxima: z.number\(\).int\(\).min\(1\).max\(80\),/);
+ assert.match(route,/Todas as classes devem pertencer ao curso seleccionado/);
+ assert.match(route,/if\(classIds.size===0\)return/);
+ assert.match(route,/\.eq\('ativo',true\)/);
+ const publish=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
+ assert.match(publish,/const shouldGenerateTurmas = autoGenerateTurmas/);
+ assert.match(publish,/capacity_confirmation_required/);
+ assert.match(publish,/capacidadeMaxima:generationCapacity/);
+});

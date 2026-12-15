@@ -347,6 +347,7 @@ export async function POST(
       valorMensalidade: z.number().min(0).optional(),
       diaVencimento: z.number().int().min(1).max(31).optional(),
       anoLetivo: z.number().int().min(2020).max(2050).optional(),
+      capacidadeMaxima: z.number().int().min(1).max(80).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
       matrix: z.array(MatrixRowSchema).optional(),
       curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
@@ -392,6 +393,7 @@ export async function POST(
       staffEmail,
     } = payload;
     if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
+    if(tipo==='academico' && payload.capacidadeMaxima===undefined) return NextResponse.json({ok:false,error:'Confirme a capacidade das novas turmas.'},{status:422});
     const anoParaSetup = anoLetivo || new Date().getFullYear()
     const normalizedPricingRules = (pricingRules ?? [])
       .map((rule) => ({
@@ -695,9 +697,10 @@ export async function POST(
             p_generation_params: {
               cursoId,
               anoLetivo: anoParaSetup,
+              capacidadeMaxima: payload.capacidadeMaxima,
               turmas: turmasPayload,
             },
-            p_idempotency_key: stableKey('turmas', cursoId, turmasPayload),
+            p_idempotency_key: stableKey('turmas', cursoId, {capacidadeMaxima:payload.capacidadeMaxima,turmas:turmasPayload}),
           },
         )
 

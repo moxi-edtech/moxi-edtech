@@ -39,6 +39,8 @@ import {
   type SetupBadges,
 } from "@/lib/setupStateClient";
 import { setupStepSummary,isAcademicFollowup } from "@/lib/setupStateContract";
+import {ClassCapacityField} from "@/components/academico/ClassCapacityField";
+import {parseClassCapacity} from "@/lib/academico/class-capacity";
 
 import {
   onboardingChoicesComplete,
@@ -211,6 +213,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const escolaContextId = escolaParam;
   const isContextReady = Boolean(escolaContextId && escolaContextId !== "null");
 
+  const [generationCapacity,setGenerationCapacity]=useState("");
   const [step, setStep] = useState(() => Math.min(5, Math.max(1, Number(initialStep) || 1)));
   const [setupGuide, setSetupGuide] = useState<SetupGuideState>(null);
   const [resolvingAction, setResolvingAction] = useState<"teachers" | "horarios" | null>(null);
@@ -774,12 +777,15 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     if (sessionLoadedContext !== escolaContextId || sessionLoadError) { error("Carregue a sessão antes de finalizar."); return; }
     if (!Object.values(turnos).some(Boolean)) { error("Seleccione pelo menos um turno."); setStep(1); return; }
     if (!onboardingChoicesComplete(matrix,turnos)) { error('Seleccione as disciplinas de cada turma.'); setStep(3); return; }
+    const capacidadeMaxima=parseClassCapacity(generationCapacity);
+    if(capacidadeMaxima===null){error('Indique a capacidade das novas turmas.');return;}
     setFinalizing(true);
     try {
       const response = await fetch(`/api/escolas/${escolaContextId}/onboarding/core/finalize`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo: "academico",
+          capacidadeMaxima,
           iban,
           valorMatricula,
           valorMensalidade,
@@ -1246,6 +1252,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                         <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Total Turmas</span>
                       </div>
                     </div>
+                    <ClassCapacityField value={generationCapacity} onChange={setGenerationCapacity} disabled={finalizing}/>
+                    <p className="text-xs text-muted-foreground">A lotação indicada aplica-se apenas às novas turmas dos cursos seleccionados. Turmas existentes mantêm a capacidade.</p>
                     <div className="pt-2 space-y-1.5">
                       <p><strong>Turnos Ativos:</strong> {Object.entries(turnos).filter(([_, active]) => active).map(([name]) => name).join(", ")}</p>
                       <p><strong>Exemplo de Nome:</strong> <code className="bg-muted border border-border/60 px-1 py-0.5 rounded text-[10.5px] font-mono text-foreground leading-normal">{sampleNomeTurma}</code></p>
@@ -1396,7 +1404,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               ) : null}
             </div>
           ) : (
-            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || sessionLoadedContext !== escolaContextId || sessionLoadError || (step === 1 && !Object.values(turnos).some(Boolean)) || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
+            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || sessionLoadedContext !== escolaContextId || sessionLoadError || (step === 1 && !Object.values(turnos).some(Boolean)) || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0) || (step === 5 && parseClassCapacity(generationCapacity)===null)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
               {applyingPreset || creatingSession || savingPreferences || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
               <ChevronRight className="h-4 w-4" />
             </button>

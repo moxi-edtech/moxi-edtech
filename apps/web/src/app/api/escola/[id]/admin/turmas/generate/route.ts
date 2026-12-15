@@ -28,7 +28,7 @@ const bodySchema = z.object({
   turnos: z.array(z.enum(['M', 'T', 'N'])).optional(),
   classes: z.array(turmaSchema).optional(),
   turmas: z.array(turmaTurnoSchema).optional(),
-  capacidadeMaxima: z.number().int().min(1).max(80).optional(),
+  capacidadeMaxima: z.number().int().min(1).max(80),
 });
 
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -81,6 +81,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .select('id')
       .eq('escola_id', userEscolaId)
       .eq('ano', anoLetivo)
+      .eq('ativo',true)
       .maybeSingle();
 
     if (!anoLetivoRow?.id) {
@@ -91,33 +92,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     (classes || []).forEach((row) => classIds.add(row.classeId));
     (turmas || []).forEach((row) => classIds.add(row.classeId));
 
-    let resolvedClasses = classes ?? [];
-    let resolvedTurnos = turnos ?? [];
-
-    if (classIds.size === 0) {
-      const { data: allClasses } = await supabase
-        .from('classes')
-        .select('id, turno')
-        .eq('escola_id', userEscolaId)
-        .eq('curso_id', cursoId);
-      (allClasses || []).forEach((row: any) => classIds.add(row.id));
-      resolvedClasses = (allClasses || []).map((row: any) => ({
-        classeId: row.id,
-        quantidade: 1,
-      }));
-
-      if (!resolvedTurnos || resolvedTurnos.length === 0) {
-        const classTurnos = (allClasses || [])
-          .map((row: any) => (row.turno || '').toString().trim().toUpperCase())
-          .filter(Boolean);
-        resolvedTurnos = classTurnos.length > 0
-          ? Array.from(new Set(classTurnos)) as Array<'M' | 'T' | 'N'>
-          : ['M'];
-      }
-    }
+    const {data:course,error:courseError}=await supabase.from('cursos').select('id').eq('escola_id',userEscolaId).eq('id',cursoId).maybeSingle();
+    if(courseError||!course)return NextResponse.json({ok:false,error:'Curso não encontrado nesta escola.'},{status:404});
+    if(classIds.size===0)return NextResponse.json({ok:false,error:'Seleccione as classes do curso antes de gerar turmas.'},{status:422});
+    const resolvedClasses = classes ?? [];
+    const resolvedTurnos = turnos ?? [];
+    if(!turmas?.length&&(!resolvedClasses.length||!resolvedTurnos.length))return NextResponse.json({ok:false,error:'Seleccione classes e turnos do curso.'},{status:422});
 
     const classIdsList = Array.from(classIds.values());
-    const { data: publishedRows } = await supabase
+    const {data:courseClasses,error:courseClassError}=await supabase.from('classes').select('id').eq('escola_id',userEscolaId).eq('curso_id',cursoId).in('id',classIdsList);
+    if(courseClassError||courseClasses?.length!==classIdsList.length)return NextResponse.json({ok:false,error:'Todas as classes devem pertencer ao curso seleccionado.'},{status:422});
+    const { data: publishedRows, error:publishedError } = await supabase
       .from('curso_curriculos')
       .select('classe_id')
       .eq('escola_id', userEscolaId)
@@ -126,6 +111,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .eq('status', 'published')
       .in('classe_id', classIdsList.length > 0 ? classIdsList : ['']);
 
+    if(publishedError)return NextResponse.json({ok:false,error:'Não foi possível verificar o currículo publicado.'},{status:503});
     const publishedSet = new Set((publishedRows || []).map((row: any) => row.classe_id));
     const missingClasses = classIdsList.filter((id) => !publishedSet.has(id));
     if (missingClasses.length > 0) {

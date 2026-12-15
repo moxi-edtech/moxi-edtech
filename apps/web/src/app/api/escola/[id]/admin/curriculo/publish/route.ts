@@ -20,7 +20,8 @@ const bodySchema = z.object({
   version: z.number().int().min(1),
   rebuildTurmas: z.boolean().optional().default(true),
   confirmNoRebuildWithExistingTurmas: z.boolean().optional().default(false),
-  autoGenerateTurmas: z.boolean().optional().default(true),
+  autoGenerateTurmas: z.boolean().optional().default(false),
+  capacidadeMaxima: z.number().int().min(1).max(80).optional(),
   syncMode: z.enum(['additive', 'reconcile']).optional().default('additive'),
   confirmReconcileSync: z.boolean().optional().default(false),
   classeId: z.string().uuid().optional().nullable(),
@@ -590,7 +591,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       eventContext: { rebuild_turmas: rebuildTurmas, existing_turmas_before_publish: existingTurmasCount, pendencias_count: result?.pendencias_count ?? 0 },
     });
 
-    const shouldGenerateTurmas = rebuildTurmas || autoGenerateTurmas;
+    const shouldGenerateTurmas = autoGenerateTurmas;
+    const generationCapacity=parsed.data.capacidadeMaxima;
     let autoGenerateExecuted = false;
     let autoGenerateSkippedReason: string | null = null;
     let silentScheduleDraftTurmas: string[] = [];
@@ -623,7 +625,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       skipped_reason: null,
     };
 
-    if (shouldGenerateTurmas) {
+    if (shouldGenerateTurmas && generationCapacity===undefined) {
+      autoGenerateSkippedReason='capacity_confirmation_required';
+    } else if (shouldGenerateTurmas) {
       const { data: anoLetivoRow } = await supabase
         .from('anos_letivos')
         .select('ano')
@@ -692,6 +696,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             p_generation_params: {
               cursoId,
               anoLetivo: anoLetivoRow.ano,
+              capacidadeMaxima:generationCapacity,
               turmas: turmasPayload,
             },
             p_idempotency_key: idempotencyKey,
