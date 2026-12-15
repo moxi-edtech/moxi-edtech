@@ -1,3 +1,4 @@
+import { roundPeriodWeightedGrade } from './grade-completeness'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~types/supabase'
 
@@ -234,3 +235,69 @@ export const buildComponentesAtivos = (componentes: ComponentConfig[]) =>
   componentes
     .filter((comp) => comp?.code && comp?.ativo !== false)
     .map((comp) => comp.code!.toString().trim().toUpperCase())
+
+/** Period contracts are frozen at offering level. Missing or malformed rules
+ * must not silently fall back to the school-wide legacy model. */
+export function resolvePeriodComponents(model: ResolvedModelo, trimestre: number): ComponentConfig[] {
+  const periods = model.formula.raa_106_26_periods
+  if (periods === undefined) return model.componentes
+  if (!Number.isInteger(trimestre) || trimestre < 1 || trimestre > 3 ||
+      model.tipo !== "trimestral" || !periods || typeof periods !== "object" || Array.isArray(periods)) {
+    throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  }
+  const raw = (periods as Record<string, unknown>)[String(trimestre)]
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  const seen = new Set<string>()
+  const components: ComponentConfig[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || typeof item.code !== "string" ||
+        !["MAC", "NPT"].includes(item.code) || seen.has(item.code) ||
+        typeof item.peso !== "number" || !Number.isFinite(item.peso) || item.peso <= 0 ||
+        item.ativo === false) throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+    seen.add(item.code)
+    components.push({ code: item.code, peso: item.peso, ativo: true })
+  }
+  const profile = model.regras.raa_profile
+  if ((profile !== "transition" && profile !== "exam_class") || !seen.has("MAC") ||
+      ((trimestre !== 3 || profile === "transition") && !seen.has("NPT")) ||
+      (trimestre === 3 && profile === "exam_class" && seen.has("NPT"))) {
+    throw new Error("RAA_PERIOD_CONTRACT_INVALID")
+  }
+  return components
+}
+
+/** This is a component preview, not the annual or exam classification. */
+export function calculatePeriodComponentPreview(
+  components: ComponentConfig[],
+  values: Readonly<Record<string, number | null>>,
+): number | null {
+  if (!components.length) return null
+  const entries: {value: number; weight: number}[] = []
+  for (const item of components) {
+    const value = item.code ? values[item.code] : null
+    if (typeof value !== "number" || !Number.isFinite(value) ||
+        typeof item.peso !== "number" || !Number.isFinite(item.peso) || item.peso <= 0) return null
+    entries.push({value, weight: item.peso})
+  }
+  // Exam MAC3 is a raw input; callers do not use this as MT3.
+  return roundPeriodWeightedGrade(entries)
+}
+
+/** Retroactive imports address actual persisted instruments, never a mutable
+ * course default. Unmarked legacy instruments are preserved, including NPP.
+ * A marked or explicitly resolved contract must authorize the instrument.
+ * Unknown/pending contracts fail closed. */
+export function originalAssessmentAllowed(snapshot: unknown, term: number, type: unknown, activePeriods?: unknown): boolean {
+  if (!Number.isInteger(term) || term < 1 || term > 3 || typeof type !== "string" || !type.trim()) return false
+  if (Array.isArray(activePeriods) && activePeriods.length && !activePeriods.includes(term)) return false
+  if (snapshot == null) return true // exact historical instrument, no recomputation
+  if (typeof snapshot !== "object" || Array.isArray(snapshot)) return false
+  const value = snapshot as Record<string,unknown>
+  if (value.version !== 1 || !["resolvido","configuracao_legada"].includes(String(value.estado))) return false
+  const model = normalizeResolvedModelo(value)
+  const marked = model.formula.raa_106_26_periods !== undefined
+  if (!marked && value.estado === "configuracao_legada") return true
+  const canonical = (code: string) => code.trim().toUpperCase() === "PT" ? "NPT" : code.trim().toUpperCase()
+  const codes = buildComponentesAtivos(marked ? resolvePeriodComponents(model,term) : model.componentes)
+  return codes.some(code => canonical(code) === canonical(type))
+}

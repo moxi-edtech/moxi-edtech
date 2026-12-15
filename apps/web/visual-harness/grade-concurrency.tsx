@@ -13,7 +13,7 @@ function Fixture() {
   return <>
     <button onClick={() => setScale(10)}>Usar dez valores</button>
     <button onClick={() => void control.current?.().catch(() => undefined)}>Guardar agora</button>
-    <GradeEntryGrid key={scale} compact initialData={roster} saveControl={control} notaMaxima={scale}
+    <GradeEntryGrid key={scale} compact initialData={roster} saveControl={control} notaMaxima={scale} componentesAtivos={["MAC","NPT"]}
       onSave={async rows => {
         const response = await fetch("/fixture/grade-save", {method: "POST", body: JSON.stringify(rows)});
         if (!response.ok) throw new Error("Falha sintética");

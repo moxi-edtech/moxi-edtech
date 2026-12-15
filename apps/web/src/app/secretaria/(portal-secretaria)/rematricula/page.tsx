@@ -7,6 +7,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid";
+import { gradeComponentFields, requiredGradeComponents, parseGradeAverageMode, type GradeAverageMode, type Component } from "@/lib/academico/grade-completeness";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import BalcaoAtendimento from "@/components/secretaria/BalcaoAtendimento";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -108,126 +109,134 @@ type TriagemRow = {
 };
 
 function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSaved }: NotesModalProps) {
-  const [disciplinas, setDisciplinas] = useState<any[]>([]);
+  const [disciplinas, setDisciplinas] = useState<{id:string; disciplina?: {id?:string; nome?:string}}[]>([]);
   const [periodos, setPeriodos] = useState<{ id: string; numero: number }[]>([]);
-  const [disciplinaId, setDisciplinaId] = useState("");
-  const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(null);
+  const [offeringId, setOfferingId] = useState("");
   const [periodo, setPeriodo] = useState(1);
-  const [pauta, setPauta] = useState<StudentGradeRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const disciplinaId = disciplinas.find(item => item.id === offeringId)?.disciplina?.id;
+  const scope = JSON.stringify([turmaId, academicYearId, alunoId, offeringId, periodo]);
+  type Loaded = { scope: string; row: StudentGradeRow; matriculaId: string; components: Component[]; weights: Record<string,number>; max: number; cutoff: number; mode: "CURRENT" | "HISTORICAL_READ"; averageMode: GradeAverageMode };
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const current = loaded?.scope === scope ? loaded : null;
+  const baseline = useRef<{scope:string; row: StudentGradeRow} | null>(null);
+  const saveControl = useRef<(() => Promise<void>) | null>(null);
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    let active = true;
-    fetch(`/api/secretaria/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((json) => {
-        if (!active) return;
-        setDisciplinas(json.items ?? []);
+    const abort = new AbortController();
+    setDisciplinas([]); setPeriodos([]); setOfferingId(""); setMessage(null);
+    if (!academicYearId) { setMessage("Ano lectivo de origem indisponível."); return; }
+    const params = new URLSearchParams({ aluno_id: alunoId, ano_letivo_id: academicYearId });
+    fetch(`/api/secretaria/turmas/${turmaId}/disciplinas?${params}`, { cache: "no-store", signal: abort.signal })
+      .then(async res => {
+        const json = await res.json();
+        if (!res.ok || json.ok !== true) throw new Error(json.error || "Não foi possível carregar as disciplinas.");
+        if (abort.signal.aborted) return;
+        setDisciplinas((json.items ?? []).filter((item: any) => item.id && item.disciplina?.id));
         setPeriodos(json.periodos ?? []);
         const first = json.periodos?.[0]?.numero;
         if (typeof first === "number") setPeriodo(first);
-      })
-      .catch(() => setMessage("Não foi possível carregar as disciplinas."))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [turmaId]);
+      }).catch(error => { if (!abort.signal.aborted) setMessage(error.message); });
+    return () => abort.abort();
+  }, [turmaId, academicYearId, alunoId]);
 
   useEffect(() => {
-    if (!disciplinaId) {
-      setPauta([]);
-      return;
-    }
-    const selected = disciplinas.find((item) => item.disciplina?.id === disciplinaId);
-    setTurmaDisciplinaId(selected?.id ?? null);
-    let active = true;
+    const abort = new AbortController();
+    setLoaded(null); baseline.current = null; setDirty(false); setReason(""); setMessage(null);
+    if (!academicYearId || !disciplinaId || !offeringId) return;
     setLoading(true);
-    fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?disciplinaId=${disciplinaId}&trimestre=${periodo}`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((json) => {
-        if (!active) return;
-        setPauta((json.items ?? []).map((row: any, index: number) => ({
-          id: row.aluno_id,
-          numero: row.numero_chamada ?? index + 1,
-          nome: row.nome ?? "Aluno",
-          foto: row.foto ?? null,
-          mac1: row.mac ?? null,
-          npp1: row.npp ?? null,
-          npt1: row.npt ?? null,
-          mt1: row.mt ?? null,
-          is_isento: !!row.is_isento,
-          _status: "synced",
-        })));
-      })
-      .catch(() => setMessage("Não foi possível carregar as notas."))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [turmaId, disciplinaId, periodo, disciplinas]);
+    const params = new URLSearchParams({ disciplinaId, turmaDisciplinaId:offeringId, trimestre:String(periodo), anoLetivoId:academicYearId, alunoId });
+    fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?${params}`, { cache:"no-store", signal:abort.signal })
+      .then(async res => {
+        const json = await res.json();
+        if (abort.signal.aborted) return;
+        if (!res.ok || json.ok !== true) throw new Error(json.error || "Não foi possível confirmar a pauta.");
+        const meta = json.meta;
+        const items = Array.isArray(json.items) ? json.items : [];
+        const row = items[0];
+        const components = requiredGradeComponents(meta?.componentes_ativos);
+        if (items.length !== 1 || row.aluno_id !== alunoId || !row.matricula_id ||
+          meta?.turma_disciplina_id !== offeringId || meta?.ano_letivo_id !== academicYearId ||
+          !["CURRENT","HISTORICAL_READ"].includes(meta?.academic_mode) ||
+          !components || !Number.isFinite(meta.nota_maxima) || meta.nota_maxima <= 0 ||
+          !Number.isFinite(meta.nota_corte) || meta.entrada_numerica_permitida !== true)
+          throw new Error("Não foi possível confirmar o modelo de avaliação desta matrícula.");
+        const mapped: StudentGradeRow = {id:row.aluno_id, numero:row.numero_chamada??1, nome:row.nome??alunoNome, foto:row.foto??null, mac1:row.mac??null, npp1:row.npp??null, npt1:row.npt??null, mt1:row.mt??null, is_isento:!!row.is_isento, _status:"synced"};
+        baseline.current = {scope,row:mapped};
+        setLoaded({scope,row:mapped,matriculaId:row.matricula_id,components,weights:meta.peso_por_tipo??{},max:meta.nota_maxima,cutoff:meta.nota_corte,mode:meta.academic_mode,averageMode:parseGradeAverageMode(meta.media_modo)});
+      }).catch(error => { if (!abort.signal.aborted) setMessage(error.message); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
+  }, [scope, turmaId, academicYearId, disciplinaId, offeringId, periodo, alunoId, alunoNome]);
 
   const saveNotes = async (rows: StudentGradeRow[]) => {
-    if (!disciplinaId || !turmaDisciplinaId) return;
+    const original = baseline.current;
+    if (!current || original?.scope !== scope || !academicYearId || !disciplinaId || rows.length !== 1 || rows[0].id !== alunoId || current.row.is_isento)
+      throw new Error("Seleccione novamente a matrícula e a disciplina.");
+    const row = rows[0];
+    const changes = current.components.flatMap(tipo => {
+      const campo = gradeComponentFields[tipo];
+      const valor = row[campo];
+      if (valor === original.row[campo]) return [];
+      if (typeof valor !== "number" || !Number.isFinite(valor) || valor < 0 || valor > current.max)
+        throw new Error("Introduza uma nota válida; apagar não elimina uma nota existente.");
+      return [{tipo_avaliacao:tipo, valor}];
+    });
+    if (!changes.length) {setDirty(false); return;}
+    if (current.mode === "HISTORICAL_READ" && reason.trim().length < 12)
+      throw new Error("Indique o motivo da correcção da pauta histórica.");
     setSaving(true);
+    const post = async (url: string, body: object) => {
+      const response = await fetch(url, {method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID()},body:JSON.stringify(body)});
+      const json = await response.json().catch(() => null);
+      if (!response.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível guardar a nota.");
+    };
     try {
-      const entries = [
-        ["MAC", "mac1"],
-        ["NPP", "npp1"],
-        ["NPT", "npt1"],
-      ] as const;
-      for (const [tipo, field] of entries) {
-        const notas = rows
-          .filter((row) => row.id === alunoId && !row.is_isento && typeof row[field] === "number")
-          .map((row) => ({ aluno_id: row.id, valor: row[field] }));
-        if (notas.length === 0) continue;
-        const response = await fetch("/api/secretaria/notas", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "idempotency-key": crypto.randomUUID() },
-          body: JSON.stringify({
-            turma_id: turmaId,
-            ano_letivo_id: academicYearId,
-            disciplina_id: disciplinaId,
-            turma_disciplina_id: turmaDisciplinaId,
-            trimestre: periodo,
-            tipo_avaliacao: tipo,
-            notas,
-          }),
-        });
-        const json = await response.json().catch(() => null);
-        if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao salvar notas");
+      if (current.mode === "HISTORICAL_READ") {
+        await post("/api/secretaria/notas/historicas", {turma_id:turmaId,ano_letivo_id:academicYearId,matricula_id:current.matriculaId,motivo:reason.trim(),
+          notas:changes.map(cell=>({...cell,turma_disciplina_id:offeringId,trimestre:periodo}))});
+        baseline.current = {scope,row:{...row}};
+      } else {
+        // Keep the canonical writer and track only committed cells if a later request fails.
+        for (const cell of changes) {
+          await post("/api/secretaria/notas", {turma_id:turmaId,ano_letivo_id:academicYearId,disciplina_id:disciplinaId,turma_disciplina_id:offeringId,trimestre:periodo,tipo_avaliacao:cell.tipo_avaliacao,notas:[{aluno_id:alunoId,valor:cell.valor}]});
+          if (baseline.current?.scope === scope) baseline.current = {scope,row:{...baseline.current.row,[gradeComponentFields[cell.tipo_avaliacao]]:cell.valor}};
+        }
       }
-      setMessage("Notas guardadas. A elegibilidade será recalculada.");
-      onSaved();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha ao salvar notas.");
-    } finally {
-      setSaving(false);
-    }
+      setDirty(false); setMessage("Notas guardadas. A elegibilidade será recalculada."); onSaved();
+    } finally { setSaving(false); }
   };
-
-  const focusedRows = pauta.filter((row) => row.id === alunoId);
+  const initialData = useMemo(() => current ? [current.row] : [], [current]);
+  const historicalLocked = current?.mode === "HISTORICAL_READ" && reason.trim().length < 12;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/50 p-4" role="dialog" aria-modal="true">
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-card shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Resolver notas incompletas</p>
-            <h2 className="text-lg font-bold text-foreground">{alunoNome}</h2>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted" aria-label="Fechar"><X className="h-5 w-5" /></button>
+          <div><p className="text-xs font-semibold text-muted-foreground">Resolver notas incompletas</p><h2 className="text-lg font-bold text-foreground">{alunoNome}</h2></div>
+          <button type="button" disabled={saving || dirty} onClick={onClose} className="rounded-xl p-2 text-muted-foreground hover:bg-muted disabled:opacity-50" aria-label="Fechar"><X className="h-5 w-5" /></button>
         </div>
         <div className="grid gap-3 border-b border-border bg-muted p-4 sm:grid-cols-2">
-          <select value={disciplinaId} onChange={(event) => setDisciplinaId(event.target.value)} className="rounded-lg border-border text-sm">
-            <option value="">Selecione a disciplina</option>
-            {disciplinas.map((item) => <option key={item.id} value={item.disciplina?.id ?? ""}>{item.disciplina?.nome ?? "Disciplina"}</option>)}
+          <select aria-label="Disciplina" disabled={saving||dirty} value={offeringId} onChange={event=>setOfferingId(event.target.value)} className="rounded-xl border-border text-sm">
+            <option value="">Seleccione a disciplina</option>
+            {disciplinas.map(item=><option key={item.id} value={item.id}>{item.disciplina?.nome??"Disciplina"}</option>)}
           </select>
-          <select value={periodo} onChange={(event) => setPeriodo(Number(event.target.value))} className="rounded-lg border-border text-sm" disabled={!periodos.length}>
-            {periodos.length ? periodos.map((item) => <option key={item.id} value={item.numero}>Trimestre {item.numero}</option>) : <option value={1}>Sem períodos disponíveis</option>}
+          <select aria-label="Trimestre" disabled={saving||dirty||!periodos.length} value={periodo} onChange={event=>setPeriodo(Number(event.target.value))} className="rounded-xl border-border text-sm">
+            {periodos.map(item=><option key={item.id} value={item.numero}>{item.numero}.º trimestre</option>)}
           </select>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-4">
-          {loading ? <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />A carregar a pauta...</div> : !disciplinaId ? <p className="p-6 text-sm text-muted-foreground">Escolha a disciplina para lançar a nota.</p> : focusedRows.length === 0 ? <p className="p-6 text-sm text-muted-foreground">Não há pauta disponível para este aluno.</p> : <GradeEntryGrid initialData={focusedRows} title="Notas do aluno" subtitle={`Trimestre ${periodo}`} onSave={saveNotes} showIsento={true} />}
+          {current?.mode === "HISTORICAL_READ" && <label className="mb-3 block text-sm">Motivo da correcção histórica<textarea value={reason} onChange={event=>setReason(event.target.value)} maxLength={500} disabled={saving||dirty} className="mt-1 w-full rounded-xl border border-border p-2" /></label>}
+          {loading ? <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />A carregar a pauta...</div> : current ? (
+            <GradeEntryGrid key={scope} initialData={initialData} title="Notas do aluno" subtitle={`${periodo}.º trimestre`} onSave={saveNotes} saveControl={saveControl} onSaveError={error=>setMessage(error instanceof Error?error.message:"Não foi possível guardar.")}
+              onDataChange={rows=>setDirty(rows.some(row=>row._status!=="synced"))} componentesAtivos={current.components} pesoPorTipo={current.weights} averageMode={current.averageMode} trimestre={periodo} notaMaxima={current.max} notaCorte={current.cutoff} studentMode showIsento={false} readOnly={historicalLocked||!!current.row.is_isento} />
+          ) : <p className="p-6 text-sm text-muted-foreground">Escolha a disciplina para consultar as notas.</p>}
+          {dirty&&!saving&&<button type="button" onClick={()=>void saveControl.current?.().catch(error=>setMessage(error instanceof Error?error.message:"Não foi possível guardar."))} className="mt-2 rounded-xl border border-border px-3 py-2 text-sm">Tentar guardar novamente</button>}
           {saving && <p className="mt-3 text-xs text-muted-foreground">A guardar notas...</p>}
-          {message && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{message}</p>}
+          {message && <p role="status" className="mt-3 rounded-xl bg-muted p-3 text-sm">{message}</p>}
         </div>
       </div>
     </div>

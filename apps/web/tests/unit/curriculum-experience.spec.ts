@@ -116,3 +116,12 @@ test("group exits are explicit, gated and share the atomic publication boundary"
  assert.match(choice,/Dissolver esta escolha/);
  assert.match(page,/allowRemoval=\{atomicEditEnabled&&Boolean\(officialClass\)&&!selectedClassDraft\}/);
 });
+
+
+test("embedded discipline editor delegates scrolling to its host and keeps standalone scrolling",()=>{
+ const modalShell=readFileSync("src/components/ui/ModalShell.tsx","utf8");
+ assert.match(modalShell,/data-modal-scroll=""[^\n]*overflow-y-auto/);
+ assert.ok(editor.includes('embedded ? "flex min-w-0 w-full flex-col rounded-xl bg-card"'));
+ assert.ok(editor.includes('embedded ? "min-w-0 px-4 py-4 space-y-4 sm:px-6" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 sm:px-6"'));
+ assert.ok(editor.includes('embedded ? "border-t border-border bg-card px-4 py-3 space-y-2 sm:px-6" : "shrink-0 max-h-[38dvh] overflow-y-auto'));
+});
