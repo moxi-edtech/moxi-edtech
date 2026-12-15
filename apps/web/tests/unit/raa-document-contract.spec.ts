@@ -15,3 +15,10 @@ test("document projection rejects truncated, foreign or duplicated response",asy
  }
  await assert.rejects(loadMarkedDocumentRows({rpc:async()=>({data:null,error:{message:"denied"}})},c,d,[b],[a]),/RAA_DOCUMENT_FRESH_READ_FAILED/)
 })
+
+
+test("marked batch without actor fails closed; unmarked batch remains unchanged",async()=>{
+ assert.equal((await loadMarkedDocumentRows(null,c,d,[],[a])).size,0)
+ await assert.rejects(loadMarkedDocumentRows(null,c,d,[b],[a]),/RAA_DOCUMENT_ACTOR_REQUIRED/)
+ await assert.rejects(loadMarkedDocumentRows(null,c,d,[b],[]),/RAA_DOCUMENT_ACTOR_REQUIRED/)
+})

@@ -72,6 +72,14 @@ END $patch$;
 
 -- The existing generator candidate must be installed/reconciled first. Its
 -- original ACL and ownership are preserved. Do not generate retired types.
+-- Hosted postgres is not a superuser. Preserve the dedicated owner and ACL.
+DO $owner_fence$ BEGIN
+ IF NOT pg_has_role(current_user,'klasse_curriculum_writer','SET')
+ OR has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_OWNER_BASELINE_CHANGED'; END IF;
+END $owner_fence$;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 DO $generator$
 DECLARE d text; old_fragment text; new_fragment text;
 BEGIN
@@ -87,4 +95,10 @@ BEGIN
   IF strpos(d,old_fragment)=0 THEN RAISE EXCEPTION 'RAA_GENERATOR_PREDECESSOR_REQUIRED'; END IF;
   EXECUTE replace(d,old_fragment,new_fragment);
 END $generator$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+DO $owner_restore$ BEGIN
+ IF has_schema_privilege('klasse_curriculum_writer','public','CREATE')
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_SCHEMA_ACL_CHANGED'; END IF;
+END $owner_restore$;
 COMMIT;
