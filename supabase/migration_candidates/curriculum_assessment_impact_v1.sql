@@ -6,7 +6,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE targets uuid[]; classes uuid[]; legacy boolean:=false; year_number integer; impact jsonb; scope_count integer;
 BEGIN
- IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
+ IF public.safe_auth_uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
  OR public.klasse_auth_session_live() IS DISTINCT FROM true
  OR public.curriculo_self_service_allowed_v1(p_school) IS DISTINCT FROM true
  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -117,6 +117,8 @@ BEGIN
  'turmas',scope_count,'assessments_created',jsonb_array_length(impact),'items',impact,
  'digest',md5(jsonb_build_array(p_school,p_course,p_year,p_version,p_class,targets,impact)::text));
 END $fn$;
+GRANT CREATE ON SCHEMA internal TO klasse_curriculum_writer;
 ALTER FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) OWNER TO klasse_curriculum_writer;
+REVOKE CREATE ON SCHEMA internal FROM klasse_curriculum_writer;
 REVOKE ALL ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) TO authenticated;
