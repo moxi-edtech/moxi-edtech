@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import type { PendencyPresentation } from "@/lib/config/hubStateConsolidation";
+import {
+  BLOCKING_CRITERION_LABELS,
+  SURFACE_ROLES,
+  limitClassification,
+  type PendencyPresentation,
+} from "@/lib/config/hubStateConsolidation";
 
 /**
  * Single canonical pendency panel for the hub. Same snapshot, same counts and
  * same grouping as Estado da escola; resolution opens in place via Assist.
+ * Roles (David, 2026-12-15): Hub configures, Estado diagnoses, Assist
+ * resolves in context. Advisory suggestions never block and can be deferred;
+ * mandatory items name the ground on which they block.
  */
 export function PendencyOverview({
   presentation,
@@ -36,11 +44,15 @@ export function PendencyOverview({
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground">{loading ? "A verificar a escola…" : presentation.headline}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {presentation.ready
-              ? "Não há configurações obrigatórias por concluir."
-              : counts.obrigatorio > 0
-                ? "Resolve aqui, sem sair das configurações. O Assist confirma cada resolução depois de reverificar."
-                : "Ainda há áreas por confirmar antes de dizer que está tudo pronto."}
+            {presentation.readOnly
+              ? limitClassification("ano-em-consulta")?.reason
+              : presentation.ready
+                ? counts.sugestao > 0
+                  ? "Não há configurações obrigatórias por concluir. As sugestões são opcionais e podes adiá-las."
+                  : "Não há configurações obrigatórias por concluir."
+                : counts.obrigatorio > 0
+                  ? `${SURFACE_ROLES.assist.purpose} O Assist confirma cada resolução depois de reverificar.`
+                  : "Ainda há áreas por confirmar antes de dizer que está tudo pronto."}
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-foreground/80">
@@ -87,10 +99,30 @@ export function PendencyOverview({
                 Ver o que vai ser resolvido ({counts.obrigatorio})
               </summary>
               <ul className="mt-1 space-y-1 text-muted-foreground">
-                {presentation.mandatory.map((item, index) => (
-                  <li key={(item.code ?? item.title ?? "pendencia") + index}>
-                    <span className="font-medium text-foreground">{item.title || "Tarefa por rever"}</span>
-                    {item.detail ? <> — {item.detail}</> : null}
+                {presentation.blocking.map((finding, index) => (
+                  <li key={(finding.item.code ?? finding.item.title ?? "pendencia") + index}>
+                    <span className="font-medium text-foreground">{finding.item.title || "Tarefa por rever"}</span>
+                    {finding.item.detail ? <> — {finding.item.detail}</> : null}
+                    <span className="block text-xs">
+                      {finding.criterion ? `${BLOCKING_CRITERION_LABELS[finding.criterion]}. ` : ""}
+                      {finding.reason}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {presentation.suggestions.length > 0 && (
+            <details className="mt-1 text-sm">
+              <summary className="min-h-11 cursor-pointer py-2 font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">
+                Sugestões opcionais ({presentation.suggestions.length}) — podes adiar
+              </summary>
+              <ul className="mt-1 space-y-1 text-muted-foreground">
+                {presentation.suggestions.map((finding, index) => (
+                  <li key={(finding.item.code ?? finding.item.title ?? "sugestao") + index}>
+                    <span className="font-medium text-foreground">{finding.item.title || "Sugestão por rever"}</span>
+                    {finding.item.detail ? <> — {finding.item.detail}</> : null}
+                    <span className="block text-xs">{finding.reason}</span>
                   </li>
                 ))}
               </ul>
@@ -126,9 +158,10 @@ export function PendencyOverview({
           ) : null}
           <Link
             href={estadoHref}
+            title={SURFACE_ROLES.estado.purpose}
             className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
           >
-            Estado da escola
+            {SURFACE_ROLES.estado.actionLabel}
           </Link>
         </div>
       </div>

@@ -19,7 +19,7 @@ import {
 } from "@/lib/setupStateClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { contextualQueueCodes } from "@/lib/setupContextualResolution";
-import { deriveModulePendencyStates, derivePendencyPresentation } from "@/lib/config/hubStateConsolidation";
+import { SURFACE_ROLES, deriveModulePendencyStates, derivePendencyPresentation } from "@/lib/config/hubStateConsolidation";
 
 type Props = { params: Promise<{ id: string }> };
 type SetupData = NonNullable<SetupStateResponse["data"]>;
@@ -184,7 +184,7 @@ function ConfiguracoesScope({ params }: Props) {
     ? {}
     : queueCodes.length > 0
       ? {
-          primaryLabel: queueCodes.length > 1 ? `Resolver em sequência (${queueCodes.length})` : "Resolver agora",
+          primaryLabel: queueCodes.length > 1 ? `Resolver em sequência com o Assist (${queueCodes.length})` : "Resolver agora com o Assist",
           onPrimary: () => {
             if (!host?.open(queueCodes, { queue: queueCodes.length > 1 })) {
               toast.info("Conclua a operação aberta antes de resolver estas pendências.");
@@ -201,8 +201,10 @@ function ConfiguracoesScope({ params }: Props) {
     <div className="min-h-full bg-muted">
       <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} pt-6`}>
         <header className="mb-4">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Configurações</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Configuração académica, operação e políticas da escola.</p>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">{SURFACE_ROLES.hub.title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {SURFACE_ROLES.hub.purpose} O {SURFACE_ROLES.estado.title} diagnostica o que falta e porquê; o {SURFACE_ROLES.assist.title} resolve no lugar.
+          </p>
         </header>
         {cameFromPublicOnboarding && (
           <div className="mb-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5 text-foreground shadow-sm">

@@ -21,7 +21,7 @@ import {
   type ConfigModuleArea,
 } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
-import type { ModulePendencyState } from "@/lib/config/hubStateConsolidation";
+import { SURFACE_ROLES, type ModulePendencyState } from "@/lib/config/hubStateConsolidation";
 import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
@@ -179,7 +179,10 @@ export default function SettingsHub({ escolaId, onOpenWizard, moduleStates }: Se
       {/* ── 3. FULL SCREEN MODULES ───────────────────────────────────────────── */}
       <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
+          <div>
+            <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{SURFACE_ROLES.hub.purpose} Sugestões opcionais não bloqueiam; o Estado diagnostica e o Assist resolve no lugar.</p>
+          </div>
           <div className="relative w-full sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
@@ -188,7 +191,7 @@ export default function SettingsHub({ escolaId, onOpenWizard, moduleStates }: Se
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Procurar configuração"
               aria-label="Procurar configuração"
-              className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-klasse-gold/60 focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-klasse-gold/60 focus:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
             />
           </div>
         </div>
@@ -257,7 +260,7 @@ export default function SettingsHub({ escolaId, onOpenWizard, moduleStates }: Se
         <button
           type="button"
           onClick={() => setDangerOpen((v) => !v)}
-          className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-rose-50 transition-colors"
+          className="min-h-11 w-full flex items-center justify-between px-6 py-4 text-left hover:bg-rose-50 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
         >
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-4 h-4 text-rose-500 flex-shrink-0" />
