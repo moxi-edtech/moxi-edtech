@@ -28,7 +28,7 @@ test("academic provisioning does not silently choose financial dates or write sc
  const onboarding=read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
  const publish=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
  assert.match(onboarding,/diaVencimento: z.number\(\).int\(\).min\(1\).max\(28\).optional\(\)/);
- const validation=onboarding.indexOf("diaVencimento === undefined");
+ const validation=onboarding.indexOf("ONBOARDING_FINANCE_CONFIRM_REQUIRED");
  assert.ok(validation>=0 && validation<onboarding.indexOf("p_action: 'begin'"));
  assert.doesNotMatch(onboarding,/diaVencimento\s*\|\||diaVencimento\s*\?\?\s*10/);
  assert.match(onboarding,/await readOperationalBase\(/);
@@ -36,4 +36,17 @@ test("academic provisioning does not silently choose financial dates or write sc
    assert.doesNotMatch(route,/buildDefaultSlots|buildBaseHorarioAssignments|upsert_quadro_horarios_versao_atomic|ensure_horario_versao|horario_auto_configurar_cargas/);
  }
  assert.match(publish,/draft_turmas: \[\]/);
+});
+
+test("finance is committed once with a confirmed snapshot and a versioned contract",()=>{
+ const route=read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+ const begin=route.indexOf("p_action: 'begin'");
+ const commit=route.indexOf("p_action:'commit'");
+ assert.ok(route.indexOf("ONBOARDING_FINANCE_CONFIRM_REQUIRED")<begin);
+ assert.ok(route.indexOf("dueByScope.size !== keys.size")<begin);
+ assert.ok(route.indexOf("started.finance_contract !== 2")>begin);
+ assert.ok(route.indexOf("started.finance_contract !== 2")<commit);
+ assert.match(route,/p_finance:\{[^\n]+due:finance\?\.due,expected:finance\?\.expected/);
+ assert.match(route,/committed\?\.summary\?\.finance\?\.ok !== true/);
+ assert.doesNotMatch(route,/set_school_tuition_due_policy/);
 });
