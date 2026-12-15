@@ -57,9 +57,10 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   onUpdated?: () => void;
+  turmaChoicesOnly?: boolean;
 };
 
-export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, onUpdated }: Props) {
+export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, onUpdated, turmaChoicesOnly = false }: Props) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
   const confirm = useConfirm();
@@ -88,12 +89,13 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     toastErrorRef.current = toastError;
   }, [toastError]);
 
+  const curriculumUrl = `/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe${turmaChoicesOnly ? "?scope=turma" : ""}`;
   const load = useCallback(async () => {
     if (!isOpen) return;
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, { cache: "no-store" });
+      const response = await fetch(curriculumUrl, { cache: "no-store" });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível carregar o currículo.");
       const nextItems: CurriculumItem[] = json.items ?? [];
@@ -132,7 +134,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     } finally {
       setLoading(false);
     }
-  }, [escolaId, isOpen, turma.id]);
+  }, [curriculumUrl, isOpen]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -275,6 +277,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   };
 
   const saveTurmaChoice = async (row: ClassTurma) => {
+    if (turmaChoicesOnly && row.id !== turma.id) return;
     const choices = choiceDrafts[row.id] ?? {};
     if (!validCohortChoices(groups, choices)) {
       setChoiceError("Escolha uma alternativa para cada grupo antes de guardar.");
@@ -287,7 +290,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     setChoiceSaving(row.id);
     setChoiceError(null);
     try {
-      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, {
+      const response = await fetch(curriculumUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -313,7 +316,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
       setChoiceReview((prev) => ({ ...prev, [row.id]: false }));
       onUpdated?.();
       success("Escolha guardada", "A alternativa desta turma foi actualizada.");
-      if (!isDraft) await syncChoices();
+      if (!turmaChoicesOnly && !isDraft) await syncChoices();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível guardar a escolha.";
       setChoiceError(message);
@@ -412,30 +415,33 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   const commonItems = items.filter((item) => !item.grupo_opcao_turma && item.classificacao !== "optativa");
   const individualOptionals = items.filter((item) => !item.grupo_opcao_turma && item.classificacao === "optativa");
 
+  const choiceTurmas = turmaChoicesOnly ? classTurmas.filter((row) => row.id === turma.id) : classTurmas;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/60 p-4 backdrop-blur-xs">
       <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="curriculo-turma-title">
         <header className="flex items-start justify-between border-b border-border bg-muted/70 p-6">
           <div>
             <div className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              <BookOpen size={14} className="text-klasse-green dark:text-klasse-green-300" /> Currículo da classe
+              <BookOpen size={14} className="text-klasse-green dark:text-klasse-green-300" /> {turmaChoicesOnly ? "Currículo da turma" : "Currículo da classe"}
             </div>
             <h2 id="curriculo-turma-title" className="text-lg font-bold text-foreground">{turma.nome || turma.turma_codigo}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">{turma.curso_nome || "Ensino Geral"} {turma.classe_nome ? `· ${turma.classe_nome}` : ""} · usado por todas as turmas desta classe</p>
+            <p className="mt-1 text-xs text-muted-foreground">{turma.curso_nome || "Ensino Geral"} {turma.classe_nome ? `· ${turma.classe_nome}` : ""}{!turmaChoicesOnly && " · usado por todas as turmas desta classe"}</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Fechar">
             <X size={18} />
           </button>
         </header>
 
-        <div className="grid grid-cols-2 border-b border-border bg-card text-center text-xs">
+        {!turmaChoicesOnly && <div className="grid grid-cols-2 border-b border-border bg-card text-center text-xs">
           <div className="border-r border-border p-3"><strong className="block text-lg text-foreground">{items.length}</strong><span className="text-muted-foreground">disciplinas activas</span></div>
           <div className="p-3"><strong className="block text-lg text-klasse-green dark:text-klasse-green-300">{available.length}</strong><span className="text-muted-foreground">opções no catálogo</span></div>
-        </div>
+        </div>}
 
         <main className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
           {loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-center"><p className="text-sm font-semibold text-rose-800">{errorKind === "load" ? "Não foi possível carregar o currículo." : "Não foi possível atualizar o currículo."}</p><p className="mt-1 text-xs text-rose-700">{loadError}</p><button type="button" onClick={() => void load()} disabled={loading} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"><Loader2 size={13} className={loading ? "animate-spin" : "hidden"} />Tentar novamente</button></div> : loading ? <div className="flex h-48 items-center justify-center text-muted-foreground"><Loader2 className="animate-spin text-klasse-gold-700 dark:text-klasse-gold-300" /></div> : (
             <>
+              {!turmaChoicesOnly && <>
               <section>
                 <div className="mb-2 flex items-center justify-between">
                   <div>
@@ -490,12 +496,14 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
                 />
               )}
 
+              </>}
+              {turmaChoicesOnly && (!cohortSupported || groups.length === 0) && <p className="text-sm text-muted-foreground">{cohortSupported ? "Ainda não há alternativas de língua ou disciplinas de opção definidas para esta classe." : "As escolhas da turma estão indisponíveis."}</p>}
               {cohortSupported && groups.length > 0 && (
                 <section className="rounded-xl border border-border bg-muted/60 p-4">
                   <h3 className="text-sm font-bold text-foreground">Escolha da turma</h3>
-                  <p className="mb-3 text-[11px] text-muted-foreground">Cada turma escolhe uma alternativa. As restantes disciplinas são comuns a toda a classe.</p>
-                  {classTurmas.length === 0 ? <p className="text-xs text-muted-foreground">Ainda não há turmas nesta classe.</p> : <div className="space-y-3">
-                    {classTurmas.map((row) => {
+                  <p className="mb-3 text-[11px] text-muted-foreground">{turmaChoicesOnly ? "Seleccione uma alternativa por grupo." : "Cada turma escolhe uma alternativa. As restantes disciplinas são comuns a toda a classe."}</p>
+                  {choiceTurmas.length === 0 ? <p className="text-xs text-muted-foreground">{turmaChoicesOnly ? "Esta turma não está disponível para edição." : "Ainda não há turmas nesta classe."}</p> : <div className="space-y-3">
+                    {choiceTurmas.map((row) => {
                       const draft = choiceDrafts[row.id] ?? {};
                       const stored = parseCohortChoices(row.opcoes_curriculares_turma ?? {}) ?? {};
                       const dirty = !choicesMatch(stored, draft);
@@ -535,19 +543,19 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
                 </section>
               )}
 
-              <section className="rounded-xl border border-border bg-muted/60 p-4">
+              {!turmaChoicesOnly && <section className="rounded-xl border border-border bg-muted/60 p-4">
                 <h3 className="mb-3 text-sm font-bold text-foreground">Adicionar ao currículo da classe</h3>
                 <div className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-card px-3"><Search size={14} className="text-muted-foreground" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pesquisar disciplina…" className="w-full bg-transparent py-2 text-xs outline-none" /></div>
                 <div className="flex gap-2"><select value={selected} onChange={(event) => setSelected(event.target.value)} disabled={saving || !filteredAvailable.length} className="min-w-0 flex-1 rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-klasse-gold"><option value="">Selecione uma disciplina</option>{filteredAvailable.map((item) => <option key={item.id} value={item.id}>{item.nome}{item.obrigatoria === false ? " · Optativa" : ""}</option>)}</select><button type="button" disabled={saving || !selected} onClick={() => void mutate("POST", { action: "add", disciplina_id: selected })} className="inline-flex items-center gap-2 rounded-lg bg-klasse-green px-4 py-2 text-sm font-bold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"><Plus size={15} /> Adicionar</button></div>
                 {!available.length && <p className="mt-2 text-[11px] text-muted-foreground">{items.length === 0 ? "O catálogo da escola ainda não tem disciplinas para adicionar." : <><Check size={12} className="mr-1 inline text-klasse-green dark:text-klasse-green-300" />Todas as disciplinas do catálogo já estão nesta composição.</>}</p>}
-              </section>
+              </section>}
             </>
           )}
         </main>
 
         <footer className="flex items-center justify-between border-t border-border bg-muted/50 p-4">
-          <p className="max-w-md text-[11px] text-muted-foreground">{applyBlockedReason ?? (isDraft ? "As alterações ainda não foram aplicadas às turmas." : "Currículo publicado e partilhado pelas turmas da classe.")}</p>
-          <div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Fechar</button>{isDraft && <button type="button" onClick={() => void applyToAllTurmas()} disabled={saving || Boolean(applyBlockedReason)} title={applyBlockedReason ?? undefined} className="rounded-xl bg-klasse-green px-4 py-2 text-sm font-bold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">Aplicar a todas as turmas</button>}</div>
+          <p className="max-w-md text-[11px] text-muted-foreground">{turmaChoicesOnly ? "Guardar não publica o currículo da classe." : applyBlockedReason ?? (isDraft ? "As alterações ainda não foram aplicadas às turmas." : "Currículo publicado e partilhado pelas turmas da classe.")}</p>
+          <div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Fechar</button>{!turmaChoicesOnly && isDraft && <button type="button" onClick={() => void applyToAllTurmas()} disabled={saving || Boolean(applyBlockedReason)} title={applyBlockedReason ?? undefined} className="rounded-xl bg-klasse-green px-4 py-2 text-sm font-bold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">Aplicar a todas as turmas</button>}</div>
         </footer>
       </div>
     </div>
