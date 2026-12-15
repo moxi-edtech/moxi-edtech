@@ -170,6 +170,7 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_stability_status_enum_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_stability_profile.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_atomic_edit_assertions.sql
