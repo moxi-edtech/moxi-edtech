@@ -33,7 +33,7 @@ WITH reference(academic_year,grade,subject,exam_code,duration_minutes,max_grade)
  WHEN r.exam_code IS NOT NULL THEN 'reference_required'
  WHEN s.grade=12 AND s.subject IN ('Língua Estrangeira','Língua Estrangeira II','Opção') THEN 'review_identity'
  ELSE 'reference_not_listed' END AS reference_status
- FROM scope s LEFT JOIN reference r ON r.grade=s.grade AND r.subject=s.subject
+ FROM scope s LEFT JOIN reference r ON r.grade=s.grade AND r.subject=CASE s.subject WHEN 'Língua Inglesa' THEN 'Inglês' WHEN 'Língua Francesa' THEN 'Francês' ELSE s.subject END
 )
 SELECT offering_id,escola_id,ano_letivo_id,academic_year,grade,curriculum_key,evaluation_subject_id,subject,reference_status,
  preset_subject_id,grupo_opcao_turma,selected_options,exam_code,duration_minutes,max_grade,2025 AS reference_year,'DE 81/26, Anexo I' AS reference_source,
