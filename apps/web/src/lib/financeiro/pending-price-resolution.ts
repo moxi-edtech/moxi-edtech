@@ -61,6 +61,14 @@ export function pendingPriceMutation(target: SetupPriceTarget, snapshot: SetupRe
 export function pendingPricePreview(target: SetupPriceTarget, snapshot: SetupResolutionSnapshot, year: number, values: PriceRuleValues, confirmFree = false) {
   const mutation = pendingPriceMutation(target, snapshot, year, values, confirmFree);
   const rule = target.rule;
+  // The synthetic target for a class override has rule=null, but the
+  // canonical snapshot still contains its inherited price. POST scope is
+  // identified by the exact course/class pair, not by absence of a rule.
+  const pendingTargets = snapshot.prices.filter(t => rule
+    ? t.rule?.id === rule.id
+    : t.curso_id === target.curso_id && t.classe_id === target.classe_id);
+  if (!rule && pendingTargets.length !== 1) throw new Error("Não foi possível confirmar a classe seleccionada.");
+  const beforeRule = rule ?? pendingTargets[0]?.rule ?? null;
   const labels = [
     ["valor_mensalidade", "Propina mensal"], ["valor_matricula", "Matrícula"],
     ["valor_confirmacao", "Rematrícula"], ["dia_vencimento", "Vencimento"],
@@ -68,7 +76,7 @@ export function pendingPricePreview(target: SetupPriceTarget, snapshot: SetupRes
   ] as const;
   const changes: {label:string;before:string;after:string}[] = labels.flatMap(([field,label]) => {
     if (!(field in mutation.payload)) return [];
-    const before = rule?.[field] ?? null;
+    const before = beforeRule?.[field] ?? null;
     const after = mutation.payload[field] as number | null;
     if (rule && before === after) return [];
     const format = (value: number | null) => value === null
@@ -85,8 +93,6 @@ export function pendingPricePreview(target: SetupPriceTarget, snapshot: SetupRes
       : !rule.curso_id ? "Regra da classe, nos cursos abrangidos"
       : classCourseLabel(target)
     : classCourseLabel(target);
-  const pendingTargets = snapshot.prices.filter(t => rule ? t.rule?.id === rule.id
-    : !t.rule && t.curso_id === target.curso_id && t.classe_id === target.classe_id);
   return {scope, shared: !!rule && (!rule.curso_id || !rule.classe_id), changes,
     pendingLabels:[...new Set(pendingTargets.map(classCourseLabel))]};
 }

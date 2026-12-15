@@ -80,3 +80,28 @@ test("a class selected under a school-wide zero rule creates only an exact overr
  const own={...target,rule:{...inherited,curso_id:"course",classe_id:"a"}};
  assert.equal(pendingClassPriceTarget(own),own);
 });
+
+test("override preview shows inherited values and only the selected course/class pair",()=>{
+ const inherited={...rule,curso_id:null,valor_mensalidade:0,dia_vencimento:15};
+ const target:SetupPriceTarget={...due,reason:"gratuidade",missing_due:false,rule:inherited};
+ const otherCourse={...target,curso_id:"other-course",curso_nome:"Outro curso"};
+ const sibling={...target,classe_id:"b",classe_nome:"12.ª"};
+ const original={...snapshot,prices:[target,otherCourse,sibling]};
+ const selected=pendingClassPriceTarget(target);
+ const values={...pendingPriceValues(target),propina:"25000"};
+ const preview=pendingPricePreview(selected,original,2026,values);
+ assert.equal(preview.scope,"11.ª · Informática");
+ assert.equal(preview.shared,false);
+ assert.deepEqual(preview.pendingLabels,["11.ª · Informática"]);
+ assert.equal(preview.changes.find(c=>c.label==="Propina mensal")?.before,"0 Kz");
+ assert.deepEqual(preview.changes.find(c=>c.label==="Vencimento"),{label:"Vencimento",before:"Dia 15",after:"Dia 15"});
+ assert.throws(()=>pendingPricePreview(selected,{...original,prices:[otherCourse,sibling]},2026,values),/confirmar a classe/);
+ assert.throws(()=>pendingPricePreview(selected,{...original,prices:[target,target]},2026,values),/confirmar a classe/);
+});
+test("a new price without an inherited rule previews the selected class",()=>{
+ const target={...due,missing_amount:true,rule:null};
+ const values={propina:"12000",matricula:"5000",confirmacao:"",dia:"10",multa:""};
+ const preview=pendingPricePreview(target,{...snapshot,prices:[target]},2026,values);
+ assert.deepEqual(preview.pendingLabels,["11.ª · Informática"]);
+ assert.equal(preview.changes.find(c=>c.label==="Propina mensal")?.before,"Não definido");
+});
