@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
+import { parsePriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
@@ -55,6 +56,24 @@ export async function GET(req: Request) {
       metaEscolaId ? String(metaEscolaId) : null
     );
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
+
+    const impactRule=url.searchParams.get("impact_rule_id");
+    if(impactRule!==null){
+      const session=url.searchParams.get("session_id");
+      const version=url.searchParams.get("expected_updated_at");
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(!uuid.test(impactRule)||!session||!uuid.test(session)||!anoParam||String(anoLetivo)!==anoParam||
+        version===null||(version!==""&&!Number.isFinite(Date.parse(version))))return NextResponse.json({ok:false,error:"Contexto inválido."},{status:400});
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const scope={escolaId,sessionId:session.toLowerCase(),year:anoLetivo,ruleId:impactRule.toLowerCase()};
+      const {data,error}=await (s as any).rpc("get_school_price_rule_impact",{
+        p_escola_id:escolaId,p_session_id:scope.sessionId,p_rule_id:scope.ruleId,p_expected_updated_at:version||null,
+      });
+      if(error||!parsePriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da regra. Actualize e tente novamente."},
+        {status:error?.code==="42501"?403:error?.code==="40001"?409:503,headers:{"Cache-Control":"private, no-store"}});
+      return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
+    }
 
     let query = s
       .from("financeiro_tabelas")
@@ -298,9 +317,10 @@ export async function PATCH(req: Request) {
     if (expected_updated_at !== undefined) {
       updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
     }
-    const { data, error } = await updateQuery.select().single();
+    const { data, error } = await updateQuery.select().maybeSingle();
 
-    if (error) return NextResponse.json({ ok: false, error: confirmar_propina_zero ? "Não foi possível confirmar. Actualize a regra e tente novamente." : error.message }, { status: confirmar_propina_zero ? 409 : 400 });
+    if (error) return NextResponse.json({ ok: false, error: "Não foi possível guardar a regra." }, { status: 400 });
+    if (!data) return NextResponse.json({ok:false,error:"A regra mudou ou já não está disponível. Actualize antes de guardar."},{status:expected_updated_at!==undefined?409:404});
     if (confirmar_propina_zero) return NextResponse.json({ok:true,item:data});
 
     const { data: escolaRow } = await s

@@ -1,5 +1,6 @@
 "use client";
 
+import { parsePriceRuleImpact, type PriceRuleImpactScope } from "./financeiro/price-rule-impact";
 import { getSetupStateAuthEpoch, invalidateSetupStateCache } from "./setupStateClient";
 
 type TabelaItem = Record<string, unknown>;
@@ -105,4 +106,15 @@ export async function saveFinanceiroPriceRule(
   invalidateFinanceiroTabelasCache(escolaId);
   invalidateSetupStateCache(escolaId);
   return body;
+}
+
+
+/** Explicit preview only. No polling, extra cache or parallel diagnosis. */
+export async function fetchFinanceiroRuleImpact(scope:PriceRuleImpactScope,expectedUpdatedAt:string|null) {
+  const epoch=getSetupStateAuthEpoch();
+  const query=new URLSearchParams({escola_id:scope.escolaId,ano_letivo:String(scope.year),session_id:scope.sessionId,impact_rule_id:scope.ruleId,expected_updated_at:expectedUpdatedAt??""});
+  const res=await fetch("/api/financeiro/tabelas?"+query,{cache:"no-store"});
+  const body=await res.json().catch(()=>null);
+  if(epoch!==getSetupStateAuthEpoch())return null;
+  return res.ok?parsePriceRuleImpact(body,scope):null;
 }

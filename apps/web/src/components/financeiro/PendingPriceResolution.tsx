@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Check, Pencil } from "lucide-react";
 import { PriceRuleFields } from "./PriceRuleFields";
-import { saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
+import { getSetupStateAuthEpoch } from "@/lib/setupStateClient";
+import type { PriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
+import { saveFinanceiroPriceRule, fetchFinanceiroRuleImpact } from "@/lib/financeiroTabelasClient";
 import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues, pendingPricePreview } from "@/lib/financeiro/pending-price-resolution";
 import { classCourseLabel, pendingClassScope, type SetupPriceTarget, type SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { PriceRuleValues } from "@/lib/financeiro/price-rule-form";
@@ -28,6 +30,9 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const saving = useRef(false);
+  const [impact,setImpact]=useState<{key:string;status:"loading"|"unavailable"|"ready";value?:PriceRuleImpact}|null>(null);
+  const impactRequest=useRef(0);
+  useEffect(()=>()=>{impactRequest.current++;},[]);
   useEffect(() => {
     if (!closeGuardRef) return;
     const guard = () => saving.current || edit !== null;
@@ -42,17 +47,28 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
   if (typeof expectedCount !== "number" || expectedCount !== count) {
     return <AssistErrorState message="Não consegui confirmar quais classes e cursos ainda precisam de preço. Nada foi alterado." onRetry={onRefresh} retryLabel="Verificar outra vez"/>;
   }
+  const loadImpact=(key:string,target:SetupPriceTarget)=>{
+    const token=++impactRequest.current;
+    const epoch=getSetupStateAuthEpoch();
+    if(!target.rule||!snapshot.session_id||year==null){setImpact(null);return;}
+    setImpact({key,status:"loading"});
+    const scope={escolaId,sessionId:snapshot.session_id,year,ruleId:target.rule.id};
+    void fetchFinanceiroRuleImpact(scope,target.rule.updated_at).then(value=>{
+      if(token===impactRequest.current&&epoch===getSetupStateAuthEpoch())setImpact(value?{key,status:"ready",value}:{key,status:"unavailable"});
+    }).catch(()=>{if(token===impactRequest.current&&epoch===getSetupStateAuthEpoch())setImpact({key,status:"unavailable"});});
+  };
   const open = (key: string,target: SetupPriceTarget,confirmFree = false) => {
     setError(""); setEdit({key, values: pendingPriceValues(target), confirmFree});
+    loadImpact(key,target);
   };
   const save = async (target: SetupPriceTarget) => {
-    if (!edit || saving.current) return;
+    if (!edit || saving.current || (target.rule&&(impact?.key!==edit.key||impact.status!=="ready"))) return;
     setError("");
     saving.current = true; setBusy(true);
     try {
       const mutation = pendingPriceMutation(target, snapshot, year, edit.values, edit.confirmFree);
       await saveFinanceiroPriceRule(escolaId, mutation.method, mutation.payload);
-      setEdit(null);
+      impactRequest.current++;setImpact(null);setEdit(null);
       onSaved();
     } catch (e) {
       setError(assistErrorMessage(e, "Não foi possível guardar. Verifique os valores e tente novamente."));
@@ -86,10 +102,13 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
           {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
           {shared && <p className="text-sm text-muted-foreground">Esta regra também pode ser utilizada por classes sem pendências. A alteração não se limita à lista acima.</p>}
           {preview&&<AssistImpactPreview impact={{scope:preview.scope,changes:preview.changes,pendingLabels:preview.pendingLabels}}/>}
+          {target.rule&&impact?.key===key&&impact.status==="loading"&&<p role="status" className="text-sm text-muted-foreground">A verificar as classes abrangidas…</p>}
+          {target.rule&&impact?.key===key&&impact.status==="unavailable"&&<AssistErrorState message="Não consegui confirmar o alcance desta regra." onRetry={()=>loadImpact(key,target)} retryLabel="Verificar novamente"/>}
+          {target.rule&&impact?.key===key&&impact.status==="ready"&&impact.value&&<p className="text-sm text-muted-foreground">Esta regra é utilizada em {impact.value.coveredClasses} {impact.value.coveredClasses===1?"classe":"classes"}{impact.value.coveredPairs!==impact.value.coveredClasses? " de diferentes cursos":""}, com {impact.value.activeEnrollments} {impact.value.activeEnrollments===1?"matrícula activa":"matrículas activas"}. São os dados no momento da consulta.</p>}
           {error && <p role="alert" aria-live="assertive" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
-            <button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button>
-            <button type="submit" className={primary} disabled={busy||!preview||!preview.changes.length}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>
+            <button type="button" className={secondary} disabled={busy} onClick={()=>{impactRequest.current++;setImpact(null);setEdit(null);}}>Cancelar</button>
+            <button type="submit" className={primary} disabled={busy||!preview||!preview.changes.length||!!target.rule&&(impact?.key!==key||impact.status!=="ready")}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>
           </div>
         </form> : <div className="flex flex-wrap gap-2">
           {reason==="gratuidade" && <button type="button" disabled={busy||!!edit} className={primary} onClick={()=>open(key,target,true)}><Check size={16}/> Confirmar gratuidade</button>}

@@ -39,6 +39,7 @@ export type TabelaPreco = {
   valor_confirmacao: number | null;
   dia_vencimento: number | null;
   multa_atraso_percentual?: number | null;
+  propina_zero_confirmada?: boolean | null;
 };
 
 export type TabelaPrecoResultado = {

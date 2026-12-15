@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { importBelongsToEscola, userHasAccessToEscola } from "../../auth-helpers";
+import { priceResolutionReason } from "@/lib/setupContextualResolution";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { buildPlanLimitError, checkAlunoPlanLimit } from "@/lib/plan/limits";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
@@ -396,7 +397,8 @@ async function aplicarContextoFinanceiro(params: {
       classeId: classeId || undefined,
       allowMensalidadeFallback: true,
     });
-    const parsed = tabela
+    // Reuse the existing pricing readiness predicate: a row alone is not proof.
+    const parsed = tabela && priceResolutionReason({...tabela,propina_zero_confirmada:tabela.propina_zero_confirmada===true})===null
       ? {
           valorMatricula: Number(tabela.valor_matricula || 0),
           valorMensalidade: Number(tabela.valor_mensalidade || 0),
