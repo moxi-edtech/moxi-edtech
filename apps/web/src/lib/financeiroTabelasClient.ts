@@ -157,3 +157,25 @@ export async function fetchTuitionDuePolicy(school:string,session:string,year:nu
   const body=await response.json().catch(()=>null);
   return response.ok&&epoch===getSetupStateAuthEpoch()&&revision===getSetupStateRevision()?parseTuitionDuePolicy(body,school,session,year):null;
 }
+
+/** Complete annual catalogue for a CAS operation. Bind every page to the
+ * initiating actor and revision; incomplete or repeated pages fail closed. */
+export async function fetchCompleteFinanceiroPriceRows<T extends {id:string;ano_letivo:number}>(school:string,year:number):Promise<T[]>{
+  const epoch=getSetupStateAuthEpoch(),revision=getSetupStateRevision();
+  const rows:T[]=[];const seen=new Set<string>();
+  let page:number|null=0;
+  while(page!==null){
+    if(page>1000||epoch!==getSetupStateAuthEpoch()||revision!==getSetupStateRevision()||getSetupStateAuthScope()===null)throw new Error("O preçário mudou. Actualize antes de continuar.");
+    const query=new URLSearchParams({escola_id:school,ano_letivo:String(year),page:String(page)});
+    const response=await fetch("/api/financeiro/tabelas?"+query,{cache:"no-store"});
+    const result=await response.json().catch(()=>null);
+    if(epoch!==getSetupStateAuthEpoch()||revision!==getSetupStateRevision()||!response.ok||result?.ok!==true||!Array.isArray(result.items)||result.items.length>50||
+       (result.next_page!==null&&(result.next_page!==page+1||result.items.length!==50)))throw new Error("Não foi possível consultar o preçário completo.");
+    for(const row of result.items){
+      if(!row||typeof row.id!=="string"||row.escola_id!==school||row.ano_letivo!==year||seen.has(row.id))throw new Error("O preçário mudou. Actualize antes de continuar.");
+      seen.add(row.id);rows.push(row as T);
+    }
+    page=result.next_page;
+  }
+  return rows;
+}
