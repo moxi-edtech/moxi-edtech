@@ -150,6 +150,10 @@ export type ExistingDueSnapshot =
       /** Dia actual por âmbito (regra própria ou herdada), quando conhecido. */
       currentDayByScopeId: Readonly<Record<string, number | null>>;
       existingRuleCount: number;
+      /** Exact CAS snapshot captured alongside the preview. */
+      expectedRules?: readonly { id: string; updated_at: string | null }[];
+      context?: string;
+      generalDay?: number | null;
     };
 
 export interface DueImpactLine {
@@ -338,4 +342,10 @@ export function onboardingFinanceErrorMessage(code: string | null | undefined, f
     default:
       return fallback?.trim() ? fallback : "Não foi possível concluir a configuração financeira.";
   }
+}
+
+/** The reviewed snapshot, never a replacement read at submission time. */
+export function reviewedFinanceExpectation(snapshot: ExistingDueSnapshot, context: string) {
+  if (snapshot.status !== "loaded" || snapshot.context !== context || !snapshot.expectedRules || snapshot.expectedRules.length !== snapshot.existingRuleCount || new Set(snapshot.expectedRules.map(r=>r.id)).size !== snapshot.existingRuleCount) throw new Error("Volte ao preçário e reveja os valores actuais antes de concluir.");
+  return { common_day: snapshot.commonDay, rules: snapshot.expectedRules.map(r=>({...r})).sort((a,b)=>a.id.localeCompare(b.id)) };
 }

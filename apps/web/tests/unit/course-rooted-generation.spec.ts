@@ -6,8 +6,8 @@ test("onboarding confirms capacity before any provisioning and binds it to cours
  const wizard=read("components/escola/onboarding/AcademicSetupWizard.tsx");
  const route=read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
  assert.match(wizard,/<ClassCapacityField value=\{generationCapacity\}/);
- assert.match(wizard,/const capacidadeMaxima=parseClassCapacity\(generationCapacity\)/);
- assert.match(wizard,/tipo: "academico",\s*capacidadeMaxima,/);
+ assert.match(wizard,/const capacidadeMaxima\s*=\s*parseClassCapacity\(generationCapacity\)/);
+ assert.match(wizard,/tipo: "academico",[\s\S]*?anoLetivo,\s*capacidadeMaxima,/);
  assert.ok(route.indexOf("payload.capacidadeMaxima===undefined")<route.indexOf("p_action: 'begin'"));
  assert.match(route,/p_curso_id: cursoId,[\s\S]*?capacidadeMaxima: payload.capacidadeMaxima/);
  assert.match(route,/stableKey\('turmas', cursoId, \{capacidadeMaxima:payload.capacidadeMaxima,turmas:turmasPayload\}\)/);

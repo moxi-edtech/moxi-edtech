@@ -84,6 +84,8 @@ export interface AcademicStepFinancialProps {
   onSpecificDueDayChange: (scopeId: string, val: number | null) => void;
   onApplyDueDayToAllScopes: (day: number) => void;
   existingDue: ExistingDueSnapshot;
+  generalDueDay: number | null;
+  onGeneralDueDayChange: (day: number | null) => void;
   pricingRules: {
     id: string;
     cursoNome: string;

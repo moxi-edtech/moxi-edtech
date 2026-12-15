@@ -5,6 +5,7 @@ import {
   applyDueDayToScopes,
   buildDueImpact,
   buildOnboardingFinancePayload,
+  reviewedFinanceExpectation,
   dueSelectionProblems,
   dueSelectionRecordableNow,
   dueSelectionSignature,
@@ -134,7 +135,7 @@ test("specific distinct days now conclude through the atomic contract", () => {
   );
   // The atomic payload is what the wizard sends, in one finalize call.
   assert.match(wizard(), /buildOnboardingFinancePayload\(/);
-  assert.match(wizard(), /finance,/);
+  assert.match(wizard(), /JSON\.stringify\(\{\.\.\.request, finance\}\)/);
   assert.doesNotMatch(wizard(), /pricingRules,\s*\n\s*turnos,/);
 });
 
@@ -235,11 +236,14 @@ test("single atomic finalize: no second common-due activation call", () => {
   // CAS snapshot is read before the single finalize and sent as expected.
   assert.match(source, /fetchTuitionDuePolicy/);
   assert.match(source, /fetchCompleteFinanceiroPriceRows/);
-  assert.match(source, /expectedCommonDay: policy\.active \? policy\.commonDay : null/);
-  assert.match(source, /expectedRules: rows\.map/);
+  assert.match(source, /expectedCommonDay: expected\.common_day/);
+  assert.match(source, /expectedRules: expected\.rules/);
   const generate = source.slice(source.indexOf("const handleGenerateTurmas"));
   assert.equal(generate.split("onboarding/core/finalize").length - 1, 1);
   assert.ok(generate.indexOf("buildOnboardingFinancePayload") < generate.indexOf("onboarding/core/finalize"));
+  const submit = generate.slice(0, generate.indexOf("const refreshSetupGuide"));
+  assert.doesNotMatch(submit,/fetchTuitionDuePolicy|fetchCompleteFinanceiroPriceRows/);
+  assert.match(submit,/body: financeAttemptRef\.current\.body/);
   assert.ok(generate.indexOf("onboardingFinanceConfirmed(json)") > generate.indexOf("onboarding/core/finalize"));
 });
 
@@ -272,4 +276,14 @@ test("dead price clients are absent and the old route stays a redirect", () => {
   assert.match(route, /redirect\(/);
   assert.match(route, /financeiro\/tabelas-mensalidade/);
   assert.doesNotMatch(route, /(?<!Propinas)PrecosClient|usePrecosLogic/);
+});
+
+test("reviewed CAS snapshot cannot be substituted or cross-context",()=>{
+ const snapshot={status:"loaded" as const,commonDay:5,currentDayByScopeId:{},existingRuleCount:1,context:"school:session:2026",expectedRules:[{id:"r",updated_at:"2026-01-01T00:00:00Z"}]};
+ const expected=reviewedFinanceExpectation(snapshot,snapshot.context);
+ assert.deepEqual(expected,{common_day:5,rules:snapshot.expectedRules});
+ assert.notEqual(expected.rules,snapshot.expectedRules);
+ assert.throws(()=>reviewedFinanceExpectation(snapshot,"other:session:2026"));
+ assert.throws(()=>reviewedFinanceExpectation({...snapshot,expectedRules:[]},snapshot.context));
+ assert.throws(()=>reviewedFinanceExpectation({status:"unavailable"},snapshot.context));
 });

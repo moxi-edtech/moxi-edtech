@@ -13,7 +13,6 @@ import DueDaySelect from "@/components/financeiro/DueDaySelect";
 import {
   buildDueImpact,
   dueSelectionProblems,
-  specificDueDays,
 } from "@/lib/financeiro/onboarding-due";
 
 export default function AcademicStepFinancial({
@@ -29,6 +28,8 @@ export default function AcademicStepFinancial({
   onSpecificDueDayChange,
   onApplyDueDayToAllScopes,
   existingDue,
+  generalDueDay,
+  onGeneralDueDayChange,
   pricingRules,
   onPricingRuleChange,
   onApplyDefaultsToAll,
@@ -41,7 +42,6 @@ export default function AcademicStepFinancial({
   const selection = { mode: dueMode, commonDay: commonDueDay, specificDays };
   const problems = dueSelectionProblems(pricingRules, selection);
   const impact = buildDueImpact(pricingRules, selection, existingDue);
-  const distinctSpecificDays = specificDueDays(pricingRules, selection);
   const existingCommonDay = existingDue.status === "loaded" ? existingDue.commonDay : null;
 
   return (
@@ -202,7 +202,7 @@ export default function AcademicStepFinancial({
         )}
         {existingDue.status === "unavailable" && (
           <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-            Não foi possível verificar o vencimento actual desta escola. Se já existir um vencimento definido, ele pode ser substituído ao concluir; confirme em Taxas e propinas antes de concluir.
+            Não foi possível verificar o vencimento actual desta escola. Volte ao passo anterior e regresse para verificar antes de concluir.
           </p>
         )}
         {existingCommonDay != null && (
@@ -262,6 +262,8 @@ export default function AcademicStepFinancial({
 
         {dueMode === "specific" && (
           <div className="mt-5 space-y-4">
+            <DueDaySelect id="onboarding-dia-regra-geral" label="Vencimento do preço base da escola" value={generalDueDay} onChange={onGeneralDueDayChange}
+              help={existingDue.status==="loaded" && existingDue.generalDay ? `Dia actual: ${existingDue.generalDay}. Escolha o dia da regra geral; cada classe mantém a sua escolha própria.` : "Escolha o dia da regra geral, para classes sem preço próprio."}/>
             {pricingRules.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
                 Defina primeiro a matriz académica para escolher o vencimento de cada classe e curso.
@@ -308,16 +310,6 @@ export default function AcademicStepFinancial({
                   </button>
                 </div>
 
-                {distinctSpecificDays !== null && distinctSpecificDays.length > 1 && (
-                  <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-                    Ainda não é possível gravar dias diferentes por classe ou curso nesta configuração inicial. Pode rever o resumo com as suas escolhas, mas para concluir agora escolha vencimento comum, ou use um único dia e ajuste depois cada classe ou curso em Taxas e propinas. As escolhas ficam guardadas nesta sessão.
-                  </p>
-                )}
-                {existingCommonDay != null && (
-                  <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-                    Com o vencimento comum do dia {existingCommonDay} activo, o vencimento próprio ainda não pode ser gravado aqui. Desactive primeiro o vencimento comum em Taxas e propinas e volte a esta configuração; as suas escolhas ficam guardadas nesta sessão.
-                  </p>
-                )}
               </>
             )}
           </div>
@@ -358,7 +350,7 @@ export default function AcademicStepFinancial({
       <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-4">
         <ShieldCheck className="h-4 w-4 text-muted-foreground" />
         <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-          Estes dados alimentam os Recibos e Faturas certificados pela AGT.
+          Estes dados alimentam as cobranças e os recibos da escola.
         </p>
       </div>
 

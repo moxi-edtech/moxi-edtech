@@ -50,6 +50,7 @@ import {
   applyDueDayToScopes,
   buildDueImpact,
   buildOnboardingFinancePayload,
+  reviewedFinanceExpectation,
   dueDayForScope,
   dueSelectionProblems,
   dueSelectionRecordableNow,
@@ -235,7 +236,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const [step, setStep] = useState(() => Math.min(5, Math.max(1, Number(initialStep) || 1)));
   const [setupGuide, setSetupGuide] = useState<SetupGuideState>(null);
-  const [resolvingAction, setResolvingAction] = useState<"teachers" | "horarios" | null>(null);
+  const [resolvingAction, setResolvingAction] = useState<"horarios" | null>(null);
 
   // --- STATES (STEP 1) ---
   const [schoolDisplayName, setSchoolDisplayName] = useState<string>(initialSchoolName || "");
@@ -415,6 +416,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     commonDay: null,
     specificDays: {},
   });
+  const [generalDueDay, setGeneralDueDay] = useState<number | null>(null);
   const [existingDue, setExistingDue] = useState<ExistingDueSnapshot>({ status: "loading" });
   const [confirmedDueSignature, setConfirmedDueSignature] = useState<string | null>(null);
   const dueMode = dueSelection.mode;
@@ -422,7 +424,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   // Capacidade explícita das novas turmas (#711): sugestão visível/editável,
   // nunca default presumido. Vazio = por escolher, bloqueia concluir.
   const [generationCapacity, setGenerationCapacity] = useState("");
-  const financeAttemptRef = useRef<{ signature: string; key: string } | null>(null);
+  const financeAttemptRef = useRef<{ signature: string; body: string } | null>(null);
+  const financeInFlight = useRef(false);
   const [pricingRules, setPricingRules] = useState<PricingRule[]>([]);
 
   // --- STATES (STEP 3 & 5) ---
@@ -808,6 +811,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     if (step !== 4 || !escolaUuidResolved || !anoLetivoId) return;
     let cancelled = false;
     setExistingDue({ status: "loading" });
+    setConfirmedDueSignature(null);
+    setGeneralDueDay(null);
     const catalogue = async (path: string): Promise<Array<Record<string, unknown>>> => {
       const rows: Array<Record<string, unknown>> = [];
       let cursor: string | null = null;
@@ -860,6 +865,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           commonDay,
           currentDayByScopeId,
           existingRuleCount: rows.length,
+          expectedRules: rows.map(({id,updated_at})=>({id,updated_at:updated_at??null})),
+          context: `${escolaUuidResolved}:${anoLetivoId}:${anoLetivo}`,
+          generalDay: rows.find(r=>!r.curso_id&&!r.classe_id)?.dia_vencimento??null,
         });
         if (commonDay !== null) {
           // Política real já activa: assinalada visivelmente, nunca assumida em silêncio.
@@ -875,15 +883,19 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, escolaUuidResolved, anoLetivoId, anoLetivo]);
 
-  const dueChoiceError = (): string | null =>
-    dueSelectionProblems(pricingRules, dueSelection)[0]?.message ?? null;
+  const dueChoiceError = (): string | null => {
+    if (existingDue.status !== "loaded" || existingDue.context !== `${escolaUuidResolved}:${anoLetivoId}:${anoLetivo}`) return "Volte ao preçário para verificar os valores actuais.";
+    if (dueSelection.mode === "specific" && !validDueDay(generalDueDay)) return "Seleccione o dia de vencimento da regra geral da escola.";
+    return dueSelectionProblems(pricingRules, dueSelection)[0]?.message ?? null;
+  };
 
   const dueImpact = buildDueImpact(pricingRules, dueSelection, existingDue);
 
   /** Confirmação explícita antes de substituir vencimentos existentes. */
   const confirmDueReplacement = async (): Promise<boolean> => {
-    if (!dueImpact.requiresConfirmation) return true;
-    const signature = dueSelectionSignature(pricingRules, dueSelection);
+    if (existingDue.status !== "loaded") return false;
+    if (!dueImpact.requiresConfirmation && existingDue.existingRuleCount === 0) return true;
+    const signature = JSON.stringify([dueSelectionSignature(pricingRules,dueSelection), existingDue.expectedRules, existingDue.commonDay, generalDueDay, valorMatricula, valorMensalidade, pricingRules]);
     if (confirmedDueSignature === signature) return true;
     const lines = dueImpact.lines
       .filter((line) => line.changes)
@@ -896,7 +908,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
       : "";
     const ok = await confirm({
       title: "Substituir vencimento actual?",
-      message: `${common}${lines}\nCancelar não altera o que está guardado.`,
+      message: `${common}${lines}\nRegra geral: matrícula ${valorMatricula} Kz, propina ${valorMensalidade} Kz, dia ${dueSelection.mode === "common" ? dueSelection.commonDay : generalDueDay}.\n${pricingRules.map(r=>`${r.classeNome} · ${r.cursoNome}: matrícula ${r.valorMatricula} Kz, propina ${r.valorMensalidade} Kz`).join("\n")}\nA revisão abrange ${existingDue.existingRuleCount} regras existentes. Cancelar não altera o que está guardado.`,
       confirmLabel: "Substituir vencimento",
     });
     if (ok) setConfirmedDueSignature(signature);
@@ -915,62 +927,47 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     const capacidadeMaxima = parseClassCapacity(generationCapacity);
     if (capacidadeMaxima === null) { error("Indique a capacidade das novas turmas."); setStep(5); return; }
     if (!escolaUuidResolved || !anoLetivoId) { error("Não foi possível confirmar a escola e o ano lectivo."); return; }
-    if (!(await confirmDueReplacement())) return;
+    if (financeInFlight.current) return;
+    financeInFlight.current = true;
     setFinalizing(true);
     try {
-      // Expectativas CAS lidas imediatamente antes: política comum e regras
-      // existentes observadas. Sem leitura confirmada não se grava às cegas.
-      const policy = await fetchTuitionDuePolicy(escolaUuidResolved, anoLetivoId, anoLetivo);
-      if (!policy) throw new Error("Não foi possível confirmar a política de vencimento actual. Tente novamente.");
-      const rows = await fetchCompleteFinanceiroPriceRows<{ id: string; ano_letivo: number; updated_at?: string | null }>(
-        escolaUuidResolved,
-        anoLetivo,
-      );
-      // Uma chave por tentativa de conclusão com esta selecção: repetir o
-      // mesmo pedido devolve o mesmo resultado sem duplicar.
-      const signature = dueSelectionSignature(pricingRules, dueSelection) + "|" + capacidadeMaxima;
-      if (financeAttemptRef.current?.signature !== signature) {
-        financeAttemptRef.current = {
-          signature,
-          key: typeof crypto !== "undefined" && "randomUUID" in crypto
-            ? crypto.randomUUID()
-            : `onboarding-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        };
-      }
-      const finance = buildOnboardingFinancePayload({
-        idempotencyKey: financeAttemptRef.current.key,
-        anoLetivo,
+      if (!(await confirmDueReplacement())) return;
+      const expected = reviewedFinanceExpectation(existingDue, `${escolaUuidResolved}:${anoLetivoId}:${anoLetivo}`);
+      const request = {
+        tipo: "academico",
         sessionId: anoLetivoId,
-        prices: pricingRules.map(({ cursoNome, classeNome, valorMatricula, valorMensalidade }) => ({
-          cursoNome, classeNome, valorMatricula, valorMensalidade,
-        })),
-        scopes: pricingRules,
-        selection: dueSelection,
-        expectedCommonDay: policy.active ? policy.commonDay : null,
-        expectedRules: rows.map(({ id, updated_at }) => ({ id, updated_at: updated_at ?? null })),
+        iban, valorMatricula, valorMensalidade,
+        diaVencimento: recordable.finalizeDay ?? generalDueDay,
+        anoLetivo, capacidadeMaxima, schoolName: schoolDisplayName,
+        turnos, matrix, curriculumOverrides,
+      };
+      const finance = buildOnboardingFinancePayload({
+        idempotencyKey: "pending",
+        anoLetivo, sessionId: anoLetivoId,
+        prices: pricingRules.map(({cursoNome,classeNome,valorMatricula,valorMensalidade})=>({cursoNome,classeNome,valorMatricula,valorMensalidade})),
+        scopes: pricingRules, selection: dueSelection,
+        expectedCommonDay: expected.common_day,
+        expectedRules: expected.rules,
       });
-      // Um único pedido atómico (#711): preços + vencimento + capacidade.
-      // Sem segunda chamada de activação do vencimento comum.
+      // The complete reviewed payload defines the attempt. Network retries
+      // reuse byte-for-byte the same body, including CAS and the attempt key.
+      const signature = JSON.stringify([escolaUuidResolved,request,finance]);
+      if (financeAttemptRef.current?.signature !== signature) {
+        finance.idempotency_key = crypto.randomUUID();
+        financeAttemptRef.current = { signature, body: JSON.stringify({...request, finance}) };
+      }
       const response = await fetch(`/api/escolas/${escolaContextId}/onboarding/core/finalize`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tipo: "academico",
-          sessionId: anoLetivoId,
-          iban,
-          valorMatricula,
-          valorMensalidade,
-          ...(recordable.finalizeDay !== null ? { diaVencimento: recordable.finalizeDay } : {}),
-          anoLetivo,
-          capacidadeMaxima,
-          finance,
-          schoolName: schoolDisplayName,
-          turnos,
-          matrix,
-          curriculumOverrides,
-        })
+        body: financeAttemptRef.current.body,
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || json?.ok === false) {
+        if (json?.code === "TUITION_DUE_STALE") {
+          financeAttemptRef.current = null;
+          setConfirmedDueSignature(null);
+          setExistingDue({status:"loading"});
+          setStep(4);
+        }
         throw new Error(onboardingFinanceErrorMessage(json?.code, json?.error || "Falha ao finalizar o setup."));
       }
       if (!onboardingFinanceConfirmed(json)) {
@@ -993,6 +990,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     } catch (e: any) {
       error(e?.message || "Erro final");
     } finally {
+      financeInFlight.current = false;
       setFinalizing(false);
     }
   };
@@ -1011,7 +1009,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     }
   };
 
-  const handleAutoResolve = async (action: "teachers" | "horarios") => {
+  const handleAutoResolve = async (action: "horarios") => {
     const contextKey = escolaContextId;
     if (!contextKey) return;
 
@@ -1257,6 +1255,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                 setDueSelection((current) =>
                   applyDueDayToScopes(current, pricingRules.map((rule) => rule.id), day))}
               existingDue={existingDue}
+              generalDueDay={generalDueDay}
+              onGeneralDueDayChange={setGeneralDueDay}
               pricingRules={pricingRules}
               onPricingRuleChange={(id, field, value) =>
                 setPricingRules((prev) =>
