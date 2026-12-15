@@ -56,8 +56,8 @@ export default function PendingCurriculumResolution({escolaId,snapshot,onSaved,c
     saving.current=true;setBusy(true);setError("");
     try{
       const body={cursoId:t.curso_id,classeId:t.classe_id,anoLetivoId:snapshot.session_id,version:t.draft_version,bulk:false,rebuildTurmas:false,autoGenerateTurmas:false,syncMode:"additive",confirmNoRebuildWithExistingTurmas:true};
-      if(!await reviewCurriculumPublication(escolaId,body,confirm))return;
-      const {res,json}=await publishCurriculum(escolaId,body,request.current.token);
+      const expectedImpactDigest=await reviewCurriculumPublication(escolaId,body,confirm);if(!expectedImpactDigest)return;
+      const {res,json}=await publishCurriculum(escolaId,{...body,expectedImpactDigest},request.current.token);
       if(!res.ok||!json?.ok)throw new Error(json?.error??"Não foi possível publicar.");
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Não foi possível publicar.");}

@@ -26,6 +26,7 @@ const bodySchema = z.object({
   classeId: z.string().uuid().optional().nullable(),
   bulk: z.boolean().optional().default(false),
   previewOnly: z.boolean().optional().default(false),
+  expectedImpactDigest: z.string().regex(/^[0-9a-f]{32}$/).optional(),
 });
 
 const pendenciaMessages: Record<string, string> = {
@@ -150,9 +151,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         .eq('curso_id',cursoId).in('curso_curriculo_id',scopedVersions.map(v=>v.id)).eq('ativo',true);
       if(turmaError||matrixError||turmaCount===null||matrixCount===null)
         return NextResponse.json({ok:false,error:'Não foi possível verificar o impacto. Tente novamente.'},{status:503});
+      const {data:impact,error:impactError}=await (supabase as any).rpc('curriculum_assessment_preview_v1',{
+        p_school:resolvedEscolaId,p_course:cursoId,p_year:anoLetivoId,p_version:version,p_class:scopeClass,
+      });
+      if(impactError||impact?.ok!==true||!Number.isSafeInteger(impact.assessments_created)||!Array.isArray(impact.items)||impact.items.length!==impact.assessments_created||!Number.isSafeInteger(impact.turmas)||!/^[0-9a-f]{32}$/.test(impact.digest??''))
+        return NextResponse.json({ok:false,error:'Não foi possível confirmar as avaliações a criar. Reveja o currículo e tente novamente.'},{status:impactError?.code==='42501'?403:impactError?.code==='23514'?409:503});
       return NextResponse.json({ok:true,preview:{cursoId,anoLetivoId,version,classeId:scopeClass,
-        classes:exactClasses.length||null,turmas:turmaCount,disciplineRows:matrixCount,
-        assessmentsMayBeCreated:turmaCount>0,exactAssessmentCount:null}},
+        classes:exactClasses.length||null,turmas:impact.turmas,disciplineRows:matrixCount,
+        assessmentsMayBeCreated:impact.assessments_created>0,exactAssessmentCount:impact.assessments_created,
+        impactDigest:impact.digest,assessmentItems:impact.items}},
         {headers:{'Cache-Control':'private, no-store'}});
     }
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
@@ -183,16 +190,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }, { status: 409 });
     }
 
-    const { data, error } = await (supabase as any).rpc('curriculo_publish_atomic_v2', {
-      p_escola_id: resolvedEscolaId,
-      p_curso_id: cursoId,
-      p_ano_letivo_id: anoLetivoId,
-      p_version: version,
-      p_rebuild_turmas: false,
-      p_classe_id: bulk ? null : (classeId ?? null),
+    if(!parsed.data.expectedImpactDigest)return NextResponse.json({ok:false,code:'CURRICULUM_IMPACT_CONFIRM_REQUIRED',error:'Reveja o impacto antes de publicar.'},{status:409});
+    // Reviewed wrapper reuses curriculo_publish_atomic_v2 under the same locks.
+    const { data, error } = await (supabase as any).rpc('curriculo_publish_reviewed_v1', {
+      p_school: resolvedEscolaId,p_course: cursoId,p_year: anoLetivoId,p_version: version,
+      p_class: bulk ? null : (classeId ?? null),p_expected_digest:parsed.data.expectedImpactDigest,
     });
 
     if (error) {
+      if(['CURRICULUM_IMPACT_STALE','CURRICULUM_IMPACT_CHANGED'].includes(error.message??''))return NextResponse.json({ok:false,code:'CURRICULUM_IMPACT_STALE',error:'O currículo ou as avaliações mudaram. Reveja o impacto novamente.'},{status:409});
       const unavailable = ['42883', 'PGRST202'].includes(error.code ?? '');
       const retry = ['40001', '40P01', '55P03'].includes(error.code ?? '');
       return NextResponse.json({ ok: false, code: unavailable ? 'CURRICULUM_ATOMIC_RPC_UNAVAILABLE' : retry ? 'ACADEMIC_CONTEXT_RETRY' : error.message,

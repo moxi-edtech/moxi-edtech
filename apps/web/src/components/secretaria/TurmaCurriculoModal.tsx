@@ -15,6 +15,7 @@ import {
   type CohortChoices,
 } from "@/lib/admission/curricular-cohort";
 import type { TurmaItem } from "~/types/turmas";
+import {curriculumImpactMessage,validCurriculumImpact} from "@/lib/academico/curriculum-publication-client";
 
 type CurriculumItem = {
   id: string;
@@ -256,7 +257,12 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   const applyToAllTurmas = async () => {
     setSaving(true);
     try {
-      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply" }) });
+      const endpoint=`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`;
+      const preview=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({action:"apply",previewOnly:true})});
+      const data=await preview.json().catch(()=>null);
+      if(!preview.ok||data?.ok!==true||!validCurriculumImpact(data.preview))throw new Error(data?.error||"Não foi possível rever o impacto.");
+      if(!await confirm({title:"Rever impacto da publicação",message:curriculumImpactMessage(data.preview),confirmLabel:"Aplicar currículo"}))return;
+      const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"apply",expectedImpactDigest:data.preview.impactDigest})});
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) {
         if (json?.code === "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID") throw new Error("Defina a escolha de todas as turmas antes de aplicar.");

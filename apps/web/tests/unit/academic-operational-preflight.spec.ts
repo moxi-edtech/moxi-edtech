@@ -33,7 +33,8 @@ test("curriculum preflight uses the authorized route and returns before the cano
  const start=route.indexOf("if (parsed.data.previewOnly)");
  assert.ok(start>route.indexOf("await authorizeCurriculumOperation"));
  assert.ok(start>route.indexOf("await resolveAcademicYearContext"));
- assert.ok(start<route.indexOf("rpc('curriculo_publish_atomic_v2'"));
- assert.match(route,/exactAssessmentCount:null/);
+ assert.ok(start<route.indexOf("rpc('curriculo_publish_reviewed_v1'"));
+ assert.match(route,/exactAssessmentCount:impact\.assessments_created/);
+ assert.match(route,/p_expected_digest:parsed\.data\.expectedImpactDigest/);
  for(const p of ["components/escola/settings/CurriculumConfigurationWorkspace.tsx","components/escola/settings/PendingCurriculumResolution.tsx","components/escola/horarios/HorarioEditor.tsx"])assert.match(read(p),/await reviewCurriculumPublication/);
 });

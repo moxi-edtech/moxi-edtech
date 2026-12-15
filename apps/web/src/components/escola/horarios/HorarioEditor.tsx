@@ -1191,11 +1191,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         bulk: true,
       });
 
-      if(!await reviewCurriculumPublication(escolaParam,buildPublishBody(true),confirm))return;
+      const expectedImpactDigest=await reviewCurriculumPublication(escolaParam,buildPublishBody(true),confirm);if(!expectedImpactDigest)return;
       let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildPublishBody(true)),
+        body: JSON.stringify({...buildPublishBody(true),expectedImpactDigest}),
       });
       let json = await res.json().catch(() => null);
       if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
@@ -1208,7 +1208,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildPublishBody(true)),
+          body: JSON.stringify({...buildPublishBody(true),expectedImpactDigest}),
         });
         json = await res.json().catch(() => null);
       }
