@@ -245,7 +245,7 @@ export default function QuickActionsSection({
               {selectedAction?.label}
             </SheetTitle>
             <SheetDescription>
-              Execute ações operacionais rapidamente sem sair do seu cockpit.
+              Execute ações operacionais rapidamente sem sair do painel.
             </SheetDescription>
           </SheetHeader>
           <div className="mt-4">
