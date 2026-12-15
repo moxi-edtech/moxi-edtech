@@ -181,6 +181,38 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/assist_domain_concurrency_fixture.sql
       - name: Two concurrent canonical reconciliations, rollback and audit
         run: python3 supabase/ops/tests/assist_domain_concurrency.py
+  assist-assignment-contract:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 694 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'refactor/canonical-operational-assistance' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: assist_assignment_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: assist_assignment_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed forward scope (no historical replay)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_assist_incremental_scope.py
+      - name: Install exact recipient resolver and incremental enum/assignment contracts
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/assist_assignment_fixture.sql
+      - name: Concurrent assignment, rollback, tenant/identity and ACL
+        run: python3 supabase/ops/tests/assist_assignment_contract.py
   full-schema:
     # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
     # #533 and #535 use the PostgreSQL 17 installed-contract gate with exact migration scope checks.

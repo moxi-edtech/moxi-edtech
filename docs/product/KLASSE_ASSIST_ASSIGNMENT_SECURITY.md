@@ -8,3 +8,5 @@ Backend ownership: PR #694; experience #703 keeps existing POST shape. The two f
 - Enum migration exactly identical to #703. PostgreSQL requires a committed enum addition before using its value; rollback-only hosted structural check passed, actual insertion/concurrency tests must run on a disposable committed schema. No hosted migration installed.
 - Conservative recipient scope: only existing setup-compatible legacy roles; no pure Financeiro or institutional DP notification until destination/capability parity proven. Canonical readiness codes only; setup aliases and missing-year findings unsupported rather than guessed.
 - New migrations will require extending the #694 exact-scope CI guard with new validated blob hashes before final promotion. No historical replay.
+
+CI: exact four forward blob pins, new isolated PostgreSQL 17 job exercising the committed enum, exact installed recipient body, concurrent writers, failure after event creation, recipient revocation/suspension and direct-write denial. The fixture uses a synthetic readiness/membership source; full hosted JWT/identity-only capability parity remains a release gate.
