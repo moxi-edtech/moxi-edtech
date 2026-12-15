@@ -32,6 +32,8 @@ import { Button } from "@/components/ui/Button";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
+import { reviewCurriculumPublication } from "@/lib/academico/curriculum-publication-client";
+import { timetableProposalMessage } from "@/lib/academico/operational-preflight";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
 
@@ -1217,10 +1219,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         bulk: true,
       });
 
+      if(!await reviewCurriculumPublication(escolaParam,buildPublishBody(true),confirm))return;
       let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildPublishBody(false)),
+        body: JSON.stringify(buildPublishBody(true)),
       });
       let json = await res.json().catch(() => null);
       if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
@@ -1264,6 +1267,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       if (filledSlots > 0 && !(await confirm(regenerateConfirmation))) return;
       const proposal=await generateTimetableDraft({schoolId:escolaId,turmaId,turno:selectedTurma?mapTurnoId(selectedTurma.turno??"M"):undefined,slotLookup,subjectIds:aulas.map(aula=>aula.id)});
       if (!proposal.items.length) { setPending(proposal.unmet); setGenerationIssue(null); warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
+      if(!await confirm({title:"Rever proposta de horário",message:timetableProposalMessage(filledSlots,proposal.items.length,proposal.unmet,proposal.detail),confirmLabel:"Aplicar ao rascunho"}))return;
       const resources:GeneratedResources={scope:versionScope,rows:new Map(proposal.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
       editGrid(proposal.grid,resources);
       setPending(proposal.unmet);setGenerationIssue(null);

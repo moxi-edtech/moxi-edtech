@@ -23,6 +23,7 @@ import { ModalShell } from "@/components/ui/ModalShell";
 import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { documentPendingGroups } from "@/lib/documentos/pending-groups";
+import { reviewDocumentSelection } from "@/lib/academico/operational-preflight";
 
 type TurmaItem = {
   id: string;
@@ -387,6 +388,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       return;
     }
 
+    const preflight=reviewDocumentSelection(selected,turmas,{historicalCertificate:isHistoricalYear&&tipo==="certificado",unavailable:Boolean(turmasError)});
+    if(!preflight.ok){setToast({message:preflight.message,type:"error"});return;}
     setSubmitting(true);
     setOptimisticJob("RUNNING");
     try {
@@ -395,7 +398,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(escolaId ? { escola_id: escolaId } : {}),
-          turma_ids: Array.from(selected),
+          turma_ids: preflight.ids,
           tipo,
           ano_letivo_id: academicYearId,
           periodo_letivo_id: needsPeriod ? periodoId : undefined,
@@ -1029,7 +1032,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
           <button
             onClick={handleGenerate}
-            disabled={submitting || !academicYearId || loading || historicalGenerationBlocked}
+            disabled={submitting || !academicYearId || loading || Boolean(turmasError) || historicalGenerationBlocked}
             className="flex items-center gap-2 bg-klasse-gold text-foreground px-6 py-2.5 rounded-full text-sm font-bold hover:brightness-105 transition-all disabled:opacity-70"
           >
             {submitting ? (

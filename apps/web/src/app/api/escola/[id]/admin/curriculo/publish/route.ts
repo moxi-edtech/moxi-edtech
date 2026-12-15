@@ -25,6 +25,7 @@ const bodySchema = z.object({
   confirmReconcileSync: z.boolean().optional().default(false),
   classeId: z.string().uuid().optional().nullable(),
   bulk: z.boolean().optional().default(false),
+  previewOnly: z.boolean().optional().default(false),
 });
 
 const pendenciaMessages: Record<string, string> = {
@@ -308,6 +309,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     if (academicContext.escolaId !== resolvedEscolaId) {
       return NextResponse.json({ ok: false, error: 'ACADEMIC_YEAR_NOT_FOUND' }, { status: 404 });
+    }
+    // Preview shares publication authorization and academic-year validation.
+    if (parsed.data.previewOnly) {
+      const scopeClass = bulk ? null : (classeId ?? null);
+      let versionQuery = supabase.from('curso_curriculos')
+        .select('id,classe_id,status', {count:'exact'})
+        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId)
+        .eq('ano_letivo_id',anoLetivoId).eq('version',version);
+      if(scopeClass) versionQuery=versionQuery.eq('classe_id',scopeClass);
+      const {data:versions,error:versionError,count:versionCount}=await versionQuery.limit(200);
+      if(versionError || !versions || versionCount===null || versions.length!==versionCount || !versions.length)
+        return NextResponse.json({ok:false,error:'Não foi possível confirmar a versão do currículo. Actualize antes de publicar.'},{status:409});
+      const classIds=[...new Set(versions.map(v=>v.classe_id).filter((id):id is string=>typeof id==='string'))];
+      const exactClasses=scopeClass?[scopeClass]:classIds;
+      const scopedVersions=exactClasses.length?versions.filter(v=>v.classe_id!==null):versions;
+      if(!scopedVersions.length)return NextResponse.json({ok:false,error:'Não foi possível confirmar o âmbito da publicação.'},{status:409});
+      let turmaQuery=supabase.from('turmas').select('id',{count:'exact',head:true})
+        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId).eq('ano_letivo_id',anoLetivoId);
+      if(exactClasses.length)turmaQuery=turmaQuery.in('classe_id',exactClasses);
+      const {count:turmaCount,error:turmaError}=await turmaQuery;
+      const {count:matrixCount,error:matrixError}=await supabase.from('curso_matriz')
+        .select('id',{count:'exact',head:true}).eq('escola_id',resolvedEscolaId)
+        .eq('curso_id',cursoId).in('curso_curriculo_id',scopedVersions.map(v=>v.id)).eq('ativo',true);
+      if(turmaError||matrixError||turmaCount===null||matrixCount===null)
+        return NextResponse.json({ok:false,error:'Não foi possível verificar o impacto. Tente novamente.'},{status:503});
+      return NextResponse.json({ok:true,preview:{cursoId,anoLetivoId,version,classeId:scopeClass,
+        classes:exactClasses.length||null,turmas:turmaCount,disciplineRows:matrixCount,
+        assessmentsMayBeCreated:turmaCount>0,exactAssessmentCount:null}},
+        {headers:{'Cache-Control':'private, no-store'}});
     }
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
 

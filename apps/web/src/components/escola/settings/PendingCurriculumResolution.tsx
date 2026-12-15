@@ -2,10 +2,12 @@
 import {useLayoutEffect,useRef,useState,type MutableRefObject} from "react";
 import PendingCurriculumDraft from "./PendingCurriculumDraft";
 import {invalidateSetupStateCache} from "@/lib/setupStateClient";
-import {publishCurriculum} from "@/lib/academico/curriculum-publication-client";
+import {publishCurriculum,reviewCurriculumPublication} from "@/lib/academico/curriculum-publication-client";
+import {useConfirm} from "@/components/feedback/FeedbackSystem";
 import type {SetupCurriculumTarget,SetupResolutionSnapshot} from "@/lib/setupStateContract";
 
 export default function PendingCurriculumResolution({escolaId,snapshot,onSaved,closeGuardRef}:{escolaId:string;snapshot?:SetupResolutionSnapshot;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>}){
+  const confirm=useConfirm();
   const [reviewing,setReviewing]=useState<SetupCurriculumTarget|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
   const [installing,setInstalling]=useState<string|null>(null);
@@ -53,7 +55,9 @@ export default function PendingCurriculumResolution({escolaId,snapshot,onSaved,c
     if(request.current?.key!==key)request.current={key,token:crypto.randomUUID()};
     saving.current=true;setBusy(true);setError("");
     try{
-      const {res,json}=await publishCurriculum(escolaId,{cursoId:t.curso_id,classeId:t.classe_id,anoLetivoId:snapshot.session_id,version:t.draft_version,bulk:false,rebuildTurmas:false,autoGenerateTurmas:false,syncMode:"additive",confirmNoRebuildWithExistingTurmas:true},request.current.token);
+      const body={cursoId:t.curso_id,classeId:t.classe_id,anoLetivoId:snapshot.session_id,version:t.draft_version,bulk:false,rebuildTurmas:false,autoGenerateTurmas:false,syncMode:"additive",confirmNoRebuildWithExistingTurmas:true};
+      if(!await reviewCurriculumPublication(escolaId,body,confirm))return;
+      const {res,json}=await publishCurriculum(escolaId,body,request.current.token);
       if(!res.ok||!json?.ok)throw new Error(json?.error??"Não foi possível publicar.");
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Não foi possível publicar.");}
