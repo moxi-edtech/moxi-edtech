@@ -26,6 +26,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
+import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
@@ -350,7 +351,10 @@ export default function EscolaAdminDashboardContent({
     for (const review of feeConfigurationReviews(feeConfiguration)) radarAlerts.push({
       id: review.code, severity: "info", categoria: "financeiro",
       titulo: review.title, descricao: review.detail, count: review.count,
-      link: prices + "?view=" + review.view, link_label: review.actionLabel,
+      link: prices + "?view=" + review.view,
+      link_label: review.code === "matricula-zero" ? "Definir por curso ou classe" : review.code === "rematricula-zero" ? "Definir taxa própria" : "Configurar serviço",
+      inlineResolution: review.code === "rematricula-catalogo" && resolutionHost?.available && feeConfiguration?.servico_rematricula && (feeConfiguration.servico_rematricula.valor_base ?? 0) <= 0
+        ? <InlineServicePriceResolution school={escolaId} expected={feeConfiguration.servico_rematricula.valor_base} onSaved={()=>{void handleRefresh();}}/> : undefined,
     });
   }
 

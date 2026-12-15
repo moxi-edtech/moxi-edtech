@@ -460,6 +460,7 @@ export type OperationalAlert = {
   link?: string
   link_label?: string
   desde?: string
+  inlineResolution?: React.ReactNode
 }
 
 function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (alert: OperationalAlert) => void }) {
@@ -501,8 +502,9 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
           )}
         </div>
         <p className="break-words text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
+        {alert.inlineResolution}
       </div>
-      {(alert.link || onAction) && (
+      {!alert.inlineResolution && (alert.link || onAction) && (
         <button
           onClick={() => {
             if (onAction) {
