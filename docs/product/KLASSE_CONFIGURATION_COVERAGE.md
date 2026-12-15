@@ -55,7 +55,7 @@ escola (C) — o ganho está em A/B à volta dela e em resolver C no lugar.
 | Estado da escola (`sistema`) | estado | A | contexto | fila/host | Deteção/revalidação canónicas; permissão em taxas opcionais ≠ pendência (#707) |
 | Calendário académico | académico | C | sim | calendar (workspace) | Datas são decisão; perfil oficial MED sugere/valida períodos |
 | Avaliação e notas | académico | C | sim | evaluation, assessment-realization | Pesos = 100 com validação imediata (A); modelo recomendado visível |
-| Turmas e currículo | académico | B | sim | curriculum, academic | Gerar turmas do currículo com preview; capacidade default 70 deve ser sugestão visível (D até mostrar) |
+| Turmas e currículo | académico | B | sim | curriculum, academic | Gerar turmas do currículo com preview; capacidade é sugestão visível/editável (70 proposto, 1–80, nunca default presumido — contrato da #711, preservado na #708) |
 | Oferta formativa (`estrutura`) | académico | B | sim | ambiente classes | Preset cursos/classes/disciplinas com diff; duplicado admin/secretaria/operações/onboarding |
 | Horários | académico | B | sim | timetables (workspace) | Slots + rascunho com conflitos (B); publicar é C |
 | Regras financeiras | financeiro | C | contexto | ambiente finance | Multa/juros/descontos são política; **preview antes→depois + confirmação ao aumentar encargos/restringir acesso (esta passada)** |
@@ -72,7 +72,7 @@ escola (C) — o ganho está em A/B à volta dela e em resolver C no lugar.
 
 | Rota | Classe | Nota |
 |---|---|---|
-| Hub `configuracoes` | A | Próximo passo do diagnóstico; cartão vs Estado = decisão de produto (D) |
+| Hub `configuracoes` | A | Hub configura, Estado diagnostica, Assist resolve no lugar (decisão David 2026-12-15, codificada na #713; PendencyOverview adoptado no Estado pós-#707) |
 | `avaliacao-frequencia` | A | Stub órfão → **redirect para Avaliação e notas (esta passada)** |
 | `seguranca` | D | Stub «em breve» → **redirect para Avançado (esta passada)**; políticas reais são backend |
 | `financeiro/configuracoes/precos` | A | Redirect compatível; cliente morto removido na #708 |
@@ -162,9 +162,12 @@ escola (C) — o ganho está em A/B à volta dela e em resolver C no lugar.
 - **ChatGPT/David:** autoridade KLASSE ID, segurança, contrato
   aluno/professor, migração `notifications` legada, destinos fallback na
   disposição canónica, transporte de métricas, homologação HTTP/visual.
-- **Produto:** hub vs Estado da escola, orçamento visual de faixas,
-  classificação advisory vs obrigatória, ressuscitar matriz/simulador só
-  com necessidade real das escolas.
+- **Produto (decidido 2026-12-15, codificado na #713):** Hub configura,
+  Estado diagnostica, Assist resolve contextualizadamente; faixas/limites
+  são sugestões editáveis salvo restrições legais/integridade; advisory
+  não bloqueia, obrigatório só com fundamento em dados, segurança ou
+  regras académicas. Resta: ressuscitar matriz/simulador só com
+  necessidade real das escolas.
 
 ## Limites honestos dos 100%
 
@@ -174,3 +177,14 @@ Não é homologação visual/HTTP com sessão real, não prova cada campo de
 cada formulário operacional, e não fecha as dependências D. Campos dentro
 de componentes partilhados (currículo, avaliação unificada, identidade
 admin) foram classificados pela superfície e contrato, não linha a linha.
+
+
+## Reconciliação com a main pós-#707 (2026-12-15)
+
+Main `530f95b` (#707 integrada) merged nesta branch sem conflitos;
+matriz, registo executável e teste-guarda preservados. Decisões de
+produto acima deixam de ser D: estão codificadas na #713
+(`SURFACE_ROLES`, `LIMIT_CLASSIFICATIONS`, classificação
+advisory/obrigatório) e o contrato atómico financeiro + capacidade
+explícita vivem na #711, consumidos pela #708. PR em draft, sem
+homologação visual/HTTP com sessão real.
