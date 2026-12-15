@@ -116,6 +116,26 @@ export async function POST(
       valorMensalidade: z.number().min(0),
     })
 
+    const DueDaySchema = z.number().int().min(1).max(28)
+    const FinanceSchema = z.object({
+      idempotency_key: z.string().trim().min(1).max(128),
+      ano_letivo: z.number().int().min(2020).max(2050),
+      session_id: z.string().uuid(),
+      prices: z.array(PricingRuleSchema).max(1000),
+      due: z.discriminatedUnion('mode', [
+        z.object({ mode: z.literal('common'), common_day: DueDaySchema }).strict(),
+        z.object({ mode: z.literal('specific'), scopes: z.array(z.object({
+          cursoNome: z.string().trim().min(1), classeNome: z.string().trim().min(1),
+          dia_vencimento: DueDaySchema,
+        }).strict()).min(1).max(1000) }).strict(),
+      ]),
+      expected: z.object({
+        common_day: DueDaySchema.nullable(),
+        rules: z.array(z.object({
+          id: z.string().uuid(), updated_at: z.string().datetime({ offset: true }).nullable(),
+        }).strict()).max(50000),
+      }).strict(),
+    }).strict()
     const MatrixRowSchema = z.object({
       nome: z.string().trim().min(1),
       manha: z.number().int().min(0).max(26).optional().default(0),
@@ -147,6 +167,7 @@ export async function POST(
       anoLetivo: z.number().int().min(2020).max(2050).optional(),
       capacidadeMaxima: z.number().int().min(1).max(80).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
+      finance: FinanceSchema.optional(),
       matrix: z.array(MatrixRowSchema).optional(),
       curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
       turnos: TurnosSchema.optional(),
@@ -192,9 +213,34 @@ export async function POST(
     } = payload;
     if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
     if(tipo==='academico' && payload.capacidadeMaxima===undefined) return NextResponse.json({ok:false,error:'Confirme a capacidade das novas turmas.'},{status:422});
-    if (tipo === 'academico' && diaVencimento === undefined) return NextResponse.json({ ok: false, error: 'Seleccione o dia de vencimento.' }, { status: 422 })
+    const finance = payload.finance
+    const scopeKey = (course: string, grade: string) => JSON.stringify([course.trim().toLowerCase(), grade.trim().toLowerCase()])
+    const dueByScope = new Map<string, number>()
+    if (tipo === 'academico') {
+      if (!finance || pricingRules !== undefined) return NextResponse.json({ ok: false, code: 'ONBOARDING_FINANCE_CONFIRM_REQUIRED', error: 'Reveja os preços e o vencimento antes de concluir.' }, { status: 422 })
+      if (finance.ano_letivo !== anoLetivo || (sessionId && sessionId !== finance.session_id))
+        return NextResponse.json({ ok: false, error: 'O ano lectivo mudou. Volte ao primeiro passo.' }, { status: 409 })
+      if (new Set(finance.expected.rules.map(r => r.id)).size !== finance.expected.rules.length)
+        return NextResponse.json({ ok: false, error: 'Não foi possível confirmar o preçário. Actualize e reveja.' }, { status: 422 })
+      const keys = new Set(finance.prices.map(p => scopeKey(p.cursoNome, p.classeNome)))
+      if (keys.size !== finance.prices.length)
+        return NextResponse.json({ ok: false, error: 'Reveja os preços repetidos.' }, { status: 422 })
+      if (finance.due.mode === 'specific') {
+        for (const scope of finance.due.scopes) {
+          const key = scopeKey(scope.cursoNome, scope.classeNome)
+          if (!keys.has(key) || dueByScope.has(key))
+            return NextResponse.json({ ok: false, error: 'Reveja os vencimentos por classe e curso.' }, { status: 422 })
+          dueByScope.set(key, scope.dia_vencimento)
+        }
+        if (dueByScope.size !== keys.size)
+          return NextResponse.json({ ok: false, error: 'Confirme o vencimento de todas as regras de preço.' }, { status: 422 })
+      } else if (diaVencimento !== undefined && diaVencimento !== finance.due.common_day) {
+        return NextResponse.json({ ok: false, error: 'Os dias de vencimento não coincidem.' }, { status: 422 })
+      }
+    }
+    const confirmedDueDay = finance?.due.mode === 'common' ? finance.due.common_day : diaVencimento
     const anoParaSetup = anoLetivo || new Date().getFullYear()
-    const normalizedPricingRules = (pricingRules ?? [])
+    const normalizedPricingRules = (finance?.prices ?? pricingRules ?? [])
       .map((rule) => ({
         cursoNome: rule.cursoNome.trim(),
         classeNome: rule.classeNome.trim(),
@@ -303,7 +349,7 @@ export async function POST(
       }
       const stableKey = (operation: string, course: string, params: unknown) =>
         createHash('sha256').update(JSON.stringify([operation, escolaIdResolved, anoParaSetup, course, params])).digest('hex');
-      if (sessionId && sessionId !== anoLetivoRow.id) {
+      if ((sessionId && sessionId !== anoLetivoRow.id) || finance?.session_id !== anoLetivoRow.id) {
         return NextResponse.json({ ok: false, error: 'O ano lectivo mudou. Volte ao primeiro passo.' }, { status: 409 })
       }
       const attemptId = randomUUID()
@@ -325,7 +371,14 @@ export async function POST(
             ? 'A escola já foi configurada. Utilize as configurações da escola para fazer alterações.'
             : 'Não foi possível iniciar a finalização.' }, { status: beginError?.code === '42501' ? 403 : 409 })
       }
-      if (started.completed) return NextResponse.json({ ok: true, nextPath, summary: started.summary, invites: { sent: [], updated: [], failed: [] } })
+      if (started.finance_contract !== 2) {
+        if (!started.completed) await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'release' })
+        return NextResponse.json({ ok: false, code: 'ONBOARDING_FINANCE_UNAVAILABLE', error: 'A configuração financeira está temporariamente indisponível. Tente novamente.' }, { status: 503 })
+      }
+      if (started.completed) {
+        if (started.summary?.finance?.ok !== true) return NextResponse.json({ ok: false, error: 'A escola já foi configurada. Utilize Taxas e propinas para alterações.' }, { status: 409 })
+        return NextResponse.json({ ok: true, nextPath, summary: started.summary, finance: started.summary.finance, invites: { sent: [], updated: [], failed: [] } })
+      }
       releaseAttempt = async () => {
         const { error } = await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'release' })
         if (error) console.error('Onboarding attempt release failed:', error)
@@ -517,7 +570,7 @@ export async function POST(
         }
       }
 
-      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number}> = []
+      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number; dia_vencimento: number | null}> = []
       if (normalizedPricingRules.length > 0) {
         if (normalizedMatrix.length === 0) {
           throw new Error('Defina a matriz académica antes de gravar preços por curso e classe.')
@@ -550,7 +603,9 @@ export async function POST(
             ano_letivo: anoParaSetup,
             curso_id: cursoId,
             classe_id: classeId,
-            dia_vencimento: diaVencimento,
+            dia_vencimento: finance?.due.mode === 'specific'
+              ? dueByScope.get(scopeKey(rule.cursoNome, rule.classeNome)) ?? null
+              : confirmedDueDay ?? null,
             valor_matricula: rule.valorMatricula,
             valor_mensalidade: rule.valorMensalidade,
             multa_atraso_percentual: 0,
@@ -633,12 +688,16 @@ export async function POST(
       }
       const { data: committed, error: commitError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', {
         ...finalizeArgs, p_action:'commit', p_plan:[...completionPlan.values()],
-        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:diaVencimento??null,prices:pricingRows},
+        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:confirmedDueDay??null,prices:pricingRows,due:finance?.due,expected:finance?.expected},
         p_summary:finalizeSummary,
       })
-      if (commitError || committed?.ok !== true || committed?.completed !== true) {
+      if (commitError || committed?.ok !== true || committed?.completed !== true || committed?.finance_contract !== 2 || committed?.summary?.finance?.ok !== true) {
         console.error('Onboarding commit failed:', commitError)
         const errors: Record<string,string> = {
+          TUITION_DUE_STALE:'Os preços ou o vencimento mudaram. Actualize e confirme novamente.',
+          TUITION_DUE_CONCURRENT_CHANGE:'Outra alteração financeira está em curso. Tente novamente.',
+          ONBOARDING_GENERAL_DUE_REQUIRED:'Seleccione o vencimento geral da escola.',
+          INVALID_CLASS_PRICE:'Reveja os preços e os vencimentos por classe e curso.',
           PRICING_RECONCILIATION_REQUIRED:'Existem preços gerais duplicados. Reveja os preços antes de finalizar.',
           ONBOARDING_PREFERENCES_MISSING:'Guarde primeiro as regras de avaliação e frequência.',
           ONBOARDING_CALENDAR_MISSING:'Confirme o calendário lectivo antes de finalizar.',
@@ -649,10 +708,10 @@ export async function POST(
           ONBOARDING_ATTEMPT_EXPIRED:'A operação expirou. Tente novamente.',
         }
         return NextResponse.json({ ok:false,error:errors[commitError?.message??''] || 'Não foi possível concluir a configuração. Tente novamente.' },
-          { status: commitError?.code === '42501' ? 403 : 409 })
+          { status: commitError?.code === '42501' ? 403 : commitError?.code === '22023' ? 400 : !commitError ? 503 : 409 })
       }
       invalidateEscolaSlugCache(oldSlug)
-      return NextResponse.json({ok:true,nextPath:nextPathResolved,summary:committed.summary,invites:{sent:[],updated:[],failed:[]}})
+      return NextResponse.json({ok:true,nextPath:nextPathResolved,summary:committed.summary,finance:committed.summary.finance,invites:{sent:[],updated:[],failed:[]}})
 
     }
 
