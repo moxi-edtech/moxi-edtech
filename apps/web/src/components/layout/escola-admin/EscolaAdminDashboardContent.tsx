@@ -27,6 +27,7 @@ import { buildPortalHref } from "@/lib/navigation";
 import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
 import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
+import { AssistPopover } from "@/components/assist/AssistExperience";
 import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
@@ -235,6 +236,7 @@ export default function EscolaAdminDashboardContent({
   const router = useRouter();
   const resolutionHost = useOperationalResolution();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [feePopoverDirty, setFeePopoverDirty] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
   const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [revenueDetailsOpen, setRevenueDetailsOpen] = useState(false);
@@ -357,8 +359,11 @@ export default function EscolaAdminDashboardContent({
         id: review.code, severity: "info", categoria: "financeiro",
         titulo: review.title, descricao: review.detail, count: review.count,
         link: prices + "?" + params.toString(), link_label: policy.actionLabel,
-        inlineResolution: policy.renderer==="service-price" && academicYearId
-          ? <InlineServicePriceResolution school={escolaId} yearId={academicYearId} expected={policy.expectedValue} onSaved={()=>{void handleRefresh();}}/> : undefined,
+        inlineResolution: policy.presentation==="popover" && policy.renderer==="service-price" && academicYearId
+          ? <AssistPopover label="Definir taxa geral" autoFocusFirst onBeforeClose={()=>!feePopoverDirty}>
+              <p className="text-sm text-muted-foreground">{review.detail}</p>
+              <InlineServicePriceResolution school={escolaId} yearId={academicYearId} expected={policy.expectedValue} onDirtyChange={setFeePopoverDirty} onSaved={()=>{void handleRefresh();}}/>
+            </AssistPopover> : undefined,
       });
     }
   }
