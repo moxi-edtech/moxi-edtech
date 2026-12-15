@@ -44,6 +44,7 @@ let revision = 0;
 const authListeners = new Set<() => void>();
 const stateListeners = new Set<() => void>();
 export const getSetupStateAuthEpoch = () => authEpoch;
+export const getSetupStateAuthScope = () => actorScope;
 export const getSetupStateRevision = () => revision;
 export function subscribeSetupStateAuthEpoch(listener: () => void) {
   authListeners.add(listener);

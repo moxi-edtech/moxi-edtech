@@ -250,6 +250,11 @@ export async function PATCH(req: Request) {
     const body = await req.json().catch(() => ({}));
     const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id, confirmar_propina_zero } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
+    // Both active price editors already send the exact nullable row version.
+    // Legacy route redirects to the canonical editor; stale clients refresh.
+    if (expected_updated_at === undefined || (expected_updated_at !== null &&
+      (typeof expected_updated_at !== "string" || !Number.isFinite(Date.parse(expected_updated_at)))))
+      return NextResponse.json({ok:false,error:"Actualize a regra antes de guardar."},{status:409});
 
     const { data: existente, error: findErr } = await s
       .from("financeiro_tabelas")
@@ -266,7 +271,7 @@ export async function PATCH(req: Request) {
       (existente as any).escola_id as string,
       metaEscolaId ? String(metaEscolaId) : null
     );
-    if (!allowedEscolaId || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    if (!allowedEscolaId || allowedEscolaId !== existente.escola_id || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const auth=await requireRoleInSchool({supabase:s,escolaId:allowedEscolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
     if(auth.error)return auth.error;
@@ -314,9 +319,7 @@ export async function PATCH(req: Request) {
     }
 
     let updateQuery = s.from("financeiro_tabelas").update(updates).eq("id", id).eq("escola_id", allowedEscolaId);
-    if (expected_updated_at !== undefined) {
-      updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
-    }
+    updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
     const { data, error } = await updateQuery.select().maybeSingle();
 
     if (error) return NextResponse.json({ ok: false, error: "Não foi possível guardar a regra." }, { status: 400 });
