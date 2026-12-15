@@ -19,7 +19,8 @@ import {
 } from "@/lib/setupStateClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { contextualQueueCodes } from "@/lib/setupContextualResolution";
-import { SURFACE_ROLES, deriveModulePendencyStates, derivePendencyPresentation } from "@/lib/config/hubStateConsolidation";
+import { SURFACE_ROLES, deriveModulePendencyStates, derivePendencyPresentation, type FeeVisibility } from "@/lib/config/hubStateConsolidation";
+import { feeConfigurationReviews, operationalFeeConfiguration, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
 
 type Props = { params: Promise<{ id: string }> };
 type SetupData = NonNullable<SetupStateResponse["data"]>;
@@ -91,6 +92,36 @@ function ConfiguracoesScope({ params }: Props) {
     return () => { cancelled = true; };
   }, [load, revision]);
 
+  // Same optional-fee facts Estado reads, so Hub and Estado count the same
+  // suggestions/visibility for the same snapshot. Permission is visibility,
+  // never a pendency; unavailable is never ready.
+  const [feeFacts, setFeeFacts] = useState<OperationalFeeConfiguration | null>(null);
+  const [feeVisibility, setFeeVisibility] = useState<FeeVisibility>("idle");
+  const feeSchool = data?.escola_id;
+  const feeYear = data?.ano_letivo;
+  const feeSession = data?.ano_letivo_id;
+  const feeActive = data?.ano_letivo_ativo === true;
+  useEffect(() => {
+    setFeeFacts(null);
+    setFeeVisibility("idle");
+    if (!feeSchool || !feeSession || feeYear == null || !feeActive) return;
+    const controller = new AbortController();
+    setFeeVisibility("loading");
+    const query = new URLSearchParams({ escola_id: feeSchool, session_id: feeSession, ano_letivo: String(feeYear), fee_review: "1" });
+    fetch("/api/financeiro/tabelas?" + query, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (response.status === 403) { setFeeVisibility("denied"); return; }
+        const facts = response.ok ? operationalFeeConfiguration(body, feeSchool, feeYear) : null;
+        setFeeFacts(facts);
+        setFeeVisibility(facts ? "ready" : "unavailable");
+      })
+      .catch(() => { if (!controller.signal.aborted) setFeeVisibility("unavailable"); });
+    return () => controller.abort();
+  }, [feeSchool, feeSession, feeYear, feeActive, revision]);
+  const feeSuggestionCount = feeVisibility === "ready" ? feeConfigurationReviews(feeFacts).length : 0;
+
   const cameFromPublicOnboarding = searchParams?.get("source") === "public-onboarding";
   const requestedWizardView = searchParams?.get("setup") === "wizard";
   const requestedStep = Number(searchParams?.get("step") || "");
@@ -101,6 +132,8 @@ function ConfiguracoesScope({ params }: Props) {
     blockers: data?.blockers,
     readiness: data?.operational_readiness,
     readOnly,
+    feeVisibility,
+    feeSuggestionCount,
   });
   const moduleStates = deriveModulePendencyStates(presentation);
   const queueCodes = host?.available && !readOnly ? contextualQueueCodes(data ?? undefined) : [];
@@ -225,7 +258,9 @@ function ConfiguracoesScope({ params }: Props) {
         <PendencyOverview
           presentation={presentation}
           loading={statusLoading && !data}
-          estadoHref={estadoHref}
+          secondaryHref={estadoHref}
+          secondaryLabel={SURFACE_ROLES.estado.actionLabel}
+          secondaryTitle={SURFACE_ROLES.estado.purpose}
           showChecklist={showChecklist}
           onToggleChecklist={() => setShowChecklist((prev) => !prev)}
           {...primary}

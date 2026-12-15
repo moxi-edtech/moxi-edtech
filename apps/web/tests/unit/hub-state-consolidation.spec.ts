@@ -186,3 +186,25 @@ test("bands and limits: suggestions editable, legal/integrity restrictions not e
   assert.match(limitClassification("ano-em-consulta")?.reason ?? "", /proteger os dados/);
   assert.equal(limitClassification("nao-existe"), null);
 });
+
+test("hub and Estado presentations are identical for the same snapshot, fees included", () => {
+  const snapshot = {
+    badges: { ano_letivo_ok: true, periodos_ok: true },
+    blockers: [],
+    readiness: readiness([
+      { code: "FINANCE_IBAN_MISSING", title: "IBAN" },
+      { code: "ACADEMIC_ROOMS_REVIEW", title: "Salas" },
+    ]),
+    feeVisibility: "ready" as const,
+    feeSuggestionCount: 2,
+  };
+  const hub = derivePendencyPresentation(snapshot);
+  const estado = derivePendencyPresentation(snapshot);
+  assert.deepEqual(estado.counts, hub.counts);
+  assert.equal(estado.headline, hub.headline);
+  assert.equal(estado.ready, hub.ready);
+  assert.equal(hub.counts.sugestao, 3);
+  const denied = derivePendencyPresentation({ ...snapshot, feeVisibility: "denied", feeSuggestionCount: 0 });
+  assert.equal(denied.counts.visibilidade, 1);
+  assert.equal(denied.counts.obrigatorio, 1);
+});

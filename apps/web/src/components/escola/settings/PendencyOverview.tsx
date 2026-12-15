@@ -21,7 +21,9 @@ export function PendencyOverview({
   primaryLabel,
   onPrimary,
   primaryHref,
-  estadoHref,
+  secondaryHref,
+  secondaryLabel,
+  secondaryTitle,
   showChecklist,
   onToggleChecklist,
 }: {
@@ -30,7 +32,10 @@ export function PendencyOverview({
   primaryLabel?: string;
   onPrimary?: () => void;
   primaryHref?: string | null;
-  estadoHref: string;
+  /** Cross-surface link: Hub → Estado (diagnose), Estado → Hub (configure). */
+  secondaryHref: string;
+  secondaryLabel: string;
+  secondaryTitle?: string;
   showChecklist?: boolean;
   onToggleChecklist?: () => void;
 }) {
@@ -157,11 +162,11 @@ export function PendencyOverview({
             <Link href={primaryHref} className={primaryClass}>{primaryLabel}</Link>
           ) : null}
           <Link
-            href={estadoHref}
-            title={SURFACE_ROLES.estado.purpose}
+            href={secondaryHref}
+            title={secondaryTitle}
             className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"
           >
-            {SURFACE_ROLES.estado.actionLabel}
+            {secondaryLabel}
           </Link>
         </div>
       </div>

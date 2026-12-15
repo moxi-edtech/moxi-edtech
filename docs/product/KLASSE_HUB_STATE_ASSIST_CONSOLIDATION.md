@@ -125,3 +125,18 @@ editável sem default silencioso e alterável sem bloqueio, restrições não
 editáveis com razão, permissão=visibilidade, indisponível≠pronta,
 preview/confirmação só com consequência. Sem homologação visual/HTTP com
 sessão real.
+
+## Reconciliação com a main pós-#707 (2026-12-15)
+
+Main `530f95b` (#707 integrada) merged nesta branch sem conflitos (zero
+sobreposição de ficheiros). Com a #707 integrada, o Estado
+(`SistemaStatusContent`) adopta o `PendencyOverview`: mesmo
+`derivePendencyPresentation`, mesmo snapshot, mesmas contagens e headline
+que o hub — incluindo sugestões/visibilidade de taxas opcionais, que o
+hub agora lê dos mesmos factos (`operationalFeeConfiguration`) que o
+Estado. O Estado mantém o detalhe diagnóstico por pendência e delega a
+resolução no Assist no lugar (acção primária e resolvedores existentes);
+não vira segundo hub de edição. Ligação cruzada por papel: hub →
+«Ver estado da escola» (diagnosticar), Estado → «Configurar no hub».
+Testes focados 13/13 local (igualdade hub=Estado com taxas incluídas).
+Sem homologação visual/HTTP com sessão real; PR em draft.
