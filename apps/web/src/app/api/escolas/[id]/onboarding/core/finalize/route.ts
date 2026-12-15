@@ -707,7 +707,9 @@ export async function POST(
           ONBOARDING_YEAR_NOT_ACTIVE:'O ano lectivo mudou. Volte ao primeiro passo.',
           ONBOARDING_ATTEMPT_EXPIRED:'A operação expirou. Tente novamente.',
         }
-        return NextResponse.json({ ok:false,code:commitError?.message && Object.hasOwn(errors,commitError.message)?commitError.message:'ONBOARDING_COMMIT_FAILED',error:errors[commitError?.message??''] || 'Não foi possível concluir a configuração. Tente novamente.' },
+        const message = commitError?.message ?? ''
+        const knownError = Object.prototype.hasOwnProperty.call(errors, message)
+        return NextResponse.json({ ok:false,code:knownError?message:'ONBOARDING_COMMIT_FAILED',error:knownError?errors[message]:'Não foi possível concluir a configuração. Tente novamente.' },
           { status: commitError?.code === '42501' ? 403 : commitError?.code === '22023' ? 400 : !commitError ? 503 : 409 })
       }
       invalidateEscolaSlugCache(oldSlug)

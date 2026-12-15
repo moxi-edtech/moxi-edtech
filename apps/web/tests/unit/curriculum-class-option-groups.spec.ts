@@ -145,7 +145,15 @@ test("self-service creation uses the same pedagogical gate as editing", () => {
 
 test("school curriculum apply routes share the safe request and do not expose rebuild", () => {
   const source = readFileSync("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx", "utf8");
-  assert.equal((source.match(/publishCurriculum\(escolaId!,buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
+  const coursePublications = [...source.matchAll(/const expectedImpactDigest=await reviewCurriculumPublication\(escolaId!?,buildSelfServicePublicationRequest\([^\n]+\),confirm\);if\(!expectedImpactDigest\)return;\s*const \{res,json\}=await publishCurriculum\(escolaId!,\{\.\.\.buildSelfServicePublicationRequest\(\{([\s\S]*?)\}\),expectedImpactDigest\},idempotencyKey\);/g)];
+  assert.equal(coursePublications.length, 2);
+  for (const [, body] of coursePublications) {
+    assert.match(body, /cursoId:\s*selectedCursoId/);
+    assert.match(body, /anoLetivoId:\s*selectedCurriculo\.ano_letivo_id/);
+    assert.match(body, /version:\s*selectedCurriculo\.version/);
+  }
+  assert.match(source, /const expectedImpactDigest=await reviewCurriculumPublication\(escolaId,buildClassCurriculumApplicationRequest\([^\n]+\),confirm\);if\(!expectedImpactDigest\)return;\s*const \{res,json\}\s*=\s*await publishCurriculum\(escolaId,\s*\{\.\.\.buildClassCurriculumApplicationRequest\(\{[\s\S]*?classeId:\s*disciplineClassId,[\s\S]*?\}\),expectedImpactDigest\},\s*crypto\.randomUUID\(\)\);/);
+  assert.equal((source.match(/\bawait publishCurriculum\(/g) ?? []).length, 3);
   const client=readFileSync("src/lib/academico/curriculum-publication-client.ts","utf8");
   assert.match(client,/JSON\.stringify\(body\)/);
   assert.match(client,/invalidateSetupStateCache\(escolaId\)/);
