@@ -3,8 +3,6 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { importBelongsToEscola, userHasAccessToEscola } from "../../auth-helpers";
-import { priceResolutionReason } from "@/lib/setupContextualResolution";
-import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { buildPlanLimitError, checkAlunoPlanLimit } from "@/lib/plan/limits";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
 import { recordAuditServer } from "@/lib/audit";
@@ -36,30 +34,12 @@ type FinanceContextResult = {
   pendencias: FinancePendenciaItem[];
 };
 
-const pendenciaCatalogo: Record<FinancePendenciaMotivo, { motivo: string; mensagem: string }> = {
-  turma_nao_encontrada: {
-    motivo: "Turma não encontrada",
-    mensagem: "A turma indicada não está cadastrada ou não foi reconhecida.",
-  },
-  turma_inativa: {
-    motivo: "Turma não ativa",
-    mensagem: "A turma ainda não está ativa. A coordenação precisa aprovar.",
-  },
-  matricula_pendente: {
-    motivo: "Matrícula pendente",
-    mensagem: "A matrícula ainda não foi confirmada para esta turma.",
-  },
-  pricing_ausente: {
-    motivo: "Preço não configurado",
-    mensagem: "Configure a tabela de preços para gerar o financeiro.",
-  },
-};
-
 interface ImportBody {
   importId: string;
   escolaId: string;
   skipMatricula?: boolean;
   stagingRevision?: string;
+  reconcileFinance?: boolean;
   modo?: 'migracao' | 'onboarding';
   dataInicioFinanceiro?: string;
 }
@@ -95,11 +75,26 @@ export async function POST(request: Request) {
 
   const { data: ledger, error: ledgerError } = await (supabase as any).from("import_migrations")
     .select("staging_revision,status").eq("id", importId).eq("escola_id", escolaId).single();
-  if (ledgerError || ledger?.status !== "validado" || !ledger.staging_revision) {
+  if (ledgerError || !ledger?.staging_revision || (body.reconcileFinance !== true && ledger.status !== "validado")) {
     return NextResponse.json({ error: "Valide novamente a planilha antes de importar." }, { status: 409 });
   }
   if (body.stagingRevision !== ledger.staging_revision) {
     return NextResponse.json({ error: "O lote foi alterado. Revise a pré-visualização novamente." }, { status: 409 });
+  }
+
+  if (body.reconcileFinance === true) {
+    const {error:reconcileError}=await (supabase as any).rpc("execute_student_staging",{
+      p_import_id:importId,p_escola_id:escolaId,p_expected_revision:ledger.staging_revision,p_modo:"reconcile_finance",p_data_inicio_financeiro:null,
+    });
+    if(reconcileError)return NextResponse.json({ok:false,error:"Não foi possível actualizar o relatório financeiro deste lote."},
+      {status:reconcileError.code==="42501"?403:reconcileError.code==="40001"||reconcileError.code==="40P01"?409:503});
+    try{
+      const verified=await readFinanceReport({supabase,escolaId,importId,revision:ledger.staging_revision});
+      return NextResponse.json({ok:true,ok_financeiro:verified.pendencias.length===0,estado_diagnostico_financeiro:"verified",
+        resumo:{financeiro_ativo:verified.activeMatriculas,pendencias_financeiras:verified.pendencias.length},
+        pendencias_financeiras:{total:verified.pendencias.length,itens:verified.pendencias}},
+        {headers:{"Cache-Control":"private, no-store"}});
+    }catch{return NextResponse.json({ok:false,ok_financeiro:false,estado_diagnostico_financeiro:"unavailable",error:"Não foi possível confirmar o relatório actualizado."},{status:503});}
   }
 
   // The preflight returns only batch metadata. Student staging rows can be private.
@@ -116,7 +111,6 @@ export async function POST(request: Request) {
     });
   }
   const incoming = preflight.total as number;
-  const anoLetivoFromStaging = preflight.ano_letivo as number;
 
   const limitCheck = await checkAlunoPlanLimit(supabase, escolaId, incoming);
   if (!limitCheck.ok) {
@@ -219,11 +213,11 @@ export async function POST(request: Request) {
   let financeErrorMessage: string | null = null;
   try {
     // This function only reads pricing/enrollment context; financial writes are atomic in SQL.
-    if (result.ok && result.imported > 0 && modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
+    if (result.ok && result.imported > 0 && modoFinal === "migracao") financeResult = await readFinanceReport({
       supabase,
       escolaId,
       importId,
-      anoLetivo: anoLetivoFromStaging,
+      revision: ledger.staging_revision,
       expectedImported: result.imported,
     });
   } catch (financeError) {
@@ -241,41 +235,7 @@ export async function POST(request: Request) {
 
   const pendenciasTotal = pendenciasFinanceiras.length;
   const financeApplicable = result.ok && result.imported > 0 && modoFinal === "migracao";
-  // The canonical import RPC has already committed. Never delete a previous
-  // diagnostic or claim a successful import was rolled back when reporting fails.
-  // Fresh diagnostics are inserted in one statement; existing reports require
-  // explicit domain reconciliation, not destructive replacement.
-  if (financeApplicable && !financeErrorMessage) {
-    try {
-      const { count, error: previousError } = await supabase
-        .from("import_financeiro_pendencias")
-        .select("id", { count: "exact", head: true })
-        .eq("escola_id", escolaId)
-        .eq("import_id", importId);
-      if (previousError || count !== 0) {
-        throw new Error("IMPORT_FINANCE_REPORT_RECONCILIATION_REQUIRED");
-      }
-      if (pendenciasFinanceiras.length > 0) {
-        const pendenciasRows = pendenciasFinanceiras.map((item) => ({
-          escola_id: escolaId,
-          import_id: importId,
-          aluno_id: item.aluno_id,
-          matricula_id: item.matricula_id,
-          turma_id: item.turma_id,
-          motivo: item.motivo,
-          mensagem: item.mensagem,
-          detalhes: { codigo: item.codigo, turma_codigo: item.turma_codigo },
-        }));
-        const { error: insertError } = await supabase
-          .from("import_financeiro_pendencias")
-          .insert(pendenciasRows);
-        if (insertError) throw insertError;
-      }
-    } catch (error) {
-      console.error("[import_financeiro_pendencias] persistence error", { importId, error });
-      financeErrorMessage = "Importação preservada. Não foi possível confirmar o relatório financeiro; reveja o lote existente.";
-    }
-  }
+  // The canonical RPC commits identities and finance report together. No HTTP write.
   const financeState = !financeApplicable ? "not_applicable" : financeErrorMessage ? "unavailable" : "verified";
   const okFinanceiro = financeState === "verified" && pendenciasTotal === 0;
 
@@ -337,145 +297,47 @@ export async function POST(request: Request) {
 
 type SupabaseAdmin = SupabaseClient<Database>;
 
-async function aplicarContextoFinanceiro(params: {
-  supabase: SupabaseAdmin;
-  escolaId: string;
-  importId: string;
-  anoLetivo: number;
-  expectedImported: number;
-}): Promise<FinanceContextResult> {
-  const { supabase, escolaId, importId, anoLetivo, expectedImported } = params;
-
-  // Read the exact batch in bounded pages. A truncated or RLS-filtered
-  // diagnosis is unavailable, not proof that there are no pending items.
-  const alunos: Array<{ id: string; nome: string | null; nome_completo: string | null }> = [];
-  const pageSize = 200;
-  for (let offset = 0; offset < expectedImported; offset += pageSize) {
-    const { data, error, count } = await supabase
-      .from("alunos")
-      .select("id,nome,nome_completo", { count: "exact" })
-      .eq("escola_id", escolaId)
-      .eq("import_id", importId)
-      .order("id")
-      .range(offset, Math.min(offset + pageSize, expectedImported) - 1);
-    if (error) throw error;
-    if (count !== expectedImported || !data?.length) {
-      throw new Error("IMPORT_FINANCE_BATCH_INCOMPLETE");
-    }
-    alunos.push(...data);
-  }
-  const alunoIds = alunos.map((a) => a.id);
-  if (alunoIds.length !== expectedImported || new Set(alunoIds).size !== expectedImported) {
-    throw new Error("IMPORT_FINANCE_BATCH_INCOMPLETE");
-  }
-
-  // Bound the URL length as well as the number of rows per request.
-  const matriculas: any[] = [];
-  for (let offset = 0; offset < alunoIds.length; offset += 100) {
-    const { data, error, count } = await supabase
-      .from("matriculas")
-      .select(
-        "id, aluno_id, turma_id, ano_letivo, status, ativo, turmas(id, curso_id, classe_id, status_validacao, turma_codigo, nome), alunos(nome, nome_completo)",
-        { count: "exact" }
-      )
-      .eq("escola_id", escolaId)
-      .in("aluno_id", alunoIds.slice(offset, offset + 100))
-      .eq("ano_letivo", anoLetivo);
-    if (error) throw error;
-    if (!data || count !== data.length) throw new Error("IMPORT_FINANCE_ENROLLMENTS_INCOMPLETE");
-    matriculas.push(...data);
-  }
-
-  const pricingCache = new Map<string, { valorMatricula: number; valorMensalidade: number; diaVencimento: number | null } | null>();
-  const resolvePricing = async (cursoId?: string | null, classeId?: string | null) => {
-    const key = `${cursoId || "null"}:${classeId || "null"}`;
-    if (pricingCache.has(key)) return pricingCache.get(key);
-    const { tabela } = await resolveTabelaPreco(supabase as any, {
-      escolaId,
-      anoLetivo,
-      cursoId: cursoId || undefined,
-      classeId: classeId || undefined,
-      allowMensalidadeFallback: true,
-    });
-    // Reuse the existing pricing readiness predicate: a row alone is not proof.
-    const parsed = tabela && priceResolutionReason({...tabela,propina_zero_confirmada:tabela.propina_zero_confirmada===true})===null
-      ? {
-          valorMatricula: Number(tabela.valor_matricula || 0),
-          valorMensalidade: Number(tabela.valor_mensalidade || 0),
-          diaVencimento: (tabela.dia_vencimento as any) ?? null,
-        }
-      : null;
-    pricingCache.set(key, parsed);
-    return parsed;
+async function readFinanceReport(params:{supabase: SupabaseAdmin;escolaId:string;importId:string;revision:string;expectedImported?:number}):Promise<FinanceContextResult>{
+  const {supabase,escolaId,importId,revision,expectedImported}=params;
+  const getMarker=async()=>{
+    const {data,error}=await (supabase as any).from("import_migrations").select("finance_report,imported_rows,staging_revision,processed_at")
+      .eq("id",importId).eq("escola_id",escolaId).single();
+    const r=data?.finance_report;
+    if(error||!data?.processed_at||data.staging_revision!==revision||!r||r.revision!==revision||typeof r.version!=="string"||
+      !Number.isSafeInteger(r.imported)||r.imported<1||r.imported!==data.imported_rows||
+      (expectedImported!==undefined&&r.imported!==expectedImported)||!Number.isSafeInteger(r.active)||r.active<0||
+      !Number.isSafeInteger(r.pending)||r.pending<0||r.active+r.pending!==r.imported)throw new Error("IMPORT_FINANCE_REPORT_UNAVAILABLE");
+    return r as {version:string;active:number;pending:number;imported:number};
   };
-
-  const pendencias: FinancePendenciaItem[] = [];
-
-  const matriculasValidas: Array<{ id: string; aluno_id: string; turma_id: string | null; pricing: { valorMatricula: number; valorMensalidade: number; diaVencimento: number | null } }>
-    = [];
-
-  const pushPendencia = (
-    m: any,
-    turma: any,
-    motivo: FinancePendenciaMotivo
-  ) => {
-    const catalogo = pendenciaCatalogo[motivo];
-    const alunoNome = (m?.alunos?.nome_completo ?? m?.alunos?.nome ?? null) as string | null;
-    const turmaCodigo = (turma?.turma_codigo ?? turma?.nome ?? null) as string | null;
-    pendencias.push({
-      codigo: motivo,
-      motivo: catalogo.motivo,
-      mensagem: catalogo.mensagem,
-      aluno_id: m?.aluno_id ?? null,
-      aluno_nome: alunoNome,
-      matricula_id: m?.id ?? null,
-      turma_id: m?.turma_id ?? null,
-      turma_codigo: turmaCodigo,
-    });
-  };
-
-  const matriculatedIds = new Set(matriculas.map((m) => m.aluno_id));
-  for (const aluno of alunos) {
-    if (!matriculatedIds.has(aluno.id)) {
-      pushPendencia({ aluno_id: aluno.id, alunos: aluno }, null, "matricula_pendente");
+  const marker=await getMarker();
+  const pendencias:FinancePendenciaItem[]=[];
+  const ids=new Set<string>();
+  const alunos=new Map<string,string|null>();
+  for(let offset=0;offset<Math.max(1,marker.pending);offset+=200){
+    const {data,error,count}=await supabase.from("import_financeiro_pendencias")
+      .select("id,aluno_id,matricula_id,turma_id,motivo,mensagem,detalhes",{count:"exact"})
+      .eq("escola_id",escolaId).eq("import_id",importId).eq("resolvido",false).order("id").range(offset,offset+199);
+    if(error||count!==marker.pending||!data)throw new Error("IMPORT_FINANCE_REPORT_INCOMPLETE");
+    for(const row of data){
+      const details=row.detalhes as {codigo?:FinancePendenciaMotivo;turma_codigo?:string|null}|null;
+      if(ids.has(row.id)||!row.aluno_id||!details?.codigo||
+        !["turma_nao_encontrada","turma_inativa","matricula_pendente","pricing_ausente"].includes(details.codigo))throw new Error("IMPORT_FINANCE_REPORT_INCOMPLETE");
+      ids.add(row.id);alunos.set(row.aluno_id,null);
+      pendencias.push({codigo:details.codigo,motivo:row.motivo,mensagem:row.mensagem,aluno_id:row.aluno_id,aluno_nome:null,
+        matricula_id:row.matricula_id,turma_id:row.turma_id,turma_codigo:details.turma_codigo??null});
     }
   }
-  for (const m of matriculas) {
-    const turma = (m as any).turmas as any;
-    if (!turma) {
-      pushPendencia(m, null, "turma_nao_encontrada");
-      continue;
-    }
-    if (turma.status_validacao !== "ativo") {
-      pushPendencia(m, turma, "turma_inativa");
-      continue;
-    }
-    const statusMatricula = String((m as any).status || "").toLowerCase();
-    const matriculaAtiva = (m as any).ativo === true;
-    if (!matriculaAtiva || (statusMatricula && !["ativo", "ativa"].includes(statusMatricula))) {
-      pushPendencia(m, turma, "matricula_pendente");
-      continue;
-    }
-
-    const pricing = await resolvePricing(turma.curso_id, turma.classe_id);
-    if (!pricing) {
-      pushPendencia(m, turma, "pricing_ausente");
-      continue;
-    }
-
-    matriculasValidas.push({
-      id: (m as any).id,
-      aluno_id: (m as any).aluno_id,
-      turma_id: (m as any).turma_id,
-      pricing,
-    });
+  const alunoIds=[...alunos.keys()];
+  if(pendencias.length!==marker.pending||alunoIds.length!==marker.pending)throw new Error("IMPORT_FINANCE_REPORT_INCOMPLETE");
+  for(let i=0;i<alunoIds.length;i+=100){
+    const chunk=alunoIds.slice(i,i+100);
+    const {data,error}=await supabase.from("alunos").select("id,nome,nome_completo").eq("escola_id",escolaId).in("id",chunk);
+    if(error||data?.length!==chunk.length)throw new Error("IMPORT_FINANCE_REPORT_INCOMPLETE");
+    for(const aluno of data)alunos.set(aluno.id,aluno.nome_completo??aluno.nome);
   }
-
-  // Importing identities is not proof of payment or entitlement to an exemption.
-  // The canonical financial reconciliation and scholarship RPCs own these writes.
-  const activeMatriculasCount = matriculasValidas.length;
-
-  return { activeMatriculas: activeMatriculasCount, pendencias };
+  for(const item of pendencias)item.aluno_nome=alunos.get(item.aluno_id!)??null;
+  if((await getMarker()).version!==marker.version)throw new Error("IMPORT_FINANCE_REPORT_CHANGED");
+  return {activeMatriculas:marker.active,pendencias};
 }
 
 async function notificarRascunhosESucesso(params: {
