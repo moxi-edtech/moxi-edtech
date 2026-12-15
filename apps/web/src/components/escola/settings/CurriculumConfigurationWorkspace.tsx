@@ -14,7 +14,6 @@ import {
   Search,
   Pencil,
   Trash2,
-  UserRound,
   Wand2,
 } from "lucide-react";
 import { ModalShell as SharedModalShell } from "@/components/ui/ModalShell";
@@ -156,7 +155,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
   const [authRequired, setAuthRequired] = useState(false);
   const [impact, setImpact] = useState<ImpactData>({});
   const [setupReadiness, setSetupReadiness] = useState<SetupReadiness | null>(null);
-  const [assigningTeachers, setAssigningTeachers] = useState(false);
   const [cursos, setCursos] = useState<Curso[]>([]);
   const [courseSearch, setCourseSearch] = useState("");
   const [disciplineSearch, setDisciplineSearch] = useState("");
@@ -1010,35 +1008,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     }
   };
 
-  const handleAutoAssignTeachers = async () => {
-    if (academicOnly || !escolaParam || assigningTeachers) return;
-    const confirmed = await confirm({
-      title: "Atribuir professores automaticamente?",
-      message: "O KLASSE vai usar especialidade e disponibilidade para preencher as disciplinas sem professor. Revise o resultado antes de publicar horários.",
-      confirmLabel: "Atribuir professores",
-    });
-    if (!confirmed) return;
-
-    setAssigningTeachers(true);
-    try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/setup/auto-resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "teachers" }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Não foi possível atribuir professores.");
-      }
-      success("Atribuição concluída", json?.message || "Professores vinculados. Revise as pendências restantes.");
-      await loadData();
-    } catch (err) {
-      error(err instanceof Error ? err.message : "Não foi possível atribuir professores.");
-    } finally {
-      setAssigningTeachers(false);
-    }
-  };
-
   const visibleDisciplines = useMemo(()=> (ctx?.disciplinas ?? []).filter(d=>d.class_ids?.includes(disciplineClassId ?? "")),[ctx?.disciplinas,disciplineClassId]);
   const disciplineClassOptions = useMemo(()=> (ctx?.classesBase ?? []).filter(c=>c.id===disciplineClassId),[ctx?.classesBase,disciplineClassId]);
   const totalGeneratePreview = generateRows
@@ -1292,24 +1261,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 ))}
               </div>
             )}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3 py-3">
-              <div className="flex items-start gap-2">
-                <UserRound className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                <div>
-                  <p className="text-xs font-semibold text-foreground">Professores sem atribuição?</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Preencher por especialidade e disponibilidade; o horário continua em revisão.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleAutoAssignTeachers}
-                disabled={assigningTeachers}
-                className="inline-flex items-center gap-2 rounded-lg bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
-              >
-                {assigningTeachers && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                {assigningTeachers ? "Atribuindo..." : "Atribuir automaticamente"}
-              </button>
-            </div>
           </details>
         )}
 
@@ -1344,20 +1295,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
               <p className="font-semibold text-foreground">Próximo passo</p>
               <p className="mt-1">A revisão atual será mantida. Ao concluir a correção, volte a esta tela para atualizar o estado e continuar.</p>
             </div>
-            {(activeReadinessBlocker.code === "TEAM_TEACHERS_MISSING" || activeReadinessBlocker.code === "TEAM_TEACHER_CONSISTENCY") && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setActiveReadinessBlocker(null);
-                  await handleAutoAssignTeachers();
-                }}
-                disabled={assigningTeachers}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                <UserRound className="h-4 w-4" />
-                {assigningTeachers ? "A atribuir professores..." : "Tentar atribuição automática"}
-              </button>
-            )}
             {(activeReadinessBlocker.code === "ACADEMIC_CURRICULUM_UNPUBLISHED" || activeReadinessBlocker.code === "ACADEMIC_TURMAS_INVALID") && selectedCursoId && (
               <button
                 type="button"

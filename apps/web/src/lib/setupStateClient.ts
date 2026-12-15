@@ -9,7 +9,7 @@ export { setupProgressFromBadges } from "@/lib/setupStateContract";
 
 export type OperationalBlockerAction =
   | { kind: "link"; label: string; href: string }
-  | { kind: "auto"; label: string; action: "teachers" | "horarios" };
+  | { kind: "auto"; label: string; action: "horarios" };
 
 export type SetupStateResponse = {
   ok: boolean;
@@ -158,7 +158,9 @@ export function getOperationalBlockerAction(
       return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
     case "TEAM_TEACHER_CONSISTENCY":
     case "TEACHER_ASSIGNMENT_INCONSISTENCY":
-      return { kind: "auto", label: "Auto-atribuir professores", action: "teachers" };
+      // Atribuição de professores é sempre manual: nunca gerar atribuições
+      // automaticamente a partir de uma pendência.
+      return { kind: "link", label: "Gerir professores", href: portalHref("/admin/professores") };
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
@@ -201,6 +203,6 @@ export function getOperationalBlockerLink(escolaParam: string | null | undefined
   const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
   if (action?.kind === "link") return action;
   if (action?.kind !== "auto") return null;
-  const path = action.action === "teachers" ? "/admin/professores" : blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
-  return { kind: "link" as const, label: action.action === "teachers" ? "Gerir professores" : "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
+  const path = blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
+  return { kind: "link" as const, label: "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
 }

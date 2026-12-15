@@ -42,7 +42,7 @@ test("teacher resolver shares the registration and canonical assignment componen
  assert.match(page,/<TeacherRegistrationForm/);
  assert.match(resolver,/<TurmaAtribuirProfessoresModal embedded/);
  assert.match(resolver,/t.conflicts===0/);
- assert.doesNotMatch(resolver,/auto-resolve|localStorage|service_role/);
+ assert.doesNotMatch(resolver,/auto-resolve|TeacherAssignmentProposals|Gerar propostas|localStorage|service_role/);
  assert.doesNotMatch(registration,/localStorage|1990-01-01/);
  assert.match(registration,/submitting.current/);
 });
