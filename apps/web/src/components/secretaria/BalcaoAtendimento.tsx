@@ -1500,7 +1500,8 @@ function Catalogo({
             {rematriculaState === "PRICE_NOT_CONFIGURED" ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                 <p className="text-sm font-bold text-amber-950">Taxa por configurar</p>
-                <p className="mt-1 text-xs text-amber-800">Defina o valor para a classe de destino.</p>
+                <p className="mt-1 text-xs text-amber-800">O responsável financeiro deve confirmar o serviço e a taxa efectiva da classe no ano de destino{rematriculaContextYear ? ` (${rematriculaContextYear.label})` : ""}. Não altere o preço da matrícula de origem.</p>
+                <button type="button" onClick={()=>void onRefreshRematricula()} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground"><RefreshCw size={16}/> Verificar novamente</button>
               </div>
             ) : null}
 

@@ -90,3 +90,12 @@ P0: verificar acesso efectivo e capacidade dos destinos para as 28 associações
 ## 5. Evidência e limites
 
 Universo de 36 códigos comparado programaticamente com o registry e com as linhas desta matriz (sem duplicados/omissões). 33 famílias adicionais observadas em código; não somar com os 36 para produzir percentagem global: há sobreposição de causas e granularidades diferentes. Outros módulos/estados ainda requerem inventário de escritores, flags activas, dados sintéticos e RLS efectiva; em particular KLASSE ID composto, bolsas/serviços por política, avaliações por instrumento, ciclos/exames completos, fiscal e comunicação. Nenhuma consulta a dados pessoais, alteração SQL, instalação, produção ou mudança de lógica de negócio nesta entrega. Não confundir inventário estático com fecho S8.
+
+## 6. Primeira implementação de fecho das lacunas
+
+- Todos os 36 códigos emitidos pelo SQL auditado têm disposição explícita: 28 associações a resolvedor, seis workspaces/dependência e duas informações de plataforma. O consumidor usa o registry existente; códigos desconhecidos não abrem um escritor. Ano inexistente remete ao setup/lifecycle, turmas pós-onboarding à gestão de turmas, sem reabrir o wizard.
+- Host: finding presente sem contagem válida ou snapshot indisponível não é declarado resolvido. Testes de regressão da matriz e do estado indisponível.
+- Fiscal: leitura incompleta falha explicitamente em vez de devolver zero em métricas. Nenhuma mudança de RLS ou acesso.
+- Importação: conservar códigos originais e separar responsabilidade por turma, matrícula e preço; resultado é histórico da execução, não estado actual. Falha de contexto financeiro não pode aparecer como zero pendências confirmadas. Reconciliação persistida por entidade ainda requer homologação e contrato de leitura.
+- Balcão: no estado PRICE_NOT_CONFIGURED vindo do leitor existente, indicar o ano de destino e permitir nova verificação do mesmo estado, sem alterar preço de origem nem disparar cobrança. Não promover a sugestão a bloqueio global nem assumir autoridade de edição financeira na Secretaria.
+- Não há nova central, tabela, escritor ou polling. As alterações não provam ainda permissão efectiva dos destinos, nem ligação de todos os fluxos transaccionais. Pendente: validar rotas do ano de destino, compatibilidade de leitores, reconciliação persistida de importação, filas/acessos, JWT real, visual e CI.

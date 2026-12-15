@@ -20,7 +20,7 @@ import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { CONFIG_MODULES, configModulePath } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIcons";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
-import { contextualExpectedCount, contextualResolutionPolicy, type ResolutionKind } from "@/lib/setupContextualResolution";
+import { contextualExpectedCount, contextualResolutionPolicy, setupFindingDisposition, setupFindingFallback, type ResolutionKind } from "@/lib/setupContextualResolution";
 import { ContextualResolution } from "./ContextualResolution";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
@@ -104,13 +104,15 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
-    const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
+    const disposition=setupFindingDisposition(blocker.code);
+    const fallback=setupFindingFallback(blocker.code,state??undefined);
+    const action = fallback ? {href:href(fallback.path),label:fallback.label} : getOperationalBlockerLink(escolaParam, blocker, pathname);
     const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
     const policy = owner === "escola" ? contextualResolutionPolicy(blocker.code) : null;
     const candidate = policy?.kind ?? null;
-    const kind = readOnly ? null : (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
+    const kind = readOnly || fallback ? null : (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
     const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
     return (
@@ -119,10 +121,11 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
           <p className="text-sm font-semibold text-foreground">{blocker.title || "Tarefa por rever"}</p>
           {blocker.detail && <p className="mt-1 text-sm text-muted-foreground">{blocker.detail}</p>}
           {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
+          {disposition.owner==="unverified" && <p className="mt-1 text-xs text-muted-foreground">Pendência por verificar</p>}
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
           ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
-          : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
+          : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{action?.label ?? "Consultar"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
   };

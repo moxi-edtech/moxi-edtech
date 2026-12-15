@@ -1,5 +1,6 @@
 "use client";
 
+import { setupFindingDisposition } from "./setupContextualResolution";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
 import type { SetupBadges, OperationalReadiness, SetupBlocker } from "@/lib/setupStateContract";
@@ -139,6 +140,10 @@ export function getOperationalBlockerAction(
   if (!blocker || !escolaParam) return null;
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
 
+  const disposition=setupFindingDisposition(blocker.code);
+  if(disposition.mode==="information")return null;
+  if(disposition.mode==="workspace" || disposition.mode==="dependency")return {kind:"link",label:disposition.label,href:portalHref(disposition.path)};
+
   if (blocker.fix_cta?.href) {
     return {
       kind: "link",
@@ -148,36 +153,23 @@ export function getOperationalBlockerAction(
   }
 
   switch (blocker.code) {
-    case "TEAM_ADMIN_MISSING":
-      return { kind: "link", label: "Gerir funcionários", href: portalHref("/admin/funcionarios") };
     case "TEAM_TEACHERS_MISSING":
       return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
     case "TEAM_TEACHER_CONSISTENCY":
     case "TEACHER_ASSIGNMENT_INCONSISTENCY":
-    case "PORTAL_PROFESSOR_BLOCKED":
       return { kind: "auto", label: "Auto-atribuir professores", action: "teachers" };
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_START_PENDING":
-    case "FINANCE_ZERO_PRICE_REVIEW":
+    case "FINANCE_START_PENDING": return {kind:"link",label:"Configurar início financeiro",href:portalHref("/financeiro/tabelas-mensalidade?pendencia=inicio")};
+    case "FINANCE_ZERO_PRICE_REVIEW": return {kind:"link",label:"Confirmar gratuidade",href:portalHref("/financeiro/tabelas-mensalidade?pendencia=gratuidade")};
+
     case "FINANCE_PRICING_MISSING":
       return { kind: "link", label: "Configurar taxas e propinas", href: portalHref("/financeiro/tabelas-mensalidade") };
     case "FINANCE_IBAN_MISSING":
       return { kind: "link", label: "Configurar dados bancários", href: portalHref("/admin/configuracoes/identidade") };
-    case "FINANCE_CONFIG_MISSING":
-      return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
-    case "PORTAL_ALUNO_DISABLED":
-    case "SCHOOL_STATUS_BLOCKED":
-      return null; // School-wide enablement remains a platform-admin action.
     case "ONBOARDING_NOT_FINISHED":
       return { kind: "link", label: "Concluir configuração", href: portalHref("/admin/configuracoes?setup=wizard") };
-    case "STUDENTS_MISSING":
-      return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
-    case "ACADEMIC_COURSES_MISSING":
-      return { kind: "link", label: "Gerir oferta formativa", href: portalHref("/admin/configuracoes/estrutura") };
-    case "ACADEMIC_ROOMS_REVIEW":
-      return { kind: "link", label: "Conferir turmas e salas", href: portalHref("/admin/turmas") };
     case "ACADEMIC_OFFER_CURRICULUM_MISSING":
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
@@ -192,6 +184,7 @@ export function getOperationalBlockerAction(
     case "PERIODOS_OVERLAP":
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
+    case "ACADEMIC_MED_PROFILE_MISSING":
     case "ACADEMIC_PERIODS_INVALID":
       return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
     case "NO_AVALIACAO_MODEL":

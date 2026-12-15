@@ -230,7 +230,8 @@ export async function POST(request: Request) {
   }
 
   const pendenciasFinanceiras = financeResult.pendencias ?? [];
-  const pendenciasVisiveis = pendenciasFinanceiras.map(({ codigo, ...rest }) => rest);
+  // Preserve stable domain codes in the result; do not infer routing from translated labels.
+  const pendenciasVisiveis = pendenciasFinanceiras;
   const pendenciasPorMotivo = pendenciasFinanceiras.reduce<Record<string, number>>((acc, item) => {
     acc[item.motivo] = (acc[item.motivo] ?? 0) + 1;
     return acc;
@@ -241,7 +242,9 @@ export async function POST(request: Request) {
 
   const mensagemResumo = result.errors > 0
     ? `Importação concluída com bloqueios: ${result.imported} importados, ${result.errors} com erros.`
-    : pendenciasTotal > 0
+    : financeErrorMessage
+      ? `Importação concluída: ${result.imported} importados. Estado financeiro por verificar.`
+      : pendenciasTotal > 0
       ? `Importação concluída: ${result.imported} importados, ${pendenciasTotal} com pendências financeiras.`
       : `Importação concluída: ${result.imported} importados sem pendências financeiras.`;
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feeConfigurationReviews } from "../../src/lib/setupStateContract";
-import { ambientResolutionCandidate, authorizedContextualTarget, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
+import { ambientResolutionCandidate, authorizedContextualTarget, contextualFindingPresent, setupFindingDisposition, setupFindingFallback, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
@@ -117,4 +117,24 @@ test("ambient only surfaces real, relevant active-year findings on pilot landing
  assert.equal(ambientResolutionCandidate({...state,ano_letivo_ativo:false},path),null);
  assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path),null);
  assert.equal(ambientResolutionCandidate({...state,operational_readiness:{...state.operational_readiness,blockers:[]},blockers:state.operational_readiness.blockers},path),null);
+});
+
+test("every emitted institutional finding has an explicit presentation disposition",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql",import.meta.url),"utf8");
+ const codes=[...new Set([...sql.matchAll(/'code'\s*,\s*'([A-Z][A-Z_0-9]+)'/g)].map(x=>x[1]))];
+ assert.equal(codes.length,36);
+ for(const code of codes)assert.notEqual(setupFindingDisposition(code).owner,"unverified",code);
+ for(const code of ["SCHOOL_STATUS_BLOCKED","PORTAL_ALUNO_DISABLED"])assert.equal(setupFindingDisposition(code).mode,"information");
+ assert.equal(setupFindingDisposition("UNKNOWN").owner,"unverified");
+ assert.equal(setupFindingDisposition("PORTAL_PROFESSOR_BLOCKED").mode,"dependency");
+ assert.equal(setupFindingFallback("ACADEMIC_YEAR_MISSING",{ano_letivo_id:null,onboarding_finalizado:false})?.path,"/admin/configuracoes?setup=wizard");
+ assert.equal(setupFindingFallback("ACADEMIC_TURMAS_INVALID",{ano_letivo_id:"year",ano_letivo_ativo:true,onboarding_finalizado:true})?.path,"/admin/turmas");
+ assert.equal(setupFindingFallback("ACADEMIC_TURMAS_INVALID",{ano_letivo_id:"year",ano_letivo_ativo:false,onboarding_finalizado:true}),null);
+});
+test("a present but unresolvable price finding is not resolved",()=>{
+ const state={escola_id:"school",actor_id:"actor",ano_letivo_id:"year",ano_letivo_ativo:true,ano_letivo:2026,operational_readiness:{ok:true,ano_letivo:2026,blockers:[{code:"FINANCE_PRICING_MISSING",title:"Propinas"}],metrics:{ofertas_sem_preco:0},resolution:{session_id:"year",active:true,prices:[]}}};
+ assert.equal(authorizedContextualTarget(state,["FINANCE_PRICING_MISSING"]),null);
+ assert.equal(contextualFindingPresent(state,["FINANCE_PRICING_MISSING"]),true);
+ assert.equal(authorizedContextualTarget({...state,operational_readiness_unavailable:true},["FINANCE_PRICING_MISSING"]),null);
 });

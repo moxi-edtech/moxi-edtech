@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AmbientOperationalAssist } from "./AmbientOperationalAssist";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch } from "@/lib/setupStateClient";
-import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution } from "@/lib/setupContextualResolution";
+import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent } from "@/lib/setupContextualResolution";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar configuração…</p> });
 type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[]) => boolean };
@@ -69,7 +69,7 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
         setPhase("unavailable");return;
       }
       const next=authorizedContextualTarget(result.data,request.codes);
-      setTarget(next);setPhase(next?"ready":"resolved");
+      setTarget(next);setPhase(next?"ready":contextualFindingPresent(result.data,request.codes)?"unavailable":"resolved");
     }).catch(()=>{if(current)setPhase("unavailable");});
     return()=>{current=false;};
   },[request,attempt]);

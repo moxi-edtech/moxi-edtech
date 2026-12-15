@@ -70,6 +70,38 @@ export function contextualResolutionPolicy(code?: string) {
   return kind ? {kind, ...DOMAIN_PRESENTATION[kind]} : null;
 }
 
+/** Explicit dispositions for findings that do not need another mutation form.
+ * This is the existing presentation registry, not a task store or an ACL. */
+export function setupFindingDisposition(code?: string) {
+  switch(code) {
+    case "SCHOOL_STATUS_BLOCKED":
+    case "PORTAL_ALUNO_DISABLED": return {mode:"information",owner:"klasse",label:"Responsabilidade da equipa KLASSE"} as const;
+    case "ACADEMIC_COURSES_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/configuracoes/estrutura",label:"Gerir oferta formativa"} as const;
+    case "FINANCE_CONFIG_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/configuracoes/financeiro",label:"Configurar regras de cobrança"} as const;
+    case "TEAM_ADMIN_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/funcionarios",label:"Gerir funcionários"} as const;
+    case "PORTAL_PROFESSOR_BLOCKED": return {mode:"dependency",owner:"escola",path:"/admin/professores",label:"Gerir professores"} as const;
+    case "STUDENTS_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/migracao",label:"Importar alunos"} as const;
+    case "ACADEMIC_ROOMS_REVIEW": return {mode:"workspace",owner:"escola",path:"/admin/turmas",label:"Conferir turmas e salas"} as const;
+    default: {
+      const policy=contextualResolutionPolicy(code);
+      return policy ? {mode:"contextual",owner:"escola",policy} as const : {mode:"information",owner:"unverified",label:"Pendência por verificar"} as const;
+    }
+  }
+}
+
+/** Only routes already owned by the domain. Never send a missing-year finding
+ * to a resolver which requires a year or open the onboarding wizard after setup. */
+export function setupFindingFallback(code: string | undefined, state: SetupStateResponse["data"]) {
+  if (!state || (state.ano_letivo_id && state.ano_letivo_ativo !== true)) return null;
+  if ((code==="ACADEMIC_YEAR_MISSING" || code==="NO_ACTIVE_ANO_LETIVO" || code==="CONFIGURE_ANO_LETIVO") && state.ano_letivo_id==null) {
+    return state.onboarding_finalizado
+      ? {path:"/admin/operacoes-academicas",label:"Gerir ano lectivo"}
+      : {path:"/admin/configuracoes?setup=wizard",label:"Configurar ano lectivo"};
+  }
+  if(state.onboarding_finalizado && ["NO_TURMAS","TURMAS_MISSING_DISCIPLINAS","ACADEMIC_TURMAS_INVALID"].includes(code??"")) return {path:"/admin/turmas",label:"Gerir turmas"};
+  return null;
+}
+
 export type FeeResolutionPolicy = ResolutionPolicy & (
   | {presentation:"inline"; renderer:"service-price"; expectedValue:number|null}
   | {presentation:"workspace"; renderer:"existing-workspace"}
@@ -121,7 +153,7 @@ export function contextualExpectedCount(state: SetupStateResponse["data"], code?
 
 export function contextualSnapshotIsActive(state: SetupStateResponse["data"]): boolean {
   const readiness = state?.operational_readiness;
-  return !!state?.escola_id && state.ano_letivo_ativo === true && !!state.ano_letivo_id &&
+  return !!state?.escola_id && !state.operational_readiness_unavailable && state.ano_letivo_ativo === true && !!state.ano_letivo_id &&
     readiness?.ok === true && readiness.ano_letivo === state.ano_letivo &&
     readiness.resolution?.session_id === state.ano_letivo_id && readiness.resolution.active === true;
 }
@@ -136,12 +168,19 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
     const blocker = findings.find(b=>b.code===code);
     const policy = contextualResolutionPolicy(code);
     if (!blocker || setupBlockerOwner(blocker)!=="escola" || !policy || (policy.kind==="academic" && state.onboarding_finalizado)) continue;
+    const count=contextualExpectedCount(state,code);
+    if ((policy.kind==="prices" || policy.kind==="financial-start") && (typeof count!=="number" || !Number.isSafeInteger(count) || count<=0)) continue;
     return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
   }
   return null;
 }
 
 /** Presentation of actual readiness findings, never an independent diagnosis. */
+export function contextualFindingPresent(state: SetupStateResponse["data"], codes:readonly string[]):boolean {
+  const f=schoolStatusFindings(state?.badges,state?.blockers,state?.operational_readiness);
+  return [...f.pending,...f.advisory,...f.academic].some(b=>!!b.code&&codes.includes(b.code));
+}
+
 export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string) {
   const context = deriveOperationalAssistContext(pathname);
   if (!context || !contextualSnapshotIsActive(state) || state?.operational_readiness_unavailable) return null;
