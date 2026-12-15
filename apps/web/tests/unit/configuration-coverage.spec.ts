@@ -15,7 +15,9 @@ import {
 } from "../../src/lib/config/financeiroPolicyPreview";
 import { KNOWN_SETUP_FINDING_CODES } from "../../src/lib/setupContextualResolution";
 
-const webRoot = join(process.cwd());
+const webRoot = [process.cwd(), join(process.cwd(), "apps/web")].find((candidate) =>
+  existsSync(join(candidate, "src/app/escola")),
+) ?? process.cwd();
 const appEscola = join(webRoot, "src/app/escola/[id]");
 
 function configuracoesSlugs(): string[] {

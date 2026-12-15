@@ -66,6 +66,7 @@ export default function FinanceiroConfiguracoesPage() {
   const [tab, setTab] = useState<"cobranca" | "descontos" | "atrasos">("cobranca");
   const [familyModal, setFamilyModal] = useState(false);
   const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
+  const [policyConfirmedSignature, setPolicyConfirmedSignature] = useState<string | null>(null);
   const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(config);
   const valid = [config.multa_atraso_percent, config.juros_diarios_percent, config.desconto_familiar_2_filhos, config.desconto_familiar_3_filhos].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
   const policyChanges = saved ? financeiroPolicyChanges(saved, config) : [];
@@ -93,7 +94,6 @@ export default function FinanceiroConfiguracoesPage() {
   const [selectedSiblings, setSelectedSiblings] = useState<string[]>([]);
   const [familySaving, setFamilySaving] = useState(false);
   const [familyFeedback, setFamilyFeedback] = useState<string | null>(null);
-  const [policyConfirmedSignature, setPolicyConfirmedSignature] = useState<string | null>(null);
 
   const loadFamilyGroups = async (signal?: AbortSignal) => {
     if (!escolaParam) return;
