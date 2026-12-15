@@ -103,7 +103,7 @@ export function setupFindingFallback(code: string | undefined, state: SetupState
 }
 
 export type FeeResolutionPolicy = ResolutionPolicy & (
-  | {presentation:"inline"; renderer:"service-price"; expectedValue:number|null}
+  | {presentation:"popover"; renderer:"service-price"; expectedValue:number|null}
   | {presentation:"workspace"; renderer:"existing-workspace"}
 );
 
@@ -114,7 +114,7 @@ export type FeeResolutionPolicy = ResolutionPolicy & (
 export function feeResolutionPolicy(review: FeeConfigurationReview, facts: OperationalFeeConfiguration | null, canInline: boolean): FeeResolutionPolicy {
   const service = facts?.servico_rematricula;
   if (review.code==="rematricula-catalogo" && canInline && service && (service.valor_base===null || service.valor_base===0)) {
-    return {presentation:"inline",renderer:"service-price",expectedValue:service.valor_base,risk:"medium",confirmation:"explicit-submit",actionLabel:"Insira o valor"};
+    return {presentation:"popover",renderer:"service-price",expectedValue:service.valor_base,risk:"medium",confirmation:"explicit-submit",actionLabel:"Insira o valor"};
   }
   return {presentation:"workspace",renderer:"existing-workspace",risk:"high",confirmation:"domain",actionLabel:review.actionLabel};
 }
@@ -209,3 +209,17 @@ export function ambientResolutionCandidate(state: SetupStateResponse["data"], pa
   }
   return null;
 }
+
+/** Who a pending finding can be handed to, by resolver kind. The server
+ * re-derives this from the code; the client never chooses recipients. */
+export type AssistAssignmentTarget = "financeiro" | "secretaria" | "direcao";
+export function assistAssignmentTarget(code?: string): AssistAssignmentTarget | null {
+  const kind = contextualResolution(code);
+  if (!kind) return null;
+  if (kind === "prices" || kind === "financial-start" || kind === "banking") return "financeiro";
+  if (kind === "teachers" || kind === "academic" || kind === "council-minutes") return "secretaria";
+  return "direcao";
+}
+export const ASSIST_ASSIGNMENT_LABELS: Record<AssistAssignmentTarget, string> = {
+  financeiro: "Financeiro", secretaria: "Secretaria", direcao: "Direção",
+};
