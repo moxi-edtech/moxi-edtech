@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore,type MutableRefObject } from "react";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
@@ -31,19 +31,20 @@ const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.id !== "sistema"
 export function SistemaStatusContent({ embedded = false, closeGuardRef }: { embedded?: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const params = useParams() as { id?: string };
   const pathname = usePathname();
+  const sessionId = useSearchParams()?.get("ano_letivo_id") ?? null;
   const authEpoch = useSyncExternalStore(subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch, () => 0);
   const escolaParam = params?.id && params.id !== "null" ? params.id : null;
-  return escolaParam ? <SchoolStatus key={escolaParam+":"+authEpoch} escolaParam={escolaParam} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} /> : <SchoolStatusFromContext key={authEpoch} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
+  return escolaParam ? <SchoolStatus key={JSON.stringify([escolaParam,authEpoch,sessionId])} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} /> : <SchoolStatusFromContext key={JSON.stringify([authEpoch,sessionId])} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
 }
 
-function SchoolStatusFromContext({ pathname, embedded, closeGuardRef }: { pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+function SchoolStatusFromContext({ pathname, embedded, closeGuardRef, sessionId }: { sessionId: string | null; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const { escolaSlug, escolaId } = useEscolaId();
   const escolaParam = escolaSlug ?? escolaId;
   if (!escolaParam) return <p className="text-sm text-muted-foreground">A identificar a escola...</p>;
-  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
+  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} sessionId={sessionId} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
 }
 
-function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuard }: { escolaParam: string; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRef:outerGuard }: { escolaParam: string; sessionId: string | null; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"auth" | "load" | null>(null);
@@ -61,7 +62,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
     setState(null);
     async function load() {
       try {
-        const result = await fetchSetupState(escolaParam);
+        const result = await fetchSetupState(escolaParam, sessionId);
         if (!active) return;
         if (!result.ok || !result.data) {
           setError(result.error === "UNAUTHORIZED" ? "auth" : "load");
@@ -76,7 +77,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
     }
     void load();
     return () => { active = false; };
-  }, [escolaParam, revision]);
+  }, [escolaParam, sessionId, revision]);
 
   function refresh() {
     invalidateSetupStateCache(escolaParam);
@@ -92,6 +93,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
   function completeContextual() { setContextual(null); refresh(); }
 
   const readiness = state?.operational_readiness;
+  const readOnly = state?.ano_letivo_id != null && state.ano_letivo_ativo !== true;
   const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
@@ -105,7 +107,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
-    const kind = (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
+    const kind = readOnly ? null : (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
     const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
     return (
@@ -115,7 +117,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
           {blocker.detail && <p className="mt-1 text-sm text-muted-foreground">{blocker.detail}</p>}
           {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
         </div>
-        {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && (kind && targetId
+        {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
           ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo})} className={primary}>Resolver</button>
           : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
@@ -128,7 +130,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
     : <div className="space-y-5" aria-live="polite">
         <section className="space-y-4 rounded-xl border border-border bg-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-foreground">{ready ? "Escola pronta a funcionar" : readinessReported ? "Há tarefas por concluir" : "Não foi possível verificar todas as áreas"}</h2>
+            <h2 className="text-lg font-semibold text-foreground">{readOnly ? "Ano lectivo em consulta" : ready ? "Escola pronta a funcionar" : readinessReported ? "Há tarefas por concluir" : "Não foi possível verificar todas as áreas"}</h2>
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground/80">
               Configuração académica: {stepSummary.completed} de {stepSummary.total} etapas
             </span>
@@ -167,7 +169,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
             </div>
           </div>
         </section>
-        {state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
+        {!readOnly && state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
           <h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
@@ -176,8 +178,8 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
         {showAcademic && <section aria-label="Acompanhamento académico" className="space-y-2 rounded-xl border border-border bg-card p-4">
           <h3 className="text-base font-semibold text-foreground">Acompanhamento académico {academic.length>0&&<span className="text-sm font-normal text-muted-foreground">({academic.length})</span>}</h3>
           <p className="text-sm text-muted-foreground">Actividades do ano lectivo. Não fazem parte da configuração inicial.</p>
-          {state.escola_id&&readiness?.resolution?.calendar&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold text-sm">Calendário e prazos de notas</p><p className="text-sm text-muted-foreground">Consulte os prazos em vigor e as janelas oficiais.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"calendar",code:"CALENDAR_REVIEW",title:"Calendário e prazos de notas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Consultar calendário</button></div>}
-          {state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
+          {!readOnly&&state.escola_id&&readiness?.resolution?.calendar&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold text-sm">Calendário e prazos de notas</p><p className="text-sm text-muted-foreground">Consulte os prazos em vigor e as janelas oficiais.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"calendar",code:"CALENDAR_REVIEW",title:"Calendário e prazos de notas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Consultar calendário</button></div>}
+          {!readOnly&&state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
           {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
         </section>}
         {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul></details>}
