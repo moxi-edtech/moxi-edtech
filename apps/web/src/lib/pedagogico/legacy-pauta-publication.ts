@@ -325,9 +325,10 @@ export async function publishLegacyPautaOnAttendanceClose({supabase, effectiveEs
   return {pdfGenerated, pdfError};
 }
 
-export async function publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo}: {
+export async function publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo, markedDocumentClient}: {
   supabase: SupabaseClient<Database>; escola_id: string; job_id: string; turmaId: string;
   pautaPeriodoLetivoId: string | null; periodoNumero: number | null; tipo: "anual" | "trimestral";
+  markedDocumentClient?: SupabaseClient<Database>;
 }) {
   requireLegacyPublication();
   let pdfPath = "";
@@ -335,7 +336,7 @@ export async function publishLegacyBatchPauta({supabase, escola_id, job_id, turm
   let filePrefix: string;
   if (tipo === "trimestral") {
     if (!periodoNumero) throw new Error("Período inválido")
-    const payload = await buildPautaGeralPayload({ supabase, escolaId: escola_id, turmaId, periodoNumero })
+    const payload = await buildPautaGeralPayload({ supabase, escolaId: escola_id, turmaId, periodoNumero, markedDocumentClient: markedDocumentClient ?? null })
     pdfBuffer = await renderPautaGeralBuffer(payload)
     filePrefix = "pauta_geral"
   } else {

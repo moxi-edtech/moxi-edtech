@@ -34,6 +34,23 @@ export async function readMarkedDocumentOffers(
   }
 }
 
+/** A request needs the existing short-lived executor credential only for
+ * marked quarterly offers. The worker independently checks the actual
+ * marked set, so an inaccessible/missing marker never grants authority. */
+export async function needsMarkedQuarterlyActor(
+  supabase: any, escolaId: string, turmaIds: readonly string[],
+): Promise<boolean> {
+  const ids = [...new Set(turmaIds)]
+  for (let i = 0; i < ids.length; i += 50) {
+    const { data, error } = await supabase.from("turma_disciplinas").select("id")
+      .eq("escola_id", escolaId).in("turma_id", ids.slice(i, i + 50))
+      .not("avaliacao_modelo_snapshot->formula->raa_106_26_periods", "is", null).limit(1)
+    if (error) throw new Error("RAA_DOCUMENT_OFFERING_CHECK_FAILED")
+    if (data?.length) return true
+  }
+  return false
+}
+
 /** All three terms come from one fresh SQL statement per batch. The RPC is
  * invoker-only and checks exact tenant, cohort, offering and enrollment.
  * Explicitly reject truncation, duplicated rows and unexpected identities. */
@@ -44,7 +61,9 @@ export async function loadMarkedDocumentRows(
   const result = new Map<string, RaaDocumentTerm>()
   if (new Set(offerings).size !== offerings.length || new Set(enrollments).size !== enrollments.length)
     throw new Error("RAA_DOCUMENT_SCOPE_DUPLICATE")
-  if (!offerings.length || !enrollments.length) return result
+  if (!offerings.length) return result
+  if (!supabase) throw new Error("RAA_DOCUMENT_ACTOR_REQUIRED")
+  if (!enrollments.length) return result
   for (let i = 0; i < offerings.length; i += 8) {
     const offerBatch = offerings.slice(i, i + 8)
     for (let j = 0; j < enrollments.length; j += 25) {

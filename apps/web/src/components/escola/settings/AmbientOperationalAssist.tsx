@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useOptionalFeedback } from "@/components/feedback/FeedbackSystem";
 import { deriveOperationalAssistContext } from "@/lib/assistant/derive-widget-context";
 import { ambientResolutionCandidate } from "@/lib/setupContextualResolution";
@@ -32,7 +32,8 @@ export function AmbientOperationalAssist({school,actor,sessionId,pathname,epoch,
   const feedback=useOptionalFeedback();
   const toast=feedback?.toast,dismiss=feedback?.dismiss;
   const latest=useRef({feedback,blocked,onOpen});
-  latest.current={feedback,blocked,onOpen};
+  // Publish committed values before browser events, not during React render.
+  useLayoutEffect(()=>{latest.current={feedback,blocked,onOpen};},[feedback,blocked,onOpen]);
   const reads=useRef(new Map<string,number>());
   const shown=useRef(new Map<string,number>());
   const seen=useRef(new Set<string>());
