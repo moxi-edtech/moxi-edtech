@@ -82,9 +82,22 @@ VALUES('{a1}','{school}','{o1}','{ident(710)}',2026,1,'MAC','MAC',1,20),('{a2}',
 INSERT INTO public.horario_slots VALUES('{slot1}','{school}','matinal',1,'08:00','08:45',false),
 ('{slot2}','{school}','matinal',1,'09:00','09:45',false);
 """)
+# Disposable test fixture only. Seed the exact approved model before running
+# the existing transaction and authenticated concurrency checks.
+sql(f"""
+ALTER TABLE public.turma_disciplinas DISABLE TRIGGER raa_offering_snapshot_guard_v1;
+WITH policy AS (SELECT '{{"1":[{{"code":"MAC","peso":50}},{{"code":"NPT","peso":50}}],"2":[{{"code":"MAC","peso":50}},{{"code":"NPT","peso":50}}],"3":[{{"code":"MAC","peso":50}},{{"code":"NPT","peso":50}}]}}'::jsonb AS periods)
+UPDATE public.turma_disciplinas SET modelo_avaliacao_id=NULL,avaliacao_modelo_snapshot=jsonb_build_object(
+ 'version',1,'tipo','trimestral','estado','resolvido','origem','raa_106_26_reconciliacao','modelo_id',NULL,
+ 'componentes',periods->'1','regras',jsonb_build_object('raa_profile','transition','raa_policy_source','owner-quarterly-50-50-2026-12-15',
+ 'raa_policy_sha256',encode(sha256(convert_to(periods::text,'UTF8')),'hex')),'formula',jsonb_build_object('raa_106_26_periods',periods))
+FROM policy WHERE id IN ('{o1}','{o2}');
+ALTER TABLE public.turma_disciplinas ENABLE TRIGGER raa_offering_snapshot_guard_v1;
+""")
+snapshot_fingerprint = sql(f"SELECT md5(string_agg(avaliacao_modelo_snapshot::text,',' ORDER BY id)) FROM public.turma_disciplinas WHERE id IN ('{o1}','{o2}')")
 rpcname="curriculo_language_transition_v1"
 body={"p_school":school,"p_course":course,"p_class":cls,"p_year":year,"p_expected":published,
-      "p_choices":{t1:"en",t2:"fr"},"p_provisional":True}
+      "p_choices":{t1:"en",t2:"fr"},"p_provisional":False}
 def rpc(name,token,payload): return http("/rest/v1/rpc/"+name,token,payload)
 def denied(result): assert 400<=result[0]<500,result
 # Only test environment receives the otherwise disabled grant.
@@ -171,6 +184,7 @@ assert sql(f"SELECT count(*) FROM public.horario_versoes WHERE turma_id IN('{t1}
 assert sql(f"SELECT count(*) FROM public.horario_versoes WHERE turma_id IN('{t1}','{t2}') AND status='arquivada'")=="2"
 assert sql(f"SELECT count(*) FROM public.quadro_horarios q JOIN public.horario_versoes v ON v.id=q.versao_id WHERE q.turma_id IN('{t1}','{t2}') AND v.status='arquivada' AND q.disciplina_id='{generic}'")=="2"
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE action='LANGUAGE_CURRICULUM_TRANSITION' AND entity_id='{new}'")=="1"
+assert sql(f"SELECT md5(string_agg(avaliacao_modelo_snapshot::text,',' ORDER BY id)) FROM public.turma_disciplinas WHERE id IN ('{o1}','{o2}')")==snapshot_fingerprint
 committed=before()
 assert_conflict(rpc(rpcname,token2,body),{"LANGUAGE_TRANSITION_SOURCE_CHANGED"})
 assert before()==committed
