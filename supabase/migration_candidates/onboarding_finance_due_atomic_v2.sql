@@ -2,7 +2,7 @@
 -- Coordinate frontend deployment: legacy callers lacking a CAS snapshot fail closed.
 -- No data changes at installation, no billing/replay, no second policy writer.
 BEGIN;
-CREATE FUNCTION klasse_private.apply_school_tuition_due_policy_v1(p_school uuid,p_session uuid,p_year integer,p_day integer,p_expected_day integer,p_expected_rules jsonb,p_actor uuid)
+CREATE FUNCTION internal.apply_school_tuition_due_policy_v1(p_school uuid,p_session uuid,p_year integer,p_day integer,p_expected_day integer,p_expected_rules jsonb,p_actor uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE before_day integer; snapshot jsonb; expected jsonb; changed integer;
@@ -66,12 +66,11 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $fn$
 BEGIN
  PERFORM klasse_private.tuition_due_authority(p_school,true);
- RETURN klasse_private.apply_school_tuition_due_policy_v1(p_school,p_session,p_year,p_day,p_expected_day,p_expected_rules,NULL);
+ RETURN internal.apply_school_tuition_due_policy_v1(p_school,p_session,p_year,p_day,p_expected_day,p_expected_rules,NULL);
 END $fn$;
-REVOKE ALL ON FUNCTION klasse_private.apply_school_tuition_due_policy_v1(uuid,uuid,integer,integer,integer,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION klasse_private.apply_school_tuition_due_policy_v1(uuid,uuid,integer,integer,integer,jsonb,uuid) TO service_role;
--- service_role is the existing server-only onboarding writer; no browser grant.
-GRANT USAGE ON SCHEMA klasse_private TO service_role;
+REVOKE ALL ON FUNCTION internal.apply_school_tuition_due_policy_v1(uuid,uuid,integer,integer,integer,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.apply_school_tuition_due_policy_v1(uuid,uuid,integer,integer,integer,jsonb,uuid) TO service_role;
+-- Reuse the existing internal schema; do not grant access to klasse_private.
 
 -- Only the server-side onboarding operation may invoke this writer.
 -- Existing school pricing and penalties are preserved unless explicitly edited.
@@ -120,7 +119,7 @@ BEGIN
   THEN RAISE EXCEPTION 'ACADEMIC_YEAR_NOT_ACTIVE' USING ERRCODE='22023'; END IF;
   -- Same canonical policy writer and nonblocking tenant/year fence as the preçário.
   -- Apply CAS before any price mutation. All subsequent errors roll this back too.
-  v_policy:=klasse_private.apply_school_tuition_due_policy_v1(p_escola_id,v_session,p_ano,v_common,
+  v_policy:=internal.apply_school_tuition_due_policy_v1(p_escola_id,v_session,p_ano,v_common,
      (v_expected->>'common_day')::integer,v_expected->'rules',v_actor);
   IF v_policy->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ONBOARDING_FINANCE_FAILED'; END IF;
   SELECT count(*),min(id::text)::uuid,min(dia_vencimento) INTO v_count,v_price_id,v_general_day
@@ -159,7 +158,8 @@ BEGIN
       session_id=EXCLUDED.session_id,dia_vencimento=EXCLUDED.dia_vencimento,
       valor_matricula=EXCLUDED.valor_matricula,valor_mensalidade=EXCLUDED.valor_mensalidade,updated_at=now();
   END LOOP;
-  RETURN jsonb_build_object('ok',true,'due',jsonb_build_object('mode',v_mode,'common_day',v_common,'general_day',v_default_day),
+  RETURN jsonb_build_object('ok',true,'due',jsonb_build_object('mode',v_mode,'common_day',v_common,'general_day',v_default_day,
+    'scopes',(SELECT coalesce(jsonb_agg(jsonb_build_object('curso_id',x.curso_id,'classe_id',x.classe_id,'dia_vencimento',CASE WHEN v_mode='common' THEN v_common ELSE x.dia_vencimento END) ORDER BY x.curso_id,x.classe_id),'[]'::jsonb) FROM jsonb_to_recordset(v_rules) x(curso_id uuid,classe_id uuid,dia_vencimento integer))),
     'changed_rules',v_policy->'changed_rules','price_rules_written',jsonb_array_length(v_rules));
 END;
 $$;
@@ -203,7 +203,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'ONBOARDING_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
  IF v_state->>'status'='completed' THEN
    IF v_state->>'hash' IS DISTINCT FROM p_hash THEN RAISE EXCEPTION 'ONBOARDING_ALREADY_COMPLETED' USING ERRCODE='23514'; END IF;
-   RETURN jsonb_build_object('ok',true,'completed',true,'summary',v_state->'summary');
+   RETURN jsonb_build_object('ok',true,'completed',true,'summary',v_state->'summary','finance_contract',2);
  END IF;
  IF p_action='begin' THEN
    -- Reserve one school/year attempt; a crashed worker can be retried after the lease.
@@ -213,7 +213,7 @@ BEGIN
    INSERT INTO public.idempotency_keys(escola_id,scope,key,result) VALUES(p_escola,v_scope,v_key,
       jsonb_build_object('status','running','attempt',p_attempt,'hash',p_hash,'actor',p_actor,'until',now()+interval '15 minutes'))
    ON CONFLICT(escola_id,scope,key) DO UPDATE SET result=EXCLUDED.result;
-   RETURN jsonb_build_object('ok',true,'completed',false);
+   RETURN jsonb_build_object('ok',true,'completed',false,'finance_contract',2);
  END IF;
  IF v_state->>'status' IS DISTINCT FROM 'running' OR v_state->>'attempt' IS DISTINCT FROM p_attempt::text
  OR v_state->>'actor' IS DISTINCT FROM p_actor::text OR v_state->>'hash' IS DISTINCT FROM p_hash
@@ -261,7 +261,7 @@ BEGIN
    jsonb_build_object('tipo','academico','sessionId',p_session,'plan_hash',p_hash,'summary',p_summary));
  UPDATE public.idempotency_keys SET result=jsonb_build_object('status','completed','hash',p_hash,'summary',p_summary)
  WHERE escola_id=p_escola AND scope=v_scope AND key=v_key;
- RETURN jsonb_build_object('ok',true,'completed',true,'summary',p_summary);
+ RETURN jsonb_build_object('ok',true,'completed',true,'summary',p_summary,'finance_contract',2);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.klasse_onboarding_finalize_v1(uuid,integer,uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
