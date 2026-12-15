@@ -21,7 +21,6 @@ import {
   FileText,
 } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 
