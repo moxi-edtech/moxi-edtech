@@ -33,6 +33,16 @@ function clampDiaVencimento(v: any) {
   return Math.max(1, Math.min(31, Math.trunc(n)));
 }
 
+/** Price writes require the school's active academic year; reads may consult past years. */
+async function requireActivePriceYear(s: any, escolaId: string, anoLetivo: number, sessionId?: string | null) {
+  const { data: sessions, error } = await s.from("anos_letivos").select("id,ativo").eq("escola_id", escolaId).eq("ano", anoLetivo).limit(2);
+  if (error || sessions?.length !== 1 || (sessionId && sessions[0].id !== sessionId))
+    return { error: NextResponse.json({ ok: false, error: "Ano lectivo indisponível ou ambíguo." }, { status: 409 }) };
+  if (sessions[0].ativo !== true)
+    return { error: NextResponse.json({ ok: false, error: "Ano lectivo em consulta: os preços deste ano não podem ser alterados." }, { status: 409 }) };
+  return { session: sessions[0] };
+}
+
 export async function GET(req: Request) {
   try {
     const s = await supabaseServer();
@@ -224,8 +234,9 @@ export async function POST(req: Request) {
           (multa_atraso_percentual !== undefined && (dinheiroValido(multa_atraso_percentual)===null || Number(multa_atraso_percentual)<0 || Number(multa_atraso_percentual)>100))) {
         return NextResponse.json({ ok: false, error: "Informe os valores e o vencimento." }, { status: 400 });
       }
-      const {data:sessions,error:sessionError}=await s.from("anos_letivos").select("id").eq("escola_id",escolaId).eq("ano",anoLetivo).limit(2);
-      if(sessionError||sessions?.length!==1||(session_id&&sessions[0].id!==session_id))return NextResponse.json({ok:false,error:"Ano lectivo indisponível ou ambíguo."},{status:409});
+      const activeYear=await requireActivePriceYear(s,escolaId,anoLetivo,session_id);
+      if(activeYear.error)return activeYear.error;
+      const sessions=[activeYear.session];
       payload.session_id=sessions[0].id;
       if(curso_id){
         const {data:curso,error:cursoError}=await s.from("cursos").select("id").eq("escola_id",escolaId).eq("id",curso_id).maybeSingle();
@@ -298,6 +309,8 @@ export async function PATCH(req: Request) {
       if(escolaId!==p.escola_id)return reply({ok:false,error:"Sem permissão."},403);
       const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
       if(auth.error)return auth.error;
+      const activeYear=await requireActivePriceYear(s,escolaId,p.ano_letivo,p.session_id);
+      if(activeYear.error)return activeYear.error;
       const {data,error}=await (s as any).rpc("set_school_tuition_due_policy",{p_school:escolaId,p_session:p.session_id,p_year:p.ano_letivo,p_day:p.common_day,p_expected_day:p.expected_day,p_expected_rules:p.expected_rules});
       if(error||data?.ok!==true||data.common_day!==p.common_day||!Number.isSafeInteger(data.changed_rules)||data.changed_rules<0)
         return reply({ok:false,error:error?.code==="40001"?"O preçário mudou. Actualize antes de guardar.":"Não foi possível guardar o vencimento."},error?.code==="42501"?403:error?.code==="40001"?409:error?.code==="22023"?400:503);
@@ -330,6 +343,8 @@ export async function PATCH(req: Request) {
 
     const auth=await requireRoleInSchool({supabase:s,escolaId:allowedEscolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
     if(auth.error)return auth.error;
+    const activeYear=await requireActivePriceYear(s,allowedEscolaId,existente.ano_letivo);
+    if(activeYear.error)return activeYear.error;
     const updates: any = { updated_at: new Date().toISOString() };
     // Confirmation changes intent only, not monetary values, scope or existing charges.
     if (confirmar_propina_zero !== undefined) {

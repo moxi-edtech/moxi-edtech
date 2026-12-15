@@ -1,6 +1,6 @@
 "use client";
 
-import { parseServicePrice as parsePrice } from "@/lib/financeiro/service-price";
+import { freePriceTransitions, isFreePriceTransition, parseServicePrice as parsePrice } from "@/lib/financeiro/service-price";
 import { saveServicePrice } from "@/lib/financeiro/service-price-client";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useEffect, useState, useMemo } from "react";
@@ -216,7 +216,15 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
     }
   };
 
-  const handleSavePrice = async (item: ServicoItem, valorOverride?: number) => {
+  const confirmFree = (items: ServicoItem[]) => window.confirm(
+    items.length === 1
+      ? items[0].codigo === "SERV_REMATRICULA"
+        ? "Definir a taxa geral de rematrícula como gratuita (0 Kz) para as classes sem taxa própria?"
+        : `Definir «${items[0].nome}» como gratuito (0 Kz)?`
+      : `Definir ${items.length} preços como gratuitos (0 Kz)?\n${items.map((item) => "• " + item.nome).join("\n")}`,
+  );
+
+  const handleSavePrice = async (item: ServicoItem, valorOverride?: number, freeConfirmed = false) => {
     if (!escolaParam) return;
     const raw = priceDrafts[item.id] ?? "0";
     const valor = parsePrice(valorOverride ?? raw);
@@ -224,6 +232,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       error("Preço inválido.");
       return;
     }
+    if (!freeConfirmed && isFreePriceTransition(item.valor_base, valor) && !confirmFree([item])) return;
     setPriceSavingId(item.id);
     try {
       const saved = await saveServicePrice(escolaParam, item, valor);
@@ -238,6 +247,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
 
   const handleSaveAllDirtyPrices = async () => {
     if (!escolaParam || dirtyItemIds.length === 0) return;
+    const freeTransitions = freePriceTransitions(catalogItems.filter((item) => dirtyItemIds.includes(item.id)), priceDrafts);
+    if (freeTransitions.length > 0 && !confirmFree(freeTransitions)) return;
     setBatchSaving(true);
     try {
       let savedCount = 0;
@@ -296,6 +307,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       error("Documentos devem usar o prefixo DOC_.");
       return;
     }
+    const previous = catalogItems.find((item) => item.id === catalogForm.id);
+    if (parsePrice(catalogForm.valor_base) === 0 && (!previous || isFreePriceTransition(previous.valor_base, 0)) && !confirmFree([catalogForm])) return;
     setCatalogSaving(true);
     try {
       const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
@@ -425,7 +438,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   onClick={() => {
                     if (!window.confirm(item.codigo==="SERV_REMATRICULA"?"Definir a taxa geral de rematrícula como gratuita (0 Kz) para as classes sem taxa própria?":"Definir este preço como gratuito (0 Kz)?")) return;
                     setPriceDrafts((prev) => ({ ...prev, [item.id]: "0" }));
-                    void handleSavePrice(item, 0);
+                    void handleSavePrice(item, 0, true);
                   }}
                   disabled={currentNum === 0 || !!priceSavingId || batchSaving}
                   className="h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground transition-colors"

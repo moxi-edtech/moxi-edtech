@@ -178,6 +178,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   function openZeroConfirmation(p:Price) { if (!canManagePrices || !ready || !yearActive || busy || p.valor_mensalidade!==0 || p.propina_zero_confirmada) return; setZeroError("");zeroEpoch.current=epoch;setZeroRule(p); }
   async function confirmZero() {
     if(!canManagePrices||!zeroRule||!ready||saving.current)return;
+    if(!yearActive){setZeroError("Ano lectivo em consulta: não é possível confirmar alterações neste ano.");return;}
     saving.current=true;setBusy(true);setZeroError("");
     try {
       await saveFinanceiroPriceRule(escolaId, "PATCH", {id:zeroRule.id,escola_id:escolaId,expected_updated_at:zeroRule.updated_at??null,confirmar_propina_zero:true},zeroEpoch.current);
@@ -191,6 +192,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   }
   async function save() {
     if (!canManagePrices || !edit || !ready || year === null || saving.current || edit.epoch!==getSetupStateAuthEpoch() || edit.school!==escolaId || edit.session!==sessionId) return;
+    if (!yearActive) { setEditError("Ano lectivo em consulta: os preços deste ano não podem ser alterados."); return; }
     if(edit.newScope&&(!priceScopeComplete(edit.newScope)||newScopeExists)){setEditError("Seleccione um âmbito sem regra própria ou edite a regra existente.");return;}
     const propina = decimal(edit.propina, 0.01), matricula = decimal(edit.matricula, 0), confirmacao = edit.confirmacao === "" ? null : decimal(edit.confirmacao, 0);
     const dia = commonDay??Number(edit.dia), multa = edit.multa === "" ? null : decimal(edit.multa, 0, 100);
