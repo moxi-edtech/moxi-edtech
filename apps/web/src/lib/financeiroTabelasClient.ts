@@ -1,6 +1,6 @@
 "use client";
 
-import { parsePriceRuleImpact, type PriceRuleImpactScope } from "./financeiro/price-rule-impact";
+import { parsePriceRuleImpact, parseNewPriceRuleImpact, type NewPriceRuleImpactScope, type PriceRuleImpactScope } from "./financeiro/price-rule-impact";
 import { getSetupStateAuthEpoch, getSetupStateAuthScope, getSetupStateRevision, invalidateSetupStateCache, subscribeSetupStateAuthEpoch } from "./setupStateClient";
 
 type TabelaItem = Record<string, unknown>;
@@ -135,4 +135,15 @@ export async function fetchFinanceiroRuleImpact(scope:PriceRuleImpactScope,expec
   const body=await res.json().catch(()=>null);
   if(epoch!==getSetupStateAuthEpoch()||revision!==getSetupStateRevision())return null;
   return res.ok?parsePriceRuleImpact(body,scope):null;
+}
+
+export async function fetchFinanceiroNewRuleImpact(scope:NewPriceRuleImpactScope){
+  const epoch=getSetupStateAuthEpoch(),revision=getSetupStateRevision();
+  if(getSetupStateAuthScope()===null)return null;
+  const query=new URLSearchParams({escola_id:scope.escolaId,ano_letivo:String(scope.year),session_id:scope.sessionId,
+    impact_new_rule:"1",curso_id:scope.cursoId??"",classe_id:scope.classeId??""});
+  const res=await fetch("/api/financeiro/tabelas?"+query,{cache:"no-store"});
+  const body=await res.json().catch(()=>null);
+  if(epoch!==getSetupStateAuthEpoch()||revision!==getSetupStateRevision())return null;
+  return res.ok?parseNewPriceRuleImpact(body,scope):null;
 }

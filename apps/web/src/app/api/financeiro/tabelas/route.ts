@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
-import { parsePriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
+import { parsePriceRuleImpact, parseNewPriceRuleImpact } from "@/lib/financeiro/price-rule-impact";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
@@ -57,6 +57,23 @@ export async function GET(req: Request) {
     );
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
 
+    const newImpact=url.searchParams.get("impact_new_rule");
+    if(newImpact!==null){
+      const session=url.searchParams.get("session_id");
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(newImpact!=="1"||!session||!uuid.test(session)||!anoParam||String(anoLetivo)!==anoParam||
+        !url.searchParams.has("curso_id")||!url.searchParams.has("classe_id")||
+        (cursoId&&!uuid.test(cursoId))||(classeId&&!uuid.test(classeId)))return NextResponse.json({ok:false,error:"Contexto inválido."},{status:400});
+      const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(auth.error)return auth.error;
+      const scope={escolaId,sessionId:session.toLowerCase(),year:anoLetivo,cursoId:cursoId?.toLowerCase()||null,classeId:classeId?.toLowerCase()||null};
+      const {data,error}=await (s as any).rpc("get_school_new_price_rule_impact",{
+        p_escola_id:escolaId,p_session_id:scope.sessionId,p_curso_id:scope.cursoId,p_classe_id:scope.classeId,
+      });
+      if(error||!parseNewPriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da nova regra. Actualize e tente novamente."},
+        {status:error?.code==="42501"?403:error?.code==="40001"?409:error?.code==="22023"?400:503,headers:{"Cache-Control":"private, no-store"}});
+      return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
+    }
     const impactRule=url.searchParams.get("impact_rule_id");
     if(impactRule!==null){
       const session=url.searchParams.get("session_id");

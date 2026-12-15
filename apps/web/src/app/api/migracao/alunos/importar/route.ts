@@ -40,6 +40,7 @@ interface ImportBody {
   skipMatricula?: boolean;
   stagingRevision?: string;
   reconcileFinance?: boolean;
+  adoptHistoricalFinance?: boolean;
   modo?: 'migracao' | 'onboarding';
   dataInicioFinanceiro?: string;
 }
@@ -82,9 +83,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "O lote foi alterado. Revise a pré-visualização novamente." }, { status: 409 });
   }
 
+  if (body.adoptHistoricalFinance === true && body.reconcileFinance !== true) return NextResponse.json({ok:false,error:"Confirme a reconciliação do relatório histórico."},{status:400});
   if (body.reconcileFinance === true) {
     const {error:reconcileError}=await (supabase as any).rpc("execute_student_staging",{
-      p_import_id:importId,p_escola_id:escolaId,p_expected_revision:ledger.staging_revision,p_modo:"reconcile_finance",p_data_inicio_financeiro:null,
+      p_import_id:importId,p_escola_id:escolaId,p_expected_revision:ledger.staging_revision,p_modo:body.adoptHistoricalFinance===true?"adopt_finance":"reconcile_finance",p_data_inicio_financeiro:null,
     });
     if(reconcileError)return NextResponse.json({ok:false,error:"Não foi possível actualizar o relatório financeiro deste lote."},
       {status:reconcileError.code==="42501"?403:reconcileError.code==="40001"||reconcileError.code==="40P01"?409:503});

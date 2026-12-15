@@ -24,7 +24,7 @@ CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid);
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,ano_letivo_id uuid);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,ano_letivo_id uuid,session_id uuid,curso_id uuid,classe_id uuid,turma_codigo text,status_validacao text);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid,deleted_at timestamptz);
-CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,turma_id uuid,ano_letivo integer,session_id uuid,ativo boolean,status text,UNIQUE(escola_id,aluno_id,ano_letivo));
+CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,turma_id uuid,ano_letivo integer,session_id uuid,ativo boolean,status text,import_id uuid,UNIQUE(escola_id,aluno_id,ano_letivo));
 CREATE TABLE public.financeiro_tabelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,session_id uuid,curso_id uuid,classe_id uuid,
  valor_mensalidade numeric,valor_matricula numeric,valor_confirmacao numeric,dia_vencimento integer,multa_atraso_percentual numeric,
  propina_zero_confirmada boolean,updated_at timestamptz);
@@ -78,7 +78,7 @@ INSERT INTO public.classes VALUES('50000000-0000-4000-8000-000000000001','200000
 INSERT INTO public.turmas VALUES('60000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',2026,
  '30000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','FIX-7-M-A','ativo');
 INSERT INTO public.alunos VALUES('70000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',NULL);
-INSERT INTO public.matriculas VALUES('80000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','70000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000001',2026,'30000000-0000-4000-8000-000000000001',true,'ativo');
+INSERT INTO public.matriculas VALUES('80000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','70000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000001',2026,'30000000-0000-4000-8000-000000000001',true,'ativo','a0000000-0000-4000-8000-000000000001');
 INSERT INTO public.financeiro_tabelas VALUES('90000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',2026,
  '30000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001',NULL,0,0,NULL,10,0,false,now());
 INSERT INTO public.import_migrations(id,escola_id,status,staging_revision,processed_at,total_rows,imported_rows,error_rows,finance_report)

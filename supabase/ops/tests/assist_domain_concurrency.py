@@ -67,3 +67,19 @@ assert sql("SELECT count(*) FROM public.import_financeiro_pendencias")=="1"
 assert sql("SELECT finance_report->>'pending' FROM public.import_migrations")=="0"
 assert sql("SELECT has_table_privilege('authenticated','public.import_financeiro_pendencias','INSERT') OR has_column_privilege('authenticated','public.import_migrations','finance_report','UPDATE')")=="f"
 print("PASS: concurrent canonical writer, lock wait, no duplicates, failed replacement rollback, resolution audit and ACL")
+
+# Prospective exact scope outranks inherited course price; no write is made.
+preview=sql("BEGIN;\n"+actor+"SELECT public.get_school_new_price_rule_impact('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001');\nROLLBACK;")
+assert '"covered_pairs": 1' in preview and '"active_enrollments": 1' in preview,preview
+# Historical adoption never reimports and rejects missing provenance.
+sql("UPDATE public.import_migrations SET finance_report=NULL; UPDATE public.matriculas SET import_id=NULL;")
+adopt=call.replace("'reconcile_finance'","'adopt_finance'")
+failed=subprocess.run(args,input="BEGIN;\n"+actor+adopt+"\nCOMMIT;",text=True,capture_output=True,timeout=20)
+assert failed.returncode!=0 and "HISTORIC_IMPORT_PROVENANCE_UNAVAILABLE" in failed.stderr,failed.stderr
+assert sql("SELECT finance_report IS NULL FROM public.import_migrations")=="t"
+sql("UPDATE public.matriculas SET import_id='a0000000-0000-4000-8000-000000000001';")
+for _ in range(2):sql("BEGIN;\n"+actor+adopt+"\nCOMMIT;")
+assert sql("SELECT count(*) FROM public.alunos")=="1"
+assert sql("SELECT count(*) FROM public.import_financeiro_pendencias")=="1"
+assert sql("SELECT finance_report->>'pending' FROM public.import_migrations")=="0"
+print("PASS: prospective impact and explicit historic adoption with provenance")
