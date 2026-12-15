@@ -376,9 +376,9 @@ export type FeeConfigurationReview = { code: "matricula-zero" | "rematricula-cat
 export function feeConfigurationReviews(f: OperationalFeeConfiguration | null): FeeConfigurationReview[] {
   if (!f || f.offers === 0) return [];
   const reviews: FeeConfigurationReview[] = [];
-  if (f.matricula_zero > 0) reviews.push({code:"matricula-zero",title:"Matrícula a 0 Kz",detail:"Há ofertas com taxa de matrícula a zero. Reveja apenas se a escola pretende cobrar pela inscrição.",count:f.matricula_zero,view:"precos",actionLabel:"Rever matrícula"});
+  if (f.matricula_zero > 0) reviews.push({code:"matricula-zero",title:"Matrícula a 0 Kz",detail:"Há ofertas com taxa de matrícula a zero. Reveja apenas se a escola pretende cobrar pela inscrição.",count:f.matricula_zero,view:"precos",actionLabel:"Definir por curso ou classe"});
   const service = f.servico_rematricula;
-  if (!service || ((service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0)) reviews.push({code:"rematricula-catalogo",title:"Serviço de rematrícula por rever",detail:"O portal do aluno exige um serviço activo e taxa positiva no ano de destino. Confira o catálogo antes de abrir as rematrículas.",view:"catalogo",actionLabel:"Rever serviço"});
-  if (f.confirmacao_zero > 0) reviews.push({code:"rematricula-zero",title:"Rematrícula a 0 Kz",detail:"Há ofertas com taxa própria de rematrícula a zero. Confirme a política antes de disponibilizar a confirmação ao aluno.",count:f.confirmacao_zero,view:"precos",actionLabel:"Rever rematrícula"});
+  if (!service || ((service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0)) reviews.push({code:"rematricula-catalogo",title:"Serviço de rematrícula por rever",detail:"O portal do aluno exige um serviço activo e taxa positiva no ano de destino. Confira o catálogo antes de abrir as rematrículas.",view:"catalogo",actionLabel:"Configurar serviço"});
+  if (f.confirmacao_zero > 0) reviews.push({code:"rematricula-zero",title:"Rematrícula a 0 Kz",detail:"Há ofertas com taxa própria de rematrícula a zero. Confirme a política antes de disponibilizar a confirmação ao aluno.",count:f.confirmacao_zero,view:"precos",actionLabel:"Definir taxa própria"});
   return reviews;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { authorizedContextualTarget, contextualResolution, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
+import { feeConfigurationReviews } from "../../src/lib/setupStateContract";
+import { authorizedContextualTarget, contextualResolution, contextualResolutionPolicy, feeResolutionPolicy, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
@@ -78,4 +79,32 @@ test("global host accepts only an actual authorised active-year finding",()=>{
  assert.equal(authorizedContextualTarget({...state,ano_letivo_ativo:false},["FINANCE_PRICING_MISSING"]),null);
  assert.equal(authorizedContextualTarget({...state,ano_letivo_id:"other"},["FINANCE_PRICING_MISSING"]),null);
  assert.equal(authorizedContextualTarget(state,["SCHOOL_STATUS_BLOCKED"]),null);
+});
+
+test("presentation policy keeps complex and sensitive work out of inline controls",()=>{
+ for(const code of ["FINANCE_START_PENDING","HORARIOS_PUBLISH_MISSING","TEACHER_ASSIGNMENT_INCONSISTENCY","ACADEMIC_CURRICULUM_UNPUBLISHED","ACADEMIC_PERIODS_INVALID","NO_AVALIACAO_MODEL","ASSESSMENT_REALIZATION_PENDING","NO_TURMAS"]){
+   const policy=contextualResolutionPolicy(code);
+   assert.equal(policy?.presentation,"workspace");
+   assert.equal(policy?.risk,"high");
+   assert.equal(policy?.confirmation,"domain");
+ }
+ assert.equal(contextualResolutionPolicy("FINANCE_IBAN_MISSING")?.presentation,"modal");
+ assert.equal(contextualResolutionPolicy("FINANCE_PRICING_MISSING")?.presentation,"modal");
+ for(const code of ["SCHOOL_STATUS_BLOCKED","PORTAL_ALUNO_DISABLED","__proto__","unknown"])assert.equal(contextualResolutionPolicy(code),null);
+});
+test("inline only for an active catalogue entry and a matching presentation scope",()=>{
+ const f={offers:11,matricula_zero:11,confirmacao_zero:1,confirmacao_sem_valor_proprio:10,servico_rematricula:{valor_base:0}};
+ const reviews=feeConfigurationReviews(f);
+ for(const review of reviews){
+   const policy=feeResolutionPolicy(review,f,true);
+   assert.equal(policy.presentation,review.code==="rematricula-catalogo"?"inline":"workspace");
+   assert.equal(feeResolutionPolicy(review,f,false).presentation,"workspace");
+ }
+ const renewal=reviews.find(r=>r.code==="rematricula-catalogo")!;
+ assert.equal(feeResolutionPolicy(renewal,{...f,servico_rematricula:null},true).presentation,"workspace");
+ assert.equal(feeResolutionPolicy(renewal,{...f,servico_rematricula:{valor_base:-1}},true).presentation,"workspace");
+ assert.equal(feeResolutionPolicy(renewal,{...f,servico_rematricula:{valor_base:1200}},true).presentation,"workspace");
+ const inline=feeResolutionPolicy(renewal,f,true);
+ assert.equal(inline.confirmation,"explicit-submit");
+ assert.equal(inline.risk,"medium");
 });

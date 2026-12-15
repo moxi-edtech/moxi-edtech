@@ -190,3 +190,18 @@ A auditoria foi estática. Falta confirmar estado actual hosted do Zinga, defini
 ## Inline Resolution — complemento de UX
 
 Campos simples devem aparecer dentro da própria pendência, com rótulo instrutivo ("Insira o valor…"), moeda/unidade, validação e acção Guardar apenas quando existe edição. Nunca guardar automaticamente ao digitar. O Radar é uma superfície, não um escritor. Primeira entrega: valor global do serviço de rematrícula activo; catálogo e Radar partilham a operação de preço no endpoint existente, com actualização de um único campo e comparação do valor anterior, escola, código e estado activo. Não activa serviços nem cria cobranças. Para taxas próprias de matrícula/rematrícula, apresentar escolha explícita de âmbito; não inferir regra global a partir de contagens, não inventar confirmação de gratuidade de matrícula. Campo por oferta/regra será extraído do editor canónico após homologar impacto de herança, controlo de versão e ausência de efeitos retroactivos. Sem nova biblioteca ou API exclusiva do Radar.
+
+## Contextual Resolution — política de apresentação adaptativa
+
+Decisão de produto: resolução contextual é o mecanismo; Inline Resolution é somente uma modalidade, não uma regra universal. A decisão está centralizada em setupContextualResolution.ts, reutilizando o mapeamento existente de códigos para os onze resolvedores. O contrato de taxas continua a projectar os factos do PostgreSQL. Não criar um segundo motor de diagnóstico ou autorização.
+
+| Modalidade | Critério | Primeira aplicação |
+|---|---|---|
+| Inline | Campo inequívoco, âmbito conhecido, alteração explícita e simples de compreender | Serviço global de rematrícula activo; risco médio por atingir o catálogo da escola |
+| Popover | Pequena escolha ancorada, contexto suficiente, sem dependências complexas | Reservado; não instalar bibliotecas nem promover fluxos sem candidato e validação de foco/mobile |
+| Modal / Drawer | Formulário delimitado, revisão e validações do domínio | Preços (inclui regras partilhadas), dados bancários |
+| Workspace | Operações com múltiplas entidades, etapas, dependências ou impacto elevado | Currículo, horários, professores, início financeiro, calendário, avaliação, actas, setup académico |
+
+O host utiliza a mesma implementação de ModalShell, com dimensão de workspace de altura completa para resolvedores complexos. Não é uma nova página, nem outro modal aninhado. O Estado da Escola embutido preserva a apresentação inline do workspace já existente. Para matrícula/rematrícula por regra específica ou serviço inexistente, reutilizar o destino contextual do editor/catálogo existente; nenhum campo global inferido de contagens.
+
+A política é UX: risk e confirmation não concedem capacidade nem garantem uma confirmação de domínio que o escritor ainda não implemente. Escritores/guards reais são a autoridade; confirmação explícita e escopo devem ser homologados por operação. O campo inline é permitido apenas no contexto anual compatível; cancela callbacks obsoletos ao desmontar e utiliza identificador acessível único. Não introduzir IA, polling, novos serviços ou tabelas. Popover, assistência proactiva e expansão para os restantes portais permanecem incrementais.

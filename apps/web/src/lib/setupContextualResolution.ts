@@ -1,4 +1,4 @@
-import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker } from "./setupStateContract";
+import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker, type FeeConfigurationReview, type OperationalFeeConfiguration } from "./setupStateContract";
 import type { SetupStateResponse } from "./setupStateClient";
 export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
@@ -36,6 +36,56 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     default: return null;
   }
 }
+/**
+ * Presentation is policy, not write authority. Keep it beside the existing
+ * code-to-resolver mapping. Domain forms and server guards own validation,
+ * concurrency, permissions and any operation-specific confirmation.
+ */
+export type ResolutionPresentation = "inline" | "popover" | "modal" | "workspace";
+export type ResolutionRisk = "low" | "medium" | "high";
+export type ResolutionPolicy = {
+  presentation: ResolutionPresentation;
+  risk: ResolutionRisk;
+  confirmation: "explicit-submit" | "domain";
+  actionLabel: string;
+};
+
+const DOMAIN_PRESENTATION = {
+  prices: {presentation:"modal",risk:"high",confirmation:"domain",actionLabel:"Configurar preços"},
+  "financial-start": {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Configurar início financeiro"},
+  teachers: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Gerir professores"},
+  timetables: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Gerir horários"},
+  banking: {presentation:"modal",risk:"high",confirmation:"domain",actionLabel:"Configurar dados bancários"},
+  evaluation: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Configurar avaliação"},
+  "assessment-realization": {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Consultar avaliações"},
+  "council-minutes": {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Abrir actas"},
+  calendar: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Configurar calendário"},
+  curriculum: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Configurar currículo"},
+  academic: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Continuar configuração"},
+} as const satisfies Record<ResolutionKind, ResolutionPolicy>;
+
+export function contextualResolutionPolicy(code?: string) {
+  const kind = contextualResolution(code);
+  return kind ? {kind, ...DOMAIN_PRESENTATION[kind]} : null;
+}
+
+export type FeeResolutionPolicy = ResolutionPolicy & (
+  | {presentation:"inline"; renderer:"service-price"; expectedValue:number|null}
+  | {presentation:"workspace"; renderer:"existing-workspace"}
+);
+
+/** Amounts by course/class are ambiguous until the existing editor chooses the rule.
+ * Only an existing, active, school-wide catalogue entry can use the inline form.
+ * No new classifier of readiness; use the facts already returned by PostgreSQL.
+ */
+export function feeResolutionPolicy(review: FeeConfigurationReview, facts: OperationalFeeConfiguration | null, canInline: boolean): FeeResolutionPolicy {
+  const service = facts?.servico_rematricula;
+  if (review.code==="rematricula-catalogo" && canInline && service && (service.valor_base===null || service.valor_base===0)) {
+    return {presentation:"inline",renderer:"service-price",expectedValue:service.valor_base,risk:"medium",confirmation:"explicit-submit",actionLabel:"Insira o valor"};
+  }
+  return {presentation:"workspace",renderer:"existing-workspace",risk:"high",confirmation:"domain",actionLabel:review.actionLabel};
+}
+
 export function academicResolutionStep(code?: string): number {
   switch (code) {
     case "NO_CURRICULO_DRAFT":
@@ -83,9 +133,9 @@ export function authorizedContextualTarget(state: SetupStateResponse["data"], co
   const findings: SetupBlocker[] = [...pending, ...advisory, ...academic];
   for (const code of codes) {
     const blocker = findings.find(b=>b.code===code);
-    const kind = contextualResolution(code);
-    if (!blocker || setupBlockerOwner(blocker)!=="escola" || !kind || (kind==="academic" && state.onboarding_finalizado)) continue;
-    return {kind, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
+    const policy = contextualResolutionPolicy(code);
+    if (!blocker || setupBlockerOwner(blocker)!=="escola" || !policy || (policy.kind==="academic" && state.onboarding_finalizado)) continue;
+    return {kind:policy.kind, policy, code, title: blocker.title ?? "Resolver pendência", escolaId: state.escola_id, year: state.ano_letivo, snapshot: readiness.resolution, expectedCount: contextualExpectedCount(state,code)};
   }
   return null;
 }

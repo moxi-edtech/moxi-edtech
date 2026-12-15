@@ -8,7 +8,7 @@ import { fetchSetupState, invalidateSetupStateCache, subscribeSetupStateAuthEpoc
 import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution } from "@/lib/setupContextualResolution";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar configuração…</p> });
-type Access = { available: boolean; open: (codes: readonly string[]) => boolean };
+type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[]) => boolean };
 type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; trigger: HTMLElement | null };
 const ResolutionContext = createContext<Access | null>(null);
 export const useOperationalResolution = () => useContext(ResolutionContext);
@@ -39,7 +39,8 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(opening.current===which)opening.current=null;
     setRequest(old=>old===which?null:old);
   }
-  return <ResolutionContext.Provider value={{available:scope!==null,open}}>
+  const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
+  return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open}}>
     {children}
     {active&&<ResolutionDialog key={active.scope} request={active} onDismiss={()=>dismiss(active)}/>}
   </ResolutionContext.Provider>;
@@ -79,7 +80,7 @@ function ResolutionDialog({request,onDismiss}:{request:Request;onDismiss:()=>voi
     if(guard.current?.()){setWarning(true);return;}
     finish(phase==="ready"||phase==="resolved");
   }
-  return <ModalShell open title={target?.title??"Resolver pendência"} description="Configuração do ano lectivo seleccionado." size="wide" mobileFullscreen onClose={close}
+  return <ModalShell open title={target?.title??"Resolver pendência"} description="Configuração do ano lectivo seleccionado." size={target?.policy.presentation==="workspace"?"workspace":target?.policy.kind==="banking"?"default":"wide"} mobileFullscreen onClose={close}
     onRestoreFocus={()=>{if(request.trigger?.isConnected)request.trigger.focus({preventScroll:true});}}
     footer={warning?<p role="status" className="text-sm text-muted-foreground">Guarde ou cancele a edição antes de fechar.</p>:undefined}>
     {phase==="loading"?<p role="status" className="text-sm text-muted-foreground">A verificar a pendência…</p>

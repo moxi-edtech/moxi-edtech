@@ -25,6 +25,7 @@ import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
+import { feeResolutionPolicy } from "@/lib/setupContextualResolution";
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 import { InlineServicePriceResolution } from "@/components/financeiro/InlineServicePriceResolution";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
@@ -348,14 +349,18 @@ export default function EscolaAdminDashboardContent({
   // The shared contract owns review wording and destinations, not this surface.
   if (isOperacoes) {
     const prices = buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade");
-    for (const review of feeConfigurationReviews(feeConfiguration)) radarAlerts.push({
-      id: review.code, severity: "info", categoria: "financeiro",
-      titulo: review.title, descricao: review.detail, count: review.count,
-      link: prices + "?view=" + review.view,
-      link_label: review.code === "matricula-zero" ? "Definir por curso ou classe" : review.code === "rematricula-zero" ? "Definir taxa própria" : "Configurar serviço",
-      inlineResolution: review.code === "rematricula-catalogo" && resolutionHost?.available && feeConfiguration?.servico_rematricula && (feeConfiguration.servico_rematricula.valor_base ?? 0) <= 0
-        ? <InlineServicePriceResolution school={escolaId} expected={feeConfiguration.servico_rematricula.valor_base} onSaved={()=>{void handleRefresh();}}/> : undefined,
-    });
+    for (const review of feeConfigurationReviews(feeConfiguration)) {
+      const policy = feeResolutionPolicy(review, feeConfiguration, resolutionHost?.canInlineForYear(academicYearId) === true);
+      const params = new URLSearchParams({view:review.view});
+      if (academicYearId) params.set("ano_letivo_id",academicYearId);
+      radarAlerts.push({
+        id: review.code, severity: "info", categoria: "financeiro",
+        titulo: review.title, descricao: review.detail, count: review.count,
+        link: prices + "?" + params.toString(), link_label: policy.actionLabel,
+        inlineResolution: policy.renderer==="service-price" && academicYearId
+          ? <InlineServicePriceResolution school={escolaId} yearId={academicYearId} expected={policy.expectedValue} onSaved={()=>{void handleRefresh();}}/> : undefined,
+      });
+    }
   }
 
   const kpiSection = (
