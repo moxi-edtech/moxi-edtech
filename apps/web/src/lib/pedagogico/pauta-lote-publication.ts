@@ -57,7 +57,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
   }
   const pdf=tipo==="anual"
     ? await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}))
-    : await renderPautaGeralBuffer(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections}))
+    : await renderPautaGeralBuffer(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient}))
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
   const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf"})
   if(error)throw error

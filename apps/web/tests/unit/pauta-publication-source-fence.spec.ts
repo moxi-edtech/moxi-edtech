@@ -103,3 +103,14 @@ test("closed curricular gate keeps installed-schema publication paths; no error 
  assert.ok(worker.indexOf("await publishLegacyBatchPauta(")<worker.indexOf("await publishBatchPauta("));
  assert.doesNotMatch(legacy,/pauta_lote_publicacao_v1|pauta_lote_curricular_v1|signInWithPassword|setSession/);
 });
+
+
+test("marked quarterly batch uses the verified actor for the invoker RPC, not privileged storage",()=>{
+ const worker=read("src/inngest/functions/pautas-lote.ts");
+ const batch=read("src/lib/pedagogico/pauta-lote-publication.ts");
+ const builder=read("src/lib/pedagogico/pauta-geral.ts");
+ assert.match(worker,/authorityClient:actorClient/);
+ assert.match(batch,/buildPautaGeralPayload\(\{[^}]*markedDocumentClient:authorityClient\}/);
+ assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient \?\? supabase,/);
+ assert.match(batch,/supabase\.storage\.from\("pautas_oficiais_fechadas"\)\.upload/);
+});
