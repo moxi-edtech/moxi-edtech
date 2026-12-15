@@ -78,6 +78,7 @@ WITH params AS (
 ), planned AS (
   SELECT c.*, CASE
     WHEN profile LIKE 'excluded_%' THEN profile
+    WHEN ano IS DISTINCT FROM 2026 THEN 'preserve_outside_2026_2027'
     WHEN ativo IS DISTINCT FROM true OR arquivado_em IS NOT NULL OR status_fecho IS DISTINCT FROM 'ABERTO'
       OR status_validacao IS DISTINCT FROM 'ativo' THEN 'preserve_closed_or_inactive'
     WHEN grade_evidence OR concluded OR exam_evidence OR official_sheet OR historic_evidence OR historic_lock

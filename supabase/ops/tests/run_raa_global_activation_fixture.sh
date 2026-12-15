@@ -11,8 +11,15 @@ DO $$ BEGIN
 END $$;
 -- Extend only the existing isolated synthetic fixture. No production data/roles.
 CREATE TABLE public.escolas(id uuid PRIMARY KEY);
-INSERT INTO public.escolas VALUES(public.fixture_uuid(1)),(public.fixture_uuid(2));
+INSERT INTO public.escolas VALUES(public.fixture_uuid(1)),(public.fixture_uuid(2)),(public.fixture_uuid(3));
 ALTER TABLE public.anos_letivos ADD COLUMN arquivado_em timestamptz;
+-- A third school has a still-active previous year. It must remain untouched.
+INSERT INTO public.anos_letivos(id,escola_id,ano,ativo) VALUES(public.fixture_uuid(13),public.fixture_uuid(3),2025,true);
+INSERT INTO public.cursos VALUES(public.fixture_uuid(24),public.fixture_uuid(3),'esg_puniv_cej','puniv');
+INSERT INTO public.classes VALUES(public.fixture_uuid(36),public.fixture_uuid(3),10);
+INSERT INTO public.turmas VALUES(public.fixture_uuid(47),public.fixture_uuid(3),public.fixture_uuid(13),2025,public.fixture_uuid(24),public.fixture_uuid(36),'ABERTO','ativo');
+INSERT INTO public.turma_disciplinas SELECT public.fixture_uuid(1273),public.fixture_uuid(3),public.fixture_uuid(47),public.fixture_uuid(2273),avaliacao_modelo_snapshot,modelo_avaliacao_id,periodos_ativos,carga_horaria_semanal FROM public.turma_disciplinas WHERE id=public.fixture_uuid(1001);
+INSERT INTO public.curso_matriz VALUES(public.fixture_uuid(2273),public.fixture_uuid(3),public.fixture_uuid(9273),100,3);
 CREATE TABLE public.exame_sessoes(id uuid);
 CREATE TABLE public.exame_componentes(id uuid);
 CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
@@ -68,6 +75,7 @@ wait "$pid"
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.turma_disciplinas WHERE avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods')<>250
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE escola_id=public.fixture_uuid(2) AND avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods')<>1
+ OR EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE escola_id=public.fixture_uuid(3) AND avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods')
  OR (SELECT count(*) FROM public.escola_auditoria WHERE acao='raa_model_reconciliation')<>250
  OR (SELECT count(*) FROM public.notas)<>1
  OR (SELECT valor FROM public.notas WHERE id=public.fixture_uuid(9001)) IS DISTINCT FROM 13::numeric
