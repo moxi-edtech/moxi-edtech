@@ -23,3 +23,17 @@ test("course generation rejects implicit or unrelated classes and requires expli
  assert.match(publish,/capacity_confirmation_required/);
  assert.match(publish,/capacidadeMaxima:generationCapacity/);
 });
+
+test("academic provisioning does not silently choose financial dates or write schedules",()=>{
+ const onboarding=read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+ const publish=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
+ assert.match(onboarding,/diaVencimento: z.number\(\).int\(\).min\(1\).max\(28\).optional\(\)/);
+ const validation=onboarding.indexOf("diaVencimento === undefined");
+ assert.ok(validation>=0 && validation<onboarding.indexOf("p_action: 'begin'"));
+ assert.doesNotMatch(onboarding,/diaVencimento\s*\|\||diaVencimento\s*\?\?\s*10/);
+ assert.match(onboarding,/await readOperationalBase\(/);
+ for(const route of [onboarding,publish]){
+   assert.doesNotMatch(route,/buildDefaultSlots|buildBaseHorarioAssignments|upsert_quadro_horarios_versao_atomic|ensure_horario_versao|horario_auto_configurar_cargas/);
+ }
+ assert.match(publish,/draft_turmas: \[\]/);
+});
