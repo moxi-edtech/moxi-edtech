@@ -162,3 +162,13 @@ test("ambient skips deferred or already shown findings without starving another 
  assert.equal(ambientResolutionCandidate(state,path,code=>code==="FINANCE_PRICING_MISSING"),null);
  assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path,()=>true),null);
 });
+
+
+test("assist presents plain-language observations from canonical facts",()=>{
+ const path="/escola/school/operacoes/professores";
+ const state={escola_id:"school",actor_id:"actor",ano_letivo_id:"year",ano_letivo_ativo:true,ano_letivo:2026,operational_readiness:{ok:true,ano_letivo:2026,blockers:[{code:"TEAM_TEACHERS_MISSING",title:"Professores",detail:"Faltam professores."}],resolution:{session_id:"year",active:true,prices:[],teachers:{registered:0,checks:[],classes:[]}}}};
+ const suggestion=ambientResolutionCandidate(state,path);
+ assert.match(suggestion?.detail??"",/professores registados/);
+ assert.equal(suggestion?.actionLabel,"Gerir professores");
+ assert.equal(ambientResolutionCandidate({...state,operational_readiness_unavailable:true},path),null);
+});

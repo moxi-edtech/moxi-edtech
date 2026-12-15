@@ -274,29 +274,29 @@ export function isSetupAdvisory(blocker: SetupBlocker): boolean {
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
-  STUDENTS_MISSING: { title: "Alunos por matricular", detail: "Pode registar ou importar os alunos quando estiver pronto para iniciar as matrículas." },
-  PORTAL_ALUNO_DISABLED: { title: "Portal dos alunos desactivado", detail: "A equipa KLASSE deve confirmar a disponibilização do portal." },
-  TEAM_ADMIN_MISSING: { title: "Administrador por associar", detail: "Associe um utilizador responsável pela administração da escola." },
-  TEAM_TEACHER_CONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Confirme os professores e as disciplinas atribuídas." },
-  ACADEMIC_MED_PROFILE_MISSING: {title:"Perfis oficiais por conciliar",detail:"Confirme a associação ao calendário oficial do ano lectivo."},
-  ACADEMIC_PERIODS_INVALID: { title: "Calendário por rever", detail: "Confirme as datas, os pesos e o fecho das notas." },
-  ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar" },
-  ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Confirme as turmas e as disciplinas associadas." },
-  FINANCE_CONFIG_MISSING: { title: "Regras de cobrança por configurar", detail: "Defina as datas de pagamento e as regras financeiras da escola." },
-  FINANCE_IBAN_MISSING: { title: "Dados bancários em falta", detail: "Indique o IBAN da escola." },
-  TEAM_TEACHERS_MISSING: { title: "Professores por registar", detail: "Registe os professores da escola." },
-  HORARIOS_PUBLISH_MISSING: { title: "Horários por publicar", detail: "Publique os horários das turmas." },
-  PORTAL_PROFESSOR_BLOCKED: { title: "Portal dos professores", detail: "Depende do registo e das atribuições dos professores." },
-  FINANCE_ZERO_PRICE_REVIEW: { title: "Propinas gratuitas por confirmar", detail: "Confirme quais ofertas são gratuitas." },
-  FINANCE_PRICING_MISSING: { title: "Propinas por definir", detail: "Defina os valores e as datas de pagamento em falta." },
-  ACADEMIC_CURRICULUM_UNPUBLISHED: { title: "Currículos por publicar", detail: "Confirme os currículos em falta para este ano lectivo." },
-  ACADEMIC_OFFER_CURRICULUM_MISSING: { title: "Currículos em falta nas turmas" },
-  NO_CURRICULO_PUBLISHED: { title: "Currículos por publicar" },
-  NO_CURRICULO_DRAFT: { title: "Currículos por configurar", detail: "Configure os currículos em falta." },
-  ACADEMIC_ROOMS_REVIEW: { title: "Salas por associar (opcional)" },
-  FINANCE_START_PENDING: { title: "Início das cobranças" },
-  ONBOARDING_NOT_FINISHED: { title: "Configuração inicial por concluir", detail: "Conclua a configuração inicial da escola." },
-  HORARIOS_SLOTS_MISSING: { title: "Tempos de aula por definir", detail: "Defina os tempos e intervalos dos turnos." },
+  STUDENTS_MISSING: { title: "Alunos por matricular", detail: "Ainda não há alunos registados. Pode registá-los ou importá-los para começar as matrículas." },
+  PORTAL_ALUNO_DISABLED: { title: "Portal dos alunos desactivado", detail: "O portal dos alunos ainda não está disponível. A equipa KLASSE pode verificar a activação." },
+  TEAM_ADMIN_MISSING: { title: "Administrador por associar", detail: "Ainda falta associar um responsável pela administração da escola." },
+  TEAM_TEACHER_CONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Reparei que algumas atribuições docentes precisam de confirmação. Isso pode afectar os horários e o lançamento de notas." },
+  ACADEMIC_MED_PROFILE_MISSING: {title:"Perfis oficiais por conciliar", detail: "Há ofertas que precisam de associação ao calendário oficial para organizar os prazos académicos."},
+  ACADEMIC_PERIODS_INVALID: { title: "Calendário por rever", detail: "Algumas datas ou regras do calendário precisam de ajuste para organizar os períodos e o lançamento de notas." },
+  ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar", detail: "Ainda falta configurar a oferta formativa para organizar classes e turmas." },
+  ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Algumas turmas precisam de ajustes nas disciplinas ou na configuração antes de prosseguir com as actividades lectivas." },
+  FINANCE_CONFIG_MISSING: { title: "Regras de cobrança por configurar", detail: "Faltam regras de cobrança que ajudam a organizar os pagamentos da escola." },
+  FINANCE_IBAN_MISSING: { title: "Dados bancários em falta", detail: "Ainda falta indicar o IBAN da escola para disponibilizar os dados de pagamento." },
+  TEAM_TEACHERS_MISSING: { title: "Professores por registar", detail: "Reparei que ainda não há professores registados. Pode registá-los para começar as atribuições." },
+  HORARIOS_PUBLISH_MISSING: { title: "Horários por publicar", detail: "Há turmas com horários por publicar. Os professores precisam dos horários para organizar as aulas." },
+  PORTAL_PROFESSOR_BLOCKED: { title: "Portal dos professores", detail: "O portal dos professores depende do cadastro e das atribuições docentes. Comece pela gestão de professores." },
+  FINANCE_ZERO_PRICE_REVIEW: { title: "Propinas gratuitas por confirmar", detail: "Algumas propinas estão a zero. Confirme se a gratuitidade é intencional." },
+  FINANCE_PRICING_MISSING: { title: "Propinas por definir", detail: "Faltam valores de propina ou dias de vencimento para organizar as cobranças." },
+  ACADEMIC_CURRICULUM_UNPUBLISHED: { title: "Currículos por publicar", detail: "Há currículos por publicar neste ano lectivo. As turmas precisam dessa configuração para avançar." },
+  ACADEMIC_OFFER_CURRICULUM_MISSING: { title: "Currículos em falta nas turmas", detail: "Reparei que há ofertas sem currículo associado. Configure os currículos para organizar as disciplinas das turmas." },
+  NO_CURRICULO_PUBLISHED: { title: "Currículos por publicar", detail: "Ainda falta publicar currículos para disponibilizar as disciplinas das turmas." },
+  NO_CURRICULO_DRAFT: { title: "Currículos por configurar", detail: "Ainda falta configurar currículos para organizar as disciplinas." },
+  ACADEMIC_ROOMS_REVIEW: { title: "Salas por associar (opcional)", detail: "Pode associar salas às turmas para facilitar a organização dos horários." },
+  FINANCE_START_PENDING: { title: "Início das cobranças", detail: "Há matrículas cujo início das cobranças ainda precisa de ser definido." },
+  ONBOARDING_NOT_FINISHED: { title: "Configuração inicial por concluir", detail: "Faltam alguns passos na configuração inicial da escola." },
+  HORARIOS_SLOTS_MISSING: { title: "Tempos de aula por definir", detail: "Ainda faltam tempos de aula ou intervalos para organizar os horários." },
 };
 export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
   const copy = blocker.code ? SCHOOL_LANGUAGE[blocker.code] : undefined;
@@ -322,12 +322,12 @@ export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[]
       const metrics = readiness?.ok === true ? readiness.metrics : undefined;
       if (item.code === "FINANCE_PRICING_MISSING") {
         const count = metrics?.ofertas_sem_preco;
-        if (typeof count === "number" && count > 0) return { ...blocker, title: "Propinas ou vencimentos por definir", detail: count === 1 ? "1 oferta sem preço válido ou dia de vencimento." : `${count} ofertas sem preço válido ou dia de vencimento.` };
+        if (typeof count === "number" && count > 0) return { ...blocker, title: "Propinas ou vencimentos por definir", detail: count === 1 ? "Reparei que uma oferta ainda não tem propina ou vencimento válido. Isso pode dificultar a organização das cobranças." : `Reparei que ${count} ofertas ainda precisam de propina ou vencimento válido. Pode configurá-las no preçário.` };
         return { ...blocker, title: "Preçário por verificar", detail: "Não foi possível confirmar a cobertura dos preços deste ano lectivo." };
       }
       if (item.code === "FINANCE_ZERO_PRICE_REVIEW" && typeof metrics?.ofertas_preco_zero_revisao === "number") {
         const count = metrics.ofertas_preco_zero_revisao;
-        if (count > 0) return { ...blocker, detail: count === 1 ? "1 oferta com propina a zero por confirmar." : `${count} ofertas com propina a zero por confirmar.` };
+        if (count > 0) return { ...blocker, detail: count === 1 ? "Uma oferta tem propina a zero. Confirme se pretende mantê-la gratuita." : `${count} ofertas têm propina a zero. Confirme quais devem ser gratuitas.` };
       }
       return blocker;
     });
@@ -376,9 +376,9 @@ export type FeeConfigurationReview = { code: "matricula-zero" | "rematricula-cat
 export function feeConfigurationReviews(f: OperationalFeeConfiguration | null): FeeConfigurationReview[] {
   if (!f || f.offers === 0) return [];
   const reviews: FeeConfigurationReview[] = [];
-  if (f.matricula_zero > 0) reviews.push({code:"matricula-zero",title:"Matrícula a 0 Kz",detail:"Há ofertas com taxa de matrícula a zero. Reveja apenas se a escola pretende cobrar pela inscrição.",count:f.matricula_zero,view:"precos",actionLabel:"Definir por curso ou classe"});
+  if (f.matricula_zero > 0) reviews.push({code:"matricula-zero",title:"Matrícula a 0 Kz",detail:"Algumas ofertas têm matrícula a 0 Kz. Se pretende cobrar pela inscrição, pode definir o valor.",count:f.matricula_zero,view:"precos",actionLabel:"Definir por curso ou classe"});
   const service = f.servico_rematricula;
-  if (!service || ((service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0)) reviews.push({code:"rematricula-catalogo",title:"Serviço de rematrícula por rever",detail:"O portal do aluno exige um serviço activo e taxa positiva no ano de destino. Confira o catálogo antes de abrir as rematrículas.",view:"catalogo",actionLabel:"Configurar serviço"});
-  if (f.confirmacao_zero > 0) reviews.push({code:"rematricula-zero",title:"Rematrícula a 0 Kz",detail:"Há ofertas com taxa própria de rematrícula a zero. Confirme a política antes de disponibilizar a confirmação ao aluno.",count:f.confirmacao_zero,view:"precos",actionLabel:"Definir taxa própria"});
+  if (!service || ((service.valor_base === null || service.valor_base <= 0) && f.confirmacao_sem_valor_proprio > 0)) reviews.push({code:"rematricula-catalogo",title:"Serviço de rematrícula por rever",detail:"A taxa geral de rematrícula precisa de configuração. Sem uma taxa válida no destino, algumas confirmações podem ficar impedidas.",view:"catalogo",actionLabel:"Configurar serviço"});
+  if (f.confirmacao_zero > 0) reviews.push({code:"rematricula-zero",title:"Rematrícula a 0 Kz",detail:"Algumas ofertas têm rematrícula a 0 Kz. Confirme o valor antes de disponibilizar a rematrícula aos alunos.",count:f.confirmacao_zero,view:"precos",actionLabel:"Definir taxa própria"});
   return reviews;
 }

@@ -310,15 +310,14 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       className="pointer-events-auto relative w-full max-w-sm rounded-xl border border-border bg-card p-4 text-foreground shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <p className="text-xs font-medium text-muted-foreground">KLASSE Assist</p>
-          <p role="status" className="text-sm font-semibold break-words">{toast.title}</p>
-          {toast.message && <p className="text-xs leading-relaxed text-muted-foreground break-words">{toast.message}</p>}
+          <p className="text-xs font-medium text-muted-foreground">Sugestão</p>
+          <p role="status" className="text-sm leading-relaxed break-words">{toast.message || toast.title}</p>
         </div>
         <button type="button" onClick={defer} aria-label="Adiar sugestão" className="shrink-0 rounded-xl p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><X size={16}/></button>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
         <button type="button" onClick={defer} className="text-xs font-medium text-muted-foreground hover:text-foreground">Mais tarde</button>
-        {toast.action && <button type="button" onClick={toast.action.onClick} className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{toast.action.label}<ArrowRight size={16}/></button>}
+        {toast.action && <button type="button" onClick={toast.action.onClick} className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{toast.action.label}</button>}
       </div>
     </motion.div>
   )

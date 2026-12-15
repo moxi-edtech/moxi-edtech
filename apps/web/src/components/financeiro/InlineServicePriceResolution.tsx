@@ -37,7 +37,7 @@ function PriceForm({school,yearId,expected,onSaved}:{school:string;yearId:string
     finally{saving.current=false;if(live.current&&epoch===getSetupStateAuthEpoch())setBusy(false);}
   }
   return <form className="mt-3 max-w-xl space-y-2" onSubmit={e=>{e.preventDefault();void save();}}>
-    <label className="block text-xs font-medium text-foreground" htmlFor={inputId}>Insira o valor global da rematrícula</label>
+    <label className="block text-xs font-medium text-foreground" htmlFor={inputId}>Taxa geral de rematrícula</label>
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3 focus-within:border-klasse-gold focus-within:ring-4 focus-within:ring-klasse-gold/20">
         <input id={inputId} className="min-w-0 w-full bg-transparent py-2.5 text-sm text-foreground outline-none" inputMode="decimal" placeholder="Insira o valor…" value={raw} disabled={busy||saved} onChange={e=>{setRaw(e.target.value);setError("");}}/>
@@ -45,9 +45,9 @@ function PriceForm({school,yearId,expected,onSaved}:{school:string;yearId:string
       </div>
       {raw.trim()&&!saved&&<button type="submit" disabled={!valid||busy} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50"><Check size={16}/>{busy?"A guardar…":"Guardar"}</button>}
     </div>
-    <p className="text-xs text-muted-foreground">Aplica-se ao catálogo da escola, quando não existe taxa própria. Não altera propinas nem cria cobranças.</p>
+    <p className="text-xs text-muted-foreground">Este valor é utilizado nas classes sem taxa própria.</p>
     {raw.trim()&&!valid&&<p className="text-xs text-muted-foreground">Introduza um valor positivo com até duas casas decimais.</p>}
     {error&&<p role="alert" className="text-xs text-foreground">{error}</p>}
-    {saved&&<p role="status" className="text-xs text-muted-foreground">Valor guardado. A actualizar o estado…</p>}
+    {saved&&<p role="status" className="text-xs text-muted-foreground">A verificar o preço…</p>}
   </form>;
 }

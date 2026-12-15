@@ -33,12 +33,12 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     return () => { if (closeGuardRef.current === guard) closeGuardRef.current = null; };
   }, [closeGuardRef, edit]);
   if (!snapshot || !snapshot.active || !snapshot.session_id || year == null || !Array.isArray(snapshot.prices)) {
-    return <div className="space-y-3"><p role="alert">Não foi possível carregar a resolução desta pendência para este perfil ou ano lectivo.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+    return <div className="space-y-3"><p role="alert">Não consegui carregar a configuração deste ano lectivo.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
   }
   const groups = pendingPriceGroups(snapshot, reason);
   const count = groups.reduce((total,g)=>total+g.targets.length,0);
   if (typeof expectedCount !== "number" || expectedCount !== count) {
-    return <div className="space-y-3"><p role="alert">Não foi possível confirmar a lista de pendências.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+    return <div className="space-y-3"><p role="alert">Não consegui confirmar as ofertas por configurar.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
   }
   const open = (key: string,target: SetupPriceTarget,confirmFree = false) => {
     setError(""); setEdit({key, values: pendingPriceValues(target), confirmFree});
@@ -57,7 +57,7 @@ export default function PendingPriceResolution({ escolaId, year, snapshot, reaso
     } finally { saving.current=false; setBusy(false); }
   };
   return <section className="space-y-3 text-sm">
-    <p className="font-medium">{count} oferta(s) por resolver · {year}</p>
+    <p className="font-medium">{count===1?"Falta configurar uma oferta.":`Faltam configurar ${count} ofertas.`} · {year}</p>
     {count===0 && <p role="status">Não há pendências deste tipo.</p>}
     {groups.map(({key,target,targets})=>{
       const shared = !!target.rule && (!target.rule.curso_id || !target.rule.classe_id);
