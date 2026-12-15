@@ -107,7 +107,8 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
     const disposition=setupFindingDisposition(blocker.code);
     const fallback=setupFindingFallback(blocker.code,state??undefined);
-    const action = fallback ? {href:href(fallback.path),label:fallback.label} : getOperationalBlockerLink(escolaParam, blocker, pathname);
+    const dispositionAction = disposition.mode === "workspace" || disposition.mode === "dependency" ? {href:href(disposition.path),label:disposition.label} : null;
+    const action = fallback ? {href:href(fallback.path),label:fallback.label} : getOperationalBlockerLink(escolaParam, blocker, pathname) ?? dispositionAction;
     const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
@@ -115,7 +116,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
     const candidate = policy?.kind ?? null;
     const kind = readOnly || fallback ? null : (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
-    const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
+    const primary = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
     return (
       <li key={blocker.code ? blocker.code + ":" + index : index} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
         <div className="min-w-0 flex-1">
@@ -126,7 +127,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && !readOnly && (kind && targetId
           ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>{if(!embedded && host?.available && blocker.code && state?.ano_letivo_ativo===true){if(!host.open([blocker.code]))toast.info("Conclua a operação aberta antes de resolver esta pendência.");return;}setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo});}} className={primary}>{policy?.actionLabel ?? "Resolver"}</button>
-          : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{action?.label ?? "Consultar"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
+          : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30":primary}>{action?.label ?? "Consultar"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
   };
@@ -178,7 +179,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, sessionId, closeGuardRe
         </section>
         {!readOnly && state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>{queueCodes.length>1&&<button type="button" className="rounded-xl border border-border px-3 py-2 text-sm font-medium" onClick={()=>{if(!host?.open(queueCodes,{queue:true}))toast.info("Termine a operação aberta para continuar.");}}>Resolver em sequência</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>{queueCodes.length>1&&<button type="button" className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30" onClick={()=>{if(!host?.open(queueCodes,{queue:true}))toast.info("Termine a operação aberta para continuar.");}}>Resolver em sequência</button>}</div>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
         {ready && <p className="text-sm text-muted-foreground">Não há configurações obrigatórias por concluir.</p>}

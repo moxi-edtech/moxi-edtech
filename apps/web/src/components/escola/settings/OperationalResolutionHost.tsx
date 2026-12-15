@@ -12,12 +12,13 @@ import { priceDiagnosticConfirmed, priceResolutionEvidence } from "@/lib/finance
 import { assistResolutionFacts, assistResolutionProof } from "@/lib/assist-resolution-evidence";
 import { writeAssistDeferral, clearAssistDeferral, readAssistDeferral } from "@/lib/assist-deferral-storage";
 import { nextAssistDeferral } from "@/lib/assistant/operational-assist-session";
-import { createAssistSessionMetrics, type AssistSessionMetrics } from "@/lib/assistant/operational-assist-session";
-import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualFindingPresent, assistAssignmentTarget, ASSIST_ASSIGNMENT_LABELS } from "@/lib/setupContextualResolution";
+import { createAssistSessionMetrics, type AssistSessionMetrics, type AssistSource } from "@/lib/assistant/operational-assist-session";
+import { authorizedContextualTarget, contextualSnapshotIsActive, contextualResolution, contextualResolutionPolicy, contextualFindingPresent, assistAssignmentTarget, ASSIST_ASSIGNMENT_LABELS } from "@/lib/setupContextualResolution";
+import { parseAssistDeepLink, stripAssistDeepLink } from "@/lib/notificacoes/assistNotificationLink";
 
 const Resolver = dynamic(() => import("./ContextualResolution").then(m => m.ContextualResolution), { ssr:false, loading:()=> <AssistLoading message="A preparar…" /> });
-type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
-type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; trigger: HTMLElement | null };
+type Access = { available: boolean; canInlineForYear: (yearId: string | null | undefined) => boolean; open: (codes: readonly string[], options?: {queue?:boolean; source?:AssistSource}) => boolean; getSessionMetrics: AssistSessionMetrics["snapshot"] };
+type Request = { scope: string; school: string; actor: string; sessionId: string | null; codes: readonly string[]; queue:boolean; source:AssistSource; trigger: HTMLElement | null };
 const ResolutionContext = createContext<Access | null>(null);
 export const useOperationalResolution = () => useContext(ResolutionContext);
 
@@ -38,18 +39,37 @@ export function OperationalResolutionHost({ children, school, actor, sessionId, 
     if(opening.current && opening.current.scope!==scope)opening.current=null;
     setRequest(old=>old&&old.scope!==scope?null:old);
   },[scope]);
-  function open(codes: readonly string[], options?:{queue?:boolean}) {
+  function open(codes: readonly string[], options?:{queue?:boolean; source?:AssistSource}) {
     if (!scope || !school || !actor || blocked || opening.current?.scope===scope ||
         !codes.length || codes.some(code=>!contextualResolution(code)) ||
         (new URLSearchParams(window.location.search).get("ano_letivo_id")||null)!==sessionId ||
         document.querySelector('[role="dialog"][data-state="open"], [data-balcao-workspace-modal]')) return false;
-    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],queue:options?.queue===true,trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
-    opening.current=next;setRequest(next);metrics.record("opened");return true;
+    const next:Request={scope,school,actor,sessionId,codes:[...new Set(codes)],queue:options?.queue===true,source:options?.source??"host",trigger:document.activeElement instanceof HTMLElement?document.activeElement:null};
+    // "opened" is recorded by the dialog once per finding actually
+    // presented (queue items only when reached), with real dimensions.
+    opening.current=next;setRequest(next);return true;
   }
   function dismiss(which:Request) {
     if(opening.current===which)opening.current=null;
     setRequest(old=>old===which?null:old);
   }
+  // Notification deep-link (?assist=<code>): the code is only a request.
+  // The dialog revalidates it against the authorized snapshot for this
+  // actor/school/year; the parameter is stripped either way, preserving
+  // year/polo/filters, and closing returns focus to the notification bell.
+  const deepLinkHandled = useRef<string|null>(null);
+  useEffect(()=>{
+    if(!scope || blocked) return;
+    const link = parseAssistDeepLink(window.location.search);
+    if(!link) return;
+    const key = scope + ":" + link.code;
+    if(deepLinkHandled.current === key) return;
+    deepLinkHandled.current = key;
+    window.history.replaceState(null, "", window.location.pathname + stripAssistDeepLink(window.location.search) + window.location.hash);
+    document.querySelector<HTMLElement>("[data-assist-notification-trigger]")?.focus({preventScroll:true});
+    open([link.code], {source:"alerta"});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[scope,blocked]);
   const canInlineForYear = (yearId: string | null | undefined) => scope!==null && !!yearId && (sessionId===null || sessionId.toLowerCase()===yearId.toLowerCase());
   return <ResolutionContext.Provider value={{available:scope!==null,canInlineForYear,open,getSessionMetrics:metrics.snapshot}}>
     {children}
@@ -68,6 +88,9 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   const [startedAt]=useState(()=>Date.now());
   const itemStarted=useRef(startedAt);
   const measuredAttempt=useRef("");
+  const measuredOnce=useRef(new Set<string>());
+  const actedOnItem=useRef(false);
+  const deferredHere=useRef(new Set<string>());
   const [followup,setFollowup]=useState("");
   const previousTarget=useRef<ReturnType<typeof authorizedContextualTarget>>(null);
   const lastReadiness=useRef<OperationalReadiness|null>(null);
@@ -83,10 +106,24 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
     let current=true;
     setPhase("loading");setTarget(null);
     const codes=request.queue?[request.codes[queueIndex]]:request.codes;
+    const source:AssistSource=request.queue?"queue":request.source;
+    // Presentation/kind come from the authorized target when there is one,
+    // otherwise from the same policy the target would have used — never a
+    // modal default for a workspace finding (or vice versa).
+    const dims=(target:ReturnType<typeof authorizedContextualTarget>)=>{
+      const policy=target?.policy??contextualResolutionPolicy(codes[0]);
+      return {presentation:policy?.presentation,kind:target?.kind??policy?.kind,source};
+    };
+    const measureOnce=(event:"opened"|"false_alert"|"recurred"|"recurred_after_deferral",target:ReturnType<typeof authorizedContextualTarget>)=>{
+      const key=queueIndex+":"+event;
+      if(measuredOnce.current.has(key))return;
+      measuredOnce.current.add(key);metrics.record(event,undefined,dims(target));
+    };
+    measureOnce("opened",null);
     const measure=(event:"verified"|"still_pending"|"unavailable")=>{
       const key=queueIndex+":"+attempt+":"+event;
       if(measuredAttempt.current===key)return;
-      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined,{presentation:previousTarget.current?.policy.presentation==="workspace"?"workspace":"modal",kind:previousTarget.current?.kind,source:request.queue?"queue":"host"});
+      measuredAttempt.current=key;metrics.record(event,event==="verified"?Date.now()-itemStarted.current:undefined,dims(previousTarget.current));
     };
     // Opening is explicit. Always check live server authority and current snapshot.
     invalidateSetupStateCache(request.school);
@@ -123,7 +160,21 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
       if(phaseNext==="unavailable")measure("unavailable");
       else if(phaseNext==="ready"&&attempt>0&&previousTarget.current)measure("still_pending");
       else if(phaseNext==="resolved"&&previousTarget.current){measure("verified");clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);history.add(historyKey);if(history.size>48)history.delete(history.values().next().value!);}
-      if(phaseNext==="ready"&&history.delete(historyKey))metrics.record("recurred");
+      else if(phaseNext==="resolved"&&!actedOnItem.current&&!history.has(historyKey)&&!(request.queue&&confirmedCodes.length>0)){
+        // Revalidation confirms the finding is gone and the user did not
+        // resolve it in this session (queue: an earlier item may have
+        // cleared it, so that case stays unattributed): a false alert,
+        // not a verified.
+        measureOnce("false_alert",null);
+        clearAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0]);
+      }
+      if(phaseNext==="ready"&&history.delete(historyKey))measureOnce("recurred",next);
+      else if(phaseNext==="ready"&&!deferredHere.current.has(codes[0])&&readAssistDeferral(request.actor,request.school,pinnedYear.current,codes[0])){
+        // A previously deferred finding is present again and was opened.
+        // (Expiry-return while only shown is the ambient layer's to record:
+        // the expired deferral entry no longer exists for the host to see.)
+        measureOnce("recurred_after_deferral",next);
+      }
       if(request.queue && phaseNext==="resolved")setConfirmedCodes(old=>old.includes(codes[0])?old:[...old,codes[0]]);
       if(request.queue && phaseNext==="ready")setConfirmedCodes(old=>old.filter(code=>code!==codes[0]));
       setTarget(next);setPhase(phaseNext);
@@ -137,28 +188,34 @@ function ResolutionDialog({request,onDismiss,metrics,history}:{request:Request;o
   }
   function recheck(saved=true) {
     if(!live.current)return;
-    if(saved){previousTarget.current=target;previousReadiness.current=lastReadiness.current;setRechecked(true);}
+    if(saved){actedOnItem.current=true;previousTarget.current=target;previousReadiness.current=lastReadiness.current;setRechecked(true);}
     else {previousTarget.current=null;previousReadiness.current=null;setRechecked(false);}
     setWarning(false);setAttempt(n=>n+1);
   }
   function moveItem(index:number,skip=false) {
     if(guard.current?.()){setWarning(true);return;}
     if(skip){
-      metrics.record("skipped",undefined,{kind:target?.kind,source:"queue"});
-      metrics.record("deferred",undefined,{kind:target?.kind,source:"queue"});
+      const dimensions={presentation:target?.policy.presentation,kind:target?.kind,source:"queue" as const};
+      metrics.record("skipped",undefined,dimensions);
+      metrics.record("deferred",undefined,dimensions);
       const code=request.codes[queueIndex];
       const prior=readAssistDeferral(request.actor,request.school,pinnedYear.current,code);
-      writeAssistDeferral(request.actor,request.school,pinnedYear.current,code,nextAssistDeferral(prior?.count??0,Date.now()));
+      const next=nextAssistDeferral(prior?.count??0,Date.now());
+      writeAssistDeferral(request.actor,request.school,pinnedYear.current,code,next);
+      deferredHere.current.add(code);
+      // Second deferral without a verified in between crosses into
+      // abandonment; recorded once, at the crossing (not again at 3).
+      if(next.count===2)metrics.record("repeated_deferral",undefined,dimensions);
     }
     if(!request.queue||index>=request.codes.length){finish(true);return;}
     if(index<0||index===queueIndex)return;
-    previousTarget.current=null;previousReadiness.current=null;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
+    previousTarget.current=null;previousReadiness.current=null;actedOnItem.current=false;setRechecked(false);setEvidence([]);setFollowup("");setWarning(false);
     itemStarted.current=Date.now();setPhase("loading");setTarget(null);setQueueIndex(index);
   }
   function nextItem(skip=false){moveItem(queueIndex+1,skip);}
   function close() {
     if(guard.current?.()){setWarning(true);return;}
-    if(phase==="ready")metrics.record("abandoned",undefined,{kind:target?.kind,source:request.queue?"queue":"host"});
+    if(phase==="ready")metrics.record("abandoned",undefined,{presentation:target?.policy.presentation,kind:target?.kind,source:request.queue?"queue":request.source});
     finish(attempt>0||phase==="ready"||phase==="resolved"||queueIndex>0);
   }
   return <ModalShell open title={target?.policy.actionLabel??"Configuração"} size={target?.policy.presentation==="workspace"?"workspace":target?.policy.kind==="banking"?"default":"wide"} mobileFullscreen onClose={close}
@@ -225,7 +282,8 @@ function AssignFinding({request,code,metrics}:{request:Request;code:string;metri
       });
       const payload=await response.json().catch(()=>null) as {ok?:boolean}|null;
       if(!response.ok||payload?.ok!==true)throw new Error("assign_failed");
-      metrics.record("assigned",undefined,{source:"host"});
+      const policy=contextualResolutionPolicy(code);
+      metrics.record("assigned",undefined,{presentation:policy?.presentation,kind:policy?.kind,source:"host"});
       setState("done");
     }catch{setState("error");}
   }

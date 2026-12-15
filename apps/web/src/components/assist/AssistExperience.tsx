@@ -7,6 +7,23 @@
  * props and reports intent through callbacks. Nothing in this file reads
  * readiness, checks permissions, stores preferences or runs an operation:
  * resolution stays where the person already is, in the current context.
+ *
+ * Modality criteria (policy lives in setupContextualResolution; this file
+ * only renders the chosen modality):
+ * - ambient: spontaneous, non-urgent suggestion; never takes focus.
+ * - popover: one short, anchored choice next to its control, explicit
+ *   submit, unambiguous scope (today: the general re-enrolment fee when the
+ *   catalogue entry is active and unambiguous, plus explanatory popovers).
+ * - modal: bounded domain form needing confirmation (prices, banking).
+ * - workspace: several entities/steps or high risk (teachers, timetables,
+ *   calendar, curriculum, evaluation, academic, financial start).
+ * - inline: NO current case. A resolver is not mapped to inline by quota:
+ *   it would need a single low-risk, reversible field whose form already is
+ *   the content on screen, with explicit submit and host revalidation —
+ *   e.g. confirming one already-visible non-financial setting in place.
+ *   InlineServicePriceResolution exists but has no consumer since the fee
+ *   moved to popover; do not wire it (or any inline case) without that
+ *   criterion being met and homologated.
  */
 
 import {
@@ -31,7 +48,7 @@ const primaryButton =
 const quietButton =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
 const textButton =
-  "inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl px-2 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-50 motion-reduce:transition-none";
 
 /** Calm loading state that announces itself without stealing focus. */
 export function AssistLoading({ message = "A verificar…" }: { message?: string }) {
@@ -89,8 +106,8 @@ export function AssistEvidence({
           <dl className="space-y-1.5">
             {items.map((item) => (
               <div key={item.label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                <dt className="text-muted-foreground">{item.label}</dt>
-                <dd className="font-medium text-foreground">{item.value}</dd>
+                <dt className="min-w-0 break-words text-muted-foreground">{item.label}</dt>
+                <dd className="min-w-0 break-words text-right font-medium text-foreground">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -107,15 +124,15 @@ export function AssistEvidence({
 export function AssistImpactPreview({ impact, pendingIntro = "Estas classes e cursos continuam na lista de pendências:" }: { impact: AssistImpact; pendingIntro?: string }) {
   if (!impact.changes.length && !impact.scope && !impact.note) return null;
   return (
-    <div className="space-y-2 border-t border-border pt-3" aria-label="O que vai mudar">
+    <div role="group" className="space-y-2 border-t border-border pt-3" aria-label="O que vai mudar">
       {impact.scope ? <p className="text-sm font-medium text-foreground">{impact.scope}</p> : null}
       {impact.changes.map((change) => (
         <div
           key={change.label}
           className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm"
         >
-          <span>{change.label}</span>
-          <span className="text-muted-foreground">
+          <span className="min-w-0 break-words">{change.label}</span>
+          <span className="min-w-0 break-words text-right text-muted-foreground">
             {change.before} <span aria-hidden="true">→</span>
             <span className="sr-only">passa para</span>{" "}
             <span className="font-medium text-foreground">{change.after}</span>
@@ -164,7 +181,7 @@ export function AssistConfirmation({
           <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-klasse-green/15 text-klasse-green">
             <Check size={14} aria-hidden="true" />
           </span>
-          <span>{message}</span>
+          <span className="min-w-0 break-words">{message}</span>
         </p>
         {typeof remaining === "number" ? (
           <p className="pl-7 text-sm text-muted-foreground">{assistRemainingLabel(remaining)}</p>
@@ -217,7 +234,7 @@ export function AssistQueueHeader({
   if (queue.total <= 1) return null;
   const progress = assistQueueProgress(queue);
   return (
-    <div className="space-y-2" aria-label="Progresso das pendências">
+    <div role="group" className="space-y-2" aria-label="Progresso das pendências">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
           Pendência {assistQueueLabel(queue)}
@@ -295,12 +312,15 @@ export function AssistPopover({
   const [open, setOpenState] = useState(false);
   const [blockedClose, setBlockedClose] = useState(false);
   const [effectiveAlign, setEffectiveAlign] = useState(align);
-  const setOpen = (next: boolean) => {
+  const [panelShift, setPanelShift] = useState(0);
+  const setOpen = (next: boolean, returnFocus = true) => {
     if (!next && onBeforeClose && !onBeforeClose()) { setBlockedClose(true); return; }
     setBlockedClose(false);
     setOpenState(next);
     onOpenChange?.(next);
-    if (!next) triggerRef.current?.focus({ preventScroll: true });
+    // Return focus on Escape/close-button/toggle, but never steal it back
+    // when the person pressed somewhere else to dismiss the panel.
+    if (!next && returnFocus) triggerRef.current?.focus({ preventScroll: true });
   };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -311,7 +331,7 @@ export function AssistPopover({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && !panelRef.current?.contains(target) && !triggerRef.current?.contains(target)) {
-        setOpen(false);
+        setOpen(false, false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -338,14 +358,20 @@ export function AssistPopover({
       <button
         ref={triggerRef}
         type="button"
-        className={quietButton}
+        className={`${quietButton} max-w-full`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => {
           if (!open && triggerRef.current) {
             const rect = triggerRef.current.getBoundingClientRect();
-            setEffectiveAlign(rect.left > window.innerWidth / 2 ? "end" : align);
+            const panelWidth = Math.min(352, window.innerWidth - 32);
+            // Neither anchor fits every trigger position on a narrow
+            // screen, so clamp the panel inside the viewport with a shift.
+            const anchoredLeft = align === "end" ? rect.right - panelWidth : rect.left;
+            const clampedLeft = Math.min(Math.max(anchoredLeft, 16), Math.max(16, window.innerWidth - 16 - panelWidth));
+            setEffectiveAlign(align);
+            setPanelShift(clampedLeft - anchoredLeft);
           }
           setOpen(!open);
         }}
@@ -358,7 +384,8 @@ export function AssistPopover({
           id={panelId}
           role="dialog"
           aria-label={label}
-          className={`absolute top-[calc(100%+0.5rem)] z-40 max-h-[min(70dvh,36rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-lg ${
+          style={panelShift ? { transform: `translateX(${panelShift}px)` } : undefined}
+          className={`absolute top-[calc(100%+0.5rem)] z-40 max-h-[min(70dvh,36rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-lg ${
             effectiveAlign === "end" ? "right-0" : "left-0"
           }`}
         >

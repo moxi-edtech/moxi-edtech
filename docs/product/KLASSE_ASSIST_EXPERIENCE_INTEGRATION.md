@@ -153,3 +153,140 @@ código do PR #694, testes unitários da lógica de apresentação e CI do PR.
 
 Sem homologação visual/HTTP nesta entrega: validação foi testes
 unitários focados e CI do PR draft.
+
+## S7 — distribuição, integração e métricas (`feat/assist-experience-closure`)
+
+Responsabilidade desta frente: camada de experiência. Contratos de domínio,
+autorização efectiva, atomicidade das notificações, segurança e integração
+das PRs são da frente ChatGPT. Sem alterações a migrações SQL, RLS ou
+workflows; sem replay, polling, Realtime ou dependências novas; sem novo
+host, registry, fila ou escritor.
+
+### Distribuição contextual pelos portais autorizados
+
+A fence do snapshot (`PAPEL_GROUP_ESCOLA_ADMIN_SETUP`: admin, staff_admin,
+admin_escola, secretaria, admin_financeiro) continua a ser decidida no
+servidor. A apresentação passou a estar activa nos portais que essa fence
+serve — Direcção-Geral (`operacoes`), Direcção Pedagógica (`admin`),
+Secretaria e Financeiro — em vez de só `operacoes`, o que revive as
+entradas já existentes `SistemaStatusContent` (admin) e
+`MissingPricingAlert` (financeiro). Portal do aluno e do professor não
+recebem assistência operacional: não estão na fence e distribuir para lá
+exigiria contrato/autorização novos (dependência ChatGPT, abaixo).
+`directorPresentation` continua excluída: é apresentação pedagógica
+delimitada, sem sincronização de `ano_letivo_id` na URL.
+
+Superfícies ambientes (`deriveOperationalAssistContext`, segmentos exactos;
+aluno/professor/print/detalhe/desconhecidas → sem sugestão):
+
+| Superfícies | Contexto | Kinds |
+|---|---|---|
+| professores (operacoes/admin/secretaria/topo) | teachers | teachers |
+| turmas/classes, configuracoes/turmas+estrutura | classes | curriculum, academic |
+| academico, operacoes-academicas, calendario, configuracoes/calendario | academic | evaluation, calendar, curriculum |
+| financeiro, radar, fecho-diario, configuracoes/financeiro+mensalidades+identidade | finance | prices, financial-start, banking |
+| secretaria, operacoes/alunos+admissoes+matriculas+rematricula | secretaria | teachers, academic |
+| horarios | timetables | timetables |
+| avaliacoes, notas, provas, calendario-avaliacoes, configuracoes/avaliacao | evaluation | evaluation, assessment-realization |
+| dashboards dos portais autorizados | dashboard | todos excepto assessment-realization/council-minutes |
+
+`configuracoes` e `configuracoes/sistema` não têm sugestão ambiente: já são
+a superfície de pendências (host/fila), e um toast duplicaria a lista.
+
+### Mapa pendência → resolvedor → fila → modalidade
+
+`KNOWN_SETUP_FINDING_CODES` (41 códigos) é a lista canónica dos códigos já
+existentes; teste garante que nenhum cai em disposição `unverified` e que
+contextual ⇔ resolvedor mapeado. Código desconhecido continua a degradar
+para «Pendência por verificar» com encaminhamento, nunca desaparece.
+Issues de perfil oficial (`OFFERING_*`, `OFFICIAL_PROFILE_*`) são do
+calendário MED e mapeiam para o resolvedor `calendar`, como
+`ACADEMIC_MED_PROFILE_MISSING`. A fila continua a ser a existente
+(`contextualQueueCodes`: só pendências obrigatórias canónicas com resolvedor
+autorizado, ordem do servidor). Disposições workspace/dependency têm agora
+fallback de destino no Estado da escola quando não há link operacional.
+
+Modalidades por complexidade (política em `setupContextualResolution`):
+modal para preços e dados bancários (risco/âmbito), workspace para
+resolvedores multi-entidade/etapas, popover para a taxa geral de
+rematrícula (único caso inequívoco delimitado por `feeResolutionPolicy`),
+ambiente para sugestão discreta. Inline não tem caso real hoje: o formulário
+inline existente é reutilizado dentro do popover; reactivar inline exige
+caso de campo único, reversível e sem âmbito populacional — não se mapeia
+risco para cumprir quota.
+
+### Preservação de contexto
+
+Escola/actor/ano viajam no scope do host; `open` exige ano da URL igual ao
+da sessão, o diálogo fixa o ano e revalida actor/snapshot/ano, e o ambiente
+recusa snapshot de outra escola. Fechar devolve o foco ao elemento de
+origem sem desmontar a página (scroll/estado intactos). O clique na
+notificação de encaminhamento abre o host no lugar via `?assist=<code>`:
+a metadata já gravada (`modal_id`, `agrupamento_chave`, `action_url`) é
+validada estritamente e cruzada (`assistNotificationLink.ts`); o code é só
+um pedido e o snapshot autorizado decide. O parâmetro é retirado da URL
+preservando ano/polo/filtros e o foco regressa ao sino. Fora do portal/escola/
+ano, cai no `action_url` do servidor com o parâmetro, aterrando no Estado
+da escola se não houver host activo.
+
+### Métricas (definições)
+
+Agregação local sem identificadores (dimensões fechadas
+evento×apresentação×kind×source + buckets de duração); envio em rede
+continua gated pela revisão de privacidade.
+
+- Eficácia: `verified/opened` e `verified/shown`.
+- Falso alerta: aberto e a revalidação confirma a pendência inexistente sem
+  acção de resolução do utilizador nesta sessão; taxa `false_alert/opened`.
+- Abandono: `abandoned` (fechar com pendência por resolver) +
+  `repeated_deferral` (adiar pela 2.ª vez ou mais); um adiamento isolado é
+  adiamento, não abandono.
+- Recorrência: `recurred` (volta após verificada na sessão) e
+  `recurred_after_deferral` (volta e é aberta após adiamento expirado).
+- Tempo até resolver: buckets `<10s`, `10-60s`, `1-5m`, `5-30m`, `>30m`
+  por apresentação×kind. Taxas sem denominador são `null`, nunca 0/0.
+
+### Consumidores legados e redundâncias
+
+Consumidores do host/contratos: `AppShell` (montagem), `SistemaStatusContent`
+(estado/fila), `MissingPricingAlert` (financeiro),
+`EscolaAdminDashboardContent` (taxa/popover), `FeedbackSystem` (sugestão
+ambiente), `ContextualResolution` (resolvedores), notificações
+(`dispatchAssistNotificacao`, sino/lista). Superfícies vizinhas com função
+distinta, manter: `PortalActionBanner`/`ApprovalInbox` (aprovações),
+`AcademicContextBanner` (contexto de ano), `MaintenanceBanner`,
+`OperationalFeedSection`/`useOperacoesPendencias` (actividade/resumo, não
+resolução), banners de aluno/professor (portais fora da fence).
+Redundâncias identificadas, aguardar consolidação (não removidas nesta
+branch por risco de regressão sem homologação): `NeedsAcademicSetupBanner`
+e `ConfigHealthBanner` sobrepõem-se ao Estado da escola/host onde o host
+está activo; `SistemaStatusModal` duplica a entrada do estado. Removidas
+nesta frente: nenhuma — só classificadas, com a entrada morta do host fora
+de `operacoes` corrigida pela distribuição.
+
+### Dependências para a frente ChatGPT
+
+1. Autorização/contrato para aluno/professor, se a distribuição for para lá
+   chegar (hoje fora da fence do snapshot).
+2. `get_users_by_role` com endurecimento de âmbito (candidate) e arquivo
+   automático de notificações de pendências já resolvidas.
+3. Transporte de métricas em rede após revisão de privacidade; adiar entre
+   dispositivos exigiria tabela com RLS.
+4. Classificação advisory vs obrigatória de `ASSESSMENT_REALIZATION_PENDING`
+   e atribuições docentes (ambiente só itera obrigatórias).
+5. Projecção populacional de impacto para regra de preço nova e entidades
+   bancário/avaliação/académico no snapshot, se se quiser impacto além do
+   âmbito actual.
+
+### Evidência de cobertura (S7)
+
+| Requisito | Código | Teste |
+|---|---|---|
+| Distribuição por portal autorizado | `derive-widget-context.ts`, `AppShell.tsx` | `assist-s7-distribution.spec.ts` |
+| Mapeamento sem órfãos | `KNOWN_SETUP_FINDING_CODES`, disposições | idem (cobertura total) |
+| Contexto/notificação | `assistNotificationLink.ts`, host deep-link | `assist-s7-legacy.spec.ts` |
+| Métricas/modalidades/a11y | `operational-assist-session.ts`, host, `AssistExperience.tsx` | `assist-s7-metrics.spec.ts` |
+| Regressões existentes | — | closure/experience/session/contextual specs |
+
+Sem homologação visual/HTTP nesta entrega: validação é testes unitários
+focados e CI do PR draft.
