@@ -16,6 +16,9 @@ export default function AcademicStepFinancial({
   onValorMensalidadeChange,
   diaVencimento,
   onDiaVencimentoChange,
+  dueMode,
+  onDueModeChange,
+  existingCommonDay,
   pricingRules,
   onPricingRuleChange,
   onApplyDefaultsToAll,
@@ -171,24 +174,69 @@ export default function AcademicStepFinancial({
             <CalendarDays className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">Políticas de Vencimento</h3>
-            <p className="text-xs text-muted-foreground">Determine as regras de cobrança automática.</p>
+            <h3 className="text-sm font-bold text-foreground">Vencimento da propina</h3>
+            <p className="text-xs text-muted-foreground">Escolha como o dia de vencimento fica registado. Sem escolha, não avançamos.</p>
           </div>
         </div>
 
-        <div className="max-w-xs">
-          <label className={labelClass}>Dia de Vencimento Mensal</label>
-          <select 
-            value={diaVencimento}
-            onChange={(e) => onDiaVencimentoChange(Number(e.target.value))}
-            className={inputClass}
+        {existingCommonDay != null && (
+          <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+            Esta escola já tem vencimento comum no dia {existingCommonDay} neste ano lectivo. Para concluir com outro dia ou com vencimento próprio, altere primeiro em Taxas e propinas.
+          </p>
+        )}
+
+        <fieldset className="space-y-3">
+          <legend className={labelClass}>Como vence a propina?</legend>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border px-4 py-3 text-sm text-foreground has-[:checked]:border-klasse-gold has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-klasse-gold">
+            <input
+              type="radio"
+              name="onboarding-due-mode"
+              value="common"
+              checked={dueMode === "common"}
+              onChange={() => onDueModeChange("common")}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>
+              <strong className="block text-sm">Vencimento comum</strong>
+              <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                O mesmo dia para todas as classes neste ano lectivo. Fica registado como política da escola; novas regras herdam este dia.
+              </span>
+            </span>
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border px-4 py-3 text-sm text-foreground has-[:checked]:border-klasse-gold has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-klasse-gold">
+            <input
+              type="radio"
+              name="onboarding-due-mode"
+              value="specific"
+              checked={dueMode === "specific"}
+              onChange={() => onDueModeChange("specific")}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>
+              <strong className="block text-sm">Vencimento próprio por classe ou curso</strong>
+              <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                O dia escolhido é o dia inicial aplicado a todas as regras; depois pode ajustar cada classe ou curso em Taxas e propinas.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+
+        <div className="mt-5 max-w-xs">
+          <label htmlFor="onboarding-dia-vencimento" className={labelClass}>Dia de vencimento mensal</label>
+          <select
+            id="onboarding-dia-vencimento"
+            aria-describedby="onboarding-dia-vencimento-ajuda"
+            value={diaVencimento ?? ""}
+            onChange={(e) => onDiaVencimentoChange(e.target.value === "" ? null : Number(e.target.value))}
+            className={`${inputClass} min-h-11`}
           >
-            {[5, 10, 15, 20, 25, 28].map((dia) => (
+            <option value="">Seleccione o dia</option>
+            {Array.from({ length: 28 }, (_, i) => i + 1).map((dia) => (
               <option key={dia} value={dia}>Dia {dia} de cada mês</option>
             ))}
           </select>
-          <p className="mt-3 text-[11px] text-muted-foreground leading-relaxed">
-            As faturas de mensalidade serão geradas automaticamente com este prazo.
+          <p id="onboarding-dia-vencimento-ajuda" className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+            Este dia fica guardado nas tabelas de propina e é usado como vencimento quando as mensalidades forem geradas no Financeiro.
           </p>
         </div>
       </div>

@@ -75,8 +75,11 @@ export interface AcademicStepFinancialProps {
   onValorMatriculaChange: (val: number) => void;
   valorMensalidade: number;
   onValorMensalidadeChange: (val: number) => void;
-  diaVencimento: number;
-  onDiaVencimentoChange: (val: number) => void;
+  diaVencimento: number | null;
+  onDiaVencimentoChange: (val: number | null) => void;
+  dueMode: "common" | "specific" | null;
+  onDueModeChange: (val: "common" | "specific") => void;
+  existingCommonDay?: number | null;
   pricingRules: {
     id: string;
     cursoNome: string;

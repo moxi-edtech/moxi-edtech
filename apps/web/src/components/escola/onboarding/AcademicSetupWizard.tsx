@@ -39,6 +39,12 @@ import {
   type SetupBadges,
 } from "@/lib/setupStateClient";
 import { setupStepSummary,isAcademicFollowup } from "@/lib/setupStateContract";
+import {
+  fetchCompleteFinanceiroPriceRows,
+  fetchTuitionDuePolicy,
+  saveFinanceiroPriceRule,
+} from "@/lib/financeiroTabelasClient";
+import { validDueDay } from "@/lib/financeiro/tuition-due-policy";
 
 import {
   onboardingChoicesComplete,
@@ -387,7 +393,11 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   // --- STATES (STEP 4) ---
   const [valorMatricula, setValorMatricula] = useState<number>(0);
   const [valorMensalidade, setValorMensalidade] = useState<number>(0);
-  const [diaVencimento, setDiaVencimento] = useState<number>(5);
+  const [diaVencimento, setDiaVencimento] = useState<number | null>(null);
+  const [dueMode, setDueMode] = useState<"common" | "specific" | null>(null);
+  const [existingCommonDay, setExistingCommonDay] = useState<number | null>(null);
+  const [duePolicyError, setDuePolicyError] = useState<string | null>(null);
+  const [applyingDuePolicy, setApplyingDuePolicy] = useState(false);
   const [pricingRules, setPricingRules] = useState<PricingRule[]>([]);
 
   // --- STATES (STEP 3 & 5) ---
@@ -769,11 +779,73 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     } catch (e: any) { dismiss(tid); error("Erro"); } finally { setApplyingPreset(false); }
   };
 
+  useEffect(() => {
+    if (step !== 4 || !escolaUuidResolved || !anoLetivoId) return;
+    let cancelled = false;
+    void fetchTuitionDuePolicy(escolaUuidResolved, anoLetivoId, anoLetivo).then((policy) => {
+      if (cancelled || !policy?.active || policy.commonDay === null) return;
+      setExistingCommonDay(policy.commonDay);
+      setDueMode((current) => current ?? "common");
+      setDiaVencimento((current) => current ?? policy.commonDay);
+    });
+    return () => { cancelled = true; };
+  }, [step, escolaUuidResolved, anoLetivoId, anoLetivo]);
+
+  const dueChoiceError = (): string | null => {
+    if (!dueMode) return "Escolha vencimento comum ou vencimento próprio por classe ou curso.";
+    if (!validDueDay(diaVencimento)) return "Seleccione o dia de vencimento (1 a 28).";
+    if (existingCommonDay !== null && (dueMode !== "common" || diaVencimento !== existingCommonDay)) {
+      return `Já existe vencimento comum no dia ${existingCommonDay}. Altere primeiro em Taxas e propinas.`;
+    }
+    return null;
+  };
+
+  const applyCommonDuePolicy = async (): Promise<void> => {
+    if (dueMode !== "common" || !validDueDay(diaVencimento)) return;
+    if (!escolaUuidResolved || !anoLetivoId) {
+      throw new Error("Não foi possível confirmar a escola e o ano lectivo para activar o vencimento comum.");
+    }
+    const policy = await fetchTuitionDuePolicy(escolaUuidResolved, anoLetivoId, anoLetivo);
+    if (!policy) throw new Error("Não foi possível confirmar a política de vencimento actual.");
+    if (policy.active && policy.commonDay === diaVencimento) return;
+    const rows = await fetchCompleteFinanceiroPriceRows<{ id: string; ano_letivo: number; updated_at?: string | null }>(
+      escolaUuidResolved,
+      anoLetivo,
+    );
+    const result = await saveFinanceiroPriceRule(escolaUuidResolved, "PATCH", {
+      collection_policy: true,
+      session_id: anoLetivoId,
+      ano_letivo: anoLetivo,
+      common_day: diaVencimento,
+      expected_day: policy.commonDay ?? null,
+      expected_rules: rows.map(({ id, updated_at }) => ({ id, updated_at: updated_at ?? null })),
+    });
+    if (result?.common_day !== diaVencimento) {
+      throw new Error("O vencimento comum não ficou confirmado. Tente novamente.");
+    }
+    setExistingCommonDay(diaVencimento);
+  };
+
+  const retryCommonDuePolicy = async () => {
+    setApplyingDuePolicy(true);
+    try {
+      await applyCommonDuePolicy();
+      setDuePolicyError(null);
+      success("Vencimento comum guardado.");
+    } catch (e: any) {
+      setDuePolicyError(e?.message || "Não foi possível activar o vencimento comum.");
+    } finally {
+      setApplyingDuePolicy(false);
+    }
+  };
+
   const handleGenerateTurmas = async () => {
     if (!isContextReady) return;
     if (sessionLoadedContext !== escolaContextId || sessionLoadError) { error("Carregue a sessão antes de finalizar."); return; }
     if (!Object.values(turnos).some(Boolean)) { error("Seleccione pelo menos um turno."); setStep(1); return; }
     if (!onboardingChoicesComplete(matrix,turnos)) { error('Seleccione as disciplinas de cada turma.'); setStep(3); return; }
+    const dueError = dueChoiceError();
+    if (dueError) { error(dueError); setStep(4); return; }
     setFinalizing(true);
     try {
       const response = await fetch(`/api/escolas/${escolaContextId}/onboarding/core/finalize`, {
@@ -803,7 +875,16 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         invalidateSetupStateCache(escolaUuidResolved);
       }
       setFinalSummary((json?.summary as FinalizeSummary | null) ?? null);
-      success("Setup concluído.");
+      try {
+        await applyCommonDuePolicy();
+        setDuePolicyError(null);
+        success("Setup concluído.");
+      } catch (e: any) {
+        // Prices are already saved with the chosen day copied per rule;
+        // never claim the common policy is active until it is confirmed.
+        setDuePolicyError(e?.message || "Não foi possível activar o vencimento comum.");
+        warning("Preços guardados; vencimento comum por activar.");
+      }
       setShowFinalSuccess(true);
       if (escolaContextId) {
         await refreshSetupGuide(escolaContextId);
@@ -857,7 +938,12 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     if (step === 1) { if (await handleCreateSession()) setStep(2); return; }
     if (step === 2) { if (await handleSavePreferences()) setStep(3); return; }
     if (step === 3) { await handleApplyCurriculumPreset(); return; }
-    if (step === 4) { setStep(5); return; }
+    if (step === 4) {
+      const dueError = dueChoiceError();
+      if (dueError) { error(dueError); return; }
+      setStep(5);
+      return;
+    }
     if (step === 5) { await handleGenerateTurmas(); }
   };
 
@@ -1057,6 +1143,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               valorMatricula={valorMatricula} onValorMatriculaChange={setValorMatricula}
               valorMensalidade={valorMensalidade} onValorMensalidadeChange={setValorMensalidade}
               diaVencimento={diaVencimento} onDiaVencimentoChange={setDiaVencimento}
+              dueMode={dueMode} onDueModeChange={setDueMode} existingCommonDay={existingCommonDay}
               pricingRules={pricingRules}
               onPricingRuleChange={(id, field, value) =>
                 setPricingRules((prev) =>
@@ -1089,6 +1176,21 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                       Veja o resumo da configuração.
                     </p>
                   </div>
+
+                  {duePolicyError && (
+                    <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                      <p className="font-bold">Preços guardados; vencimento comum por activar.</p>
+                      <p className="mt-1 text-xs leading-relaxed">{duePolicyError}</p>
+                      <button
+                        type="button"
+                        onClick={retryCommonDuePolicy}
+                        disabled={applyingDuePolicy}
+                        className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
+                      >
+                        {applyingDuePolicy ? "A activar…" : "Tentar novamente"}
+                      </button>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -1271,7 +1373,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                       </div>
                     </div>
                     <div className="pt-2 border-t border-border space-y-1">
-                      <p><strong>Vencimento:</strong> Dia {diaVencimento} de cada mês</p>
+                      <p><strong>Vencimento:</strong> {dueMode === "common" ? "Comum" : "Próprio por classe ou curso"} — dia {diaVencimento} de cada mês</p>
                       <p><strong>IBAN da Escola:</strong> {iban || <span className="text-amber-600 font-semibold italic">Não configurado</span>}</p>
                     </div>
                   </div>
