@@ -82,6 +82,16 @@ BEGIN
   SELECT jsonb_build_object('ok',true,'escola_id',p_escola_id,'ano_letivo',y,
     'metrics',jsonb_build_object('ofertas_sem_preco',count(*) FILTER(WHERE r.reason='preco'),
       'ofertas_preco_zero_revisao',count(*) FILTER(WHERE r.reason='gratuidade')),
+    -- Configuration facts, not another eligibility engine. Zero enrollment
+    -- can be intentional; NULL confirmation inherits the existing service.
+    'fee_configuration',jsonb_build_object(
+      'offers',count(*),
+      'matricula_zero',count(*) FILTER(WHERE r.id IS NOT NULL AND r.valor_matricula=0),
+      'confirmacao_zero',count(*) FILTER(WHERE r.id IS NOT NULL AND r.valor_confirmacao=0),
+      'confirmacao_sem_valor_proprio',count(*) FILTER(WHERE r.valor_confirmacao IS NULL),
+      'servico_rematricula',(SELECT jsonb_build_object('valor_base',s.valor_base)
+        FROM public.servicos_escola s WHERE s.escola_id=p_escola_id AND s.ativo AND s.codigo='SERV_REMATRICULA'
+        ORDER BY s.nome,s.id LIMIT 1)),
     'items',coalesce(jsonb_agg(jsonb_build_object(
       'curso_id',r.offer_course,'classe_id',r.offer_class,
       'curso_nome',c.nome,'classe_nome',cl.nome,

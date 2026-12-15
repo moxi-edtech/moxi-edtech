@@ -352,3 +352,21 @@ export function operationalTuitionPendingCount(readiness: unknown, escolaId: str
       typeof review !== "number" || !Number.isSafeInteger(review) || review < 0 || !Number.isSafeInteger(missing + review)) return null;
   return missing + review;
 }
+
+/** SQL projection of configuration facts, never an enrollment/renewal eligibility decision. */
+export type OperationalFeeConfiguration = {
+  offers: number;
+  matricula_zero: number;
+  confirmacao_zero: number;
+  confirmacao_sem_valor_proprio: number;
+  servico_rematricula: { valor_base: number | null } | null;
+};
+export function operationalFeeConfiguration(readiness: unknown, escolaId: string, year: number | null): OperationalFeeConfiguration | null {
+  if (operationalTuitionPendingCount(readiness, escolaId, year) === null) return null;
+  const f = (readiness as { fee_configuration?: OperationalFeeConfiguration }).fee_configuration;
+  if (!f || ![f.offers, f.matricula_zero, f.confirmacao_zero, f.confirmacao_sem_valor_proprio].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=f.offers)) return null;
+  if (f.confirmacao_zero + f.confirmacao_sem_valor_proprio > f.offers) return null;
+  if (f.servico_rematricula !== null && (!f.servico_rematricula || (f.servico_rematricula.valor_base !== null &&
+      (typeof f.servico_rematricula.valor_base !== "number" || !Number.isFinite(f.servico_rematricula.valor_base))))) return null;
+  return f;
+}

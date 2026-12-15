@@ -77,10 +77,10 @@ export default function PostWizardChecklist({
         {
           id: "financeiro",
           title: "Preçário & Cobrança",
-          description: "Verifique propinas e vencimentos. A cobrança inicial tem validação própria.",
+          description: missingPricingCount === null ? "Preçário por verificar." : "Verifique propinas e vencimentos.",
           completed: missingPricingCount === 0,
           current: missingPricingCount !== null && missingPricingCount > 0,
-          href: buildPortalHref(escolaParam, portalBase === "operacoes" ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
+          href: buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade"),
           icon: Banknote,
         },
         {
@@ -126,10 +126,10 @@ export default function PostWizardChecklist({
       {
         id: "financeiro",
         title: "Preçário",
-        description: "Definir valores de propinas e vencimentos.",
+        description: missingPricingCount === null ? "Preçário por verificar." : "Definir valores de propinas e vencimentos.",
         completed: missingPricingCount === 0 && setupStatus.setupComplete,
         current: setupStatus.setupComplete && missingPricingCount !== null && missingPricingCount > 0,
-        href: buildPortalHref(escolaParam, portalBase === "operacoes" ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
+        href: buildPortalHref(escolaParam, "/financeiro/tabelas-mensalidade"),
         icon: Banknote,
       },
       {

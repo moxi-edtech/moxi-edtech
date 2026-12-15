@@ -24,6 +24,7 @@ import { RadarOperacional, type OperationalAlert } from "@/components/feedback/F
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
+import type { OperationalFeeConfiguration } from "@/lib/setupStateContract";
 import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
@@ -58,6 +59,7 @@ type Props = {
   curriculoPendencias?: CurriculoPendencias;
   setupStatus:          SetupStatus;
   missingPricingCount?: number | null;
+  feeConfiguration?: OperationalFeeConfiguration | null;
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
@@ -216,6 +218,7 @@ export default function EscolaAdminDashboardContent({
   curriculoPendencias,
   setupStatus,
   missingPricingCount = null,
+  feeConfiguration = null,
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
@@ -248,6 +251,7 @@ export default function EscolaAdminDashboardContent({
   };
 
   const handleRadarAction = (alert: OperationalAlert) => {
+    if (alert.id === "precos-indisponiveis") { void handleRefresh(); return; }
     if (alert.id === "precos-pendentes") {
       setPricingModalOpen(true);
       return;
@@ -323,7 +327,7 @@ export default function EscolaAdminDashboardContent({
     });
   }
   if (missingPricingCount === null) {
-    radarAlerts.push({ id: "precos-indisponiveis", severity: "warning", categoria: "financeiro", titulo: "Preçário por verificar", descricao: "Não foi possível confirmar a configuração das propinas deste ano lectivo." });
+    radarAlerts.push({ id: "precos-indisponiveis", severity: "warning", categoria: "financeiro", titulo: "Preçário por verificar", descricao: "Não foi possível confirmar a configuração das propinas deste ano lectivo.", link_label: "Verificar" });
   } else if (missingPricingCount > 0) {
     radarAlerts.push({
       id: "precos-pendentes",
@@ -333,6 +337,31 @@ export default function EscolaAdminDashboardContent({
       descricao: "Confirme o valor mensal, a gratuidade quando aplicável ou o dia de vencimento.",
       link: buildPortalHref(escolaParam, isOperacoes ? "/operacoes/financeiro/tabelas-mensalidade" : "/financeiro/tabelas-mensalidade"),
       link_label: "Configurar preços",
+    });
+  }
+
+  // These are scoped configuration reviews, not new academic/financial blockers.
+  if (isOperacoes && feeConfiguration && feeConfiguration.offers > 0) {
+    const prices = buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade");
+    if (feeConfiguration.matricula_zero > 0) radarAlerts.push({
+      id: "matricula-zero", severity: "info", categoria: "financeiro",
+      titulo: "Matrícula a 0 Kz",
+      descricao: "Há ofertas com taxa de matrícula a zero. Reveja apenas se a escola pretende cobrar pela inscrição.",
+      count: feeConfiguration.matricula_zero, link: prices + "?view=precos", link_label: "Rever matrícula",
+    });
+    const service = feeConfiguration.servico_rematricula;
+    const missingGlobal = !service || service.valor_base === null || service.valor_base <= 0;
+    if (!service || (missingGlobal && feeConfiguration.confirmacao_sem_valor_proprio > 0)) radarAlerts.push({
+      id: "rematricula-catalogo", severity: "warning", categoria: "financeiro",
+      titulo: "Serviço de rematrícula por rever",
+      descricao: "O portal do aluno precisa de um serviço activo e de uma taxa positiva no ano de destino. Confira o catálogo antes de abrir as rematrículas.",
+      link: prices + "?view=catalogo", link_label: "Rever serviço",
+    });
+    if (feeConfiguration.confirmacao_zero > 0) radarAlerts.push({
+      id: "rematricula-zero", severity: "info", categoria: "financeiro",
+      titulo: "Rematrícula a 0 Kz",
+      descricao: "Há ofertas com taxa própria de rematrícula a zero. Confirme a política antes de disponibilizar a confirmação ao aluno.",
+      count: feeConfiguration.confirmacao_zero, link: prices + "?view=precos", link_label: "Rever rematrícula",
     });
   }
 

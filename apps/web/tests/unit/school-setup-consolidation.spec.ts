@@ -6,6 +6,7 @@ import {
   mergeSetupBlockers,
   operationalAreaStates,
   operationalTuitionPendingCount,
+  operationalFeeConfiguration,
   setupBlockerOwner,
   setupProgressFromBadges,
   setupStepSummary,
@@ -155,4 +156,15 @@ test("ongoing assessments never count towards configuration or onboarding readin
   assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:0}},"a",2026),null);
   assert.equal(operationalTuitionPendingCount({...readiness,ok:false},"a",2026),null);
   assert.equal(operationalTuitionPendingCount({...readiness,metrics:{ofertas_sem_preco:-1,ofertas_preco_zero_revisao:0}},"a",2026),null);
+});
+
+test("fee configuration stays separate from tuition and rejects an incomplete or cross-school projection",()=>{
+  const facts={offers:11,matricula_zero:11,confirmacao_zero:0,confirmacao_sem_valor_proprio:11,servico_rematricula:{valor_base:0}};
+  const r={ok:true,escola_id:"a",ano_letivo:2026,metrics:{ofertas_sem_preco:0,ofertas_preco_zero_revisao:0},fee_configuration:facts};
+  assert.equal(operationalTuitionPendingCount(r,"a",2026),0);
+  assert.deepEqual(operationalFeeConfiguration(r,"a",2026),facts);
+  assert.equal(operationalFeeConfiguration(r,"b",2026),null);
+  assert.equal(operationalFeeConfiguration(r,"a",2025),null);
+  assert.equal(operationalFeeConfiguration({...r,fee_configuration:{...facts,confirmacao_zero:1}},"a",2026),null);
+  assert.equal(operationalFeeConfiguration({...r,fee_configuration:undefined},"a",2026),null);
 });

@@ -35,6 +35,10 @@ DECLARE a uuid:=current_setting('test.assist_school')::uuid; j jsonb;
 BEGIN
  j:=public.get_school_tuition_readiness(a,2026);
  IF j->'metrics'->>'ofertas_sem_preco' IS DISTINCT FROM '1' OR j->'metrics'->>'ofertas_preco_zero_revisao' IS DISTINCT FROM '1' OR jsonb_array_length(j->'items')<>2 THEN RAISE EXCEPTION 'public mismatch'; END IF;
+ IF j->'fee_configuration'->>'offers' IS DISTINCT FROM '4' OR
+ j->'fee_configuration'->>'matricula_zero' IS DISTINCT FROM '4' OR
+ j->'fee_configuration'->>'confirmacao_sem_valor_proprio' IS DISTINCT FROM '4' OR
+ j->'fee_configuration'->>'confirmacao_zero' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'fee facts diverged'; END IF;
  IF (SELECT count(*) FROM public.get_classes_sem_preco(a,2026))<>2 THEN RAISE EXCEPTION 'legacy mismatch'; END IF;
  BEGIN PERFORM public.get_school_tuition_readiness('bc4c3a28-d60d-43e7-b8f7-24604fe3dfce',2026); RAISE EXCEPTION 'cross tenant accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $auth$;

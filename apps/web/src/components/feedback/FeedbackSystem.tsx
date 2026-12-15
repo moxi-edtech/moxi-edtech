@@ -489,9 +489,9 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
   }[alert.severity]
 
   return (
-    <div className={`flex items-start gap-3 rounded-xl border ${cfg.border} ${cfg.bg} px-4 py-3 shadow-sm transition-all hover:shadow-md group/alert`}>
+    <div className={`flex min-w-0 flex-wrap items-start gap-3 rounded-xl border ${cfg.border} ${cfg.bg} px-4 py-3 shadow-sm transition-all hover:shadow-md group/alert`}>
       {cfg.icon}
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-sm font-bold text-foreground leading-tight">{alert.titulo}</p>
           {alert.count !== undefined && (
@@ -500,7 +500,7 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
             </span>
           )}
         </div>
-        <p className="text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
+        <p className="break-words text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
       </div>
       {(alert.link || onAction) && (
         <button
@@ -511,7 +511,7 @@ function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (a
             }
             if (alert.link) router.push(alert.link)
           }}
-          className={`flex items-center gap-1.5 flex-shrink-0 text-[10px] font-black uppercase tracking-widest text-foreground
+          className={`ml-auto flex max-w-full items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-foreground
             hover:text-emerald rounded-lg border border-border px-3 py-2 bg-card shadow-sm
             hover:border-emerald/30 transition-all active:scale-95 hover:shadow-md`}
         >
@@ -563,9 +563,9 @@ function RadarCompacto({
           : "Sem pendências no radar"
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex items-center gap-3">
+    <div className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="flex min-w-0 items-center gap-3">
           <div
             className={`rounded-xl border p-2 ${
               limpo
@@ -584,7 +584,7 @@ function RadarCompacto({
         </div>
 
         {total > 0 && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs">
             {critical.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <AlertCircle className="h-3.5 w-3.5 text-muted-foreground" />

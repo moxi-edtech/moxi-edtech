@@ -1,6 +1,6 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
-import { operationalTuitionPendingCount } from "@/lib/setupStateContract";
+import { operationalFeeConfiguration, operationalTuitionPendingCount } from "@/lib/setupStateContract";
 
 import {academicDashboardLinks} from "./academic-dashboard-actions";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
@@ -472,6 +472,7 @@ export default async function EscolaAdminDashboardData({
     financeiroHref = `/escola/${escolaParam}/operacoes/financeiro`;
     const pendingTurmasCount = pendingTurmasResult.data?.pendentes_total ?? 0;
     const missingPricingCount = missingPricingResult.error || anoLetivoResult.error ? null : operationalTuitionPendingCount(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
+    const feeConfiguration = missingPricingResult.error || anoLetivoResult.error ? null : operationalFeeConfiguration(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
     const meses = ["Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez", "Jan", "Fev", "Mar", "Abr", "Mai"];
     const matriculasMesRows = (matriculasMesResult.data ?? []) as MatriculasPorMesRow[];
     const nowRef = new Date();
