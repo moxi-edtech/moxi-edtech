@@ -13,7 +13,7 @@ function ProfileIssues({profiles}:{profiles:SetupMedProfile[]}) {
     <p className="font-medium">Cursos por associar ao calendário oficial</p>
     {issues.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
       <p className="font-semibold">{p.curso_nome??"Curso por identificar"}</p>
-      <p className="text-sm text-muted-foreground">{p.issue==="OFFERING_MISSING"?"Oferta educativa por associar":p.issue==="OFFERING_AMBIGUOUS"?"Mais de uma oferta activa":"Perfil oficial do ano por conciliar"}</p>
+      <p className="text-sm text-muted-foreground">{p.issue==="OFFERING_MISSING"?"Perfil oficial por associar a um curso":p.issue==="OFFERING_AMBIGUOUS"?"Mais de um perfil oficial associado":"Perfil oficial do ano por conciliar"}</p>
     </article>)}
     <p className="text-sm text-muted-foreground">Solicite à equipa KLASSE a conciliação dos cursos assinalados.</p>
   </section>;
@@ -53,18 +53,18 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
   return <section className="space-y-3 text-sm">
     <ProfileIssues profiles={profiles}/>
     <p className="text-muted-foreground">O prazo efectivo corresponde à regra de lançamento actualmente instalada no KLASSE. As janelas do MED são apresentadas separadamente; uma data prevista não autoriza alterações de notas.</p>
-    {profiles.filter(p=>!p.issue).map(p=><details key={p.curso_id} className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">{p.curso_nome??"Curso"} · {p.profile_name??"Calendário oficial"}</summary><p className="mt-2 text-muted-foreground">{p.source_reference??"Fonte documental por verificar"} · {p.source_version??"Versão por verificar"}</p><div className="mt-3 space-y-2"><p className="font-medium">Prazos efectivos desta oferta</p>
+    {profiles.filter(p=>!p.issue).map(p=><details key={p.curso_id} className="rounded-xl border border-border p-3"><summary className="flex min-h-11 cursor-pointer list-none items-center rounded-xl px-1 font-medium transition hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">{p.curso_nome??"Curso"} · {p.profile_name??"Calendário oficial"}</summary><p className="mt-2 text-muted-foreground">{p.source_reference??"Fonte documental por verificar"} · {p.source_version??"Versão por verificar"}</p><div className="mt-3 space-y-2"><p className="font-medium">Prazos efectivos deste curso</p>
       {(p.grade_deadlines??[]).map(d=><p key={d.period_id}>{d.numero}.º trimestre · {toLuandaDeadline(d.prazo_efectivo_em).replace("T"," às ")} (Luanda)</p>)}
-      {(p.grade_deadlines??[]).length!==3&&<p className="text-muted-foreground">Há períodos por conciliar com o perfil da oferta.</p>}
+      {(p.grade_deadlines??[]).length!==3&&<p className="text-muted-foreground">Há períodos por conciliar com o perfil oficial.</p>}
       {!!p.grade_deadlines?.length&&<p className="text-muted-foreground">Limites actualmente partilhados com o calendário comum. Não constituem prazos próprios de classificação.</p>}
       <p className="font-medium">Actividades previstas no perfil</p></div>{p.activities.map(a=><p className="mt-2" key={a.id}>{a.nome}: {a.data_inicio} — {a.data_fim}{a.grade_codes?.length?" · "+a.grade_codes.join(", "):""}{a.course_types?.length?" · "+a.course_types.join(", "):""}{a.cycles?.length?" · "+a.cycles.join(", "):""}</p>)}</details>)}
 
     {periods.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
-      <p className="font-semibold">{p.numero}.º {p.tipo.toLowerCase()}{p.offering_id?" · "+(p.offering_name??"Oferta por verificar"):" · Calendário comum"}</p>
+      <p className="font-semibold">{p.numero}.º {p.tipo.toLowerCase()}{p.offering_id?" · "+(p.offering_name??"Curso por verificar"):" · Calendário comum"}</p>
       <p className="text-muted-foreground">{p.data_inicio} — {p.data_fim}</p>
-      {p.scope_invalid&&<p>Este período não corresponde ao calendário oficial da oferta. Solicite conciliação à equipa KLASSE.</p>}
+      {p.scope_invalid&&<p>Este período não corresponde ao calendário oficial do curso. Solicite conciliação à equipa KLASSE.</p>}
       {p.overlap&&<p>Sobreposição de datas.</p>}
-      {![0,100].includes(p.scope_weight)&&<p>Peso total da oferta: {p.scope_weight}%.</p>}
+      {![0,100].includes(p.scope_weight)&&<p>Peso total do curso: {p.scope_weight}%.</p>}
       <p>Prazo efectivo: <strong>{toLuandaDeadline(p.prazo_efectivo_em??effectiveGradeDeadline(p)).replace("T"," às ")||"Por verificar"}</strong> (Luanda)</p>
       {p.trava_notas_em&&Date.parse(p.trava_notas_em)>Date.parse(effectiveGradeDeadline(p)??"")&&<p className="text-muted-foreground">O prazo configurado é posterior ao limite efectivo actualmente aplicado.</p>}
       {p.invalid_lock&&<p>Prazo de notas anterior ao fim do período.</p>}
@@ -73,9 +73,9 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
 
     </article>)}
     {(calendar.official_structure_invalid||issues.some(p=>!editable(p)))&&<p>Solicite à equipa KLASSE a conciliação dos períodos oficiais assinalados.</p>}
-    {invalid.length>0&&<><label className="block space-y-1">Motivo do ajuste<input value={motivo} disabled={busy} onChange={e=>setMotivo(e.target.value)} className="w-full rounded-xl border border-border bg-card px-3 py-2"/></label>
-      <button type="button" disabled={!ready||busy} onClick={()=>void save()} className="rounded-xl bg-klasse-gold px-4 py-2 font-semibold text-klasse-gold-900 disabled:opacity-50">{busy?"A guardar…":"Guardar prazos"}</button></>}
+    {invalid.length>0&&<><label className="block space-y-1">Motivo do ajuste<input value={motivo} disabled={busy} onChange={e=>setMotivo(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"/></label>
+      <button type="button" disabled={!ready||busy} onClick={()=>void save()} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none disabled:opacity-50">{busy?"A guardar…":"Guardar prazos"}</button></>}
     {error&&<p role="alert" className="text-red-600">{error}</p>}
-    {conflicted&&<button type="button" className="rounded-xl border border-border px-3 py-2" onClick={onSaved}>Actualizar pendências</button>}
+    {conflicted&&<button type="button" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none" onClick={onSaved}>Actualizar pendências</button>}
   </section>;
 }

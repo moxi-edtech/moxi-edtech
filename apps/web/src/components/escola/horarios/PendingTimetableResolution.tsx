@@ -9,7 +9,7 @@ const shifts:Record<string,string>={M:"Manhã",T:"Tarde",N:"Noite"};
 export default function PendingTimetableResolution({escolaId,snapshot,code,closeGuardRef,onComplete}:{escolaId:string;snapshot?:SetupResolutionSnapshot;code?:string;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;onComplete:()=>void}){
  const rows=snapshot?.timetables;
  const editable=useMemo(()=>rows?.filter(t=>t.status==="sem_horario"||t.status==="rascunho").map(t=>t.id)??[],[rows]);
- if(!snapshot?.active||!snapshot.session_id||!rows)return <section className="space-y-3 text-sm"><p>Não foi possível confirmar as turmas pendentes do ano lectivo.</p><button type="button" className="rounded-xl border border-border px-3 py-2" onClick={onComplete}>Actualizar pendências</button></section>;
+ if(!snapshot?.active||!snapshot.session_id||!rows)return <section className="space-y-3 text-sm"><p>Não foi possível confirmar as turmas pendentes do ano lectivo.</p><button type="button" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none" onClick={onComplete}>Actualizar pendências</button></section>;
  const missingShifts=[...new Set(rows.filter(t=>!t.slots_ok).map(t=>shifts[t.turno?.toUpperCase()??""]??"Turno por confirmar"))];
  const protectedRows=rows.filter(t=>t.status==="publicacao_por_rever"||t.status==="publicado");
  return <section className="space-y-3">
