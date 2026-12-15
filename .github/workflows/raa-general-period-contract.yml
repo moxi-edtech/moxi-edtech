@@ -12,6 +12,8 @@ on:
       - 'supabase/ops/tests/run_raa_general_period_helpers.sh'
       - 'supabase/ops/tests/run_raa_general_period_reconcile_fixture.sh'
       - 'supabase/ops/raa_general_reconcile_rehearsal.sql'
+      - 'supabase/ops/raa_general_reconcile_apply.sql'
+      - 'supabase/ops/tests/run_raa_global_activation_fixture.sh'
       - 'supabase/ops/raa_106_26_general_reconciliation_preflight.sql'
       - 'apps/web/src/lib/academico/avaliacao-utils.ts'
       - 'apps/web/tests/unit/raa-assessment-model-defaults.spec.ts'
@@ -45,6 +47,10 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/raa_period_fixture
         run: bash supabase/ops/tests/run_raa_general_period_reconcile_fixture.sh
+      - name: Commit and verify global activation in disposable fixture
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/raa_period_fixture
+        run: bash supabase/ops/tests/run_raa_global_activation_fixture.sh
   ts-period-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 20
