@@ -2085,3 +2085,110 @@ BEGIN
 END $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+
+-- Bound the activity projection as valid JSON; the canonical audit remains complete.
+DO $activity_baseline$ BEGIN
+ IF md5(pg_get_functiondef('public.ingest_admin_activity_event_from_audit()'::regprocedure)) IS DISTINCT FROM '616bb7ee8a94eacba1b909b688b08986' THEN RAISE EXCEPTION 'ACTIVITY_BASELINE_DRIFT'; END IF;
+END $activity_baseline$;
+CREATE OR REPLACE FUNCTION public.ingest_admin_activity_event_from_audit()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_action text := upper(coalesce(new.action, new.acao, ''));
+  v_details jsonb := coalesce(new.details, new.meta, '{}'::jsonb);
+  v_payload jsonb;
+  v_dedupe_key text;
+  v_critical boolean := false;
+begin
+  if new.escola_id is null then
+    return new;
+  end if;
+
+  if v_action = '' then
+    return new;
+  end if;
+
+  if not (
+    v_action in (
+      'PAGAMENTO_REGISTRADO','PAGAMENTO_CONCILIADO','RECIBO_EMITIDO','VENDA_AVULSA_REGISTRADA',
+      'NOTA_LANCADA_BATCH','PAUTA_FECHADA','FREQUENCIA_FECHADA','FREQUENCIA_LANCADA_BATCH',
+      'DOCUMENTO_EMITIDO','CANDIDATURA_CRIADA','TURMAS_GERADAS_FROM_CURRICULO',
+      'MATRICULA_MASSA','MATRICULA_MASSA_TURMA','MATRICULA_STATUS_ATUALIZADO','MATRICULA_TRANSFERIDA',
+      'ADMISSAO_CONVERTIDA_MATRICULA','ADMISSION_RESERVED_48H'
+    )
+    or v_action like 'MATRICULA_%'
+    or v_action like 'ADMISSAO_%'
+    or v_action like 'FECHO_CAIXA_%'
+  ) then
+    return new;
+  end if;
+
+  v_critical := v_action in ('ESTORNO_REGISTRADO','ESTORNO_APROVADO','ESTORNO_REJEITADO')
+    or v_action like 'SNAPSHOT_%';
+
+  v_payload := jsonb_strip_nulls(
+    coalesce(v_details, '{}'::jsonb)
+    || jsonb_build_object(
+      'aluno_id', coalesce(v_details->>'aluno_id', v_details#>>'{aluno,id}'),
+      'turma_id', coalesce(v_details->>'turma_id', v_details#>>'{turma,id}'),
+      'periodo_id', coalesce(v_details->>'periodo_id', v_details#>>'{periodo,id}'),
+      'tipo_documento', coalesce(v_details->>'tipo_documento', v_details->>'documento', v_details->>'documento_nome'),
+      'mes_referencia', coalesce(v_details->>'mes_referencia', v_details->>'referencia'),
+      'critical', v_critical
+    )
+  );
+
+  v_dedupe_key := concat_ws(
+    ':',
+    v_action,
+    coalesce(new.actor_id::text, 'anon'),
+    coalesce(v_payload->>'aluno_id', ''),
+    coalesce(v_payload->>'turma_id', ''),
+    coalesce(v_payload->>'mes_referencia', ''),
+    to_char(date_trunc('minute', coalesce(new.created_at, now())), 'YYYYMMDDHH24MI')
+  );
+
+  insert into public.admin_activity_events (
+    escola_id,
+    occurred_at,
+    event_type,
+    event_family,
+    actor_id,
+    actor_role,
+    entity_type,
+    entity_id,
+    payload,
+    source_audit_log_id,
+    dedupe_key
+  ) values (
+    new.escola_id,
+    coalesce(new.created_at, now()),
+    v_action,
+    public.map_admin_activity_family(v_action),
+    new.actor_id,
+    new.actor_role,
+    coalesce(new.entity, new.tabela),
+    coalesce(new.entity_id, new.registro_id),
+    CASE WHEN length(v_payload::text)<=2000 THEN v_payload
+    ELSE jsonb_strip_nulls(jsonb_build_object(
+      'payload_truncated',true,'critical',v_critical,
+      'aluno_id',left(v_payload->>'aluno_id',80),'turma_id',left(v_payload->>'turma_id',80),
+      'periodo_id',left(v_payload->>'periodo_id',80),'tipo_documento',left(v_payload->>'tipo_documento',100),
+      'mes_referencia',left(v_payload->>'mes_referencia',80),
+      'curso_id',left(v_payload->>'curso_id',80),'ano_letivo',left(v_payload->>'ano_letivo',16),
+      'turmas_count',left(v_payload->>'turmas_count',20),
+      'turma_disciplinas_count',left(v_payload->>'turma_disciplinas_count',20)
+    )) END,
+    new.id,
+    v_dedupe_key
+  )
+  on conflict (escola_id, dedupe_key)
+  where dedupe_key is not null
+  do nothing;
+
+  return new;
+end;
+$function$;
