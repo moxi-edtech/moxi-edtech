@@ -487,7 +487,7 @@ test("horários N3: todos os caminhos de publicar passam pela folha e prova só 
   }
   // validação do servidor existente antes da folha; conflitos bloqueiam
   assert.ok(editor.indexOf('submitQuadro(nextGrid,"validate"')<editor.indexOf("timetablePublicationImpactLines({diff"));
-  assert.match(editor,/validation\.conflicts>0/);
+  assert.match(editor,/validation\.current\.conflicts>0/);
   // prova e próxima turma só depois de sucesso do servidor
   assert.ok(editor.indexOf('const published=await submitQuadro(nextGrid,"publish")')<editor.indexOf("setPublishedProof({scope:versionScope})"));
   assert.match(editor,/Próxima turma por publicar:/);
