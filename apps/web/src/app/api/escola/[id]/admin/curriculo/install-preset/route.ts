@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { confirmPedagogicalCourseInstall, officialCoursePresetKey, officialCoursePreviewSchema, pedagogicalCourseInstallSchema } from "@/lib/academico/pedagogical-course-install";
@@ -140,6 +141,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Acesso negado a esta escola.' }, { status: 403 });
     }
 
+    if (!await academicFinanceReleaseReady(supabase)) return academicFinanceReleaseUnavailable();
     const authority=await readInstitutionalAuthority(supabase as any,resolvedEscolaId,user.id);
     if(authority?.membershipRole==="diretor_pedagogico"){
       if(resolvedEscolaId!==requestedEscolaId||!await canUsePedagogicalCourseInstallScope(supabase,authority,resolvedEscolaId))

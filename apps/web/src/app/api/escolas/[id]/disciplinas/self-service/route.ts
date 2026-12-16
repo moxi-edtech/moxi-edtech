@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -141,6 +142,7 @@ export async function POST(req: NextRequest, { params }: Context) {
     const { id } = await params;
     const auth = await access(id);
     if ("response" in auth) return auth.response;
+    if (!await academicFinanceReleaseReady(auth.db)) return academicFinanceReleaseUnavailable();
     const payload:unknown=await req.json().catch(()=>null);
     const batch=prepareBatchSchema.safeParse(payload);
     if(batch.success){

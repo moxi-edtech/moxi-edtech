@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -54,6 +55,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   const requested=(await params).id;
   const school=await resolveEscolaIdForUser(db as any,data.user.id,requested);
   if(!school||(p.action==="load"&&(school!==requested||data.user.id!==p.actorId)))return reply("Sem permissão ou sessão alterada.",403);
+  if (!await academicFinanceReleaseReady(db)) return academicFinanceReleaseUnavailable();
   const {data:result,error}=await (db as any).rpc("curriculo_atomic_edit_v1",{
    p_escola_id:school,p_ano_letivo_id:p.anoLetivoId,p_curso_id:p.cursoId,p_classe_id:p.classeId,
    p_matrix_id:"matrixId" in p?p.matrixId:null,p_expected_curriculo_id:p.curriculumId,

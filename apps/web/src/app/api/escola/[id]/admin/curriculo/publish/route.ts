@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
@@ -98,6 +99,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!resolvedEscolaId || !(await authorizeCurriculumOperation(supabase as any, resolvedEscolaId, user.id, "manage")).allowed) {
       return NextResponse.json({ ok: false, code: "CURRICULUM_FORBIDDEN", error: "Sem permissão para publicar este currículo." }, { status: 403 });
     }
+    if (!await academicFinanceReleaseReady(supabase)) return academicFinanceReleaseUnavailable();
     const actorAuthority = await readInstitutionalAuthority(supabase as any, resolvedEscolaId, user.id);
 
     const body = await req.json().catch(() => ({}));

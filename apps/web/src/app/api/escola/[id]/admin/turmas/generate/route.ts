@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
@@ -64,6 +65,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Você não tem permissão para executar esta ação.' }, { status: 403 });
     }
 
+    if (!await academicFinanceReleaseReady(supabase)) return academicFinanceReleaseUnavailable();
     const body = await req.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {

@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from "next/server"
 import { createHash, randomUUID } from "crypto"
 import { supabaseServer } from "@/lib/supabaseServer"
@@ -93,6 +94,7 @@ export async function POST(
         .select('user_id').eq('escola_id', escolaIdResolved).eq('user_id', user.id).limit(1)
       if (adminLinkError || !explicitAdmin?.length) return NextResponse.json({ ok: false, error: 'Sem permissão para finalizar a configuração.' }, { status: 403 })
     }
+    if (!await academicFinanceReleaseReady(admin)) return academicFinanceReleaseUnavailable();
     const { data: escolaInfo, error: escolaInfoError } = await sserver.from('escolas').select('slug')
       .eq('id', escolaIdResolved).maybeSingle()
     if (escolaInfoError || !escolaInfo) return NextResponse.json({ ok: false, error: 'Escola não encontrada.' }, { status: 404 })

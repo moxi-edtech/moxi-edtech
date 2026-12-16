@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -229,6 +230,7 @@ const setChoiceSchema = z.object({
 export async function POST(req: Request, ctx: Ctx) {
   try {
     const c = await auth(req, ctx); if (c.error) return c.error;
+    if (!await academicFinanceReleaseReady(c.supabase)) return academicFinanceReleaseUnavailable();
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const body = await req.json().catch(() => null);
     const apply=applySchema.safeParse(body);
@@ -354,6 +356,7 @@ export async function POST(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   try {
     const c = await auth(req, ctx); if (c.error) return c.error;
+    if (!await academicFinanceReleaseReady(c.supabase)) return academicFinanceReleaseUnavailable();
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const parsed = removeSchema.safeParse({ ...(await req.json().catch(() => ({}))), action: "remove" });
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Disciplina inválida" }, { status: 400 });
