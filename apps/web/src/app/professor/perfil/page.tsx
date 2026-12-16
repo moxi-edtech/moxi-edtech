@@ -4,26 +4,16 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import {
+  canSaveProfessorProfile,
+  emptyProfessorProfile,
+  failureMessage,
+  type ProfessorProfile,
+} from "@/lib/academico/experience-presentation";
 
 type DisciplinaItem = { id: string; nome: string };
 
-type ProfilePayload = {
-  nome_completo: string | null;
-  email: string | null;
-  bio: string | null;
-  naturalidade: string | null;
-  provincia: string | null;
-  genero: string | null;
-  data_nascimento: string | null;
-  numero_bi: string | null;
-  telefone_principal: string | null;
-  carga_horaria_maxima: number | null;
-  turnos_disponiveis: Array<"Manhã" | "Tarde" | "Noite">;
-  habilitacoes: string | null;
-  area_formacao: string | null;
-  vinculo_contratual: string | null;
-  disciplinas_habilitadas: string[];
-};
+type ProfilePayload = ProfessorProfile;
 
 export default function ProfessorPerfilPage() {
   const routeParams = useParams<{ id?: string }>();
@@ -32,50 +22,47 @@ export default function ProfessorPerfilPage() {
     ? `/api/professor/profile?escola_id=${encodeURIComponent(schoolParam)}`
     : "/api/professor/profile";
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [disciplinas, setDisciplinas] = useState<DisciplinaItem[]>([]);
   const { success, error } = useToast();
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState<ProfilePayload>({
-    nome_completo: null,
-    email: null,
-    bio: null,
-    naturalidade: null,
-    provincia: null,
-    genero: null,
-    data_nascimento: null,
-    numero_bi: null,
-    telefone_principal: "",
-    carga_horaria_maxima: 24,
-    turnos_disponiveis: [],
-    habilitacoes: "Licenciatura",
-    area_formacao: "",
-    vinculo_contratual: "Efetivo",
-    disciplinas_habilitadas: [],
-  });
+  const [form, setForm] = useState<ProfilePayload>(emptyProfessorProfile);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
-      const res = await fetch(endpoint, { cache: "no-store" });
-      const json = await res.json().catch(() => null);
-      if (!active) return;
-      if (res.ok && json?.ok) {
-        setForm(json.profile);
-        setDisciplinas(json.disciplinas || []);
-      } else {
-        error(json?.error || "Falha ao carregar perfil");
+      setLoadError(null);
+      try {
+        const res = await fetch(endpoint, { cache: "no-store" });
+        const json = await res.json().catch(() => null);
+        if (!active) return;
+        if (res.ok && json?.ok && json.profile) {
+          setForm({ ...emptyProfessorProfile(), ...json.profile });
+          setDisciplinas(json.disciplinas || []);
+          setLoaded(true);
+        } else {
+          setLoaded(false);
+          setLoadError(failureMessage(res.status, "Não foi possível carregar o perfil."));
+        }
+      } catch {
+        if (active) {
+          setLoaded(false);
+          setLoadError("Não foi possível carregar o perfil. Verifique a ligação e tente novamente.");
+        }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     };
     load();
     return () => {
       active = false;
     };
-  }, [endpoint]);
+  }, [endpoint, retry]);
 
   const savePersonal = async () => {
-    if (saving) return;
+    if (!canSaveProfessorProfile({ loaded, saving })) return;
     setSaving(true);
     try {
       const response = await fetch(endpoint, {
@@ -99,7 +86,8 @@ export default function ProfessorPerfilPage() {
     }
   };
 
-  const inputClass = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+  const knownDisciplinas = disciplinas.filter((disc) => form.disciplinas_habilitadas.includes(disc.id));
+  const inputClass = "min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -121,6 +109,15 @@ export default function ProfessorPerfilPage() {
             <div className="h-4 w-40 rounded-md bg-muted" />
             <div className="h-3 w-full rounded-md bg-muted" />
             <div className="h-3 w-5/6 rounded-md bg-muted" />
+          </div>
+        ) : loadError || !loaded ? (
+          <div role="alert" className="space-y-3 rounded-xl border border-border bg-card p-5 text-sm max-md:p-3">
+            <p className="font-semibold text-foreground">Perfil não carregado</p>
+            <p className="text-muted-foreground">{loadError || "Não foi possível carregar o perfil."} Sem os dados carregados, nada é mostrado nem pode ser guardado.</p>
+            <button type="button" onClick={() => setRetry((value) => value + 1)}
+              className="min-h-11 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-primary">
+              Tentar novamente
+            </button>
           </div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[1fr_1fr] max-md:gap-3">
@@ -168,8 +165,8 @@ export default function ProfessorPerfilPage() {
                   <textarea className={inputClass} rows={3} maxLength={1000} value={form.bio || ""}
                     onChange={(event) => setForm((previous) => ({ ...previous, bio: event.target.value }))} />
                 </label>
-                <div className="text-xs text-muted-foreground">E-mail de acesso: {form.email || "—"}. Para alterá-lo, contacte a gestão da escola. Nome, BI e vínculo são validados pela escola.</div>
-                <button type="button" disabled={saving} onClick={savePersonal}
+                <div className="text-xs text-muted-foreground">E-mail de acesso: {form.email || "—"}. Para alterá-lo, contacte a gestão da escola. Nome, BI, género e nascimento são dados de cadastro validados pela escola; se estiverem errados, peça a correcção à secretaria.</div>
+                <button type="button" disabled={!canSaveProfessorProfile({ loaded, saving })} onClick={savePersonal}
                   className="min-h-11 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:brightness-95 disabled:opacity-60">
                   {saving ? "A guardar…" : "Guardar os meus dados"}
                 </button>
@@ -178,11 +175,12 @@ export default function ProfessorPerfilPage() {
 
             <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3">
               <div className="text-sm font-semibold text-foreground">Disponibilidade</div>
+              <p className="text-xs text-muted-foreground">Apenas leitura neste ecrã. A carga horária, os turnos, as habilitações e o vínculo são registados pela escola; para pedir uma alteração, contacte a secretaria.</p>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <div className="text-xs text-muted-foreground">Carga horária máxima</div>
                   <div className="text-sm font-semibold text-foreground">
-                    {form.carga_horaria_maxima ?? "—"}
+                    {form.carga_horaria_maxima ?? "Não registada"}
                   </div>
                 </div>
                 <div>
@@ -198,31 +196,31 @@ export default function ProfessorPerfilPage() {
                         </span>
                       ))
                     ) : (
-                      <span className="text-sm text-muted-foreground">—</span>
+                      <span className="text-sm text-muted-foreground">Não registados</span>
                     )}
                   </div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Habilitações</div>
-                  <div className="text-sm font-semibold text-foreground">{form.habilitacoes || "—"}</div>
+                  <div className="text-sm font-semibold text-foreground">{form.habilitacoes || "Não registadas"}</div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Vínculo contratual</div>
-                  <div className="text-sm font-semibold text-foreground">{form.vinculo_contratual || "—"}</div>
+                  <div className="text-sm font-semibold text-foreground">{form.vinculo_contratual || "Não registado"}</div>
                 </div>
                 <div className="md:col-span-2">
                   <div className="text-xs text-muted-foreground">Área de formação</div>
-                  <div className="text-sm font-semibold text-foreground">{form.area_formacao || "—"}</div>
+                  <div className="text-sm font-semibold text-foreground">{form.area_formacao || "Não registada"}</div>
                 </div>
               </div>
             </section>
 
             <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3 lg:col-span-2">
               <div className="text-sm font-semibold text-foreground">Disciplinas habilitadas</div>
+              <p className="text-xs text-muted-foreground">Apenas leitura neste ecrã. As disciplinas habilitadas são registadas pela escola; para pedir uma alteração, contacte a secretaria.</p>
               <div className="flex flex-wrap gap-2 text-sm">
-                {form.disciplinas_habilitadas.length > 0 ? (
-                  disciplinas
-                    .filter((disc) => form.disciplinas_habilitadas.includes(disc.id))
+                {knownDisciplinas.length > 0 ? (
+                  knownDisciplinas
                     .map((disc) => (
                       <span
                         key={disc.id}
@@ -232,7 +230,7 @@ export default function ProfessorPerfilPage() {
                       </span>
                     ))
                 ) : (
-                  <span className="text-sm text-muted-foreground">—</span>
+                  <span className="text-sm text-muted-foreground">{form.disciplinas_habilitadas.length > 0 ? "Há disciplinas habilitadas registadas, mas os nomes não vieram nesta consulta." : "Nenhuma disciplina habilitada registada."}</span>
                 )}
               </div>
             </section>

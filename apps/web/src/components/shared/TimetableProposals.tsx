@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Send, Check, X } from "lucide-react";
+import { failureKind, failureMessage, staleProposalMessage } from "@/lib/academico/experience-presentation";
 
 type Item = { id:string; created_at:string; message:string; status:"pending"|"accepted"|"rejected"; response:string|null; stale:boolean };
 type Page = {ok:boolean; items:Item[]; has_more:boolean; published_version_id:string|null; published_at:string|null; can_submit:boolean; can_decide:boolean};
@@ -32,7 +33,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
       try{
         const res=await fetch(url,{signal:c.signal,cache:"no-store"});
         const data=await res.json();
-        if(!res.ok||!data.ok||!Array.isArray(data.items))throw new Error(data.error||"Não foi possível consultar propostas.");
+        if(!res.ok||!data.ok||!Array.isArray(data.items))throw new Error(failureKind(res.status)==="error"?(data.error||"Não foi possível consultar propostas."):failureMessage(res.status,"Não foi possível consultar propostas."));
         if(!c.signal.aborted)setPage(data);
       }catch(e){if(!c.signal.aborted){setPage(null);setError(e instanceof Error?e.message:"Não foi possível consultar propostas.");}}
       finally{if(!c.signal.aborted)setLoading(false);}
@@ -49,7 +50,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
     try{
       const res=await fetch(base,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:c.signal});
       const data=await res.json();
-      if(!res.ok||!data.ok)throw new Error(data.error||"Não foi possível concluir a operação.");
+      if(!res.ok||!data.ok)throw new Error(failureKind(res.status)==="error"?(data.error||"Não foi possível concluir a operação."):failureMessage(res.status,"Não foi possível concluir a operação."));
       if(c.signal.aborted)return;
       pending.current=null;setMessage("");setDecision(null);setResponseText("");
       setNotice(mode==="director"?"Proposta enviada para análise.":"Decisão registada. O horário oficial não foi alterado.");
@@ -75,10 +76,10 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
     {notice&&<p role="status" className="text-sm text-primary">{notice}</p>}
     {error&&<div role="alert" className="text-sm text-destructive">{error} <button type="button" onClick={reload} disabled={busy} className="min-h-11 underline">Actualizar</button></div>}
     {loading?<p role="status" className="text-sm text-muted-foreground">A consultar propostas…</p>:page&&<>
-      {page.items.length===0?<p className="text-sm text-muted-foreground">Nenhuma proposta registada.</p>:<ul className="divide-y divide-border">{page.items.map(item=><li key={item.id} className="space-y-2 py-3">
+      {page.items.length===0?<p className="text-sm text-muted-foreground">{mode==="director"&&!page.can_submit?"Sem propostas registadas. Neste momento não tem permissão para enviar propostas para esta turma.":mode==="manager"&&!page.can_decide?"Sem propostas registadas. Neste momento não tem permissão para decidir propostas desta turma.":"Nenhuma proposta registada."}</p>:<ul className="divide-y divide-border">{page.items.map(item=><li key={item.id} className="space-y-2 py-3">
         <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>{new Date(item.created_at).toLocaleDateString("pt-AO",{timeZone:"Africa/Luanda"})}</span><span className="font-semibold">{labels[item.status]}</span></div>
         <p className="whitespace-pre-wrap break-words text-sm">{item.message}</p>
-        {item.stale&&item.status==="pending"&&<p className="text-xs text-muted-foreground">Horário de referência já alterado.</p>}
+        {item.stale&&item.status==="pending"&&<p className="rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">{staleProposalMessage(mode)}</p>}
         {item.response&&<p className="break-words text-sm text-muted-foreground">Resposta: {item.response}</p>}
         {mode==="manager"&&page.can_decide&&item.status==="pending"&&<>
           {decision?.id===item.id?<div className="space-y-2">
