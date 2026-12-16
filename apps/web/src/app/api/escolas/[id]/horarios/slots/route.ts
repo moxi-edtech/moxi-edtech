@@ -248,6 +248,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
     }
 
+    if (!Array.isArray(data) || data.length !== payload.length) return NextResponse.json({ok:false,error:'Não foi possível confirmar todos os tempos guardados. Actualize antes de repetir.'},{status:409})
     const response = NextResponse.json({ ok: true, items: data || [] })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response

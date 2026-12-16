@@ -104,23 +104,34 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
   const newSlotConflict = activeSlots.find((slot) => toMinutes(newSlot.inicio) < toMinutes(slot.fim) && toMinutes(slot.inicio) < toMinutes(newSlot.fim));
   const newSlotInvalid = toMinutes(newSlot.inicio) >= toMinutes(newSlot.fim);
 
-  const fetchSlots = useCallback(async () => {
+  const fetchSlots = useCallback(async (signal?: AbortSignal): Promise<Slot[]> => {
     setLoading(true);setLoadError(false);
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`);
+      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, { cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error||"Não foi possível carregar os tempos");
-      setSlots(json.items || []);
-    } catch (_e) {
-      setLoadError(true);error("Falha ao carregar horários.");
+      if (!res.ok || json.ok !== true || !Array.isArray(json.items)) throw new Error(json.error||"Não foi possível carregar os tempos");
+      if (!signal?.aborted) setSlots(json.items);
+      return json.items;
+    } catch (e) {
+      if (!signal?.aborted) setLoadError(true);
+      throw e;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [escolaId, error]);
+  }, [escolaId]);
 
   useEffect(() => {
-    void fetchSlots();
+    const controller = new AbortController();
+    void fetchSlots(controller.signal).catch(() => {});
+    return () => controller.abort();
   }, [fetchSlots]);
+
+  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>) => {
+    const actual = await fetchSlots();
+    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === wanted.id || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
+      setLoadError(true); throw new Error("A gravação não foi confirmada. Actualize os tempos antes de repetir.");
+    }
+  };
 
   const openAdvanced=()=>{
     if(loading||loadError||savingSlot||!online)return;
@@ -159,7 +170,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
       const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
-      success("Estrutura de tempos guardada.");setAdvancedOpen(false);await fetchSlots();
+      await verifySaved(changed);success("Estrutura de tempos guardada.");setAdvancedOpen(false);
     }catch(e){setAdvancedError(e instanceof Error?e.message:"Falha ao guardar os tempos.");}
     finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);}
   };
@@ -171,8 +182,9 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
       const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:generated.items})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){error(formatSlotSaveError(json));return;}
+      await verifySaved(generated.items);
       success("Tempos configurados", "A estrutura foi guardada para os dias seleccionados.");
-      setTemplateOpen(false);await fetchSlots();
+      setTemplateOpen(false);
     }catch{error("Erro na rede. Não foi possível confirmar a gravação.");}finally{mutation.current=false;setSavingSlot(false); onBusyChange?.(false);}
   };
 
@@ -191,13 +203,14 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     try {
       const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slots: payload }),
       });
       const json = await res.json();
       if (res.ok && json.ok) {
+        await verifySaved(payload);
         success("Tempo adicionado!");
         setShowAddModal(false);
-        await fetchSlots();
       } else {
         error(formatSlotSaveError(json));
       }
@@ -247,7 +260,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
         </div>
 
         <div className="p-3 sm:p-4">
-          {loadError ? <div role="alert" className="text-sm text-red-700">Não foi possível carregar os tempos. <button type="button" onClick={()=>void fetchSlots()} className="underline">Tentar novamente</button></div> : loading ? (
+          {loadError ? <div role="alert" className="text-sm text-red-700">Não foi possível carregar os tempos. <button type="button" onClick={()=>void fetchSlots().catch(()=>{})} className="underline">Tentar novamente</button></div> : loading ? (
             <div className="space-y-4">
               {[1, 2, 3].map(i => <div key={i} className="h-12 w-full rounded-xl bg-muted animate-pulse" />)}
             </div>

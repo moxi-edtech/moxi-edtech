@@ -28,16 +28,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
-    const { data, error } = await supabase
+    const { data, error, count } = await supabase
       .from('salas')
-      .select('id, nome, tipo, capacidade')
+      .select('id, nome, tipo, capacidade', { count: 'exact' })
       .eq('escola_id', escolaIdResolved)
       .order('nome', { ascending: true })
       .order('id', { ascending: true })
-      .limit(50)
+      .limit(500)
 
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
 
+    if(count===null||count!==(data||[]).length)return NextResponse.json({ok:false,error:'Não foi possível consultar todas as salas.'},{status:409})
     const response = NextResponse.json({ ok: true, items: data || [] })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response
@@ -80,6 +81,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
 
+    if(!data?.id)return NextResponse.json({ok:false,error:'Não foi possível confirmar a sala guardada.'},{status:409})
     const response = NextResponse.json({ ok: true, item: data })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response
@@ -109,14 +111,16 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
     const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('salas')
       .delete()
       .eq('id', salaId)
       .eq('escola_id', escolaIdResolved)
+      .select('id').maybeSingle()
 
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
 
+    if(data?.id!==salaId)return NextResponse.json({ok:false,error:'A sala não foi removida. Actualize a lista.'},{status:409})
     const response = NextResponse.json({ ok: true })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response
