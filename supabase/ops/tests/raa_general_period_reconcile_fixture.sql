@@ -17,7 +17,23 @@ CREATE TABLE public.pautas_oficiais(escola_id uuid,turma_id uuid);
 CREATE TABLE public.historico_anos(escola_id uuid,turma_id uuid,ano_letivo_id uuid);
 CREATE TABLE public.historico_snapshot_locks(escola_id uuid,matricula_id uuid,ano_letivo_id uuid);
 CREATE TABLE public.matriculas(id uuid primary key,escola_id uuid,turma_id uuid,session_id uuid,ano_letivo int);
-CREATE TABLE public.periodos_letivos(id uuid,escola_id uuid,ano_letivo_id uuid,tipo text,numero int,offering_id uuid,trava_notas_em timestamptz);
+CREATE TABLE public.periodos_letivos(id uuid,escola_id uuid,ano_letivo_id uuid,tipo text,numero int,offering_id uuid,trava_notas_em timestamptz,data_inicio date,data_fim date);
+-- Exact canonical grade-window semantics; dates are synthetic and relative
+-- to Luanda to avoid time-dependent fixture failures.
+CREATE FUNCTION public.academic_grade_deadline(p_end date,p_lock timestamptz)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path='' AS $deadline$
+  SELECT CASE WHEN p_end IS NULL THEN NULL
+    ELSE least(((p_end+1)::timestamp AT TIME ZONE 'Africa/Luanda'),p_lock) END;
+$deadline$;
+CREATE FUNCTION public.academic_grade_window_state(p_start date,p_end date,p_lock timestamptz,p_at timestamptz)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path='' AS $window$
+  SELECT CASE
+    WHEN p_start IS NULL OR p_end IS NULL OR p_start>p_end OR p_at IS NULL THEN 'unconfigured'
+    WHEN (p_at AT TIME ZONE 'Africa/Luanda')::date<p_start THEN 'future'
+    WHEN p_at>=public.academic_grade_deadline(p_end,p_lock)
+      THEN CASE WHEN p_lock IS NOT NULL AND p_lock<=p_at THEN 'locked' ELSE 'past' END
+    ELSE 'current' END;
+$window$;
 CREATE TABLE public.escola_auditoria(escola_id uuid,acao text,mensagem text,dados jsonb);
 CREATE FUNCTION public.fixture_uuid(p int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5('raa-synthetic-'||p)::uuid $$;
 CREATE FUNCTION public.resolve_regime_academico(p uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
@@ -86,7 +102,7 @@ INSERT INTO public.turma_disciplinas SELECT fixture_uuid(1000+g),fixture_uuid(CA
  fixture_uuid(CASE WHEN g<=84 THEN 41 WHEN g<=194 THEN 42 WHEN g<=249 THEN 43 WHEN g<=260 THEN 44 WHEN g<=271 THEN 45 ELSE 46 END),
  fixture_uuid(2000+g),'{"version":1,"tipo":"trimestral","estado":"configuracao_legada","formula":{"tipo":"aritmetica_simples","mt_formula":["MAC","NPP","PT"]}}',NULL,ARRAY[1,2,3],3 FROM generate_series(1,272) g;
 INSERT INTO public.curso_matriz SELECT curso_matriz_id,escola_id,fixture_uuid(5000+row_number() OVER ()::int),100,3 FROM public.turma_disciplinas;
-INSERT INTO public.periodos_letivos SELECT fixture_uuid(3000+s*10+g),fixture_uuid(s),fixture_uuid(10+s),'TRIMESTRE',g,NULL,now()+interval '1 day' FROM generate_series(1,2) s CROSS JOIN generate_series(1,3) g;
+INSERT INTO public.periodos_letivos SELECT fixture_uuid(3000+s*10+g),fixture_uuid(s),fixture_uuid(10+s),'TRIMESTRE',g,NULL,now()+interval '1 day',(now() AT TIME ZONE 'Africa/Luanda')::date-1,(now() AT TIME ZONE 'Africa/Luanda')::date+1 FROM generate_series(1,2) s CROSS JOIN generate_series(1,3) g;
 GRANT USAGE ON SCHEMA internal TO authenticated;
 GRANT SELECT,UPDATE ON public.turma_disciplinas TO authenticated;
 ALTER TABLE public.turma_disciplinas ENABLE ROW LEVEL SECURITY;
