@@ -2,7 +2,7 @@ import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/inst
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizePedagogicalManage, authorizeTeacherManage } from "@/lib/escola/disciplinas";
+import { authorizeTimetableManage, authorizeTeacherManage } from "@/lib/escola/disciplinas";
 import { timetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (!auth?.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   const { id } = await ctx.params;
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, id, id);
-  const legacy=escolaId?await authorizePedagogicalManage(supabase,escolaId,auth.user.id):null;
+  const legacy=escolaId?await authorizeTimetableManage(supabase,escolaId,auth.user.id):null;
   if (!escolaId || (!legacy?.allowed && (escolaId!==id || !await hasPedagogicalCapability(supabase, escolaId, "schedules.read", auth.user.id))))
     return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
   const { data: year, error: yearError } = await supabase.from("anos_letivos")

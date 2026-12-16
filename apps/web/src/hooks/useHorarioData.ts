@@ -193,7 +193,9 @@ export function useHorarioBaseData(escolaId?: string, refreshToken?: number) {
         if (controller.signal.aborted || requestId !== requestRef.current) return;
 
         if (!slotsRes.res.ok || !slotsRes.json.ok || !salasRes.res.ok || !salasRes.json.ok || !turmasRes.res.ok || !turmasRes.json.ok) {
-          throw new Error("Não foi possível carregar todos os dados do horário. Tente novamente.");
+          const failed = [[slotsRes,"tempos"],[salasRes,"salas"],[turmasRes,"turmas"]] as const;
+          const detail = failed.filter(([r])=>!r.res.ok||r.json.ok!==true).map(([r,name])=>name+" (HTTP "+r.res.status+")").join(", ");
+          throw new Error("Não foi possível carregar: "+detail+". Tente novamente.");
         }
         const slotsPayload = slotsRes.json.items || [];
         const salasPayload = salasRes.res.ok && salasRes.json.ok ? (salasRes.json.items || []) : [];
