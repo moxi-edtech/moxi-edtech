@@ -28,18 +28,22 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
-    const { data, error, count } = await supabase
-      .from('salas')
-      .select('id, nome, tipo, capacidade', { count: 'exact' })
+    const cursor = new URL(req.url).searchParams.get('cursor')
+    if (cursor !== null && !z.string().uuid().safeParse(cursor).success) {
+      return NextResponse.json({ ok: false, error: 'Cursor inválido' }, { status: 400 })
+    }
+    // Stable keyset pagination: every query is tenant-scoped and bounded.
+    let query = supabase.from('salas')
+      .select('id, nome, tipo, capacidade')
       .eq('escola_id', escolaIdResolved)
-      .order('nome', { ascending: true })
       .order('id', { ascending: true })
-      .limit(500)
-
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-
-    if(count===null||count!==(data||[]).length)return NextResponse.json({ok:false,error:'Não foi possível consultar todas as salas.'},{status:409})
-    const response = NextResponse.json({ ok: true, items: data || [] })
+      .limit(50)
+    if (cursor !== null) query = query.gt('id', cursor)
+    const { data, error } = await query
+    if (error) return NextResponse.json({ ok: false, error: 'Não foi possível consultar as salas.' }, { status: 400 })
+    const items = data || []
+    const next_cursor = items.length === 50 ? items[items.length - 1].id : null
+    const response = NextResponse.json({ ok: true, items, next_cursor }, { headers: { 'Cache-Control': 'private, no-store' } })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response
   } catch (e) {

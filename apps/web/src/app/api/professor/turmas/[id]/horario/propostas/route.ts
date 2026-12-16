@@ -3,6 +3,8 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveAcademicYearContext, AcademicYearContextError } from "@/lib/academic-year/context";
 
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -10,7 +12,7 @@ const uuid = z.string().uuid();
 const stamp = z.string().datetime({ offset: true });
 const write = z.discriminatedUnion("action", [
   z.object({ action: z.literal("submit"), id: uuid, versionId: uuid, publishedAt: stamp, message: z.string().trim().min(10).max(1500) }).strict(),
-  z.object({ action: z.literal("decide"), id: uuid, decision: z.enum(["accepted","rejected"]), message: z.string().trim().max(1500) }).strict(),
+  z.object({ action: z.literal("decide"), id: uuid, decision: z.enum(["accepted","rejected"]), message: z.string().trim().min(3).max(1500) }).strict(),
 ]);
 const reply = (body: object, status = 200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 async function handle(req: Request, ctx: {params: Promise<{id:string}>}, mutation: boolean) {
@@ -22,7 +24,9 @@ async function handle(req: Request, ctx: {params: Promise<{id:string}>}, mutatio
     const escola = query.get("escola_id"), ano = query.get("ano_letivo_id");
     const turma = uuid.safeParse((await ctx.params).id);
     if (!escola || !ano || !uuid.safeParse(ano).success || !turma.success) return reply({ok:false,error:"Contexto inválido"},400);
-    const year = await resolveAcademicYearContext(db,{userId:auth.user.id,requestedEscolaId:escola,requestedAcademicYearId:ano,operation:mutation?"WRITE":"READ"});
+    const escolaId = await resolveEscolaIdForUser(db,auth.user.id,escola);
+    if (!escolaId) return reply({ok:false,error:"Sem permissão."},403);
+    const year = await resolveAcademicYearContext(db,{userId:auth.user.id,requestedEscolaId:escolaId,requestedAcademicYearId:ano,operation:mutation?"WRITE":"READ"});
     if (year.status!=="ACTIVE" || year.warnings?.length) return reply({ok:false,error:"Ano lectivo indisponível"},409);
     const args: Record<string,unknown> = {p_escola_id:year.escolaId,p_ano_letivo_id:year.anoLetivoId,p_turma_id:turma.data,p_action:"list"};
     if (mutation) {

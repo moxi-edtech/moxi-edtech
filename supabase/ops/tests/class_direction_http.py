@@ -135,7 +135,13 @@ submit = {**scope, "p_action": "submit", "p_request_id": request_id, "p_version_
 assert ok("class_timetable_proposals", ft, submit)["created"]
 decision = {**scope, "p_action": "decide", "p_request_id": request_id, "p_decision": "accepted"}
 deny("class_timetable_proposals", ft, decision)
+for value in ("accepted", "rejected"):
+    for reason in ("", " \t\n ", "ab"):
+        status, obj = rpc("class_timetable_proposals", mt, {**decision, "p_decision": value, "p_message": reason})
+        assert status == 400 and obj.get("code") == "22023", (status, obj)
+decision["p_message"] = "Ajuste aprovado"
 assert ok("class_timetable_proposals", mt, decision)["changed"]
+assert not ok("class_timetable_proposals", mt, decision)["changed"]
 print("PASS signed sessions: assignment, isolated grades and proposal permissions", flush=True)
 assert ok("set_class_director_atomic", mt, {**assignment, "p_professor_id": q, "p_expected_professor_id": p})["changed"]
 # Same access token, no re-login and no refresh.

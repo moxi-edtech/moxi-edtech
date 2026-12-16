@@ -151,13 +151,15 @@ BEGIN
  BEGIN PERFORM public.class_timetable_proposals(s,y,t,'submit',stale_req,v,msg,p_published_at=>ts); RAISE EXCEPTION 'ordinary teacher submitted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'legacy flag granted grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
- r:=public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted');
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted'); RAISE EXCEPTION 'empty acceptance reason accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_message=>E' \t\n ',p_decision=>'rejected'); RAISE EXCEPTION 'blank rejection reason accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ r:=public.class_timetable_proposals(s,y,t,'decide',req,p_message=>'Ajuste aprovado',p_decision=>'accepted');
  IF r->>'changed'<>'true' THEN RAISE EXCEPTION 'decision failed'; END IF;
- r:=public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted');
+ r:=public.class_timetable_proposals(s,y,t,'decide',req,p_message=>'Ajuste aprovado',p_decision=>'accepted');
  IF r->>'changed'<>'false' THEN RAISE EXCEPTION 'decision retry duplicated'; END IF;
  BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_message=>'Recusada',p_decision=>'rejected'); RAISE EXCEPTION 'decision changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  r:=public.class_timetable_proposals(s,y,t,'list');
- IF r->'items'->0->>'status'<>'accepted' THEN RAISE EXCEPTION 'decision not visible'; END IF;
+ IF r->'items'->0->>'status'<>'accepted' OR r->'items'->0->>'response' IS DISTINCT FROM 'Ajuste aprovado' THEN RAISE EXCEPTION 'decision not visible'; END IF;
  PERFORM set_config('fixture.live','false',false);
  BEGIN PERFORM public.class_timetable_proposals(s,y,t,'list'); RAISE EXCEPTION 'revoked session listed proposals'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;

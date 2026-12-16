@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { fetchAllRooms } from "@/lib/horarios/fetch-all-rooms";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
@@ -34,11 +35,9 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
   const fetchSalas = useCallback(async (signal?: AbortSignal): Promise<Sala[]> => {
     setLoading(true); setLoadError(false);
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/salas`, {cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000)});
-      const json = await res.json();
-      if (!res.ok || !json.ok || !Array.isArray(json.items)) throw new Error("Falha ao consultar salas.");
-      if (!signal?.aborted) setSalas(json.items);
-      return json.items;
+      const items = await fetchAllRooms(escolaId, signal);
+      if (!signal?.aborted) setSalas(items);
+      return items;
     } catch (e) {
       if (!signal?.aborted) setLoadError(true);
       throw e;

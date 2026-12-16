@@ -2,6 +2,6 @@
 import hashlib, os, subprocess
 from pathlib import Path
 candidate = Path('supabase/migration_candidates/class_direction_atomic_v1.sql')
-assert hashlib.sha256(candidate.read_bytes()).hexdigest() == '0a9fe3c1c83d2b1b05c0d8d8d7ddbc681703c85b57ca906607b4fe9c260f45fe'
+assert hashlib.sha256(candidate.read_bytes()).hexdigest() == '895318b2b065fe90fe2894532acef13824ce9d1e05026f2459691be5f43d5406'
 assert not subprocess.check_output(['git','diff','--name-only',os.environ['BASE_SHA']+'...'+os.environ['HEAD_SHA'],'--','supabase/migrations']).strip(), 'Historical migration tree changed'
 print('PASS: immutable historical migrations and exact class direction candidate')

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -18,8 +20,10 @@ export async function GET(req: Request) {
     if (authError || !user) return reply({ ok: false, error: "Não autenticado" }, 401);
     const school = new URL(req.url).searchParams.get("escola_id");
     if (!school) return reply({ ok: false, error: "Escola não indicada" }, 400);
+    const escolaId = await resolveEscolaIdForUser(db, user.id, school);
+    if (!escolaId) return reply({ ok: false, error: "Sem permissão." }, 403);
     const context = await resolveAcademicYearContext(db, {
-      userId: user.id, requestedEscolaId: school, operation: "READ",
+      userId: user.id, requestedEscolaId: escolaId, operation: "READ",
     });
     if (context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS"))
       return reply({ ok: false, error: "Ano lectivo por confirmar" }, 409);

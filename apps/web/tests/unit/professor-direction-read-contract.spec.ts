@@ -55,3 +55,20 @@ test("resumo da turma é uma leitura contextual, sem cálculo de notas no client
  assert.match(ui, /row\.sem_resumo > 0/);
  assert.match(ui, /row\.notas_pendentes > 0/);
 });
+
+test("rotas de direcção resolvem explicitamente o tenant antes do contexto e RPC", () => {
+ for (const path of ["app/api/professor/direccao-turma/route.ts", "app/api/professor/turmas/[id]/horario/propostas/route.ts"]) {
+  const route = read(path);
+  const resolve = route.indexOf("await resolveEscolaIdForUser(");
+  const context = route.indexOf("await resolveAcademicYearContext(");
+  const rpc = route.indexOf("db.rpc(");
+  assert.ok(resolve >= 0 && resolve < context && context < rpc);
+  assert.match(route.slice(resolve, context), /403/);
+  assert.match(route.slice(context, rpc), /requestedEscolaId:\s*escolaId/);
+ }
+ const proposal = read("app/api/professor/turmas/[id]/horario/propostas/route.ts");
+ assert.match(proposal, /decision: z.enum\(\["accepted","rejected"\]\), message: z.string\(\).trim\(\).min\(3\).max\(1500\)/);
+ const ui = read("components/shared/TimetableProposals.tsx");
+ assert.match(ui, /Motivo da aceitação/);
+ assert.match(ui, /disabled=\{busy\|\|responseText.trim\(\).length<3/);
+});
