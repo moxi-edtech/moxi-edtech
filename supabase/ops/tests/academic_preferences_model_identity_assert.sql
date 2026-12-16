@@ -46,3 +46,68 @@ BEGIN
 END $test$;
 ROLLBACK;
 SELECT 'ACADEMIC_MODEL_IDENTITY_PASSED';
+
+-- Publication candidate uses the same predecessor and fixture. No migration replay.
+\ir ../candidates/academic_model_publication_v1.sql
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',fid(17),'escola_id',fid(1),'session_id',fid(18))::text,true),set_config('fixture.live','yes',true);
+DO $publication_test$
+DECLARE first_config jsonb:='{"componentes":[{"code":"MAC","peso":60,"ativo":true},{"code":"NPT","peso":40,"ativo":true}]}';
+ second_config jsonb:='{"componentes":[{"code":"MAC","peso":55,"ativo":true},{"code":"NPT","peso":45,"ativo":true}]}';
+ third_config jsonb:='{"componentes":[{"code":"MAC","peso":50,"ativo":true},{"code":"NPT","peso":50,"ativo":true}]}';
+ preview jsonb; next_preview jsonb; result jsonb; frozen jsonb; published_snapshot jsonb;
+BEGIN
+ IF has_function_privilege('anon','public.academic_model_publish_v1(uuid,uuid,text)','EXECUTE')
+ OR has_function_privilege('service_role','public.academic_model_publish_v1(uuid,uuid,text)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.academic_model_publish_v1(uuid,uuid,text)','EXECUTE')
+ OR has_table_privilege('authenticated','internal.academic_model_publications','INSERT')
+ OR has_table_privilege('authenticated','internal.academic_model_publications','UPDATE')
+ OR has_table_privilege('authenticated','internal.academic_model_publications','DELETE')
+ THEN RAISE EXCEPTION 'publication ACL is not narrow'; END IF;
+ SELECT avaliacao_modelo_snapshot INTO frozen FROM public.turma_disciplinas WHERE id=fid(6);
+ PERFORM public.klasse_save_academic_preferences_v1(fid(1),'POR_AULA',75,'SIMPLIFICADO',first_config,fid(41),NULL,NULL);
+ preview:=public.academic_model_publication_preview_v1(fid(1),fid(41));
+ IF preview->>'previous_version' IS DISTINCT FROM '0' OR length(preview->>'digest')<>64
+ THEN RAISE EXCEPTION 'first preview invalid'; END IF;
+ IF EXISTS(SELECT 1 FROM internal.academic_model_publications) THEN RAISE EXCEPTION 'preview wrote data'; END IF;
+ result:=public.academic_model_publish_v1(fid(1),fid(41),preview->>'digest');
+ IF result->>'version' IS DISTINCT FROM '1' OR result->>'unchanged' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'publication did not commit'; END IF;
+ published_snapshot:=internal.raa_offering_model_contract_v1(fid(1),fid(4));
+ IF published_snapshot IS DISTINCT FROM preview->'snapshot' THEN RAISE EXCEPTION 'resolver not reading publication'; END IF;
+ result:=public.academic_model_publish_v1(fid(1),fid(41),preview->>'digest');
+ IF result->>'unchanged' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM internal.academic_model_publications)<>1
+ THEN RAISE EXCEPTION 'publication replay created another version'; END IF;
+ PERFORM public.klasse_save_academic_preferences_v1(fid(1),'POR_AULA',75,'SIMPLIFICADO',second_config,fid(41),NULL,NULL);
+ IF internal.raa_offering_model_contract_v1(fid(1),fid(4)) IS DISTINCT FROM published_snapshot
+ THEN RAISE EXCEPTION 'draft edit changed effective publication'; END IF;
+ next_preview:=public.academic_model_publication_preview_v1(fid(1),fid(41));
+ PERFORM public.klasse_save_academic_preferences_v1(fid(1),'POR_AULA',75,'SIMPLIFICADO',third_config,fid(41),NULL,NULL);
+ BEGIN
+  PERFORM public.academic_model_publish_v1(fid(1),fid(41),next_preview->>'digest');
+  RAISE EXCEPTION 'stale publication accepted';
+ EXCEPTION WHEN serialization_failure THEN NULL; END;
+ IF (SELECT count(*) FROM internal.academic_model_publications)<>1 THEN RAISE EXCEPTION 'stale publication wrote'; END IF;
+ next_preview:=public.academic_model_publication_preview_v1(fid(1),fid(41));
+ result:=public.academic_model_publish_v1(fid(1),fid(41),next_preview->>'digest');
+ IF result->>'version' IS DISTINCT FROM '2' OR internal.raa_offering_model_contract_v1(fid(1),fid(4)) IS DISTINCT FROM next_preview->'snapshot'
+ THEN RAISE EXCEPTION 'second publication not effective'; END IF;
+ IF (SELECT snapshot FROM internal.academic_model_publications WHERE school_id=fid(1) AND publication_version=1) IS DISTINCT FROM published_snapshot
+ OR (SELECT avaliacao_modelo_snapshot FROM public.turma_disciplinas WHERE id=fid(6)) IS DISTINCT FROM frozen
+ OR (SELECT count(*) FROM internal.academic_model_publications WHERE published_by=fid(17))<>2
+ THEN RAISE EXCEPTION 'historical snapshot or actor changed'; END IF;
+ BEGIN
+  PERFORM public.academic_model_publication_preview_v1(fid(100),fid(42));
+  RAISE EXCEPTION 'foreign school preview accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.academic_model_publication_preview_v1(fid(1),fid(42));
+  RAISE EXCEPTION 'foreign model accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM set_config('fixture.live','no',true);
+ BEGIN
+  PERFORM public.academic_model_publish_v1(fid(1),fid(41),next_preview->>'digest');
+  RAISE EXCEPTION 'revoked session published';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $publication_test$;
+ROLLBACK;
+SELECT 'ACADEMIC_MODEL_PUBLICATION_PASSED';
