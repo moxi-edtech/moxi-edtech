@@ -61,6 +61,13 @@ CREATE TRIGGER academic_regulated_model_guard_v1
 CREATE FUNCTION internal.academic_regulated_preferences_guard_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $guard$
 BEGIN
+ -- INSERT ... ON CONFLICT invokes BEFORE INSERT even for an unchanged
+ -- model. Permit only a matching existing config; BEFORE UPDATE still
+ -- checks the actual proposed update.
+ IF TG_OP='INSERT' AND EXISTS(SELECT 1 FROM public.configuracoes_escola c
+   WHERE c.escola_id=NEW.escola_id AND (c.modelo_avaliacao,c.avaliacao_config)
+   IS NOT DISTINCT FROM (NEW.modelo_avaliacao,NEW.avaliacao_config))
+ THEN RETURN NEW; END IF;
  -- Ordinary attendance/progression saves must not require a model mutation.
  IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.modelo_avaliacao,NEW.avaliacao_config)
    IS NOT DISTINCT FROM (OLD.escola_id,OLD.modelo_avaliacao,OLD.avaliacao_config)
