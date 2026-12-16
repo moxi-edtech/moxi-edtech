@@ -55,6 +55,9 @@ export async function GET(req: Request) {
       escolaId,
       roles: [
         'secretaria',
+        'admin_secretaria',
+        'admin_secretario',
+        'diretor',
         'secretaria_financeiro',
         'admin_financeiro',
         'admin',
