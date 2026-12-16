@@ -37,8 +37,8 @@ function configuracoesSlugs(): string[] {
 
 test("every canonical config module is classified A/B/C/D", () => {
   const classified = new Set(CONFIG_MODULE_COVERAGE.map((item) => item.id));
-  for (const module of CONFIG_MODULES) {
-    assert.ok(classified.has(module.id), `módulo sem classificação: ${module.id}`);
+  for (const configModule of CONFIG_MODULES) {
+    assert.ok(classified.has(configModule.id), `módulo sem classificação: ${configModule.id}`);
   }
   assert.equal(CONFIG_MODULE_COVERAGE.length, CONFIG_MODULES.length);
 });
