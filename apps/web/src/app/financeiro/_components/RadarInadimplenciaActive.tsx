@@ -421,7 +421,7 @@ export default function RadarInadimplenciaActive({
           <div className="text-xl font-bold text-slate-900">
             {kpisAvailable ? resumo.inadimplencia.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Alunos pendentes (escola)</div>
+          <div className="text-sm text-muted-foreground">Alunos pendentes (escola)</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#7A5200]">
@@ -439,7 +439,7 @@ export default function RadarInadimplenciaActive({
           <div className="text-xl font-bold text-slate-900">
             {kpisAvailable ? resumo.matriculados.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Matriculados (escola)</div>
+          <div className="text-sm text-muted-foreground">Matriculados (escola)</div>
         </div>
       </div>
 
