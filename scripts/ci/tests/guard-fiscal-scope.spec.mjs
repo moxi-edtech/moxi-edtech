@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 108 approvals on main plus three exact academic integration candidates.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 111);
+  // 111 prior exact approvals plus the reviewed Secretaria SMS role patch.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 112);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -801,4 +801,31 @@ test("paid progress bulletin migration is byte-pinned; tampering remains prohibi
   const sql = readFileSync(path, "utf8");
   assert.deepEqual(checkFiscalAndSchemaScope([path], () => sql), []);
   assert.ok(checkFiscalAndSchemaScope([path], () => sql + "\n-- modified").length > 0);
+});
+
+test("Secretaria SMS migration is byte-pinned, scoped and fiscal-frozen", () => {
+  const path = "supabase/migrations/20280209000200_secretaria_financial_sms_access.sql";
+  const sql = readFileSync(path, "utf8");
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 112);
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(path.split("/").at(-1)));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  for (const candidate of [
+    sql + "\n-- byte drift",
+    sql.replace("NOT public.klasse_auth_session_live()", "false"),
+    sql.replace("'secretaria','secretaria_financeiro'", "'aluno','professor'"),
+    sql + "\nGRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon;",
+  ]) assert.ok(checkFiscalAndSchemaScope([path], () => candidate).some(x => x.includes("differs from reviewed SQL")));
+  for (const mutation of [
+    "UPDATE public.pagamentos SET valor_pago=0;",
+    "DELETE FROM public.mensalidades;",
+    "ALTER TABLE public.alunos DISABLE ROW LEVEL SECURITY;",
+  ]) {
+    const errors = checkFiscalAndSchemaScope([path], () => sql + "\n" + mutation);
+    assert.ok(errors.some(x => x.includes("differs from reviewed SQL")));
+    assert.ok(errors.some(x => x.includes("cannot rewrite financial/history records or disable security")));
+  }
+  const fiscal = checkFiscalAndSchemaScope([path], () => sql + "\nSELECT public.agt_activate();");
+  assert.ok(fiscal.some(x => x.includes("differs from reviewed SQL")));
+  assert.ok(fiscal.some(x => x.includes("Fiscal/AGT activation")));
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280209000300_unreviewed_sms.sql"])[0], /Unapproved database migration/);
 });
