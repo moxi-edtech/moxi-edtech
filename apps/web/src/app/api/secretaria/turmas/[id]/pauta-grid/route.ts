@@ -61,8 +61,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       authorizeTurmasManage(supabase as any, escolaId, user.id),
     ])
     const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
-    const canPreviewPending = Boolean(canReadAcademic && canWritePending)
-    if (!authz.allowed && !canReadAcademic) {
+    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
+    if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
       return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
     }
 
