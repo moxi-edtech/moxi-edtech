@@ -21,7 +21,8 @@ CREATE TABLE internal.academic_model_publications (
 );
 ALTER TABLE internal.academic_model_publications ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE internal.academic_model_publications FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;
-GRANT SELECT ON TABLE internal.academic_model_publications TO authenticated,service_role,klasse_curriculum_writer;
+-- The resolver needs only these columns, not the publishing actor or digest.
+GRANT SELECT (school_id,publication_version,snapshot) ON TABLE internal.academic_model_publications TO authenticated,service_role,klasse_curriculum_writer;
 CREATE POLICY academic_model_publications_school_read ON internal.academic_model_publications
  FOR SELECT TO authenticated,klasse_curriculum_writer
  USING(school_id=public.current_tenant_escola_id());
