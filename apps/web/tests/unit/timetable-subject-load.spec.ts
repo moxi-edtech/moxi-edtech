@@ -49,7 +49,7 @@ test("independent display is not permission to edit or save an incomplete timeta
   assert.match(editor,/isLoading = baseLoading \|\| turmaLoading/);
   assert.match(editor,/disciplinasLoading=\{disciplinasLoading\}/);
   assert.match(board,/fieldset disabled=\{busy\}/);
-  assert.match(board,/if \(busy \|\| !target/);
+  assert.match(board,/if \(busy \|\| assignmentOpen \|\| !target/);
   assert.match(board,/A carregar disciplinas/);
   assert.match(board,/A carregar horário/);
 });
