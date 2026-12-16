@@ -217,7 +217,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
 const addSchema = z.object({ action: z.literal("add"), disciplina_id: z.string().uuid() });
 const removeSchema = z.object({ action: z.literal("remove"), curso_matriz_id: z.string().uuid() });
-const applySchema = z.object({ action: z.literal("apply"), previewOnly:z.boolean().optional(), expectedImpactDigest:z.string().regex(/^[0-9a-f]{32}$/).optional() });
+const applySchema = z.object({ action: z.literal("apply"), previewOnly:z.boolean().optional().default(false),expectedImpactDigest:z.string().regex(/^[0-9a-f]{32}$/).optional() });
 const syncChoicesSchema = z.object({ action: z.literal("sync_choices") });
 const setChoiceSchema = z.object({
   action: z.literal("set_turma_choice"),

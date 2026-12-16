@@ -59,11 +59,11 @@ DO $verify$ DECLARE s uuid:='4089c237-b2f8-4317-b2d5-8a9db07284af'; y uuid:='610
 FOR n IN 5..6 LOOP
  SELECT id INTO STRICT cl FROM public.classes WHERE escola_id=s AND curso_id=c AND numero=n;
  SELECT version INTO STRICT v FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND ano_letivo_id=y AND classe_id=cl AND status='published';
- p:=public.curriculum_assessment_preview_v1(s,c,y,v,cl);
+ p:=public.curriculo_publication_impact_v1(s,c,y,v,cl);
  IF (p->>'assessments_created')::int<>1 OR p#>>'{items,0,nota_max}'<>'10' OR p#>>'{items,0,tipo}'<>'MAC' OR p#>>'{items,0,trimestre}'<>'3' THEN RAISE EXCEPTION 'PRIMARY_PREVIEW_MISMATCH % %',n,p; END IF;
  SELECT * INTO STRICT r FROM public.curriculo_publish_reviewed_v1(s,c,y,v,cl,p->>'digest');
  IF r.ok IS DISTINCT FROM true OR (r.sync_summary->>'assessments_created')::int<>1 THEN RAISE EXCEPTION 'PRIMARY_WRITER_MISMATCH % %',n,r; END IF;
- IF (public.curriculum_assessment_preview_v1(s,c,y,v,cl)->>'assessments_created')::int<>0 THEN RAISE EXCEPTION 'PRIMARY_DUPLICATE_IMPACT %',n; END IF;
+ IF (public.curriculo_publication_impact_v1(s,c,y,v,cl)->>'assessments_created')::int<>0 THEN RAISE EXCEPTION 'PRIMARY_DUPLICATE_IMPACT %',n; END IF;
  IF EXISTS(SELECT 1 FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id WHERE t.curso_id=c AND t.classe_id=cl AND td.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods' AND (a.nota_max<>10 OR (n=6 AND a.trimestre=3 AND a.tipo='NPT'))) THEN RAISE EXCEPTION 'PRIMARY_SCALE_OR_EXAM_PROFILE_CHANGED %',n; END IF;
  results:=results||jsonb_build_array(jsonb_build_object('classe',n,'preview',1,'writer',1,'nota_max',10,'profile',CASE WHEN n=5 THEN 'transition' ELSE 'exam_class' END));
 END LOOP;

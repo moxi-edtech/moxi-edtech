@@ -36,10 +36,13 @@ test("curriculum preflight uses the authorized route and returns before the cano
  assert.ok(start<route.indexOf("rpc('curriculo_publish_reviewed_v1'"));
  assert.match(route,/exactAssessmentCount:impact\.assessments_created/);
  assert.match(route,/p_expected_digest:parsed\.data\.expectedImpactDigest/);
+ assert.match(route,/CURRICULUM_IMPACT_CONFIRM_REQUIRED/);
+ assert.match(read("lib/academico/curriculum-publication-client.ts"),/expectedImpactDigest:digest/);
+ assert.match(read("components/secretaria/TurmaCurriculoModal.tsx"),/confirmCurriculumImpact/);
  for(const p of ["components/escola/settings/CurriculumConfigurationWorkspace.tsx","components/escola/settings/PendingCurriculumResolution.tsx","components/escola/horarios/HorarioEditor.tsx"])assert.match(read(p),/await reviewCurriculumPublication/);
 });
 
-test("curriculum preview pages deterministically within PERF-004 and rejects incomplete scope",async()=>{
+test("bounded curriculum scope reader rejects incomplete scope; preview uses a single SQL projection",async()=>{
  const rows=Array.from({length:200},(_,i)=>({id:String(i+1).padStart(3,"0")}));
  for(const size of [0,1,50,51,100,200]){
   const calls:{after:string|null;limit:number}[]=[];
@@ -58,8 +61,6 @@ test("curriculum preview pages deterministically within PERF-004 and rejects inc
  assert.equal(await readCurriculumVersionScope(async(after)=>after===null?{data:rows.slice(0,50),count:51,error:null}:{data:[],count:0,error:null}),null);
  assert.equal(await readCurriculumVersionScope(async(after)=>after===null?{data:rows.slice(0,50),count:51,error:null}:{data:[rows[49]],count:1,error:null}),null);
  const route=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
- assert.match(route,/readCurriculumVersionScope\(/);
- assert.match(route,/versionQuery\.gt\('id',after\)/);
- assert.match(route,/versionQuery\.order\('id',\{ascending:true\}\)\.limit\(limit\)/);
+ assert.match(route,/rpc\(\x27curriculo_publication_impact_v1\x27/);
  assert.doesNotMatch(route,/versionQuery\.limit\(200\)/);
 });

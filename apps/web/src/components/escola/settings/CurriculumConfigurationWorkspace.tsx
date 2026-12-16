@@ -527,12 +527,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
-      const expectedImpactDigest=await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);if(!expectedImpactDigest)return;
-      const {res,json}=await publishCurriculum(escolaId!,{...buildSelfServicePublicationRequest({
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
+      const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
-        }),expectedImpactDigest},idempotencyKey);
+        }),idempotencyKey,impactDigest);
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || "Falha ao publicar currículo.");
       }
@@ -560,13 +561,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModalActionLoading(true);
     const courseId = selectedCursoId;
     try {
-      const expectedImpactDigest=await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm);if(!expectedImpactDigest)return;
-      const {res,json} = await publishCurriculum(escolaId, {...buildClassCurriculumApplicationRequest({
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm);
+      if(!impactDigest)return;
+      const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
         cursoId: courseId,
         classeId: disciplineClassId,
         anoLetivoId: selectedClassDraft.ano_letivo_id,
         version: selectedClassDraft.version,
-      }),expectedImpactDigest}, crypto.randomUUID());
+      }), crypto.randomUUID(),impactDigest);
       if (!res.ok || json?.ok === false) throw new Error(json?.error || "Não foi possível aplicar as alterações.");
       success("Alterações aplicadas.", buildPublishSyncMessage(json));
       // Refresh separately: a read failure after a committed publication must
@@ -783,7 +785,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       const json=await res.json().catch(()=>null);
       if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
       invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
-      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      success(json.data?.unchanged?"Não há alterações por aplicar.":json.data?.reviewRequired?"Alterações guardadas para revisão.":"Alterações aplicadas.",json.data?.reviewRequired?"Reveja e publique o currículo da classe.":undefined);
       try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
       catch{error("Actualize a página para consultar o currículo actualizado.");}
     }finally{mutationLock.current=false;setModalActionLoading(false);}
@@ -1102,12 +1104,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
-                  const expectedImpactDigest=await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);if(!expectedImpactDigest)return;
-                  const {res,json}=await publishCurriculum(escolaId!,{...buildSelfServicePublicationRequest({
+                  const impactDigest=await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
+                  const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
                       cursoId: selectedCursoId,
                       anoLetivoId: selectedCurriculo.ano_letivo_id,
                       version: selectedCurriculo.version,
-                    }),expectedImpactDigest},idempotencyKey);
+                    }),idempotencyKey,impactDigest);
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");
                   }
@@ -1602,7 +1605,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
       />
-          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success(result.reviewRequired?"Currículos guardados para revisão":"Currículo actualizado",result.reviewRequired?`${result.classes} classe(s) por publicar. Reveja o impacto de cada currículo.`:`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>

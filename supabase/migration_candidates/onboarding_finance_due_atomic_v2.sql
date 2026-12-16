@@ -72,6 +72,45 @@ REVOKE ALL ON FUNCTION internal.apply_school_tuition_due_policy_v1(uuid,uuid,int
 GRANT EXECUTE ON FUNCTION internal.apply_school_tuition_due_policy_v1(uuid,uuid,integer,integer,integer,jsonb,uuid) TO service_role;
 -- Reuse the existing internal schema; do not grant access to klasse_private.
 
+-- Preserve the installed policy trigger and add the authenticated active-year fence from #709.
+DO $due_guard$
+BEGIN
+ IF md5(pg_get_functiondef('klasse_private.enforce_tuition_due_policy()'::regprocedure)) IS DISTINCT FROM 'e0b21084c2001af44d40e01eb5abd2ff'
+ THEN RAISE EXCEPTION 'TUITION_DUE_TRIGGER_BASELINE_DRIFT'; END IF;
+END $due_guard$;
+CREATE OR REPLACE FUNCTION klasse_private.enforce_tuition_due_policy()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE policy klasse_private.school_tuition_due_policy%ROWTYPE;
+BEGIN
+ IF TG_OP='DELETE' THEN
+  PERFORM klasse_private.tuition_due_lock(OLD.escola_id,OLD.ano_letivo);
+  RETURN OLD;
+ END IF;
+ PERFORM klasse_private.tuition_due_lock(NEW.escola_id,NEW.ano_letivo);
+ -- Price writes through a user JWT must hold an active-year row lock
+ -- until commit. Privileged historical maintenance is not reclassified.
+ IF current_setting('role',true)='authenticated' THEN
+  BEGIN
+   PERFORM 1 FROM public.anos_letivos y WHERE y.id=NEW.session_id AND y.escola_id=NEW.escola_id AND y.ano=NEW.ano_letivo AND y.ativo FOR SHARE NOWAIT;
+   IF NOT FOUND THEN RAISE EXCEPTION 'PRICE_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
+  EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'TUITION_DUE_CONCURRENT_CHANGE' USING ERRCODE='40001';
+  END;
+ END IF;
+ SELECT * INTO policy FROM klasse_private.school_tuition_due_policy p
+ WHERE p.escola_id=NEW.escola_id AND p.ano_letivo=NEW.ano_letivo;
+ IF FOUND THEN
+  IF NEW.session_id IS DISTINCT FROM policy.session_id THEN
+   RAISE EXCEPTION 'TUITION_DUE_SESSION_DRIFT' USING ERRCODE='40001';
+  END IF;
+  IF TG_OP='INSERT' AND NEW.dia_vencimento IS NULL THEN NEW.dia_vencimento:=policy.dia;
+  ELSIF NEW.dia_vencimento IS DISTINCT FROM policy.dia THEN
+   RAISE EXCEPTION 'TUITION_DUE_COMMON_ACTIVE' USING ERRCODE='40001';
+  END IF;
+ END IF;
+ RETURN NEW;
+END $fn$;
+
 -- Only the server-side onboarding operation may invoke this writer.
 -- Existing school pricing and penalties are preserved unless explicitly edited.
 CREATE OR REPLACE FUNCTION public.klasse_onboarding_finance_v1(
@@ -82,7 +121,7 @@ AS $$
 DECLARE v_session uuid; v_price_id uuid; v_count integer; r record;
  v_mode text; v_common integer; v_default_day integer; v_rules jsonb; v_expected jsonb; v_policy jsonb; v_general_day integer; v_actor uuid;
 BEGIN
-  IF auth.jwt()->>'role' IS DISTINCT FROM 'service_role' THEN
+  IF auth.jwt()->>'role' IS DISTINCT FROM 'service_role' OR current_setting('role',true) IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501';
   END IF;
   -- The signature stays unchanged; prices now carry the confirmed plan and CAS snapshot.
@@ -176,7 +215,7 @@ DECLARE
  v_key text:=p_session::text; v_state jsonb; v_school public.escolas%ROWTYPE;
  r record; v_count integer; v_fin jsonb;
 BEGIN
- IF auth.jwt()->>'role' IS DISTINCT FROM 'service_role' OR p_escola IS NULL OR p_session IS NULL
+ IF auth.jwt()->>'role' IS DISTINCT FROM 'service_role' OR current_setting('role',true) IS DISTINCT FROM 'service_role' OR p_escola IS NULL OR p_session IS NULL
  OR p_actor IS NULL OR p_attempt IS NULL OR p_hash IS NULL OR p_hash !~ '^[a-f0-9]{64}$'
  OR p_action IS NULL OR p_action NOT IN ('begin','release','commit')
  THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;

@@ -136,6 +136,7 @@ export function useToast() {
 export type ConfirmOptions = {
   title: string
   message: string
+  details?: string
   confirmLabel?: string
   cancelLabel?: string
   variant?: "default" | "danger"
@@ -196,6 +197,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </DialogTitle>
               <DialogDescription>{confirmState?.message}</DialogDescription>
             </DialogHeader>
+
+            {confirmState?.details && <div role="region" aria-label="Avaliações a criar" tabIndex={0} className="max-h-[36vh] overflow-y-auto rounded-xl border border-border p-3 text-sm leading-relaxed whitespace-pre-line break-words focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{confirmState.details}</div>}
 
             {confirmState?.inputType && (
               <div className="py-4">

@@ -149,15 +149,6 @@ export default function PostWizardChecklist({
         current: setupStatus.setupComplete && stats.professores > 0 && stats.alunos === 0,
         href: portalHref("alunos"),
         icon: Users,
-      },
-      {
-        id: "fiscal",
-        title: "Configuração Fiscal",
-        description: "Regime de IVA e dados para facturação.",
-        completed: false, 
-        current: stats.alunos > 0,
-        href: portalHref("configuracoes/identidade"),
-        icon: FileText,
       }
     ];
   }, [missingPricingCount, onboardingHref, portalBase, portalHref, escolaParam, setupStatus, stats]);

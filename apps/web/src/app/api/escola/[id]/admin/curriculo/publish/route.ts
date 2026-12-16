@@ -9,7 +9,6 @@ import { emitirEvento } from '@/lib/eventos/emitirEvento';
 import { afterCurriculumPublication } from '@/lib/curriculo/afterPublication';
 import { buildSyncTurmasSummary, requiresNoRebuildConfirmation } from '@/lib/academico/curriculo-operacao';
 import type { Database } from '~types/supabase';
-import { readCurriculumVersionScope } from '@/lib/academico/operational-preflight';
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context';
 
 export const dynamic = 'force-dynamic';
@@ -128,44 +127,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (academicContext.escolaId !== resolvedEscolaId) {
       return NextResponse.json({ ok: false, error: 'ACADEMIC_YEAR_NOT_FOUND' }, { status: 404 });
     }
-    // Preview shares publication authorization and academic-year validation.
+    if (autoGenerateTurmas) {
+      return NextResponse.json({ok:false,code:'COURSE_GENERATION_REVIEW_REQUIRED',error:'Gere as turmas a partir da configuração do curso, após publicar o currículo.'},{status:409});
+    }
+    const impactScope={p_school:resolvedEscolaId,p_course:cursoId,p_year:anoLetivoId,p_version:version,p_class:bulk?null:(classeId??null)};
     if (parsed.data.previewOnly) {
-      const scopeClass = bulk ? null : (classeId ?? null);
-      const versions=await readCurriculumVersionScope(async (after,limit)=>{
-        let versionQuery=supabase.from('curso_curriculos')
-          .select('id,classe_id,status',{count:'exact'})
-          .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId)
-          .eq('ano_letivo_id',anoLetivoId).eq('version',version);
-        if(scopeClass)versionQuery=versionQuery.eq('classe_id',scopeClass);
-        if(after!==null)versionQuery=versionQuery.gt('id',after);
-        return await versionQuery.order('id',{ascending:true}).limit(limit);
-      });
-      if(!versions || !versions.length)
-        return NextResponse.json({ok:false,error:'Não foi possível confirmar a versão do currículo. Actualize antes de publicar.'},{status:409});
-      const classIds=[...new Set(versions.map(v=>v.classe_id).filter((id):id is string=>typeof id==='string'))];
-      const exactClasses=scopeClass?[scopeClass]:classIds;
-      const scopedVersions=exactClasses.length?versions.filter(v=>v.classe_id!==null):versions;
-      if(!scopedVersions.length)return NextResponse.json({ok:false,error:'Não foi possível confirmar o âmbito da publicação.'},{status:409});
-      let turmaQuery=supabase.from('turmas').select('id',{count:'exact',head:true})
-        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId).eq('ano_letivo_id',anoLetivoId);
-      if(exactClasses.length)turmaQuery=turmaQuery.in('classe_id',exactClasses);
-      const {count:turmaCount,error:turmaError}=await turmaQuery;
-      const {count:matrixCount,error:matrixError}=await supabase.from('curso_matriz')
-        .select('id',{count:'exact',head:true}).eq('escola_id',resolvedEscolaId)
-        .eq('curso_id',cursoId).in('curso_curriculo_id',scopedVersions.map(v=>v.id)).eq('ativo',true);
-      if(turmaError||matrixError||turmaCount===null||matrixCount===null)
-        return NextResponse.json({ok:false,error:'Não foi possível verificar o impacto. Tente novamente.'},{status:503});
-      const {data:impact,error:impactError}=await (supabase as any).rpc('curriculum_assessment_preview_v1',{
-        p_school:resolvedEscolaId,p_course:cursoId,p_year:anoLetivoId,p_version:version,p_class:scopeClass,
-      });
-      if(impactError||impact?.ok!==true||!Number.isSafeInteger(impact.assessments_created)||!Array.isArray(impact.items)||impact.items.length!==impact.assessments_created||!Number.isSafeInteger(impact.turmas)||!/^[0-9a-f]{32}$/.test(impact.digest??''))
-        return NextResponse.json({ok:false,error:'Não foi possível confirmar as avaliações a criar. Reveja o currículo e tente novamente.'},{status:impactError?.code==='42501'?403:impactError?.code==='23514'?409:503});
-      return NextResponse.json({ok:true,preview:{cursoId,anoLetivoId,version,classeId:scopeClass,
-        classes:exactClasses.length||null,turmas:impact.turmas,disciplineRows:matrixCount,
-        assessmentsMayBeCreated:impact.assessments_created>0,exactAssessmentCount:impact.assessments_created,
-        impactDigest:impact.digest,assessmentItems:impact.items}},
+      const {data:impact,error:impactError}=await (supabase as any).rpc('curriculo_publication_impact_v1',impactScope);
+      if(impactError||impact?.ok!==true||!Array.isArray(impact.items)||impact.items.length!==impact.assessments_created)
+        return NextResponse.json({ok:false,code:impactError?.message??'CURRICULUM_IMPACT_UNAVAILABLE',error:'Não foi possível confirmar o impacto. Reveja o currículo e tente novamente.'},{status:impactError?.code==='42501'?403:impactError?.code==='23514'?409:503});
+      return NextResponse.json({ok:true,preview:{cursoId,anoLetivoId,version,classeId:impactScope.p_class,
+        classes:impact.classes,turmas:impact.turmas,disciplineRows:impact.discipline_rows,
+        exactAssessmentCount:impact.assessments_created,items:impact.items,digest:impact.digest}},
         {headers:{'Cache-Control':'private, no-store'}});
     }
+    if(!parsed.data.expectedImpactDigest)
+      return NextResponse.json({ok:false,code:'CURRICULUM_IMPACT_CONFIRM_REQUIRED',error:'Reveja o impacto antes de publicar.'},{status:409});
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
 
     const { count: turmasExistentesAntes, error: countError } = await supabase
@@ -194,11 +170,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }, { status: 409 });
     }
 
-    if(!parsed.data.expectedImpactDigest)return NextResponse.json({ok:false,code:'CURRICULUM_IMPACT_CONFIRM_REQUIRED',error:'Reveja o impacto antes de publicar.'},{status:409});
-    // Reviewed wrapper reuses curriculo_publish_atomic_v2 under the same locks.
     const { data, error } = await (supabase as any).rpc('curriculo_publish_reviewed_v1', {
-      p_school: resolvedEscolaId,p_course: cursoId,p_year: anoLetivoId,p_version: version,
-      p_class: bulk ? null : (classeId ?? null),p_expected_digest:parsed.data.expectedImpactDigest,
+      ...impactScope,
+      p_expected_digest:parsed.data.expectedImpactDigest,
     });
 
     if (error) {
@@ -206,7 +180,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const unavailable = ['42883', 'PGRST202'].includes(error.code ?? '');
       const retry = ['40001', '40P01', '55P03'].includes(error.code ?? '');
       return NextResponse.json({ ok: false, code: unavailable ? 'CURRICULUM_ATOMIC_RPC_UNAVAILABLE' : retry ? 'ACADEMIC_CONTEXT_RETRY' : error.message,
-        error: unavailable ? 'Publicação temporariamente indisponível. Actualize o sistema.' : retry ? 'Outra operação académica está em curso. Tente novamente.' : error.message },
+        error: unavailable ? 'Publicação temporariamente indisponível. Actualize o sistema.' : retry ? 'O contexto académico mudou ou está em utilização. Reveja o impacto antes de publicar novamente.' : error.message },
         { status: unavailable ? 503 : retry || error.code === '23514' ? 409 : error.code === '42501' ? 403 : 400 });
     }
 
