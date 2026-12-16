@@ -85,21 +85,22 @@ test("finance retains reconciliation and only intentional cross-portal access", 
   assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
 });
 
-test("secretaria dashboard exposes both tuition filters separately from payment", () => {
-  const dashboard = readFileSync(new URL("../../src/app/secretaria/(portal-secretaria)/Dashboard.tsx", import.meta.url), "utf8");
+test("secretaria overview links directly to the shared financial workspaces", () => {
+  const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const dashboard = src("app/secretaria/(portal-secretaria)/Dashboard.tsx");
+  const overview = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-resumo-title"'), dashboard.indexOf('aria-labelledby="secretaria-atendimento-title"'));
   const quickActions = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-acoes-title"'), dashboard.indexOf('aria-labelledby="secretaria-gestao-title"'));
-  assert.ok(quickActions.length > 0);
+  assert.match(overview, /label="Propinas em atraso"[\s\S]*?value=\{counts\?\.propinasEmAtraso\}[\s\S]*?buildFinancialWorkspaceHref\(escolaParam, "cobrancas", "\/secretaria", counts\?\.anoLetivoId\)/);
+  assert.match(overview, /label="Radar de cobranças"[\s\S]*?buildFinancialWorkspaceHref\(escolaParam, "radar", "\/secretaria", counts\?\.anoLetivoId\)/);
+  assert.doesNotMatch(dashboard, /key: "pendencias"|<OperacoesPainelHub\b/);
+  assert.doesNotMatch(quickActions, /label="Propinas (pendentes|em atraso)"/);
   assert.match(quickActions, /label="Pagar propina"[\s\S]*?onClick=\{\(\) => setBalcaoModal\("cobranca"\)\}/);
-  for (const [label, state] of [["Propinas pendentes", "pendente"], ["Propinas em atraso", "atrasado"]]) {
-    const cards = quickActions.split("<AcaoRapidaCard").filter(card => card.includes('label="' + label + '"'));
-    assert.equal(cards.length, 1);
-    assert.ok(cards[0].includes('href={buildPortalHref(escolaParam, "/secretaria/propinas?estado=' + state + '")}'));
-    assert.ok(cards[0].includes("disabled={!escolaId}"));
-    assert.ok(cards[0].includes("prefetch={false}"));
-    assert.doesNotMatch(cards[0].split("/>")[0], /onClick=/);
-  }
-  const page = readFileSync(new URL("../../src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/propinas/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /requireRoleInSchool\(/);
-  assert.match(page, /\.eq\("escola_id", escolaId\)\.eq\("ano_letivo", scope\.ano\)/);
-  assert.match(page, /\.gt\(estado === "atrasado" \? "valor_em_atraso" : "valor_em_aberto", 0\)/);
+  const root = "app/escola/[id]/(portal)/secretaria/(portal-secretaria)/";
+  assert.match(src(root + "propinas/page.tsx"), /<CarteiraCobrancasClient[\s\S]*?schoolId=\{escolaId\} readOnly/);
+  assert.match(src(root + "radar/page.tsx"), /<RadarInadimplenciaActive[\s\S]*?schoolId=\{escolaId\} disableActions/);
+  assert.match(src("lib/secretaria/require-financial-read.ts"), /requireRoleInSchool\(/);
+  const count = src("lib/secretaria/dashboard-tuition-count.ts");
+  assert.match(count, /count: "exact", head: true/);
+  assert.match(count, /\.eq\("escola_id", escolaId\)[\s\S]*?\.eq\("ano_letivo", ano\)[\s\S]*?\.eq\("status_financeiro", "atrasado"\)/);
+  assert.match(src("app/api/secretaria/dashboard/summary/route.ts"), /getSecretariaOverdueCount\(supabase, escolaId, anoLetivo\)/);
 });
