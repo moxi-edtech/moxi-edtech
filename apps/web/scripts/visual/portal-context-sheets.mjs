@@ -604,6 +604,8 @@ async function validateDashboardNavigation() {
     await tab("Plano de aula");
     assert.equal(await dialog.locator("#plan-tema").inputValue(),"Plano por guardar");
     assert.ok(await shell.evaluate(node => node === document.querySelector('[role="dialog"]')));
+    await dialog.getByText(/Plano para .*Matemática/).waitFor();
+    assert.ok(await dialog.getByRole("button",{name:"Guardar rascunho",exact:true}).isEnabled(), "canonical assignment must enable the plan form without a second read");
     assert.equal(await count("/api/professor/atribuicoes"),0);
     const visitedFootprint = await footprint();
     page.once("dialog", prompt => prompt.accept());

@@ -37,3 +37,17 @@ test("standalone, dashboard and class drawer pass the academic year into the sam
   assert.match(dashboard, /<PlansWorkspace embedded requestedAcademicYearId=\{requestedAcademicYearId\}/);
   assert.match(classDrawer, /<ProfessorPlanosWorkspace embedded requestedAcademicYearId=\{yearId\}/);
 });
+
+test("class drawer reuses only verified canonical assignments while fresh and standalone reads revalidate", () => {
+  const dashboard = readFileSync(new URL("../../src/app/professor/page.tsx", import.meta.url), "utf8");
+  const drawer = readFileSync(new URL("../../src/components/professor/ProfessorTurmaWorkspace.tsx", import.meta.url), "utf8");
+  const agendaRoute = readFileSync(new URL("../../src/app/api/professor/agenda/route.ts", import.meta.url), "utf8");
+  assert.match(agendaRoute, /readTeacherAssignments\(supabase, user.id, academicContext\)/);
+  assert.match(agendaRoute, /include_assignments.*\{ assignments \}/);
+  assert.match(dashboard, /context\.status === "ACTIVE".*MULTIPLE_ACTIVE_ACADEMIC_YEARS/);
+  assert.match(dashboard, /canonicalAssignmentsReady=\{lessonWritable\}/);
+  assert.match(drawer, /canonicalAssignments=\{canonicalAssignmentsReady \? links : undefined\}/);
+  assert.match(ui, /useProvided = embedded && Boolean\(requestedAcademicYearId\) && canonicalAssignments !== undefined && !fresh/);
+  assert.match(ui, /if \(useProvided\) return canonicalAssignments!/);
+  assert.match(route, /resolveProfessorAcademicContext.*requireActiveYear: true/);
+});

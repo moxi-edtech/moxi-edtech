@@ -26,4 +26,6 @@ test("production deployment carries every required academic release flag",()=>{
  }
  assert.match(workflow,/NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE: "true"/);
  assert.match(workflow,/NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT: "true"/);
+ const route=read("src/app/api/escolas/[id]/disciplinas/atomic-edit/route.ts");
+ assert.match(route,/if \(!await academicFinanceReleaseReady\(db\)\) return academicFinanceReleaseUnavailable\(\);[\s\S]*?rpc\("curriculo_atomic_edit_v1"/);
 });

@@ -2,7 +2,7 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import type { TeacherAcademicAssignment } from "@/lib/professor/select-canonical-assignments";
+import type { ProfessorAssignment } from "./ProfessorTurmaWorkspace";
 import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -21,7 +21,7 @@ type Plan = { id: string; updated_at: string; data: string; status: string; retu
 const emptyForm = { turma_id: "", disciplina_id: "", data: new Date().toISOString().slice(0, 10), tema: "", subtema: "", objetivos: "", competencias: "", conteudos: "", metodologia: "", recursos: "", atividades: "", avaliacao: "", tarefa_casa: "", anotacoes_alunos_avaliados: "", observacoes: "", arquivo_url: "" };
 
 
-export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", requestedAcademicYearId = "" }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; requestedAcademicYearId?: string }) {
+export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", requestedAcademicYearId = "", canonicalAssignments }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; requestedAcademicYearId?: string; canonicalAssignments?: readonly ProfessorAssignment[] }) {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [form, setForm] = useState(emptyForm);
@@ -45,15 +45,23 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
     setLoading(true); setLoadError(null);
     try {
       const query = requestedAcademicYearId ? "?" + new URLSearchParams({ ano_letivo_id: requestedAcademicYearId }) : "";
-      const [assignmentRes, plansRes] = await Promise.all([fetch("/api/professor/atribuicoes" + query, { cache: "no-store", signal: controller.signal }), (read ? read("/api/professor/planos-aula", { fresh, signal: controller.signal }) : fetch("/api/professor/planos-aula", { cache: "no-store", signal: controller.signal }))]);
-      const assignmentData = await assignmentRes.json().catch(() => null);
+      // Only the validated current-year class drawer supplies canonical links.
+      // Standalone, unverified context and explicit refresh use the authoritative reader.
+      const useProvided = embedded && Boolean(requestedAcademicYearId) && canonicalAssignments !== undefined && !fresh;
+      const assignmentRead = async (): Promise<readonly ProfessorAssignment[]> => {
+        if (useProvided) return canonicalAssignments!;
+        const assignmentRes = await fetch("/api/professor/atribuicoes" + query, { cache: "no-store", signal: controller.signal });
+        const assignmentData = await assignmentRes.json().catch(() => null);
+        if (!assignmentRes.ok || !assignmentData?.ok || !Array.isArray(assignmentData.items)) throw new Error(assignmentData?.message ?? assignmentData?.error ?? "Não foi possível carregar as atribuições docentes.");
+        if (assignmentData.context?.status !== "ACTIVE" || assignmentData.context?.mode !== "CURRENT" || assignmentData.context?.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") || (requestedAcademicYearId && assignmentData.context?.anoLetivoId !== requestedAcademicYearId)) throw new Error("Não foi possível confirmar o ano lectivo activo.");
+        return assignmentData.items;
+      };
+      const [assignmentItems, plansRes] = await Promise.all([assignmentRead(), (read ? read("/api/professor/planos-aula", { fresh, signal: controller.signal }) : fetch("/api/professor/planos-aula", { cache: "no-store", signal: controller.signal }))]);
       const planData = await plansRes.json().catch(() => null);
       if (!isCurrent(controller)) return;
-      if (!assignmentRes.ok || !assignmentData?.ok || !Array.isArray(assignmentData.items)) throw new Error(assignmentData?.message ?? assignmentData?.error ?? "Não foi possível carregar as atribuições docentes.");
-      if (assignmentData.context?.status !== "ACTIVE" || assignmentData.context?.mode !== "CURRENT" || assignmentData.context?.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") || (requestedAcademicYearId && assignmentData.context?.anoLetivoId !== requestedAcademicYearId)) throw new Error("Não foi possível confirmar o ano lectivo activo.");
       if (!plansRes.ok || !planData?.ok) throw new Error(planData?.error ?? "Não foi possível carregar os planos.");
       const map = new Map<string, Assignment>();
-      for (const item of assignmentData.items as TeacherAcademicAssignment[]) {
+      for (const item of assignmentItems) {
         if (!item.turma?.id || !item.disciplina?.id) continue;
         const key = `${item.turma.id}:${item.disciplina.id}`;
         if (!map.has(key)) map.set(key, { turma_id: item.turma.id, disciplina_id: item.disciplina.id, turma_nome: item.turma.nome ?? "Turma", disciplina_nome: item.disciplina.nome ?? "Disciplina" });
@@ -66,7 +74,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
       if (requestedAssignment) setForm((current) => current.turma_id ? current : { ...current, turma_id: requestedAssignment.turma_id, disciplina_id: requestedAssignment.disciplina_id });
     } catch (cause) { if (isCurrent(controller)) { setAssignments([]); setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); } }
     finally { if (finish(controller)) setLoading(false); }
-  }, [embedded, requestedTurmaId, requestedDisciplinaId, requestedAcademicYearId, read, begin, isCurrent, finish]);
+  }, [embedded, requestedTurmaId, requestedDisciplinaId, requestedAcademicYearId, canonicalAssignments, read, begin, isCurrent, finish]);
 
   useEffect(() => { void load(); return cancel; }, [load, cancel]);
   usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving, Boolean(embedded && requestedTurmaId && requestedDisciplinaId));

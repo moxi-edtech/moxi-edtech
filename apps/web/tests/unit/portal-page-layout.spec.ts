@@ -69,7 +69,8 @@ test("principal operational pages use the same inset", () => {
   ];
   for (const file of standardized) {
     const content=source(file);
-    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
     const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
     assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
@@ -156,7 +157,8 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
 
   for (const file of fullPageModules) {
     const content=source(file);
-    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
     const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
     assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }

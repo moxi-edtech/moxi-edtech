@@ -22,7 +22,7 @@ Base: `1f6db765563648e68612db3a709e3a1e232c3b26` (main after #714). Integration 
 
 1. Typecheck and focused tests; verify source and runtime contracts, not just source regex assertions. Run full required CI without historical replay; do not bypass checks.
 2. Reconcile all SQL against installed predecessor hashes and ACLs. No SQL candidate in this branch is approved for production. The older class-direction migration timestamp has been quarantined as a candidate. No rewrite of historic notes or class director IDs.
-3. Keep `NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT` production binding unchanged until the actual release contract is proven. The earlier #684 proposed flag change is a release decision, not a baseline change.
+3. The draft carries the atomic edit flag consistently in build/runtime/release validation. The #714 fresh SQL readiness guard remains mandatory before the RPC. Do not deploy this flag until the installed predecessor and coordinated release are verified.
 4. PG17 disposable fixtures, independent signed sessions, cross-tenant denial, suspended/revoked actors, period windows, revision conflicts, concurrency, idempotency, document integrity and visual acceptance. For RAA marked subjects test each term, including deferred exam terms; never write a legacy component to a marked offer.
 5. Publish the consolidated base before creating `feat/academic-core` and `feat/academic-experience`. Do not close the six original PRs until each source delta is proven absorbed; a draft integration PR is not proof of functional completeness.
 

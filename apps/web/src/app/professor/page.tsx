@@ -165,7 +165,7 @@ export default function Page() {
         if (!agendaJson?.ok || !Array.isArray(agendaJson.assignments) || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
         if (!cancelled) {
           const context = agendaJson.context;
-          const current = context?.mode === "CURRENT" && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
+          const current = context?.mode === "CURRENT" && context.status === "ACTIVE" && !context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
           setHistorical(context?.mode === "HISTORICAL_READ");
           setLoadedLessonScope(current ? JSON.stringify([escolaParam ?? "", requestedAcademicYearId]) : null);
           setLessonYearId(current ? context.anoLetivoId : null);
@@ -653,7 +653,7 @@ export default function Page() {
           description: "Disciplinas atribuídas e operações pedagógicas.",
           content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}
             turmaId={selectedTurma.id} yearId={requestedAcademicYearId || lessonYearId || ""}
-            historical={historical} assignments={atribs} />,
+            historical={historical} assignments={atribs} canonicalAssignmentsReady={lessonWritable} />,
         }} />
         <PortalDrawerNavigator key={`${operationScope}:lesson`} open={Boolean(selectedLesson)} onReopen={() => setSelectedLessonKey(selectedLessonKey)} onClose={() => setSelectedLessonKey(null)} onChanged={loadAgain} root={{ id: `${operationScope}:lesson:${selectedLessonKey ?? "closed"}`, title: selectedLesson?.disciplina_nome ?? "Detalhes da aula", description: "Consulta da agenda de hoje.", size: "medium", content: selectedLesson && <>
             <dl className="grid grid-cols-2 gap-3 text-sm">
