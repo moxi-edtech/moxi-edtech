@@ -357,7 +357,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
           >
             <Megaphone className="h-4 w-4" />
-            Campanhas de cobrança
+            {readOnly ? "Radar de inadimplência" : "Campanhas de cobrança"}
           </button>
         </div>
       </header>
