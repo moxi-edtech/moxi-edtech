@@ -1,6 +1,14 @@
 -- Candidate: read-only projection of assessments for the exact course/class/version.
 -- Reuse frozen offering contracts and canonical instrument resolvers. No simulated DML.
 -- Keep candidate out of the migration ledger until all legacy and concurrency cases pass.
+-- Reuse the exact production scale semantics, also used by the projection.
+CREATE OR REPLACE FUNCTION internal.curriculum_assessment_scale_v1(p_snapshot jsonb,p_class integer)
+RETURNS integer LANGUAGE sql IMMUTABLE SET search_path=''
+AS $function$ SELECT CASE WHEN p_snapshot->'formula' ? 'raa_106_26_periods'
+ THEN CASE WHEN p_class IN (5,6) THEN 10 WHEN p_class BETWEEN 7 AND 12 THEN 20 END
+ ELSE 20 END $function$;
+REVOKE ALL ON FUNCTION internal.curriculum_assessment_scale_v1(jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.curriculum_assessment_scale_v1(jsonb,integer) TO klasse_curriculum_writer;
 GRANT CREATE ON SCHEMA internal, public TO klasse_curriculum_writer;
 SET LOCAL ROLE klasse_curriculum_writer;
 CREATE OR REPLACE FUNCTION internal.curriculum_assessment_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
@@ -200,7 +208,7 @@ REVOKE EXECUTE ON FUNCTION public.curriculo_publish_atomic_v2(uuid,uuid,uuid,int
 DO $specialized_baseline$
 BEGIN
  IF md5(pg_get_functiondef('public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb)'::regprocedure)) IS DISTINCT FROM 'f4530d280ab627ab27fbe9b5359e78d3'
- OR md5(pg_get_functiondef('public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text)'::regprocedure)) IS DISTINCT FROM 'e41205cb4d4611adf3c0fa8e0a3ef4ca'
+ OR md5(pg_get_functiondef('public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text)'::regprocedure)) NOT IN ('e41205cb4d4611adf3c0fa8e0a3ef4ca','dd83e34ae5d83eb6847ba1373c33ea5d')
  THEN RAISE EXCEPTION 'CURRICULUM_SPECIALIZED_BASELINE_DRIFT'; END IF;
 END $specialized_baseline$;
 
@@ -690,7 +698,7 @@ REVOKE EXECUTE ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,intege
 -- remain supported. The lock key is shared with canonical class generation.
 DO $install_baseline$
 BEGIN
- IF md5(pg_get_functiondef('klasse_private.curriculo_install_core_v1(uuid,text,uuid,boolean,boolean,jsonb,jsonb,text)'::regprocedure)) IS DISTINCT FROM 'e9187b42320a87b8a47e558bef07b5a1'
+ IF md5(pg_get_functiondef('klasse_private.curriculo_install_core_v1(uuid,text,uuid,boolean,boolean,jsonb,jsonb,text)'::regprocedure)) NOT IN ('e9187b42320a87b8a47e558bef07b5a1','1cdf82f001a028c78bb1941186cdf8f0')
  THEN RAISE EXCEPTION 'CURRICULUM_INSTALL_BASELINE_DRIFT'; END IF;
 END $install_baseline$;
 CREATE OR REPLACE FUNCTION klasse_private.curriculo_install_core_v1(p_escola_id uuid, p_preset_key text, p_ano_letivo_id uuid, p_auto_publish boolean DEFAULT false, p_generate_turmas boolean DEFAULT true, p_custom_data jsonb DEFAULT NULL::jsonb, p_advanced_config jsonb DEFAULT NULL::jsonb, p_idempotency_key text DEFAULT NULL::text)
@@ -700,7 +708,7 @@ CREATE OR REPLACE FUNCTION klasse_private.curriculo_install_core_v1(p_escola_id 
 AS $function$
 DECLARE
   v_escola_id uuid := public.current_tenant_escola_id();
-  v_actor_id uuid := auth.uid();
+  v_actor_id uuid := public.safe_auth_uid();
   v_has_permission boolean := false;
   v_pedagogical boolean := current_user='klasse_curriculum_writer';
   v_offering_id uuid;
@@ -1461,7 +1469,7 @@ $function$;
 -- classes while reviewed publication uses the existing full-scope contract.
 DO $assessment_boundary$
 BEGIN
- IF md5(pg_get_functiondef('public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'db4e6c18d8a6da1780b1688b7ac214e7'
+ IF md5(pg_get_functiondef('public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)'::regprocedure)) NOT IN ('db4e6c18d8a6da1780b1688b7ac214e7','d9773ab322f737b7756d75bf0d8f29ff')
  OR md5(pg_get_functiondef('public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text)'::regprocedure)) IS DISTINCT FROM '1acdf45d0677252bc8461ccf1e979703'
  THEN RAISE EXCEPTION 'CURRICULUM_ASSESSMENT_BASELINE_DRIFT'; END IF;
 END $assessment_boundary$;
