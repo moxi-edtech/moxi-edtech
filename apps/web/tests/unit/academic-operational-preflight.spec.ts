@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {parseClassCapacity,SUGGESTED_CLASS_CAPACITY} from "../../src/lib/academico/class-capacity";
-import {reviewDocumentSelection,timetableProposalMessage} from "../../src/lib/academico/operational-preflight";
+import {reviewDocumentSelection,timetableProposalMessage,readCurriculumVersionScope} from "../../src/lib/academico/operational-preflight";
 const read=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
 test("capacity is explicitly chosen, suggested only, and bounded",()=>{
  assert.equal(SUGGESTED_CLASS_CAPACITY,70);
@@ -37,4 +37,29 @@ test("curriculum preflight uses the authorized route and returns before the cano
  assert.match(route,/exactAssessmentCount:impact\.assessments_created/);
  assert.match(route,/p_expected_digest:parsed\.data\.expectedImpactDigest/);
  for(const p of ["components/escola/settings/CurriculumConfigurationWorkspace.tsx","components/escola/settings/PendingCurriculumResolution.tsx","components/escola/horarios/HorarioEditor.tsx"])assert.match(read(p),/await reviewCurriculumPublication/);
+});
+
+test("curriculum preview pages deterministically within PERF-004 and rejects incomplete scope",async()=>{
+ const rows=Array.from({length:200},(_,i)=>({id:String(i+1).padStart(3,"0")}));
+ for(const size of [0,1,50,51,100,200]){
+  const calls:{after:string|null;limit:number}[]=[];
+  const result=await readCurriculumVersionScope(async(after,limit)=>{
+   calls.push({after,limit});
+   const remaining=rows.slice(0,size).filter(row=>after===null||row.id>after);
+   return {data:remaining.slice(0,limit),count:remaining.length,error:null};
+  });
+  assert.deepEqual(result,rows.slice(0,size));
+  assert.equal(calls.length,Math.max(1,Math.ceil(size/50)));
+  assert.ok(calls.every(c=>c.limit===50));
+  assert.deepEqual(calls.map(c=>c.after),Array.from({length:calls.length},(_,i)=>i===0?null:rows[i*50-1].id));
+ }
+ assert.equal(await readCurriculumVersionScope(async()=>({data:rows.slice(0,50),count:201,error:null})),null);
+ assert.equal(await readCurriculumVersionScope(async()=>({data:rows.slice(0,49),count:51,error:null})),null);
+ assert.equal(await readCurriculumVersionScope(async(after)=>after===null?{data:rows.slice(0,50),count:51,error:null}:{data:[],count:0,error:null}),null);
+ assert.equal(await readCurriculumVersionScope(async(after)=>after===null?{data:rows.slice(0,50),count:51,error:null}:{data:[rows[49]],count:1,error:null}),null);
+ const route=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
+ assert.match(route,/readCurriculumVersionScope\(/);
+ assert.match(route,/versionQuery\.gt\('id',after\)/);
+ assert.match(route,/versionQuery\.order\('id',\{ascending:true\}\)\.limit\(limit\)/);
+ assert.doesNotMatch(route,/versionQuery\.limit\(200\)/);
 });

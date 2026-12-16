@@ -9,6 +9,7 @@ import { emitirEvento } from '@/lib/eventos/emitirEvento';
 import { afterCurriculumPublication } from '@/lib/curriculo/afterPublication';
 import { buildSyncTurmasSummary, requiresNoRebuildConfirmation } from '@/lib/academico/curriculo-operacao';
 import type { Database } from '~types/supabase';
+import { readCurriculumVersionScope } from '@/lib/academico/operational-preflight';
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context';
 
 export const dynamic = 'force-dynamic';
@@ -130,13 +131,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // Preview shares publication authorization and academic-year validation.
     if (parsed.data.previewOnly) {
       const scopeClass = bulk ? null : (classeId ?? null);
-      let versionQuery = supabase.from('curso_curriculos')
-        .select('id,classe_id,status', {count:'exact'})
-        .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId)
-        .eq('ano_letivo_id',anoLetivoId).eq('version',version);
-      if(scopeClass) versionQuery=versionQuery.eq('classe_id',scopeClass);
-      const {data:versions,error:versionError,count:versionCount}=await versionQuery.limit(200);
-      if(versionError || !versions || versionCount===null || versions.length!==versionCount || !versions.length)
+      const versions=await readCurriculumVersionScope(async (after,limit)=>{
+        let versionQuery=supabase.from('curso_curriculos')
+          .select('id,classe_id,status',{count:'exact'})
+          .eq('escola_id',resolvedEscolaId).eq('curso_id',cursoId)
+          .eq('ano_letivo_id',anoLetivoId).eq('version',version);
+        if(scopeClass)versionQuery=versionQuery.eq('classe_id',scopeClass);
+        if(after!==null)versionQuery=versionQuery.gt('id',after);
+        return await versionQuery.order('id',{ascending:true}).limit(limit);
+      });
+      if(!versions || !versions.length)
         return NextResponse.json({ok:false,error:'Não foi possível confirmar a versão do currículo. Actualize antes de publicar.'},{status:409});
       const classIds=[...new Set(versions.map(v=>v.classe_id).filter((id):id is string=>typeof id==='string'))];
       const exactClasses=scopeClass?[scopeClass]:classIds;
