@@ -48,9 +48,10 @@ export default function SistemaCobrancas() {
   const params = useParams();
   const pathname = usePathname();
   const escolaId = params?.id as string;
+  const secretaria = /^\/(?:escola\/[^/]+\/)?secretaria(?:\/|$)/.test(pathname ?? "");
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM);
-  const [writeBlockedByAcademicYear, setWriteBlockedByAcademicYear] = useState(false);
+  const [writeBlockedByAcademicYear, setWriteBlockedByAcademicYear] = useState(true);
   const campaignRequest = useRef<{identity:string;key:string}|null>(null);
   const sending = useRef(false);
   const hasFetched = useRef(false);
@@ -73,12 +74,13 @@ export default function SistemaCobrancas() {
   });
 
   useEffect(() => {
-    const query = academicYearId ? `?${ACADEMIC_YEAR_PARAM}=${encodeURIComponent(academicYearId)}` : "";
+    const query = "?" + new URLSearchParams({ escola_id: escolaId, ...(academicYearId ? { [ACADEMIC_YEAR_PARAM]: academicYearId } : {}) });
+    setWriteBlockedByAcademicYear(true);
     fetch(`/api/academic-context${query}`, { cache: "no-store" })
       .then((response) => response.json())
-      .then((json) => setWriteBlockedByAcademicYear(json?.ok && json.context?.mode === "HISTORICAL_READ"))
-      .catch(() => setWriteBlockedByAcademicYear(false));
-  }, [academicYearId]);
+      .then((json) => setWriteBlockedByAcademicYear(!json?.ok || json.context?.mode !== "CURRENT"))
+      .catch(() => setWriteBlockedByAcademicYear(true));
+  }, [academicYearId, escolaId]);
 
   // --- FETCHING ---
   const fetchCampanhas = useCallback(async () => {
@@ -221,7 +223,7 @@ export default function SistemaCobrancas() {
               description="Automatize cobranças por WhatsApp, SMS e email."
               breadcrumbs={[
                 { label: "Início", href: `/escola/${escolaId}` },
-                { label: "Financeiro", href: buildContextualPortalHref(escolaId, "/financeiro", pathname) },
+                { label: secretaria ? "Secretaria" : "Financeiro", href: buildContextualPortalHref(escolaId, secretaria ? "/secretaria" : "/financeiro", pathname) },
                 { label: "Radar" },
               ]}
             />
@@ -270,6 +272,7 @@ export default function SistemaCobrancas() {
             <RadarInadimplenciaActive
               onSelectionChange={setSelecionadosRadar}
               disableActions={writeBlockedByAcademicYear}
+              schoolId={secretaria ? escolaId : undefined}
             />
             </div>
           </div>

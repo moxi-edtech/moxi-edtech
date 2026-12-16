@@ -208,8 +208,8 @@ export default function RadarInadimplenciaActive({
         const contextQuery = params.size ? `?${params}` : "";
         const [radarRes, dashRes, cobrancasRes] = await Promise.all([
           fetch(`/api/financeiro/radar${contextQuery}`, { cache: "no-store" }),
-          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
-          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
+          fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
+          fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
         ]);
 
         if (!radarRes.ok) {
@@ -354,6 +354,8 @@ export default function RadarInadimplenciaActive({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         aluno_id: item.aluno_id,
+        escola_id: schoolId,
+        ano_letivo_id: academicYearId,
         action,
         status_operacional,
       }),
@@ -408,7 +410,7 @@ export default function RadarInadimplenciaActive({
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {schoolId ? (loading ? "—" : dados.length) : resumo.inadimplencia.total}
+            {resumo.inadimplencia.total}
           </div>
           <div className="text-sm text-slate-500">Alunos Pendentes</div>
         </div>
@@ -426,7 +428,7 @@ export default function RadarInadimplenciaActive({
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {schoolId ? "—" : resumo.matriculados.total}
+            {resumo.matriculados.total}
           </div>
           <div className="text-sm text-slate-500">Matriculados</div>
         </div>
@@ -444,7 +446,7 @@ export default function RadarInadimplenciaActive({
         </div>
 
         <div className="flex items-center gap-3">
-          {!schoolId && <button
+          {<button
             onClick={() => setMostrarRelatorio(!mostrarRelatorio)}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition-all"
           >
@@ -495,7 +497,7 @@ export default function RadarInadimplenciaActive({
       )}
 
       {/* --- RELATÓRIO EXPANDIDO --- */}
-      {!schoolId && mostrarRelatorio && (
+      {mostrarRelatorio && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900 mb-4">
             Eficácia das Cobranças

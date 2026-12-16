@@ -139,7 +139,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"todos" | FinancialStatus>(readOnly ? "atrasado" : "todos");
+  const [status, setStatus] = useState<"todos" | FinancialStatus>(schoolId ? "atrasado" : "todos");
   const [risk, setRisk] = useState<"todos" | RiskStatus>("todos");
   const [turmaId, setTurmaId] = useState("todos");
   const [page, setPage] = useState(1);
@@ -300,8 +300,9 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     try {
       const queryParams = new URLSearchParams({
         alunoId: aluno.aluno_id,
-        escola_id: escolaId,
+        escola_id: schoolId ?? escolaId,
       });
+      if (anoLetivoId) queryParams.set("ano_letivo_id", anoLetivoId);
       const response = await fetch(`/api/financeiro/mensalidades?${queryParams.toString()}`, {
         cache: "no-store",
       });
@@ -333,7 +334,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            {readOnly ? "Secretaria" : "Financeiro"}
+            {schoolId ? "Secretaria" : "Financeiro"}
           </p>
           <h1 className="text-2xl font-bold text-foreground md:text-3xl">Cobranças</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
@@ -357,7 +358,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
           >
             <Megaphone className="h-4 w-4" />
-            {readOnly ? "Radar de inadimplência" : "Campanhas de cobrança"}
+            Campanhas de cobrança
           </button>
         </div>
       </header>
@@ -594,7 +595,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           onClose={() => {
             setPaymentFlow(null);
           }}
-          escolaId={escolaId}
+          escolaId={schoolId ?? escolaId}
           aluno={{
             id: paymentFlow.aluno.aluno_id,
             nome: paymentFlow.aluno.nome_aluno,
