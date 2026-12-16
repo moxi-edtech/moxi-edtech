@@ -421,7 +421,7 @@ export default function EscolaAdminDashboardContent({
       initial="hidden"
       animate="visible"
       variants={containerVariants}
-      className={isOperacoes ? "operations-dashboard-flow min-w-0 pb-10" : "min-w-0 space-y-5 pb-8 min-[1700px]:space-y-8 min-[1700px]:pb-12"} style={isOperacoes ? { containerType: "inline-size" } : undefined}
+      className={isOperacoes ? "operations-dashboard-flow w-full min-w-0 max-w-full pb-10" : "min-w-0 space-y-5 pb-8 min-[1700px]:space-y-8 min-[1700px]:pb-12"} style={isOperacoes ? { containerType: "inline-size" } : undefined}
     >
 
       {/* ── 1. HEADER ────────────────────────────────────────────────────────── */}
@@ -457,13 +457,13 @@ export default function EscolaAdminDashboardContent({
 
       {/* Na secretaria, contexto e pendências formam uma única região de leitura.
           Não alteramos os componentes, os links ou o modo Administração. */}
-      <div className={isOperacoes ? "space-y-4 empty:hidden" : "contents"}>
+      <div className={isOperacoes ? "min-w-0 space-y-4 empty:hidden" : "contents"}>
         {estadoVital && (
           <motion.div variants={itemVariants} className="min-w-0">
             <EstadoVitalBanner estado={estadoVital} compact={isOperacoes} calendarHref={isOperacoes ? buildPortalHref(escolaParam, "/operacoes/calendario") : undefined} />
           </motion.div>
         )}
-        {assistReview&&<div className="flex justify-end"><Link href={assistHref} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 rounded-xl">Assist · Ver pendências <ArrowRight size={16}/></Link></div>}
+        {assistReview&&<div className="flex min-w-0 flex-wrap justify-end"><Link href={assistHref} className="inline-flex min-w-0 max-w-full min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 rounded-xl"><span className="min-w-0 break-words">Assist · Ver pendências</span> <ArrowRight size={16} className="shrink-0"/></Link></div>}
       </div>
 
       {/* Foco da operação e Fila operacional vivem agora no OperacoesPainelHub,
@@ -632,8 +632,8 @@ export default function EscolaAdminDashboardContent({
       </motion.div>}
 
       {/* ── 8. BOTTOM GRID (gestão) ──────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 min-[1280px]:grid-cols-3 min-[1280px]:items-start min-[1700px]:gap-8">
-        <div className="space-y-5 min-[1280px]:col-span-2 min-[1700px]:space-y-8">
+      <div className="grid min-w-0 grid-cols-1 gap-5 min-[1280px]:grid-cols-3 min-[1280px]:items-start min-[1700px]:gap-8">
+        <div className="min-w-0 space-y-5 min-[1280px]:col-span-2 min-[1700px]:space-y-8">
           {!isOperacoes && <motion.div variants={itemVariants}>
             <QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />
           </motion.div>}
@@ -641,7 +641,7 @@ export default function EscolaAdminDashboardContent({
             <NoticesSection escolaId={escolaId} notices={notices} portalBase={portalBase} />
           </motion.div>
         </div>
-        <div className="space-y-5 min-[1700px]:space-y-8">
+        <div className="min-w-0 space-y-5 min-[1700px]:space-y-8">
           <motion.div variants={itemVariants}>
             <PostWizardChecklist
               setupStatus={setupStatus}

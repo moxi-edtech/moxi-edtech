@@ -67,7 +67,8 @@
 
 /* Operações: ritmo vertical e respiro consistentes, apenas neste dashboard.
    Alturas mínimas, nunca fixas: rótulos e zoom podem ampliar os cartões. */
-.operations-dashboard-flow { display: flex; flex-direction: column; gap: 1.75rem; }
+.operations-dashboard-flow { display: flex; flex-direction: column; gap: 1.75rem; min-inline-size: 0; max-inline-size: 100%; }
+.operations-dashboard-flow > * { min-inline-size: 0; max-inline-size: 100%; }
 @container (min-width: 920px) {
   .operations-dashboard-flow { gap: 2rem; }
 }

@@ -20,6 +20,9 @@ SELECT id INTO cl FROM public.classes WHERE escola_id=s AND curso_id=c ORDER BY 
 SELECT version INTO STRICT v FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl AND ano_letivo_id=y AND status='published';
 IF n NOT IN (1,5,25) THEN RAISE EXCEPTION 'INVALID_PROFILE_SIZE'; END IF;
 plan:=CASE WHEN n=25 THEN jsonb_build_array(jsonb_build_object('classeId',cl,'turno','M','quantidade',10),jsonb_build_object('classeId',cl,'turno','T','quantidade',10),jsonb_build_object('classeId',cl,'turno','N','quantidade',5)) ELSE jsonb_build_array(jsonb_build_object('classeId',cl,'turno','M','quantidade',n)) END;
+PERFORM set_config('klasse.profile_setup',jsonb_build_object('c',c,'cl',cl,'v',v,'plan',plan)::text,true);
+END $t$;
+DO $generate$ DECLARE s uuid:='4089c237-b2f8-4317-b2d5-8a9db07284af'; y uuid:='610d003e-3a7e-444e-a7b5-245fc8a8edad'; f jsonb:=current_setting('klasse.profile_setup')::jsonb; c uuid:=(f->>'c')::uuid; cl uuid:=(f->>'cl')::uuid; v int:=(f->>'v')::int; plan jsonb:=f->'plan'; n int:=coalesce(nullif(current_setting('klasse.profile_size',true),''),'1')::int; r jsonb;p jsonb;t uuid;started timestamptz;generation_ms numeric; BEGIN
 started:=clock_timestamp();
 r:=public.gerar_turmas_from_curriculo(s,c,2026,jsonb_build_object('capacidadeMaxima',43,'turmas',plan),'curriculum-profile-generate');
 generation_ms:=round(extract(epoch FROM clock_timestamp()-started)*1000,3);
@@ -32,7 +35,7 @@ p:=public.curriculo_publication_impact_v1(s,c,y,v,cl);
 IF (p->>'assessments_created')::int<>0 THEN RAISE EXCEPTION 'DUPLICATE_IMPACT %',p; END IF;
 BEGIN PERFORM public.curriculo_publication_impact_v1('bc4c3a28-d60d-43e7-b8f7-24604fe3dfce',c,y,v,cl); RAISE EXCEPTION 'CROSS_TENANT_PREVIEW'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 PERFORM set_config('domino.fixture',jsonb_build_object('s',s,'y',y,'c',c,'cl',cl,'v',v,'t',t,'n',n)::text,true);
-END $t$;
+END $generate$;
 RESET ROLE;
 
 -- Remove one synthetic assessment per turma to exercise the real write path.

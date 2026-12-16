@@ -173,9 +173,9 @@ export default function PostWizardChecklist({
   if (completedSteps === totalSteps) return null;
 
   return (
-    <section className="space-y-4 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
-        <div>
+    <section className="min-w-0 space-y-4 animate-in fade-in duration-500">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
           <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">
             Ativação da Escola
           </h3>
@@ -183,7 +183,7 @@ export default function PostWizardChecklist({
             Conclua estas etapas para operar a 100%.
           </p>
         </div>
-        <div className="text-right">
+        <div className="shrink-0 text-right">
           <span className="text-lg font-black text-brand-900">{progressPct}%</span>
           <div className="w-24 h-1.5 bg-muted rounded-full mt-1 overflow-hidden border border-border">
             <motion.div 
@@ -195,13 +195,13 @@ export default function PostWizardChecklist({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
         {steps.map((step) => (
           <Link 
             key={step.id} 
             href={step.href}
             className={`
-              group relative flex items-center gap-4 rounded-xl border p-4 shadow-sm transition-all hover:shadow-md
+              group relative flex min-w-0 items-center gap-3 rounded-xl sm:gap-4 border p-4 shadow-sm transition-all hover:shadow-md
               ${step.completed 
                 ? 'bg-muted/50 border-border opacity-75' 
                 : step.current
@@ -232,7 +232,7 @@ export default function PostWizardChecklist({
             </div>
 
             {step.current && (
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald text-white shadow-sm transition-transform group-hover:translate-x-0.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald text-white shadow-sm transition-transform group-hover:translate-x-0.5">
                 <ArrowRight className="w-3.5 h-3.5" />
               </div>
             )}

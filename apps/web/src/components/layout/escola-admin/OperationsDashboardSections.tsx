@@ -8,8 +8,8 @@ export function OperationsDashboardHeading({title,description}:{title:string;des
 }
 
 export function OperationsDashboardOverview({title,description,children}:{title:string;description?:string;children:ReactNode}){
-  return <section aria-label={title} className="space-y-4">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+  return <section aria-label={title} className="min-w-0 space-y-4">
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <h2 className="text-base font-semibold text-foreground">{title}</h2>
       {description && <p className="text-xs text-muted-foreground">{description}</p>}
     </div>

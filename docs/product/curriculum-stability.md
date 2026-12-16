@@ -20,3 +20,10 @@ Use only an authorized, empty synthetic homologation database. Never use product
 
 ## Release decision
 BLOCKED: proposed normal-case publication target <2 s is not met even with one turma; larger publication scenarios and hosted signed JWT HTTP measurements are outstanding. Profile the repeated resolver calls in the sync writer and materialization guards; avoid redundant updates and resolve expected matrix IDs once per turma only where a stable locked snapshot permits it. Do not cache across writes, disable integrity triggers, change authority/RLS, raise timeout or replay migrations. After targeted fixes repeat the same profiles and test real draft publication, stale digest, multi-class changes, tenant denial, preserved academic history, and concurrent sessions.
+
+## Revalidation after targeted optimization (2026-12-16)
+- Instrumented 1 turma: publication 373.344 ms, no-op 356.093 ms; resolver 2 calls in two publications (previously 5910).
+- Five turmas: 70 offerings, 630 evaluations, publication 1163.247 ms, no-op 1105.499 ms, generation 5116.197 ms.
+- Final scoped assessment query and bounded activity JSON: 25 turmas, 350 offerings, 3150 evaluations; 25 missing recreated exactly; preview 1523–1534 ms, publication 5382.700 ms, no-op 5214.535 ms, generation 25166.010 ms. Installation and generation now measured as distinct statements in the same rollback-only transaction, matching separate RPC calls. No timeout increased. This is a bounded synthetic SQL result, not a p95/SLA or signed HTTP result.
+- Final hosted impact fixture passed: exact items, multi-class drafts, new cohort only, old cohort untouched, direct assessment RPC blocked. Keep the canonical audit details intact; oversized activity events retain a bounded structured summary and source audit ID rather than truncating serialized JSON.
+- Promotion requires current CI and final incremental installation verification; 25-turma generation is still close to the existing timeout and must be monitored.
