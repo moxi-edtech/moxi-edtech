@@ -7,8 +7,9 @@ type Item = { id:string; created_at:string; message:string; status:"pending"|"ac
 type Page = {ok:boolean; items:Item[]; has_more:boolean; published_version_id:string|null; published_at:string|null; can_submit:boolean; can_decide:boolean};
 const labels={pending:"Por analisar",accepted:"Aceite para tratamento",rejected:"Recusada"};
 
-export function TimetableProposals({school,year,turma,mode,versionId,publishedAt}:{
+export function TimetableProposals({school,year,turma,mode,versionId,publishedAt,onAccepted}:{
   school:string;year:string;turma:string;mode:"director"|"manager";versionId?:string;publishedAt?:string|null;
+  onAccepted?:(item:{id:string;message:string})=>void;
 }) {
   const [page,setPage]=useState<Page|null>(null);
   const [cursor,setCursor]=useState<{id:string;created_at:string}|null>(null);
@@ -43,7 +44,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
   const sameVersion=Boolean(versionId&&publishedAt&&page?.published_version_id===versionId&&page.published_at&&
     new Date(page.published_at).getTime()===new Date(publishedAt).getTime());
   const reload=()=>{setCursor(null);setRevision(r=>r+1);};
-  async function mutate(body:object){
+  async function mutate(body:object,acceptedItem?:{id:string;message:string}){
     if(writeLock.current)return;
     writeLock.current=true;setBusy(true);setError("");setNotice("");
     const c=new AbortController();writeAbort.current=c;
@@ -54,6 +55,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
       if(c.signal.aborted)return;
       pending.current=null;setMessage("");setDecision(null);setResponseText("");
       setNotice(mode==="director"?"Proposta enviada para análise.":"Decisão registada. O horário oficial não foi alterado.");
+      if(acceptedItem)onAccepted?.(acceptedItem);
       reload();
     }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:"Não foi possível concluir a operação.");}
     finally{writeLock.current=false;if(!c.signal.aborted)setBusy(false);}
@@ -72,7 +74,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
         <button type="button" onClick={submit} disabled={busy||loading||message.trim().length<10} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50"><Send className="h-4 w-4"/>{busy?"A enviar…":"Enviar proposta"}</button></>:
         <p className="text-sm text-muted-foreground">Actualize o horário publicado para enviar uma proposta.</p>}
     </div>}
-    {mode==="manager"&&page?.can_decide&&<p className="text-xs text-muted-foreground">Aceite ou recuse a proposta. Faça as alterações no editor existente e valide os conflitos antes de publicar.</p>}
+    {mode==="manager"&&page?.can_decide&&<p className="text-xs text-muted-foreground">Aceite ou recuse a proposta. Ao aceitar, a proposta fica visível no editor para fazer as alterações; publicar não fecha a proposta automaticamente.</p>}
     {notice&&<p role="status" className="text-sm text-primary">{notice}</p>}
     {error&&<div role="alert" className="text-sm text-destructive">{error} <button type="button" onClick={reload} disabled={busy} className="min-h-11 underline">Actualizar</button></div>}
     {loading?<p role="status" className="text-sm text-muted-foreground">A consultar propostas…</p>:page&&<>
@@ -84,7 +86,7 @@ export function TimetableProposals({school,year,turma,mode,versionId,publishedAt
         {mode==="manager"&&page.can_decide&&item.status==="pending"&&<>
           {decision?.id===item.id?<div className="space-y-2">
             <label className="block text-sm font-medium">{decision.value==="rejected"?"Motivo da recusa":"Observação (opcional)"}<textarea value={responseText} onChange={e=>setResponseText(e.target.value)} maxLength={1500} disabled={busy} className="mt-1 w-full rounded-xl border border-border bg-background p-2 text-base"/></label>
-            <div className="flex flex-wrap gap-2"><button type="button" disabled={busy||(decision.value==="rejected"&&responseText.trim().length<3)||(decision.value==="accepted"&&item.stale)} onClick={()=>void mutate({action:"decide",id:item.id,decision:decision.value,message:responseText.trim()})} className="min-h-11 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Confirmar</button><button type="button" disabled={busy} onClick={()=>setDecision(null)} className="min-h-11 rounded-xl border border-border px-3 text-sm">Cancelar</button></div>
+            <div className="flex flex-wrap gap-2"><button type="button" disabled={busy||(decision.value==="rejected"&&responseText.trim().length<3)||(decision.value==="accepted"&&item.stale)} onClick={()=>void mutate({action:"decide",id:item.id,decision:decision.value,message:responseText.trim()},decision.value==="accepted"?{id:item.id,message:item.message}:undefined)} className="min-h-11 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Confirmar</button><button type="button" disabled={busy} onClick={()=>setDecision(null)} className="min-h-11 rounded-xl border border-border px-3 text-sm">Cancelar</button></div>
           </div>:<div className="flex flex-wrap gap-2"><button type="button" disabled={busy||item.stale} onClick={()=>{setDecision({id:item.id,value:"accepted"});setResponseText("");}} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><Check className="h-4 w-4"/>Aceitar</button><button type="button" disabled={busy} onClick={()=>{setDecision({id:item.id,value:"rejected"});setResponseText("");}} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border px-3 text-sm font-medium"><X className="h-4 w-4"/>Recusar</button></div>}
         </>}
       </li>)}</ul>}

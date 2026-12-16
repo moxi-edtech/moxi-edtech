@@ -15,7 +15,7 @@ type HorarioResponse = {
   ok: boolean; publicado: boolean; versao_id?: string; publicado_em?: string | null; turma?: { nome?: string | null }; items?: HorarioItem[];
 };
 
-export function ProfessorTurmaHorario({ turmaId, embedded = false, directionSchool, academicYearId }: { turmaId?: string; embedded?: boolean; directionSchool?: string; academicYearId?: string }) {
+export function ProfessorTurmaHorario({ turmaId, embedded = false, directionSchool, academicYearId, showProposals = true }: { turmaId?: string; embedded?: boolean; directionSchool?: string; academicYearId?: string; showProposals?: boolean }) {
   const drawerRead = usePortalDrawerNavigation()?.read;
   const read = directionSchool ? undefined : drawerRead;
   const [payload, setPayload] = useState<HorarioResponse | null>(null);
@@ -96,7 +96,7 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false, directionScho
             ))}
           </div>
         )}
-        {directionSchool && academicYearId && turmaId && !loading && !error && payload && <div className="space-y-3">
+        {showProposals && directionSchool && academicYearId && turmaId && !loading && !error && payload && <div className="space-y-3">
           <button type="button" onClick={()=>setProposalsOpen(v=>!v)} aria-expanded={proposalsOpen} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-primary">{proposalsOpen?"Fechar propostas":"Propor alteração / ver propostas"}</button>
           {proposalsOpen && <TimetableProposals key={`${directionSchool}:${academicYearId}:${turmaId}:${payload.versao_id ?? ""}`} school={directionSchool} year={academicYearId} turma={turmaId} mode="director" versionId={payload.versao_id} publishedAt={payload.publicado_em}/>}
         </div>}

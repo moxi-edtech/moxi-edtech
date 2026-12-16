@@ -6,6 +6,7 @@ import { slotsOverlap, resourceConflicts, type LessonSlot } from "../../src/lib/
 import { mapSlots } from "../../src/hooks/useHorarioData";
 import { buildTurnoTemplate } from "../../src/lib/horarios/turno-template";
 import { buildImportTemplate, parseTimetableMatrix } from "../../src/lib/horarios/import-matrix";
+import { diffTimetablePublication, formatPublishedAt, timetablePublicationImpactLines, timetablePublicationLine } from "../../src/lib/horarios/timetable-publication-state";
 
 const slot = (id: string, dia_semana: number, inicio: string, fim: string): LessonSlot => ({ id, dia_semana, inicio, fim });
 const slots = [
@@ -333,7 +334,7 @@ test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agru
   const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
   // 1: header carries no state/sala; summary is the single source
   assert.doesNotMatch(editor,/timetableStateLabels\[horarioStatus\]\} · \{selectedTurma/);
-  assert.match(editor,/<TimetableSummary[^>]*version=\{timetableStateLabels\[horarioStatus\]\}/);
+  assert.match(editor,/<TimetableSummary[^>]*version=\{publicationLine\}/);
   // 4: turma selector in header, before the summary; undo/redo beside the action bar
   assert.ok(editor.indexOf('aria-label="Selecionar turma"')<editor.indexOf("<TimetableSummary"));
   assert.ok(editor.indexOf("<TimetableUndoRedo")>editor.indexOf("<TimetableActionBar>"));
@@ -397,4 +398,106 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   assert.match(stepSlots,/Alterar tempos existentes\?/);
   assert.match(stepSlots,/await verifySaved\(changed\)/);
   assert.match(stepSlots,/await verifySaved\(items\)/);
+});
+
+test("horários N3: diferença rascunho/publicado conta alterados, adicionados, removidos e sem professor",()=>{
+  const published=[
+    {slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:"s1"},
+    {slot_id:"b",disciplina_id:"bio",professor_id:"p2",sala_id:"s1"},
+    {slot_id:"c",disciplina_id:"hist",professor_id:null,sala_id:null},
+  ];
+  const next=[
+    {slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:"s1"},
+    {slot_id:"b",disciplina_id:"quim",professor_id:"p3",sala_id:"s1"},
+    {slot_id:"d",disciplina_id:"geo",professor_id:null,sala_id:null},
+  ];
+  const diff=diffTimetablePublication(published,next);
+  assert.deepEqual(
+    {added:diff.added,removed:diff.removed,changed:diff.changed,unchanged:diff.unchanged,withoutTeacher:diff.withoutTeacher,first:diff.firstPublication},
+    {added:1,removed:1,changed:1,unchanged:1,withoutTeacher:1,first:false},
+  );
+  assert.deepEqual(new Set(diff.subjectsAffected),new Set(["bio","quim","hist","geo"]));
+  assert.deepEqual(new Set(diff.teachersAffected),new Set(["p2","p3"]));
+  // campo ausente na leitura publicada não inventa alteração de professor/sala
+  const partial=diffTimetablePublication([{slot_id:"a",disciplina_id:"math"}],next.slice(0,1));
+  assert.equal(partial.changed,0);
+  // primeira publicação: tudo adicionado, sem fingir comparação
+  const first=diffTimetablePublication(null,next);
+  assert.equal(first.firstPublication,true);
+  assert.equal(first.added,3);
+  assert.equal(first.withoutTeacher,1);
+});
+
+test("horários N3: linha de estado única com data só quando a leitura a traz",()=>{
+  assert.equal(formatPublishedAt("2026-12-12T08:41:00.000Z"),"12 dez, 09:41");
+  assert.equal(formatPublishedAt(null),null);
+  assert.equal(formatPublishedAt("não é data"),null);
+  assert.equal(
+    timetablePublicationLine({status:"publicado",publishedAt:"2026-12-12T08:41:00.000Z",hasUnpublishedChanges:true}),
+    "Publicado em 12 dez, 09:41 · tens alterações por publicar",
+  );
+  assert.equal(
+    timetablePublicationLine({status:"publicado",publishedAt:"2026-12-12T08:41:00.000Z"}),
+    "Publicado em 12 dez, 09:41",
+  );
+  assert.equal(timetablePublicationLine({status:"publicado",hasUnpublishedChanges:true}),"Publicado · tens alterações por publicar");
+  assert.equal(timetablePublicationLine({status:"rascunho",draftSaved:true}),"Nunca publicado · rascunho guardado");
+  assert.equal(timetablePublicationLine({status:"sem_horario"}),"Nunca publicado · sem rascunho guardado");
+});
+
+test("horários N3: folha declara impacto, validação do servidor e impossibilidade de retirar",()=>{
+  const diff=diffTimetablePublication(
+    [{slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:null}],
+    [{slot_id:"a",disciplina_id:"bio",professor_id:null,sala_id:null}],
+  );
+  const lines=timetablePublicationImpactLines({
+    diff,
+    subjectNames:new Map([["math","Matemática"],["bio","Biologia"]]),
+    teacherNames:new Map([["p1","Ana"]]),
+    conflicts:2,
+    pending:["Pendências da geração por resolver: 1."],
+  }).join("\n");
+  assert.match(lines,/1 tempo\(s\) alterado\(s\), 0 adicionado\(s\), 0 removido\(s\)/);
+  assert.match(lines,/Disciplinas afectadas: Matemática, Biologia\./);
+  assert.match(lines,/Professores afectados: Ana\./);
+  assert.match(lines,/Tempos sem professor: 1\./);
+  assert.match(lines,/Conflitos por resolver: 2\./);
+  assert.match(lines,/verificados pelo servidor ao publicar/);
+  assert.match(lines,/não é possível retirar o horário pela interface/);
+  const validated=timetablePublicationImpactLines({diff,serverValidated:true}).join("\n");
+  assert.match(validated,/Validação do servidor concluída sem conflitos neste momento/);
+  const unavailable=timetablePublicationImpactLines({diff:null}).join("\n");
+  assert.match(unavailable,/Não foi possível comparar com a versão publicada/);
+  assert.doesNotMatch(unavailable,/Sem diferenças/);
+});
+
+test("horários N3: todos os caminhos de publicar passam pela folha e prova só após servidor",()=>{
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const director=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
+  const proposals=readFileSync("src/components/shared/TimetableProposals.tsx","utf8");
+  const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+  for(const surface of [editor,director]){
+    assert.match(surface,/timetablePublicationImpactLines\(\{diff/);
+    assert.match(surface,/readTimetableVersionItems\(/);
+    assert.match(surface,/details,confirmLabel: ?"Publicar horário"|details,confirmLabel:"Publicar horário"/);
+    assert.match(surface,/Ver como o professor vê/);
+    assert.match(surface,/showProposals=\{false\}/);
+    assert.doesNotMatch(surface,/O novo horário ficará disponível nos portais/);
+  }
+  // validação do servidor existente antes da folha; conflitos bloqueiam
+  assert.ok(editor.indexOf('submitQuadro(nextGrid,"validate"')<editor.indexOf("timetablePublicationImpactLines({diff"));
+  assert.match(editor,/validation\.conflicts>0/);
+  // prova e próxima turma só depois de sucesso do servidor
+  assert.ok(editor.indexOf('const published=await submitQuadro(nextGrid,"publish")')<editor.indexOf("setPublishedProof({scope:versionScope})"));
+  assert.match(editor,/Próxima turma por publicar:/);
+  assert.match(editor,/nextTurmaToPublish=contextualTurmas\.find/);
+  // workspace e pendências não publicam: sem segundo caminho nem lote fingido
+  assert.doesNotMatch(workspace,/Publicar|onPublish|handlePublicar/);
+  // proposta aceite fica visível no editor e não fecha ao publicar
+  assert.match(proposals,/onAccepted\?\.\(acceptedItem\)/);
+  assert.match(editor,/Proposta aceite em tratamento:/);
+  assert.match(editor,/Publicar não fecha a proposta automaticamente/);
+  // despublicar declarado honestamente no histórico partilhado
+  assert.match(tools,/Não é possível retirar um horário publicado pela interface; para corrigir, publique uma nova versão/);
 });

@@ -6,7 +6,9 @@ import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHis
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions} from "@/components/escola/horarios/SchedulerBoard";
-import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,timetableSource,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
+import {readTimetableEditor,readTimetableVersionItems,saveTimetableRevision,TimetableEditorError,timetableSource,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
+import {diffTimetablePublication,timetablePublicationImpactLines,timetablePublicationLine,type TimetablePublicationDiff} from "@/lib/horarios/timetable-publication-state";
+import {ProfessorTurmaHorario} from "@/components/professor/ProfessorTurmaHorario";
 import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
 import {useTimetableDraftPersistence} from "@/hooks/useTimetableDraftPersistence";
 import {useOfflineStatus} from "@/hooks/useOfflineStatus";
@@ -48,6 +50,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [historyOpen,setHistoryOpen]=useState(false);
  const [history,setHistory]=useState<TimetableHistoryEntry[]>([]);
  const [historyError,setHistoryError]=useState<string|null>(null);
+ const [publishedProof,setPublishedProof]=useState(false);
+ const [previewProfessor,setPreviewProfessor]=useState(false);
  const lock=useRef(false);
  const [teacherResolution,setTeacherResolution]=useState<{id:string;slotKey?:string}|null>(null);
  const [loadResolution,setLoadResolution]=useState<string|null>(null);
@@ -58,7 +62,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const scope={schoolId,turmaId,yearId};
  async function load(preserve=false){
    if(lock.current)return;
-   lock.current=true;setBusy(true);setMessage("");setFailed(false);
+   lock.current=true;setBusy(true);setMessage("");setFailed(false);setPublishedProof(false);setPreviewProfessor(false);
    try{
      const data=await readTimetableEditor(scope);
      let next=data.items,changed=false;
@@ -87,7 +91,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  function editItems(next:Lesson[]){
    if(!persistence.ready)return;
    if(JSON.stringify(next)===JSON.stringify(items))return;
-   setUndo(old=>[...old.slice(-49),items]);setRedo([]);setItems(next);setDirty(true);
+   setUndo(old=>[...old.slice(-49),items]);setRedo([]);setItems(next);setDirty(true);setPublishedProof(false);setPreviewProfessor(false);
  }
  function undoEdit(){
    if(!persistence.ready||!canEdit||lock.current||!undo.length)return;
@@ -161,11 +165,31 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(actorChanged||lock.current||!snapshot||!snapshot.actor_id||!snapshot.school_id||!persistence.ready||!online||stale||unavailable||publish&&!items.length)return false;
    lock.current=true;setBusy(true);setPublishing(publish);
    try{
-     if(publish&&!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível nos portais.",confirmLabel:"Publicar horário"})))return false;
+     if(publish){
+       // Impact sheet from the published version read through the existing
+       // reader; cross-turma conflicts are declared as server-checked.
+       let diff:TimetablePublicationDiff|null=null;
+       if(snapshot.official_id){
+         try{diff=diffTimetablePublication(await readTimetableVersionItems({...scope,schoolId:snapshot.school_id},snapshot.official_id),items);}
+         catch{diff=null;}
+       }else diff=diffTimetablePublication(null,items);
+       const subjectNames=new Map<string,string>(snapshot.subjects.map((subject):[string,string]=>[subject.id,subject.nome]));
+       const teacherNames=new Map<string,string>(snapshot.subjects.filter(subject=>subject.professor_id&&subject.professor).map((subject):[string,string]=>[subject.professor_id as string,subject.professor as string]));
+       const pendingLines=pending.length?[`Pendências da geração por resolver: ${pending.length}.`]:[];
+       const details=timetablePublicationImpactLines({diff,subjectNames,teacherNames,pending:pendingLines}).join("\n");
+       if(!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível para professores e alunos.",details,confirmLabel:"Publicar horário"})))return false;
+     }
      setMessage("");setFailed(false);
      const data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,publish?"publish":"draft",snapshot.actor_id);
      setSnapshot(old=>old?{...old,...data}:null);
-     setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);if(!automatic){setPending([]);setIssue(null);}if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}return true;
+     setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);if(!automatic){setPending([]);setIssue(null);}if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}
+     if(publish&&!automatic){
+       // Proof only after the server confirmed; revalidate the date from a
+       // fresh read instead of keeping the previous publication date.
+       setPublishedProof(true);setPreviewProfessor(false);
+       void readTimetableEditor(scope).then(fresh=>{setSnapshot(old=>old&&old.revision===data.revision?{...old,versions:fresh.versions}:old);}).catch(()=>{});
+     }
+     return true;
    }catch(e){if(e instanceof TimetableEditorError){if(e.code==="STALE_REVISION")setStale(true);setIssue({code:e.code,message:e.message});setMessage("");}else setMessage(e instanceof Error?e.message:"Não foi possível guardar.");setFailed(true);return false;}
    finally{lock.current=false;setBusy(false);setPublishing(false);}
  }
@@ -210,10 +234,11 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      <button type="button" className={secondary} disabled={busy||quickOpen||(dirty&&!persistence.durable)} onClick={()=>{if(open){if(dirty&&!persistence.durable)return;setOpen(false);setDirty(false);}else{setSnapshot(null);setItems([]);setOpen(true);void load();}}}><CalendarDays size={16}/>{open?"Fechar editor":"Editar horário"}</button>
    </div>
    {open&&<>
-     {snapshot&&<TimetableSummary filled={items.length} total={Object.keys(board?.slotLookup??{}).length} version={snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id?"Rascunho em edição":snapshot.official_id?"Horário oficial — nova revisão":"Primeira publicação"} status={publishing?"A publicar…":busy?"A processar…":persistence.status} offline={!online}/>}
+     {snapshot&&<TimetableSummary filled={items.length} total={Object.keys(board?.slotLookup??{}).length} version={timetablePublicationLine({status:snapshot.official_id?"publicado":snapshot.draft_id?"rascunho":"sem_horario",publishedAt:snapshot.versions?.find(v=>v.status==="publicada")?.publicado_em??null,hasUnpublishedChanges:dirty||!!(snapshot.official_id&&snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id),draftSaved:!!snapshot.draft_id})} status={publishing?"A publicar…":busy?"A processar…":persistence.status} offline={!online}/>}
      {snapshot&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</button></div>}
      {snapshot&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
      {message&&<p role={failed?"alert":"status"} className={failed?"text-sm text-destructive":"text-sm text-klasse-green"}>{message}</p>}
+     {publishedProof&&snapshot?.official_id&&<div className="space-y-2 rounded-xl border border-border p-3 text-sm"><p className="font-semibold">Horário publicado.</p><div className="flex flex-wrap gap-2"><button type="button" className={secondary} aria-expanded={previewProfessor} onClick={()=>setPreviewProfessor(v=>!v)}>{previewProfessor?"Fechar vista do professor":"Ver como o professor vê"}</button><button type="button" className={secondary} onClick={()=>{setPublishedProof(false);setPreviewProfessor(false);}}>Fechar</button></div><p className="text-xs text-muted-foreground">A vista do aluno usa a sessão do próprio aluno, por isso não é possível abri-la aqui.</p>{previewProfessor&&<div className="rounded-xl border border-border p-3"><ProfessorTurmaHorario embedded turmaId={turmaId} directionSchool={schoolId} academicYearId={yearId} showProposals={false}/></div>}</div>}
      {busy&&!snapshot&&<p role="status" className="text-sm">A carregar horário…</p>}
      {unavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">Há aulas fora da configuração actual. Recupere o quadro sem alterar o horário oficial.</span><button type="button" className={secondary} disabled={busy} onClick={()=>void load(true)}>Recuperar quadro</button></div>}
      {snapshot&&<>
