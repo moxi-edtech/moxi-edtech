@@ -1456,3 +1456,436 @@ BEGIN
   );
 END;
 $function$;
+
+-- Assessment creation stays internal; generation is scoped to newly inserted
+-- classes while reviewed publication uses the existing full-scope contract.
+DO $assessment_boundary$
+BEGIN
+ IF md5(pg_get_functiondef('public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'db4e6c18d8a6da1780b1688b7ac214e7'
+ OR md5(pg_get_functiondef('public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text)'::regprocedure)) IS DISTINCT FROM '1acdf45d0677252bc8461ccf1e979703'
+ THEN RAISE EXCEPTION 'CURRICULUM_ASSESSMENT_BASELINE_DRIFT'; END IF;
+END $assessment_boundary$;
+GRANT CREATE ON SCHEMA internal,public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
+CREATE OR REPLACE FUNCTION internal.curriculum_create_assessments_scoped_v1(p_escola_id uuid, p_curso_id uuid, p_ano_letivo_id uuid, p_classe_id uuid, p_turma_ids uuid[])
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE v_school uuid:=public.current_tenant_escola_id(); v_rows integer; v_dp boolean;
+BEGIN
+  v_dp:=klasse_private.pedagogical_domain_restricted(v_school);
+  IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school
+    OR (CASE WHEN v_dp THEN NOT coalesce(
+      (public.klasse_institutional_membership_authority(v_school)->'capabilities') ? 'classes.create',false)
+      AND NOT coalesce(public.curriculo_self_service_allowed_v1(v_school),false)
+    ELSE NOT coalesce(public.curriculo_self_service_allowed_v1(v_school),false) END)
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=v_school AND y.ativo)
+  THEN RAISE EXCEPTION 'ASSESSMENT_ACADEMIC_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+  IF EXISTS(
+    SELECT 1 FROM public.turma_disciplinas td
+    JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+    JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo
+    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+      AND cc.ano_letivo_id=p_ano_letivo_id
+    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+      AND (p_turma_ids IS NULL OR t.id=ANY(p_turma_ids))
+      AND (NOT v_dp OR cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo))
+    GROUP BY td.turma_id,cm.disciplina_id HAVING count(*)>1
+  ) THEN RAISE EXCEPTION 'ASSESSMENT_OFFERING_AMBIGUOUS' USING ERRCODE='23514'; END IF;
+  WITH base AS (
+    SELECT td.id AS turma_disciplina_id,td.avaliacao_modelo_snapshot,y.ano,unnest(coalesce(td.periodos_ativos,ARRAY[1,2,3])) AS trimestre,
+      internal.curriculum_assessment_scale_v1(td.avaliacao_modelo_snapshot,cl.numero) AS nota_max
+    FROM public.turma_disciplinas td
+    JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
+    JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
+    LEFT JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id
+    JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+      AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.curso_id=t.curso_id
+      AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id) AND cc.ano_letivo_id=y.id AND cc.status='published'
+    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND td.escola_id=v_school AND t.curso_id=p_curso_id AND y.id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+      AND (p_turma_ids IS NULL OR t.id=ANY(p_turma_ids))
+      AND (NOT v_dp OR cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo))
+      AND CASE WHEN td.avaliacao_modelo_snapshot IS NOT NULL THEN td.avaliacao_modelo_snapshot->>'tipo'='trimestral'
+        ELSE internal.raa_offering_assessment_type_v1(v_school,cm.id)='trimestral' END
+  ), periodos AS (
+    SELECT id,numero FROM public.periodos_letivos WHERE escola_id=v_school AND ano_letivo_id=p_ano_letivo_id AND tipo='TRIMESTRE'
+  )
+  INSERT INTO public.avaliacoes(escola_id,turma_disciplina_id,periodo_letivo_id,ano_letivo,trimestre,nome,tipo,peso,nota_max)
+  SELECT v_school,base.turma_disciplina_id,p.id,base.ano,base.trimestre,k.tipo,k.tipo,1,base.nota_max
+  FROM base JOIN periodos p ON p.numero=base.trimestre CROSS JOIN LATERAL (
+    SELECT unnest(internal.raa_general_period_components_v1(base.avaliacao_modelo_snapshot,base.trimestre)) AS tipo
+    WHERE base.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods'
+    UNION ALL
+    SELECT x.tipo FROM internal.raa_quarterly_instrument_codes_v1(base.avaliacao_modelo_snapshot) AS x(tipo)
+    WHERE NOT coalesce(base.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods',false)
+  ) k
+  ON CONFLICT(escola_id,turma_disciplina_id,ano_letivo,trimestre,tipo) DO NOTHING;
+  GET DIAGNOSTICS v_rows=ROW_COUNT;
+  RETURN v_rows;
+END $function$;
+REVOKE ALL ON FUNCTION internal.curriculum_create_assessments_scoped_v1(uuid,uuid,uuid,uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.curriculum_create_assessments_scoped_v1(uuid,uuid,uuid,uuid,uuid[]) TO postgres;
+CREATE OR REPLACE FUNCTION public.curriculo_create_avaliacoes_for_turmas(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_classe_id uuid DEFAULT NULL::uuid)
+RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path='pg_catalog'
+AS $scope$ SELECT internal.curriculum_create_assessments_scoped_v1(p_escola_id,p_curso_id,p_ano_letivo_id,p_classe_id,NULL) $scope$;
+REVOKE EXECUTE ON FUNCTION public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA internal,public FROM klasse_curriculum_writer;
+CREATE OR REPLACE FUNCTION public.gerar_turmas_from_curriculo(p_escola_id uuid, p_curso_id uuid, p_ano_letivo integer, p_generation_params jsonb, p_idempotency_key text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ano_letivo_id uuid;
+  v_published_curriculo_id uuid;
+  v_turma_data jsonb;
+  v_turma_id uuid;
+  v_new_turmas_count integer := 0;
+  v_new_turma_disciplinas_count integer := 0;
+  v_actor_id uuid := auth.uid();
+  v_turno text;
+  v_turma_letter text;
+  v_turma_nome_final text;
+  v_quantidade int;
+  v_capacidade_maxima int := (p_generation_params->>'capacidadeMaxima')::int;
+  v_existing_audit bigint;
+  v_existing_details jsonb;
+  v_missing_classes text[];
+  v_choices jsonb;
+  v_group_key text;
+  v_offsets jsonb := '{}'::jsonb;
+  v_offset integer;
+  v_generated jsonb := '[]'::jsonb;
+  v_after_offers integer;
+  v_course_code text;
+  v_class_name text;
+  v_class_number text;
+  v_identity_class_num integer;
+  v_identity_class_token text;
+  v_identity_code text;
+  v_dp boolean;
+  v_polo uuid;
+  v_auth jsonb;
+  letters text[] := ARRAY['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z'];
+BEGIN
+  IF v_actor_id IS NULL OR p_escola_id IS NULL OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';
+  END IF;
+
+  v_dp:=klasse_private.pedagogical_domain_restricted(p_escola_id);
+  IF v_dp THEN
+    v_auth:=public.klasse_institutional_membership_authority(p_escola_id);
+    IF NOT coalesce(v_auth->>'membership_role'='diretor_pedagogico' AND (v_auth->'capabilities' ? 'classes.create'),false)
+    THEN RAISE EXCEPTION 'PEDAGOGICAL_CLASS_CREATE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+    IF p_idempotency_key IS NULL OR length(p_idempotency_key) NOT BETWEEN 1 AND 128
+       OR jsonb_typeof(p_generation_params) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(p_generation_params->'turmas') IS DISTINCT FROM 'array'
+       OR jsonb_array_length(p_generation_params->'turmas') NOT BETWEEN 1 AND 26
+       OR v_capacidade_maxima IS NOT NULL AND v_capacidade_maxima NOT BETWEEN 1 AND 80
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_generation_params->'turmas') i
+         WHERE coalesce((i->>'quantidade')::int,1) NOT BETWEEN 1 AND 10)
+       OR (SELECT sum(coalesce((i->>'quantidade')::int,1)) FROM jsonb_array_elements(p_generation_params->'turmas') i)>26
+    THEN RAISE EXCEPTION 'TURMA_GENERATION_PARAMS_INVALID' USING ERRCODE='23514'; END IF;
+    v_polo:=nullif(p_generation_params->>'poloId','')::uuid;
+    IF cc_security.is_enforced(p_escola_id) OR v_polo IS NOT NULL THEN
+      PERFORM 1 FROM public.escola_polos po JOIN public.escola_user_polos up ON up.escola_id=po.escola_id AND up.polo_id=po.id
+       WHERE po.escola_id=p_escola_id AND po.id=v_polo AND po.ativo AND up.user_id=v_actor_id FOR SHARE OF po,up;
+      IF NOT FOUND THEN RAISE EXCEPTION 'PEDAGOGICAL_CLASS_POLO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+    END IF;
+    -- Do not disclose or reuse another actor's idempotency response.
+    p_idempotency_key:='dp:'||v_actor_id::text||':'||p_idempotency_key;
+  ELSIF NOT coalesce(public.user_has_role_in_school(p_escola_id, ARRAY['admin_escola', 'secretaria', 'admin']),false) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';
+  END IF;
+
+  SELECT id
+    INTO v_ano_letivo_id
+    FROM public.anos_letivos
+   WHERE escola_id = p_escola_id
+     AND ano = p_ano_letivo
+   LIMIT 1;
+
+  IF v_ano_letivo_id IS NULL THEN
+    RAISE EXCEPTION 'Ano letivo % não encontrado para a escola %.', p_ano_letivo, p_escola_id;
+  END IF;
+
+  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_ano_letivo_id AND y.escola_id=p_escola_id AND y.ativo)
+  THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_curso_id::text||':'||v_ano_letivo_id::text,0));
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0))
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+  IF v_dp THEN
+    PERFORM 1 FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=v_ano_letivo_id AND y.ativo AND y.arquivado_em IS NULL FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='PT409'; END IF;
+    IF NOT coalesce((public.klasse_institutional_membership_authority(p_escola_id)->'capabilities') ? 'classes.create',false)
+    THEN RAISE EXCEPTION 'PEDAGOGICAL_CLASS_CREATE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  END IF;
+  SELECT id, details
+    INTO v_existing_audit, v_existing_details
+    FROM public.audit_logs
+   WHERE escola_id = p_escola_id
+     AND action = 'TURMAS_GERADAS_FROM_CURRICULO'
+     AND details->>'idempotency_key' = p_idempotency_key
+     AND (NOT v_dp OR actor_id=v_actor_id)
+   ORDER BY created_at DESC
+   LIMIT 1;
+
+  IF v_existing_audit IS NOT NULL THEN
+    IF v_dp AND EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(v_existing_details->'turmas','[]'::jsonb)) item
+      WHERE NOT cc_security.allowed_turma(p_escola_id,(item->>'id')::uuid,p_ano_letivo))
+    THEN RAISE EXCEPTION 'PEDAGOGICAL_CLASS_POLO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+    IF v_existing_details->>'curso_id' IS DISTINCT FROM p_curso_id::text OR v_existing_details->>'ano_letivo' IS DISTINCT FROM p_ano_letivo::text OR v_existing_details->'generation_params' IS DISTINCT FROM p_generation_params THEN RAISE EXCEPTION 'TURMA_GENERATION_IDEMPOTENCY_CONFLICT' USING ERRCODE='23514'; END IF;
+    RETURN jsonb_build_object(
+      'ok', true,
+      'turmas_criadas', COALESCE((v_existing_details->>'turmas_count')::int, 0),
+      'turma_disciplinas_criadas', COALESCE((v_existing_details->>'turma_disciplinas_count')::int, 0),
+      'audit_log_id', v_existing_audit,
+      'turmas', coalesce(v_existing_details->'turmas','[]'::jsonb)
+    );
+  END IF;
+
+  SELECT
+      regexp_replace(upper(coalesce(course_code, codigo, left(nome, 3))), '[^A-Z0-9]', '', 'g')
+    INTO v_course_code
+    FROM public.cursos
+   WHERE escola_id = p_escola_id
+     AND id = p_curso_id
+   LIMIT 1;
+
+  IF v_course_code IS NULL OR length(trim(v_course_code)) = 0 THEN
+    v_course_code := 'CUR';
+  END IF;
+
+  WITH requested_classes AS (
+    SELECT DISTINCT (value->>'classeId')::uuid AS classe_id
+    FROM jsonb_array_elements(COALESCE(p_generation_params->'turmas', '[]'::jsonb))
+    UNION
+    SELECT DISTINCT (value->>'classeId')::uuid AS classe_id
+    FROM jsonb_array_elements(COALESCE(p_generation_params->'classes', '[]'::jsonb))
+  ),
+  missing AS (
+    SELECT rc.classe_id
+    FROM requested_classes rc
+    LEFT JOIN public.curso_curriculos cc
+      ON cc.escola_id = p_escola_id
+     AND cc.curso_id = p_curso_id
+     AND cc.ano_letivo_id = v_ano_letivo_id
+     AND cc.classe_id = rc.classe_id
+     AND cc.status = 'published'
+    WHERE rc.classe_id IS NOT NULL AND cc.id IS NULL
+  )
+  SELECT array_agg(coalesce(cl.nome,m.classe_id::text))
+    INTO v_missing_classes
+    FROM missing m
+    LEFT JOIN public.classes cl ON cl.id = m.classe_id AND cl.escola_id=p_escola_id AND cl.curso_id=p_curso_id;
+
+  IF v_missing_classes IS NOT NULL THEN
+    RAISE EXCEPTION 'Currículo publicado não encontrado para: %', array_to_string(v_missing_classes, ', ');
+  END IF;
+
+  -- Normalize the legacy class/turno input into the same explicit turma plan.
+  -- Both callers use the same published-curriculum check and hydration.
+  FOR v_turma_data IN
+    SELECT value FROM jsonb_array_elements(coalesce(p_generation_params->'turmas','[]'::jsonb))
+    UNION ALL
+    SELECT c.value||jsonb_build_object('turno',t.value)
+    FROM jsonb_array_elements(coalesce(p_generation_params->'classes','[]'::jsonb)) c
+    CROSS JOIN jsonb_array_elements_text(coalesce(p_generation_params->'turnos','[]'::jsonb)) t
+    WHERE jsonb_array_length(coalesce(p_generation_params->'turmas','[]'::jsonb))=0
+  LOOP
+      v_quantidade := COALESCE((v_turma_data->>'quantidade')::int, 1);
+      SELECT id
+        INTO v_published_curriculo_id
+        FROM public.curso_curriculos
+       WHERE escola_id = p_escola_id
+         AND curso_id = p_curso_id
+         AND ano_letivo_id = v_ano_letivo_id
+         AND status = 'published'
+         AND classe_id = (v_turma_data->>'classeId')::uuid
+       LIMIT 1;
+
+    IF v_published_curriculo_id IS NULL THEN
+      RAISE EXCEPTION 'Nenhum currículo publicado encontrado para a classe.';
+    END IF;
+
+      v_turno := v_turma_data->>'turno';
+      v_choices := coalesce(v_turma_data->'opcoes_curriculares_turma','{}'::jsonb);
+      v_group_key := (v_turma_data->>'classeId')||':'||v_turno;
+      v_offset := coalesce((v_offsets->>v_group_key)::integer,0);
+      IF v_turno IS NULL OR v_turno NOT IN ('M','T','N') OR v_quantidade NOT BETWEEN 1 AND 26 OR v_offset+v_quantidade>26 OR jsonb_typeof(v_choices)<>'object'
+      THEN RAISE EXCEPTION 'TURMA_GENERATION_PARAMS_INVALID'; END IF;
+      v_offsets:=jsonb_set(v_offsets,ARRAY[v_group_key],to_jsonb(v_offset+v_quantidade),true);
+      FOR i IN 1..v_quantidade LOOP
+        v_turma_letter := letters[v_offset+i];
+
+        SELECT nome, numero
+          INTO v_class_name, v_identity_class_num
+          FROM public.classes
+         WHERE escola_id = p_escola_id
+           AND id = (v_turma_data->>'classeId')::uuid
+           AND curso_id = p_curso_id
+         LIMIT 1;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Classe não pertence ao curso.' USING ERRCODE='23514'; END IF;
+
+        v_class_number := regexp_replace(coalesce(v_class_name, ''), '\\D', '', 'g');
+        IF v_class_number IS NULL OR length(trim(v_class_number)) = 0 THEN
+          v_class_number := regexp_replace(upper(coalesce(v_class_name, '')), '\\s+', '', 'g');
+        END IF;
+
+        v_turma_nome_final := v_course_code || '-' || v_class_number || '-' || upper(v_turno) || '-' || v_turma_letter;
+
+        -- Identity is independent of the display name. Use the canonical class
+        -- number where available and retain the named class token for preschool.
+        v_identity_class_token := CASE WHEN v_identity_class_num IS NOT NULL THEN v_identity_class_num::text
+          ELSE regexp_replace(regexp_replace(upper(coalesce(v_class_name,'')), '[[:space:]]+', '', 'g'), '[^[:alnum:]-]', '', 'g') END;
+        IF nullif(v_identity_class_token,'') IS NULL THEN
+          RAISE EXCEPTION 'TURMA_CLASS_IDENTITY_REQUIRED' USING ERRCODE='23514';
+        END IF;
+        v_identity_code := v_course_code || '-' || v_identity_class_token || '-' || upper(v_turno) || '-' || v_turma_letter;
+
+        IF v_dp THEN
+          SELECT t.id INTO v_turma_id FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=p_ano_letivo
+            AND (t.turma_codigo=v_identity_code OR t.turma_code=v_identity_code) ORDER BY t.id LIMIT 1;
+          IF FOUND THEN
+            IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=v_turma_id AND t.escola_id=p_escola_id
+              AND t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.session_id=v_ano_letivo_id
+              AND t.ano_letivo_id=v_ano_letivo_id AND t.turno=v_turno AND t.turma_code=v_identity_code AND t.turma_codigo=v_identity_code
+              AND t.opcoes_curriculares_turma=v_choices AND cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo)
+              AND (v_polo IS NULL OR EXISTS(SELECT 1 FROM public.escola_turma_polos tp WHERE tp.escola_id=t.escola_id AND tp.turma_id=t.id AND tp.ano_letivo=t.ano_letivo AND tp.polo_id=v_polo)))
+            THEN RAISE EXCEPTION 'TURMA_GENERATION_CONFLICT' USING ERRCODE='PT409'; END IF;
+            -- Display-name edits must never generate a second canonical identity.
+            CONTINUE;
+          END IF;
+        END IF;
+        v_turma_id:=pg_catalog.gen_random_uuid();
+        IF v_dp THEN
+          INSERT INTO internal.pedagogical_curricular_execution_context(transaction_id,actor_id,escola_id,turma_id,year_id,capability,polo_id)
+          VALUES(pg_catalog.txid_current(),v_actor_id,p_escola_id,v_turma_id,v_ano_letivo_id,'classes.create',v_polo);
+        END IF;
+        INSERT INTO public.turmas (
+          id,
+          escola_id,
+          curso_id,
+          classe_id,
+          ano_letivo,
+          ano_letivo_id,
+          session_id,
+          nome,
+          turno,
+          turma_codigo,
+          turma_code,
+          classe_num,
+          letra,
+          capacidade_maxima,
+          status_validacao, opcoes_curriculares_turma
+        )
+        VALUES (
+          v_turma_id,
+          p_escola_id,
+          p_curso_id,
+          (v_turma_data->>'classeId')::uuid,
+          p_ano_letivo,
+          v_ano_letivo_id,
+          v_ano_letivo_id,
+          v_turma_nome_final,
+          v_turno,
+          v_identity_code,
+          v_identity_code,
+          v_identity_class_num,
+          v_turma_letter,
+          COALESCE(v_capacidade_maxima, 70),
+          'ativo', v_choices
+        )
+        ON CONFLICT (escola_id, curso_id, classe_id, ano_letivo, nome, turno) DO NOTHING
+        RETURNING id INTO v_turma_id;
+        IF v_dp THEN
+          DELETE FROM internal.pedagogical_curricular_execution_context
+          WHERE transaction_id=pg_catalog.txid_current() AND actor_id=v_actor_id AND capability='classes.create';
+        END IF;
+
+        IF v_turma_id IS NOT NULL THEN
+          IF v_dp AND v_polo IS NOT NULL THEN
+            INSERT INTO public.escola_turma_polos(escola_id,turma_id,ano_letivo,polo_id)
+            VALUES(p_escola_id,v_turma_id,p_ano_letivo,v_polo);
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM public.turmas t WHERE t.id=v_turma_id AND t.escola_id=p_escola_id
+            AND t.turma_codigo=v_identity_code AND t.turma_code=v_identity_code AND t.letra=v_turma_letter
+            AND t.classe_num IS NOT DISTINCT FROM v_identity_class_num AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
+            AND t.nome=v_turma_nome_final) THEN
+            RAISE EXCEPTION 'TURMA_GENERATED_IDENTITY_MISMATCH' USING ERRCODE='23514';
+          END IF;
+          v_new_turmas_count := v_new_turmas_count + 1;
+          -- The canonical AFTER INSERT hydration owns the offering rows.
+          -- No independent writer, including for ungrouped courses.
+          SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
+          IF v_after_offers=0 OR
+            (SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[]) FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id)
+            IS DISTINCT FROM internal.curricular_cohort_matrix_ids_v1(p_escola_id,v_turma_id,NULL) THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+          v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
+          v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
+        ELSE
+          IF v_dp AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id
+            AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.ano_letivo_id=v_ano_letivo_id
+            AND t.nome=v_turma_nome_final AND t.turno=v_turno
+            AND (NOT cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo)
+              OR (v_polo IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.escola_turma_polos tp WHERE tp.escola_id=t.escola_id AND tp.turma_id=t.id AND tp.ano_letivo=t.ano_letivo AND tp.polo_id=v_polo))))
+          THEN RAISE EXCEPTION 'TURMA_GENERATION_CONFLICT' USING ERRCODE='PT409'; END IF;
+          IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.ano_letivo_id=v_ano_letivo_id AND t.nome=v_turma_nome_final AND t.turno=v_turno AND t.opcoes_curriculares_turma=v_choices)
+          THEN RAISE EXCEPTION 'CURRICULAR_COHORT_EXISTING_TURMA_MISMATCH' USING ERRCODE='23514'; END IF;
+        END IF;
+      END LOOP;
+  END LOOP;
+
+  IF v_new_turmas_count = 0 THEN
+    IF v_dp THEN RAISE EXCEPTION 'TURMA_GENERATION_CONFLICT' USING ERRCODE='PT409'; END IF;
+    RAISE EXCEPTION 'Nenhuma turma foi gerada. Verifique os parâmetros de entrada.';
+  END IF;
+
+  PERFORM internal.curriculum_create_assessments_scoped_v1(
+    p_escola_id,p_curso_id,v_ano_letivo_id,NULL,
+    ARRAY(SELECT (j->>'id')::uuid FROM jsonb_array_elements(v_generated) j)
+  );
+
+  INSERT INTO public.audit_logs (
+    escola_id,
+    actor_id,
+    action,
+    entity,
+    portal,
+    details
+  ) VALUES (
+    p_escola_id,
+    v_actor_id,
+    'TURMAS_GERADAS_FROM_CURRICULO',
+    'turmas',
+    'admin',
+    jsonb_build_object(
+      'curso_id', p_curso_id,
+      'ano_letivo', p_ano_letivo,
+      'turmas_count', v_new_turmas_count,
+      'turma_disciplinas_count', v_new_turma_disciplinas_count,
+      'generation_params', p_generation_params,
+      'turmas', v_generated,
+      'idempotency_key', p_idempotency_key
+    )
+  ) RETURNING id INTO v_existing_audit;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'turmas_criadas', v_new_turmas_count,
+    'turma_disciplinas_criadas', v_new_turma_disciplinas_count,
+    'audit_log_id', v_existing_audit,
+    'turmas', v_generated
+  );
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE EXECUTE ON FUNCTION public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;

@@ -61,7 +61,7 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 DO $specialized$
 DECLARE f jsonb:=current_setting('domino.fixture')::jsonb;s uuid:=(f->>'s')::uuid;c uuid:=(f->>'c')::uuid;y uuid:=(f->>'y')::uuid;cl uuid:=(f->>'cl')::uuid;
- cid uuid; r jsonb; scopes jsonb; subjects jsonb; p jsonb; before_count bigint;
+ cid uuid; cl2 uuid; cid2 uuid; r jsonb; scopes jsonb; subjects jsonb; p jsonb; before_count bigint;
 BEGIN
  SELECT id INTO STRICT cid FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl AND ano_letivo_id=y AND status='published';
  SELECT count(*) INTO before_count FROM public.avaliacoes WHERE escola_id=s;
@@ -72,20 +72,45 @@ BEGIN
    OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'SPECIALIZED_REVIEW_FAILED'; END IF;
   RAISE EXCEPTION 'TEST_RESET' USING ERRCODE='P0002';
  EXCEPTION WHEN no_data_found THEN IF SQLERRM<>'TEST_RESET' THEN RAISE; END IF; END;
- scopes:=jsonb_build_array(jsonb_build_object('cursoId',c,'classeId',cl));
+ SELECT id INTO STRICT cl2 FROM public.classes WHERE escola_id=s AND curso_id=c AND id<>cl ORDER BY numero LIMIT 1;
+ SELECT id INTO STRICT cid2 FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl2 AND ano_letivo_id=y AND status='published';
+ scopes:=jsonb_build_array(jsonb_build_object('cursoId',c,'classeId',cl),jsonb_build_object('cursoId',c,'classeId',cl2));
  subjects:=jsonb_build_array(jsonb_build_object('nome','Disciplina Sintetica Lote','carga',2,'classificacao','core'));
  p:=public.curriculo_self_service_batch_v1(s,y,scopes,NULL,subjects,NULL);
  r:=public.curriculo_self_service_batch_v1(s,y,scopes,NULL,subjects,p->>'revision');
- IF r->>'reviewRequired' IS DISTINCT FROM 'true' OR jsonb_array_length(r->'published')<>0 OR jsonb_array_length(r->'prepared')<>1
- OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=(r->'prepared'->0->>'draftId')::uuid AND status='draft')
+ IF r->>'reviewRequired' IS DISTINCT FROM 'true' OR jsonb_array_length(r->'published')<>0 OR jsonb_array_length(r->'prepared')<>2
+ OR (SELECT count(*) FROM public.curso_curriculos WHERE id IN (SELECT (j->>'draftId')::uuid FROM jsonb_array_elements(r->'prepared') j) AND status='draft')<>2
+ OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid2 AND status='published')
  OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published')
  OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'BATCH_REVIEW_FAILED'; END IF;
- PERFORM set_config('domino.result',(current_setting('domino.result')::jsonb||jsonb_build_object('specialized_draft',true,'batch_draft',true))::text,true);
+ PERFORM set_config('domino.result',(current_setting('domino.result')::jsonb||jsonb_build_object('specialized_draft',true,'batch_draft',true,'batch_classes',2))::text,true);
  -- Installer retry may not publish later edits to an already published class.
  r:=public.curriculo_install_orchestrated(s,'esg_ciclo1',y,true,false,NULL,'{}'::jsonb,'academic-domino-install-retry');
  IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published') OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl AND status='draft')
  OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'INSTALLER_RETRY_CHANGED_OFFICIAL'; END IF;
 END $specialized$;
+RESET ROLE;
+-- Deliberately leave one missing evaluation in an existing synthetic class.
+DELETE FROM public.avaliacoes WHERE id=(SELECT a.id FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.turma_id=(current_setting('domino.fixture')::jsonb->>'t')::uuid ORDER BY a.id LIMIT 1);
+SET LOCAL ROLE authenticated;
+DO $scope_test$
+DECLARE f jsonb:=current_setting('domino.fixture')::jsonb;s uuid:=(f->>'s')::uuid;c uuid:=(f->>'c')::uuid;y uuid:=(f->>'y')::uuid;cl uuid:=(f->>'cl')::uuid;t uuid:=(f->>'t')::uuid; old_count integer; new_count integer; r jsonb; nt uuid;
+BEGIN
+ IF has_function_privilege(current_user,'public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)','EXECUTE')
+ OR has_function_privilege(current_user,'internal.curriculum_create_assessments_scoped_v1(uuid,uuid,uuid,uuid,uuid[])','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid)','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'ASSESSMENT_DIRECT_WRITER_EXECUTABLE'; END IF;
+ SELECT count(*) INTO old_count FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.turma_id=t;
+ PERFORM public.curriculo_sync_published_offerings(s,c,y,cl);
+ IF (SELECT count(*) FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.turma_id=t)<>old_count THEN RAISE EXCEPTION 'SYNC_CREATED_ASSESSMENTS'; END IF;
+ r:=public.gerar_turmas_from_curriculo(s,c,2026,jsonb_build_object('capacidadeMaxima',43,'turmas',jsonb_build_array(jsonb_build_object('classeId',cl,'turno','T','quantidade',1))),'academic-domino-generation-scope');
+ IF r->>'ok'<>'true' THEN RAISE EXCEPTION 'SCOPED_GENERATION_FAILED %',r; END IF;
+ nt:=(r->'turmas'->0->>'id')::uuid;
+ SELECT count(*) INTO new_count FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.turma_id=nt;
+ IF nt IS NULL OR nt=t OR new_count<1 OR (SELECT count(*) FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.turma_id=t)<>old_count THEN RAISE EXCEPTION 'GENERATION_SCOPE_LEAK'; END IF;
+ PERFORM set_config('domino.result',(current_setting('domino.result')::jsonb||jsonb_build_object('direct_assessment_blocked',true,'sync_only',true,'new_class_assessments',new_count,'old_class_untouched',true))::text,true);
+END $scope_test$;
 RESET ROLE;
 SELECT current_setting('domino.result')::jsonb result;
 ROLLBACK;
