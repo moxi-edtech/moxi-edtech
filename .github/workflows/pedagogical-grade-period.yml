@@ -8,6 +8,8 @@ on:
       - 'supabase/ops/tests/bootstrap_notas_writer_minimal.sql'
       - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
       - '.github/workflows/pedagogical-grade-period.yml'
+      - 'supabase/ops/candidates/academic_reopening_effective_scope_v1.sql'
+      - 'supabase/ops/tests/academic_reopening_effective_scope_assert.sql'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,3 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise actual candidate functions on disposable PG17 (no replay)
         run: bash supabase/ops/tests/run_pedagogical_grade_period.sh
+      - name: Validate effective reopening against exact installed predecessor
+        run: |
+          createdb reopening_scope_fixture
+          PGDATABASE=reopening_scope_fixture psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_notas_writer_minimal.sql -f supabase/ops/tests/pedagogical_grade_period_fixture.sql -f supabase/ops/tests/academic_reopening_effective_scope_assert.sql

@@ -16,10 +16,10 @@ async function authorizeAcademicPreferences({client,userId,requestedEscolaId}: {
   allowedPapels: ReadonlyArray<string>; route: string;
 }) {
   const escolaId = await resolveEscolaIdForUser(client, userId, requestedEscolaId);
-  const allowed = escolaId === requestedEscolaId && (await authorizePedagogicalOperation(
+  const allowed = escolaId && (await authorizePedagogicalOperation(
     client, escolaId, userId, 'academic.settings.manage', PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
   )).allowed;
-  return allowed ? {ok:true as const,escolaId:requestedEscolaId}
+  return allowed ? {ok:true as const,escolaId:escolaId!}
     : {ok:false as const,status:403,error:'Sem permissão',code:'ACADEMIC_PREFERENCES_FORBIDDEN'};
 }
 

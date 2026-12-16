@@ -30,26 +30,27 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const params = new URL(req.url).searchParams;
-  let query = supabase.from("excecoes_pauta")
-    .select("id, turma_id, disciplina_id, disciplina_catalogo_id, trimestre, status, motivo, decisao_motivo, expira_em, created_at, decidido_em, ano_letivo_id")
-    .eq("escola_id", escolaId).eq("user_id", user.id)
-    .order("created_at", { ascending: false }).limit(20);
-  if (params.get("turma_id")) query = query.eq("turma_id", params.get("turma_id"));
-  if (params.get("ano_letivo_id")) query = query.eq("ano_letivo_id", params.get("ano_letivo_id"));
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ ok: false, error: "Não foi possível consultar as solicitações." }, { status: 500 });
-
   const turmaId = params.get("turma_id");
   const disciplinaId = params.get("disciplina_id");
   const trimestre = params.get("trimestre");
-  const current = (data ?? []).find((item: {
-    turma_id: string;
-    disciplina_id: string | null;
-    disciplina_catalogo_id: string | null;
-    trimestre: number | null;
-  }) => (!turmaId || item.turma_id === turmaId) &&
-    (!disciplinaId || (item.disciplina_catalogo_id ?? item.disciplina_id) === disciplinaId) &&
-    (!trimestre || String(item.trimestre) === trimestre));
+  const yearId = params.get("ano_letivo_id");
+  const scoped = Boolean(turmaId || disciplinaId || trimestre || yearId);
+  if (scoped && (!z.string().uuid().safeParse(turmaId).success ||
+      !z.string().uuid().safeParse(disciplinaId).success ||
+      !z.string().uuid().safeParse(yearId).success || !["1","2","3"].includes(trimestre ?? ""))) {
+    return NextResponse.json({ok:false,error:"Contexto académico incompleto."},{status:400});
+  }
+  let query = supabase.from("excecoes_pauta")
+    .select("id, turma_id, disciplina_id, disciplina_catalogo_id, trimestre, status, motivo, decisao_motivo, expira_em, created_at, decidido_em, ano_letivo_id")
+    .eq("escola_id", escolaId).eq("user_id", user.id)
+    .order("created_at", { ascending: false }).order("id").limit(20);
+  // Apply the complete scope before pagination; older approved requests must
+  // not disappear behind twenty unrelated requests for the same turma.
+  if (scoped) query = query.eq("turma_id",turmaId!).eq("ano_letivo_id",yearId!)
+    .eq("disciplina_catalogo_id",disciplinaId!).eq("trimestre",Number(trimestre));
+  const { data, error } = await query;
+  if (error) return NextResponse.json({ ok: false, error: "Não foi possível consultar as solicitações." }, { status: 500 });
+  const current = scoped ? (data ?? [])[0] ?? null : null;
 
   const now = Date.now();
   const effectiveStatus = (item: { status: string; expira_em: string | null }) => {
@@ -61,12 +62,30 @@ export async function GET(req: Request) {
   const items = (data ?? []).map((item: { status: string; expira_em: string | null }) =>
     ({ ...item, status: effectiveStatus(item) }));
   const selected = current ? { ...current, status: effectiveStatus(current) } : null;
+  let canEdit = false;
+  if (scoped && selected?.status === "APROVADO" && Date.parse(selected.expira_em ?? "") > now) {
+    try {
+      const {data:live,error:liveError}=await supabase.rpc("klasse_auth_session_live");
+      if (liveError || live !== true) return NextResponse.json({ok:false,error:"Sessão indisponível."},{status:403});
+      const assignment=await resolveProfessorAcademicContext({supabase,escolaId,userId:user.id,
+        turmaId:turmaId!,disciplinaId:disciplinaId!,anoLetivoId:yearId!,requireActiveYear:true});
+      if (assignment) {
+        const {data:offering,error:offeringError}=await supabase.from("turma_disciplinas")
+          .select("avaliacao_disciplina_id,periodos_ativos").eq("escola_id",escolaId).eq("id",assignment.turmaDisciplinaId).maybeSingle();
+        if (offeringError) throw offeringError;
+        canEdit=Boolean(offering?.avaliacao_disciplina_id && offering.avaliacao_disciplina_id===selected.disciplina_id &&
+          (!offering.periodos_ativos?.length || offering.periodos_ativos.includes(Number(trimestre))));
+      }
+    } catch {
+      return NextResponse.json({ok:false,error:"Não foi possível confirmar a autorização."},{status:503});
+    }
+  }
   return NextResponse.json({
     ok: true,
     items,
     current: selected,
-    can_edit: selected?.status === "APROVADO" && Date.parse(selected.expira_em ?? "") > now,
-  });
+    can_edit: canEdit,
+  },{headers:{"Cache-Control":"private, no-store"}});
 }
 
 export async function POST(req: Request) {

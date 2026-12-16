@@ -5,7 +5,7 @@ CREATE SCHEMA internal;
 CREATE SCHEMA klasse_private;
 CREATE SCHEMA klasse_identity;
 CREATE SCHEMA cc_security;
-CREATE ROLE klasse_curriculum_writer NOLOGIN;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='klasse_curriculum_writer') THEN CREATE ROLE klasse_curriculum_writer NOLOGIN; END IF; END $$;
 ALTER TABLE public.escola_users ADD COLUMN tenant_type text DEFAULT 'k12';
 ALTER TABLE public.anos_letivos ADD COLUMN arquivado_em timestamptz;
 ALTER TABLE public.turmas ADD COLUMN ano_letivo_id uuid, ADD COLUMN curso_id uuid, ADD COLUMN classe_id uuid, ADD COLUMN status_validacao text DEFAULT 'ativo';
