@@ -20,9 +20,9 @@ r:=public.gerar_turmas_from_curriculo(s,c,2026,jsonb_build_object('capacidadeMax
 IF r->>'ok'<>'true' THEN RAISE EXCEPTION 'GENERATION_FAILED %',r; END IF;
 t:=(r->'turmas'->0->>'id')::uuid;
 IF NOT EXISTS(SELECT 1 FROM public.turmas WHERE id=t AND curso_id=c AND classe_id=cl AND escola_id=s AND ano_letivo_id=y AND capacidade_maxima=43) THEN RAISE EXCEPTION 'COURSE_IDENTITY_OR_CAPACITY_LOST'; END IF;
-p:=internal.curriculum_assessment_impact_v1(s,c,y,v,cl);
+p:=public.curriculo_publication_impact_v1(s,c,y,v,cl);
 IF (p->>'assessments_created')::int<>0 THEN RAISE EXCEPTION 'DUPLICATE_IMPACT %',p; END IF;
-BEGIN PERFORM internal.curriculum_assessment_impact_v1('bc4c3a28-d60d-43e7-b8f7-24604fe3dfce',c,y,v,cl); RAISE EXCEPTION 'CROSS_TENANT_PREVIEW'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+BEGIN PERFORM public.curriculo_publication_impact_v1('bc4c3a28-d60d-43e7-b8f7-24604fe3dfce',c,y,v,cl); RAISE EXCEPTION 'CROSS_TENANT_PREVIEW'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 PERFORM set_config('domino.fixture',jsonb_build_object('s',s,'y',y,'c',c,'cl',cl,'v',v,'t',t)::text,true);
 END $t$;
 RESET ROLE;
@@ -32,9 +32,19 @@ WHERE d.turma_id=(current_setting('domino.fixture')::jsonb->>'t')::uuid ORDER BY
 SET LOCAL ROLE authenticated;
 DO $verify$ DECLARE f jsonb:=current_setting('domino.fixture')::jsonb; s uuid:=(f->>'s')::uuid;c uuid:=(f->>'c')::uuid;y uuid:=(f->>'y')::uuid;cl uuid:=(f->>'cl')::uuid;t uuid:=(f->>'t')::uuid;v integer:=(f->>'v')::int;p jsonb;r record;before_ids uuid[];actual jsonb; BEGIN
 SELECT array_agg(a.id) INTO before_ids FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id WHERE td.escola_id=s AND td.turma_id=t;
-p:=internal.curriculum_assessment_impact_v1(s,c,y,v,cl);
-IF (p->>'assessments_created')::int<>2 OR p IS DISTINCT FROM internal.curriculum_assessment_impact_v1(s,c,y,v,cl) THEN RAISE EXCEPTION 'IMPACT_NOT_EXACT %',p; END IF;
-SELECT * INTO STRICT r FROM public.curriculo_publish_atomic_v2(s,c,y,v,false,cl);
+p:=public.curriculo_publication_impact_v1(s,c,y,v,cl);
+IF (p->>'assessments_created')::int<>2 OR p IS DISTINCT FROM public.curriculo_publication_impact_v1(s,c,y,v,cl) THEN RAISE EXCEPTION 'IMPACT_NOT_EXACT %',p; END IF;
+IF has_function_privilege(current_user,'public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_publish(uuid,uuid,uuid,integer,boolean)','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean)','EXECUTE')
+ OR has_function_privilege(current_user,'public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'DIRECT_PUBLICATION_EXECUTABLE'; END IF;
+BEGIN
+ PERFORM public.curriculo_publish_reviewed_v1(s,c,y,v,cl,'00000000000000000000000000000000');
+ RAISE EXCEPTION 'STALE_REVIEW_ACCEPTED';
+EXCEPTION WHEN serialization_failure THEN IF SQLERRM<>'CURRICULUM_IMPACT_STALE' THEN RAISE; END IF; END;
+SELECT * INTO STRICT r FROM public.curriculo_publish_reviewed_v1(s,c,y,v,cl,p->>'digest');
 IF NOT r.ok OR (r.sync_summary->>'assessments_created')::int<>2 THEN RAISE EXCEPTION 'WRITER_MISMATCH %',r; END IF;
 SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.turma_id,q.disciplina_id,q.trimestre,q.tipo,q.periodo_letivo_id),'[]'::jsonb) INTO actual FROM (
 SELECT t.id turma_id,t.nome turma_nome,cm.disciplina_id,dc.nome disciplina_nome,a.periodo_letivo_id,a.trimestre,a.tipo,a.nota_max,a.peso

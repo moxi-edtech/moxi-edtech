@@ -1,10 +1,10 @@
 -- Candidate: read-only projection of assessments for the exact course/class/version.
 -- Reuse frozen offering contracts and canonical instrument resolvers. No simulated DML.
 -- Keep candidate out of the migration ledger until all legacy and concurrency cases pass.
-CREATE FUNCTION internal.curriculum_assessment_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
+CREATE OR REPLACE FUNCTION internal.curriculum_assessment_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $fn$
-DECLARE targets uuid[]; classes uuid[]; legacy boolean:=false; year_number integer; impact jsonb; scope_count integer;
+DECLARE targets uuid[]; classes uuid[]; legacy boolean:=false; year_number integer; impact jsonb; scope_count integer; matrix_count integer; matrix_digest text; scope_digest text; offering_digest text; period_digest text;
 BEGIN
  IF public.safe_auth_uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
  OR public.klasse_auth_session_live() IS DISTINCT FROM true
@@ -72,6 +72,17 @@ BEGIN
  AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas exact WHERE exact.escola_id=t.escola_id AND exact.turma_id=t.id AND exact.curso_matriz_id=cm.id)
  GROUP BY t.id,cm.id HAVING count(*)>1)
  THEN RAISE EXCEPTION 'CURRICULUM_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+ -- Bind review to version, matrix, eligible cohorts and period configuration.
+ SELECT count(*) INTO matrix_count FROM public.curso_matriz cm WHERE cm.escola_id=p_school AND cm.curso_curriculo_id=ANY(targets);
+ IF matrix_count>20000 THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_SCOPE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+ SELECT md5(jsonb_build_array(
+ (SELECT jsonb_agg(to_jsonb(cc) ORDER BY cc.id) FROM public.curso_curriculos cc WHERE cc.escola_id=p_school AND cc.id=ANY(targets)),
+ (SELECT jsonb_agg(to_jsonb(cm) ORDER BY cm.id) FROM public.curso_matriz cm WHERE cm.escola_id=p_school AND cm.curso_curriculo_id=ANY(targets)))::text) INTO matrix_digest;
+ SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id),'[]'::jsonb)::text) INTO scope_digest FROM public.turmas t
+ WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND (legacy OR t.classe_id=ANY(classes));
+ SELECT md5(jsonb_build_array(
+ (SELECT to_jsonb(y) FROM public.anos_letivos y WHERE y.escola_id=p_school AND y.id=p_year),
+ (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM public.periodos_letivos p WHERE p.escola_id=p_school AND p.ano_letivo_id=p_year))::text) INTO period_digest;
  WITH desired AS (
  SELECT t.id turma_id,t.nome turma_nome,cl.numero class_number,cm.id matrix_id,cm.disciplina_id,dc.nome disciplina_nome,
  cm.periodos_ativos matrix_periods
@@ -110,15 +121,87 @@ BEGIN
  AND a.ano_letivo=year_number AND a.trimestre=b.trimestre AND a.tipo=k.tipo)
  LIMIT 20001
  )
- SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.turma_id,m.disciplina_id,m.trimestre,m.tipo,m.periodo_letivo_id),'[]'::jsonb) INTO impact FROM missing m;
+ SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.turma_id,m.disciplina_id,m.trimestre,m.tipo,m.periodo_letivo_id),'[]'::jsonb),
+ (SELECT md5(coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.turma_id,o.disciplina_id,o.matrix_id),'[]'::jsonb)::text) FROM offers o)
+ INTO impact,offering_digest FROM missing m;
  IF jsonb_array_length(impact)>20000 OR EXISTS(SELECT 1 FROM jsonb_array_elements(impact) e WHERE e->'nota_max'='null'::jsonb)
  THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_SCOPE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  RETURN jsonb_build_object('ok',true,'course_id',p_course,'year_id',p_year,'version',p_version,'class_id',p_class,
- 'turmas',scope_count,'assessments_created',jsonb_array_length(impact),'items',impact,
- 'digest',md5(jsonb_build_array(p_school,p_course,p_year,p_version,p_class,targets,impact)::text));
+ 'turmas',scope_count,'classes',CASE WHEN legacy THEN NULL ELSE cardinality(classes) END,'discipline_rows',matrix_count,
+ 'assessments_created',jsonb_array_length(impact),'items',impact,
+ 'digest',md5(jsonb_build_array(p_school,p_course,p_year,p_version,p_class,targets,matrix_digest,scope_digest,offering_digest,period_digest,impact)::text));
 END $fn$;
 GRANT CREATE ON SCHEMA internal TO klasse_curriculum_writer;
 ALTER FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) OWNER TO klasse_curriculum_writer;
 REVOKE CREATE ON SCHEMA internal FROM klasse_curriculum_writer;
 REVOKE ALL ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) TO authenticated;
+-- Narrow authorized preview exposed to PostgREST.
+CREATE OR REPLACE FUNCTION public.curriculo_publication_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $preview$ SELECT internal.curriculum_assessment_impact_v1(p_school,p_course,p_year,p_version,p_class) $preview$;
+
+CREATE OR REPLACE FUNCTION public.curriculo_publish_reviewed_v1(p_school uuid, p_course uuid, p_year uuid, p_version integer, p_class uuid, p_expected_digest text)
+ RETURNS TABLE(ok boolean, message text, published_curriculo_id uuid, previous_published_curriculo_id uuid, pendencias jsonb, pendencias_count integer, sync_summary jsonb)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE impact jsonb; result record; before_ids uuid[]; actual jsonb; school uuid:=public.current_tenant_escola_id(); year_number integer;
+BEGIN
+ IF school IS DISTINCT FROM p_school OR school IS NULL OR public.safe_auth_uid() IS NULL
+ OR public.klasse_auth_session_live() IS DISTINCT FROM true
+ OR public.curriculo_self_service_allowed_v1(school) IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_expected_digest IS NULL OR p_expected_digest !~ '^[0-9a-f]{32}$'
+ THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_CONFIRM_REQUIRED' USING ERRCODE='22023'; END IF;
+ IF current_setting('transaction_isolation') <> 'read committed'
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ -- Same lock order and exact keys as curriculo_publish_atomic_v2.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended(school::text||':'||p_course::text||':'||p_year::text,0))
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||school::text,0))
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ impact:=internal.curriculum_assessment_impact_v1(school,p_course,p_year,p_version,p_class);
+ IF impact->>'digest' IS DISTINCT FROM p_expected_digest
+ THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_STALE' USING ERRCODE='40001'; END IF;
+ SELECT ano INTO STRICT year_number FROM public.anos_letivos WHERE id=p_year AND escola_id=school AND ativo;
+ SELECT coalesce(array_agg(q.id),ARRAY[]::uuid[]) INTO before_ids FROM (
+ SELECT a.id FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
+ JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+ WHERE a.escola_id=school AND a.ano_letivo=year_number AND t.curso_id=p_course AND t.ano_letivo_id=p_year
+ AND (p_class IS NULL OR t.classe_id=p_class) LIMIT 100001) q;
+ IF cardinality(before_ids)>100000 THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_SCOPE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+ SELECT * INTO STRICT result FROM public.curriculo_publish_atomic_v2(school,p_course,p_year,p_version,false,p_class);
+ IF result.ok IS TRUE THEN
+  SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.turma_id,q.disciplina_id,q.trimestre,q.tipo,q.periodo_letivo_id),'[]'::jsonb) INTO actual FROM (
+   SELECT t.id turma_id,t.nome turma_nome,cm.disciplina_id,dc.nome disciplina_nome,a.periodo_letivo_id,a.trimestre,a.tipo,a.nota_max,a.peso
+   FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
+   JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+   JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=cm.escola_id
+   WHERE a.escola_id=school AND a.ano_letivo=year_number AND t.curso_id=p_course AND t.ano_letivo_id=p_year
+   AND (p_class IS NULL OR t.classe_id=p_class) AND NOT a.id=ANY(before_ids)
+  ) q;
+  IF actual IS DISTINCT FROM impact->'items' OR (result.sync_summary->>'assessments_created')::integer IS DISTINCT FROM jsonb_array_length(actual)
+  THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_CHANGED' USING ERRCODE='40001'; END IF;
+ END IF;
+ RETURN QUERY SELECT result.ok,result.message,result.published_curriculo_id,result.previous_published_curriculo_id,result.pendencias,result.pendencias_count,result.sync_summary;
+END $function$;
+
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+ALTER FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) OWNER TO klasse_curriculum_writer;
+ALTER FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) OWNER TO klasse_curriculum_writer;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+REVOKE ALL ON FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) TO authenticated;
+
+-- Generic direct publication retired for browser roles; preserve the owner
+-- and privileged service contracts. Separate atomic edit/batch contracts need review.
+REVOKE EXECUTE ON FUNCTION public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated;
+REVOKE EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE EXECUTE ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated;
+REVOKE EXECUTE ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated;
+

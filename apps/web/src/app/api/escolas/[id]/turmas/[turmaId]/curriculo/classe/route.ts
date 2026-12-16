@@ -217,7 +217,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
 const addSchema = z.object({ action: z.literal("add"), disciplina_id: z.string().uuid() });
 const removeSchema = z.object({ action: z.literal("remove"), curso_matriz_id: z.string().uuid() });
-const applySchema = z.object({ action: z.literal("apply") });
+const applySchema = z.object({ action: z.literal("apply"), previewOnly:z.boolean().optional().default(false),expectedImpactDigest:z.string().regex(/^[0-9a-f]{32}$/).optional() });
 const syncChoicesSchema = z.object({ action: z.literal("sync_choices") });
 const setChoiceSchema = z.object({
   action: z.literal("set_turma_choice"),
@@ -231,7 +231,8 @@ export async function POST(req: Request, ctx: Ctx) {
     const c = await auth(req, ctx); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const body = await req.json().catch(() => null);
-    if (applySchema.safeParse(body).success) {
+    const apply=applySchema.safeParse(body);
+    if (apply.success) {
       const { data: draft } = await c.supabase.from("curso_curriculos").select("id, version").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId).eq("status", "draft").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!draft) return NextResponse.json({ ok: false, error: "Não há alterações de currículo para aplicar." }, { status: 409 });
       const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
@@ -270,9 +271,12 @@ export async function POST(req: Request, ctx: Ctx) {
           syncMode: "reconcile",
           confirmReconcileSync: true,
           autoGenerateTurmas: false,
+          previewOnly:apply.data.previewOnly,
+          expectedImpactDigest:apply.data.expectedImpactDigest,
         }),
       });
       const publishResponse = await publishCurriculum(publishRequest, { params: Promise.resolve({ id: c.escolaId }) });
+      if(apply.data.previewOnly)return publishResponse;
       const publishJson = await publishResponse.json().catch(() => null);
       if (!publishResponse.ok || !publishJson?.ok) {
         return NextResponse.json({ ok: false, error: publishJson?.error || "O currículo não passou na validação.", details: publishJson?.details, code: publishJson?.code }, { status: publishResponse.status || 409 });

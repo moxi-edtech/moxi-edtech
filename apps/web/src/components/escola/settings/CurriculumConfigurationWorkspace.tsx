@@ -529,12 +529,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
-      if(!await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm))return;
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
       const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
-        }),idempotencyKey);
+        }),idempotencyKey,impactDigest);
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || "Falha ao publicar currículo.");
       }
@@ -562,13 +563,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModalActionLoading(true);
     const courseId = selectedCursoId;
     try {
-      if(!await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm))return;
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm);
+      if(!impactDigest)return;
       const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
         cursoId: courseId,
         classeId: disciplineClassId,
         anoLetivoId: selectedClassDraft.ano_letivo_id,
         version: selectedClassDraft.version,
-      }), crypto.randomUUID());
+      }), crypto.randomUUID(),impactDigest);
       if (!res.ok || json?.ok === false) throw new Error(json?.error || "Não foi possível aplicar as alterações.");
       success("Alterações aplicadas.", buildPublishSyncMessage(json));
       // Refresh separately: a read failure after a committed publication must
@@ -1133,12 +1135,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
-                  if(!await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm))return;
+                  const impactDigest=await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
                   const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
                       cursoId: selectedCursoId,
                       anoLetivoId: selectedCurriculo.ano_letivo_id,
                       version: selectedCurriculo.version,
-                    }),idempotencyKey);
+                    }),idempotencyKey,impactDigest);
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");
                   }
