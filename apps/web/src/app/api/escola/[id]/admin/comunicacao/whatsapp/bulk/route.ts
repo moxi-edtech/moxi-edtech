@@ -17,6 +17,7 @@ import {
 } from "@/lib/server/whatsappUtility";
 import type { DBWithRPC } from "@/types/supabase-augment";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,7 @@ export const revalidate = 0;
 const schema = z.object({
   aiInsightId: z.string().uuid().optional().nullable(),
   selectionReason: z.string().trim().min(3).max(500).optional().nullable(),
+  ano_letivo_id: z.string().uuid().optional().nullable(),
   messageType: z.enum(["school_notice", "finance_charge"]),
   title: z.string().trim().min(1).max(160),
   body: z.string().trim().max(2000).optional().nullable(),
@@ -195,10 +197,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return withNoStore(NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 }));
 
+    let financeYear: string | null = null;
     if (parsed.data.messageType === "finance_charge") {
       const allowed = await userHasAnyRole(supabase, auth.auth.escolaId, WHATSAPP_FINANCE_ROLES);
       if (!allowed) return withNoStore(NextResponse.json({ ok: false, error: "Sem permissão para mensagens financeiras." }, { status: 403 }));
 
+      // Explicit selected year must be active; legacy callers default to the active year.
+      const scope = await resolveAcademicYearScope(supabase, { escolaId: auth.auth.escolaId, requestedAcademicYearId: parsed.data.ano_letivo_id, operation: parsed.data.ano_letivo_id ? "WRITE" : "READ" });
+      if (scope.status !== "ACTIVE") return withNoStore(NextResponse.json({ ok: false, error: "Ano letivo em modo de consulta." }, { status: 409 }));
+      financeYear = scope.id;
       const profile = await resolveSchoolOperatingProfile(supabase, auth.auth.escolaId);
       const financeGuard = requireFinanceChargeMessages(profile);
       if (!financeGuard.ok) {
@@ -260,6 +267,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ]);
 
     const recipients = mergeRecipients([manualRecipients, matriculaRecipients, financialRecipients]);
+    if (financeYear && recipients.length > 0) {
+      const { data: memberships, error: membershipError } = await supabase.from("matriculas").select("aluno_id").eq("escola_id", auth.auth.escolaId).eq("session_id", financeYear).in("aluno_id", recipients.map(r => r.alunoId));
+      if (membershipError) throw membershipError;
+      const eligible = new Set((memberships ?? []).map(m => m.aluno_id));
+      if (recipients.some(r => !eligible.has(r.alunoId))) return withNoStore(NextResponse.json({ ok: false, error: "Destinatários fora do ano letivo activo." }, { status: 409 }));
+    }
     if (recipients.length !== parsed.data.expectedCount) {
       return withNoStore(
         NextResponse.json(
@@ -372,6 +385,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       })
     );
   } catch (error) {
+    if (error instanceof AcademicYearContextError) return withNoStore(NextResponse.json({ ok: false, error: error.message, code: error.code }, { status: error.status }));
     const message = error instanceof Error ? error.message : String(error);
     return withNoStore(NextResponse.json({ ok: false, error: message }, { status: 500 }));
   }

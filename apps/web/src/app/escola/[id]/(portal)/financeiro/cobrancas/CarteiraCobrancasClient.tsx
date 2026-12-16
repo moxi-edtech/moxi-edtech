@@ -165,7 +165,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
       try {
         const scope = new URLSearchParams();
         if (anoLetivoId) scope.set("ano_letivo_id", anoLetivoId);
-        if (schoolId) scope.set("escola_id", schoolId);
+        if (schoolId ?? escolaId) scope.set("escola_id", String(schoolId ?? escolaId));
         const query = scope.size ? `?${scope}` : "";
         const response = await fetch(`/api/financeiro/turmas${query}`, {
           cache: "no-store",
@@ -189,7 +189,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
 
     void loadTurmas();
     return () => controller.abort();
-  }, [anoLetivoId, schoolId]);
+  }, [anoLetivoId, schoolId, escolaId]);
 
   const loadPortfolio = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -197,6 +197,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
 
     const params = new URLSearchParams({ page: String(page), limit: "25" });
     if (schoolId) params.set("escola_id", schoolId);
+    else if (escolaId) params.set("escola_id", escolaId);
     if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId);
     if (query) params.set("q", query);
     if (status !== "todos") params.set("status", status);
@@ -224,7 +225,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [page, query, risk, status, turmaId, anoLetivoId, schoolId]);
+  }, [page, query, risk, status, turmaId, anoLetivoId, schoolId, escolaId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -270,6 +271,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           cache: "no-store",
           body: JSON.stringify({
             messageType: "finance_charge",
+            ano_letivo_id: anoLetivoId,
             title: "Aviso de propina",
             body: `Prezado(a) encarregado(a), lembramos que existe uma propina em atraso de ${item.nome_aluno}, no valor de ${currency.format(Number(item.valor_em_atraso))}. Agradecemos a regularização.`,
             filters: { alunoIds: [item.aluno_id] },
@@ -277,11 +279,11 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           }),
         }
       );
-      const payload = (await response.json()) as { ok?: boolean; error?: string };
-      if (!response.ok || payload.ok === false) {
+      const payload = (await response.json()) as { ok?: boolean; error?: string; data?: { created?: number; requiresApproval?: boolean } };
+      if (!response.ok || !payload.ok || !payload.data?.created) {
         throw new Error(payload.error || "Não foi possível enviar a cobrança.");
       }
-      success("Cobrança enviada", `O aviso para o encarregado de ${item.nome_aluno} foi enviado.`);
+      success("Cobrança registada", payload.data?.requiresApproval ? "O aviso aguarda aprovação." : "O aviso está na fila de envio.");
     } catch (sendError) {
       showError("Falha no envio", (sendError as Error).message);
     } finally {

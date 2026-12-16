@@ -13,7 +13,7 @@ export async function requireSecretariaFinancialRead(escolaParam: string) {
   if (!escolaId) return notFound();
   const access = await requireRoleInSchool({
     supabase, escolaId,
-    roles: ["secretaria", "admin_secretaria", "admin_secretario", "secretaria_financeiro", "admin", "admin_escola", "admin_financeiro", "staff_admin"],
+    roles: ["secretaria", "admin_secretaria", "admin_secretario", "secretaria_financeiro", "admin", "admin_escola", "financeiro", "admin_financeiro", "staff_admin", "diretor"],
     productContext: "k12",
   });
   if (access.error || !access.user) return notFound();

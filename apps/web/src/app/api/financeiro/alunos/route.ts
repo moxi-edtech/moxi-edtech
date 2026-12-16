@@ -60,6 +60,7 @@ export async function GET(request: Request) {
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: searchParams.get('ano_letivo_id'),
+      requestedEscolaId: escolaId,
       operation: 'READ',
     });
     const academicYear = Number(academicContext.anoLetivoLabel.slice(0, 4));

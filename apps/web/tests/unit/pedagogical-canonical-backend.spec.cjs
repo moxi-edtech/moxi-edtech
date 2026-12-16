@@ -1120,7 +1120,7 @@ test('Secretaria grade consultation uses a live exact school role, and denies re
  membership=null;assert.equal(await read(db,school,actor),null);
  verified=school;assert.equal(await read(db,school,actor),null);
 });
-test('Secretaria tuition page uses an explicitly scoped read-only portfolio and leaves grade entry intact',()=>{
+test('Secretaria tuition page shares the operational portfolio with historical write protection and leaves grade entry intact',()=>{
  const get=p=>fs.readFileSync(path.join(src,p),'utf8');
  const page=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/propinas/page.tsx');
  const guard=get('lib/secretaria/require-financial-read.ts');
@@ -1128,14 +1128,14 @@ test('Secretaria tuition page uses an explicitly scoped read-only portfolio and 
  const api=get('app/api/financeiro/carteira/route.ts');
  const count=get('lib/secretaria/dashboard-tuition-count.ts');
  const radar=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/radar/page.tsx');
- assert.match(page,/const escolaId = await requireSecretariaFinancialRead\(id\)/);
- assert.match(page,/<CarteiraCobrancasClient key=\{escolaId\} schoolId=\{escolaId\} readOnly/);
- assert.match(radar,/const escolaId = await requireSecretariaFinancialRead\(id\)/);
- assert.match(radar,/<RadarInadimplenciaActive[^>]*schoolId=\{escolaId\} disableActions/);
+ assert.match(page,/const \{ escolaId, scope \} = await requireSecretariaFinancialContext\(id, year\)/);
+ assert.match(page,/<CarteiraCobrancasClient[^>]*schoolId=\{escolaId\} readOnly=\{scope.status !== "ACTIVE"\}/);
+ assert.match(radar,/const \{ escolaId, scope \} = await requireSecretariaFinancialContext\(id, year\)/);
+ assert.match(radar,/<SistemaCobrancas key=\{escolaId \+ ":" \+ scope.id\}/);
  assert.match(guard,/resolveEscolaIdForUser\(supabase, user.id, escolaParam\)/);
  assert.match(guard,/requireRoleInSchool\(/);
  assert.match(guard,/if \(access.error \|\| !access.user\) return notFound\(\)/);
- assert.match(client,/readOnly \? "atrasado" : "todos"/);
+ assert.match(client,/schoolId \? "atrasado" : "todos"/);
  assert.match(client,/if \(schoolId\) params.set\("escola_id", schoolId\)/);
  assert.match(client,/if \(anoLetivoId\) params.set\("ano_letivo_id", anoLetivoId\)/);
  assert.match(client,/if \(readOnly\) return;/);

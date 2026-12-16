@@ -1,15 +1,19 @@
 // apps/web/src/app/api/financeiro/cobrancas/campanhas/nova/route.ts
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { requireRoleInSchool, type Role } from "@/lib/authz";
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { z } from 'zod';
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context';
 import { resolveSchoolOperatingProfile } from '@/lib/school-profile/resolve-school-profile';
 import { requireFinanceChargeMessages } from '@/lib/school-profile/guards';
 
+const collectionRoles: Role[] = ["secretaria", "admin_secretaria", "admin_secretario", "secretaria_financeiro", "financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin", "diretor"];
+
 export const dynamic = 'force-dynamic';
 
 const NovaCampanhaSchema = z.object({
+  escolaId: z.string().min(1).optional(),
   sms: z.object({
     key: z.string().uuid(), consent: z.literal(true), school: z.string().uuid(),
     targets: z.array(z.object({ matricula: z.string().uuid(), version: z.string().regex(/^[a-f0-9]{64}$/) })).min(1),
@@ -34,22 +38,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
-    if (!escolaId) {
-      return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
-    }
+    const parsedBody = NovaCampanhaSchema.safeParse(await request.json().catch(() => null));
+    if (!parsedBody.success) return NextResponse.json({ error: parsedBody.error.issues }, { status: 400 });
 
-    const financeGuard = requireFinanceChargeMessages(
-      await resolveSchoolOperatingProfile(supabase as any, escolaId)
-    );
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, parsedBody.data.escolaId ?? parsedBody.data.sms?.school);
+    if (!escolaId) return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
+    const access = await requireRoleInSchool({ supabase, escolaId, roles: collectionRoles, productContext: "k12" });
+    if (access.error) return access.error;
+    const financeGuard = requireFinanceChargeMessages(await resolveSchoolOperatingProfile(supabase as any, escolaId));
     if (!financeGuard.ok) return NextResponse.json(financeGuard, { status: 409 });
-
-    const body = await request.json();
-    const parsedBody = NovaCampanhaSchema.safeParse(body);
-
-    if (!parsedBody.success) {
-      return NextResponse.json({ error: parsedBody.error.issues }, { status: 400 });
-    }
 
     const {
       nome,
@@ -64,6 +61,7 @@ export async function POST(request: Request) {
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
       requestedAcademicYearId: ano_letivo_id,
+      requestedEscolaId: escolaId,
       operation: 'WRITE',
     });
 
