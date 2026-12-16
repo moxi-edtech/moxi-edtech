@@ -30,7 +30,7 @@ export default function DirectorCurriculumWorkspace({schoolId,years,subjects,sea
   const [sourceId,setSourceId]=useState("");
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [result,setResult]=useState<{classes:number;followUp?:CurriculumFollowUp}|null>(null);
+  const [result,setResult]=useState<{classes:number;reviewRequired?:boolean;followUp?:CurriculumFollowUp}|null>(null);
   const source=subjects.find(s=>s.id===sourceId)??null;
 
   return <section id="curriculo" className="rounded-xl border border-border bg-card p-4 md:p-5 space-y-4">

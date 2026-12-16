@@ -25,6 +25,7 @@ const messages:Record<string,string>={
  RAA_OFFERING_MODEL_IMMUTABLE:"A disciplina tem evidência académica protegida. Nenhuma alteração foi aplicada.",
  CURRICULO_SOURCE_REVIEW_REQUIRED:"A disciplina mudou ou tem uma configuração especial. Actualize o currículo antes de continuar.",
  CURRICULUM_OFFERING_REVIEW_REQUIRED:"A alteração é incompatível com uma disciplina já vinculada às turmas. Nenhuma alteração foi aplicada.",
+ CURRICULUM_IMPACT_CONFIRM_REQUIRED:"Há avaliações por criar. Reveja e publique o currículo da classe antes de alterar a carga.",
  CURRICULO_PUBLICATION_REJECTED:"A alteração não cumpre as regras do currículo. Nenhuma alteração foi aplicada.",
  CURRICULO_CHANGED:"O currículo mudou. Actualize antes de repetir.",
  ACADEMIC_CONTEXT_RETRY:"Outra operação académica está em curso. Actualize e tente novamente.",
@@ -68,6 +69,11 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   }
   if(result?.ok!==true)return reply("Não foi possível confirmar a operação. Actualize o currículo.",503);
   if(result.unchanged===true)return NextResponse.json({ok:true,data:{unchanged:true}},{headers:{"Cache-Control":"no-store"}});
+  if(result.reviewRequired===true){
+   const prepared=z.object({reviewRequired:z.literal(true),draftId:uuid,version:z.number().int().positive(),assessments:z.number().int().positive(),unchanged:z.literal(false)}).safeParse(result);
+   if(!prepared.success)return reply("Não foi possível confirmar o rascunho. Actualize o currículo.",503);
+   return NextResponse.json({ok:true,data:prepared.data},{headers:{"Cache-Control":"no-store"}});
+  }
   const committed=z.object({publishedId:uuid,version:z.number().int().positive(),unchanged:z.literal(false),pendingPreserved:z.boolean().optional()}).safeParse(result);
   if(!committed.success)return reply("Não foi possível confirmar a versão aplicada. Actualize o currículo.",503);
   let followUp={eventsPending:true,notificationPending:true,scheduleReviewPending:true,scheduleReview:[] as {id:string;nome:string}[]};

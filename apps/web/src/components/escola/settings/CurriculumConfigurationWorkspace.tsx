@@ -787,7 +787,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       const json=await res.json().catch(()=>null);
       if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
       invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
-      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      success(json.data?.unchanged?"Não há alterações por aplicar.":json.data?.reviewRequired?"Alterações guardadas para revisão.":"Alterações aplicadas.",json.data?.reviewRequired?"Reveja e publique o currículo da classe.":undefined);
       try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
       catch{error("Actualize a página para consultar o currículo actualizado.");}
     }finally{mutationLock.current=false;setModalActionLoading(false);}
@@ -1668,7 +1668,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
       />
-          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success(result.reviewRequired?"Currículos guardados para revisão":"Currículo actualizado",result.reviewRequired?`${result.classes} classe(s) por publicar. Reveja o impacto de cada currículo.`:`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>

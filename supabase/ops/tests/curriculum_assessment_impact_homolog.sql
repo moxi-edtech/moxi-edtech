@@ -56,5 +56,32 @@ IF actual IS DISTINCT FROM p->'items' THEN RAISE EXCEPTION 'IMPACT_ITEMS_MISMATC
 PERFORM set_config('domino.result',jsonb_build_object('capacity',43,'disciplines',(SELECT count(*) FROM public.turma_disciplinas d WHERE d.escola_id=s AND d.turma_id=t),'preview',p->'assessments_created','writer',r.sync_summary->'assessments_created','exact_items',true)::text,true);
 END $verify$;
 RESET ROLE;
+-- Verify a new subject cannot be published indirectly. Both paths must retain
+-- drafts, leave official versions unchanged, and create no evaluations.
+SET LOCAL ROLE authenticated;
+DO $specialized$
+DECLARE f jsonb:=current_setting('domino.fixture')::jsonb;s uuid:=(f->>'s')::uuid;c uuid:=(f->>'c')::uuid;y uuid:=(f->>'y')::uuid;cl uuid:=(f->>'cl')::uuid;
+ cid uuid; r jsonb; scopes jsonb; subjects jsonb; p jsonb; before_count bigint;
+BEGIN
+ SELECT id INTO STRICT cid FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl AND ano_letivo_id=y AND status='published';
+ SELECT count(*) INTO before_count FROM public.avaliacoes WHERE escola_id=s;
+ BEGIN
+  r:=public.curriculo_atomic_edit_v1(s,y,c,cl,NULL,cid,2,ARRAY[1,2,3],true,true,'core','create',jsonb_build_object('nome','Disciplina Sintetica Especializada','sigla','DSE','area','Teste','isAvaliavel',true));
+  IF r->>'reviewRequired' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=(r->>'draftId')::uuid AND status='draft')
+   OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published')
+   OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'SPECIALIZED_REVIEW_FAILED'; END IF;
+  RAISE EXCEPTION 'TEST_RESET' USING ERRCODE='P0002';
+ EXCEPTION WHEN no_data_found THEN IF SQLERRM<>'TEST_RESET' THEN RAISE; END IF; END;
+ scopes:=jsonb_build_array(jsonb_build_object('cursoId',c,'classeId',cl));
+ subjects:=jsonb_build_array(jsonb_build_object('nome','Disciplina Sintetica Lote','carga',2,'classificacao','core'));
+ p:=public.curriculo_self_service_batch_v1(s,y,scopes,NULL,subjects,NULL);
+ r:=public.curriculo_self_service_batch_v1(s,y,scopes,NULL,subjects,p->>'revision');
+ IF r->>'reviewRequired' IS DISTINCT FROM 'true' OR jsonb_array_length(r->'published')<>0 OR jsonb_array_length(r->'prepared')<>1
+ OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=(r->'prepared'->0->>'draftId')::uuid AND status='draft')
+ OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published')
+ OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'BATCH_REVIEW_FAILED'; END IF;
+ PERFORM set_config('domino.result',(current_setting('domino.result')::jsonb||jsonb_build_object('specialized_draft',true,'batch_draft',true))::text,true);
+END $specialized$;
+RESET ROLE;
 SELECT current_setting('domino.result')::jsonb result;
 ROLLBACK;
