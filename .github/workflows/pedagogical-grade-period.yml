@@ -11,6 +11,7 @@ on:
       - 'supabase/ops/candidates/academic_reopening_effective_scope_v1.sql'
       - 'supabase/ops/tests/academic_*.sql'
       - 'supabase/ops/candidates/academic_preferences_model_identity_v1.sql'
+      - 'supabase/ops/candidates/academic_model_publication_v1.sql'
   workflow_dispatch:
 permissions:
   contents: read
