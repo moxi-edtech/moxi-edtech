@@ -41,8 +41,8 @@ export default function ProfessoresListClient() {
   const escolaParam = escolaSlug || escolaId;
   const [q, setQ] = useState("");
   const debouncedQ = useDebounce(q, 300);
-  const [days, setDays] = useState("30");
-  const [cargoFilter, setCargoFilter] = useState<string>("");
+  const [days, setDays] = useState("0");
+  const [cargoFilter, setCargoFilter] = useState<string>("professor");
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [items, setItems] = useState<Professor[]>([]);
@@ -67,7 +67,7 @@ export default function ProfessoresListClient() {
     setFetchError(null);
     try {
       const params = new URLSearchParams({
-        q: debouncedQ, days, cargo: cargoFilter, page: String(p), pageSize: String(pageSize),
+        q: debouncedQ, days, cargo: cargoFilter, page: String(p), pageSize: String(pageSize), ...(escolaId ? { escola_id: escolaId } : {}),
       });
       const res = await fetch(`/api/secretaria/professores?${params.toString()}`, { signal, cache: "no-store" });
       const json = await res.json();
@@ -86,7 +86,7 @@ export default function ProfessoresListClient() {
     } finally {
       if (requestId === requestSequence.current && !signal.aborted) setLoading(false);
     }
-  }, [cargoFilter, days, pageSize, debouncedQ]);
+  }, [cargoFilter, days, pageSize, debouncedQ, escolaId]);
 
   useEffect(() => {
     // Do not query with an old search term while the user is still typing.
@@ -215,7 +215,7 @@ export default function ProfessoresListClient() {
         onQueryChange={(next) => { setQ(next); setPage(1); }}
         label="Pesquisar professores"
         placeholder="Pesquisar por nome, e-mail ou telefone…"
-        activeFilters={Number(Boolean(q.trim())) + Number(days !== "30") + Number(Boolean(cargoFilter))}
+        activeFilters={Number(Boolean(q.trim())) + Number(days !== "0") + Number(cargoFilter !== "professor")}
         onClearFilters={() => { setQ(""); setDays("30"); setCargoFilter(""); setPage(1); }}
       >
         <div role="group" aria-label="Filtrar por período" className="flex flex-wrap items-center gap-2">
