@@ -1,3 +1,56 @@
+-- One scale rule for both preview and canonical writer; no assessment rows rewritten.
+CREATE FUNCTION internal.curriculum_assessment_scale_v1(p_snapshot jsonb,p_class integer)
+RETURNS integer LANGUAGE sql IMMUTABLE SET search_path=''
+AS $scale$ SELECT CASE WHEN p_snapshot->'formula' ? 'raa_106_26_periods'
+ THEN CASE WHEN p_class IN (5,6) THEN 10 WHEN p_class BETWEEN 7 AND 12 THEN 20 END
+ ELSE 20 END $scale$;
+REVOKE ALL ON FUNCTION internal.curriculum_assessment_scale_v1(jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.curriculum_assessment_scale_v1(jsonb,integer) TO klasse_curriculum_writer;
+-- Reconcile both known canonical generator baselines, never replay old candidates.
+DO $owner_fence$ BEGIN
+ IF has_schema_privilege('klasse_curriculum_writer','public','CREATE') THEN RAISE EXCEPTION 'RAA_GENERATOR_OWNER_BASELINE_CHANGED'; END IF;
+END $owner_fence$;
+GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
+DO $scale_reconcile$
+DECLARE d text; before_owner oid; before_acl aclitem[]; before_config text[]; before_security boolean;
+ old_scale text:=$s$CASE WHEN td.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods'
+        THEN CASE WHEN cl.numero IN (5,6) THEN 10 WHEN cl.numero BETWEEN 7 AND 12 THEN 20 END
+        ELSE 20 END AS nota_max$s$;
+ shared_scale text:='internal.curriculum_assessment_scale_v1(td.avaliacao_modelo_snapshot,cl.numero) AS nota_max';
+ old_select text:='SELECT v_school,base.turma_disciplina_id,p.id,base.ano,base.trimestre,k.tipo,k.tipo,1,20';
+ new_select text:='SELECT v_school,base.turma_disciplina_id,p.id,base.ano,base.trimestre,k.tipo,k.tipo,1,base.nota_max';
+ old_base text:='unnest(coalesce(td.periodos_ativos,ARRAY[1,2,3])) AS trimestre';
+ year_join text:='JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo';
+ class_join text:='LEFT JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id';
+ oid_fn regprocedure:='public.curriculo_create_avaliacoes_for_turmas(uuid,uuid,uuid,uuid)'::regprocedure;
+BEGIN
+ SELECT pg_get_functiondef(p.oid),p.proowner,p.proacl,p.proconfig,p.prosecdef INTO STRICT d,before_owner,before_acl,before_config,before_security
+ FROM pg_proc p WHERE p.oid=oid_fn;
+ IF before_owner<>(SELECT oid FROM pg_roles WHERE rolname='klasse_curriculum_writer') OR NOT before_security
+ OR before_config IS DISTINCT FROM ARRAY['search_path=pg_catalog'] OR strpos(d,'internal.raa_general_period_components_v1')=0
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_BASELINE_CHANGED'; END IF;
+ IF strpos(d,old_scale)>0 AND strpos(d,new_select)>0 AND strpos(d,class_join)>0 AND strpos(d,old_select)=0 THEN
+   d:=replace(d,old_scale,shared_scale);
+ ELSIF strpos(d,old_select)>0 AND strpos(d,old_base)>0 AND strpos(d,year_join)>0 AND strpos(d,class_join)=0 AND strpos(d,old_scale)=0 THEN
+   d:=replace(d,old_base,old_base||','||chr(10)||'      '||shared_scale);
+   d:=replace(d,year_join,year_join||chr(10)||'    '||class_join);
+   d:=replace(d,old_select,new_select);
+ ELSE RAISE EXCEPTION 'RAA_GENERATOR_SCALE_BASELINE_CHANGED';
+ END IF;
+ IF (length(d)-length(replace(d,shared_scale,'')))/length(shared_scale)<>1 OR strpos(d,new_select)=0
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_SCALE_PATCH_INVALID'; END IF;
+ EXECUTE d;
+ IF NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=oid_fn AND p.proowner=before_owner
+ AND p.proacl IS NOT DISTINCT FROM before_acl AND p.proconfig IS NOT DISTINCT FROM before_config AND p.prosecdef=before_security)
+ THEN RAISE EXCEPTION 'RAA_GENERATOR_AUTHORITY_CHANGED'; END IF;
+END $scale_reconcile$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
+DO $owner_restore$ BEGIN
+ IF has_schema_privilege('klasse_curriculum_writer','public','CREATE') THEN RAISE EXCEPTION 'RAA_GENERATOR_SCHEMA_ACL_CHANGED'; END IF;
+END $owner_restore$;
+
 -- Candidate: read-only projection of assessments for the exact course/class/version.
 -- Reuse frozen offering contracts and canonical instrument resolvers. No simulated DML.
 -- Keep candidate out of the migration ledger until all legacy and concurrency cases pass.
@@ -94,8 +147,7 @@ BEGIN
  ) old ON true
  ), base AS (
  SELECT o.*,unnest(coalesce(o.active_periods,ARRAY[1,2,3])) AS trimestre,
- CASE WHEN o.snapshot->'formula' ? 'raa_106_26_periods'
- THEN CASE WHEN class_number IN(5,6) THEN 10 WHEN class_number BETWEEN 7 AND 12 THEN 20 END ELSE 20 END AS nota_max
+ internal.curriculum_assessment_scale_v1(o.snapshot,class_number) AS nota_max
  FROM offers o WHERE CASE WHEN o.snapshot IS NOT NULL THEN o.snapshot->>'tipo'='trimestral'
  ELSE internal.raa_offering_assessment_type_v1(p_school,o.matrix_id)='trimestral' END
  ), missing AS (
