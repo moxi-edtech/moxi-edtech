@@ -271,7 +271,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           cache: "no-store",
           body: JSON.stringify({
             messageType: "finance_charge",
-            ano_letivo_id: anoLetivoId,
+            ano_letivo_id: anoLetivoId || undefined,
             title: "Aviso de propina",
             body: `Prezado(a) encarregado(a), lembramos que existe uma propina em atraso de ${item.nome_aluno}, no valor de ${currency.format(Number(item.valor_em_atraso))}. Agradecemos a regularização.`,
             filters: { alunoIds: [item.aluno_id] },
@@ -598,6 +598,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             setPaymentFlow(null);
           }}
           escolaId={schoolId ?? escolaId}
+          anoLetivoId={anoLetivoId}
           aluno={{
             id: paymentFlow.aluno.aluno_id,
             nome: paymentFlow.aluno.nome_aluno,
