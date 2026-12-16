@@ -965,3 +965,67 @@ test("printed quarterly legacy titles do not repeat the academic header or brows
  const differentTerm=provaHtml({...proof,titulo:"Prova de Língua Portuguesa – II Trimestre"},"Curtume");
  assert.match(differentTerm,/<p class="subtitle">/,"do not silently suppress mismatched academic metadata");
 });
+
+
+const {collectPrintRecipients,PROVA_BATCH,MAX_PROVA_PRINT_ALL}=require("../../src/lib/provas/distribution.ts");
+const rosterSnapshot="a".repeat(32);
+function syntheticRoster(total){
+ return Array.from({length:total},(_,i)=>({
+  matricula_id:"b0000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),
+  turma_id:"80000000-0000-4000-8000-"+String(Math.floor(i/70)+1).padStart(12,"0"),
+  turma:"Turma "+Math.floor(i/70),letra:"A",curso:"Ensino Geral",turno:"M",sala:"12",
+  nome:"Aluno "+(i+1),numero_processo:String(i+1),numero_chamada:i%70+1
+ }));
+}
+function mockPage(roster,offset,limit){
+ return {error:null,data:{items:roster.slice(offset,offset+limit),total:roster.length,offset,limit,snapshot:rosterSnapshot}};
+}
+const allOptions={offset:0,limit:PROVA_BATCH,snapshot:rosterSnapshot,all:true};
+for(const total of [1,40,41,70,100,700]){
+ test("complete nominal print collects "+total+" recipients in bounded pages without omissions",async()=>{
+  const roster=syntheticRoster(total),calls=[];
+  const result=await collectPrintRecipients(async(offset,limit)=>{
+   calls.push([offset,limit]);return mockPage(roster,offset,limit);
+  },allOptions);
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.recipients,roster);
+  assert.deepEqual(calls,Array.from({length:Math.ceil(total/40)},(_,i)=>[i*40,40]));
+  const html=provaHtml(base,"Curtume",{recipients:result.recipients,nonce:"synthetic"});
+  assert.equal((html.match(/<article class="paper/g)||[]).length,total);
+  assert.match(html,new RegExp(">"+roster.at(-1).nome+"<"));
+ });
+}
+test("nominal print preserves manual pagination",async()=>{
+ const roster=syntheticRoster(70);
+ const result=await collectPrintRecipients(async(offset,limit)=>mockPage(roster,offset,limit),{...allOptions,all:false,offset:40});
+ assert.deepEqual(result,{ok:true,recipients:roster.slice(40)});
+});
+test("complete nominal print rejects changed membership, truncated pages and duplicate recipients",async()=>{
+ const roster=syntheticRoster(70);
+ for(const change of [
+  p=>({...p,snapshot:"b".repeat(32)}),
+  p=>({...p,total:71}),
+  p=>({...p,items:p.items.slice(1)}),
+  p=>({...p,items:[roster[0],...p.items.slice(1)]}),
+  p=>({...p,offset:0}),
+  p=>({...p,limit:20})
+ ]){
+  const result=await collectPrintRecipients(async(offset,limit)=>{
+   const page=mockPage(roster,offset,limit);
+   return offset?{...page,data:change(page.data)}:page;
+  },allOptions);
+  assert.equal(result.ok,false);
+  assert.equal("recipients" in result,false);
+ }
+});
+test("complete nominal print fails closed on later authorization error and respects document budget",async()=>{
+ const roster=syntheticRoster(70);
+ const rejected=await collectPrintRecipients(async(offset,limit)=>offset?{data:null,error:{code:"42501"}}:mockPage(roster,offset,limit),allOptions);
+ assert.equal(rejected.status,403);
+ assert.equal("recipients" in rejected,false);
+ let calls=0;
+ const oversized=syntheticRoster(MAX_PROVA_PRINT_ALL+1);
+ const bounded=await collectPrintRecipients(async(offset,limit)=>{calls++;return mockPage(oversized,offset,limit);},allOptions);
+ assert.equal(bounded.status,413);
+ assert.equal(calls,1);
+});
