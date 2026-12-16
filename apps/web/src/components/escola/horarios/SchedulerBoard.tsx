@@ -56,7 +56,8 @@ type SchedulerBoardProps = {
   salas?: Array<{ id: string; nome: string }>;
   professores?: Array<{ id: string; nome: string }>;
   onAssignProfessor?: (aula: SchedulerAula, professorUserId: string) => Promise<boolean | void> | boolean | void;
-  onRequestProfessor?: (aula: SchedulerAula) => void;
+  onRequestProfessor?: (aula: SchedulerAula, slotKey: string) => void;
+  teacherPicker?: {slotKey:string; content:React.ReactNode} | null;
   turmaSala?: string | null;
   onRequestTurmaSala?: () => void;
   onAssignTurmaSala?: (salaId: string) => Promise<boolean | void> | boolean | void;
@@ -124,6 +125,7 @@ export function SchedulerBoard({
   professores,
   onAssignProfessor,
   onRequestProfessor,
+  teacherPicker,
   turmaSala,
   onAssignTurmaSala,
   onRequestTurmaSala,
@@ -162,7 +164,8 @@ export function SchedulerBoard({
   const dayMode = layout === "day" || (layout === "auto" && compact);
   const activeDay = diasSemana.includes(selectedDay) ? selectedDay : (diasSemana[0] ?? "Segunda");
   const [assigningProfessor, setAssigningProfessor] = useState<SchedulerAula | null>(null);
-  const requestProfessor=(aula:SchedulerAula)=>{if(busy)return;if(onRequestProfessor)onRequestProfessor(aula);else if(onAssignProfessor)setAssigningProfessor(aula);};
+  const assignmentOpen=Boolean(teacherPicker);
+  const requestProfessor=(aula:SchedulerAula,slotKey:string)=>{if(busy||assignmentOpen)return;setSelectedDay(slotKey.split('-')[0]);if(onRequestProfessor)onRequestProfessor(aula,slotKey);else if(onAssignProfessor)setAssigningProfessor(aula);};
   const [assigningTurmaSala, setAssigningTurmaSala] = useState(false);
   const currentGrid = controlledGrid ?? grid;
 
@@ -205,9 +208,9 @@ export function SchedulerBoard({
   }, [onGridChange]);
 
   const handleSelectSlot = useCallback((slotKey: string, disciplinaId: string | null) => {
-    if (busy || !slotLookup?.[slotKey] || (disciplinaId && !aulaById.has(disciplinaId))) return;
+    if (busy || assignmentOpen || !slotLookup?.[slotKey] || (disciplinaId && !aulaById.has(disciplinaId))) return;
     updateGrid({ ...currentGrid, [slotKey]: disciplinaId });
-  }, [aulaById, busy, currentGrid, slotLookup, updateGrid]);
+  }, [aulaById, busy, assignmentOpen, currentGrid, slotLookup, updateGrid]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
@@ -217,7 +220,7 @@ export function SchedulerBoard({
     const baseId = active.data.current?.baseId as string | undefined;
     const source = active.data.current?.sourceSlot as string | undefined;
     // A cancelled drop must never remove an existing lesson.
-    if (busy || !target || !baseId || !aulaById.has(baseId) || source === target) return;
+    if (busy || assignmentOpen || !target || !baseId || !aulaById.has(baseId) || source === target) return;
     if (target !== "trash" && !slotLookup?.[target]) return;
     if (source && !slotLookup?.[source]) return;
     const next = { ...currentGrid };
@@ -229,7 +232,7 @@ export function SchedulerBoard({
       next[target] = baseId;
     }
     updateGrid(next);
-  }, [aulaById, busy, currentGrid, slotLookup, updateGrid]);
+  }, [aulaById, busy, assignmentOpen, currentGrid, slotLookup, updateGrid]);
 
   const getAulaById = useCallback((id: string) => aulaById.get(id), [aulaById]);
 
@@ -264,8 +267,8 @@ export function SchedulerBoard({
     <div ref={boardRef} className="min-w-0 w-full space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div role="group" aria-label="Visualização do horário" className="inline-flex gap-1 rounded-xl border border-border bg-muted/40 p-1">
-        <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
-        <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
+        <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
+        <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
       </div>
       <p className="text-xs text-muted-foreground">{effectiveTurmaSala ? "Sala · " + effectiveTurmaSala : "Sala opcional"}</p>
     </div>
@@ -274,7 +277,7 @@ export function SchedulerBoard({
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
           <StatusAlerts conflictCount={conflictCount} shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala||onRequestTurmaSala)} onSetAssigningTurmaSala={()=>{if(!busy){if(onRequestTurmaSala)onRequestTurmaSala();else setAssigningTurmaSala(true);}}}/>
           <div role="group" aria-label="Dia da semana" className="flex flex-wrap gap-1">
-            {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 flex-1 basis-10 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
+            {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} disabled={assignmentOpen} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 flex-1 basis-10 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
           </div>
           <h3 className="font-semibold text-foreground">{activeDay}</h3>
           {quadroUnavailable ? <p role="alert" className="text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <div className="space-y-2" role="status"><p className="text-sm text-muted-foreground">A carregar horário…</p>{!disciplinasLoading && estoque.length>0 && <ul className="divide-y divide-border rounded-xl border border-border">{estoque.map(aula=><li key={aula.id} className="px-3 py-2 text-sm">{aula.disciplina}</li>)}</ul>}</div> : <div className="space-y-2">
@@ -285,8 +288,9 @@ export function SchedulerBoard({
               if(tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
               return <div key={tempo.id} className={"min-w-0 rounded-xl border p-3 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
-                {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
-                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" onClick={()=>requestProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
+                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {teacherPicker?.slotKey===key&&teacherPicker.content}
                 {conflictReasons?.[key]?.length?<p className="mt-2 text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>:null}
               </div>;
             })}
@@ -336,7 +340,8 @@ export function SchedulerBoard({
                 onSelectSlot={handleSelectSlot}
                 editingSlot={editingSlot}
                 setEditingSlot={setEditingSlot}
-                onAssignProfessor={busy ? undefined : (onRequestProfessor??onAssignProfessor)}
+                onAssignProfessor={busy||assignmentOpen ? undefined : (onRequestProfessor??onAssignProfessor)}
+                teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
                 setAssigningProfessor={requestProfessor}
                 effectiveTurmaSala={effectiveTurmaSala}
                 salas={salas}
@@ -442,6 +447,7 @@ const GridRow = React.memo(({
   setEditingSlot,
   onAssignProfessor,
   setAssigningProfessor,
+  teacherPicker, assignmentOpen,
   effectiveTurmaSala,
   salas,
 }: any) => {
@@ -490,6 +496,7 @@ const GridRow = React.memo(({
             setEditingSlot={setEditingSlot}
             onAssignProfessor={onAssignProfessor}
             setAssigningProfessor={setAssigningProfessor}
+            teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
             effectiveTurmaSala={effectiveTurmaSala}
             salas={salas}
           />
@@ -516,6 +523,7 @@ const GridCell = React.memo(({
   setEditingSlot,
   onAssignProfessor,
   setAssigningProfessor,
+  teacherPicker, assignmentOpen,
   effectiveTurmaSala,
   salas
 }: any) => {
@@ -534,12 +542,13 @@ const GridCell = React.memo(({
             conflictReason={conflictReason}
             horarioDia={showTime ? horarioDia : undefined}
             onAssignProfessor={onAssignProfessor}
-            setAssigningProfessor={setAssigningProfessor}
+            setAssigningProfessor={(subject:SchedulerAula)=>setAssigningProfessor(subject,slotId)}
           />
         </DraggableGridItem>
       ) : null}
       {hasConflict && conflictReason?.length ? <p className="px-1 text-xs text-destructive break-words">{conflictReason.join(" · ")}</p> : null}
-      {editingSlot === slotId ? <select
+      {teacherPicker?.slotKey===slotId&&teacherPicker.content}
+      {editingSlot === slotId && !assignmentOpen ? <select
         autoFocus
         onBlur={() => setEditingSlot(null)}
         onKeyDown={(event) => { if (event.key === "Escape") setEditingSlot(null); }}
@@ -550,7 +559,7 @@ const GridCell = React.memo(({
       >
         <option value="">Tempo livre</option>
         {(aulas as SchedulerAula[]).map((item) => <option key={item.id} value={item.id}>{item.disciplina}</option>)}
-      </select> : <button type="button" onClick={()=>setEditingSlot(slotId)} aria-label={`${aula ? "Editar" : "Adicionar"} disciplina: ${dia}, ${horarioDia}`} className={aula ? "mt-0.5 inline-flex items-center justify-end gap-1 self-end rounded-xl px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" : "flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-xs text-muted-foreground hover:border-klasse-gold hover:text-foreground"}>{aula?<Pencil size={14}/>:<Plus size={14}/>} {aula?"Editar":"Adicionar"}</button>}
+      </select> : <button type="button" disabled={assignmentOpen} onClick={()=>setEditingSlot(slotId)} aria-label={`${aula ? "Editar" : "Adicionar"} disciplina: ${dia}, ${horarioDia}`} className={aula ? "mt-0.5 inline-flex items-center justify-end gap-1 self-end rounded-xl px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" : "flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-xs text-muted-foreground hover:border-klasse-gold hover:text-foreground"}>{aula?<Pencil size={14}/>:<Plus size={14}/>} {aula?"Editar":"Adicionar"}</button>}
     </DroppableSlot>
   );
 });

@@ -120,7 +120,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const recoveryLock=useRef(false);
   const [pending,setPending]=useState<TimetablePending[]>([]);
   const [generationIssue,setGenerationIssue]=useState<{code?:string;message:string}|null>(null);
-  const [teacherResolution,setTeacherResolution]=useState<{id:string}|null>(null);
+  const [teacherResolution,setTeacherResolution]=useState<{id:string;slotKey?:string}|null>(null);
   const [roomResolution,setRoomResolution]=useState(false);
   const [shiftResolution,setShiftResolution]=useState(false);
   const [loadResolution,setLoadResolution]=useState<string|null>(null);
@@ -1266,11 +1266,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     void handleAutoCompletar();
   },[versionScope,turmaRefreshToken,versionReady,isLoading,autoConfiguring,autoScheduling,recovering,versionError,turmaError]);
 
-  const requestTeacherAssignment=(subjectId:string)=>{
+  const requestTeacherAssignment=(subjectId:string,slotKey?:string)=>{
     if(!revisionMode||quickOpen||!persistence.ready||!yearId||!versionReady||recovering||saving||publishing||validating||autoScheduling)return;
     const matrix=subjectId?aulas.find(a=>a.id===subjectId)?.cursoMatrizId:null;
     if(subjectId&&!matrix){error("Disciplina sem vínculo curricular. Reveja o currículo.");return;}
-    setTeacherResolution({id:matrix??""});
+    setTeacherResolution({id:matrix??"",slotKey});
   };
 
   const handleAssignTurmaSala = async (salaId: string, confirmedRoom?:{id:string;nome:string}) => {
@@ -1510,7 +1510,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const openQuickRoom=async()=>{if(await canOpenQuick())setRoomResolution(true);};
   const openQuickShift=async()=>{if(turnoId&&await canOpenQuick())setShiftResolution(true);};
   const openQuickLoad=async(id:string)=>{if(!await canOpenQuick())return;const matrix=aulas.find(a=>a.id===id)?.cursoMatrizId;if(matrix&&yearId&&revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&selectedTurma?.curso_id&&selectedTurma.classe_id)setLoadResolution(matrix);else{document.getElementById("horario-curriculum-references")?.setAttribute("open","");document.getElementById("horario-curriculum-references")?.scrollIntoView({block:"nearest"});}};
-  const editorBody=turmaId?<>{/* Shared timetable body; no second main dialog in Sistema. */}
+  const teacherPicker=teacherResolution&&turmaId&&yearId&&<TeacherAssignmentQuickPicker key={versionScope+":"+teacherResolution.id} schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId} matrixId={teacherResolution.id||undefined} canAssign={true} canReplace={true} onClose={()=>setTeacherResolution(null)} onSaved={()=>{setTeacherResolution(null);void recoverRevision();}} onResolveEligibility={revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&turnoId?matrix=>{setTeacherResolution(null);setEligibilityResolution(matrix);}:undefined}/>;
+   const editorBody=turmaId?<>{/* Shared timetable body; no second main dialog in Sistema. */}
           <div className="shrink-0 border-b border-border px-3 py-2 text-left sm:px-5 sm:py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1 basis-full sm:basis-0">
@@ -1534,7 +1535,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         onCurriculum={openQuickLoad}
         onSetup={!inlineContext&&turnoId?openQuickShift:openSetup} onRoom={!inlineContext?openQuickRoom:undefined} onRegenerate={()=>void handleAutoCompletar()} onRefresh={()=>{if(revisionMode&&revisionSnapshot&&persistence.ready)void recoverRevision();else if(!autoDraftDirty&&!persistence.recovery)refreshTurmaData();}} onReview={()=>document.getElementById("montador-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
 
-      {teacherResolution&&turmaId&&yearId&&<TeacherAssignmentQuickPicker key={versionScope+":"+teacherResolution.id} schoolId={escolaId} yearId={yearId} turmaId={turmaId} matrixId={teacherResolution.id||undefined} canAssign={true} canReplace={true} onClose={()=>setTeacherResolution(null)} onSaved={()=>{setTeacherResolution(null);void recoverRevision();}} onResolveEligibility={revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&turnoId?matrix=>{setTeacherResolution(null);setEligibilityResolution(matrix);}:undefined}/>}
+       {!teacherResolution?.slotKey&&teacherPicker}
       {eligibilityResolution&&revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&turmaId&&yearId&&turnoId&&<TeacherEligibilityQuickEditor key={eligibilityResolution} schoolId={revisionSnapshot.school_id} actorId={revisionSnapshot.actor_id} yearId={yearId} turmaId={turmaId} matrixId={eligibilityResolution} subject={aulas.find(a=>a.cursoMatrizId===eligibilityResolution)?.disciplina??"Disciplina"} turno={turnoId==="matinal"?"Manhã":turnoId==="tarde"?"Tarde":"Noite"} onBusyChange={setQuickBusy} onClose={()=>setEligibilityResolution(null)} onSaved={()=>{const id=eligibilityResolution;setEligibilityResolution(null);setTeacherResolution({id});}}/>}
       {roomResolution&&<RoomQuickEditor schoolId={revisionSnapshot?.school_id??escolaId} rooms={salas} initialRoom={salas.find(s=>s.nome===selectedTurma?.sala)?.id} canCreate onBusyChange={setQuickBusy} onCreated={()=>{}} onClose={()=>{setRoomResolution(false);refreshBaseData();}} onAssign={async room=>{const ok=await handleAssignTurmaSala(room.id,room);if(ok){setRoomResolution(false);setGenerationIssue(null);refreshBaseData();}return ok;}}/>}
       {shiftResolution&&turnoId&&<ShiftSlotsQuickEditor schoolId={revisionSnapshot?.school_id??escolaId} turno={turnoId} slots={rawSlots} onBusyChange={setQuickBusy} onClose={()=>setShiftResolution(false)} onSaved={()=>{setShiftResolution(false);setGenerationIssue(null);refreshBaseData();refreshTurmaData();}}/>}
@@ -1602,7 +1603,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             conflictSlots={conflictSlots}
             conflictReasons={conflictReasons}
             salas={salas}
-            onRequestProfessor={inlineContext||!persistence.ready||quickOpen?undefined:aula=>requestTeacherAssignment(aula.id)}
+            onRequestProfessor={inlineContext||!persistence.ready||quickOpen?undefined:(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey)}
+             teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null}
             turmaSala={selectedTurma?.sala ?? null}
             onRequestTurmaSala={inlineContext||quickOpen ? undefined : ()=>void openQuickRoom()}
             onAutoCompletar={handleAutoCompletar}
@@ -1611,7 +1613,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             canPublicar={canPublicar}
             publishDisabledReason={filledSlots === 0 ? "Adicione pelo menos uma aula." : "Aguarde os dados ou verifique a ligação."}
             publishing={publishing}
-            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versionReady || (revisionMode&&!persistence.ready) || !totalSlots || saving || publishing || validating || autoScheduling || recovering || quickOpen}
+            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versionReady || (revisionMode&&!persistence.ready) || !totalSlots || saving || publishing || validating || autoScheduling || recovering || (quickOpen&&!teacherResolution?.slotKey)}
           /></div>
           </>
         )}
