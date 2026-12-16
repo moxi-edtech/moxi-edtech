@@ -230,6 +230,8 @@ export function PautaRapidaModal({
 
   useEffect(() => {
     setPautaError(null);
+    setPautaInitial([]);
+    setLoadingPauta(false);
     if (!academicYearId || !turmaId || !disciplinaId || !periodoNumero || !selectedTurmaDisciplinaId) {
       setPautaInitial([]);
       setPautaPesoPorTipo(null);
@@ -595,7 +597,9 @@ export function PautaRapidaModal({
         <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           {focusAlunoId && turmaId && disciplinaId
             ? "O aluno não aparece na pauta desta turma para a disciplina e período selecionados."
-            : "Selecione turma, disciplina e período para visualizar a pauta."}
+            : turmaId && disciplinaId && periodoNumero && !pautaError
+              ? "Nenhum aluno com matrícula elegível nesta turma e ano lectivo."
+              : pautaError ? "Não foi possível carregar os alunos." : "Selecione turma, disciplina e período para visualizar a pauta."}
         </div>
       ) : (
         <div className="space-y-3">
