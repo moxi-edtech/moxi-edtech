@@ -1,6 +1,8 @@
 -- Candidate: read-only projection of assessments for the exact course/class/version.
 -- Reuse frozen offering contracts and canonical instrument resolvers. No simulated DML.
 -- Keep candidate out of the migration ledger until all legacy and concurrency cases pass.
+GRANT CREATE ON SCHEMA internal, public TO klasse_curriculum_writer;
+SET LOCAL ROLE klasse_curriculum_writer;
 CREATE OR REPLACE FUNCTION internal.curriculum_assessment_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $fn$
@@ -131,9 +133,6 @@ BEGIN
  'assessments_created',jsonb_array_length(impact),'items',impact,
  'digest',md5(jsonb_build_array(p_school,p_course,p_year,p_version,p_class,targets,matrix_digest,scope_digest,offering_digest,period_digest,impact)::text));
 END $fn$;
-GRANT CREATE ON SCHEMA internal TO klasse_curriculum_writer;
-ALTER FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) OWNER TO klasse_curriculum_writer;
-REVOKE CREATE ON SCHEMA internal FROM klasse_curriculum_writer;
 REVOKE ALL ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 -- Narrow authorized preview exposed to PostgREST.
 CREATE OR REPLACE FUNCTION public.curriculo_publication_impact_v1(p_school uuid,p_course uuid,p_year uuid,p_version integer,p_class uuid)
@@ -188,10 +187,6 @@ BEGIN
  RETURN QUERY SELECT result.ok,result.message,result.published_curriculo_id,result.previous_published_curriculo_id,result.pendencias,result.pendencias_count,result.sync_summary;
 END $function$;
 
-GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
-ALTER FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) OWNER TO klasse_curriculum_writer;
-ALTER FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) OWNER TO klasse_curriculum_writer;
-REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
 REVOKE ALL ON FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_publication_impact_v1(uuid,uuid,uuid,integer,uuid) TO authenticated;
@@ -200,6 +195,8 @@ GRANT EXECUTE ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,in
 -- Generic direct publication retired for browser roles; preserve the owner
 -- and privileged service contracts. Separate atomic edit/batch contracts need review.
 REVOKE EXECUTE ON FUNCTION public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA internal, public FROM klasse_curriculum_writer;
 REVOKE EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated;
 REVOKE EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated;
 REVOKE EXECUTE ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated;
