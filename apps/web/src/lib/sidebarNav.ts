@@ -313,6 +313,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { section: "Académico", href: "/escola/[escolaId]/secretaria/calendario", label: "Calendário", icon: "CalendarDays" },
+    { section: "Financeiro", href: "/escola/[escolaId]/secretaria/propinas", label: "Propinas", icon: "Wallet" },
     { section: "Financeiro", href: "/escola/[escolaId]/secretaria/recebimentos", label: "Recebimentos", icon: "Wallet" },
     { section: "Financeiro", href: "/escola/[escolaId]/secretaria/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
     { section: "Documentação", href: "/escola/[escolaId]/secretaria/documentos-oficiais", label: "Documentos Oficiais", icon: "FileText" },
