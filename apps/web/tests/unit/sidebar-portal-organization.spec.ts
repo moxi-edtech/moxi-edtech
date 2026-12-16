@@ -84,3 +84,29 @@ test("finance retains reconciliation and only intentional cross-portal access", 
   const external = entries.filter(item => !item.href.startsWith("/escola/[escolaId]/financeiro"));
   assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
 });
+
+test("secretaria overview links directly to the shared financial workspaces", () => {
+  const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const dashboard = src("app/secretaria/(portal-secretaria)/Dashboard.tsx");
+  const overview = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-resumo-title"'), dashboard.indexOf('aria-labelledby="secretaria-atendimento-title"'));
+  const quickActions = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-acoes-title"'), dashboard.indexOf('aria-labelledby="secretaria-gestao-title"'));
+  assert.match(overview, /label="Propinas em atraso"[\s\S]*?value=\{counts\?\.propinasEmAtraso\}[\s\S]*?buildFinancialWorkspaceHref\(escolaParam, "cobrancas", "\/secretaria", counts\?\.anoLetivoId\)/);
+  assert.match(overview, /label="Radar de cobranças"[\s\S]*?buildFinancialWorkspaceHref\(escolaParam, "radar", "\/secretaria", counts\?\.anoLetivoId\)/);
+  assert.doesNotMatch(dashboard, /key: "pendencias"|<OperacoesPainelHub\b/);
+  assert.doesNotMatch(quickActions, /label="Propinas (pendentes|em atraso)"/);
+  assert.match(quickActions, /label="Pagar propina"[\s\S]*?onClick=\{\(\) => setBalcaoModal\("cobranca"\)\}/);
+  const root = "app/escola/[id]/(portal)/secretaria/(portal-secretaria)/";
+  assert.match(src(root + "propinas/page.tsx"), /<CarteiraCobrancasClient[\s\S]*?schoolId=\{escolaId\} readOnly=\{scope.status !== "ACTIVE"\}/);
+  assert.match(src(root + "radar/page.tsx"), /<SistemaCobrancas key=\{escolaId \+ ":" \+ scope.id\}/);
+  assert.match(src(root + "turmas-alunos/page.tsx"), /<TurmasAlunosPage key=\{escolaId \+ ":" \+ scope.id\}/);
+  assert.match(src("lib/secretaria/require-financial-read.ts"), /requireRoleInSchool\(/);
+  const radar = src("app/escola/[id]/(portal)/financeiro/radar/page.tsx");
+  assert.match(radar, /disableActions=\{writeBlockedByAcademicYear\}/);
+  assert.match(radar, /schoolId=\{escolaId\}/);
+  assert.match(src("app/api/financeiro/radar/actions/route.ts"), /operation: "WRITE"/);
+  assert.match(src("app/api/financeiro/radar/actions/route.ts"), /requireRoleInSchool\(/);
+  const count = src("lib/secretaria/dashboard-tuition-count.ts");
+  assert.match(count, /count: "exact", head: true/);
+  assert.match(count, /\.eq\("escola_id", escolaId\)[\s\S]*?\.eq\("ano_letivo", ano\)[\s\S]*?\.eq\("status_financeiro", "atrasado"\)/);
+  assert.match(src("app/api/secretaria/dashboard/summary/route.ts"), /getSecretariaOverdueCount\(supabase, escolaId, anoLetivo\)/);
+});

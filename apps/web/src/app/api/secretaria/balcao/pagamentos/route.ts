@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escola_id"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
@@ -113,6 +113,7 @@ export async function POST(request: Request) {
       roles: [
         "secretaria",
         "secretaria_financeiro",
+      "financeiro",
         "admin_financeiro",
         "admin",
         "admin_escola",
@@ -225,6 +226,7 @@ export async function POST(request: Request) {
     try {
       academicContext = await resolveAcademicYearContext(supabase as any, {
         userId: user.id,
+      requestedEscolaId: escolaId,
         requestedAcademicYearId: payload.ano_letivo_id,
         operation: isDocumentoIndividual ? "READ" : "WRITE",
       });

@@ -8,6 +8,8 @@ import {
   FileWarning,
   Megaphone,
   Banknote,
+  Wallet,
+  BarChart3,
   CalendarX,
   CalendarCheck,
   FileEdit,
@@ -28,14 +30,13 @@ import useSWR from "swr";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
+import { buildPortalHref, buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { BuscaBalcaoRapido } from "@/components/secretaria/BuscaBalcaoRapido";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { DashboardHeader, NoticePanel } from "@/components/dashboard";
 import type { NoticeItemData } from "@/components/dashboard/NoticePanel";
-import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
 import {
   OperationalMetricCard,
   OperationalMetricSkeleton,
@@ -465,15 +466,6 @@ export function Dashboard({
       href: buildPortalHref(escolaParam, "/secretaria/turmas"),
       action: "Consultar turmas",
     },
-    {
-      key: "pendencias",
-      label: "Pendências",
-      value: recentes?.pendencias ?? counts?.pendencias,
-      icon: FileText,
-      description: "Matrículas e importações que precisam de validação.",
-      href: buildPortalHref(escolaParam, "/secretaria/alertas"),
-      action: "Tratar pendências",
-    },
   ];
   const selectedMetric = metrics.find((metric) => metric.key === metricKey);
 
@@ -602,14 +594,31 @@ export function Dashboard({
               value={metric.value}
               icon={metric.icon}
               description={metric.description}
-              needsAttention={
-                metric.key === "pendencias" && (metric.value ?? 0) > 0
-              }
               onClick={() => setMetricKey(metric.key)}
               dialogOpen={metricKey === metric.key}
             />
           ))}
-          {escolaId && <OperacoesPainelHub escolaId={escolaId} onlyReopen inlineReopen key={escolaId} />}
+          {escolaId && (
+            <>
+              <OperationalMetricCard
+                label="Propinas em atraso"
+                value={counts?.propinasEmAtraso}
+                icon={Wallet}
+                description="Alunos com saldo vencido no ano lectivo"
+                needsAttention={(counts?.propinasEmAtraso ?? 0) > 0}
+                href={buildFinancialWorkspaceHref(escolaParam, "cobrancas", "/secretaria", counts?.anoLetivoId)}
+                prefetch={false}
+              />
+              <OperationalMetricCard
+                label="Radar de cobranças"
+                value="Consultar"
+                icon={BarChart3}
+                description="Consultar o radar de inadimplência"
+                href={buildFinancialWorkspaceHref(escolaParam, "radar", "/secretaria", counts?.anoLetivoId)}
+                prefetch={false}
+              />
+            </>
+          )}
           {escolaId && !currentProductivity ? (
             <>
               <div role="status" aria-label="A carregar fichas incompletas e avisos" aria-busy="true">

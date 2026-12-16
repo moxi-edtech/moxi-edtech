@@ -49,6 +49,7 @@ export async function GET(req: Request) {
     const context = await resolveAcademicYearContext(s as any, {
       userId: user.id,
       requestedAcademicYearId,
+      requestedEscolaId: searchParams.get("escola_id"),
       operation: "READ",
     });
     const { escolaId } = context;
