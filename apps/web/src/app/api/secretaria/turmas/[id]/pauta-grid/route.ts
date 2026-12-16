@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
-import { authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
+import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
+import { readK12SchoolAuthority } from '@/lib/auth/k12-school-authority'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import {
   buildComponentesAtivos,
@@ -53,10 +54,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     // Academic staff may read the selected student's pauta without the
     // unrelated permission to manage the school's classes.
-    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) &&
-      await authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id)
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
-    if (!authz.allowed && !canPreviewPending) {
+    const membership = await readK12SchoolAuthority(supabase as any, user.id, escolaId)
+    const [canWriteAcademic, canWritePending, authz] = await Promise.all([
+      authorizeBalcaoAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeTurmasManage(supabase as any, escolaId, user.id),
+    ])
+    const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
+    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
+    if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
       return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
     }
 

@@ -9,7 +9,7 @@ import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDra
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, usePathname } from "next/navigation"
 import {
   UserPlusIcon,
   UsersIcon,
@@ -168,16 +168,17 @@ function CredentialsBanner({ creds, onCopy, onPrint, onDismiss }: {
 export default function ProfessoresPage() {
   const p = useParams() as Record<string, string | string[] | undefined>
   const escolaId = Array.isArray(p.id) ? p.id[0] : (p.id ?? "")
-  return <ProfessoresWorkspace key={escolaId} escolaId={escolaId} />
+  const pathname = usePathname()
+  return <ProfessoresWorkspace key={escolaId} escolaId={escolaId} secretaria={pathname?.includes("/secretaria/") ?? false} />
 }
 
-function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
+function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secretaria: boolean }) {
   const router = useRouter()
   const bootstrapEpoch = useRef(0)
   useEffect(() => () => { ++bootstrapEpoch.current }, [])
 
   // ── Core state ──────────────────────────────────────────────────────────────
-  const [tab,       setTab]       = useState<Tab>("adicionar")
+  const [tab,       setTab]       = useState<Tab>("gerenciar")
   const [loading,   setLoading]   = useState(true)
   const [toast,     setToast]     = useState<ToastState>(null)
   const [professores, setProfessores] = useState<Professor[]>([])
@@ -693,6 +694,12 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
     setEditOpen(true)
   }, [])
 
+  // Consume a requested tab once, including when there are no teachers yet.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const requestedTab = url.searchParams.get("tab")
+    if (requestedTab === "adicionar" || requestedTab === "gerenciar" || (requestedTab === "atribuir" && !secretaria)) setTab(requestedTab)
+  }, [secretaria])
   // Deep link utilizado pela Secretaria: abrir diretamente o professor.
   useEffect(() => {
     if (!professores.length || typeof window === "undefined") return
@@ -865,7 +872,7 @@ function ProfessoresWorkspace({ escolaId }: { escolaId: string }) {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="${PORTAL_PAGE_INSET} space-y-8">
+    <div className={`${PORTAL_PAGE_INSET} space-y-8`}>
 
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-4">

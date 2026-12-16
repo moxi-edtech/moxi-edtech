@@ -288,6 +288,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/secretaria/classes", label: "Classes" },
       ],
     },
+    { section: "Gestão escolar", href: "/escola/[escolaId]/secretaria/professores", label: "Professores", icon: "UserCheck" },
     { section: "Gestão escolar", href: "/escola/[escolaId]/secretaria/acesso", label: "Acesso ao Portal", icon: "KeyRound" },
     {
       section: "Académico",

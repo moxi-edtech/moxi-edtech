@@ -57,13 +57,13 @@ export async function GET(req: Request) {
       await listAllAlunos(supabase, escolaId, filters, {
         includeFinanceiro: true,
         includeResumo: true,
-        academicYearId: filters.ano ? undefined : context.anoLetivoId,
+        academicYearId: context.anoLetivoId,
       })
     );
     phase = "pdf-context";
     const pdfContext = format === "pdf"
       ? await loadAlunosPdfInstitutionalContext(supabase, escolaId, filters, {
-          academicYearId: filters.ano ? undefined : context.anoLetivoId,
+          academicYearId: context.anoLetivoId,
         })
       : undefined;
     phase = "render";

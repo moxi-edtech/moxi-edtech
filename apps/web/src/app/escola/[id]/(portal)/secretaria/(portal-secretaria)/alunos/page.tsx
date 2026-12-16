@@ -3,6 +3,7 @@ import AuditPageView from "@/components/audit/AuditPageView";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { listAlunos } from "@/lib/services/alunos.service";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
@@ -33,33 +34,28 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     roles: [...K12_ADMIN_SECRETARIA_ROLE_GROUP],
   });
 
+  const anoAtivo = await resolveAcademicYearScope(supabase, { escolaId: resolvedEscolaId });
+
   const { items: initialAlunos, page } = await listAlunos(
     supabase,
     resolvedEscolaId,
     { status: "active", limit: 30 },
     {
       includeFinanceiro: true,
+      academicYearId: anoAtivo.id,
       includeResumo: true,
       includeDocumento: !documentoRoleError,
     }
   );
 
-  const { data: anoAtivo } = await supabase
-    .from("anos_letivos")
-    .select("ano")
-    .eq("escola_id", resolvedEscolaId)
-    .eq("ativo", true)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  let turmasQuery = supabase
+  const turmasQuery = supabase
     .from("turmas")
     .select("id, nome, turma_codigo, ano_letivo, curso_id, classe_id, turno, classes ( nome )")
     .eq("escola_id", resolvedEscolaId)
+    .eq("session_id", anoAtivo.id)
+    .eq("ano_letivo", Number(anoAtivo.ano))
     .order("nome", { ascending: true })
     .limit(200);
-  if (anoAtivo?.ano) turmasQuery = turmasQuery.eq("ano_letivo", Number(anoAtivo.ano));
   const { data: turmasData } = await turmasQuery;
 
   const initialTurmas = (turmasData || []).map((t: any) => ({
@@ -79,6 +75,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="alunos_list" />
       <AlunosListClient
         escolaId={resolvedEscolaId}
+        staffUserScope={user.id}
         initialAlunos={initialAlunos as any}
         initialTurmas={initialTurmas}
       initialAno={anoAtivo?.ano ?? null}
