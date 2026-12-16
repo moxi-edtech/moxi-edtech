@@ -16,10 +16,10 @@ async function authorizeAcademicPreferences({client,userId,requestedEscolaId}: {
   allowedPapels: ReadonlyArray<string>; route: string;
 }) {
   const escolaId = await resolveEscolaIdForUser(client, userId, requestedEscolaId);
-  const allowed = escolaId === requestedEscolaId && (await authorizePedagogicalOperation(
+  const allowed = escolaId && (await authorizePedagogicalOperation(
     client, escolaId, userId, 'academic.settings.manage', PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
   )).allowed;
-  return allowed ? {ok:true as const,escolaId:requestedEscolaId}
+  return allowed ? {ok:true as const,escolaId:escolaId!}
     : {ok:false as const,status:403,error:'Sem permissão',code:'ACADEMIC_PREFERENCES_FORBIDDEN'};
 }
 
@@ -69,9 +69,7 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
   const pickCandidate = (rows: ModeloAvaliacaoRow[]) => {
     const escolaRows = rows.filter((row) => row.escola_id === resolvedEscolaId);
     const globalRows = rows.filter((row) => row.escola_id == null);
-    const candidates = [...escolaRows, ...globalRows, ...rows];
-    const withComponentes = candidates.find((row) => hasComponentes(normalizeComponentes(row.componentes)));
-    return withComponentes ?? candidates[0] ?? null;
+    return escolaRows[0] ?? globalRows[0] ?? null;
   };
 
   let defaultConfigQuery = supabase
@@ -88,12 +86,14 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
   });
 
   const { data, error } = await defaultConfigQuery;
-  const rows = (!error && Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
+  if (error) throw error;
+  const rows = (Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
   const chosen = pickCandidate(rows);
   if (!chosen) return null;
 
   return {
     id: chosen.id,
+    schoolModel: chosen.escola_id === resolvedEscolaId,
     config: normalizeComponentes(chosen.componentes),
   };
 };
@@ -178,9 +178,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
     const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
     const modeloAvaliacao = (config?.modelo_avaliacao as string | null) ?? 'PADRAO_ESCOLA';
-    const avaliacaoConfig = hasComponentes(config?.avaliacao_config)
-      ? config?.avaliacao_config
-      : defaultModel?.config ?? { componentes: [] };
+    const avaliacaoConfig = defaultModel?.schoolModel
+      ? defaultModel.config ?? { componentes: [] }
+      : hasComponentes(config?.avaliacao_config) ? config?.avaliacao_config
+        : defaultModel?.config ?? { componentes: [] };
 
     return withNoStore(NextResponse.json({
       ok: true,
@@ -188,6 +189,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         frequencia_modelo: config?.frequencia_modelo ?? 'POR_AULA',
         frequencia_min_percent: config?.frequencia_min_percent ?? 75,
         modelo_avaliacao: modeloAvaliacao,
+        modelo_avaliacao_id: defaultModel?.schoolModel ? defaultModel.id : null,
         avaliacao_config: avaliacaoConfig,
         has_config: Boolean(config),
         permitir_inscricao_condicional: raaPolicy?.permitir_inscricao_condicional ?? false,
@@ -241,17 +243,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const payload = parseResult.data;
     const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
     const requestedModelRef = payload.modelo_avaliacao?.trim() ?? '';
+    let selectedModelConfig: AvaliacaoConfig | null = null;
     if (isUuid(requestedModelRef)) {
-      const { data: requested, error: requestedError } = await supabase.from('modelos_avaliacao').select('id')
+      const { data: requested, error: requestedError } = await supabase.from('modelos_avaliacao').select('id, componentes')
         .eq('id', requestedModelRef).eq('escola_id', effectiveEscolaId).eq('tipo', 'trimestral').is('curso_id', null).maybeSingle();
       if (requestedError || !requested) return withNoStore(NextResponse.json({ ok: false, error: 'Seleccione um modelo trimestral da escola.' }, { status: 400 }), start);
+      selectedModelConfig = normalizeComponentes(requested.componentes);
     }
+    const {data: stored, error: storedError} = await supabase.from('configuracoes_escola')
+      .select('modelo_avaliacao').eq('escola_id',effectiveEscolaId).maybeSingle();
+    if (storedError) throw storedError;
     const modeloAvaliacao = normalizeModeloAvaliacaoCode(
-      isUuid(requestedModelRef) ? null : requestedModelRef
+      isUuid(requestedModelRef) || !requestedModelRef ? stored?.modelo_avaliacao : requestedModelRef
     );
-    const avaliacaoConfig = hasComponentes(payload.avaliacao_config)
-      ? payload.avaliacao_config
-      : defaultModel?.config ?? { componentes: [] };
+    const avaliacaoConfig = isUuid(requestedModelRef)
+      ? payload.avaliacao_config ?? selectedModelConfig ?? { componentes: [] }
+      : hasComponentes(payload.avaliacao_config) ? payload.avaliacao_config : defaultModel?.config ?? { componentes: [] };
     const { data, error } = await (supabase as any).rpc('klasse_save_academic_preferences_v1', {
       p_escola_id: effectiveEscolaId,
       p_frequencia_modelo: payload.frequencia_modelo,
@@ -272,6 +279,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           : invalid ? 'Reveja o modelo de avaliação e os seus componentes.'
           : 'Não foi possível guardar as regras. Tente novamente.',
       }, { status: denied ? 403 : invalid ? 422 : 500 }), start);
+    }
+    if (isUuid(requestedModelRef) && data.modelo_avaliacao_id !== requestedModelRef) {
+      return withNoStore(NextResponse.json({ok:false,error:'Não foi possível confirmar o modelo seleccionado. Actualize as regras.'},{status:409}),start);
     }
     return withNoStore(NextResponse.json({ ok: true, data }), start);
   } catch (e) {

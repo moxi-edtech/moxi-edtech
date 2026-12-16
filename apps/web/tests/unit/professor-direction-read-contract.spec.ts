@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { directedGradeLabel } from "../../src/lib/academico/experience-presentation";
 const read = (p: string) => readFileSync(new URL("../../src/" + p, import.meta.url), "utf8");
 test("direcção reutiliza roster, não concede acesso a operações de disciplina", () => {
  const route = read("app/api/professor/turmas/[id]/alunos/route.ts");
@@ -37,7 +38,9 @@ test("horário e classificações reaproveitam leitores sem ampliar escritores",
  const ui = read("components/professor/ProfessorStudentGrades.tsx");
  assert.match(ui, /props\.directionSchool \? <DirectedStudentGrades/);
  assert.match(ui, /Último resumo académico calculado/);
- assert.match(ui, /row\.has_missing \? "Em apuramento"/);
+ assert.match(ui, /directedGradeLabel\(row\)/);
+ assert.match(directedGradeLabel({ nota_final: 8, status: null, needs_config: false, has_missing: true }) ?? "", /Em apuramento/);
+ assert.equal(directedGradeLabel({ nota_final: 14, status: null, needs_config: false, has_missing: false }), null);
 });
 
 test("resumo da turma é uma leitura contextual, sem cálculo de notas no cliente", () => {

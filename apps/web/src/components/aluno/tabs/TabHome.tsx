@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
+import { recentGradesAverageLabel } from "@/lib/academico/experience-presentation";
 
 type StatusResponse = { 
     nome: string; 
@@ -101,11 +102,14 @@ export function TabHome() {
     setRefreshing(false);
   };
 
+  // Simple mean of the recent published grades, computed here only as a
+  // provisional indication. The official trimester/final average comes from
+  // the server model and is shown in the grades area, never from this mean.
+  const notasRecentes = useMemo(() => grades.filter(g => typeof g.nota === 'number'), [grades]);
   const mediaNotas = useMemo(() => {
-    const validas = grades.filter(g => typeof g.nota === 'number');
-    if (!validas.length) return null;
-    return Number((validas.reduce((acc, curr) => acc + (curr.nota || 0), 0) / validas.length).toFixed(1));
-  }, [grades]);
+    if (!notasRecentes.length) return null;
+    return Number((notasRecentes.reduce((acc, curr) => acc + (curr.nota || 0), 0) / notasRecentes.length).toFixed(1));
+  }, [notasRecentes]);
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -167,16 +171,16 @@ export function TabHome() {
                     maxValue={20}
                     text={mediaNotas === null ? "—" : String(mediaNotas)}
                     styles={buildStyles({
-                        pathColor: mediaNotas === null ? "#94A3B8" : mediaNotas >= 14 ? "var(--primary)" : mediaNotas >= 10 ? "var(--color-klasse-gold)" : "#E11D48",
+                        pathColor: mediaNotas === null ? "#94A3B8" : "var(--primary)",
                         textColor: "#0F172A",
                         trailColor: "#F1F5F9",
                         textSize: "24px",
                     })}
                 />
             </div>
-            <p className="text-xs font-semibold  text-muted-foreground">Média recente</p>
+            <p className="text-xs font-semibold  text-muted-foreground">Notas recentes</p>
             <p className="mt-2 text-xs text-muted-foreground">
-              {mediaNotas === null ? "Sem notas publicadas" : "Avaliações disponíveis"}
+              {recentGradesAverageLabel(notasRecentes.length)}
             </p>
          </AlunoCard>
 

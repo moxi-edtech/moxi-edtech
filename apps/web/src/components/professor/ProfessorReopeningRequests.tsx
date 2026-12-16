@@ -5,6 +5,7 @@ import { ProfessorSkeletonBone } from "@/components/professor/ProfessorLoadingSk
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Clock3 } from "lucide-react";
 import { reopeningFeedback, type ReopeningDisplayState } from "@/lib/academico/reopening-display";
+import { failureMessage } from "@/lib/academico/experience-presentation";
 
 type Assignment = {
   turma: { id: string; nome: string | null };
@@ -37,6 +38,7 @@ export default function ProfessorReopeningRequests({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/professor/notas/reabertura", { cache: "no-store" });
@@ -46,11 +48,15 @@ export default function ProfessorReopeningRequests({
         setError(true);
         return;
       }
-      if (!res.ok) throw new Error("GET");
+      if (!res.ok) {
+        setErrorMessage(failureMessage(res.status, "Não foi possível actualizar os pedidos. Tentar novamente."));
+        throw new Error("GET");
+      }
       const data = await res.json() as ReopeningResponse;
       if (!data.ok || !Array.isArray(data.items)) throw new Error("DATA");
       setItems(data.items);
       setSessionExpired(false);
+      setErrorMessage(null);
       setError(false);
     } catch {
       setError(true);
@@ -97,8 +103,8 @@ export default function ProfessorReopeningRequests({
           <ProfessorSkeletonBone className="h-3 w-2/5 max-w-40" />
         </div>
       ) : error ? (
-        <button type="button" onClick={() => void load()} className="mt-3 min-h-10 text-left text-sm font-semibold text-klasse-green">
-          {sessionExpired ? "Sessão expirada. Volta a autenticar-te." : "Não foi possível actualizar. Tentar novamente"}
+        <button type="button" onClick={() => void load()} className="mt-3 min-h-11 text-left text-sm font-semibold text-klasse-green">
+          {sessionExpired ? "Sessão expirada. Volta a autenticar-te." : errorMessage ?? "Não foi possível actualizar. Tentar novamente"}
         </button>
       ) : (
         <div className="mt-2 divide-y divide-border" aria-live="polite" aria-relevant="text">
@@ -127,7 +133,7 @@ export default function ProfessorReopeningRequests({
                     </p>
                     <p data-testid="reopening-state" className="mt-0.5 text-xs font-semibold text-klasse-green">{feedback.label}</p>
                   </div>
-                  <Link href={href} className="inline-flex min-h-10 shrink-0 items-center rounded-xl border border-border px-2.5 text-xs font-semibold text-klasse-green hover:bg-muted">
+                  <Link href={href} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border px-2.5 text-xs font-semibold text-klasse-green hover:bg-muted">
                     Abrir pauta <span aria-hidden="true" className="ml-1">›</span>
                   </Link>
                 </div>

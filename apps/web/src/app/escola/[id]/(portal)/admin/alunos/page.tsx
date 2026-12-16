@@ -1,4 +1,5 @@
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { listAlunos } from "@/lib/services/alunos.service";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -24,29 +25,24 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (roleError) return notFound();
 
   // Fetch initial alumnos for SSR
+  const anoAtivo = await resolveAcademicYearScope(s, { escolaId: escolaId });
+
   const { items: initialAlunos, page } = await listAlunos(s, escolaId, { status: 'active', limit: 30 }, {
     includeFinanceiro: true,
+      academicYearId: anoAtivo.id,
     includeResumo: true,
     includeDocumento: true,
   });
 
   // Fetch initial turmas for the filter dropdown
-  const { data: anoAtivo } = await s
-    .from("anos_letivos")
-    .select("ano")
-    .eq("escola_id", escolaId)
-    .eq("ativo", true)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  let turmasQuery = s
+  const turmasQuery = s
     .from("turmas")
     .select("id, nome, turma_codigo, ano_letivo, curso_id, classe_id, turno, classes ( nome )")
     .eq("escola_id", escolaId)
+    .eq("session_id", anoAtivo.id)
+    .eq("ano_letivo", Number(anoAtivo.ano))
     .order("nome", { ascending: true })
     .limit(200);
-  if (anoAtivo?.ano) turmasQuery = turmasQuery.eq("ano_letivo", Number(anoAtivo.ano));
   const { data: turmasData } = await turmasQuery;
 
   const initialTurmas = (turmasData || []).map((t: any) => ({

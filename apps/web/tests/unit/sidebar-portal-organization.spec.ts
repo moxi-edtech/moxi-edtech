@@ -12,9 +12,9 @@ const expected = {
   ],
   secretaria: [
     ["", "Dashboard"],
-    ["Gestão escolar", "Alunos", "Matrículas", "Turmas", "Acesso ao Portal"],
+    ["Gestão escolar", "Alunos", "Matrículas", "Turmas", "Professores", "Acesso ao Portal"],
     ["Académico", "Operações Acadêmicas", "Horários", "Calendário"],
-    ["Financeiro", "Recebimentos", "Fecho diário"],
+    ["Financeiro", "Propinas", "Recebimentos", "Fecho diário"],
     ["Documentação", "Documentos Oficiais"],
     ["Comunicação", "Comunicações"],
     ["Gestão", "Relatórios", "Histórico de Importações", "Exportações"],

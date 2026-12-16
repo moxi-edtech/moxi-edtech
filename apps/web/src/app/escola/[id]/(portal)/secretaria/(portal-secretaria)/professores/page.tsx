@@ -1,1 +1,2 @@
-export { default } from "@/app/secretaria/(portal-secretaria)/professores/page";
+export { default } from "@/app/escola/[id]/(portal)/professores/page";
+export const dynamic = "force-dynamic";

@@ -2,6 +2,7 @@ import { readPedagogicalGradePage, readPedagogicalGradeProgress } from "@/lib/ac
 import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { formatActivityPautaMark } from "@/lib/academico/activity-pauta-preview";
 import { gradeLaunchProgress, gradeNamePattern, gradeOverviewParams, gradeOfferingOptions, parseGradeOverview, type GradeOverviewSearch } from "@/lib/academico/grade-overview";
+import { unsupportedFilterMessage, unsupportedInstitutionalFilters } from "@/lib/academico/experience-presentation";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { createSchoolRoleGuard } from "@/lib/authz";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
@@ -210,7 +211,8 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
     : notes.eq('avaliacoes.turma_disciplinas.professor_id', professor);
   if (selected) notes = notes.eq('avaliacao_id', selected.id);
 
-  const skipNotes=scopeError || teacherFilterError || (institutionalRead && Boolean(professor || (ano!==undefined&&!turma) || (classe&&!turma))) || invalidScope || unavailableAssessment || (avaliacao && assessmentError);
+  const unsupportedFilters = institutionalRead ? unsupportedInstitutionalFilters({ professor, ano, classe, turma }) : [];
+  const skipNotes=scopeError || teacherFilterError || unsupportedFilters.length > 0 || invalidScope || unavailableAssessment || (avaliacao && assessmentError);
   const progressUnavailable = selected && !selected.obrigatoria && curricularSelectionEnabled();
   const [noteResult, progress, scoped] = await Promise.all([
     institutionalRead || skipNotes ? { data: null, error: null } :
@@ -222,7 +224,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
       q,turma,subject:disciplina,term:periodo,assessment:selected?.id,order:orderBy,dir,offset:(page-1)*pageSize,limit:pageSize,
     }).then(data=>({data,error:false})).catch(()=>({data:null,error:true})) : null,
   ]);
-  const loadError = Boolean(noteResult.error || scoped?.error || scopeError || teacherFilterError || (institutionalRead && Boolean(professor || (ano!==undefined&&!turma) || (classe&&!turma))) || assessmentError);
+  const loadError = Boolean(noteResult.error || scoped?.error || scopeError || teacherFilterError || assessmentError);
   const hasNext = institutionalRead ? scoped?.data?.hasMore===true : (noteResult.data?.length ?? 0) > pageSize;
   const notas = institutionalRead ? (scoped?.data?.items??[]).map(row=>({
     id:row.key,nota:row.valor,isento:row.is_isento===true,
@@ -258,14 +260,25 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
       <section className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-label="Filtros da consulta">
         <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground"><FilterIcon className="size-4" aria-hidden="true" /> Contexto académico</div>
         <GradeScopeForm key={gradeOverviewParams(filters).toString()} action={base}>
-        {!institutionalRead && <Filter label="Ano lectivo" name="ano" value={selectedYear}>
+        {institutionalRead ? <>
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+            Ano lectivo
+            <select disabled aria-describedby="filtros-indisponiveis" className={fieldClass}><option>Indisponível neste acesso</option></select>
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+            Classe
+            <select disabled aria-describedby="filtros-indisponiveis" className={fieldClass}><option>Indisponível neste acesso</option></select>
+          </label>
+        </> : <>
+        <Filter label="Ano lectivo" name="ano" value={selectedYear}>
           <option value="">Todos</option>
           {years.map(year => <option key={year} value={year}>{year}/{year+1}</option>)}
-        </Filter>}
-        {!institutionalRead && <Filter label="Classe" name="classe" value={selectedClass}>
+        </Filter>
+        <Filter label="Classe" name="classe" value={selectedClass}>
           <option value="">Todas</option>
           {classOptions.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
-        </Filter>}
+        </Filter>
+        </>}
         <Filter label="Turma" name="turma" value={turma}>
           <option value="">Todas</option>
           {turmaOptions.map(item => <option key={item.id} value={item.id}>{formatTurmaDisplayName(item)}{item.ano_letivo ? ` · ${item.ano_letivo}/${item.ano_letivo + 1}` : ''}</option>)}
@@ -274,10 +287,17 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           <option value="">Todas</option>
           {disciplineOptions.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
         </Filter>
-        {!institutionalRead && <Filter label="Professor da disciplina" name="professor" value={professor}>
+        {institutionalRead ? (
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+            Professor da disciplina
+            <select disabled aria-describedby="filtros-indisponiveis" className={fieldClass}><option>Indisponível neste acesso</option></select>
+          </label>
+        ) : (
+        <Filter label="Professor da disciplina" name="professor" value={professor}>
           <option value="">Todos</option>
           {teacherOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </Filter>}
+        </Filter>
+        )}
         <Filter label="Trimestre" name="periodo" value={periodo}>
           <option value="">Todos</option>
           {[1,2,3].map(item => <option key={item} value={item}>{item}.º trimestre</option>)}
@@ -294,11 +314,13 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Search className="size-4" aria-hidden="true" /> Aplicar filtros</button>
           {hasFilters && <Link href={base} className={actionClass}><RotateCcw className="size-4" aria-hidden="true" /> Limpar</Link>}
         </div>
-        <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-3">As disciplinas e os professores respeitam as ofertas do contexto seleccionado.</p>
+        {institutionalRead
+          ? <p id="filtros-indisponiveis" className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-3">Neste acesso, a consulta funciona por turma, disciplina e trimestre. Filtrar por ano lectivo, classe ou professor ainda não está disponível; esses filtros não são aplicados em silêncio.</p>
+          : <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-3">As disciplinas e os professores respeitam as turmas e classes do contexto seleccionado.</p>}
         </GradeScopeForm>
       </section>
 
-      {!loadError && !invalidScope && !unavailableAssessment && notas.length > 0 && (
+      {!loadError && unsupportedFilters.length === 0 && !invalidScope && !unavailableAssessment && notas.length > 0 && (
         <section aria-label="Resumo dos registos nesta página" className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">Resumo dos registos nesta página</p>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -344,7 +366,12 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
         </section>
       )}
 
-      {loadError ? (
+      {unsupportedFilters.length > 0 ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4 text-sm">
+          <p>{unsupportedFilterMessage(unsupportedFilters)}</p>
+          <Link href={base} className={actionClass}>Limpar filtros</Link>
+        </div>
+      ) : loadError ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4 text-sm">
           <p>Não foi possível carregar a consulta de notas.</p>
           <Link href={pageHref(page)} className={actionClass}>Tentar novamente</Link>
@@ -399,7 +426,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
           </table>
         </section>
       )}
-      {!loadError && !invalidScope && !unavailableAssessment && (page > 1 || hasNext) && (
+      {!loadError && unsupportedFilters.length === 0 && !invalidScope && !unavailableAssessment && (page > 1 || hasNext) && (
         <nav aria-label="Páginas das notas" className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Página {page}</p>
           <div className="flex flex-wrap gap-2">

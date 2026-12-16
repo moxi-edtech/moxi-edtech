@@ -34,7 +34,7 @@ SELECT b.*,p.id AS period_id,p.numero AS term,k.code,
  CASE WHEN b.escala='quantitativa_primario' AND b.classe IN (5,6) THEN 10 WHEN b.escala='quantitativa_secundario' AND b.classe BETWEEN 7 AND 12 THEN 20 END AS max_grade
  FROM base b JOIN public.periodos_letivos p ON p.escola_id=b.escola_id AND p.ano_letivo_id=b.ano_letivo_id AND p.tipo='TRIMESTRE' AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3
  CROSS JOIN LATERAL unnest(internal.raa_general_period_components_v1(b.snapshot,p.numero)) AS k(code)
- WHERE internal.med_class_profile_id(b.escola_id,b.turma_id,b.ano_letivo_id,p.id) IS NOT NULL AND (p.trava_notas_em IS NULL OR p.trava_notas_em>now());
+ WHERE internal.med_class_profile_id(b.escola_id,b.turma_id,b.ano_letivo_id,p.id) IS NOT NULL AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) IN ('current','future');
 ALTER TABLE pg_temp.raa_provision_plan ADD PRIMARY KEY(offering_id,term,code);
 DO $manifest$
 DECLARE actual record;
