@@ -94,6 +94,7 @@ type Relatorio = {
 type RadarInadimplenciaActiveProps = {
   onSelectionChange?: (entries: RadarEntry[]) => void;
   disableActions?: boolean;
+  schoolId?: string;
 };
 
 type CaseEvent = {
@@ -149,6 +150,7 @@ function humanizeEventBody(ev: CaseEvent) {
 export default function RadarInadimplenciaActive({
   onSelectionChange,
   disableActions = false,
+  schoolId,
 }: RadarInadimplenciaActiveProps) {
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get("ano_letivo_id");
@@ -200,13 +202,14 @@ export default function RadarInadimplenciaActive({
     const fetchDados = async () => {
       try {
         setLoading(true);
-        const contextQuery = academicYearId
-          ? `?ano_letivo_id=${encodeURIComponent(academicYearId)}`
-          : "";
+        const params = new URLSearchParams();
+        if (academicYearId) params.set("ano_letivo_id", academicYearId);
+        if (schoolId) params.set("escola_id", schoolId);
+        const contextQuery = params.size ? `?${params}` : "";
         const [radarRes, dashRes, cobrancasRes] = await Promise.all([
           fetch(`/api/financeiro/radar${contextQuery}`, { cache: "no-store" }),
-          fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
-          fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
+          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
+          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
         ]);
 
         if (!radarRes.ok) {
@@ -244,7 +247,7 @@ export default function RadarInadimplenciaActive({
           setDados(mapped);
         }
 
-        if (dashRes.ok) {
+        if (dashRes?.ok) {
           const r = await dashRes.json();
           setResumo({
             matriculados: r?.matriculados ?? { total: 0 },
@@ -255,7 +258,7 @@ export default function RadarInadimplenciaActive({
           });
         }
 
-        if (cobrancasRes.ok) {
+        if (cobrancasRes?.ok) {
           const cobrancasJson = await cobrancasRes.json();
           if (cobrancasJson?.ok && cobrancasJson?.resumo) {
             setRelatorio({
@@ -278,7 +281,7 @@ export default function RadarInadimplenciaActive({
     };
 
     fetchDados();
-  }, [academicYearId]);
+  }, [academicYearId, schoolId]);
 
   useEffect(() => {
     if (!onSelectionChange) return;
@@ -345,6 +348,7 @@ export default function RadarInadimplenciaActive({
     action: "set_status" | "registrar_contato",
     status_operacional?: RadarEntry["case_status"]
   ) => {
+    if (disableActions) return;
     const res = await fetch("/api/financeiro/radar/actions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -376,7 +380,9 @@ export default function RadarInadimplenciaActive({
     setTimelineOpen(true);
     setTimelineLoading(true);
     try {
-      const res = await fetch(`/api/financeiro/radar/case-history?aluno_id=${item.aluno_id}`, { cache: "no-store" });
+      const query = new URLSearchParams({ aluno_id: item.aluno_id });
+      if (schoolId) query.set("escola_id", schoolId);
+      const res = await fetch(`/api/financeiro/radar/case-history?${query}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar timeline.");
       setTimelineEvents((json.events ?? []) as CaseEvent[]);
@@ -402,7 +408,7 @@ export default function RadarInadimplenciaActive({
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {resumo.inadimplencia.total}
+            {schoolId ? (loading ? "—" : dados.length) : resumo.inadimplencia.total}
           </div>
           <div className="text-sm text-slate-500">Alunos Pendentes</div>
         </div>
@@ -420,7 +426,7 @@ export default function RadarInadimplenciaActive({
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {resumo.matriculados.total}
+            {schoolId ? "—" : resumo.matriculados.total}
           </div>
           <div className="text-sm text-slate-500">Matriculados</div>
         </div>
@@ -438,13 +444,13 @@ export default function RadarInadimplenciaActive({
         </div>
 
         <div className="flex items-center gap-3">
-          <button
+          {!schoolId && <button
             onClick={() => setMostrarRelatorio(!mostrarRelatorio)}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition-all"
           >
             <BarChart3 className="h-4 w-4" />
             Relatório
-          </button>
+          </button>}
 
           <button
             onClick={handleCobrancaMassa}
@@ -489,7 +495,7 @@ export default function RadarInadimplenciaActive({
       )}
 
       {/* --- RELATÓRIO EXPANDIDO --- */}
-      {mostrarRelatorio && (
+      {!schoolId && mostrarRelatorio && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900 mb-4">
             Eficácia das Cobranças
@@ -709,6 +715,7 @@ export default function RadarInadimplenciaActive({
                         <select
                           className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
                           value={item.case_status}
+                          disabled={disableActions}
                           onChange={async (e) => {
                             try {
                               await atualizarCase(item, "set_status", e.target.value as RadarEntry["case_status"]);
@@ -730,6 +737,7 @@ export default function RadarInadimplenciaActive({
                         <button
                           type="button"
                           className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold hover:bg-slate-50"
+                          disabled={disableActions}
                           onClick={async () => {
                             try {
                               await atualizarCase(item, "registrar_contato");
