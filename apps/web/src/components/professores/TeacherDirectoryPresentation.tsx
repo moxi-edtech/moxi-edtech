@@ -1,4 +1,5 @@
 "use client";
+import TeacherClassDirection from "@/components/secretaria/TeacherClassDirection"
 import React,{useEffect,useState} from "react";
 import {UserCheck,UserX,X,CheckCircle2,RefreshCw,Eye,Pencil,KeyRound} from "lucide-react";
 import type {PendenciaTipo,PendenciasResponse} from "~types/pendencia";
@@ -286,6 +287,8 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
               )}
             </div>
           </section>
+
+          {!academicOnly && <TeacherClassDirection key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id} nome={prof.nome || prof.email}/>}
 
           {/* Turmas atribuídas */}
           {!academicOnly && <section>

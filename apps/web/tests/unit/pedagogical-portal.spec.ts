@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pedagogicalNavigation, pedagogicalActiveHref, directorRouteAlias, canAccessDirectorArea } from "../../src/lib/institutional-access/director-routes";
+import { pedagogicalNavigation, pedagogicalActiveHref, directorRouteAlias, canAccessDirectorArea, pedagogicalSettingsLinks } from "../../src/lib/institutional-access/director-routes";
 import type { InstitutionalAuthority } from "../../src/lib/institutional-access/authority-contract";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 import { resolvePortalNavigationRole,preservesPedagogicalContext } from "../../src/lib/directionNavigation";
@@ -148,4 +148,24 @@ test("pedagogical lists share visual identity without importing administrative d
  assert.match(route,/\.eq\("escola_id",escolaId\)\.eq\("session_id",assignmentYear.data.id\)/);
  assert.match(classes,/closeGuardRef.current\?\.\(\)\)router.push\(teacherListHref\)/);
  assert.match(classes,/name=\{area==="professores"\?"turma_q":"q"\}/);
+});
+
+test("pedagogical settings overview uses the existing hub and exact ready academic destinations",()=>{
+ const authority:InstitutionalAuthority={userId:"u",schoolId:"s",membershipRole:"diretor_pedagogico",portal:"admin",approvedRouteTemplates:[],capabilities:["dashboard.read","academic.settings.manage","calendar.read","calendar.manage","curriculum.read","curriculum.manage","classes.read","classes.create","classes.edit"]};
+ const ready=new Set(["configuracao-calendario","oferta"] as const);
+ const links=pedagogicalSettingsLinks(authority,"s","u",true,ready);
+ assert.deepEqual(Object.keys(links).sort(),["avaliacao","calendario","estrutura","turmas"]);
+ assert.deepEqual(pedagogicalSettingsLinks(authority,"s","u",false),{avaliacao:"/escola/s/operacoes/configuracoes/avaliacao"});
+ assert.deepEqual(pedagogicalSettingsLinks(authority,"other","u",true,ready),{});
+ assert.deepEqual(pedagogicalSettingsLinks(authority,"s","other",true,ready),{});
+ assert.deepEqual(pedagogicalSettingsLinks({...authority,membershipRole:"diretor"},"s","u",true,ready),{});
+ for(const suffix of ["/admin/configuracoes","/operacoes/configuracoes"])assert.equal(directorRouteAlias(suffix,"diretor_pedagogico"),"configuracoes");
+ for(const suffix of ["/admin/configuracoes/financeiro","/operacoes/configuracoes/identidade","/operacoes/configuracoes/avancado"])assert.equal(directorRouteAlias(suffix,"diretor_pedagogico"),null);
+ const nav=pedagogicalNavigation(authority,"s","u",true,ready);
+ assert.equal(nav.find(i=>i.label==="Configurações")?.href,"/escola/s/operacoes/configuracoes");
+ assert.match(src("app/escola/[id]/direccao/page.tsx"),/<SettingsHub escolaId=\{escolaId\} moduleLinks=\{settingsLinks\}/);
+ const hub=src("components/escola/settings/SettingsHub.tsx");
+ assert.match(hub,/getConfigModules\(\{ menu: true \}\).filter\(scoped\)/);
+ assert.match(hub,/moduleLinks===undefined&&onOpenWizard/);
+ assert.match(hub,/moduleLinks===undefined&&<div className="rounded-2xl border border-rose/);
 });

@@ -69,7 +69,7 @@ const clampNota = (value: string, notaMaxima: number) => {
 }
 
 // Only show a computed preview once every configured component is present.
-const calculateMT = calculateGradePreview
+export const calculateMT = calculateGradePreview
 
 export function GradeEntryGrid({
   initialData,

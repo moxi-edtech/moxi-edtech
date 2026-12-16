@@ -15,7 +15,7 @@ SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009'
 DO $test$
 DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='20000000-0000-4000-8000-000000000001';
  t uuid:='80000000-0000-4000-8000-000000000001'; outside uuid:='80000000-0000-4000-8000-000000000003';
- p uuid; n integer;
+ p uuid; n integer; period_lock bigint;
 BEGIN
  SELECT id INTO p FROM public.periodos_letivos WHERE escola_id=a AND ano_letivo_id=y AND numero=1;
  IF NOT klasse_private.pedagogical_closure_scope(a,y,ARRAY[t],NULL) THEN RAISE EXCEPTION 'own scope denied'; END IF;
@@ -30,6 +30,12 @@ BEGIN
  BEGIN PERFORM public.fechar_periodo_academico(a,t,p); RAISE EXCEPTION 'early period close'; EXCEPTION WHEN check_violation THEN IF SQLERRM<>'ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED' THEN RAISE; END IF; END;
  PERFORM set_config('test.window','locked',true);
  PERFORM public.fechar_periodo_academico(a,t,p);
+ period_lock:=hashtextextended('attendance-period:'||a::text||':'||t::text||':'||p::text,0);
+ IF NOT EXISTS(SELECT 1 FROM pg_locks l WHERE l.pid=pg_backend_pid() AND l.locktype='advisory'
+   AND l.granted AND l.mode='ExclusiveLock' AND l.objsubid=1
+   AND l.classid::bigint=((period_lock>>32)&4294967295::bigint)
+   AND l.objid::bigint=(period_lock&4294967295::bigint))
+ THEN RAISE EXCEPTION 'canonical attendance-period lock missing'; END IF;
  BEGIN PERFORM public.fechar_periodo_academico(a,outside,p); RAISE EXCEPTION 'foreign period close'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.finalizar_matricula_blindada(a,'b0000000-0000-4000-8000-000000000001',NULL,true,'anulado'); RAISE EXCEPTION 'administrative override allowed'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUTH: Permissão negada.' THEN RAISE; END IF; END;
  IF EXISTS(SELECT 1 FROM public.get_turma_notas_pendentes_detalhe(a,t,1) WHERE professor_telefone IS NOT NULL) THEN RAISE EXCEPTION 'teacher contact leaked'; END IF;

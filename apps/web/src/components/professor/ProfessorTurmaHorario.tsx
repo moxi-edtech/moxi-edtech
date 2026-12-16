@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { TimetableProposals } from "@/components/shared/TimetableProposals";
 import { TimetableLessonRow } from "@/components/shared/TimetableLessonRow";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -11,15 +12,17 @@ type HorarioItem = {
   dia_semana: number; inicio: string; fim: string; sala_nome: string | null; ordem: number;
 };
 type HorarioResponse = {
-  ok: boolean; publicado: boolean; turma?: { nome?: string | null }; items?: HorarioItem[];
+  ok: boolean; publicado: boolean; versao_id?: string; publicado_em?: string | null; turma?: { nome?: string | null }; items?: HorarioItem[];
 };
 
-export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?: string; embedded?: boolean }) {
-  const read = usePortalDrawerNavigation()?.read;
+export function ProfessorTurmaHorario({ turmaId, embedded = false, directionSchool, academicYearId }: { turmaId?: string; embedded?: boolean; directionSchool?: string; academicYearId?: string }) {
+  const drawerRead = usePortalDrawerNavigation()?.read;
+  const read = directionSchool ? undefined : drawerRead;
   const [payload, setPayload] = useState<HorarioResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [proposalsOpen, setProposalsOpen] = useState(false);
 
   const load = useCallback(async (signal: AbortSignal, fresh = false) => {
     if (!turmaId) { setPayload(null); setLoading(false); return; }
@@ -27,7 +30,11 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
     setLoading(true);
     setError(null);
     try {
-      const response = await (read ? read(`/api/professor/turmas/${encodeURIComponent(turmaId)}/horario`, { signal, fresh }) : fetch(`/api/professor/turmas/${encodeURIComponent(turmaId)}/horario`, { cache: "no-store", signal }));
+      const params = new URLSearchParams();
+      if (directionSchool) { params.set("scope", "direccao"); params.set("escola_id", directionSchool); }
+      if (academicYearId) params.set("ano_letivo_id", academicYearId);
+      const url = `/api/professor/turmas/${encodeURIComponent(turmaId)}/horario${params.size ? "?" + params.toString() : ""}`;
+      const response = await (read ? read(url, { signal, fresh }) : fetch(url, { cache: "no-store", signal }));
       const json = await response.json().catch(() => null);
       if (!response.ok || json?.ok !== true) throw new Error("Não foi possível consultar o horário.");
       if (!signal.aborted) setPayload(json as HorarioResponse);
@@ -36,7 +43,7 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [turmaId, read]);
+  }, [turmaId, directionSchool, academicYearId, read]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -89,6 +96,10 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
             ))}
           </div>
         )}
+        {directionSchool && academicYearId && turmaId && !loading && !error && payload && <div className="space-y-3">
+          <button type="button" onClick={()=>setProposalsOpen(v=>!v)} aria-expanded={proposalsOpen} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-primary">{proposalsOpen?"Fechar propostas":"Propor alteração / ver propostas"}</button>
+          {proposalsOpen && <TimetableProposals key={`${directionSchool}:${academicYearId}:${turmaId}:${payload.versao_id ?? ""}`} school={directionSchool} year={academicYearId} turma={turmaId} mode="director" versionId={payload.versao_id} publishedAt={payload.publicado_em}/>}
+        </div>}
       </div>
     </div>
   );

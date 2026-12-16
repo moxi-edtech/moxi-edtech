@@ -118,7 +118,7 @@ test("explicit exemption writes numeric zero through existing canonical endpoint
 test("Balcão and full Secretariat grades never forward null components", () => {
   const sources = [
     "src/components/secretaria/PautaRapidaModal.tsx",
-    "src/app/secretaria/(portal-secretaria)/notas/page.tsx",
+    "src/components/academico/GradeEntryWorkspace.tsx",
   ];
   for (const path of sources) {
     const source = readFileSync(path, "utf8");

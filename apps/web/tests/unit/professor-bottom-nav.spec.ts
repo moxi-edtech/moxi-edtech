@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { getActiveProfessorNavHref, professorNavItems, splitProfessorMobileNav } from "../../src/lib/professorNav";
+import { getActiveProfessorNavHref, getProfessorNavItems, professorNavItems, splitProfessorMobileNav } from "../../src/lib/professorNav";
 
 const scope = "/escola/curtume";
 const items = professorNavItems.map((item) => ({
@@ -68,4 +68,17 @@ test("dashboard do professor usa indicadores estáticos sem remover estados de c
   assert.match(dashboard, /motion-safe:animate-pulse/);
   assert.match(dashboard, /needsAttention=\{!loading && !loadError && avaliacoesPendentes !== null && avaliacoesPendentes > 0\}/);
   assert.match(dashboard, /needsAttention=\{!loading && !loadError && faltasALancar !== null && faltasALancar > 0\}/);
+});
+
+test("direcção de turma só aparece com vínculo e não substitui as operações docentes", () => {
+  const director = getProfessorNavItems(true).map(item => ({ ...item, href: scope + item.path }));
+  const normal = getProfessorNavItems(false);
+  const path = "/professor/direccao-turma";
+  assert.ok(!normal.some(item => item.path === path));
+  assert.equal(director.filter(item => item.path === path).length, 1);
+  assert.deepEqual(director.filter(item => item.path !== path).map(item => item.path), normal.map(item => item.path));
+  const { mainItems, drawerItems } = splitProfessorMobileNav(director);
+  assert.equal(mainItems.length, 4);
+  assert.ok(drawerItems.some(item => item.path === path));
+  assert.equal(getActiveProfessorNavHref(director, scope + path), scope + path);
 });

@@ -96,6 +96,7 @@ export default function AppShell({
   hideSidebarOnMobile = false,
   canManageConnect = false,
   canManageSecretaries = false,
+  canDirectClass = false,
   showAcademicYearRollover = false,
   identityAdminReadEnabled = false,
   showPreviousAcademicYear = false,
@@ -108,6 +109,7 @@ export default function AppShell({
   hideSidebarOnMobile?: boolean;
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
+  canDirectClass?: boolean;
   showAcademicYearRollover?: boolean;
   identityAdminReadEnabled?: boolean;
   showPreviousAcademicYear?: boolean;
@@ -282,6 +284,10 @@ export default function AppShell({
           {href:"/super-admin/usuarios",label:"Utilizadores"},
         ]} : item);
     }
+    if (navRole === "professor" && canDirectClass) {
+      const direction: NavItem = { href: "/escola/[escolaId]/professor/direccao-turma", label: "Direcção de turma", icon: "UsersRound" };
+      items = [...items.slice(0, -1), direction, ...items.slice(-1)];
+    }
 
     if (
       navRole === "admin" ||
@@ -344,7 +350,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
 
   useEffect(() => {
     if (directorPresentation || !navEscolaId || staleDirectionScope) return;
@@ -491,7 +497,7 @@ export default function AppShell({
   }, [navRole]);
 
 
-  const topbarLabels = directorPresentation ? { title: directorPresentation.title, subtitle: directorPresentation.title } : navRole ? TOPBAR_LABELS[navRole] : null;
+  const topbarLabels = directorPresentation ? { title: directorPresentation.title, subtitle: directorPresentation.title } : navRole === "professor" && canDirectClass ? { title: "Professor", subtitle: "Director de turma" } : navRole ? TOPBAR_LABELS[navRole] : null;
   const isPrintView = safePathname.includes("/print");
   const isWidePage = isWidePortalPage(safePathname);
   // Operations is a portal, not an authorization role. The client-side

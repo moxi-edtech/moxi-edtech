@@ -23,11 +23,25 @@ RESET ROLE;
 CREATE OR REPLACE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 -- Synthetic RLS matches the school-wide actor for this positive scenario.
 ALTER POLICY fixture_campus_scope ON public.turmas USING(true);
+INSERT INTO public.turmas(id,escola_id,ano_letivo_id,session_id,ano_letivo,classe_id,curso_id,status_validacao)
+SELECT '80000000-0000-4000-8000-000000000099',escola_id,ano_letivo_id,session_id,ano_letivo,classe_id,curso_id,'arquivado'
+FROM public.turmas WHERE id='80000000-0000-4000-8000-000000000001';
+UPDATE public.turmas SET status_validacao='arquivado' WHERE id='80000000-0000-4000-8000-000000000003';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+ IF klasse_private.pedagogical_closure_scope('00000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',NULL,NULL)
+ THEN RAISE EXCEPTION 'archived class with enrollment skipped'; END IF;
+END $$;
+RESET ROLE;
+UPDATE public.turmas SET status_validacao='ativo' WHERE id='80000000-0000-4000-8000-000000000003';
 SET LOCAL ROLE authenticated;
 DO $test$
 DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='20000000-0000-4000-8000-000000000001'; t uuid:='80000000-0000-4000-8000-000000000001'; p uuid; v jsonb; run uuid;
 BEGIN
  SELECT id INTO p FROM public.periodos_letivos WHERE escola_id=a AND ano_letivo_id=y AND numero=1;
+ IF NOT klasse_private.pedagogical_closure_scope(a,y,NULL,NULL) THEN RAISE EXCEPTION 'empty archived class blocks school close'; END IF;
+ IF klasse_private.pedagogical_closure_scope(a,y,ARRAY['80000000-0000-4000-8000-000000000099']::uuid[],NULL)
+ THEN RAISE EXCEPTION 'explicit archived class accepted'; END IF;
  BEGIN PERFORM public.klasse_pedagogical_closure_reserve_v1(a,y,'fechar_ano',NULL,ARRAY[t],NULL);
  RAISE EXCEPTION 'partial year reserved'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.klasse_pedagogical_closure_reserve_v1('00000000-0000-4000-8000-000000000002',y,'fechar_ano',NULL,'{}',NULL);
@@ -97,7 +111,7 @@ DO $business$
 DECLARE a uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='20000000-0000-4000-8000-000000000001'; p uuid; t record;
 BEGIN
  SELECT id INTO p FROM public.periodos_letivos WHERE escola_id=a AND ano_letivo_id=y AND numero=1;
- FOR t IN SELECT id FROM public.turmas WHERE escola_id=a AND session_id=y LOOP
+ FOR t IN SELECT id FROM public.turmas WHERE escola_id=a AND session_id=y AND status_validacao='ativo' LOOP
  PERFORM public.fechar_periodo_academico(a,t.id,p);
  END LOOP;
 END $business$;

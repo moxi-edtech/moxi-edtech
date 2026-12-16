@@ -7,9 +7,16 @@ import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-p
 type Subject = { id: string; nome: string | null };
 type Grade = { aluno_id: string; matricula_id: string; mac?: number | null; npp?: number | null; npt?: number | null; mt?: number | null };
 
-export function ProfessorStudentGrades({ turmaId, academicYearId, studentId, matriculaId, subjects }: {
-  turmaId: string; academicYearId?: string; studentId: string; matriculaId: string; subjects: Subject[];
-}) {
+type StudentGradesProps = {
+  turmaId: string; academicYearId?: string; studentId: string; matriculaId: string; subjects: Subject[]; directionSchool?: string;
+};
+
+export function ProfessorStudentGrades(props: StudentGradesProps) {
+  return props.directionSchool ? <DirectedStudentGrades {...props} directionSchool={props.directionSchool} />
+    : <AssignedStudentGrades {...props} />;
+}
+
+function AssignedStudentGrades({ turmaId, academicYearId, studentId, matriculaId, subjects }: StudentGradesProps) {
   const read = usePortalDrawerNavigation()?.read;
   const [subject, setSubject] = useState(subjects[0]?.id ?? "");
   const [period, setPeriod] = useState<number | null>(null);
@@ -79,5 +86,66 @@ export function ProfessorStudentGrades({ turmaId, academicYearId, studentId, mat
     : !data.row ? <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">Sem registo para esta matrícula no período seleccionado.</p>
     : data.maximum === null ? <p className="text-sm text-muted-foreground">Esta disciplina não tem uma escala quantitativa disponível.</p>
     : <dl className="grid grid-cols-2 gap-3">{columns.map(item => <div key={item.label} className="rounded-xl border border-border bg-card p-3"><dt className="text-xs text-muted-foreground">{item.label}</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-primary">{typeof item.value === "number" && Number.isFinite(item.value) ? `${item.value} / ${data.maximum}` : "—"}</dd></div>)}</dl>}
+  </div>;
+}
+
+type DirectedGrade = {
+  disciplina_id: string; disciplina_nome: string | null; nota_final: number | null;
+  status: string | null; needs_config: boolean; has_missing: boolean;
+};
+type DirectedGradesResult = {
+  ok: boolean; turmaId: string; matriculaId: string; periodoId: string | null;
+  periodos: { id: string; numero: number }[]; items: DirectedGrade[];
+};
+
+function DirectedStudentGrades({ turmaId, academicYearId, matriculaId, directionSchool }: StudentGradesProps & { directionSchool: string }) {
+  const [period, setPeriod] = useState("");
+  const [retry, setRetry] = useState(0);
+  const baseScope = JSON.stringify([directionSchool, academicYearId, turmaId, matriculaId]);
+  const scope = JSON.stringify([baseScope, period, retry]);
+  const [result, setResult] = useState<{ baseScope: string; scope: string; payload: DirectedGradesResult } | null>(null);
+  const [errorScope, setErrorScope] = useState<string | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const params = new URLSearchParams({ escola_id: directionSchool, scope: "direccao", view: "notas", matricula_id: matriculaId });
+    if (academicYearId) params.set("ano_letivo_id", academicYearId);
+    if (period) params.set("periodo_letivo_id", period);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/professor/turmas/${encodeURIComponent(turmaId)}/alunos?${params}`, { cache: "no-store", signal: ctrl.signal });
+        const payload = await response.json() as DirectedGradesResult;
+        if (!response.ok || !payload.ok || payload.turmaId !== turmaId || payload.matriculaId !== matriculaId ||
+            !Array.isArray(payload.items) || !Array.isArray(payload.periodos)) throw new Error("Classificações indisponíveis");
+        if (!ctrl.signal.aborted) setResult({ baseScope, scope, payload });
+      } catch {
+        if (!ctrl.signal.aborted) setErrorScope(scope);
+      }
+    })();
+    return () => ctrl.abort();
+  }, [baseScope, scope, directionSchool, academicYearId, turmaId, matriculaId, period]);
+  const options = result?.baseScope === baseScope ? result.payload.periodos : [];
+  const data = result?.scope === scope ? result.payload : null;
+  return <div className="min-w-0 space-y-4">
+    <h3 className="text-sm font-semibold text-foreground">Classificações por disciplina</h3>
+    {options.length > 0 && <label className="block text-sm font-medium">Trimestre
+      <select value={period || data?.periodoId || ""} onChange={event => setPeriod(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-base">
+        <option value="" disabled>Seleccione o trimestre</option>
+        {options.map(p => <option key={p.id} value={p.id}>{p.numero}.º trimestre</option>)}
+      </select>
+    </label>}
+    {errorScope === scope ? <div role="alert" className="rounded-xl border border-border p-3 text-sm"><p>Não foi possível consultar as classificações.</p><button type="button" onClick={() => setRetry(n => n + 1)} className="min-h-11 text-primary underline">Tentar novamente</button></div>
+      : !data ? <p role="status" className="text-sm text-muted-foreground">A carregar classificações…</p>
+      : !data.periodoId ? <p className="text-sm text-muted-foreground">Seleccione um trimestre.</p>
+      : !data.items.length ? <p className="text-sm text-muted-foreground">Sem classificações no resumo calculado deste período.</p>
+      : <><p className="text-xs text-muted-foreground">Último resumo académico calculado</p><ul className="divide-y divide-border rounded-xl border border-border bg-card px-3">
+        {data.items.map(row => {
+          const note = typeof row.nota_final === "number" && Number.isFinite(row.nota_final) ? row.nota_final : null;
+          const label = row.status === "ISENTO" ? "Isento" : row.status === "NAO_CONTA" ? "Sem média" : row.needs_config || row.status === "PENDENTE_CONFIG" ? "Por configurar" : row.has_missing ? "Em apuramento" : null;
+          return <li key={row.disciplina_id} className="flex min-h-14 items-center justify-between gap-3 py-3">
+            <span className="min-w-0 break-words text-sm font-medium">{row.disciplina_nome || "Disciplina"}</span>
+            <span className="shrink-0 text-right">{note !== null && <span className="block font-semibold tabular-nums text-primary">{note}</span>}{label && <span className="block text-xs text-muted-foreground">{label}</span>}{note === null && !label && <span className="text-sm text-muted-foreground">—</span>}</span>
+          </li>;
+        })}
+      </ul></>}
   </div>;
 }

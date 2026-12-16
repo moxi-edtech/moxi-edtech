@@ -14,6 +14,7 @@ import {RoomQuickEditor} from "./RoomQuickEditor";
 import {ShiftSlotsQuickEditor} from "./ShiftSlotsQuickEditor";
 import {TeachingLoadQuickEditor} from "./TeachingLoadQuickEditor";
 import { generateTimetableDraft, regenerateConfirmation, TimetableGenerationError, type TimetablePending } from "@/lib/horarios/generate-timetable-draft";
+import { TimetableProposals } from "@/components/shared/TimetableProposals";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { TimetableEditingTools, TimetableCopyDialog, TimetableHistoryDialog, TimetableSummary, TimetableMoreOptions, TimetableActionBar } from "@/components/escola/horarios/TimetableEditingTools";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
@@ -135,6 +136,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [publishing, setPublishing] = useState(false);
   const [validating,setValidating]=useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
+  const [proposalScope,setProposalScope]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(false);
   const [historyError,setHistoryError]=useState<string|null>(null);
   const [versionHistory,setVersionHistory]=useState<Array<{id:string;status:string;created_at?:string|null;publicado_em?:string|null}>>([]);
@@ -1539,6 +1541,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       {loadResolution&&yearId&&revisionSnapshot?.actor_id&&revisionSnapshot.school_id&&selectedTurma?.curso_id&&selectedTurma.classe_id&&<TeachingLoadQuickEditor key={loadResolution} schoolId={revisionSnapshot.school_id} actorId={revisionSnapshot.actor_id} yearId={yearId} courseId={selectedTurma.curso_id} classId={selectedTurma.classe_id} matrixId={loadResolution} onBusyChange={setQuickBusy} onSaved={()=>{setLoadResolution(null);void loadCurriculoStatus();void recoverRevision();}} onClose={()=>setLoadResolution(null)}/>}
 
 
+
+      {selectedTurma && yearId && <div className="mb-3 space-y-2">
+        <Button type="button" variant="outline" aria-expanded={proposalScope===JSON.stringify([versionScope,yearId])} onClick={()=>setProposalScope(v=>v===JSON.stringify([versionScope,yearId])?null:JSON.stringify([versionScope,yearId]))}>Propostas do director de turma</Button>
+        {proposalScope===JSON.stringify([versionScope,yearId]) && <TimetableProposals key={JSON.stringify([versionScope,yearId])} school={escolaId} year={yearId} turma={selectedTurma.id} mode="manager"/>}
+      </div>}
       <TimetableMoreOptions>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-3">

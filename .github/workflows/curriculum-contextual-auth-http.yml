@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migration_candidates/curriculum_*.sql'
       - 'supabase/migration_candidates/curricular_language_transition_v1.sql'
+      - 'supabase/migration_candidates/raa_general_period_language_choice_v1.sql'
+      - 'apps/web/src/app/api/escolas/**/turmas/**/curriculo/classe/route.ts'
       - 'supabase/ops/tests/curricular_language_transition_*'
       - 'supabase/ops/tests/curriculum*'
       - 'apps/web/src/app/api/escolas/**/disciplinas/**'
@@ -50,7 +52,7 @@ jobs:
           cd "$RUNNER_TEMP/curriculum-http"
           db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
           cd "$GITHUB_WORKSPACE"
-          for f in supabase/migration_candidates/curriculum_atomic_edit_v1.sql supabase/ops/tests/curricular_language_transition_fixture.sql supabase/migration_candidates/curricular_language_transition_v1.sql; do
+          for f in supabase/migration_candidates/curriculum_atomic_edit_v1.sql supabase/ops/tests/curricular_language_transition_fixture.sql supabase/migration_candidates/curricular_language_transition_v1.sql supabase/migration_candidates/raa_general_period_language_choice_v1.sql; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "$f"
           done
       - name: Race independent signed sessions through language transition
