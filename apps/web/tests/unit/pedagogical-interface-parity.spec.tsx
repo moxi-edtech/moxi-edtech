@@ -7,7 +7,7 @@ import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/ho
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
 import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions} from "../../src/components/escola/horarios/SchedulerBoard";
 import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
-import {TimetableEditingTools} from "../../src/components/escola/horarios/TimetableEditingTools";
+import {TimetableEditingTools,TimetableUndoRedo} from "../../src/components/escola/horarios/TimetableEditingTools";
 import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
@@ -120,8 +120,11 @@ test("both roles mount the same editing tools and immutable revision transport",
   assert.match(editor,/await saveTimetableRevision\(/);
   assert.match(editor,/await copyTimetableDistribution\(/);
  }
- const markup=renderToStaticMarkup(<TimetableEditingTools onUndo={()=>{}} onRedo={()=>{}} onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canUndo canRedo canClear/>);
- for(const label of ["Desfazer","Refazer","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ const markup=renderToStaticMarkup(<TimetableEditingTools onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canClear/>);
+ for(const label of ["Editar","Trazer de fora","Consultar","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ assert.doesNotMatch(markup,/Desfazer|Refazer/);
+ const undoRedo=renderToStaticMarkup(<TimetableUndoRedo onUndo={()=>{}} onRedo={()=>{}} canUndo canRedo/>);
+ for(const label of ["Desfazer","Refazer"])assert.ok(undoRedo.includes(label),label);
  const readOnly=renderToStaticMarkup(<TimetableEditingTools onHistory={()=>{}}/>);assert.doesNotMatch(readOnly,/Importar Excel|Limpar edição|Copiar de outra turma/);
 });
 test("copy strips source resources, rejects duplicated or incompatible slots and leaves revision payload explicit",()=>{
