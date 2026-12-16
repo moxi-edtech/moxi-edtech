@@ -1,3 +1,4 @@
+import { getSecretariaOverdueCount } from "@/lib/secretaria/dashboard-tuition-count";
 import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { NextResponse } from "next/server";
 import { performance } from "node:perf_hooks";
@@ -157,7 +158,10 @@ export async function GET(request: Request) {
     const pendencias = pendenciasMatriculas + pendenciasImportacao;
     const anoLetivoId = anoLetivoRes.data?.id ?? null;
     const anoLetivo = anoLetivoRes.data?.ano ?? null;
-    const liveCounts = await getLiveSecretariaAcademicCounts(supabase, escolaId, anoLetivo, anoLetivoId);
+    const [liveCounts, propinasEmAtraso] = await Promise.all([
+      getLiveSecretariaAcademicCounts(supabase, escolaId, anoLetivo, anoLetivoId),
+      getSecretariaOverdueCount(supabase, escolaId, anoLetivo),
+    ]);
     const periodoStart = shouldLog ? performance.now() : 0;
     const { data: periodosFecho, error: periodoError } = anoLetivoId
       ? await supabase.from("periodos_letivos").select("numero,data_fim,trava_notas_em")
@@ -183,6 +187,7 @@ export async function GET(request: Request) {
         anoLetivoId,
         anoLetivo,
         turmas: liveCounts.turmas,
+        propinasEmAtraso,
         pendencias,
       },
       recentes: {
