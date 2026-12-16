@@ -694,12 +694,16 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     setEditOpen(true)
   }, [])
 
+  // Consume a requested tab once, including when there are no teachers yet.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const requestedTab = url.searchParams.get("tab")
+    if (requestedTab === "adicionar" || requestedTab === "gerenciar" || (requestedTab === "atribuir" && !secretaria)) setTab(requestedTab)
+  }, [secretaria])
   // Deep link utilizado pela Secretaria: abrir diretamente o professor.
   useEffect(() => {
     if (!professores.length || typeof window === "undefined") return
     const url = new URL(window.location.href)
-    const requestedTab = url.searchParams.get("tab")
-    if (requestedTab === "adicionar" || requestedTab === "gerenciar" || (requestedTab === "atribuir" && !secretaria)) setTab(requestedTab)
     const targetId = url.searchParams.get("editar")
     if (!targetId) return
     const prof = professores.find((p) => p.user_id === targetId)
