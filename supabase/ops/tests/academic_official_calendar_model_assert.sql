@@ -7,7 +7,6 @@ ALTER TABLE public.curso_matriz ADD COLUMN preset_subject_id uuid,ADD COLUMN per
 ALTER TABLE public.anos_letivos ADD COLUMN data_inicio date,ADD COLUMN data_fim date;
 ALTER TABLE public.calendario_templates ADD COLUMN subsistema text,ADD COLUMN calendario_canonico_ano integer,
  ADD COLUMN data_inicio date,ADD COLUMN data_fim date,ADD COLUMN versao_documento text;
-ALTER TABLE public.calendario_templates ADD PRIMARY KEY(id);
 ALTER TABLE public.school_education_offerings ADD COLUMN status text,ADD COLUMN curriculum_preset_id text,
  ADD COLUMN education_subsystem text,ADD COLUMN education_level text,ADD COLUMN calendar_profile_id uuid;
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,numero integer);
