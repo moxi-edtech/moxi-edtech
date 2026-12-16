@@ -577,9 +577,18 @@ test('school plan review separates list from full detail and counts all pages',(
     const fields=q.steps.find(step=>step[0]==='select')?.[1]??'';
     if(q.table==='planos_aula')return {count:51,error:null,data:[{id:planId,tema:'Funções',status:'enviado',professor_id:teacherId,turma_disciplina_id:offeringId,created_by:owner?actor:'other',updated_at:'2026-12-13T12:00:00Z',...(fields.includes('metodologia')?{metodologia:'Exercícios',anotacoes_alunos_avaliados:'Nota interna'}:{})}]};
     if(q.table==='escolas')return {data:{nome:'Escola Teste',logo_url:null},error:null};
-    const records={professores:[{id:teacherId,nome:'Professor Teste',profile_id:owner?actor:'other'}],turma_disciplinas:[{id:offeringId,turma_id:classId,curso_matriz_id:matrixId}],turmas:[{id:classId,nome:'10.ª A',turno:'M'}],curso_matriz:[{id:matrixId,disciplina_id:subjectId}],disciplinas_catalogo:[{id:subjectId,nome:'Matemática'}]};
+    if(q.table==='professores')assert.equal(fields,'id,profile_id','legacy professores has no nome column');
+    const records={professores:[{id:teacherId,profile_id:owner?actor:'other'}],turma_disciplinas:[{id:offeringId,turma_id:classId,curso_matriz_id:matrixId}],turmas:[{id:classId,nome:'10.ª A',turno:'M'}],curso_matriz:[{id:matrixId,disciplina_id:subjectId}],disciplinas_catalogo:[{id:subjectId,nome:'Matemática'}]};
     return {data:records[q.table]??[],error:null};
   });
+  const originalRpc=c.rpc.bind(c);
+  c.rpc=async(name,args)=>{
+    if(name==='tenant_profiles_by_ids'){
+      assert.deepEqual(args,{p_user_ids:[owner?actor:'other']});
+      return {data:[{user_id:owner?actor:'other',nome:'Professor Teste'}],error:null};
+    }
+    return originalRpc(name,args);
+  };
   const route=api(c,'app/api/secretaria/planos-aula/route.ts');
   const url='https://example.invalid/api/secretaria/planos-aula?school='+school;
   const list=await route.GET(new Request(url+'&pending=1'));
