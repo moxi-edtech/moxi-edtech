@@ -6,7 +6,7 @@ import { provaSchema } from "@/lib/provas/schema";
 import { singlePageForSchoolSlug } from "@/lib/provas/layout";
 import { loadProvaInstitution } from "@/lib/provas/loadInstitution";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
-import { parseDistribution,distributionError,distributionResult,rpcArgs,recipientSchema,type PrintRecipient } from "@/lib/provas/distribution";
+import { parseDistribution,collectPrintRecipients,rpcArgs,PROVA_BATCH,type PrintRecipient } from "@/lib/provas/distribution";
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow"};
@@ -20,6 +20,8 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
  if(!access.ok)return fail("Acesso não autorizado.",access.status);
  const q=new URL(req.url).searchParams,id=q.get("prova");
  const mode=q.get("modo");
+ const all=q.get("todos")==="1";
+ if(q.has("todos")&&(!all||mode!=="imprimir"||q.getAll("todos").length!==1))return fail("Selecção inválida.",400);
  if(access.reviewOnly&&mode!=="conferencia")return fail("Apenas conferência pedagógica.",403);
  if(mode==="folha_generica"){
   // No recipient, assessment or client-provided school data may enter this path.
@@ -45,14 +47,14 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
   const snapshot=q.get("snapshot");
   if(!parsed.success||!snapshot||!z.string().regex(/^[a-f0-9]{32}$/).safeParse(snapshot).success||!["0","1"].includes(q.get("nome")??"1"))return fail("Selecção inválida.",400);
   distributionVersion=parsed.data.versao;
-  const result=await access.db.rpc("provas_destinatarios",rpcArgs(access.escolaId,parsed.data));
-  if(result.error){const e=distributionError(result.error);return fail(e.message,e.status);}
-  const validated=distributionResult.safeParse(result.data);
-  if(!validated.success)return fail("Resposta de distribuição inválida.",500);
-  if(validated.data.snapshot!==snapshot)return fail("A lista de destinatários mudou. Reabra a distribuição antes de imprimir.",409);
-  const items=recipientSchema.array().min(1).max(40).safeParse(validated.data.items);
-  if(!items.success)return fail("Destinatários inválidos.",500);
-  recipients=items.data;
+  if(all&&(parsed.data.matricula||parsed.data.offset!==0||parsed.data.limit!==PROVA_BATCH))return fail("Selecção inválida.",400);
+  const selection=parsed.data;
+  const collected=await collectPrintRecipients(
+   async (offset,limit)=>await access.db.rpc("provas_destinatarios",rpcArgs(access.escolaId,{...selection,offset,limit})),
+   {offset:selection.offset,limit:selection.limit,snapshot,all}
+  );
+  if(!collected.ok)return fail(collected.message,collected.status);
+  recipients=collected.recipients;
  }else if(q.has("turmas")||q.has("matricula")||q.has("snapshot"))return fail("Modalidade inválida.",400);
  const proof=access.db.from("provas_pedagogicas").select("titulo,tipo_prova,apresentacao,classe,disciplina,ano_lectivo,trimestre,duracao,serie,conteudo,versao,data_realizacao,hora_inicio").eq("escola_id",access.escolaId).eq("id",id);
  const [row,school]=await Promise.all([
