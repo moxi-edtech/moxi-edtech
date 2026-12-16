@@ -10,7 +10,7 @@ export async function GET(req: Request) {
     const { data: { user } } = await s.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id);
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id, new URL(req.url).searchParams.get("escola_id"));
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
 
     const { searchParams } = new URL(req.url);
