@@ -8,6 +8,7 @@ import {
   FileWarning,
   Megaphone,
   Banknote,
+  Wallet,
   CalendarX,
   CalendarCheck,
   FileEdit,
@@ -721,6 +722,24 @@ export function Dashboard({
             sublabel="No Balcão"
             onClick={() => setBalcaoModal("cobranca")}
             dialogOpen={balcaoModal === "cobranca"}
+            disabled={!escolaId}
+          />
+          <AcaoRapidaCard
+            dashboardCompact
+            icon={<Wallet className="h-5 w-5" />}
+            label="Propinas pendentes"
+            sublabel="Consultar saldos por liquidar"
+            href={buildPortalHref(escolaParam, "/secretaria/propinas?estado=pendente")}
+            prefetch={false}
+            disabled={!escolaId}
+          />
+          <AcaoRapidaCard
+            dashboardCompact
+            icon={<CalendarX className="h-5 w-5" />}
+            label="Propinas em atraso"
+            sublabel="Consultar saldos vencidos"
+            href={buildPortalHref(escolaParam, "/secretaria/propinas?estado=atrasado")}
+            prefetch={false}
             disabled={!escolaId}
           />
           <AcaoRapidaCard

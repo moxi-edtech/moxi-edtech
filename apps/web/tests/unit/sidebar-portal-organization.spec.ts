@@ -84,3 +84,22 @@ test("finance retains reconciliation and only intentional cross-portal access", 
   const external = entries.filter(item => !item.href.startsWith("/escola/[escolaId]/financeiro"));
   assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
 });
+
+test("secretaria dashboard exposes both tuition filters separately from payment", () => {
+  const dashboard = readFileSync(new URL("../../src/app/secretaria/(portal-secretaria)/Dashboard.tsx", import.meta.url), "utf8");
+  const quickActions = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-acoes-title"'), dashboard.indexOf('aria-labelledby="secretaria-gestao-title"'));
+  assert.ok(quickActions.length > 0);
+  assert.match(quickActions, /label="Pagar propina"[\s\S]*?onClick=\{\(\) => setBalcaoModal\("cobranca"\)\}/);
+  for (const [label, state] of [["Propinas pendentes", "pendente"], ["Propinas em atraso", "atrasado"]]) {
+    const cards = quickActions.split("<AcaoRapidaCard").filter(card => card.includes('label="' + label + '"'));
+    assert.equal(cards.length, 1);
+    assert.ok(cards[0].includes('href={buildPortalHref(escolaParam, "/secretaria/propinas?estado=' + state + '")}'));
+    assert.ok(cards[0].includes("disabled={!escolaId}"));
+    assert.ok(cards[0].includes("prefetch={false}"));
+    assert.doesNotMatch(cards[0].split("/>")[0], /onClick=/);
+  }
+  const page = readFileSync(new URL("../../src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/propinas/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /requireRoleInSchool\(/);
+  assert.match(page, /\.eq\("escola_id", escolaId\)\.eq\("ano_letivo", scope\.ano\)/);
+  assert.match(page, /\.gt\(estado === "atrasado" \? "valor_em_atraso" : "valor_em_aberto", 0\)/);
+});
