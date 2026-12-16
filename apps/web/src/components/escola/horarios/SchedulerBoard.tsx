@@ -194,7 +194,6 @@ export function SchedulerBoard({
   // existingAssignments contains this turma's saved version, not other turmas.
   // Cross-turma conflicts are checked by the server when publishing.
   const conflictSlots = externalConflictSlots ?? {};
-  const conflictCount = Object.values(conflictSlots).filter(Boolean).length;
 
   // --- DND HANDLERS (Otimizados) ---
   const handleDragStart = useCallback((event: DragStartEvent) => {
@@ -244,10 +243,28 @@ export function SchedulerBoard({
     return sala?.nome ?? null;
   }, [turmaSala, existingAssignments, salas]);
 
-  const shouldShowTurmaSalaWarning = useMemo(() => {
-    if (effectiveTurmaSala || (!onAssignTurmaSala&&!onRequestTurmaSala)) return false;
-    return Object.values(currentGrid).some((value) => Boolean(value));
-  }, [effectiveTurmaSala, onAssignTurmaSala, onRequestTurmaSala, currentGrid]);
+  const requestTurmaSala = useCallback(() => {
+    if (busy) return;
+    if (onRequestTurmaSala) onRequestTurmaSala();
+    else if (onAssignTurmaSala) setAssigningTurmaSala(true);
+  }, [busy, onAssignTurmaSala, onRequestTurmaSala]);
+  // Summary conflict counter (outside the board) asks to jump to a conflict:
+  // switch to its day when needed, then focus the marked cell. The ring and
+  // reason stay on the cell; this only moves attention to it.
+  useEffect(() => {
+    const onJump = (event: Event) => {
+      const slotKey = (event as CustomEvent<{slotKey?: string}>).detail?.slotKey;
+      if (!slotKey) return;
+      setSelectedDay(slotKey.split("-")[0]);
+      window.setTimeout(() => {
+        const cell = boardRef.current?.querySelector<HTMLElement>(`[data-timetable-slot="${CSS.escape(slotKey)}"]`);
+        cell?.scrollIntoView({block: "center"});
+        cell?.focus({preventScroll: true});
+      }, 50);
+    };
+    window.addEventListener("klasse:timetable-jump-to-conflict", onJump);
+    return () => window.removeEventListener("klasse:timetable-jump-to-conflict", onJump);
+  }, []);
 
   // --- RENDERING ---
   const overlayItem = useMemo(() => {
@@ -270,12 +287,11 @@ export function SchedulerBoard({
         <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
         <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
       </div>
-      <p className="text-xs text-muted-foreground">{effectiveTurmaSala ? "Sala · " + effectiveTurmaSala : "Sala opcional"}</p>
+      {effectiveTurmaSala ? <p className="text-xs text-muted-foreground">{"Sala · " + effectiveTurmaSala}</p> : (onAssignTurmaSala || onRequestTurmaSala) ? <button type="button" disabled={busy} onClick={requestTurmaSala} className="text-xs text-muted-foreground underline">Sala opcional · Definir sala</button> : <p className="text-xs text-muted-foreground">Sala opcional</p>}
     </div>
     <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveId(null)}>
       <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-card font-sora rounded-xl border border-border overflow-hidden">
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
-          <StatusAlerts conflictCount={conflictCount} shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala||onRequestTurmaSala)} onSetAssigningTurmaSala={()=>{if(!busy){if(onRequestTurmaSala)onRequestTurmaSala();else setAssigningTurmaSala(true);}}}/>
           <div role="group" aria-label="Dia da semana" className="flex flex-wrap gap-1">
             {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} disabled={assignmentOpen} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 flex-1 basis-10 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
           </div>
@@ -286,7 +302,7 @@ export function SchedulerBoard({
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
               const range=tempo.horariosPorDia?.[activeDay]||tempo.labelDefault;
               if(tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
-              return <div key={tempo.id} className={"min-w-0 rounded-xl border p-3 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
+              return <div key={tempo.id} data-timetable-slot={key} tabIndex={-1} className={"min-w-0 rounded-xl border p-3 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
                 {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
@@ -300,16 +316,9 @@ export function SchedulerBoard({
         {/* SIDEBAR */}
         <div className="w-full xl:w-48 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
           <div className="mb-3 space-y-2">
-            <h2 className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
+            <h2 title="Arraste uma disciplina para o quadro" className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
             <input aria-label="Pesquisar disciplinas" placeholder="Pesquisar..." value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
-            <p className="text-xs text-muted-foreground">Arraste para o quadro.</p>
           </div>
-
-          <StatusAlerts
-            conflictCount={conflictCount}
-            shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala||onRequestTurmaSala)}
-            onSetAssigningTurmaSala={() => { if (!busy){if(onRequestTurmaSala)onRequestTurmaSala();else setAssigningTurmaSala(true);} }}
-          />
 
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 max-h-64 lg:max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
             {visibleDisciplines.map((aula) => (
@@ -382,34 +391,6 @@ export function SchedulerBoard({
 }
 
 // --- OPTIMIZED SUB-COMPONENTS ---
-
-const StatusAlerts = React.memo(({
-  conflictCount,
-  shouldShowTurmaSalaWarning,
-  onSetAssigningTurmaSala
-}: any) => (
-  <>
-    {conflictCount > 0 && (
-      <div className="mb-3 rounded-xl border border-destructive/30 bg-card p-2 text-xs text-destructive">
-        <div className="font-semibold">{conflictCount} conflito(s) no quadro.</div>
-        <div className="mt-1">Revise os slots destacados antes de publicar.</div>
-      </div>
-    )}
-    {shouldShowTurmaSalaWarning && (
-      <div className="mb-3 rounded-xl border border-border bg-card p-2 text-xs text-foreground">
-        <div className="font-medium">Sala opcional por definir</div>
-        <button
-          type="button"
-          onClick={onSetAssigningTurmaSala}
-          className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground"
-        >
-          Definir sala
-        </button>
-      </div>
-    )}
-  </>
-));
-StatusAlerts.displayName = "StatusAlerts";
 
 export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
   return <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -662,6 +643,8 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled }: any) => {
   return (
     <div
       ref={setNodeRef}
+      data-timetable-slot={id}
+      tabIndex={-1}
       className={`
         p-1 border-r border-border transition-all h-full min-h-[72px] flex flex-col
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}

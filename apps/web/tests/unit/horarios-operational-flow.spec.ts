@@ -279,7 +279,7 @@ test("horários: quadro compacto retains exceptional times, conflicts and access
   assert.match(board, /aria-label="Pesquisar disciplinas"/);
   assert.match(board, /visibleDisciplines\.map/);
   assert.match(editor, /Referências curriculares/);
-  assert.match(editor, /Opcionais para publicar/);
+  assert.doesNotMatch(editor, /Opcionais para publicar/);
 });
 
 test("setup preview returns before canonical write and stale plans are rejected", () => {
@@ -313,7 +313,7 @@ test("horários: both portals reuse compact chrome without changing writer contr
  const chrome=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
  const pending=readFileSync("src/components/escola/horarios/TimetablePendingActions.tsx","utf8");
  for(const portal of [dg,dp]){
-  for(const component of ["TimetableSummary","TimetableMoreOptions","TimetableActionBar","TimetablePendingActions","SchedulerBoard","TimetableEditorActions"])assert.ok(portal.includes("<"+component),component);
+  for(const component of ["TimetableSummary","TimetableMoreOptions","TimetableActionBar","TimetablePendingActions","SchedulerBoard","TimetableEditorActions","TimetableUndoRedo"])assert.ok(portal.includes("<"+component),component);
   assert.match(portal,/saveTimetableRevision/);
   assert.match(portal,/useTimetableDraftPersistence/);
  }
@@ -325,4 +325,36 @@ test("horários: both portals reuse compact chrome without changing writer contr
  assert.match(pending,/max-h-60.*overflow-y-auto/);
  assert.match(dg,/onRequestTurmaSala=\{inlineContext\|\|quickOpen \? undefined : \(\)=>void openQuickRoom\(\)\}/);
  assert.doesNotMatch(dp,/onRequestTurmaSala=|onAssignTurmaSala=/);
+});
+
+test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agrupadas",()=>{
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
+  const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
+  // 1: header carries no state/sala; summary is the single source
+  assert.doesNotMatch(editor,/timetableStateLabels\[horarioStatus\]\} · \{selectedTurma/);
+  assert.match(editor,/<TimetableSummary[^>]*version=\{timetableStateLabels\[horarioStatus\]\}/);
+  // 4: turma selector in header, before the summary; undo/redo beside the action bar
+  assert.ok(editor.indexOf('aria-label="Selecionar turma"')<editor.indexOf("<TimetableSummary"));
+  assert.ok(editor.indexOf("<TimetableUndoRedo")>editor.indexOf("<TimetableActionBar>"));
+  assert.match(tools,/<span>Ferramentas<\/span>/);
+  assert.doesNotMatch(tools,/Mais opções/);
+  for(const group of ["Editar","Trazer de fora","Consultar"])assert.ok(tools.includes('label:"'+group+'"'),group);
+  // 2+3+7: no duplicated sala/conflict alerts in the board; sala action beside sala
+  assert.doesNotMatch(board,/StatusAlerts/);
+  assert.match(board,/Sala opcional · Definir sala/);
+  assert.doesNotMatch(board,/Arraste para o quadro\./);
+  assert.match(board,/data-timetable-slot/);
+  assert.match(board,/klasse:timetable-jump-to-conflict/);
+  assert.match(editor,/firstTimetableConflict\(conflictSlots,DIAS_SEMANA\)/);
+  assert.match(tools,/export function firstTimetableConflict/);
+  // 5: single pending list, renamed curriculum action, no repeated allocation numbers
+  assert.match(editor,/Aplicar cargas a todas as turmas/);
+  assert.doesNotMatch(editor,/Publicar Currículo/);
+  assert.doesNotMatch(editor,/disc\.temposAlocados\}\/\{disc\.temposTotal/);
+  assert.match(editor,/Sem pendências curriculares\./);
+  // 6+7: proposals discreet inside Ferramentas; PDF note is contextual title only
+  assert.ok(editor.indexOf("Propostas do director de turma")>editor.indexOf("<TimetableMoreOptions>"));
+  assert.doesNotMatch(editor,/PDF da versão publicada\./);
+  assert.match(tools,/title:"PDF da versão publicada"/);
 });
