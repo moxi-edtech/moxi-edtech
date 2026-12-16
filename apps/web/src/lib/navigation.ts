@@ -138,7 +138,10 @@ export function buildFinancialWorkspaceHref(
   pathname: string | null | undefined,
   academicYearId?: string | null,
 ): string {
-  const href = buildContextualPortalHref(escola, "/financeiro/" + workspace, pathname);
+  const secretary = /^\/(?:escola\/[^/]+\/)?secretaria(?:\/|$)/.test(pathname ?? "");
+  const href = secretary && workspace !== "turmas-alunos"
+    ? buildPortalHref(escola, workspace === "radar" ? "/secretaria/radar" : "/secretaria/propinas")
+    : buildContextualPortalHref(escola, "/financeiro/" + workspace, pathname);
   if (!academicYearId) return href;
   return href + "?" + new URLSearchParams({ ano_letivo_id: academicYearId }).toString();
 }
