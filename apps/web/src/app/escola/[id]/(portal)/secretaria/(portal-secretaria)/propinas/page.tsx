@@ -91,7 +91,7 @@ export default async function SecretariaPropinasPage({ params, searchParams }: {
         <input type="hidden" name="estado" value={estado} />
         <input name="q" defaultValue={q} aria-label="Pesquisar aluno" placeholder="Pesquisar aluno" maxLength={80}
           className="min-w-0 flex-1 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
-        <button className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white">Pesquisar</button>
+        <button className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">Pesquisar</button>
       </form>
       <p className="text-xs text-muted-foreground">{estado === "pendente" ? "Todas as propinas por liquidar, incluindo as vencidas." : "Propinas vencidas com saldo por liquidar."}</p>
       {unavailable ? <p role="alert" className="rounded-xl border border-border bg-card p-4 text-sm">Não foi possível consultar as propinas. Tente novamente.</p> :
