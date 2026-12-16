@@ -1,5 +1,7 @@
 import { readPriorYears } from "@/lib/rematricula/prior-years";
 import { NextResponse } from "next/server";
+import { POST as processarPagamentoSecretaria } from "../../pagamentos/processar/route";
+import { processRematriculaPayment } from "@/lib/rematricula/process-payment";
 import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -924,6 +926,7 @@ export async function POST(request: Request) {
         matricula_id: origemMatriculaId,
         servico_escola_id: service.id,
         status: paymentRequired ? "pending_payment" : "granted",
+        reason_code: paymentRequired ? "PAYMENT_IN_PROGRESS" : null,
         servico_codigo: SERVICE_CODE,
         servico_nome: service.nome,
         valor_cobrado: totalPagamento,
@@ -960,15 +963,7 @@ export async function POST(request: Request) {
 
     let paymentJson: any = { data: null };
     if (paymentRequired) {
-      const paymentUrl = new URL("/api/secretaria/pagamentos/processar", request.url);
-      const paymentResponse = await fetch(paymentUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Idempotency-Key": idempotencyKey,
-        cookie: request.headers.get("cookie") ?? "",
-      },
-      body: JSON.stringify({
+      const result = await processRematriculaPayment(processarPagamentoSecretaria, request, idempotencyKey, {
         aluno_id: body.aluno_id,
         matricula_id: origemMatriculaId,
         ano_letivo_id: academicContext.anoLetivoId,
@@ -982,13 +977,21 @@ export async function POST(request: Request) {
         },
         itens: paymentItems,
         mensalidades_competencias: body.mensalidades_competencias,
-      }),
       });
-      paymentJson = await paymentResponse.json().catch(() => null);
-      if (!paymentResponse.ok || !paymentJson?.ok) {
-        await (supabase as any).from("servico_pedidos").update({ status: "canceled", reason_code: "PAYMENT_FAILED", reason_detail: paymentJson?.error || "Falha no pagamento" }).eq("id", pedido.id).eq("escola_id", escolaId);
-        return NextResponse.json({ ok: false, error: paymentJson?.error || "Falha ao registar o pagamento.", code: "PAYMENT_REQUIRED" }, { status: 400 });
+      if (result.kind !== "accepted") {
+        const uncertain = result.kind === "uncertain";
+        const code = uncertain ? "PAYMENT_SETTLEMENT_REQUIRED" : "PAYMENT_FAILED";
+        const error = uncertain
+          ? "O registo do pagamento precisa de conferência. Verifique o caixa antes de cobrar novamente."
+          : "Não foi possível registar o pagamento. Confira os dados no caixa antes de tentar de novo.";
+        const { error: updateError } = await (supabase as any).from("servico_pedidos")
+          .update({ status: uncertain ? "pending_payment" : "canceled", reason_code: code, reason_detail: error })
+          .eq("id", pedido.id).eq("escola_id", escolaId).eq("status", "pending_payment")
+          .eq("reason_code", "PAYMENT_IN_PROGRESS");
+        if (updateError) console.error("[REMATRICULA-BALCAO][PAYMENT_STATE]", updateError.code);
+        return NextResponse.json({ ok: false, error, code, pedido_id: pedido.id }, { status: uncertain ? 503 : result.status });
       }
+      paymentJson = result.payload;
 
       // No balcão, dinheiro em numerário foi efetivamente recebido pela
       // secretaria. A taxa não pode permanecer como pendente por ausência de
@@ -996,9 +999,9 @@ export async function POST(request: Request) {
       // matrícula, nunca nova cobrança.
       if (body.metodo === "cash") {
         const paymentStatus = String(paymentJson?.data?.status ?? "").toLowerCase();
-        if (paymentStatus && !["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"].includes(paymentStatus)) {
+        if (!["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"].includes(paymentStatus)) {
           await (supabase as any).from("servico_pedidos").update({
-            status: "canceled",
+            status: "pending_payment",
             reason_code: "CASH_SETTLEMENT_FAILED",
             reason_detail: "O recebimento em numerário não foi liquidado pelo financeiro.",
           }).eq("id", pedido.id).eq("escola_id", escolaId);
