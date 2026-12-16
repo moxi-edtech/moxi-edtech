@@ -1986,6 +1986,16 @@ BEGIN
     GROUP BY cm.classe_id,cm.disciplina_id HAVING count(*)>1
   ) THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_AMBIGUOUS' USING ERRCODE='23514'; END IF;
 
+  -- Avoid planning rebind/insert statements when all desired identities exist.
+  -- The locks and all cohort/ambiguity validation above still run.
+  IF EXISTS (
+    WITH actual AS MATERIALIZED (
+      SELECT td.turma_id,td.curso_matriz_id FROM public.turma_disciplinas td
+      WHERE td.escola_id=v_school AND v_expected ? td.turma_id::text
+    )
+    SELECT 1 FROM jsonb_each(v_expected) e CROSS JOIN LATERAL jsonb_array_elements_text(e.value) mid(id)
+    WHERE NOT EXISTS(SELECT 1 FROM actual a WHERE a.turma_id=e.key::uuid AND a.curso_matriz_id=mid.id::uuid)
+  ) THEN
   -- Refuse a second identity for the same operational subject when there are
   -- multiple old rows or changed semantics. A review must resolve those
   -- explicitly; never silently reattach grades or alter a teacher's load.
@@ -2055,6 +2065,7 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas existing WHERE existing.escola_id=v_school AND existing.turma_id=t.id AND existing.curso_matriz_id=cm.id)
   ON CONFLICT(escola_id,turma_id,curso_matriz_id) DO NOTHING;
   GET DIAGNOSTICS v_inserted=ROW_COUNT;
+  END IF;
   SELECT count(*)::integer INTO v_obsolete FROM public.turma_disciplinas td
     JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
     JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
