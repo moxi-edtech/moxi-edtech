@@ -232,3 +232,15 @@ ALTER FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,
 REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
 REVOKE ALL ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) TO authenticated;
+
+-- Reconcile effective grants as the actual function owner (hosted PostgreSQL).
+SET LOCAL ROLE klasse_curriculum_writer;
+REVOKE ALL ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text) TO authenticated;
+RESET ROLE;
+DO $acl$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid IN ('internal.curriculum_assessment_impact_v1(uuid,uuid,uuid,integer,uuid)'::regprocedure,'public.curriculo_publish_reviewed_v1(uuid,uuid,uuid,integer,uuid,text)'::regprocedure,'public.curriculum_assessment_preview_v1(uuid,uuid,uuid,integer,uuid)'::regprocedure) AND (has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE') OR NOT has_function_privilege('authenticated',p.oid,'EXECUTE'))) THEN RAISE EXCEPTION 'CURRICULUM_REVIEW_ACL_MISMATCH'; END IF;
+END $acl$;
+NOTIFY pgrst, 'reload schema';
