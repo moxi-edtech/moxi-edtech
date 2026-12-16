@@ -81,6 +81,10 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published')
  OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'BATCH_REVIEW_FAILED'; END IF;
  PERFORM set_config('domino.result',(current_setting('domino.result')::jsonb||jsonb_build_object('specialized_draft',true,'batch_draft',true))::text,true);
+ -- Installer retry may not publish later edits to an already published class.
+ r:=public.curriculo_install_orchestrated(s,'esg_ciclo1',y,true,false,NULL,'{}'::jsonb,'academic-domino-install-retry');
+ IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE id=cid AND status='published') OR NOT EXISTS(SELECT 1 FROM public.curso_curriculos WHERE escola_id=s AND curso_id=c AND classe_id=cl AND status='draft')
+ OR (SELECT count(*) FROM public.avaliacoes WHERE escola_id=s)<>before_count THEN RAISE EXCEPTION 'INSTALLER_RETRY_CHANGED_OFFICIAL'; END IF;
 END $specialized$;
 RESET ROLE;
 SELECT current_setting('domino.result')::jsonb result;
