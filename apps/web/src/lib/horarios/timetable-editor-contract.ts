@@ -35,6 +35,20 @@ export async function saveTimetableRevision(scope:TimetableScope,revision:string
 }
 export const timetableSource=(snapshot:TimetableRevision)=>snapshot.source_id===undefined?(snapshot.draft_id??snapshot.official_id):snapshot.source_id;
 
+/**
+ * Read one exact version's lessons through the existing quadro reader.
+ * Used to compare the editing grid with the published version before
+ * confirming publication; it never writes and never substitutes versions.
+ */
+export async function readTimetableVersionItems(scope:TimetableScope,versaoId:string){
+ const params=new URLSearchParams({turma_id:scope.turmaId,ano_letivo_id:scope.yearId,versao_id:versaoId});
+ const response=await fetch(endpoint(scope)+"?"+params,{cache:"no-store"});
+ const body=await response.json().catch(()=>null);
+ if(!response.ok||body?.ok!==true||body.versao_id!==versaoId||!Array.isArray(body.items))
+  throw new TimetableEditorError(body?.error||"Não foi possível consultar a versão publicada.",body?.code,response.status);
+ return body.items as Array<{slot_id:string;disciplina_id:string;professor_id?:string|null;sala_id?:string|null}>;
+}
+
 /** Copy only a compatible official distribution, never staff/room identities. */
 export async function copyTimetableDistribution(scope:TimetableScope,sourceId:string,slotLookup:Record<string,string>,subjectIds:readonly string[]){
  if(!sourceId||sourceId===scope.turmaId)throw new Error("Seleccione outra turma.");

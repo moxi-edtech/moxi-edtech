@@ -20,7 +20,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  const [reload,setReload]=useState(0);
  const writeLock=useRef(false);
  const heading=useRef<HTMLHeadingElement>(null);
- useEffect(()=>{heading.current?.focus();heading.current?.scrollIntoView({block:"nearest"});},[]);
+ useEffect(()=>{heading.current?.focus({preventScroll:true});},[]);
  useEffect(()=>{
   const controller=new AbortController();
   setRows([]);setTeacher("");setChosen(matrixId??"");setError("");setLoading(true);

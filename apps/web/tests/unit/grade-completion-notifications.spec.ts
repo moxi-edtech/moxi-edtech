@@ -83,6 +83,10 @@ test("Staff notification links to the real grade page and its academic context",
   assert.match(migration, /\/secretaria\/notas\?turmaId=/);
   assert.match(migration, /'disciplina_id',v_disciplina_id/);
   assert.match(migration, /'&trimestre='/);
-  assert.match(secretariaPage, /requestedTrimestre/);
-  assert.match(secretariaPage, /periodo\.numero === requestedTrimestre/);
+  assert.match(secretariaPage, /import GradeEntryWorkspace from "@\/components\/academico\/GradeEntryWorkspace"/);
+  assert.match(secretariaPage, /<GradeEntryWorkspace\s*\/>/);
+  const workspace = web("components/academico/GradeEntryWorkspace.tsx");
+  assert.match(workspace, /requestedTrimestre = Number\(searchParams\?\.get\("trimestre"\)\)/);
+  assert.match(workspace, /periodo\.numero === requestedTrimestre/);
+  assert.match(workspace, /setPeriodoNumero\(/);
 });

@@ -12,11 +12,22 @@ on:
       - 'supabase/ops/tests/run_raa_general_period_helpers.sh'
       - 'supabase/ops/tests/run_raa_general_period_reconcile_fixture.sh'
       - 'supabase/ops/raa_general_reconcile_rehearsal.sql'
+      - 'supabase/ops/raa_general_reconcile_apply.sql'
+      - 'supabase/ops/raa_general_quarterly_activate.sql'
+      - 'supabase/ops/raa_general_provision_curtume.sql'
+      - 'supabase/ops/raa_general_align_curtume_open_notes.sql'
+      - 'supabase/migration_candidates/raa_general_period_generator_scale_v1.sql'
+      - 'supabase/ops/tests/run_raa_global_activation_fixture.sh'
       - 'supabase/ops/raa_106_26_general_reconciliation_preflight.sql'
       - 'apps/web/src/lib/academico/avaliacao-utils.ts'
       - 'apps/web/tests/unit/raa-assessment-model-defaults.spec.ts'
       - 'apps/web/src/lib/pedagogico/raa-document-contract.ts'
       - 'apps/web/tests/unit/raa-document-contract.spec.ts'
+      - 'apps/web/tests/unit/curricular-language-choice.spec.ts'
+      - 'apps/web/src/lib/academico/curricular-language-choice.ts'
+      - 'apps/web/src/components/escola/settings/_components/GenericLanguageChoices.tsx'
+      - 'apps/web/src/components/secretaria/TurmaCurriculoModal.tsx'
+      - 'supabase/ops/raa_national_exam_scope_preview.sql'
       - 'apps/web/src/lib/documentos/boletimSnapshot.ts'
 permissions:
   contents: read
@@ -39,12 +50,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run isolated period helper regression
         env:
-          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/raa_period_fixture
+          PGURL: postgresql://127.0.0.1:5432/raa_period_fixture
+          PGUSER: postgres
+          PGPASSWORD: postgres
         run: bash supabase/ops/tests/run_raa_general_period_helpers.sh
       - name: Rehearse 249 synthetic offers with actual immutable guard and two sessions
         env:
-          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/raa_period_fixture
+          PGURL: postgresql://127.0.0.1:5432/raa_period_fixture
+          PGUSER: postgres
+          PGPASSWORD: postgres
         run: bash supabase/ops/tests/run_raa_general_period_reconcile_fixture.sh
+      - name: Commit and verify global activation in disposable fixture
+        env:
+          PGURL: postgresql://127.0.0.1:5432/raa_period_fixture
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bash supabase/ops/tests/run_raa_global_activation_fixture.sh
   ts-period-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -60,7 +81,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Period and grade completeness regressions
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/raa-assessment-model-defaults.spec.ts tests/unit/grade-completeness.spec.ts tests/unit/raa-document-contract.spec.ts
+        run: node --test --import tsx tests/unit/raa-assessment-model-defaults.spec.ts tests/unit/grade-completeness.spec.ts tests/unit/raa-document-contract.spec.ts tests/unit/curricular-language-choice.spec.ts
 
   signed-jwt-document-rows:
     name: Real GoTrue JWT — marked academic document rows

@@ -25,8 +25,8 @@ const actions = [
 type Section = "alunos" | typeof actions[number]["id"];
 const sections: Section[] = ["alunos", ...actions.map(action => action.id)];
 
-export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignments }: {
-  turmaId: string; yearId: string; historical: boolean; assignments: ProfessorAssignment[];
+export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignments, canonicalAssignmentsReady = false }: {
+  turmaId: string; yearId: string; historical: boolean; assignments: ProfessorAssignment[]; canonicalAssignmentsReady?: boolean;
 }) {
   const navigation = usePortalDrawerNavigation();
   const [tab, setTab] = useState<Section>("alunos");
@@ -61,7 +61,7 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
     if (section === "chamada") return <ProfessorFrequenciasWorkspace embedded fixedAssignment={selected} historicalContext={historical} requestedAcademicYearId={yearId} />;
     if (historical) return <p>Disponível no ano lectivo activo.</p>;
     const props = { embedded: true, initialAgenda: agenda, requestedTurmaId: turmaId, requestedDisciplinaId: selected.disciplina.id };
-    return section === "planos" ? <ProfessorPlanosWorkspace {...props} /> : <ProfessorMateriaisWorkspace {...props} />;
+    return section === "planos" ? <ProfessorPlanosWorkspace embedded requestedAcademicYearId={yearId} requestedTurmaId={turmaId} requestedDisciplinaId={selected.disciplina.id} canonicalAssignments={canonicalAssignmentsReady ? links : undefined} /> : <ProfessorMateriaisWorkspace {...props} />;
   }
   return <div ref={container} className="min-w-0 space-y-4">
     <p className="text-sm text-muted-foreground">{subjects.map(subject => subject.nome).filter(Boolean).join(" · ")}</p>

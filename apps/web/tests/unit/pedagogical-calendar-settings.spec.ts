@@ -28,7 +28,7 @@ test("the calendar alias authorizes only its exact academic destination",()=>{
  assert.equal(directorRouteAlias("/operacoes/configuracoes/calendario","diretor_pedagogico"),"configuracao-calendario");
  assert.equal(directorRouteAlias("/admin/configuracoes/calendario","diretor_pedagogico"),"configuracao-calendario");
  assert.equal(pedagogicalActiveHref("school","configuracao-calendario"),"/escola/school/operacoes/configuracoes/calendario");
- for(const suffix of ["/operacoes/configuracoes/calendario/financeiro","/operacoes/configuracoes/financeiro","/admin/configuracoes"]){
+ for(const suffix of ["/operacoes/configuracoes/calendario/financeiro","/operacoes/configuracoes/financeiro","/admin/configuracoes/avancado"]){
   assert.equal(directorRouteAlias(suffix,"diretor_pedagogico"),null);
  }
  assert.equal(directorRouteAlias("/operacoes/configuracoes/calendario","diretor"),null);

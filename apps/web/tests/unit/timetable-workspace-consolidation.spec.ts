@@ -43,7 +43,7 @@ test("advanced configuration reuses generation and refuses replacement or deleti
   const source = read("components/escola/horarios/SlotsConfig.tsx");
   const step = read("components/escola/horarios/wizard/StepSlots.tsx");
   assert.match(source, /buildTurnoTemplate\(/);
-  assert.match(step, /buildTurnoTemplate\(/);
+  assert.match(step, /<TurnoTemplateForm/); // N2: um só formulário partilhado chama buildTurnoTemplate
   assert.match(source, /!occupied\.has\(s\.turno_id \+ ":" \+ s\.dia_semana\)/);
   assert.match(source, /if \(persistedIds\?\.has\(id\)\) return;/);
   assert.match(step, /persistedIds=\{new Set\(slots\.map\(s=>s\.id\)\)\}/);

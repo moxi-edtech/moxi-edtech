@@ -193,6 +193,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [gradeDraft, setGradeDraft] = useState<StudentGradeRow[]>([])
   const [completedScopes, setCompletedScopes] = useState<Record<string, boolean>>({})
   const [reopenRequest, setReopenRequest] = useState<ReopenRequest | null>(null)
+  const [reopenAuthorizedScope, setReopenAuthorizedScope] = useState<string | null>(null)
   const [reopenHistory, setReopenHistory] = useState<ReopenRequest[]>([])
   const [requestReason, setRequestReason] = useState("")
   const [requestingReopen, setRequestingReopen] = useState(false)
@@ -294,11 +295,15 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         const payload = await response.json().catch(() => null)
         if (!controller.signal.aborted && response.ok && payload?.ok) {
           reopenLoadedKey.current = key
+          setReopenAuthorizedScope(payload.can_edit === true ? key : null)
           setReopenRequest(payload.current ?? null)
           setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
+        } else if (!controller.signal.aborted) {
+          setReopenAuthorizedScope(null)
         }
       } catch {
-        // Keep the existing state; the next visible poll may retry.
+        if (!controller.signal.aborted) setReopenAuthorizedScope(null)
+        // History may remain visible, but do not retain write authorization.
       } finally { inFlight = false }
     }
     if (reopenLoadedKey.current !== key) void loadReopenRequests()
@@ -916,7 +921,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   }
 
   const data = loadedRows
-  const reaberturaAtiva = reopenRequest?.status === "APROVADO" && Boolean(reopenRequest.expira_em) && new Date(reopenRequest.expira_em as string).getTime() > Date.now()
+  const currentReopeningScope = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId }).toString()
+  const reaberturaAtiva = selectedPeriodReady && reopenAuthorizedScope === currentReopeningScope && reopenRequest?.status === "APROVADO" && Boolean(reopenRequest.expira_em) && new Date(reopenRequest.expira_em as string).getTime() > Date.now()
   const gradeAvailability = resolveGradeEntryAvailability({
     periods: periodosDetalhes,
     trimestre: trimestreSelecionado,

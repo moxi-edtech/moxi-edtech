@@ -28,6 +28,7 @@ type ModeloAvaliacao = {
   nome: string;
   componentes: Componente[] | { componentes?: Componente[] } | null;
   is_default?: boolean;
+  curso_id?: string | null;
 };
 
 const extractComponentes = (config?: { componentes?: ReadonlyArray<Componente> } | Componente[] | null) => {
@@ -79,9 +80,9 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
         if (cancelled) return;
         if (!configRes.ok || !modelosRes.ok || !json?.data || !Array.isArray(modelosJson?.data)) throw new Error("Não foi possível carregar as regras de avaliação.");
 
-        const listaModelos = Array.isArray(modelosJson?.data) ? modelosJson.data : [];
+        const listaModelos = Array.isArray(modelosJson?.data) ? modelosJson.data.filter((m: ModeloAvaliacao) => !m.curso_id) : [];
         if (!cancelled) setModelos(listaModelos);
-        const defaultModelo = listaModelos.find((m: ModeloAvaliacao) => m.is_default) ?? listaModelos[0];
+        const defaultModelo = listaModelos.find((m: ModeloAvaliacao) => m.is_default);
 
         if (configRes.ok && json?.data) {
           const data = json.data;
@@ -90,7 +91,8 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
           setPermitirInscricaoCondicional(data.permitir_inscricao_condicional === true);
           setPermitirProgressaoComRecurso(data.permitir_progressao_com_recurso !== false);
           setPolicyConfigured(data.policy_configured === true);
-          const modelId = listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao)?.id
+          const modelId = listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao_id)?.id
+            ?? listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao)?.id
             ?? listaModelos.find((m: ModeloAvaliacao) => m.nome === data.modelo_avaliacao)?.id
             ?? defaultModelo?.id
             ?? '';
@@ -146,7 +148,7 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
       }),
     }).then(async (res) => {
       const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
+      if (!res.ok || json?.ok !== true || json?.data?.ok !== true) {
         const issues = Array.isArray(json?.issues)
           ? json.issues.map((issue: any) => issue.message).join(", ")
           : null;
@@ -159,7 +161,8 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
     try {
       await promise;
       dismiss(tid);
-      success("Regras atualizadas.");
+      success("Preferências guardadas.");
+      setRetry(n => n + 1);
       setPolicyConfigured(true);
       setIsEditing(false);
       onSaved?.();
@@ -200,7 +203,7 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
       <div className="flex items-center justify-between">
         <div>
           <h4 className="text-sm font-semibold text-foreground">Preview de pauta</h4>
-          <p className="text-xs text-muted-foreground">Simulação baseada no modelo atual.</p>
+          <p className="text-xs text-muted-foreground">Exemplo com notas fictícias; não representa uma pauta publicada.</p>
         </div>
         <span className="text-[10px] font-bold text-muted-foreground uppercase">Exemplo</span>
       </div>
@@ -499,8 +502,7 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
                   <div className="text-xs leading-relaxed">
                     <p className="font-bold text-amber-900">Impacto da Alteração</p>
                     <p className="mt-1 opacity-90">
-                      Ao salvar, o sistema recalculará automaticamente as médias de todos os alunos vinculados a este modelo.
-                      Certifique-se de notificar a coordenação pedagógica.
+                      Guardar altera as preferências da escola. As regras já fixadas nas turmas não são substituídas. Ofertas antigas sem regras fixadas podem ser afectadas; não é uma reaplicação geral das médias.
                     </p>
                   </div>
                 </div>

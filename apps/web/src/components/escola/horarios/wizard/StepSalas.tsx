@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { fetchAllRooms } from "@/lib/horarios/fetch-all-rooms";
 import { useOfflineStatus } from "@/hooks/useOfflineStatus";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
@@ -31,23 +32,25 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
   const [capacidade, setCapacidade] = useState("");
   const { success, error } = useToast();
 
-  const fetchSalas = async () => {
+  const fetchSalas = useCallback(async (signal?: AbortSignal): Promise<Sala[]> => {
     setLoading(true); setLoadError(false);
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/salas`);
-      const json = await res.json();
-      if (!res.ok || !json.ok || !Array.isArray(json.items)) throw new Error("Falha ao consultar salas.");
-      setSalas(json.items);
+      const items = await fetchAllRooms(escolaId, signal);
+      if (!signal?.aborted) setSalas(items);
+      return items;
     } catch (e) {
-      setLoadError(true); error("Falha ao carregar salas.");
+      if (!signal?.aborted) setLoadError(true);
+      throw e;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  },[escolaId]);
 
   useEffect(() => {
-    fetchSalas();
-  }, [escolaId]);
+    const controller=new AbortController();
+    void fetchSalas(controller.signal).catch(()=>{});
+    return ()=>controller.abort();
+  }, [fetchSalas]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +71,8 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
       });
       const json = await res.json();
       if (res.ok && json.ok && json.item) {
-        setSalas(prev => [...prev, json.item]);
+        const actual=await fetchSalas();
+        if(!actual.some(room=>room.id===json.item.id&&room.nome===nome.trim()&&room.capacidade===(capacidade?Number(capacidade):null))){setLoadError(true);throw new Error("A sala não foi confirmada. Actualize antes de repetir.");}
         setNome("");
         setCapacidade("");
         success("Sala adicionada!");
@@ -76,7 +80,7 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
         error(json.error || "Falha ao adicionar sala.");
       }
     } catch (e) {
-      error("Erro na requisição.");
+      error(e instanceof Error?e.message:"Não foi possível confirmar a operação.");
     } finally {
       mutation.current = false; setSaving(false); onBusyChange?.(false);
     }
@@ -94,13 +98,14 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
       });
       const json = await res.json();
       if (res.ok && json.ok) {
-        setSalas(prev => prev.filter(s => s.id !== id));
+        const actual=await fetchSalas();
+        if(actual.some(room=>room.id===id)){setLoadError(true);throw new Error("A remoção não foi confirmada. Actualize antes de repetir.");}
         success("Sala removida.");
       } else {
         error(json.error || "Falha ao remover sala.");
       }
     } catch (e) {
-      error("Erro na requisição.");
+      error(e instanceof Error?e.message:"Não foi possível confirmar a operação.");
     } finally { mutation.current = false; setSaving(false); onBusyChange?.(false); }
   };
 
@@ -114,8 +119,8 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
         <Button type="submit" tone="gold" disabled={loading||loadError||!online||nome.trim().length<2} loading={saving}><Plus size={16}/> Adicionar sala</Button>
       </form>
       <div className="rounded-xl border border-border bg-card">
-        <h3 className="border-b border-border px-4 py-3 text-sm font-semibold">Salas registadas {!loading&&!loadError&&"("+salas.length+(salas.length===50?"+":"")+")"}</h3>
-        {loading ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar salas…</p> : loadError ? <div role="alert" className="p-4 text-sm">Não foi possível consultar as salas. <button type="button" onClick={()=>void fetchSalas()} className="font-medium underline">Tentar novamente</button></div> : salas.length===0 ? <p className="p-4 text-sm text-muted-foreground">Nenhuma sala registada.</p> : <ul className="divide-y divide-border">{salas.map(sala=><li key={sala.id} className="flex items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{sala.nome}</p>{sala.capacidade!=null&&<p className="text-xs text-muted-foreground">{sala.capacidade} lugares</p>}</div><button type="button" disabled={saving||!online} onClick={()=>void handleDelete(sala.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs text-destructive disabled:opacity-50"><Trash2 size={16}/> Remover</button></li>)}</ul>}
+        <h3 className="border-b border-border px-4 py-3 text-sm font-semibold">Salas registadas {!loading&&!loadError&&"("+salas.length+")"}</h3>
+        {loading ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar salas…</p> : loadError ? <div role="alert" className="p-4 text-sm">Não foi possível consultar as salas. <button type="button" onClick={()=>void fetchSalas().catch(()=>{})} className="font-medium underline">Tentar novamente</button></div> : salas.length===0 ? <p className="p-4 text-sm text-muted-foreground">Nenhuma sala registada.</p> : <ul className="divide-y divide-border">{salas.map(sala=><li key={sala.id} className="flex items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{sala.nome}</p>{sala.capacidade!=null&&<p className="text-xs text-muted-foreground">{sala.capacidade} lugares</p>}</div><button type="button" disabled={saving||!online} onClick={()=>void handleDelete(sala.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs text-destructive disabled:opacity-50"><Trash2 size={16}/> Remover</button></li>)}</ul>}
       </div>
       <div className="flex justify-end"><Button type="button" variant="outline" disabled={saving} onClick={onComplete}>Voltar aos tempos</Button></div>
     </section>

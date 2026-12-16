@@ -15,6 +15,14 @@ import sys
 root, out = map(Path,sys.argv[1:])
 pre = (root/'supabase/ops/raa_106_26_general_reconciliation_preflight.sql').read_text().strip().rstrip(';')
 (out/'manifest.sql').write_text("WITH p AS ("+pre+"\n) SELECT md5(string_agg(turma_disciplina_id::text||':'||old_snapshot_digest,',' ORDER BY turma_disciplina_id)) FROM p WHERE decision='candidate_pending_annex';")
+(out/'past_window.sql').write_text("""BEGIN;
+UPDATE public.periodos_letivos SET data_inicio=(now() AT TIME ZONE 'Africa/Luanda')::date-3,
+ data_fim=(now() AT TIME ZONE 'Africa/Luanda')::date-2,trava_notas_em=NULL
+ WHERE escola_id=:'escola_id'::uuid AND numero=1;
+WITH p AS ("""+pre+"""
+) SELECT count(*) FROM p WHERE decision='candidate_pending_annex';
+ROLLBACK;
+""")
 (out/'targets.sql').write_text("WITH p AS ("+pre+"\n) SELECT jsonb_object_agg(turma_disciplina_id::text,jsonb_build_object('target','required','components',jsonb_build_array('fixture_written'))) FROM p WHERE decision='candidate_pending_annex' AND profile='exam_class';")
 r = (root/'supabase/ops/raa_general_reconcile_rehearsal.sql').read_text()
 assert r.rstrip().endswith('ROLLBACK;')
@@ -35,6 +43,8 @@ ROLLBACK;
 """
 (out/'rehearsal.sql').write_text(r)
 PY
+past_count=$("${p[@]}" -qAt -v escola_id="$school" -v ano_id="$year" -f "$work/past_window.sql")
+[[ "$past_count" == 0 ]] || { echo "Elapsed period without explicit lock was eligible: $past_count"; exit 1; }
 manifest=$("${p[@]}" -At -v escola_id="$school" -v ano_id="$year" -f "$work/manifest.sql")
 targets=$("${p[@]}" -At -v escola_id="$school" -v ano_id="$year" -f "$work/targets.sql")
 digest=$(printf '%s' 'SYNTHETIC FIXTURE - NOT AN OFFICIAL ANNEX' | sha256sum | cut -d' ' -f1)

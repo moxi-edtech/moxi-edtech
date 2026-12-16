@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { useProfessorDirection } from "@/components/professor/layout/ProfessorDirectionContext";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -98,6 +100,7 @@ const dayLabel = (day: number) => {
 type OperationKind = "exams" | "attendance" | "plans" | "materials" | "grades" | "calendar" | "assessments" | "periods";
 
 export default function Page() {
+  const { state: direction, reload: reloadDirection } = useProfessorDirection();
   const [historical, setHistorical] = useState(false);
   const [loadedLessonScope, setLoadedLessonScope] = useState<string | null>(null);
   const [lessonYearId, setLessonYearId] = useState<string | null>(null);
@@ -162,7 +165,7 @@ export default function Page() {
         if (!agendaJson?.ok || !Array.isArray(agendaJson.assignments) || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
         if (!cancelled) {
           const context = agendaJson.context;
-          const current = context?.mode === "CURRENT" && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
+          const current = context?.mode === "CURRENT" && context.status === "ACTIVE" && !context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
           setHistorical(context?.mode === "HISTORICAL_READ");
           setLoadedLessonScope(current ? JSON.stringify([escolaParam ?? "", requestedAcademicYearId]) : null);
           setLessonYearId(current ? context.anoLetivoId : null);
@@ -366,7 +369,7 @@ export default function Page() {
     id: JSON.stringify([operationScope, kind, turmaId ?? "", disciplinaId ?? ""]),
     title: ({ exams: "Provas", attendance: "Registar chamada", plans: "Planos de aula", materials: "Materiais pedagógicos", grades: "Lançamento de notas", calendar: "Calendário académico", assessments: "Calendário de avaliações", periods: "Períodos lectivos" })[kind],
     description: ({ exams: "Consulta as provas das tuas disciplinas.", attendance: "Regista e guarda as presenças da turma.", plans: "Prepara, guarda e acompanha os planos de aula.", materials: "Cria, consulta e publica os materiais.", grades: "Selecciona o contexto, guarda as notas e exporta a mini-pauta.", calendar: "Consulta eventos oficiais da escola.", assessments: "Consulta avaliações próximas e anteriores.", periods: "Consulta períodos e datas de fecho." })[kind],
-    content: (historical || (requestedAcademicYearId && (loading || loadError))) && (kind === "plans" || kind === "materials") ? <p>Esta operação está disponível no ano lectivo activo.</p> : kind === "exams" ? <ExamList school={escolaId || escolaParam || ""} yearId={requestedAcademicYearId} editor={professorHref("/professor/provas")} /> : kind === "attendance" ? <AttendanceWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} urlTurmaId={turmaId} urlDisciplinaId={disciplinaId} /> : kind === "plans" ? <PlansWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "materials" ? <MaterialsWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "grades" ? <GradesWorkspace embedded requestedAnoLetivoId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : <CalendarWorkspace embedded initialView={kind} academicYearId={requestedAcademicYearId} />,
+    content: (historical || (requestedAcademicYearId && (loading || loadError))) && (kind === "plans" || kind === "materials") ? <p>Esta operação está disponível no ano lectivo activo.</p> : kind === "exams" ? <ExamList school={escolaId || escolaParam || ""} yearId={requestedAcademicYearId} editor={professorHref("/professor/provas")} /> : kind === "attendance" ? <AttendanceWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} urlTurmaId={turmaId} urlDisciplinaId={disciplinaId} /> : kind === "plans" ? <PlansWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "materials" ? <MaterialsWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "grades" ? <GradesWorkspace embedded requestedAnoLetivoId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : <CalendarWorkspace embedded initialView={kind} academicYearId={requestedAcademicYearId} />,
   });
   const openOperation = (kind: OperationKind, turmaId?: string | null, disciplinaId?: string | null) => {
     setExpandedTurmaId(null);
@@ -379,7 +382,7 @@ export default function Page() {
   const faltasALancar = pendenciasResumo?.faltas_a_lancar ?? null;
 
   return (
-    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) loadAgain(); }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
+    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) { loadAgain(); reloadDirection(); } }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
       <div className="klasse-academic-home mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-6">
         
         <PortalWelcomeCard
@@ -389,6 +392,14 @@ export default function Page() {
           date={new Date(nowTick)}
           loading={loading}
         />
+
+        {direction.status === "ready" && direction.items.length > 0 && !historical && (
+          <Link href={professorHref("/professor/direccao-turma")} className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-4 hover:border-klasse-gold focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-klasse-green"><UsersRound className="h-5 w-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-klasse-green">Direcção de turma</span><span className="block text-xs text-muted-foreground">{direction.items.length} {direction.items.length === 1 ? "turma sob a sua direcção" : "turmas sob a sua direcção"}</span></span>
+            <span className="text-sm font-semibold text-klasse-green">Ver turmas</span>
+          </Link>
+        )}
 
         {loadError && (
           <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
@@ -642,7 +653,7 @@ export default function Page() {
           description: "Disciplinas atribuídas e operações pedagógicas.",
           content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}
             turmaId={selectedTurma.id} yearId={requestedAcademicYearId || lessonYearId || ""}
-            historical={historical} assignments={atribs} />,
+            historical={historical} assignments={atribs} canonicalAssignmentsReady={lessonWritable} />,
         }} />
         <PortalDrawerNavigator key={`${operationScope}:lesson`} open={Boolean(selectedLesson)} onReopen={() => setSelectedLessonKey(selectedLessonKey)} onClose={() => setSelectedLessonKey(null)} onChanged={loadAgain} root={{ id: `${operationScope}:lesson:${selectedLessonKey ?? "closed"}`, title: selectedLesson?.disciplina_nome ?? "Detalhes da aula", description: "Consulta da agenda de hoje.", size: "medium", content: selectedLesson && <>
             <dl className="grid grid-cols-2 gap-3 text-sm">

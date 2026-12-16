@@ -34,7 +34,7 @@ export type PedagogicalCapability = Extract<import("./catalog").Capability,
   "curriculum.read" | "curriculum.manage" | "classes.read" | "classes.create" | "classes.edit" |
   "teachers.read" | "teachers.assign" | "teachers.replace" | "teachers.remove" |
   "schedules.read" | "schedules.manage" | "schedules.publish_initial" | "schedules.sync_assignments" |
-  "grades.read" | "grades.reopen" | "exams.read" | "exams.review" | "exams.approve" |
+  "grades.read" | "grades.reopen" | "grades.write" | "exams.read" | "exams.review" | "exams.approve" |
   "students.read" | "attendance.read" | "lessons.review" | "academic.close" | "reports.academic" |
   "calendar.read" | "calendar.manage" | "academic.settings.manage" | "teachers.workload.manage" |
   "teachers.regime.manage" | "documents.academic.read" | "documents.academic.issue" |

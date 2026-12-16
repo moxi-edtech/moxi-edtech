@@ -629,7 +629,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           isDefault: boolean;
           componentes: Array<{ code: string; peso: number; ativo: boolean }>;
         }> = Array.isArray(modelosJson?.data)
-          ? modelosJson.data.map((item: any) => ({
+          ? modelosJson.data.filter((item: any) => !item.curso_id).map((item: any) => ({
               id: String(item.id),
               nome: String(item.nome),
               isDefault: Boolean(item.is_default),
@@ -641,22 +641,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
             }))
           : [];
 
-        const fallbackModelos: Array<{
-          id: string;
-          nome: string;
-          isDefault: boolean;
-          componentes: Array<{ code: string; peso: number; ativo: boolean }>;
-        }> = remoteModelos.length > 0
-          ? remoteModelos
-          : [{
-              id: "SIMPLIFICADO",
-              nome: "Modelo Simplificado",
-              isDefault: true,
-              componentes: [
-                { code: "MAC", peso: 40, ativo: true },
-                { code: "NPP", peso: 60, ativo: true },
-              ],
-            }];
+        const fallbackModelos = remoteModelos;
 
         setModelosAvaliacaoConfigMap(
           fallbackModelos.reduce<Record<string, Array<{ code: string; peso: number; ativo: boolean }>>>((acc, item) => {
@@ -673,8 +658,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           }))
         );
 
-        const defaultModelo = fallbackModelos.find((item) => item.isDefault) ?? fallbackModelos[0] ?? null;
-        const savedModelRef = String(configJson?.data?.modelo_avaliacao ?? "").trim();
+        const defaultModelo = fallbackModelos.find((item) => item.isDefault) ?? null;
+        const savedModelRef = String(configJson?.data?.modelo_avaliacao_id ?? configJson?.data?.modelo_avaliacao ?? "").trim();
         const savedModel =
           fallbackModelos.find((item) => item.id === savedModelRef) ??
           fallbackModelos.find((item) => item.nome === savedModelRef) ??
@@ -684,6 +669,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         if (activeModel) {
           setRecommendedModeloId(defaultModelo?.id ?? activeModel.id);
           setModeloAvaliacao(activeModel.id);
+        } else {
+          setRecommendedModeloId("");
+          setModeloAvaliacao("");
         }
 
         const configComponentes = configJson?.data?.avaliacao_config?.componentes;
@@ -691,6 +679,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           setAvaliacaoConfig({ componentes: configComponentes });
         } else if (activeModel?.componentes?.length) {
           setAvaliacaoConfig({ componentes: activeModel.componentes });
+        } else {
+          setAvaliacaoConfig({ componentes: [] });
         }
 
         if (configJson?.data) {
@@ -772,6 +762,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const handleSavePreferences = async () => {
     if (!isContextReady || preferencesInFlight.current || evaluationLoadError || evaluationLoadedContext !== escolaContextId) return false;
+    if (!modeloAvaliacao && !avaliacaoConfig.componentes.length) { error("Configure um modelo de avaliação antes de continuar."); return false; }
     const contextKey = escolaContextId;
     if (!contextKey) return false;
     preferencesInFlight.current = true;

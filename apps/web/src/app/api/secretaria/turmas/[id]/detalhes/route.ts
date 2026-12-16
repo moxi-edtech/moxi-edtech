@@ -95,16 +95,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     let diretor: { id: string; nome: string; email: string } | null = null;
     if (turmaResult.diretor_turma_id) {
       const { data: diretorData, error: diretorError } = await supabase
-        .from('escola_users')
-        .select('id, user_id')
+        .from('professores')
+        .select('id, profile_id')
         .eq('id', turmaResult.diretor_turma_id)
+        .eq('escola_id', escolaId)
         .single();
 
       if (!diretorError && diretorData) {
         const { data: perfil } = await supabase
           .from('profiles')
           .select('nome, email')
-          .eq('user_id', diretorData.user_id)
+          .eq('user_id', diretorData.profile_id)
           .maybeSingle();
         diretor = {
           id: diretorData.id,
@@ -429,6 +430,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       disciplinas,
       canEmitLista: true, // A rota já exigiu authorizeTurmasManage.
       canManageDesistencia,
+      canManageClassDirection: !memberError && ["admin","admin_escola","admin_financeiro","admin_secretaria","admin_secretario","diretor","staff_admin"].includes(String(member?.papel ?? "")),
     };
 
     console.log('API response prepared for turma:', turmaId);

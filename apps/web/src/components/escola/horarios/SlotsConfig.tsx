@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { buildTurnoTemplate } from "@/lib/horarios/turno-template";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { Button } from "@/components/ui/Button";
 
 // --- TYPES (Mantidos) ---
 export type HorarioSlot = {
@@ -144,6 +145,40 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
     success("Tempo adicionado. Ajuste o horário e salve a estrutura.");
   };
 
+  // Acrescenta o mesmo tempo novo de segunda a sexta, saltando dias onde
+  // sobreporia um tempo existente. Fica em edição até guardar (confirmação
+  // de impacto e verificação pós-gravação vivem em quem guarda).
+  const handleAddWeekdays = () => {
+    const ordered = [...currentSlots].sort((a, b) => a.ordem - b.ordem);
+    const previous = ordered[ordered.length - 1];
+    const defaultStart = activeTurno === "tarde" ? "13:30" : activeTurno === "noite" ? "18:30" : "07:30";
+    const start = previous?.fim?.slice(0, 5) || defaultStart;
+    const [hours, minutes] = start.split(":").map(Number);
+    const endTotal = (hours * 60) + minutes + 45;
+    const end = `${String(Math.floor(endTotal / 60) % 24).padStart(2, "0")}:${String(endTotal % 60).padStart(2, "0")}`;
+    const created: HorarioSlot[] = [];
+    let skipped = 0;
+    for (const dia of [1, 2, 3, 4, 5]) {
+      const daySlots = value.filter((slot) => slot.turno_id === activeTurno && slot.dia_semana === dia);
+      const overlaps = daySlots.some((slot) => timeToMinutes(start) < timeToMinutes(slot.fim) && timeToMinutes(slot.inicio) < timeToMinutes(end));
+      if (overlaps) { skipped += 1; continue; }
+      created.push({
+        id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `slot-${Date.now()}-${dia}`,
+        turno_id: activeTurno,
+        dia_semana: dia,
+        ordem: Math.max(0, ...daySlots.map((slot) => slot.ordem)) + 1,
+        inicio: start,
+        fim: end,
+        is_intervalo: false,
+        nome: `${daySlots.length + 1}º Aula`,
+      });
+    }
+    if (!created.length) { warning("Não foi possível adicionar: o novo tempo sobrepõe tempos existentes em todos os dias úteis."); return; }
+    onChange([...value, ...created]);
+    setEditingId((created.find((slot) => slot.dia_semana === activeDia) ?? created[0]).id);
+    success(`${created.length} tempo(s) preparado(s) de segunda a sexta${skipped ? `; ${skipped} dia(s) ignorado(s) por sobreposição` : ""}. Ajuste e guarde para aplicar.`);
+  };
+
   const currentTurnoData = TURNOS.find(t => t.id === activeTurno);
   const TurnoIcon = currentTurnoData?.icon || Sun;
 
@@ -160,7 +195,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
         <div className="flex items-center gap-3">
              <button
                 onClick={() => setShowGenerator(!showGenerator)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all
+                className={`flex min-h-11 items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all
                    ${showGenerator
                       ? "bg-muted text-foreground"
                       : "bg-card border border-border text-foreground hover:border-amber"
@@ -173,7 +208,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
 
              <button
                 onClick={onSave}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber text-foreground font-bold text-sm shadow-sm hover:brightness-110 active:scale-95 transition-all"
+                className="flex min-h-11 items-center gap-2 px-6 py-2.5 rounded-xl bg-amber text-foreground font-bold text-sm shadow-sm hover:brightness-110 active:scale-95 transition-all"
              >
                 <Save className="w-4 h-4" />
                 Guardar alterações
@@ -187,7 +222,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
          <div className="md:col-span-3 space-y-3">
             {/* Turnos */}
             <div className="bg-card rounded-xl border border-border p-2 shadow-sm space-y-1">
-               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 py-2 block">Turno</span>
+               <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest px-3 py-2 block">Turno</span>
                {TURNOS.map(t => (
                   <button
                     key={t.id}
@@ -208,14 +243,14 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
 
             {/* Dias */}
             <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-3">Dia da Semana</span>
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-3">Dia da Semana</span>
                 <div className="grid grid-cols-3 gap-2">
                    {DIAS.map(d => (
                       <button
                          key={d.id}
                          aria-pressed={activeDia === d.id}
                          onClick={() => {setActiveDia(d.id);setEditingId(null);setShowGenerator(false)}}
-                         className={`py-2 rounded-xl text-xs font-bold transition-all border
+                         className={`min-h-11 py-2 rounded-xl text-sm font-bold transition-all border
                             ${activeDia === d.id
                                ? "bg-amber border-amber text-foreground"
                                : "bg-card border-border text-muted-foreground hover:border-border"
@@ -255,9 +290,14 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                            </p>
                         </div>
                      </div>
-                     <button type="button" onClick={handleAddSlot} className="text-xs font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline flex items-center gap-1">
-                        <Plus className="w-3 h-3" /> Adicionar Tempo
-                     </button>
+                     <div className="flex flex-wrap items-center gap-2">
+                       <button type="button" onClick={handleAddSlot} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">
+                          <Plus className="w-4 h-4" /> Adicionar tempo
+                       </button>
+                       <button type="button" onClick={handleAddWeekdays} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">
+                          <Plus className="w-4 h-4" /> Adicionar a segunda–sexta
+                       </button>
+                     </div>
                   </div>
 
                   {/* Lista de Slots */}
@@ -266,7 +306,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                         <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-20 opacity-50">
                            <Clock className="w-16 h-16 mb-4 text-muted-foreground/40" />
                            <p>Nenhum horário definido para este dia.</p>
-                           <button onClick={() => setShowGenerator(true)} className="mt-4 text-klasse-gold-900 dark:text-klasse-gold-300 font-bold text-sm underline">
+                           <button onClick={() => setShowGenerator(true)} className="mt-4 inline-flex min-h-11 items-center text-klasse-gold-900 dark:text-klasse-gold-300 font-bold text-sm underline">
                               Usar Gerador Automático
                            </button>
                         </div>
@@ -288,15 +328,15 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                     {editingId === slot.id ? (
                                       <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_120px_120px_auto] sm:items-end">
                                         <label className="text-xs font-medium text-muted-foreground">Tipo
-                                          <select value={slot.is_intervalo ? "intervalo" : "aula"} onChange={event=>updateSlot(slot.id,{is_intervalo:event.target.value==="intervalo"})} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select>
+                                          <select value={slot.is_intervalo ? "intervalo" : "aula"} onChange={event=>updateSlot(slot.id,{is_intervalo:event.target.value==="intervalo"})} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select>
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Início
-                                          <input type="time" value={slot.inicio.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { inicio: event.target.value })} className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={slot.inicio.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Fim
-                                          <input type="time" value={slot.fim.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { fim: event.target.value })} className="mt-1 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={slot.fim.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
-                                        <button type="button" onClick={() => setEditingId(null)} className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-bold text-klasse-gold-900 hover:brightness-95">Concluir</button>
+                                        <button type="button" onClick={() => setEditingId(null)} className="min-h-11 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95">Concluir</button>
                                       </div>
                                     ) : <div className="flex min-w-0 flex-1 items-center gap-3">
                                        <div className={`
@@ -323,12 +363,12 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                                 {slot.fim}
                                              </div>
                                              {slotIssues.invalid.has(slot.id) && (
-                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
                                                    Horário inválido
                                                 </span>
                                              )}
                                              {!slotIssues.invalid.has(slot.id) && slotIssues.overlap.has(slot.id) && (
-                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
                                                    Sobreposição
                                                 </span>
                                              )}
@@ -337,7 +377,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                     </div>}
 
                                     <div className="flex items-center gap-2 flex-wrap">
-                                        <button type="button" onClick={() => setEditingId(editingId === slot.id ? null : slot.id)} className="inline-flex items-center gap-1 px-2 py-2 text-xs text-muted-foreground hover:bg-muted rounded-xl" aria-label="Editar tempo">
+                                        <button type="button" onClick={() => setEditingId(editingId === slot.id ? null : slot.id)} className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm text-muted-foreground hover:bg-muted rounded-xl" aria-label="Editar tempo">
                                             <Settings2 className="w-4 h-4" /> Editar
                                         </button>
                                         <button
@@ -345,7 +385,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                           disabled={persistedIds?.has(slot.id)}
                                           onClick={() => handleRemove(slot.id)}
                                           title={persistedIds?.has(slot.id) ? "Não é possível remover um tempo guardado." : "Remover novo tempo"}
-                                          className="inline-flex items-center gap-1 px-2 py-2 text-xs text-destructive rounded-xl disabled:opacity-40"
+                                          className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm text-destructive rounded-xl disabled:opacity-40"
                                         >
                                             <Trash2 className="w-4 h-4" /> Remover
                                         </button>
@@ -364,21 +404,81 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   );
 }
 
-// --- SUB-COMPONENT: GERADOR (Melhorado) ---
-function GeradorPanel({ turno, dia, onGenerate, onCancel }: { turno: string; dia: number; onGenerate: (slots: HorarioSlot[]) => void; onCancel: () => void }) {
-  const [config, setConfig] = useState({ inicio: turno==="tarde"?"13:00":turno==="noite"?"18:00":"07:30", aulas:6, minutos:45, pausaApos:3, pausaMinutos:20, intervaloEntre:0, semana:false });
+// --- FORMULÁRIO DE TEMPLATE PARTILHADO ---
+// Um só formulário/prévia de estrutura da semana: consumido pelo gerador
+// deste editor (dias vazios) e pelo StepSlots (turno ainda sem tempos).
+// Cada sítio mantém os seus valores iniciais e a sua guarda de aplicação.
+export type TurnoTemplateConfig = {
+  inicio: string;
+  aulas: number;
+  minutos: number;
+  pausaApos: number;
+  pausaMinutos: number;
+  intervaloEntre: number;
+};
+
+const TEMPLATE_FIELDS = [
+  { key: "aulas", label: "Aulas por dia", min: 1, max: 16 },
+  { key: "minutos", label: "Minutos por aula", min: 15, max: 120 },
+  { key: "intervaloEntre", label: "Pausa entre aulas (min)", min: 0, max: 30 },
+  { key: "pausaApos", label: "Intervalo após a aula", min: 0, max: 15 },
+  { key: "pausaMinutos", label: "Duração do intervalo", min: 0, max: 120 },
+] as const;
+
+export function TurnoTemplateForm({ turno, config, onConfigChange, dias, onDiasChange, diasMode, semanaSingleDay, title, note, submitLabel, submitting = false, disabled = false, onSubmit, onCancel }: {
+  turno: string;
+  config: TurnoTemplateConfig;
+  onConfigChange: (config: TurnoTemplateConfig) => void;
+  dias: number[];
+  onDiasChange: (dias: number[]) => void;
+  diasMode: "dias" | "semana";
+  semanaSingleDay?: number;
+  title?: string;
+  note?: string;
+  submitLabel: string;
+  submitting?: boolean;
+  disabled?: boolean;
+  onSubmit: (result: ReturnType<typeof buildTurnoTemplate>) => void;
+  onCancel?: () => void;
+}) {
   let result: ReturnType<typeof buildTurnoTemplate> | null = null;
   let failure = "";
-  try { result = buildTurnoTemplate({ ...config, turno, dias:config.semana?[1,2,3,4,5]:[dia] }); }
-  catch(e) { failure=e instanceof Error?e.message:"Verifique a configuração."; }
-  return <form className="space-y-4 rounded-xl border border-border bg-card p-4" onSubmit={e=>{e.preventDefault();if(result)onGenerate(result.items.map(item=>({...item,id:crypto.randomUUID()})))}}>
-    <div><h3 className="text-base font-semibold">Gerar tempos para dias vazios</h3></div>
-    <div className="grid grid-cols-2 gap-3">
-      <label className="text-sm">Início<input type="time" required value={config.inicio} onChange={e=>setConfig(v=>({...v,inicio:e.target.value}))} className="mt-1 block w-full rounded-xl border border-border bg-card p-2"/></label>
-      {([{key:"aulas",label:"Aulas por dia",min:1,max:16},{key:"minutos",label:"Minutos por aula",min:15,max:120},{key:"pausaApos",label:"Intervalo após aula",min:0,max:15},{key:"pausaMinutos",label:"Minutos de intervalo",min:0,max:120},{key:"intervaloEntre",label:"Pausa entre aulas",min:0,max:30}] as const).map(f=><label key={f.key} className="text-sm">{f.label}<input type="number" required min={f.min} max={f.max} value={config[f.key]} onChange={e=>setConfig(v=>({...v,[f.key]:Number(e.target.value)}))} className="mt-1 block w-full rounded-xl border border-border bg-card p-2"/></label>)}
+  try { result = buildTurnoTemplate({ ...config, turno, dias }); }
+  catch (e) { failure = e instanceof Error ? e.message : "Verifique a configuração."; }
+  return <form className="space-y-4 rounded-xl border border-border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (result) onSubmit(result); }}>
+    {title && <div><h3 className="text-base font-semibold">{title}</h3></div>}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <label className="text-sm">Início<input type="time" required value={config.inicio} onChange={(e) => onConfigChange({ ...config, inicio: e.target.value })} className="mt-1 block min-h-11 w-full rounded-xl border border-border bg-card p-2" /></label>
+      {TEMPLATE_FIELDS.map((field) => <label key={field.key} className="text-sm">{field.label}<input type="number" required min={field.min} max={field.max} value={config[field.key]} onChange={(e) => onConfigChange({ ...config, [field.key]: Number(e.target.value) })} className="mt-1 block min-h-11 w-full rounded-xl border border-border bg-card p-2" /></label>)}
     </div>
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.semana} onChange={e=>setConfig(v=>({...v,semana:e.target.checked}))}/> Segunda a sexta (somente dias vazios)</label>
-    {failure?<p role="alert" className="text-sm text-destructive">{failure}</p>:<div className="divide-y divide-border rounded-xl border border-border">{result?.preview.map(row=><div key={row.ordem} className="flex justify-between gap-2 px-3 py-2 text-sm"><span>{row.is_intervalo?"Intervalo":row.ordem+"º tempo"}</span><span className="tabular-nums text-muted-foreground">{row.inicio}–{row.fim}</span></div>)}</div>}
-    <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onCancel} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button><button type="submit" disabled={!result} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Preparar tempos</button></div>
+    {diasMode === "dias"
+      ? <div className="flex flex-wrap gap-3">{DIAS.slice(0, 5).map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dias.includes(d.id)} onChange={(e) => onDiasChange(e.target.checked ? [...dias, d.id].sort() : dias.filter((x) => x !== d.id))} />{d.label}</label>)}</div>
+      : <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dias.length === 5} onChange={(e) => onDiasChange(e.target.checked ? [1, 2, 3, 4, 5] : [semanaSingleDay ?? dias[0] ?? 1])} /> Segunda a sexta (somente dias vazios)</label>}
+    {failure
+      ? <p role="alert" className="text-sm text-destructive">{failure}</p>
+      : <div className="rounded-xl bg-muted p-3 text-sm"><p className="mb-2 font-semibold">Prévia · {result?.items.length} registos</p>{result?.preview.map((row) => <div key={row.ordem} className="flex justify-between gap-2"><span>{row.is_intervalo ? "Intervalo" : row.ordem + "º tempo"}</span><span className="tabular-nums">{row.inicio} – {row.fim}</span></div>)}</div>}
+    {note && <p className="text-xs text-muted-foreground">{note}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      {onCancel && <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>Cancelar</Button>}
+      <Button type="submit" tone="gold" loading={submitting} disabled={!result || submitting || disabled} className="min-h-11">{submitLabel}</Button>
+    </div>
   </form>;
+}
+
+function GeradorPanel({ turno, dia, onGenerate, onCancel }: { turno: string; dia: number; onGenerate: (slots: HorarioSlot[]) => void; onCancel: () => void }) {
+  const [config, setConfig] = useState<TurnoTemplateConfig>({ inicio: turno === "tarde" ? "13:00" : turno === "noite" ? "18:00" : "07:30", aulas: 6, minutos: 45, pausaApos: 3, pausaMinutos: 20, intervaloEntre: 0 });
+  const [dias, setDias] = useState<number[]>([dia]);
+  return <TurnoTemplateForm
+    turno={turno}
+    config={config}
+    onConfigChange={setConfig}
+    dias={dias}
+    onDiasChange={setDias}
+    diasMode="semana"
+    semanaSingleDay={dia}
+    title="Gerar tempos para dias vazios"
+    submitLabel="Preparar tempos"
+    onCancel={onCancel}
+    onSubmit={(result) => onGenerate(result.items.map((item) => ({ ...item, id: crypto.randomUUID() })))}
+  />;
 }

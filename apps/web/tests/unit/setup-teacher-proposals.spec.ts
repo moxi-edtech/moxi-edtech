@@ -39,7 +39,8 @@ test("DP proposal delegation is limited to these exact reader and confirmation r
  const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
  const shell=read("src/app/escola/[id]/direccao/page.tsx");
  const host=read("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
- assert.match(preview,/hasPedagogicalCapability\(supabase as any,id,"teachers.assign"\)/);
+ assert.match(preview,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",auth.user.id\)/);
+ assert.match(preview,/resolveEscolaIdForUser\(supabase as any,auth.user.id,id,id\)/);
  assert.match(writer,/ctx.escolaId === escolaId && body.proposal_year_id/);
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
  assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign"\)/);

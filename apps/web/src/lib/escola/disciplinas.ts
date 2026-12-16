@@ -82,3 +82,9 @@ export function authorizeTurmasManage(s: Client, escolaId: string, userId: strin
 export function authorizeMatriculasManage(s: Client, escolaId: string, userId: string) {
   return authorizeEscolaAction(s, escolaId, userId, ["criar_matricula", "configurar_escola"]);
 }
+
+/** Timetable-specific legacy grant, already enforced by horario_assert_writer.
+ * The pedagogical role continues to use its scoped capability and SQL fences. */
+export function authorizeTimetableManage(s: Client, escolaId: string, userId: string) {
+  return authorizeExactSchoolRoles(s, escolaId, userId, [...PEDAGOGICAL_MANAGE_ROLES, "secretaria", "admin_secretario", "secretaria_financeiro"]);
+}

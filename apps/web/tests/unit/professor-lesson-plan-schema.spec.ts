@@ -49,5 +49,5 @@ test("route and form share validation; server still resolves scope and professor
   assert.ok(ui.includes("aria-invalid"));
   assert.ok(ui.includes("setFieldErrors(payload.fieldErrors)"));
   assert.ok(ui.includes('role={messageIsError ? "alert" : "status"}'));
-  assert.ok(ui.indexOf("setForm(emptyForm)") > ui.indexOf("if (!response.ok || !payload?.ok)"));
+  assert.ok(ui.indexOf("setForm(newEmptyForm())") > ui.indexOf("if (!response.ok || !payload?.ok)"));
 });

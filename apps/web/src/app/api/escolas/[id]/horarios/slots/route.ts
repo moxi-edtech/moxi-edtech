@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
-import { authorizeTurmasManage, authorizePedagogicalManage } from '@/lib/escola/disciplinas'
+import { authorizeTurmasManage, authorizeTimetableManage } from '@/lib/escola/disciplinas'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 
 export const dynamic = 'force-dynamic'
@@ -142,7 +142,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const escolaIdResolved = await resolveEscolaIdForUser(supabase as any, user.id, escolaId, escolaId)
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
-    const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
+    const authz = await authorizeTimetableManage(supabase as any, escolaIdResolved, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = PayloadSchema.safeParse(await req.json().catch(() => ({})))
@@ -248,6 +248,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
     }
 
+    if (!Array.isArray(data) || data.length !== payload.length) return NextResponse.json({ok:false,error:'Não foi possível confirmar todos os tempos guardados. Actualize antes de repetir.'},{status:409})
     const response = NextResponse.json({ ok: true, items: data || [] })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response

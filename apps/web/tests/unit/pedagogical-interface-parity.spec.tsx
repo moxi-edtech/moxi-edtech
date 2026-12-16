@@ -5,9 +5,9 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions,timetableProgress,placeSelectedInGrid,planRepeatDay,planFillFreeSlots,nextTimetableSlotKey} from "../../src/components/escola/horarios/SchedulerBoard";
 import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
-import {TimetableEditingTools} from "../../src/components/escola/horarios/TimetableEditingTools";
+import {TimetableEditingTools,TimetableUndoRedo} from "../../src/components/escola/horarios/TimetableEditingTools";
 import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
 import {OperationalCursorPagination} from "../../src/components/ui/OperationalTableStates";
 const source=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
@@ -120,8 +120,11 @@ test("both roles mount the same editing tools and immutable revision transport",
   assert.match(editor,/await saveTimetableRevision\(/);
   assert.match(editor,/await copyTimetableDistribution\(/);
  }
- const markup=renderToStaticMarkup(<TimetableEditingTools onUndo={()=>{}} onRedo={()=>{}} onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canUndo canRedo canClear/>);
- for(const label of ["Desfazer","Refazer","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ const markup=renderToStaticMarkup(<TimetableEditingTools onClear={()=>{}} onImport={()=>{}} onCopy={()=>{}} onHistory={()=>{}} onDownload={()=>{}} onPrint={()=>{}} canClear/>);
+ for(const label of ["Editar","Trazer de fora","Consultar","Limpar edição","Importar Excel","Copiar de outra turma","Histórico","Baixar PDF","Abrir PDF para imprimir"])assert.ok(markup.includes(label),label);
+ assert.doesNotMatch(markup,/Desfazer|Refazer/);
+ const undoRedo=renderToStaticMarkup(<TimetableUndoRedo onUndo={()=>{}} onRedo={()=>{}} canUndo canRedo/>);
+ for(const label of ["Desfazer","Refazer"])assert.ok(undoRedo.includes(label),label);
  const readOnly=renderToStaticMarkup(<TimetableEditingTools onHistory={()=>{}}/>);assert.doesNotMatch(readOnly,/Importar Excel|Limpar edição|Copiar de outra turma/);
 });
 test("copy strips source resources, rejects duplicated or incompatible slots and leaves revision payload explicit",()=>{
@@ -132,4 +135,41 @@ test("copy strips source resources, rejects duplicated or incompatible slots and
  const scope={schoolId:"s",turmaId:"t",yearId:"y"};
  assert.deepEqual(timetableRevisionPayload(scope,"rev",[],"draft"),{turma_id:"t",ano_letivo_id:"y",expected_revision:"rev",items:[],mode:"draft"});
  assert.equal(timetableSource({revision:"rev",official_id:"official",draft_id:"placeholder",source_id:"official",items:[]}),"official");
+});
+test("horários N2: clique-para-colocar, progresso honesto, lote sem substituir e setas",()=>{
+ const grid={"Segunda-t1":"math","Segunda-t2":null,"Terça-t1":"bio","Terça-t2":null,"Quarta-t1":null,"Quarta-t2":null};
+ const lookup={"Segunda-t1":"a","Segunda-t2":"b","Terça-t1":"c","Terça-t2":"d","Quarta-t1":"e"};
+ // colocar / substituir / retirar com a disciplina na mão
+ assert.deepEqual(placeSelectedInGrid(grid,"Segunda-t2","math"),{grid:{...grid,"Segunda-t2":"math"},action:"placed",previous:null});
+ assert.deepEqual(placeSelectedInGrid(grid,"Terça-t1","math"),{grid:{...grid,"Terça-t1":"math"},action:"replaced",previous:"bio"});
+ assert.deepEqual(placeSelectedInGrid(grid,"Segunda-t1","math"),{grid:{...grid,"Segunda-t1":null},action:"removed",previous:"math"});
+ // progresso: denominador só com carga definida
+ assert.equal(timetableProgress({temposAlocados:3,temposTotal:5}).label,"3/5 tempos");
+ assert.deepEqual(timetableProgress({temposAlocados:5,temposTotal:5}),{allocated:5,expected:5,complete:true,excess:false,label:"5/5 tempos · completa"});
+ assert.equal(timetableProgress({temposAlocados:6,temposTotal:5}).excess,true);
+ assert.equal(timetableProgress({temposAlocados:2,temposTotal:0,missingLoad:true}).label,"2 tempos · sem carga definida");
+ assert.equal(timetableProgress({temposAlocados:2,temposTotal:0}).expected,null);
+ // repetir o dia: só tempos livres dos outros dias, nunca substitui nem inventa tempo
+ const repeat=planRepeatDay({grid,diasSemana:["Segunda","Terça","Quarta"],tempoIds:["t1","t2"],sourceDay:"Segunda",slotLookup:lookup});
+ assert.deepEqual(repeat.changes,[{slotKey:"Quarta-t1",dia:"Quarta",aulaId:"math"}]);
+ assert.equal(repeat.grid["Terça-t1"],"bio");
+ // preencher livres com X: só existentes e livres
+ const fill=planFillFreeSlots({grid,diasSemana:["Segunda","Terça","Quarta"],tempoIds:["t1","t2"],aulaId:"math",slotLookup:lookup});
+ assert.deepEqual(fill.changes.map(c=>c.slotKey),["Segunda-t2","Terça-t2","Quarta-t1"]);
+ assert.equal(fill.grid["Terça-t1"],"bio");
+ // setas saltam tempos inexistentes e param na fronteira
+ const rows=[["Segunda-t1","Terça-t1",null],["Segunda-t2",null,"Quarta-t2"]];
+ assert.equal(nextTimetableSlotKey(rows,"Segunda-t1","right"),"Terça-t1");
+ assert.equal(nextTimetableSlotKey(rows,"Terça-t1","right"),null);
+ assert.equal(nextTimetableSlotKey(rows,"Segunda-t1","down"),"Segunda-t2");
+ assert.equal(nextTimetableSlotKey(rows,"Quarta-t2","up"),null);
+ assert.equal(nextTimetableSlotKey(rows,"inexistente","down"),null);
+});
+test("horários N2: quadro mostra progresso e lote com prévia, sem sucesso fingido",()=>{
+ const board=pedagogicalSchedulerAdapter(slots,lessons);
+ const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga,temposAlocados:0}))} onGridChange={()=>{}} onUndo={()=>{}} onRedo={()=>{}} canUndo canRedo/>);
+ assert.match(markup,/1\/2 tempos/);
+ assert.match(markup,/Repetir este dia/);
+ assert.match(markup,/Preencher tempos livres/);
+ assert.match(markup,/aria-pressed="false"/);
 });

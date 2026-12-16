@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fetchAllRooms } from "@/lib/horarios/fetch-all-rooms";
 import type { TimetableEditorSnapshot } from "@/lib/horarios/timetable-editor-contract";
 import type { SchedulerAula, SchedulerSlot } from "@/components/escola/horarios/SchedulerBoard";
 import {
@@ -182,21 +183,22 @@ export function useHorarioBaseData(escolaId?: string, refreshToken?: number) {
 
     Promise.all([
       fetchJson(`/api/escolas/${escolaId}/horarios/slots`, controller.signal, "no-store"),
-      fetchJson(`/api/escolas/${escolaId}/salas`, controller.signal, "no-store"),
+      fetchAllRooms(escolaId, controller.signal),
       fetchJson(
         `/api/escolas/${escolaId}/horarios/overview`,
         controller.signal,
         "no-store"
       ),
     ])
-      .then(([slotsRes, salasRes, turmasRes]) => {
+      .then(([slotsRes, salasPayload, turmasRes]) => {
         if (controller.signal.aborted || requestId !== requestRef.current) return;
 
-        if (!slotsRes.res.ok || !slotsRes.json.ok || !salasRes.res.ok || !salasRes.json.ok || !turmasRes.res.ok || !turmasRes.json.ok) {
-          throw new Error("Não foi possível carregar todos os dados do horário. Tente novamente.");
+        if (!slotsRes.res.ok || !slotsRes.json.ok || !turmasRes.res.ok || !turmasRes.json.ok) {
+          const failed = [[slotsRes,"tempos"],[turmasRes,"turmas"]] as const;
+          const detail = failed.filter(([r])=>!r.res.ok||r.json.ok!==true).map(([r,name])=>name+" (HTTP "+r.res.status+")").join(", ");
+          throw new Error("Não foi possível carregar: "+detail+". Tente novamente.");
         }
         const slotsPayload = slotsRes.json.items || [];
-        const salasPayload = salasRes.res.ok && salasRes.json.ok ? (salasRes.json.items || []) : [];
         const turmasPayload = turmasRes.res.ok && turmasRes.json.ok ? (turmasRes.json.items || []) : [];
 
         const { slots, slotLookup } = mapSlots(slotsPayload as SlotApi[]);
