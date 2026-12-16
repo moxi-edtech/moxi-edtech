@@ -324,6 +324,17 @@ function client(role = 'admin_financeiro', extras = []) {
     from: table => { calls.push(['from', table]); throw Error('Unexpected table access: ' + table); },
     rpc: async (name, args) => {
       calls.push([name, args]);
+      if (name === 'klasse_institutional_membership_context') {
+        assert.equal(args.p_context_only,true);
+        assert.equal(args.p_school,school);
+        if(state.revoked||!state.live||!state.rotated)return {data:null,error:null};
+        return {error:null,data:{
+          user_id:actor,school_id:state.wrongSchool?'other':school,
+          membership_role:state.role,global_actor:state.global,
+          profile_role:state.global?'super_admin':null,
+          role_allowed:args.p_roles===null?null:state.global||args.p_roles.includes(state.role),
+        }};
+      }
       if (name === 'klasse_institutional_membership_authority') {
         const dp = state.role === 'diretor_pedagogico';
         return { error: null, data: state.revoked ? null : {
@@ -1031,6 +1042,10 @@ test('shared staff results require live exact institutional role, not a portal h
   const c=client(role);
   assert.equal(await readAcademicResultsAccess(c,school,actor),'staff',role);
   c.state.revoked=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.revoked=false;c.state.wrongSchool=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.wrongSchool=false;c.state.live=false;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.live=true;c.state.rotated=false;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.rotated=true;c.state.global=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
  }
  for(const role of ['financeiro','professor','aluno'])assert.equal(await readAcademicResultsAccess(client(role),school,actor),null);
  assert.equal(await readAcademicResultsAccess(client('secretaria'),school,'forged'),null);
