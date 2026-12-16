@@ -118,7 +118,7 @@ const riskClass: Record<RiskStatus, string> = {
   critico: "text-rose-700",
 };
 
-export default function CarteiraCobrancasClient() {
+export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: { readOnly?: boolean; schoolId?: string } = {}) {
   const params = useParams<{ id: string }>();
   const escolaId = params?.id;
   const router = useRouter();
@@ -139,7 +139,7 @@ export default function CarteiraCobrancasClient() {
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"todos" | FinancialStatus>("todos");
+  const [status, setStatus] = useState<"todos" | FinancialStatus>(readOnly ? "atrasado" : "todos");
   const [risk, setRisk] = useState<"todos" | RiskStatus>("todos");
   const [turmaId, setTurmaId] = useState("todos");
   const [page, setPage] = useState(1);
@@ -163,7 +163,10 @@ export default function CarteiraCobrancasClient() {
 
     const loadTurmas = async () => {
       try {
-        const query = anoLetivoId ? `?ano_letivo_id=${encodeURIComponent(anoLetivoId)}` : "";
+        const scope = new URLSearchParams();
+        if (anoLetivoId) scope.set("ano_letivo_id", anoLetivoId);
+        if (schoolId) scope.set("escola_id", schoolId);
+        const query = scope.size ? `?${scope}` : "";
         const response = await fetch(`/api/financeiro/turmas${query}`, {
           cache: "no-store",
           signal: controller.signal,
@@ -186,13 +189,14 @@ export default function CarteiraCobrancasClient() {
 
     void loadTurmas();
     return () => controller.abort();
-  }, [anoLetivoId]);
+  }, [anoLetivoId, schoolId]);
 
   const loadPortfolio = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
 
     const params = new URLSearchParams({ page: String(page), limit: "25" });
+    if (schoolId) params.set("escola_id", schoolId);
     if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId);
     if (query) params.set("q", query);
     if (status !== "todos") params.set("status", status);
@@ -220,7 +224,7 @@ export default function CarteiraCobrancasClient() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [page, query, risk, status, turmaId, anoLetivoId]);
+  }, [page, query, risk, status, turmaId, anoLetivoId, schoolId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -239,6 +243,7 @@ export default function CarteiraCobrancasClient() {
   };
 
   const handleCobrarWhatsapp = async (item: PortfolioItem) => {
+    if (readOnly) return;
     if (!escolaId) {
       showError("Erro", "Não foi possível identificar a escola.");
       return;
@@ -285,6 +290,7 @@ export default function CarteiraCobrancasClient() {
   };
 
   const handleRegistarPagamento = async (aluno: PortfolioItem) => {
+    if (readOnly) return;
     if (!escolaId) {
       showError("Erro", "Não foi possível identificar a escola.");
       return;
@@ -327,7 +333,7 @@ export default function CarteiraCobrancasClient() {
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Financeiro
+            {readOnly ? "Secretaria" : "Financeiro"}
           </p>
           <h1 className="text-2xl font-bold text-foreground md:text-3xl">Cobranças</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
@@ -335,6 +341,7 @@ export default function CarteiraCobrancasClient() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {!readOnly && (
           <button
             type="button"
             onClick={() => navigateWithinFinance("turmas-alunos")}
@@ -343,13 +350,14 @@ export default function CarteiraCobrancasClient() {
             <UsersRound className="h-4 w-4" />
             Ações por turma
           </button>
+          )}
           <button
             type="button"
             onClick={() => navigateWithinFinance("radar")}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
           >
             <Megaphone className="h-4 w-4" />
-            Campanhas de cobrança
+            {readOnly ? "Radar de inadimplência" : "Campanhas de cobrança"}
           </button>
         </div>
       </header>
@@ -517,7 +525,7 @@ export default function CarteiraCobrancasClient() {
                         {item.dias_maximo_atraso > 0 ? `${item.dias_maximo_atraso} dias` : "Sem atraso"}
                       </p>
                     </div>
-                    <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
+                    {!readOnly && <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
                       {Number(item.valor_em_atraso) > 0 ? (
                         <button
                           type="button"
@@ -539,7 +547,7 @@ export default function CarteiraCobrancasClient() {
                         <CircleDollarSign className="h-4 w-4" />
                         {loadingPaymentAlunoId === item.aluno_id ? "A carregar…" : "Registar"}
                       </button>
-                    </div>
+                    </div>}
                   </div>
 
                   {expanded ? (
@@ -579,7 +587,7 @@ export default function CarteiraCobrancasClient() {
         </div>
       </section>
 
-      {paymentFlow && escolaId ? (
+      {!readOnly && paymentFlow && escolaId ? (
         <ModalPagamentoRapido
           key={`${paymentFlow.aluno.aluno_id}-${paymentFlow.mensalidades.map((item) => item.id).join("-")}`}
           open

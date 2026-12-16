@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), "src", path), "utf8");
 
-test("os três portais usam a mesma fila e o mesmo modal de decisão", () => {
+test("Direcção e Pedagógico usam a mesma fila e o mesmo modal de decisão", () => {
   const shared = source("components/layout/operacoes/OperacoesPainelHub.tsx");
   const admin = source("components/layout/escola-admin/EscolaAdminDashboardContent.tsx");
   const secretaria = source("app/secretaria/(portal-secretaria)/Dashboard.tsx");
@@ -22,7 +22,7 @@ test("os três portais usam a mesma fila e o mesmo modal de decisão", () => {
   assert.match(decisionHub[1], /\bonlyReopen\s*$/);
   assert.equal((admin.match(/<OperacoesPainelHub\b/g) ?? []).length, 2);
   assert.equal((shared.match(/useOperacoesPendencias\(\{ onlyReopen, escolaId, academicOnly, academicPanels \}\)/g) ?? []).length, 1);
-  assert.match(secretaria, /<OperacoesPainelHub escolaId=\{escolaId\} onlyReopen/);
+  assert.doesNotMatch(secretaria, /<OperacoesPainelHub\b/);
   assert.match(panel, /method: "PATCH"/);
   assert.match(panel, /onDecided\?\.\(\)/);
 });
@@ -51,15 +51,15 @@ test("o professor recebe apenas os próprios pedidos e não pode decidir", () =>
   assert.doesNotMatch(api, /export async function PATCH/);
 });
 
-test("secretaria prioriza a fila partilhada sem duplicar indicadores", () => {
+test("secretaria prioriza cobranças sem duplicar indicadores", () => {
   const dashboard = source("app/secretaria/(portal-secretaria)/Dashboard.tsx");
   const cash = source("components/secretaria/ResumoCaixaSecretaria.tsx");
   const activity = source("components/secretaria/ExpedienteWorkspace.tsx");
   const hub = source("components/layout/operacoes/OperacoesPainelHub.tsx");
-  const queue = dashboard.indexOf("<OperacoesPainelHub escolaId={escolaId} onlyReopen inlineReopen");
-  assert.ok(queue > dashboard.indexOf('aria-labelledby="secretaria-caixa-title"'));
-  assert.ok(queue < dashboard.indexOf('aria-labelledby="secretaria-atendimento-title"'));
-  assert.equal((dashboard.match(/<OperacoesPainelHub\b/g) ?? []).length, 1);
+  const overview = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-resumo-title"'), dashboard.indexOf('aria-labelledby="secretaria-atendimento-title"'));
+  assert.match(overview, /label="Propinas em atraso"/);
+  assert.match(overview, /label="Radar de cobranças"/);
+  assert.doesNotMatch(dashboard, /<OperacoesPainelHub\b/);
   assert.doesNotMatch(dashboard, /RadarOperacional|showSignature=\{false\}/);
   assert.doesNotMatch(cash, /Pagamentos parciais|showPartialPayments/);
   assert.doesNotMatch(dashboard, /Minhas admissões|<MinhaProdutividade|Ver atividade do dia/);

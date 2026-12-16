@@ -6,6 +6,7 @@ export type DashboardCounts = {
   anoLetivo?: number | null;
   anoLetivoId?: string | null;
   turmas: number;
+  propinasEmAtraso?: number | null;
   pendencias: number;
 };
 

@@ -1,3 +1,4 @@
+import { getSecretariaOverdueCount } from "@/lib/secretaria/dashboard-tuition-count";
 import SecretariaDashboardPage from "@/app/secretaria/(portal-secretaria)/page";
 import { getDefaultK12PortalPathForRole } from "@/lib/permissions";
 import { K12_OPERACOES_PRIMARY_ROLE } from "@/lib/roles";
@@ -89,7 +90,10 @@ export default async function SecretariaLandingPage({
   if (anoLetivoRes.error) throw anoLetivoRes.error;
   const anoLetivo = anoLetivoRes.data?.ano ?? null;
   const anoLetivoId = anoLetivoRes.data?.id ?? null;
-  const liveCounts = await getLiveSecretariaAcademicCounts(supabase, resolvedEscolaId, anoLetivo, anoLetivoId);
+  const [liveCounts, propinasEmAtraso] = await Promise.all([
+    getLiveSecretariaAcademicCounts(supabase, resolvedEscolaId, anoLetivo, anoLetivoId),
+    getSecretariaOverdueCount(supabase, resolvedEscolaId, anoLetivo),
+  ]);
 
   const dashboardCounts: DashboardCounts = {
     alunos: liveCounts.alunos,
@@ -97,6 +101,7 @@ export default async function SecretariaLandingPage({
     anoLetivo,
     anoLetivoId,
     turmas: liveCounts.turmas,
+    propinasEmAtraso,
     pendencias: recentesRes.error ? 0 : Number(recentesRes.data?.pendencias_importacao ?? 0),
   };
 

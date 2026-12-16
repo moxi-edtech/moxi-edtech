@@ -12,6 +12,7 @@ type Props = {
   needsAttention?: boolean;
   /** Context already visible in the section heading; retained in the accessible name. */
   description?: string;
+  prefetch?: boolean;
 } & (
   | { href: string; onClick?: never; dialogOpen?: never }
   | { href?: never; onClick: MouseEventHandler<HTMLButtonElement>; dialogOpen: boolean }
@@ -20,7 +21,7 @@ type Props = {
 
 /** One visual contract for daily counters and school overview metrics. */
 export function OperationalMetricCard({
-  label, value, icon: Icon, needsAttention = false, description, href, onClick, dialogOpen,
+  label, value, icon: Icon, needsAttention = false, description, href, onClick, dialogOpen, prefetch,
 }: Props) {
   const unavailable = value == null || (typeof value === "number" && !Number.isFinite(value));
   const tone = operationalCardTone({ unavailable, needsAttention });
@@ -45,7 +46,7 @@ export function OperationalMetricCard({
     </>
   );
   if (onClick) return <button type="button" onClick={onClick} aria-haspopup="dialog" aria-expanded={dialogOpen} className={className + " hover:border-ring"}>{content}</button>;
-  if (href) return <Link href={href} className={className + " hover:border-ring"}>{content}</Link>;
+  if (href) return <Link href={href} prefetch={prefetch} className={className + " hover:border-ring"}>{content}</Link>;
   return <div className={className}>{content}</div>;
 }
 
