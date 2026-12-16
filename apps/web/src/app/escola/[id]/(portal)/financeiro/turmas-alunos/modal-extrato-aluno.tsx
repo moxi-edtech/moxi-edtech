@@ -133,7 +133,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
             <p className="text-muted-foreground">{aluno.nome} • {aluno.turma}</p>
           </div>
           <div className="flex items-center gap-3">
-            {selectedMensalidades.length > 0 ? (
+            {anoLetivoId && selectedMensalidades.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setPaymentOpen(true)}
@@ -171,7 +171,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
                     className="border-b last:border-b-0 border-border bg-card"
                   >
                     <td className="px-4 py-3">
-                      {(mensalidade.status === "pendente" || mensalidade.status === "atrasada") ? (
+                      {anoLetivoId && (mensalidade.status === "pendente" || mensalidade.status === "atrasada") ? (
                         <input
                           type="checkbox"
                           checked={selectedIds.includes(mensalidade.id)}
@@ -195,7 +195,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
                       {formatMoney(mensalidade.valor)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {(mensalidade.status === "pendente" || mensalidade.status === "atrasada") && (
+                      {anoLetivoId && (mensalidade.status === "pendente" || mensalidade.status === "atrasada") && (
                         <div className="flex flex-wrap justify-end gap-2">
                         <button
                           type="button"
@@ -257,6 +257,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
 
       <ModalPagamentoRapido
         escolaId={escolaId}
+        anoLetivoId={anoLetivoId}
         aluno={{
           id: aluno.id,
           nome: aluno.nome,
@@ -281,7 +282,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
           status: item.status,
         }))}
         initialSelectedIds={selectedIds}
-        open={paymentOpen}
+        open={paymentOpen && Boolean(anoLetivoId)}
         onClose={() => setPaymentOpen(false)}
         onSuccess={() => {
           setPaymentOpen(false);

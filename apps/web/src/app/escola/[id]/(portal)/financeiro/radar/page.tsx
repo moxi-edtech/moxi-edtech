@@ -48,9 +48,11 @@ export default function SistemaCobrancas() {
   const params = useParams();
   const pathname = usePathname();
   const escolaId = params?.id as string;
+  const secretaria = /^\/(?:escola\/[^/]+\/)?secretaria(?:\/|$)/.test(pathname ?? "");
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM);
-  const [writeBlockedByAcademicYear, setWriteBlockedByAcademicYear] = useState(false);
+  const [writeBlockedByAcademicYear, setWriteBlockedByAcademicYear] = useState(true);
+  const [resolvedYear, setResolvedYear] = useState<string | null>(null);
   const campaignRequest = useRef<{identity:string;key:string}|null>(null);
   const sending = useRef(false);
   const hasFetched = useRef(false);
@@ -73,19 +75,27 @@ export default function SistemaCobrancas() {
   });
 
   useEffect(() => {
-    const query = academicYearId ? `?${ACADEMIC_YEAR_PARAM}=${encodeURIComponent(academicYearId)}` : "";
-    fetch(`/api/academic-context${query}`, { cache: "no-store" })
+    const query = "?" + new URLSearchParams({ escola_id: escolaId, ...(academicYearId ? { [ACADEMIC_YEAR_PARAM]: academicYearId } : {}) });
+    setWriteBlockedByAcademicYear(true);
+    const controller = new AbortController();
+    setResolvedYear(null);
+    fetch(`/api/academic-context${query}`, { cache: "no-store", signal: controller.signal })
       .then((response) => response.json())
-      .then((json) => setWriteBlockedByAcademicYear(json?.ok && json.context?.mode === "HISTORICAL_READ"))
-      .catch(() => setWriteBlockedByAcademicYear(false));
-  }, [academicYearId]);
+      .then((json) => {
+        if (controller.signal.aborted) return;
+        setResolvedYear(json?.ok ? json.context?.anoLetivoId ?? null : null);
+        setWriteBlockedByAcademicYear(!json?.ok || json.context?.mode !== "CURRENT");
+      })
+      .catch(() => { if (!controller.signal.aborted) setWriteBlockedByAcademicYear(true); });
+    return () => controller.abort();
+  }, [academicYearId, escolaId]);
 
   // --- FETCHING ---
   const fetchCampanhas = useCallback(async () => {
     if (!escolaId) return;
     setLoadingCampanhas(true);
     try {
-      const res = await fetch(`/api/financeiro/cobrancas/campanhas?escolaId=${escolaId}`, { cache: "no-store" });
+      const res = await fetch(`/api/financeiro/cobrancas/campanhas?escolaId=${encodeURIComponent(escolaId)}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Falha ao buscar campanhas.");
       const json = await res.json();
       setCampanhas(Array.isArray(json) ? json : json.data ?? []);
@@ -101,7 +111,7 @@ export default function SistemaCobrancas() {
     if (!escolaId) return;
     setLoadingTemplates(true);
     try {
-      const res = await fetch(`/api/financeiro/cobrancas/templates?escolaId=${escolaId}`, { cache: "no-store" });
+      const res = await fetch(`/api/financeiro/cobrancas/templates?escolaId=${encodeURIComponent(escolaId)}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Falha ao buscar templates.");
       const json = await res.json();
       setTemplates(Array.isArray(json) ? json : json.data ?? []);
@@ -169,7 +179,7 @@ export default function SistemaCobrancas() {
         destinatariosTipo: "selecionados",
         destinatariosIds: alunosSelecionados,
         dataAgendamento: new Date().toISOString(),
-        ano_letivo_id: academicYearId,
+        ano_letivo_id: resolvedYear,
       };
 
       const res = await fetch("/api/financeiro/cobrancas/campanhas/nova", {
@@ -184,7 +194,7 @@ export default function SistemaCobrancas() {
         throw new Error(json?.error || json?.message || "Erro ao criar campanha.");
       }
 
-      success(sms ? "Cobranças registadas na fila de SMS." : "Campanha criada com sucesso.");
+      success(sms ? "Cobranças registadas na fila de SMS." : "Campanha registada. O envio ainda não foi confirmado.");
       campaignRequest.current=null;
       setMostrarCriarCampanha(false);
       
@@ -218,10 +228,10 @@ export default function SistemaCobrancas() {
           <div>
             <DashboardHeader
               title="Sistema de Cobranças"
-              description="Automatize cobranças por WhatsApp, SMS e email."
+              description="Acompanhe cobranças, prepare lembretes e campanhas."
               breadcrumbs={[
                 { label: "Início", href: `/escola/${escolaId}` },
-                { label: "Financeiro", href: buildContextualPortalHref(escolaId, "/financeiro", pathname) },
+                { label: secretaria ? "Secretaria" : "Financeiro", href: buildContextualPortalHref(escolaId, secretaria ? "/secretaria" : "/financeiro", pathname) },
                 { label: "Radar" },
               ]}
             />
@@ -241,6 +251,7 @@ export default function SistemaCobrancas() {
           aria-label="Vistas de cobranças"
           className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-sm"
         >
+          <Link href={buildFinancialWorkspaceHref(escolaId, "cobrancas", pathname, academicYearId)} className="rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Cobranças</Link>
           <span
             aria-current="page"
             className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
@@ -270,6 +281,7 @@ export default function SistemaCobrancas() {
             <RadarInadimplenciaActive
               onSelectionChange={setSelecionadosRadar}
               disableActions={writeBlockedByAcademicYear}
+              schoolId={escolaId}
             />
             </div>
           </div>
@@ -391,7 +403,7 @@ export default function SistemaCobrancas() {
                     disabled={submitting || writeBlockedByAcademicYear}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-bold text-white transition-all hover:bg-emerald/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {submitting ? "A registar…" : novaCampanha.canal==="sms" ? "Enviar SMS" : "Disparar Campanha"}
+                    {submitting ? "A registar…" : novaCampanha.canal==="sms" ? "Enviar SMS" : "Criar campanha"}
                   </button>
                   {selecionadosRadar.length === 0 && (
                     <p className="text-center text-xs text-rose-600 mt-2 font-medium">

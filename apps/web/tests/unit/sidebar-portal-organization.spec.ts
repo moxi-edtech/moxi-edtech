@@ -96,9 +96,15 @@ test("secretaria overview links directly to the shared financial workspaces", ()
   assert.doesNotMatch(quickActions, /label="Propinas (pendentes|em atraso)"/);
   assert.match(quickActions, /label="Pagar propina"[\s\S]*?onClick=\{\(\) => setBalcaoModal\("cobranca"\)\}/);
   const root = "app/escola/[id]/(portal)/secretaria/(portal-secretaria)/";
-  assert.match(src(root + "propinas/page.tsx"), /<CarteiraCobrancasClient[\s\S]*?schoolId=\{escolaId\} readOnly/);
-  assert.match(src(root + "radar/page.tsx"), /<RadarInadimplenciaActive[\s\S]*?schoolId=\{escolaId\} disableActions/);
+  assert.match(src(root + "propinas/page.tsx"), /<CarteiraCobrancasClient[\s\S]*?schoolId=\{escolaId\} readOnly=\{scope.status !== "ACTIVE"\}/);
+  assert.match(src(root + "radar/page.tsx"), /<SistemaCobrancas key=\{escolaId \+ ":" \+ scope.id\}/);
+  assert.match(src(root + "turmas-alunos/page.tsx"), /<TurmasAlunosPage key=\{escolaId \+ ":" \+ scope.id\}/);
   assert.match(src("lib/secretaria/require-financial-read.ts"), /requireRoleInSchool\(/);
+  const radar = src("app/escola/[id]/(portal)/financeiro/radar/page.tsx");
+  assert.match(radar, /disableActions=\{writeBlockedByAcademicYear\}/);
+  assert.match(radar, /schoolId=\{escolaId\}/);
+  assert.match(src("app/api/financeiro/radar/actions/route.ts"), /operation: "WRITE"/);
+  assert.match(src("app/api/financeiro/radar/actions/route.ts"), /requireRoleInSchool\(/);
   const count = src("lib/secretaria/dashboard-tuition-count.ts");
   assert.match(count, /count: "exact", head: true/);
   assert.match(count, /\.eq\("escola_id", escolaId\)[\s\S]*?\.eq\("ano_letivo", ano\)[\s\S]*?\.eq\("status_financeiro", "atrasado"\)/);

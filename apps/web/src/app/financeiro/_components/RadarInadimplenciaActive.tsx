@@ -154,6 +154,9 @@ export default function RadarInadimplenciaActive({
 }: RadarInadimplenciaActiveProps) {
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get("ano_letivo_id");
+  const [resolvedYear, setResolvedYear] = useState<string | null>(null);
+  const [kpisAvailable, setKpisAvailable] = useState(false);
+  const [reportAvailable, setReportAvailable] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -198,6 +201,9 @@ export default function RadarInadimplenciaActive({
   // Carregar dados reais da API
   useEffect(() => {
     setRascunhos([]);
+    setResolvedYear(null);
+    setKpisAvailable(false);
+    setReportAvailable(false);
     setSelectedIds(new Set());
     const fetchDados = async () => {
       try {
@@ -208,8 +214,8 @@ export default function RadarInadimplenciaActive({
         const contextQuery = params.size ? `?${params}` : "";
         const [radarRes, dashRes, cobrancasRes] = await Promise.all([
           fetch(`/api/financeiro/radar${contextQuery}`, { cache: "no-store" }),
-          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
-          schoolId ? Promise.resolve(null) : fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
+          fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
+          fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
         ]);
 
         if (!radarRes.ok) {
@@ -221,6 +227,7 @@ export default function RadarInadimplenciaActive({
           setDados([]);
         } else {
           const json = await radarRes.json();
+          setResolvedYear(json?.context?.mode === "CURRENT" ? json.context.anoLetivoId : null);
           const rows: RadarRowFromApi[] = json.items ?? json.data ?? [];
           const mapped: RadarEntry[] = rows.map((row) => ({
             id: row.aluno_id,
@@ -249,6 +256,7 @@ export default function RadarInadimplenciaActive({
 
         if (dashRes?.ok) {
           const r = await dashRes.json();
+          setKpisAvailable(true);
           setResumo({
             matriculados: r?.matriculados ?? { total: 0 },
             inadimplencia: r?.inadimplencia ?? { total: 0, percentual: 0 },
@@ -261,6 +269,7 @@ export default function RadarInadimplenciaActive({
         if (cobrancasRes?.ok) {
           const cobrancasJson = await cobrancasRes.json();
           if (cobrancasJson?.ok && cobrancasJson?.resumo) {
+            setReportAvailable(true);
             setRelatorio({
               totalEnviadas: cobrancasJson.resumo.totalEnviadas ?? 0,
               totalRespondidas: cobrancasJson.resumo.totalRespondidas ?? 0,
@@ -354,6 +363,8 @@ export default function RadarInadimplenciaActive({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         aluno_id: item.aluno_id,
+        escola_id: schoolId,
+        ano_letivo_id: academicYearId ?? resolvedYear,
         action,
         status_operacional,
       }),
@@ -408,9 +419,9 @@ export default function RadarInadimplenciaActive({
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {schoolId ? (loading ? "—" : dados.length) : resumo.inadimplencia.total}
+            {kpisAvailable ? resumo.inadimplencia.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Alunos Pendentes</div>
+          <div className="text-sm text-muted-foreground">Alunos pendentes (escola)</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#7A5200]">
@@ -426,9 +437,9 @@ export default function RadarInadimplenciaActive({
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {schoolId ? "—" : resumo.matriculados.total}
+            {kpisAvailable ? resumo.matriculados.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Matriculados</div>
+          <div className="text-sm text-muted-foreground">Matriculados (escola)</div>
         </div>
       </div>
 
@@ -444,13 +455,13 @@ export default function RadarInadimplenciaActive({
         </div>
 
         <div className="flex items-center gap-3">
-          {!schoolId && <button
+          <button
             onClick={() => setMostrarRelatorio(!mostrarRelatorio)}
             className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition-all"
           >
             <BarChart3 className="h-4 w-4" />
             Relatório
-          </button>}
+          </button>
 
           <button
             onClick={handleCobrancaMassa}
@@ -495,10 +506,11 @@ export default function RadarInadimplenciaActive({
       )}
 
       {/* --- RELATÓRIO EXPANDIDO --- */}
-      {!schoolId && mostrarRelatorio && (
+      {mostrarRelatorio && !reportAvailable && <p role="status" className="text-sm text-muted-foreground">Relatório indisponível. Actualize a página para tentar novamente.</p>}
+      {mostrarRelatorio && reportAvailable && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900 mb-4">
-            Eficácia das Cobranças
+            Eficácia das cobranças da escola · últimos 30 dias
           </h3>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
