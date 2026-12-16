@@ -771,6 +771,7 @@ export default function AlunosListClient({
   initialCursor = null,
   academicOnly = false,
   academicUserScope,
+  staffUserScope,
   academicState,
   academicYears = [],
   academicFilterError = false,
@@ -783,11 +784,13 @@ export default function AlunosListClient({
   initialCursor?: string | null;
   academicOnly?: boolean;
   academicUserScope?: string;
+  staffUserScope?: string;
   academicState?: AcademicAlunoListState;
   academicYears?: { id: string; ano: number }[];
   academicFilterError?: boolean;
   embedded?: boolean;
 }) {
+  const [staffStudent,setStaffStudent]=useState<{id:string;label:string}|null>(null);
   const [academicStudent,setAcademicStudent]=useState<{id:string;label:string}|null>(null);
   const pathname = usePathname();
   const router = useRouter();
@@ -1114,6 +1117,9 @@ export default function AlunosListClient({
     <>
       {academicOnly && academicUserScope && academicStudent && <BalcaoWorkspace open academicOnly userScope={academicUserScope} escolaId={escolaId}
         aluno={academicStudent} academicYearId={filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)}/>}
+      {!academicOnly && isSecretariaContext && staffUserScope && staffStudent && <BalcaoWorkspace open
+        key={staffUserScope+":"+escolaId+":"+staffStudent.id} userScope={staffUserScope} escolaId={escolaId}
+        aluno={staffStudent} actionId="profile" onClose={()=>setStaffStudent(null)} onSuccess={()=>{void fetchAlunos();}}/>}
       {!academicOnly && <ConfirmModal cfg={modal} onConfirm={runModal}
         onCancel={() => setModal(m => ({ ...m, open: false }))} />}
 
@@ -1544,7 +1550,7 @@ export default function AlunosListClient({
                               {aluno.nome?.charAt(0).toUpperCase() ?? "?"}
                             </div>
                             <div className="min-w-0">
-                              <p className="break-words font-bold text-foreground">{aluno.nome ?? "—"}</p>
+                              {!academicOnly && isSecretariaContext && staffUserScope && tab === "ativos" ? <button type="button" className="break-words text-left font-bold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-klasse-gold" onClick={()=>setStaffStudent({id:aluno.id,label:aluno.nome??"Aluno"})}>{aluno.nome ?? "—"}</button> : <p className="break-words font-bold text-foreground">{aluno.nome ?? "—"}</p>}
                               {!academicOnly && (aluno.documento_identificacao ? (
                                 <p className="text-xs text-muted-foreground">{aluno.documento_identificacao}</p>
                               ) : aluno.documento_identificacao === null ? (
@@ -1594,6 +1600,8 @@ export default function AlunosListClient({
                                   className="flex items-center gap-1 rounded-lg border border-border
                                     px-2 py-1.5 text-xs font-semibold text-muted-foreground
                                     hover:border-klasse-green hover:text-klasse-green dark:hover:text-klasse-green-300 transition-colors"
+                                  onClick={event=>{if(!isSecretariaContext||!staffUserScope||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();setStaffStudent({id:aluno.id,label:aluno.nome??"Aluno"});}}
+                                  aria-label={"Consultar ficha de " + (aluno.nome ?? "aluno")}
                                   title="Ver perfil">
                                   <ChevronRight size={12} />
                                 </Link>
