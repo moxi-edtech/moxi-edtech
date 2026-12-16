@@ -19,6 +19,8 @@ on:
       - 'apps/web/tests/unit/identity-assignment.spec.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/update/**'
       - 'supabase/ops/candidates/identity_admin_read.sql'
+      - 'supabase/ops/candidates/identity_admin_read_indexes.sql'
+      - 'supabase/ops/candidates/identity_polo_scope_indexes.sql'
       - 'supabase/ops/tests/identity_admin_read.sql'
       - 'apps/web/src/lib/institutional-access/identity-admin*'
       - 'apps/web/src/lib/institutional-access/super-admin-profile.ts'
@@ -85,10 +87,12 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_installer.sql
           python3 supabase/ops/tests/identity_core_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_assignment_batch.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_assignment_batch.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_writer.sql

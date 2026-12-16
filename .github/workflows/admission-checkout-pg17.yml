@@ -10,6 +10,7 @@ on:
       - 'supabase/ops/candidates/identity_admission_prepare.sql'
       - 'supabase/ops/tests/identity_admission_prepare.sql'
       - 'supabase/ops/candidates/identity_fiscal_submission_separation.sql'
+      - 'supabase/ops/candidates/identity_fiscal_submission_indexes.sql'
       - 'supabase/ops/tests/identity_fiscal_submission*.sql'
       - 'supabase/ops/candidates/identity_document_separation.sql'
       - 'supabase/ops/tests/identity_admission_separation*.sql'
@@ -78,4 +79,5 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_documents_legacy.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_fiscal_submission_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_fiscal_submission_separation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_fiscal_submission_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_fiscal_submission.sql

@@ -33,6 +33,9 @@ test("local invocation retains the existing job token and HTTP fallback for othe
   const helper = source("lib/auth-admin-job.ts");
   assert.match(helper, /if \(!token\)/);
   assert.match(helper, /"x-job-token": token/);
-  assert.match(helper, /dispatch \? await dispatch\(jobRequest\) : await fetch\(jobRequest\)/);
+  assert.match(helper, /if \(dispatch\)/);
+  assert.match(helper, /new Request\("http:\/\/localhost\/api\/jobs\/auth-admin"/);
+  assert.match(helper, /return sendAuthAdminJob\(/);
   assert.match(helper, /!response.ok \|\| !data\?\.ok/);
+  assert.doesNotMatch(helper, /new URL\(req\.url\)/);
 });

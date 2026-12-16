@@ -19,12 +19,14 @@ sql=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$scratch" -p 55439 -d postgres)
 PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_core_concurrency.py"
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_admin_read.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_admin_read_indexes.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_admin_read.sql"
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_assignment_batch.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_assignment_batch.sql"
 
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_polo_fixture.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_polo_scope_indexes.sql"
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_polo_scope.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_polo_scope.sql"
 

@@ -1,6 +1,8 @@
 -- Candidate only. Explicit opt-in read plane, separate from shadow business decisions.
 -- platform_read_only: platform pilot; read_only: later explicitly delegated school consultation.
 BEGIN;
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='60s';
 ALTER TABLE klasse_identity.domain_transition DROP CONSTRAINT domain_transition_mode_check;
 ALTER TABLE klasse_identity.domain_transition ADD CONSTRAINT domain_transition_mode_check CHECK(
  (domain='identity_admin' AND mode IN ('legacy','platform_read_only','read_only')) OR
@@ -158,7 +160,9 @@ BEGIN
   LEFT JOIN klasse_identity.membership_state st ON st.membership_id=m.id
   WHERE m.escola_id=p_school AND m.tenant_type='k12'
    AND (p_member IS NULL OR m.id=p_member) AND (p_after IS NULL OR m.id>p_after)
-   AND (p_query IS NULL OR strpos(lower(p.nome),lower(p_query))>0)
+   -- ILIKE keeps the literal substring semantics of strpos while allowing the
+   -- existing trigram index ix_search_profiles_nome_trgm to be used.
+   AND (p_query IS NULL OR p.nome ILIKE '%' || replace(replace(replace(p_query,'\','\\'),'%','\%'),'_','\_') || '%' ESCAPE '\')
    AND (m.papel IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','diretor','diretor_geral','diretor_pedagogico','secretaria','secretaria_financeiro','financeiro','professor')
     OR (m.papel NOT IN ('aluno','encarregado') AND EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=m.id AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp()))))
    AND (access_scope='all' OR m.papel IN ('professor','diretor_pedagogico') OR EXISTS(
@@ -273,8 +277,8 @@ GRANT EXECUTE ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,
 -- Global profile activity: only redacted operation metadata, never snapshots.
 -- The installed audit trigger writes profile user_id inside before/after;
 -- direct entity_id is absent because profiles has user_id rather than id.
-CREATE INDEX identity_admin_profile_audit_subject ON public.audit_logs ((coalesce(after->>'user_id',before->>'user_id')),created_at DESC) WHERE entity='profiles';
-CREATE INDEX identity_admin_profile_audit_entity ON public.audit_logs (entity_id,created_at DESC) WHERE entity='usuario' AND portal='super_admin';
+-- Supporting indexes on existing hot tables live in identity_admin_read_indexes.sql
+-- and are built CONCURRENTLY outside this transaction.
 CREATE FUNCTION klasse_identity.admin_profile_history(p_user uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN

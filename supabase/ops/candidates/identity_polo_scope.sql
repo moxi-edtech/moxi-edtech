@@ -17,6 +17,8 @@ END $$;
 
 -- Bind scoped assignments to the same institutional membership AND polo school.
 -- Existing candidate grants remain unclassified, never promoted to schoolwide.
+-- Prefer creating this index CONCURRENTLY via identity_polo_scope_indexes.sql
+-- before applying this candidate; IF NOT EXISTS keeps the fallback idempotent.
 CREATE UNIQUE INDEX IF NOT EXISTS identity_membership_school_key ON public.escola_users(id,escola_id);
 ALTER TABLE klasse_identity.assignments
  ADD COLUMN school_id uuid,

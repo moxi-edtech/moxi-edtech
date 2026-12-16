@@ -25,8 +25,8 @@ ALTER TABLE public.fiscal_documentos_eventos
  DROP CONSTRAINT fiscal_documentos_eventos_tipo_evento_check,
  ADD CONSTRAINT fiscal_documentos_eventos_tipo_evento_check CHECK(tipo_evento IN
  ('EMITIDO','RECTIFICADO','ANULADO','PDF_GERADO','REIMPRESSO','SAFT_EXPORTADO','SUBMETIDO','CHAVE_ACTIVADA','AGT_VALIDADO','AGT_REJEITADO','SUBMISSAO_AUTORIZADA'));
-CREATE UNIQUE INDEX identity_fiscal_submission_once ON public.fiscal_documentos_eventos(documento_id)
- WHERE tipo_evento='SUBMISSAO_AUTORIZADA';
+-- Unique index on the existing fiscal events table is created CONCURRENTLY by
+-- identity_fiscal_submission_indexes.sql (outside this transaction).
 -- Only the existing emission writer and other trusted platform writers may
 -- insert documents. No new privilege, public writer or fiscal number generator.
 REVOKE INSERT,DELETE ON public.fiscal_documentos FROM PUBLIC,anon,authenticated;
