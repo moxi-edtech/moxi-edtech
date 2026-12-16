@@ -80,7 +80,8 @@ test("dashboards não apresentam progresso fictício", async () => {
     read("components/aluno/tabs/TabHome.tsx"),
   ]);
   assert.match(principal, /<PortalWelcomeCard role="aluno"/);
-  assert.match(home, /Média recente/);
+  assert.match(home, /Notas recentes/);
+  assert.match(home, /recentGradesAverageLabel\(notasRecentes\.length\)/);
   assert.match(home, /mediaNotas === null/);
   assert.doesNotMatch(home, /\+0\.2|Meta: 90%/);
 });

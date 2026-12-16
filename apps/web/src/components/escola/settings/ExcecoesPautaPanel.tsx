@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import NotasReaberturaPanel from "@/components/layout/operacoes/NotasReaberturaPanel";
+import { failureMessage, reopeningDecisionImpact } from "@/lib/academico/experience-presentation";
 
 type Teacher = { user_id: string; nome: string | null };
 type Assignment = { turma_disciplina_id:string; turma:{id:string;nome:string|null}; disciplina:{id:string;nome:string|null} };
-const field = "mt-1 block w-full rounded-xl border-border text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const field = "mt-1 block min-h-11 w-full rounded-xl border-border text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 async function request(url:string, init?:RequestInit) {
   const res=await fetch(url,{cache:"no-store",...init});
   const json=await res.json().catch(()=>null);
-  if (!res.ok || !json?.ok) throw new Error(json?.error ?? "Não foi possível concluir a operação. Tente novamente.");
+  if (!res.ok || !json?.ok) throw new Error(failureMessage(res.ok?null:res.status,json?.error ?? "Não foi possível concluir a operação. Tente novamente."));
   return json;
 }
 function SchoolExceptions({escolaId}:{escolaId:string}) {
@@ -31,6 +32,7 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
   const [retry,setRetry]=useState(0);
+  const [confirming,setConfirming]=useState(false);
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
     if(!open)return;
@@ -55,21 +57,24 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
     return ()=>controller.abort();
   },[endpoint,open,teacher,year]);
   const turmas=[...new Map(assignments.map(item=>[item.turma.id,item.turma])).values()];
+  const selectedTeacher=teachers.find(t=>t.user_id===teacher)?.nome;
+  const selectedAssignment=assignments.find(item=>item.turma.id===turma&&item.disciplina.id===subject);
   const valid=Boolean(teacher&&turma&&subject&&year&&term&&reason.trim().length>=5&&assignments.some(item=>item.turma.id===turma&&item.disciplina.id===subject));
-  function start(){setTeacher("");setTurma("");setSubject("");setTerm("");setDuration("24");setReason("");setError("");setMessage("");setOpen(true);}
+  function start(){setConfirming(false);setTeacher("");setTurma("");setSubject("");setTerm("");setDuration("24");setReason("");setError("");setMessage("");setOpen(true);}
   async function submit(){
     if(!valid||saving||loading||error)return;
     setSaving(true);setError("");
     try{
-      await request(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:teacher,turma_id:turma,disciplina_id:subject,ano_letivo_id:year,trimestre:Number(term),duracao_horas:Number(duration),motivo:reason.trim()})});
-      setOpen(false);setMessage("Autorização concedida. O professor pode consultar o prazo no seu portal.");setRevision(v=>v+1);
+      const json=await request(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:teacher,turma_id:turma,disciplina_id:subject,ano_letivo_id:year,trimestre:Number(term),duracao_horas:Number(duration),motivo:reason.trim()})});
+      if(!json.item?.id)throw new Error("Não foi possível confirmar a autorização no servidor. Consulte a lista antes de repetir.");
+      setOpen(false);setConfirming(false);setMessage("Autorização registada. O lançamento só fica disponível se a atribuição do professor estiver activa neste âmbito; o professor confirma na pauta e consulta o prazo no seu portal.");setRevision(v=>v+1);
       window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
     }catch(err){setError(err instanceof Error?err.message:"Não foi possível confirmar a autorização.");}finally{setSaving(false);}
   }
   return <section className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-lg font-bold text-foreground">Reabertura excecional de pautas</h2><p className="text-sm text-muted-foreground">Gira pedidos ou autorize temporariamente a correcção de notas de um professor.</p></div>
-      <button type="button" onClick={start} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Plus className="h-4 w-4"/> Nova exceção</button>
+      <button type="button" onClick={start} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Plus className="h-4 w-4"/> Nova exceção</button>
     </div>
     {message&&<p role="status" className="rounded-xl border border-emerald-200 p-3 text-sm text-emerald-700">{message}</p>}
     <ModalShell open={open} title="Nova exceção de pauta" onClose={()=>{if(!saving)setOpen(false);}} mobileFullscreen>
@@ -87,7 +92,13 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
         {!loading&&!error&&year&&!teachers.length&&<p className="text-sm text-muted-foreground">Nenhum professor com vínculo disponível nesta escola.</p>}
         {!loading&&!error&&teacher&&!assignments.length&&<p className="text-sm text-muted-foreground">Este professor não tem atribuições curriculares disponíveis no ano activo.</p>}
         {error&&<div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm"><p>{error}</p><button type="button" disabled={saving} onClick={()=>{setTeacher("");setError("");setRetry(v=>v+1);}} className="mt-2 font-semibold underline">Actualizar opções</button></div>}
-        <button type="button" disabled={!valid||saving||loading||!!error} onClick={()=>void submit()} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{saving?"A autorizar…":"Conceder autorização"}</button>
+        {confirming?<div className="space-y-3">
+          <p role="status" className="rounded-xl bg-muted p-3 text-sm">{reopeningDecisionImpact("APROVADO",{professor:selectedTeacher,turma:selectedAssignment?.turma.nome,disciplina:selectedAssignment?.disciplina.nome,trimestre:Number(term)||null},Number(duration))}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!valid||saving||loading||!!error} onClick={()=>void submit()} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{saving?"A autorizar…":"Confirmar autorização"}</button>
+            <button type="button" disabled={saving} onClick={()=>setConfirming(false)} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-2 text-sm font-medium">Voltar</button>
+          </div>
+        </div>:<button type="button" disabled={!valid||saving||loading||!!error} onClick={()=>setConfirming(true)} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Rever e conceder autorização</button>}
       </div>
     </ModalShell>
     <NotasReaberturaPanel key={revision} escolaId={escolaId}/>

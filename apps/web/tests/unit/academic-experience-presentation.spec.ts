@@ -9,7 +9,14 @@ import {
   failureMessage,
   materialLinkError,
   planStatusLabel,
+  recentGradesAverageLabel,
+  reopeningDecisionConfirmed,
+  reopeningDecisionImpact,
+  reopeningDecisionMatches,
+  reopeningStatusLabel,
   staleProposalMessage,
+  unsupportedFilterMessage,
+  unsupportedInstitutionalFilters,
 } from "../../src/lib/academico/experience-presentation";
 
 test("profile starts unknown: no invented workload, qualification or contract", () => {
@@ -102,4 +109,51 @@ test("stale proposal explanation tells each side what to do next", () => {
   assert.match(staleProposalMessage("director"), /nova proposta sobre o horário actual/);
   assert.match(staleProposalMessage("manager"), /não pode ser aceite como está/);
   assert.notEqual(staleProposalMessage("director"), staleProposalMessage("manager"));
+});
+
+test("reopening status is plain language and expiry is its own state", () => {
+  const future = new Date(Date.now() + 3600_000).toISOString();
+  const past = new Date(Date.now() - 3600_000).toISOString();
+  assert.equal(reopeningStatusLabel("PENDENTE", future), "Aguarda decisão");
+  assert.equal(reopeningStatusLabel("PENDENTE", past), "Pedido com prazo terminado");
+  assert.equal(reopeningStatusLabel("APROVADO", future), "Aprovado pela escola");
+  assert.equal(reopeningStatusLabel("APROVADO", past), "Autorização com prazo terminado");
+  assert.equal(reopeningStatusLabel("EXPIRADO", future), "Autorização revogada");
+  assert.equal(reopeningStatusLabel("CODIGO_INTERNO"), "Estado por confirmar");
+});
+
+test("approval impact names the scope and separates approval from effective entry", () => {
+  const impact = reopeningDecisionImpact("APROVADO", {
+    professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", anoLectivo: 2026, trimestre: 2,
+  }, 24);
+  assert.match(impact, /Ana Miguel · 7ª A · Matemática · 2\.º trimestre · ano lectivo 2026/);
+  assert.match(impact, /24 hora\(s\)/);
+  assert.match(impact, /Não altera nenhuma nota/);
+  assert.match(impact, /só fica disponível se a atribuição do professor estiver activa/);
+  assert.doesNotMatch(impact, /ofertas/i);
+  const revoke = reopeningDecisionImpact("EXPIRADO", { professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", trimestre: 2 });
+  assert.match(revoke, /notas já guardadas não são apagadas/);
+});
+
+test("decision success requires the server item in the requested state", () => {
+  assert.equal(reopeningDecisionMatches({ ok: true, item: { id: "r1", status: "APROVADO" } }, "r1", "APROVADO"), true);
+  assert.equal(reopeningDecisionMatches({ ok: true, item: { id: "r1", status: "PENDENTE" } }, "r1", "APROVADO"), false);
+  assert.equal(reopeningDecisionMatches({ ok: true }, "r1", "APROVADO"), false);
+  assert.equal(reopeningDecisionMatches(null, "r1", "APROVADO"), false);
+  assert.match(reopeningDecisionConfirmed("APROVADO", 24), /não garante por si só o lançamento/);
+});
+
+test("institutional consultation declares unsupported filters instead of failing generically", () => {
+  assert.deepEqual(unsupportedInstitutionalFilters({ professor: "p1", turma: "t1" }), ["professor"]);
+  assert.deepEqual(unsupportedInstitutionalFilters({ ano: 2026, classe: "c1" }), ["ano lectivo sem turma", "classe sem turma"]);
+  assert.deepEqual(unsupportedInstitutionalFilters({ ano: 2026, classe: "c1", turma: "t1" }), []);
+  assert.deepEqual(unsupportedInstitutionalFilters({ turma: "t1", professor: null }), []);
+  assert.match(unsupportedFilterMessage(["professor"]), /ainda não permite filtrar por professor/);
+  assert.match(unsupportedFilterMessage(["professor"]), /Não é um erro dos dados/);
+});
+
+test("student recent average is declared provisional and never official", () => {
+  assert.equal(recentGradesAverageLabel(0), "Sem notas publicadas");
+  assert.match(recentGradesAverageLabel(1), /provisória de 1 nota recente; não é a média oficial/);
+  assert.match(recentGradesAverageLabel(5), /provisória de 5 notas recentes; não é a média oficial/);
 });

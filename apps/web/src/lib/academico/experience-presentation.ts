@@ -220,3 +220,128 @@ export function staleProposalMessage(mode: "director" | "manager"): string {
     ? "O horário publicado mudou depois desta proposta, por isso ela já não corresponde ao horário actual. Envie uma nova proposta sobre o horário actual."
     : "O horário publicado mudou depois desta proposta, por isso ela não pode ser aceite como está. Recuse-a indicando o motivo, para o director de turma enviar uma nova proposta sobre o horário actual.";
 }
+
+// --- Grade reopening exceptions ----------------------------------------------
+//
+// Administrative approval and effective availability for grade entry are two
+// different facts. Approval is recorded by the school; entry only becomes
+// available when the server confirms the teacher's current assignment, the
+// assessed subject and the active term in the exact scope (the scoped
+// `can_edit` of GET /api/professor/notas/reabertura). The interface must
+// never present the first as proof of the second.
+
+export type ReopeningDecision = "APROVADO" | "REJEITADO" | "EXPIRADO";
+
+export type ReopeningScope = {
+  professor: string | null | undefined;
+  turma: string | null | undefined;
+  disciplina: string | null | undefined;
+  anoLectivo: string | number | null | undefined;
+  trimestre: number | null | undefined;
+};
+
+/** Plain label for a stored reopening status; raw codes are never shown. */
+export function reopeningStatusLabel(status: string | null | undefined, expiraEm?: string | null, now = Date.now()): string {
+  const expired = Boolean(expiraEm) && Number.isFinite(Date.parse(expiraEm as string)) && Date.parse(expiraEm as string) <= now;
+  switch ((status ?? "").trim().toUpperCase()) {
+    case "PENDENTE":
+      return expired ? "Pedido com prazo terminado" : "Aguarda decisão";
+    case "APROVADO":
+      return expired ? "Autorização com prazo terminado" : "Aprovado pela escola";
+    case "REJEITADO":
+      return "Pedido rejeitado";
+    case "EXPIRADO":
+      return "Autorização revogada";
+    default:
+      return "Estado por confirmar";
+  }
+}
+
+function scopeText(scope: ReopeningScope): string {
+  const parts = [
+    scope.professor?.trim() || "professor identificado no pedido",
+    scope.turma?.trim() || "turma do pedido",
+    scope.disciplina?.trim() || "disciplina do pedido",
+    scope.trimestre ? `${scope.trimestre}.º trimestre` : "trimestre do pedido",
+    scope.anoLectivo ? `ano lectivo ${scope.anoLectivo}` : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+/**
+ * Impact shown before confirming an approval or a revocation, so the
+ * decision is never confirmed without its scope and its limits.
+ */
+export function reopeningDecisionImpact(decision: ReopeningDecision, scope: ReopeningScope, duracaoHoras?: number): string {
+  const ambito = scopeText(scope);
+  if (decision === "APROVADO") {
+    const prazo = duracaoHoras ? ` durante ${duracaoHoras} hora(s) a partir da aprovação` : " dentro do prazo aprovado";
+    return `Aprovar autoriza apenas ${ambito}${prazo}. Não altera nenhuma nota nem o calendário. O lançamento só fica disponível se a atribuição do professor estiver activa neste âmbito; essa confirmação é feita pelo servidor quando o professor abre a pauta.`;
+  }
+  if (decision === "EXPIRADO") {
+    return `Revogar termina já a autorização de ${ambito}. As notas já guardadas não são apagadas, mas o professor deixa de poder lançar ou corrigir neste âmbito.`;
+  }
+  return `Rejeitar fecha o pedido de ${ambito} sem autorizar lançamento. O professor vê o motivo da decisão.`;
+}
+
+/**
+ * Success wording after the server confirms a decision. Approval is
+ * administrative; effective entry still depends on the server confirming
+ * the exact scope when the teacher opens the grade sheet.
+ */
+export function reopeningDecisionConfirmed(decision: ReopeningDecision, duracaoHoras?: number): string {
+  if (decision === "APROVADO") {
+    const prazo = duracaoHoras ? ` por ${duracaoHoras} hora(s)` : "";
+    return `Aprovação registada${prazo}. Isto não garante por si só o lançamento: o professor confirma na pauta se a autorização está disponível para a sua atribuição actual.`;
+  }
+  if (decision === "EXPIRADO") return "Revogação registada. O professor já não pode lançar neste âmbito.";
+  return "Rejeição registada. O professor vê o motivo da decisão.";
+}
+
+/**
+ * A decision only counts as confirmed when the server response carries the
+ * decided item in the requested state. Anything else is unconfirmed, even
+ * with a 2xx response.
+ */
+export function reopeningDecisionMatches(payload: unknown, requestId: string, decision: ReopeningDecision): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const body = payload as { ok?: unknown; item?: { id?: unknown; status?: unknown } | null };
+  return body.ok === true && body.item?.id === requestId && body.item?.status === decision;
+}
+
+// --- Grade consultation ------------------------------------------------------
+
+/**
+ * Filters the institutional (pedagogical capability) grade reader cannot
+ * apply yet. They are declared unavailable with the reason, never silently
+ * ignored and never reported as a generic load failure.
+ */
+export function unsupportedInstitutionalFilters(filters: {
+  professor?: string | null;
+  ano?: number | null;
+  classe?: string | null;
+  turma?: string | null;
+}): string[] {
+  const unsupported: string[] = [];
+  if (filters.professor) unsupported.push("professor");
+  if (filters.ano != null && !filters.turma) unsupported.push("ano lectivo sem turma");
+  if (filters.classe && !filters.turma) unsupported.push("classe sem turma");
+  return unsupported;
+}
+
+export function unsupportedFilterMessage(unsupported: readonly string[]): string {
+  return `Neste acesso, a consulta ainda não permite filtrar por ${unsupported.join(", ")}. Escolha a turma, a disciplina e o trimestre, ou limpe esses filtros. Não é um erro dos dados.`;
+}
+
+// --- Student recent grades ---------------------------------------------------
+
+/**
+ * The student home average is a simple mean of the recent published grades
+ * computed in the interface. It is not the official trimester or final
+ * average, which only the server calculates from the effective model, so it
+ * is always declared provisional with its base.
+ */
+export function recentGradesAverageLabel(count: number): string {
+  if (count <= 0) return "Sem notas publicadas";
+  return `Média simples provisória de ${count} ${count === 1 ? "nota recente" : "notas recentes"}; não é a média oficial.`;
+}
