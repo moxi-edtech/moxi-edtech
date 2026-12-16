@@ -7,10 +7,12 @@ type Params = {
 
 export default async function AlunoDossierEscolaPage({
   params,
+  searchParams,
 }: {
   params: Promise<Params>;
+  searchParams?: Promise<{ ano?: string }>;
 }) {
-  const { alunoId } = await params;
+  const { id, alunoId } = await params;
 
-  return AlunoDossierPage({ params: Promise.resolve({ id: alunoId }) });
+  return AlunoDossierPage({ params: Promise.resolve({ id: alunoId }), escolaId: id, searchParams });
 }
