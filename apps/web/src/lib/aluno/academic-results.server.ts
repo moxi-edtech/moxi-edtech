@@ -17,7 +17,7 @@ export async function readAcademicResultsAccess(db:SupabaseClient,schoolId:strin
  // Staff reads use the same live membership context as the Secretaria portal.
  // Require an exact school membership, not an inferred role or global override.
  const membership=await readK12SchoolAuthority(db as SupabaseClient<Database>,actor,schoolId,[...STAFF_GRADE_ROLES]);
- if(!membership)return null;
+ if(!membership||membership.globalActor)return null;
  if(membership.papel==="diretor_pedagogico"){
   const authority=await readInstitutionalAuthority(db,schoolId,actor);
   return process.env.KLASSE_INSTITUTIONAL_PORTAL==="true"&&authority?.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("students.read")&&authority.capabilities.includes("grades.read")?"pedagogical":null;
