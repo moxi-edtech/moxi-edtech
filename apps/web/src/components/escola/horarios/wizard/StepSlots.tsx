@@ -110,8 +110,9 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
       const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, { cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
       const json = await res.json();
       if (!res.ok || json.ok !== true || !Array.isArray(json.items)) throw new Error(json.error||"Não foi possível carregar os tempos");
-      if (!signal?.aborted) setSlots(json.items);
-      return json.items;
+      const items: Slot[] = json.items.map((slot: HorarioSlot) => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
+      if (!signal?.aborted) setSlots(items);
+      return items;
     } catch (e) {
       if (!signal?.aborted) setLoadError(true);
       throw e;
@@ -159,7 +160,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     const changed=advancedSlots.filter(slot=>{
       const prev=originalById.get(slot.id);
       return !prev||prev.turno_id!==slot.turno_id||prev.dia_semana!==slot.dia_semana||prev.ordem!==slot.ordem||normalize(prev.inicio)!==normalize(slot.inicio)||normalize(prev.fim)!==normalize(slot.fim)||Boolean(prev.is_intervalo)!==Boolean(slot.is_intervalo);
-    });
+    }).map(slot => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
     if(!changed.length){setAdvancedOpen(false);return;}
     mutation.current=true;setSavingSlot(true);onBusyChange?.(true);setAdvancedError(null);
     try{
