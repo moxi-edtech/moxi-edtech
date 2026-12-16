@@ -54,7 +54,7 @@ WITH params AS (
     EXISTS(SELECT 1 FROM public.periodos_letivos p WHERE p.escola_id=s.escola_id
       AND p.ano_letivo_id=s.ano_letivo_id AND p.tipo='TRIMESTRE'
       AND (p.offering_id IS NULL OR EXISTS(SELECT 1 FROM public.school_education_offerings seo JOIN public.turmas t ON t.curso_id=seo.course_id AND t.escola_id=seo.escola_id WHERE seo.id=p.offering_id AND seo.escola_id=s.escola_id AND t.id=s.turma_id))
-      AND p.trava_notas_em<=now()) AS grade_window_locked
+      AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) NOT IN ('current','future')) AS grade_window_locked
   FROM scope s
 ), classified AS (
   SELECT e.*, CASE
@@ -218,7 +218,7 @@ CREATE TEMP TABLE raa_curtume_expected ON COMMIT DROP AS
  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id) AND cc.ano_letivo_id=y.id AND cc.status='published'
  JOIN public.periodos_letivos pl ON pl.escola_id=p.escola_id AND pl.ano_letivo_id=p.ano_letivo_id AND pl.tipo='TRIMESTRE' AND pl.offering_id IS NULL AND pl.numero BETWEEN 1 AND 3
  CROSS JOIN LATERAL unnest(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,pl.numero)) k(code)
- WHERE internal.med_class_profile_id(p.escola_id,p.turma_id,p.ano_letivo_id,pl.id) IS NOT NULL AND (pl.trava_notas_em IS NULL OR pl.trava_notas_em>now());
+ WHERE internal.med_class_profile_id(p.escola_id,p.turma_id,p.ano_letivo_id,pl.id) IS NOT NULL AND public.academic_grade_window_state(pl.data_inicio,pl.data_fim,pl.trava_notas_em,now()) IN ('current','future');
 ALTER TABLE pg_temp.raa_curtume_expected ADD PRIMARY KEY(offering_id,term,code);
 CREATE TEMP TABLE raa_curtume_missing ON COMMIT DROP AS SELECT e.* FROM pg_temp.raa_curtume_expected e WHERE NOT EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=e.escola_id AND a.turma_disciplina_id=e.offering_id AND a.trimestre=e.term AND a.tipo=e.code);
 DO $instruments$ BEGIN
