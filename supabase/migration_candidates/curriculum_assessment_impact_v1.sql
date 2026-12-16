@@ -171,22 +171,31 @@ BEGIN
  IF impact->>'digest' IS DISTINCT FROM p_expected_digest
  THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_STALE' USING ERRCODE='40001'; END IF;
  SELECT ano INTO STRICT year_number FROM public.anos_letivos WHERE id=p_year AND escola_id=school AND ativo;
- SELECT coalesce(array_agg(q.id),ARRAY[]::uuid[]) INTO before_ids FROM (
- SELECT a.id FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
- JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
- WHERE a.escola_id=school AND a.ano_letivo=year_number AND t.curso_id=p_course AND t.ano_letivo_id=p_year
- AND (p_class IS NULL OR t.classe_id=p_class) LIMIT 100001) q;
+ WITH cohorts AS MATERIALIZED (
+  SELECT t.id FROM public.turmas t WHERE t.escola_id=school AND t.curso_id=p_course AND t.ano_letivo_id=p_year AND (p_class IS NULL OR t.classe_id=p_class)
+ ), offerings AS MATERIALIZED (
+  SELECT td.id FROM public.turma_disciplinas td JOIN cohorts t ON t.id=td.turma_id WHERE td.escola_id=school
+ ), existing AS MATERIALIZED (
+  SELECT a.id FROM public.avaliacoes a JOIN offerings td ON td.id=a.turma_disciplina_id
+  WHERE a.escola_id=school AND a.ano_letivo=year_number LIMIT 100001
+ )
+ SELECT coalesce(array_agg(id),ARRAY[]::uuid[]) INTO before_ids FROM existing;
  IF cardinality(before_ids)>100000 THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_SCOPE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT result FROM public.curriculo_publish_atomic_v2(school,p_course,p_year,p_version,false,p_class);
  IF result.ok IS TRUE THEN
+  WITH cohorts AS MATERIALIZED (
+   SELECT t.id,t.nome FROM public.turmas t WHERE t.escola_id=school AND t.curso_id=p_course AND t.ano_letivo_id=p_year AND (p_class IS NULL OR t.classe_id=p_class)
+  ), offerings AS MATERIALIZED (
+   SELECT td.id,td.turma_id,td.curso_matriz_id FROM public.turma_disciplinas td JOIN cohorts t ON t.id=td.turma_id WHERE td.escola_id=school
+  ), created AS MATERIALIZED (
+   SELECT a.turma_disciplina_id,a.periodo_letivo_id,a.trimestre,a.tipo,a.nota_max,a.peso FROM public.avaliacoes a JOIN offerings td ON td.id=a.turma_disciplina_id
+   WHERE a.escola_id=school AND a.ano_letivo=year_number AND NOT a.id=ANY(before_ids)
+  )
   SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.turma_id,q.disciplina_id,q.trimestre,q.tipo,q.periodo_letivo_id),'[]'::jsonb) INTO actual FROM (
    SELECT t.id turma_id,t.nome turma_nome,cm.disciplina_id,dc.nome disciplina_nome,a.periodo_letivo_id,a.trimestre,a.tipo,a.nota_max,a.peso
-   FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
-   JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
-   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
-   JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=cm.escola_id
-   WHERE a.escola_id=school AND a.ano_letivo=year_number AND t.curso_id=p_course AND t.ano_letivo_id=p_year
-   AND (p_class IS NULL OR t.classe_id=p_class) AND NOT a.id=ANY(before_ids)
+   FROM created a JOIN offerings td ON td.id=a.turma_disciplina_id JOIN cohorts t ON t.id=td.turma_id
+   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=school
+   JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=school
   ) q;
   IF actual IS DISTINCT FROM impact->'items' OR (result.sync_summary->>'assessments_created')::integer IS DISTINCT FROM jsonb_array_length(actual)
   THEN RAISE EXCEPTION 'CURRICULUM_IMPACT_CHANGED' USING ERRCODE='40001'; END IF;
