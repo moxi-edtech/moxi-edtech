@@ -79,6 +79,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="alunos_list" />
       <AlunosListClient
         escolaId={resolvedEscolaId}
+        staffUserScope={user.id}
         initialAlunos={initialAlunos as any}
         initialTurmas={initialTurmas}
       initialAno={anoAtivo?.ano ?? null}
