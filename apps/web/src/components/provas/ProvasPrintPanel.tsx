@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {Printer,RefreshCw} from "lucide-react";
 import {Button} from "@/components/ui/Button";
-import {PROVA_BATCH,PROVA_BATCH_SIZES,MAX_PROVA_TURMAS,type PrintTurma,type PrintRecipient} from "@/lib/provas/distribution";
+import {PROVA_BATCH,PROVA_BATCH_SIZES,MAX_PROVA_TURMAS,MAX_PROVA_PRINT_ALL,type PrintTurma,type PrintRecipient} from "@/lib/provas/distribution";
 import {tiposProva,type Prova} from "@/lib/provas/schema";
 import {formatClasseProva,turmaProvaLabels} from "@/lib/provas/academicLabels";
 type Mode="generic"|"turma"|"aluno";
@@ -13,7 +13,9 @@ export default function ProvasPrintPanel({endpoint,prova}:{endpoint:string;prova
  const [listBusy,setListBusy]=useState(false),[studentBusy,setStudentBusy]=useState(false),[prepareBusy,setPrepareBusy]=useState(false);
  const [listError,setListError]=useState(""),[studentError,setStudentError]=useState(""),[prepareError,setPrepareError]=useState("");
  const busy=listBusy||studentBusy||prepareBusy,error=listError||studentError||prepareError;
- const [batchSize,setBatchSize]=useState<number>(PROVA_BATCH);
+ const [batchSize,setBatchSize]=useState<number|"all">("all");
+ const all=mode==="turma"&&batchSize==="all";
+ const pageSize=typeof batchSize==="number"?batchSize:PROVA_BATCH;
  const base=useMemo(()=>new URLSearchParams({prova:prova.id,versao:String(prova.versao)}).toString(),[prova.id,prova.versao]);
  const chosenKey=chosen.join(",");
  const selectionCount=turmas.filter(t=>chosen.includes(t.id)).reduce((sum,t)=>sum+t.total,0);
@@ -44,7 +46,7 @@ export default function ProvasPrintPanel({endpoint,prova}:{endpoint:string;prova
   get(q,controller.signal).then(data=>{if(!controller.signal.aborted){setPrepared(data);setPreparedKey(scopeKey);}}).catch(e=>{if(!controller.signal.aborted)setPrepareError(e.message);}).finally(()=>{if(!controller.signal.aborted)setPrepareBusy(false);});
   return()=>controller.abort();
  },[get,scopeKey,mode,chosenKey,matricula]);
- const url=mode==="generic"?endpoint+"/print?prova="+encodeURIComponent(prova.id):ready?endpoint+"/print?"+base+"&modo=imprimir&turmas="+encodeURIComponent(chosenKey)+(mode==="aluno"?"&matricula="+encodeURIComponent(matricula):"")+"&offset="+offset+"&limit="+batchSize+"&snapshot="+ready.snapshot+"&nome="+(name?"1":"0"):null;
+ const url=mode==="generic"?endpoint+"/print?prova="+encodeURIComponent(prova.id):ready?endpoint+"/print?"+base+"&modo=imprimir&turmas="+encodeURIComponent(chosenKey)+(mode==="aluno"?"&matricula="+encodeURIComponent(matricula):"")+"&offset="+offset+"&limit="+pageSize+(all?"&todos=1":"")+"&snapshot="+ready.snapshot+"&nome="+(name?"1":"0"):null;
  return <section className="min-w-0 space-y-4">
   <div className="rounded-xl border border-border bg-card p-3"><p className="font-semibold text-klasse-green dark:text-foreground">{tiposProva[prova.tipo_prova]??"Prova"} · {prova.disciplina}</p><p className="text-sm text-muted-foreground">{formatClasseProva(prova.classe)} · {prova.ano_lectivo} · Série {prova.serie}</p></div>
   <fieldset className="min-w-0 space-y-2"><legend className="mb-2 font-medium text-sm">Modalidade de impressão</legend>
@@ -54,12 +56,13 @@ export default function ProvasPrintPanel({endpoint,prova}:{endpoint:string;prova
   {mode==="aluno"&&<div className="grid min-w-0 gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1 text-sm">Turma<select aria-label="Turma" className={input} value={chosen[0]??""} onChange={e=>{reset();setChosen(e.target.value?[e.target.value]:[]);setMatricula("");}}><option value="">Seleccione a turma</option>{turmas.map(t=><option key={t.id} value={t.id} disabled={!t.total}>{turmaProvaLabels(prova.classe,t).label} · {t.total}</option>)}</select></label><label className="grid min-w-0 gap-1 text-sm">Aluno<select aria-label="Aluno" className={input} value={matricula} disabled={!chosen.length||!alunos.length} onChange={e=>{reset();setMatricula(e.target.value);}}><option value="">Seleccione o aluno</option>{alunos.map(a=><option key={a.matricula_id} value={a.matricula_id}>{a.nome}{a.numero_processo?" · "+a.numero_processo:""}</option>)}</select></label></div>}
   {mode!=="generic"&&<><label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="accent-klasse-gold" checked={name} onChange={e=>setName(e.target.checked)}/> Incluir nome, número de processo e chamada</label><p className="text-xs text-muted-foreground">Turma, turno e horário automáticos.</p>
    {!turmas.length&&!busy&&!error&&<p role="status" className="text-sm text-muted-foreground">Nenhuma turma elegível neste contexto académico.</p>}
-   <div className="rounded-xl border border-border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Provas a distribuir</p><p className="text-xl font-semibold tabular-nums text-klasse-green dark:text-foreground">{ready?ready.total:mode==="turma"?selectionCount:matricula?1:0}</p>{ready&&<p className="text-sm">Lote {Math.floor(offset/batchSize)+1} de {Math.ceil(ready.total/batchSize)} · provas {offset+1}–{Math.min(offset+batchSize,ready.total)}</p>}</div>
-   {ready&&mode==="turma"&&<label className="grid gap-1 text-sm">Provas por lote<select aria-label="Provas por lote" className={input} value={batchSize} onChange={e=>{setBatchSize(Number(e.target.value));setOffset(0);}}>{PROVA_BATCH_SIZES.map(n=><option key={n} value={n}>{n}</option>)}</select></label>}
-   {ready&&ready.total>batchSize&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={!offset} onClick={()=>setOffset(v=>Math.max(0,v-batchSize))}>Lote anterior</Button><Button type="button" variant="outline" disabled={offset+batchSize>=ready.total} onClick={()=>setOffset(v=>v+batchSize)}>Lote seguinte</Button></div>}
+   <div className="rounded-xl border border-border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Provas a distribuir</p><p className="text-xl font-semibold tabular-nums text-klasse-green dark:text-foreground">{ready?ready.total:mode==="turma"?selectionCount:matricula?1:0}</p>{ready&&<p className="text-sm">{all?`${ready.total} provas num único documento`:`Lote ${Math.floor(offset/pageSize)+1} de ${Math.ceil(ready.total/pageSize)} · provas ${offset+1}–${Math.min(offset+pageSize,ready.total)}`}</p>}</div>
+   {ready&&mode==="turma"&&<label className="grid gap-1 text-sm">Provas por lote<select aria-label="Provas por lote" className={input} value={batchSize} onChange={e=>{setBatchSize(e.target.value==="all"?"all":Number(e.target.value));setOffset(0);}}><option value="all">Todas</option>{PROVA_BATCH_SIZES.map(n=><option key={n} value={n}>{n}</option>)}</select></label>}
+   {all&&ready&&ready.total>MAX_PROVA_PRINT_ALL&&<p role="alert" className="text-sm text-destructive">Seleccione menos turmas ou um lote menor para imprimir.</p>}
+   {ready&&!all&&ready.total>pageSize&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={!offset} onClick={()=>setOffset(v=>Math.max(0,v-pageSize))}>Lote anterior</Button><Button type="button" variant="outline" disabled={offset+pageSize>=ready.total} onClick={()=>setOffset(v=>v+pageSize)}>Lote seguinte</Button></div>}
   </>}
   {busy&&<p role="status" className="text-sm text-muted-foreground">A consultar destinatários...</p>}
   {error&&<div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={()=>{reset();setRevision(v=>v+1);}}><RefreshCw/> Actualizar selecção</Button></div>}
-  {url&&!busy&&!error?<Button asChild tone="gold" className="min-h-11 w-full whitespace-normal"><a href={url} target="_blank" rel="noopener noreferrer"><Printer/> {mode==="generic"?"Abrir folha para impressão":"Imprimir lote"}</a></Button>:<Button tone="gold" className="min-h-11 w-full" disabled><Printer/> Seleccione os destinatários</Button>}
+  {url&&!busy&&!error&&!(all&&ready&&ready.total>MAX_PROVA_PRINT_ALL)?<Button asChild tone="gold" className="min-h-11 w-full whitespace-normal"><a href={url} target="_blank" rel="noopener noreferrer"><Printer/> {mode==="generic"?"Abrir folha para impressão":all?"Imprimir todas as provas":"Imprimir lote"}</a></Button>:<Button tone="gold" className="min-h-11 w-full" disabled><Printer/> {all&&ready&&ready.total>MAX_PROVA_PRINT_ALL?"Reduza a selecção":"Seleccione os destinatários"}</Button>}
  </section>;
 }

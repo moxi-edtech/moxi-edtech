@@ -1,5 +1,6 @@
 import { z } from "zod";
 export const PROVA_BATCH=40;
+export const MAX_PROVA_PRINT_ALL=1000;
 export const MAX_PROVA_TURMAS=10;
 export const PROVA_BATCH_SIZES=[40,20,10,5,1] as const;
 export const turmaSchema=z.object({id:z.string().uuid(),nome:z.string().nullable(),letra:z.string().nullable(),curso:z.string().nullable(),turno:z.string().nullable(),sala:z.string().nullable(),total:z.number().int().nonnegative()});
@@ -26,4 +27,40 @@ export function distributionError(error:{code?:string;message?:string}){
 }
 export function rpcArgs(escola:string,d:z.infer<typeof distributionQuery>){
  return {p_escola:escola,p_prova:d.prova,p_versao:d.versao,p_modo:d.modo,p_turmas:d.turmas,p_matricula:d.matricula,p_offset:d.offset,p_limit:d.limit};
+}
+
+/** Collect a bounded, complete roster using the existing authorized paginated RPC.
+ * Never return a partial roster when a page fails or the ordered membership changes.
+ */
+export async function collectPrintRecipients(
+ read:(offset:number,limit:number)=>PromiseLike<{data:unknown;error:{code?:string;message?:string}|null}>,
+ options:{offset:number;limit:number;snapshot:string;all:boolean}
+):Promise<{ok:true;recipients:PrintRecipient[]}|{ok:false;status:number;message:string}>{
+ const invalid=()=>({ok:false as const,status:500,message:"Resposta de distribuição inválida."});
+ const changed=()=>({ok:false as const,status:409,message:"A lista de destinatários mudou. Reabra a distribuição antes de imprimir."});
+ const recipients:PrintRecipient[]=[];
+ const seen=new Set<string>();
+ let total:number|undefined;
+ let offset=options.offset;
+ const limit=options.all?PROVA_BATCH:options.limit;
+ do{
+  const result=await read(offset,limit);
+  if(result.error)return {ok:false,...distributionError(result.error)};
+  const page=distributionResult.safeParse(result.data);
+  if(!page.success)return invalid();
+  const data=page.data;
+  if(data.snapshot!==options.snapshot||(total!==undefined&&data.total!==total))return changed();
+  if(data.offset!==offset||data.limit!==limit||data.total<=offset)return invalid();
+  total=data.total;
+  if(options.all&&total>MAX_PROVA_PRINT_ALL)return {ok:false,status:413,message:"A selecção excede o máximo de 1000 provas num documento. Seleccione menos turmas ou um lote menor."};
+  const items=recipientSchema.array().length(Math.min(limit,total-offset)).safeParse(data.items);
+  if(!items.success)return invalid();
+  for(const item of items.data){
+   if(seen.has(item.matricula_id))return invalid();
+   seen.add(item.matricula_id);
+   recipients.push(item);
+  }
+  offset+=items.data.length;
+ }while(options.all&&offset<total);
+ return {ok:true,recipients};
 }

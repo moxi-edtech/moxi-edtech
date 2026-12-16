@@ -45,9 +45,14 @@ try{
   await dialog.getByRole("checkbox",{name:/8\.ª Classe — Turma A \(Manhã\)/}).check();
   await dialog.getByRole("checkbox",{name:/8\.ª Classe — Turma B \(Tarde\)/}).check();
   assert.doesNotMatch(await dialog.innerText(),/ESG-8ª Classe/);
-  const link=dialog.getByRole("link",{name:"Imprimir lote"});
-  await link.waitFor();
-  let href=new URL(await link.getAttribute("href"),page.url());
+  const allLink=dialog.getByRole("link",{name:"Imprimir todas as provas",exact:true});
+  await allLink.waitFor();
+  let href=new URL(await allLink.getAttribute("href"),page.url());
+  assert.equal(href.searchParams.get("todos"),"1");
+  assert.equal(href.searchParams.get("limit"),"40");
+  assert.equal(await dialog.getByRole("button",{name:"Lote seguinte"}).count(),0);
+  await dialog.getByText("72 provas num único documento",{exact:true}).waitFor();
+  const link=dialog.getByRole("link",{name:"Imprimir lote",exact:true});
   assert.equal(href.searchParams.get("turmas"),a+","+b);
   assert.equal(href.searchParams.get("snapshot"),snapshot);
   assert.equal(href.searchParams.get("nome"),"1");
@@ -57,6 +62,7 @@ try{
   href=new URL(await link.getAttribute("href"),page.url());
   assert.equal(href.searchParams.get("offset"),"20");
   assert.equal(href.searchParams.get("limit"),"20");
+  assert.equal(href.searchParams.has("todos"),false);
   await dialog.getByRole("checkbox",{name:/Incluir nome/}).uncheck();
   assert.equal(new URL(await link.getAttribute("href"),page.url()).searchParams.get("nome"),"0");
   await dialog.getByRole("radio",{name:/^Por aluno/}).check();
@@ -65,6 +71,7 @@ try{
   await link.waitFor();
   href=new URL(await link.getAttribute("href"),page.url());
   assert.equal(href.searchParams.get("matricula"),m);
+  assert.equal(href.searchParams.has("todos"),false);
   assert.equal(href.searchParams.get("offset"),"0");
   assert.ok(!href.toString().includes("Aluno de teste"),"PII must not be in print URL");
   const metrics=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth}));
