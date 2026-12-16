@@ -7,7 +7,7 @@ type Scope = { cursoId: string; classeId: string; curso: string; classe: string 
 type Subject = { key: number; nome: string; carga: string; classificacao: "core" | "optativa" | "complementar" };
 type Preview = { revision: string; scopes: { classeId: string; turmas: number }[]; subjects: { nome: string; carga: number; classificacao: Subject["classificacao"]; existing: boolean }[] };
 export type CurriculumFollowUp = { eventsPending: boolean; notificationPending: boolean; scheduleReviewPending: boolean; scheduleReview: { id: string; nome: string }[] };
-type Result = { classes: number; inserted: number; updated: number; archivedRetained: number; followUp?: CurriculumFollowUp };
+type Result = { classes: number; inserted: number; updated: number; archivedRetained: number; reviewRequired?: boolean; followUp?: CurriculumFollowUp };
 type Props = {
   escolaId: string;
   anoLetivoId: string;
@@ -152,7 +152,7 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
         {source && <p className="text-sm"><span className="text-muted-foreground">Sai:</span> {source.nome}</p>}
         {preview.subjects.map(s => <div key={s.nome} className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm"><Plus size={16} className="text-klasse-green"/><strong>{s.nome.trim()}</strong><span className="text-muted-foreground">{s.carga} tempos · {s.classificacao === "core" ? "Obrigatória" : s.classificacao === "optativa" ? "Facultativa" : "Complementar"} · {s.existing ? "Já no catálogo" : "Nova disciplina"}</span></div>)}
         <details><summary className="cursor-pointer text-sm font-medium">Ver classes seleccionadas</summary><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{chosen.map(s => <li key={s.classeId}>{s.curso} · {s.classe}</li>)}</ul></details>
-        <p className="text-xs text-muted-foreground">{draftOnly?"As alterações serão guardadas nos currículos seleccionados, sem publicar nem alterar as turmas.":"As turmas existentes e os registos anteriores serão preservados. Se uma alteração não puder ser aplicada, nenhuma das classes será alterada."}</p>
+        <p className="text-xs text-muted-foreground">{draftOnly?"As alterações serão guardadas nos currículos seleccionados, sem publicar nem alterar as turmas.":"As turmas existentes e os registos anteriores serão preservados. Se houver avaliações por criar, todas as alterações ficam por publicar para revisão."}</p>
       </section>
       <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} onClick={resetPreview} className={secondary}>Editar selecção</button><button type="button" disabled={busy} onClick={()=>void submit(true)} className={primary}><Check size={16}/>{busy ? "A aplicar…" : draftOnly?"Guardar alterações":"Aplicar alterações"}</button></div>
     </> : <fieldset disabled={busy} className="space-y-4">

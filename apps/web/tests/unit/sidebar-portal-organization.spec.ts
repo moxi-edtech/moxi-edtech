@@ -22,7 +22,7 @@ const expected = {
   financeiro: [
     ["", "Dashboard"],
     ["Operações", "Pagamentos"],
-    ["Gestão financeira", "Tabelas", "Relatórios", "Fiscal & Compliance"],
+    ["Gestão financeira", "Tabelas", "Relatórios"],
     ["Gestão escolar", "Turmas & Alunos"],
   ],
 } as const;

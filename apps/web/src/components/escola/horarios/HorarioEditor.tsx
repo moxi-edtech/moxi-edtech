@@ -32,6 +32,8 @@ import { Button } from "@/components/ui/Button";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
+import { reviewCurriculumPublication } from "@/lib/academico/curriculum-publication-client";
+import { timetableProposalMessage } from "@/lib/academico/operational-preflight";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
 
@@ -157,7 +159,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [turmaRefreshToken, setTurmaRefreshToken] = useState(0);
   const regenerateAfterRefresh=useRef<{scope:string;after:number}|null>(null);
   const [adjustingSlots, setAdjustingSlots] = useState(false);
-  const [generatingContraturno, setGeneratingContraturno] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [curriculoModalOpen, setCurriculoModalOpen] = useState(false);
   const [curriculoDisciplinas, setCurriculoDisciplinas] = useState<CurriculoDisciplinaItem[]>([]);
@@ -172,9 +173,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   useLayoutEffect(() => {
     if (!closeGuardRef) return;
-    closeGuardRef.current = () => Boolean(turmaId || showWizard || autoDraftDirty || saving || publishing || validating || autoScheduling || adjustingSlots || generatingContraturno || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || downloadingPdf || setupBusyRef.current || modalClosingRef.current);
+    closeGuardRef.current = () => Boolean(turmaId || showWizard || autoDraftDirty || saving || publishing || validating || autoScheduling || adjustingSlots || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || downloadingPdf || setupBusyRef.current || modalClosingRef.current);
     return () => { closeGuardRef.current = null; };
-  }, [closeGuardRef, turmaId, showWizard, autoDraftDirty, saving, publishing, validating, autoScheduling, adjustingSlots, generatingContraturno, autoConfiguring, publishingCurriculo, revertingAll, historyLoading, downloadingPdf]);
+  }, [closeGuardRef, turmaId, showWizard, autoDraftDirty, saving, publishing, validating, autoScheduling, adjustingSlots, autoConfiguring, publishingCurriculo, revertingAll, historyLoading, downloadingPdf]);
 
   const {
     rawSlots,
@@ -748,37 +749,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }
   };
 
-  const handleAddContraturno = async () => {
-    if (!escolaId || !selectedTurma?.curso_id || !selectedTurma?.classe_id) return;
-    const anoLetivo = selectedTurma.ano_letivo ?? new Date().getFullYear();
-    try {
-      setGeneratingContraturno(true);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cursoId: selectedTurma.curso_id,
-          anoLetivo,
-          turnos: ["T"],
-          classes: [{ classeId: selectedTurma.classe_id, quantidade: 1 }],
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao gerar turmas no contraturno.");
-      }
-      success("Turma de contraturno gerada.");
-      refreshBaseData();
-    } catch (e: any) {
-      error(e?.message || "Falha ao gerar contraturno.");
-    } finally {
-      setGeneratingContraturno(false);
-    }
-  };
 
   const switchTurma = async (nextTurmaId: string | null) => {
     if(nextTurmaId&&pendingIds&&!contextualTurmas.some(t=>t.id===nextTurmaId))return;
-    if (nextTurmaId === turmaId || writeLock.current || confirmationLock.current || recovering || teacherResolution || roomResolution || shiftResolution || loadResolution || eligibilityResolution || quickBusy || saving || publishing || validating || autoScheduling || adjustingSlots || generatingContraturno || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || showWizard || modalClosingRef.current) return;
+    if (nextTurmaId === turmaId || writeLock.current || confirmationLock.current || recovering || teacherResolution || roomResolution || shiftResolution || loadResolution || eligibilityResolution || quickBusy || saving || publishing || validating || autoScheduling || adjustingSlots || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || showWizard || modalClosingRef.current) return;
     if (autoDraftDirty) {
       modalClosingRef.current = true;
       try {
@@ -1217,10 +1191,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         bulk: true,
       });
 
+      const impactDigest=await reviewCurriculumPublication(escolaParam,buildPublishBody(true),confirm);
+      if(!impactDigest)return;
       let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildPublishBody(false)),
+        body: JSON.stringify({...buildPublishBody(true),expectedImpactDigest:impactDigest}),
       });
       let json = await res.json().catch(() => null);
       if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
@@ -1233,7 +1209,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildPublishBody(true)),
+          body: JSON.stringify({...buildPublishBody(true),expectedImpactDigest:impactDigest}),
         });
         json = await res.json().catch(() => null);
       }
@@ -1264,6 +1240,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       if (filledSlots > 0 && !(await confirm(regenerateConfirmation))) return;
       const proposal=await generateTimetableDraft({schoolId:escolaId,turmaId,turno:selectedTurma?mapTurnoId(selectedTurma.turno??"M"):undefined,slotLookup,subjectIds:aulas.map(aula=>aula.id)});
       if (!proposal.items.length) { setPending(proposal.unmet); setGenerationIssue(null); warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
+      if(!await confirm({title:"Rever proposta de horário",message:timetableProposalMessage(filledSlots,proposal.items.length,proposal.unmet,proposal.detail),confirmLabel:"Aplicar ao rascunho"}))return;
       const resources:GeneratedResources={scope:versionScope,rows:new Map(proposal.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
       editGrid(proposal.grid,resources);
       setPending(proposal.unmet);setGenerationIssue(null);
@@ -1491,7 +1468,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     scope:!actorChanged&&revisionMode&&turmaId&&yearId?{schoolId:escolaId,turmaId,yearId}:null,
     snapshot:!actorChanged&&revisionMode?revisionSnapshot:null,
     dirty:autoDraftDirty,items:revisionSnapshot?buildLocalLessons(grid):[],
-    blocked:!!(writeLock.current||confirmationLock.current||!versionReady||baseError||turmaError||versionError||isLoading||saving||publishing||validating||autoScheduling||recovering||teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||quickBusy||showWizard||curriculoModalOpen||importOpen||copyOpen||historyOpen||autoConfiguring||adjustingSlots||generatingContraturno||publishingCurriculo||revertingAll),
+    blocked:!!(writeLock.current||confirmationLock.current||!versionReady||baseError||turmaError||versionError||isLoading||saving||publishing||validating||autoScheduling||recovering||teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||quickBusy||showWizard||curriculoModalOpen||importOpen||copyOpen||historyOpen||autoConfiguring||adjustingSlots||publishingCurriculo||revertingAll),
     online,saveDraft:()=>submitQuadro(grid,"draft",{automatic:true}),
   });
   useEffect(() => {
@@ -1538,7 +1515,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                 {inlineContext?<h3 className="break-words text-base font-semibold text-klasse-green">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</h3>:<DialogTitle className="whitespace-normal break-words text-base leading-snug text-klasse-green sm:text-xl">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</DialogTitle>}
                 {inlineContext?<p className="mt-1 text-sm text-muted-foreground">{timetableStateLabels[horarioStatus]}</p>:<DialogDescription className="mt-1">{selectedTurma?.sala ? `${timetableStateLabels[horarioStatus]} · ${selectedTurma.sala}` : timetableStateLabels[horarioStatus]}</DialogDescription>}
               </div>
-              <Button type="button" variant="outline" disabled={quickOpen||saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded&&!inlineContext ? "Fechar" : "Voltar às turmas"}</Button>
+              <Button type="button" variant="outline" disabled={quickOpen||saving||publishing||validating||autoScheduling||adjustingSlots||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded&&!inlineContext ? "Fechar" : "Voltar às turmas"}</Button>
             </div>
           </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">

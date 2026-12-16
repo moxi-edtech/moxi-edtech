@@ -16,6 +16,7 @@ import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import type { FamilySuggestion } from "@/lib/aluno/family-suggestions";
+import { financeiroPolicyChanges, policyNeedsConfirmation } from "@/lib/config/financeiroPolicyPreview";
 
 // --- TYPES ---
 type FinanceiroConfig = {
@@ -65,8 +66,13 @@ export default function FinanceiroConfiguracoesPage() {
   const [tab, setTab] = useState<"cobranca" | "descontos" | "atrasos">("cobranca");
   const [familyModal, setFamilyModal] = useState(false);
   const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
+  const [policyConfirmedSignature, setPolicyConfirmedSignature] = useState<string | null>(null);
   const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(config);
   const valid = [config.multa_atraso_percent, config.juros_diarios_percent, config.desconto_familiar_2_filhos, config.desconto_familiar_3_filhos].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
+  const policyChanges = saved ? financeiroPolicyChanges(saved, config) : [];
+  const policySignature = JSON.stringify(policyChanges);
+  const needsPolicyConfirmation = policyNeedsConfirmation(policyChanges);
+  const policyConfirmed = !needsPolicyConfirmation || policyConfirmedSignature === policySignature;
   const [familyGroups, setFamilyGroups] = useState<FamilyGroup[]>([]);
   const [familyStudents, setFamilyStudents] = useState<FamilyStudent[]>([]);
   const [familySuggestions, setFamilySuggestions] = useState<Array<FamilySuggestion & {nome:string}>>([]);
@@ -219,7 +225,7 @@ export default function FinanceiroConfiguracoesPage() {
 
   // --- HANDLERS ---
   const handleSave = async () => {
-    if (!escolaParam || !saved || !dirty || !valid || saving || loadError) return;
+    if (!escolaParam || !saved || !dirty || !valid || saving || loadError || !policyConfirmed) return;
     setSaving(true);
     
     const promise = fetch(`/api/escola/${escolaParam}/admin/configuracoes/financeiro`, {
@@ -277,13 +283,30 @@ export default function FinanceiroConfiguracoesPage() {
       backHref={base}
       onSave={handleSave}
       customSaveLabel={saving ? "A guardar…" : "Guardar política"}
-      saveDisabled={saving || loading || !!loadError || !dirty || !valid}
+      saveDisabled={saving || loading || !!loadError || !dirty || !valid || !policyConfirmed}
     >
       {loading ? (
          <div className="py-12 text-center text-sm text-muted-foreground">Carregando dados financeiros...</div>
       ) : loadError ? (<div role="alert" className="space-y-3"><p className="text-red-600">{loadError}</p><button type="button" onClick={()=>setReload(n=>n+1)} className="rounded-xl border border-border px-4 py-2 text-sm">Tentar novamente</button></div>) : (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{dirty ? "Alterações por guardar" : "Política guardada"}</span><Link className="rounded-xl border border-border px-3 py-2 text-sm font-medium" href={buildContextualPortalHref(escolaParam, "/financeiro/tabelas-mensalidade", pathname)}>Ver propinas e preços</Link></div>
+          {policyChanges.length > 0 && (
+            <div className="rounded-xl border border-border bg-muted p-4 text-sm" aria-live="polite">
+              <p className="font-semibold">O que muda ao guardar</p>
+              <ul className="mt-2 space-y-1">
+                {policyChanges.map((change) => (
+                  <li key={change.field}>{change.label}: {change.before} → {change.after}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">Guardar a política pode recalcular mensalidades elegíveis. Documentos e pagamentos já registados são preservados.</p>
+              {needsPolicyConfirmation && (
+                <label className="mt-3 flex min-h-11 items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={policyConfirmed} onChange={(e) => setPolicyConfirmedSignature(e.target.checked ? policySignature : null)} />
+                  <span>Confirmo esta alteração, mesmo aumentando encargos ou restringindo o acesso de alunos em atraso.</span>
+                </label>
+              )}
+            </div>
+          )}
           <nav aria-label="Política financeira" className="flex flex-wrap gap-2 border-b border-border pb-3">{([{id:"cobranca",label:"Cobrança"},{id:"descontos",label:"Descontos e famílias"},{id:"atrasos",label:"Atrasos e acesso"}] as const).map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>setTab(t.id)} className={tab===t.id?"rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 text-sm font-semibold":"rounded-xl border border-border px-3 py-2 text-sm"}>{t.label}</button>)}</nav>
           {tab==="cobranca" && <>
           

@@ -39,6 +39,8 @@ on:
       - "apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts"
       - "supabase/migrations/20271118120000_guard_turma_assessment_identity_install.sql"
       - "supabase/ops/tests/audit_curriculum_assessment_install.sql"
+      - "supabase/migration_candidates/curriculum_assessment_impact_v1.sql"
+      - "supabase/ops/tests/curriculum_reviewed_publication_concurrency.sh"
       - ".github/workflows/curriculum-assessment-install-ssot.yml"
 permissions:
   contents: read
@@ -206,3 +208,27 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_fixture.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curricular_language_transition_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_assertions.sql
+
+  reviewed-publication-concurrency:
+    name: PostgreSQL 17 · reviewed publication concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify two independent sessions and stale review
+        run: bash supabase/ops/tests/curriculum_reviewed_publication_concurrency.sh

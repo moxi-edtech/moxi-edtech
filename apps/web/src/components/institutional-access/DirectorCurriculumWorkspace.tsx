@@ -30,13 +30,13 @@ export default function DirectorCurriculumWorkspace({schoolId,years,subjects,sea
   const [sourceId,setSourceId]=useState("");
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [result,setResult]=useState<{classes:number;followUp?:CurriculumFollowUp}|null>(null);
+  const [result,setResult]=useState<{classes:number;reviewRequired?:boolean;followUp?:CurriculumFollowUp}|null>(null);
   const source=subjects.find(s=>s.id===sourceId)??null;
 
   return <section id="curriculo" className="rounded-xl border border-border bg-card p-4 md:p-5 space-y-4">
     <div className="flex items-center gap-2"><BookOpen size={20} className="text-klasse-green"/><h2 className="font-semibold text-klasse-green">Currículo</h2></div>
     {result && <div role="status" className="rounded-xl border border-border p-3 space-y-1 text-sm">
-      <p className="flex items-center gap-2 font-medium text-klasse-green"><Check size={16}/> {result.classes} classe(s) actualizada(s).</p>
+      <p className="flex items-center gap-2 font-medium text-klasse-green"><Check size={16}/> {result.classes} {result.reviewRequired?"classe(s) guardada(s) para revisão. Publique os currículos após rever o impacto.":"classe(s) actualizada(s)."}</p>
       {result.followUp?.notificationPending && <p className="text-muted-foreground">O envio do aviso aos professores ainda não foi confirmado.</p>}
       {!!result.followUp?.scheduleReview.length && <details><summary className="cursor-pointer">Horários a rever: {result.followUp.scheduleReview.length} turma(s)</summary><ul className="mt-2 text-muted-foreground">{result.followUp.scheduleReview.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}
       {result.followUp?.scheduleReviewPending && <p className="text-muted-foreground">Não foi possível confirmar todas as turmas afectadas.</p>}

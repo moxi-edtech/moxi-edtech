@@ -69,6 +69,7 @@ try{
     assert.deepEqual(errors,[],"browser runtime errors");
    } catch(e){
     row.error=String(e);
+    row.overflow=await page.evaluate(()=>Array.from(document.querySelectorAll("main *")).map(el=>({tag:el.tagName,classes:el.getAttribute("class"),left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right),scrollWidth:el.scrollWidth,clientWidth:el.clientWidth})).filter(el=>el.right>innerWidth+1||el.left< -1).slice(0,25)).catch(()=>[]);
     row.body=await page.locator("body").innerText({timeout:2000}).then(body=>body.slice(0,2000)).catch(()=>null);
     console.error("Dashboard fixture failure:",JSON.stringify(row));
     await page.screenshot({path:dir+"/"+role+"-"+width+"-failure.png",animations:"disabled",timeout:3000}).catch(()=>{});

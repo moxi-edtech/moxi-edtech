@@ -75,6 +75,7 @@ test("adapter preserves result shape and forwards school customization", async (
     advancedConfig: { classes: ["10ª Classe"], subjects: ["Matemática"], matrix: {"Matemática::10ª Classe::M": true},
       turnos: { manha: true, tarde: false, noite: false }, cargaByClass: {"Matemática::10ª Classe": 5} } };
   const supabase = { rpc: async (name: string, args: any) => {
+    if(name==="klasse_academic_finance_release_v1") return {data:"assist-academic-finance-v1",error:null};
     assert.equal(name, "curriculo_install_orchestrated");
     assert.equal(args.p_escola_id, options.escolaId);
     assert.equal(args.p_ano_letivo_id, options.anoLetivoId);
@@ -92,8 +93,16 @@ test("adapter preserves result shape and forwards school customization", async (
 
 test("reinstallation conflict is not retried or treated as success", async () => {
   let calls=0;
-  const supabase={rpc:async()=>{calls++;return {data:{ok:false,code:"CURRICULO_JA_CONFIGURADO",message:"Abra o editor"},error:null};}};
+  const supabase={rpc:async(name:string)=>{if(name==="klasse_academic_finance_release_v1") return {data:"assist-academic-finance-v1",error:null};calls++;return {data:{ok:false,code:"CURRICULO_JA_CONFIGURADO",message:"Abra o editor"},error:null};}};
   await assert.rejects(applyCurriculumPreset({supabase:supabase as any,escolaId:"school",presetKey:"esg_puniv_cej",anoLetivoId:"year",createCurriculo:true}),
     (e:unknown)=>e instanceof CurriculumApplyError && e.status===409 && e.code==="CURRICULO_JA_CONFIGURADO");
   assert.equal(calls,1);
 });
+
+ test("installer makes no mutation before release activation",async()=>{
+ let calls=0;
+ const supabase={rpc:async(name:string)=>{calls++;assert.equal(name,"klasse_academic_finance_release_v1");return {data:null,error:{code:"PGRST202"}};}};
+ await assert.rejects(applyCurriculumPreset({supabase:supabase as any,escolaId:"school",presetKey:"esg_puniv_cej",anoLetivoId:"year",createCurriculo:true}),
+ (e:unknown)=>e instanceof CurriculumApplyError && e.status===503);
+ assert.equal(calls,1);
+ });

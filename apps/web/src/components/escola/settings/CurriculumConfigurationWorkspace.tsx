@@ -14,7 +14,6 @@ import {
   Search,
   Pencil,
   Trash2,
-  UserRound,
   Wand2,
 } from "lucide-react";
 import { ModalShell as SharedModalShell } from "@/components/ui/ModalShell";
@@ -33,7 +32,9 @@ import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { classDefinitionDraft, prepareClassDefinitionBatch, saveClassDefinitionBatch, ClassDefinitionSaveError, type ClassDefinitionDraft } from "@/lib/academico/class-definition-batch";
 import { fetchAcademicCataloguePages, AcademicCatalogueReadError, fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
-import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
+import { publishCurriculum, reviewCurriculumPublication } from "@/lib/academico/curriculum-publication-client";
+import { ClassCapacityField } from "@/components/academico/ClassCapacityField";
+import { parseClassCapacity } from "@/lib/academico/class-capacity";
 import { buildClassCurriculumApplicationRequest, buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
@@ -149,14 +150,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const generationRetry=useRef<{body:string;key:string}|null>(null);
   const generationLock=useRef(false);
-  const [generationCapacity,setGenerationCapacity]=useState("35");
+  const [generationCapacity,setGenerationCapacity]=useState("");
   const [generationPole,setGenerationPole]=useState(polos.length===1?polos[0].id:"");
   const [loading, setLoading] = useState(true);
   const [loadError,setLoadError]=useState("");
   const [authRequired, setAuthRequired] = useState(false);
   const [impact, setImpact] = useState<ImpactData>({});
   const [setupReadiness, setSetupReadiness] = useState<SetupReadiness | null>(null);
-  const [assigningTeachers, setAssigningTeachers] = useState(false);
   const [cursos, setCursos] = useState<Curso[]>([]);
   const [courseSearch, setCourseSearch] = useState("");
   const [disciplineSearch, setDisciplineSearch] = useState("");
@@ -383,6 +383,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModal(key);
     setModalLoading(true);
     if (key === "publish") setPublishIdempotencyKey(crypto.randomUUID());
+    if (key === "generate") setGenerationCapacity("");
 
     try {
       let classesBase: Classe[] | undefined;
@@ -526,11 +527,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
       const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
-        }),idempotencyKey);
+        }),idempotencyKey,impactDigest);
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || "Falha ao publicar currículo.");
       }
@@ -558,12 +561,14 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     setModalActionLoading(true);
     const courseId = selectedCursoId;
     try {
+      const impactDigest=await reviewCurriculumPublication(escolaId,buildClassCurriculumApplicationRequest({cursoId:courseId,classeId:disciplineClassId,anoLetivoId:selectedClassDraft.ano_letivo_id,version:selectedClassDraft.version}),confirm);
+      if(!impactDigest)return;
       const {res,json} = await publishCurriculum(escolaId, buildClassCurriculumApplicationRequest({
         cursoId: courseId,
         classeId: disciplineClassId,
         anoLetivoId: selectedClassDraft.ano_letivo_id,
         version: selectedClassDraft.version,
-      }), crypto.randomUUID());
+      }), crypto.randomUUID(),impactDigest);
       if (!res.ok || json?.ok === false) throw new Error(json?.error || "Não foi possível aplicar as alterações.");
       success("Alterações aplicadas.", buildPublishSyncMessage(json));
       // Refresh separately: a read failure after a committed publication must
@@ -672,8 +677,8 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
 
   const handleGenerateTurmas = async () => {
     if (!canManageClasses || !escolaId || !selectedCursoId || !anoLetivo || generationLock.current) return;
-    const capacity=Number(generationCapacity);
-    if(!Number.isInteger(capacity)||capacity<1||capacity>80||(polos.length>0&&!polos.some(p=>p.id===generationPole))){error("Confirme a capacidade e o polo das turmas.");return;}
+    const capacity=parseClassCapacity(generationCapacity);
+    if(capacity===null||(polos.length>0&&!polos.some(p=>p.id===generationPole))){error("Confirme a capacidade e o polo das turmas.");return;}
     if (!selectedCurriculoAllPublished) {
       const names = pendingPublishedClasses.map((cls) => cls.nome).join(", ");
       error(
@@ -780,7 +785,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       const json=await res.json().catch(()=>null);
       if(!res.ok||json?.ok!==true)throw new Error(json?.error||"Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
       invalidateSetupStateCache(escolaId);setPublicationFollowUp(json.data?.followUp??null);
-      success(json.data?.unchanged?"Não há alterações por aplicar.":"Alterações aplicadas.");
+      success(json.data?.unchanged?"Não há alterações por aplicar.":json.data?.reviewRequired?"Alterações guardadas para revisão.":"Alterações aplicadas.",json.data?.reviewRequired?"Reveja e publique o currículo da classe.":undefined);
       try{const disciplinas=await fetchCourseDisciplinas(courseId);setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);await fetchCurriculoStatus();}
       catch{error("Actualize a página para consultar o currículo actualizado.");}
     }finally{mutationLock.current=false;setModalActionLoading(false);}
@@ -1010,35 +1015,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
     }
   };
 
-  const handleAutoAssignTeachers = async () => {
-    if (academicOnly || !escolaParam || assigningTeachers) return;
-    const confirmed = await confirm({
-      title: "Atribuir professores automaticamente?",
-      message: "O KLASSE vai usar especialidade e disponibilidade para preencher as disciplinas sem professor. Revise o resultado antes de publicar horários.",
-      confirmLabel: "Atribuir professores",
-    });
-    if (!confirmed) return;
-
-    setAssigningTeachers(true);
-    try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/setup/auto-resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "teachers" }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Não foi possível atribuir professores.");
-      }
-      success("Atribuição concluída", json?.message || "Professores vinculados. Revise as pendências restantes.");
-      await loadData();
-    } catch (err) {
-      error(err instanceof Error ? err.message : "Não foi possível atribuir professores.");
-    } finally {
-      setAssigningTeachers(false);
-    }
-  };
-
   const visibleDisciplines = useMemo(()=> (ctx?.disciplinas ?? []).filter(d=>d.class_ids?.includes(disciplineClassId ?? "")),[ctx?.disciplinas,disciplineClassId]);
   const disciplineClassOptions = useMemo(()=> (ctx?.classesBase ?? []).filter(c=>c.id===disciplineClassId),[ctx?.classesBase,disciplineClassId]);
   const totalGeneratePreview = generateRows
@@ -1128,11 +1104,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
+                  const impactDigest=await reviewCurriculumPublication(escolaId!,buildSelfServicePublicationRequest({cursoId:selectedCursoId,anoLetivoId:selectedCurriculo.ano_letivo_id,version:selectedCurriculo.version}),confirm);
+      if(!impactDigest)return;
                   const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
                       cursoId: selectedCursoId,
                       anoLetivoId: selectedCurriculo.ano_letivo_id,
                       version: selectedCurriculo.version,
-                    }),idempotencyKey);
+                    }),idempotencyKey,impactDigest);
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");
                   }
@@ -1292,24 +1270,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
                 ))}
               </div>
             )}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3 py-3">
-              <div className="flex items-start gap-2">
-                <UserRound className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                <div>
-                  <p className="text-xs font-semibold text-foreground">Professores sem atribuição?</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Preencher por especialidade e disponibilidade; o horário continua em revisão.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleAutoAssignTeachers}
-                disabled={assigningTeachers}
-                className="inline-flex items-center gap-2 rounded-lg bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
-              >
-                {assigningTeachers && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                {assigningTeachers ? "Atribuindo..." : "Atribuir automaticamente"}
-              </button>
-            </div>
           </details>
         )}
 
@@ -1344,20 +1304,6 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
               <p className="font-semibold text-foreground">Próximo passo</p>
               <p className="mt-1">A revisão atual será mantida. Ao concluir a correção, volte a esta tela para atualizar o estado e continuar.</p>
             </div>
-            {(activeReadinessBlocker.code === "TEAM_TEACHERS_MISSING" || activeReadinessBlocker.code === "TEAM_TEACHER_CONSISTENCY") && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setActiveReadinessBlocker(null);
-                  await handleAutoAssignTeachers();
-                }}
-                disabled={assigningTeachers}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                <UserRound className="h-4 w-4" />
-                {assigningTeachers ? "A atribuir professores..." : "Tentar atribuição automática"}
-              </button>
-            )}
             {(activeReadinessBlocker.code === "ACADEMIC_CURRICULUM_UNPUBLISHED" || activeReadinessBlocker.code === "ACADEMIC_TURMAS_INVALID") && selectedCursoId && (
               <button
                 type="button"
@@ -1536,12 +1482,12 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
           footer={
             <div className="flex items-center justify-between">
               <div className="text-xs text-muted-foreground">
-                {totalGeneratePreview} turmas
+                {totalGeneratePreview} turmas · {parseClassCapacity(generationCapacity)===null?"Capacidade por confirmar":`${parseClassCapacity(generationCapacity)} alunos/turma`}
               </div>
               <button
                 type="button"
                 onClick={handleGenerateTurmas}
-                disabled={modalActionLoading || modalLoading || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
+                disabled={modalActionLoading || modalLoading || parseClassCapacity(generationCapacity)===null || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
@@ -1556,7 +1502,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium"><span>Capacidade máxima</span><input aria-label="Capacidade máxima" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" type="number" min={1} max={80} value={generationCapacity} onChange={e=>setGenerationCapacity(e.target.value)} disabled={modalActionLoading}/></label>{polos.length>0&&<label className="space-y-1 text-sm font-medium"><span>Polo</span><select aria-label="Polo" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={generationPole} onChange={e=>setGenerationPole(e.target.value)} disabled={modalActionLoading}><option value="">Seleccionar</option>{polos.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>}</div>
+              <div className="grid gap-3 sm:grid-cols-2"><ClassCapacityField value={generationCapacity} onChange={setGenerationCapacity} disabled={modalActionLoading}/>{polos.length>0&&<label className="space-y-1 text-sm font-medium"><span>Polo</span><select aria-label="Polo" className="min-h-11 w-full rounded-xl border border-border bg-card px-3" value={generationPole} onChange={e=>setGenerationPole(e.target.value)} disabled={modalActionLoading}><option value="">Seleccionar</option>{polos.map(p=><option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>}</div>
               {generateRows.map((row) => (
                 <div key={row.classId} className="rounded-xl border border-border bg-card p-3 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1659,7 +1605,7 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
       />
-          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success(result.reviewRequired?"Currículos guardados para revisão":"Currículo actualizado",result.reviewRequired?`${result.classes} classe(s) por publicar. Reveja o impacto de cada currículo.`:`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>

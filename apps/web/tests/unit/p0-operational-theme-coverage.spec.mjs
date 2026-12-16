@@ -14,10 +14,14 @@ const retired = new Set([
   // KLASSE Assist final closure: the modal had no code consumer; the
   // canonical school-status surface below replaces it in place.
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusModal.tsx",
+  // Dead price clients: no live consumer; the canonical pricing workspace
+  // below replaces them. The configuracoes/precos route stays as a redirect.
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient.tsx",
 ]);
 const replacements = [
   "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx",
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx",
 ];
 const files = [...historicalFiles.filter(path => !retired.has(path)), ...replacements];
 
