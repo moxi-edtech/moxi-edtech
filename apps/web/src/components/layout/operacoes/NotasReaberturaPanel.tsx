@@ -64,21 +64,22 @@ function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
  const back=()=>{if(lock.current)return;seenRevision.current=null;setSelected(null);setReview(null);setDecision(null);setReason("");setMessage(null);};
  const decide=async(item:Item)=>{
   if(!decision||lock.current||reason.trim().length<5||reason.trim().length>1000)return;
+  const decided=decision;
   if(decision==="APROVADO"&&(!review?.can_approve||!review.revision))return;
   lock.current=true;setActing(true);setMessage(null);
   try{
    const res=await fetch(endpoint+(scopeQuery?"?"+scopeQuery:""),{
     method: "PATCH",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({id:item.id,status:decision,motivo_decisao: reason.trim(),...(decision==="APROVADO"?{duracao_horas:duration,review_revision:review?.revision}:{})})
+    body:JSON.stringify({id:item.id,status:decided,motivo_decisao: reason.trim(),...(decided==="APROVADO"?{duracao_horas:duration,review_revision:review?.revision}:{})})
    });
    const payload=await res.json().catch(()=>null);
    if(!mounted.current)return;
-   if(!res.ok||!reopeningDecisionMatches(payload,item.id,decision)){
+   if(!res.ok||!reopeningDecisionMatches(payload,item.id,decided)){
     setMessage(res.ok?"Não foi possível confirmar a decisão no servidor. Consulte novamente antes de repetir.":failureMessage(res.status,payload?.error??"Não foi possível decidir o pedido."));
     if(res.status===409||res.ok){setDecision(null);setReview(null);setRevision(v=>v+1);}
     return;
    }
-   setMessage(reopeningDecisionConfirmed(decision,duration)+" A actualizar o estado do pedido…");
+   setMessage(reopeningDecisionConfirmed(decided,duration)+" A actualizar o estado do pedido…");
    setDecision(null);setReason("");setReview(null);setRevision(v=>v+1);
    window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
    onDecided?.();

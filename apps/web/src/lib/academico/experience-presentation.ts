@@ -233,11 +233,11 @@ export function staleProposalMessage(mode: "director" | "manager"): string {
 export type ReopeningDecision = "APROVADO" | "REJEITADO" | "EXPIRADO";
 
 export type ReopeningScope = {
-  professor: string | null | undefined;
-  turma: string | null | undefined;
-  disciplina: string | null | undefined;
-  anoLectivo: string | number | null | undefined;
-  trimestre: number | null | undefined;
+  professor?: string | null | undefined;
+  turma?: string | null | undefined;
+  disciplina?: string | null | undefined;
+  anoLectivo?: string | number | null | undefined;
+  trimestre?: number | null | undefined;
 };
 
 /** Plain label for a stored reopening status; raw codes are never shown. */
