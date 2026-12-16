@@ -2,11 +2,12 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $preflight$ BEGIN
- IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean)')) IS DISTINCT FROM '86e5a85534eab4f854f9181efe1ef84d' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean)'; END IF;
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean)')) IS DISTINCT FROM '1959d31fb9fa4bc9c9721e59a90882c4' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean)'; END IF;
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_private.institutional_membership_authority(uuid)')) IS DISTINCT FROM '78afd245f4472f32147d59532f51ee4d' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: klasse_private.institutional_membership_authority(uuid)'; END IF;
- IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text)')) IS DISTINCT FROM '4271e2bfacedff9182688093ed614616' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text)'; END IF;
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text)')) IS DISTINCT FROM 'c449a8ce8e01c84a4c2fffba6bd63208' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: public.klasse_professor_grade_save_v1(uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,text)'; END IF;
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.klasse_pedagogical_grade_read_v1(uuid,text,jsonb)')) IS DISTINCT FROM '98295097c3de08923138b50dbfce6f38' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: public.klasse_pedagogical_grade_read_v1(uuid,text,jsonb)'; END IF;
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_private.has_academic_capability(uuid,text)')) IS DISTINCT FROM '988d373ea28ca0297e46c228fee83277' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_BASELINE_CHANGED: klasse_private.has_academic_capability(uuid,text)'; END IF;
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.raa_general_period_components_v1(jsonb,integer)')) IS DISTINCT FROM '19d592b6ceb375e9208ee41608189ca8' OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.guard_grade_period_source_and_window()')) IS DISTINCT FROM '422242fb9e0b5f0171f890e9b827613a' THEN RAISE EXCEPTION 'PEDAGOGICAL_RAA_BASELINE_CHANGED'; END IF;
  IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='klasse_presence_private' AND table_name='institutional_staff_rollout' AND column_name='pedagogical_grade_write_enabled') THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_GATE_ALREADY_EXISTS'; END IF;
 END $preflight$;
 ALTER TABLE klasse_presence_private.institutional_staff_rollout ADD COLUMN pedagogical_grade_write_enabled boolean NOT NULL DEFAULT false;
@@ -168,9 +169,9 @@ $function$;
 -- They are not a second grade writer and are not executable by client roles.
 CREATE FUNCTION klasse_private.pedagogical_grade_entry_context(p_school uuid,p_year uuid,p_turma uuid,p_subject uuid,p_offering uuid,p_term integer,p_write boolean)
 RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $ctx$
-DECLARE v record; v_period record; v_components jsonb; v_component jsonb; v_key text; v_code text; v_actual text; v_n integer; v_codes jsonb:='{}'; v_weights jsonb:='{}'; v_scale text; v_max integer; v_readonly boolean; v_model text;
+DECLARE v record; v_period record; v_components jsonb; v_component jsonb; v_key text; v_code text; v_actual text; v_n integer; v_codes jsonb:='{}'; v_weights jsonb:='{}'; v_scale text; v_max integer; v_readonly boolean; v_model text; v_marked boolean; v_required text[];
 BEGIN
- IF NOT klasse_private.has_academic_capability(p_school,'grades.write') OR p_year IS NULL OR p_turma IS NULL OR p_subject IS NULL OR p_offering IS NULL OR p_term IS NULL OR p_term NOT BETWEEN 1 AND 3
+ IF NOT coalesce(public.klasse_auth_session_live(),false) OR NOT klasse_private.has_academic_capability(p_school,'grades.write') OR p_year IS NULL OR p_turma IS NULL OR p_subject IS NULL OR p_offering IS NULL OR p_term IS NULL OR p_term NOT BETWEEN 1 AND 3
  THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_WRITE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_write THEN
   PERFORM 1 FROM public.turmas t JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id
@@ -198,16 +199,22 @@ BEGIN
  IF v.snapshot->>'tipo' IS DISTINCT FROM 'trimestral' OR v.snapshot->>'version' IS DISTINCT FROM '1' OR coalesce(v.snapshot->>'estado','') NOT IN ('resolvido','configuracao_legada')
  THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED' USING ERRCODE='23514'; END IF;
  SELECT p.id,p.data_inicio,p.data_fim,p.trava_notas_em,p.offering_id,p.source_template_id,p.source_item_id
- INTO STRICT v_period FROM public.periodos_letivos p WHERE p.escola_id=p_school AND p.ano_letivo_id=p_year AND p.tipo='TRIMESTRE' AND p.numero=p_term;
+ INTO STRICT v_period FROM public.periodos_letivos p WHERE p.escola_id=p_school AND p.ano_letivo_id=p_year AND p.tipo='TRIMESTRE' AND p.numero=p_term AND p.offering_id IS NULL;
  IF v_period.offering_id IS NOT NULL OR v_period.data_inicio IS NULL OR v_period.data_fim IS NULL OR v_period.data_inicio>v_period.data_fim OR (v.ano_letivo>=2026 AND (v_period.source_template_id IS NULL OR v_period.source_item_id IS NULL OR internal.med_class_profile_id(p_school,p_turma,p_year,v_period.id) IS NULL))
  THEN RAISE EXCEPTION 'OFFICIAL_CALENDAR_NOT_RECONCILED' USING ERRCODE='23514'; END IF;
  v_readonly:=v.status_fecho IS DISTINCT FROM 'ABERTO' OR public.academic_grade_window_state(v_period.data_inicio,v_period.data_fim,v_period.trava_notas_em,now()) IS DISTINCT FROM 'current';
  IF p_write AND v_readonly THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_LOCKED' USING ERRCODE='23514'; END IF;
- -- A marked offer requires the current period-aware writer and reader contract.
- IF coalesce(v.snapshot->'formula' ? 'raa_106_26_periods',false) THEN
-  RAISE EXCEPTION 'PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED' USING ERRCODE='23514';
+ -- Frozen period rules are authoritative; never use the term-1 fallback for a marked offer.
+ v_marked:=coalesce(v.snapshot->'formula' ? 'raa_106_26_periods',false);
+ IF v_marked THEN
+  v_required:=internal.raa_general_period_components_v1(v.snapshot,p_term);
+  IF coalesce(cardinality(v_required),0)=0 THEN RAISE EXCEPTION 'RAA_PERIOD_CONTRACT_INVALID' USING ERRCODE='23514'; END IF;
+  v_components:=v.snapshot->'formula'->'raa_106_26_periods'->p_term::text;
+  v_model:=CASE WHEN p_term=3 AND v.snapshot->'regras'->>'raa_profile'='exam_class' THEN 'deferred' ELSE 'period' END;
+ ELSE
+  v_components:=CASE WHEN jsonb_typeof(v.snapshot->'componentes')='array' THEN v.snapshot->'componentes' ELSE v.snapshot->'componentes'->'componentes' END;
+  v_model:='legacy';
  END IF;
- v_components:=CASE WHEN jsonb_typeof(v.snapshot->'componentes')='array' THEN v.snapshot->'componentes' ELSE v.snapshot->'componentes'->'componentes' END;
  IF jsonb_typeof(v_components) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED' USING ERRCODE='23514'; END IF;
  FOR v_component IN SELECT value FROM jsonb_array_elements(v_components) WHERE coalesce(value->>'ativo','true')<>'false' LOOP
   v_code:=upper(btrim(v_component->>'code')); v_key:=CASE WHEN v_code='PT' THEN 'NPT' ELSE v_code END;
@@ -220,11 +227,12 @@ BEGIN
   END IF;
   v_codes:=v_codes||jsonb_build_object(v_key,v_code);v_weights:=v_weights||jsonb_build_object(v_key,(v_component->>'peso')::numeric);
  END LOOP;
+ IF v_marked AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_codes) k) IS DISTINCT FROM (SELECT array_agg(c ORDER BY c) FROM unnest(v_required) c) THEN RAISE EXCEPTION 'RAA_PERIOD_CONTRACT_INVALID' USING ERRCODE='23514'; END IF;
  IF v_codes='{}'::jsonb THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED' USING ERRCODE='23514'; END IF;
  v_scale:=public.resolve_regime_academico(p_turma)->>'escala';
  v_max:=CASE v_scale WHEN 'quantitativa_primario' THEN 10 WHEN 'quantitativa_secundario' THEN 20 ELSE NULL END;
  IF v_max IS NULL THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED' USING ERRCODE='23514'; END IF;
- RETURN jsonb_build_object('codes',v_codes,'peso_por_tipo',v_weights,'componentes_ativos',(SELECT jsonb_agg(k ORDER BY k) FROM jsonb_object_keys(v_codes) k),'nota_maxima',v_max,'nota_corte',v_max/2,'escala',v_scale,'read_only',v_readonly,'ano',v.ano_letivo,'period',v_period.id);
+ RETURN jsonb_build_object('codes',v_codes,'peso_por_tipo',v_weights,'componentes_ativos',(SELECT jsonb_agg(k ORDER BY k) FROM jsonb_object_keys(v_codes) k),'nota_maxima',v_max,'nota_corte',v_max/2,'escala',v_scale,'media_modo',v_model,'read_only',v_readonly,'ano',v.ano_letivo,'period',v_period.id);
 END $ctx$;
 REVOKE ALL ON FUNCTION klasse_private.pedagogical_grade_entry_context(uuid,uuid,uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -405,6 +413,9 @@ BEGIN
 
     END IF;
     IF NOT v_is_staff THEN
+      IF NOT public.klasse_identity_legacy_role_allowed(p_escola_id,'teacher') THEN
+        RAISE EXCEPTION 'TEACHING_ACCESS_BLOCKED' USING ERRCODE='42501';
+      END IF;
       SELECT p.id
       INTO v_professor_id
       FROM public.professores p
@@ -855,11 +866,14 @@ DECLARE
  saved jsonb;
  outcome jsonb;
  v_pedagogical boolean;
+ v_pedagogical_context jsonb;
 BEGIN
  IF actor IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id THEN
   RAISE EXCEPTION 'AUTH: Sessão ou escola inválida.' USING ERRCODE='42501';
  END IF;
+ SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=actor AND eu.tenant_type='k12' AND eu.papel='diretor_pedagogico') INTO v_pedagogical;
+ IF NOT v_pedagogical THEN PERFORM klasse_identity.require_teaching_write(p_escola_id); END IF;
  IF p_request_key IS NULL OR length(p_request_key) NOT BETWEEN 1 AND 256
    OR jsonb_typeof(p_notas) IS DISTINCT FROM 'array'
    OR p_ano_letivo_id IS NULL OR p_turma_id IS NULL OR p_disciplina_id IS NULL OR p_turma_disciplina_id IS NULL
@@ -890,15 +904,17 @@ BEGIN
  -- current, direct teacher assignment in the published curriculum is valid.
  SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=actor AND eu.tenant_type='k12' AND eu.papel='diretor_pedagogico') INTO v_pedagogical;
  IF v_pedagogical THEN
-  PERFORM klasse_private.pedagogical_grade_entry_context(p_escola_id,p_ano_letivo_id,p_turma_id,p_disciplina_id,p_turma_disciplina_id,p_trimestre,true);
+  v_pedagogical_context:=klasse_private.pedagogical_grade_entry_context(p_escola_id,p_ano_letivo_id,p_turma_id,p_disciplina_id,p_turma_disciplina_id,p_trimestre,true);
+  IF NOT EXISTS(SELECT 1 FROM jsonb_each_text(v_pedagogical_context->'codes') c WHERE c.value=p_tipo_avaliacao) THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_COMPONENT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   -- Revalidate current pupil scope even on an idempotent replay.
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_notas) n WHERE NOT EXISTS(
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_notas) n WHERE jsonb_typeof(n->'valor') IS DISTINCT FROM 'number' OR NOT EXISTS(
     SELECT 1 FROM public.matriculas m JOIN public.alunos al ON al.id=m.aluno_id AND al.escola_id=m.escola_id
     WHERE m.escola_id=p_escola_id AND m.id=(n->>'matricula_id')::uuid AND m.aluno_id=(n->>'aluno_id')::uuid
     AND m.turma_id=p_turma_id AND m.session_id=p_ano_letivo_id AND m.ativo AND al.deleted_at IS NULL
-    AND cc_security.allowed_aluno(p_escola_id,al.id) AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id)))
+    AND cc_security.allowed_aluno(p_escola_id,al.id) AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id) FOR SHARE OF m,al NOWAIT) OR EXISTS(SELECT 1 FROM public.notas ng JOIN public.avaliacoes av ON av.id=ng.avaliacao_id AND av.escola_id=ng.escola_id WHERE ng.escola_id=p_escola_id AND ng.matricula_id=(n->>'matricula_id')::uuid AND av.turma_disciplina_id=p_turma_disciplina_id AND av.trimestre=p_trimestre AND ng.is_isento IS TRUE))
   THEN RAISE EXCEPTION 'PEDAGOGICAL_GRADE_ENROLLMENT_FORBIDDEN' USING ERRCODE='42501'; END IF;
  ELSE
+ PERFORM klasse_identity.require_teaching_write(p_escola_id);
  PERFORM 1 FROM public.turmas t
   JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo AND y.ativo IS TRUE
   JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id

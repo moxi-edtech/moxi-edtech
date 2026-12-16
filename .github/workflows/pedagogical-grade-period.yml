@@ -1,0 +1,36 @@
+name: Pedagogical grade period writer
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pedagogical_grade_entry.sql'
+      - 'supabase/ops/tests/pedagogical_grade_period_*.sql'
+      - 'supabase/ops/tests/run_pedagogical_grade_period.sh'
+      - 'supabase/ops/tests/bootstrap_notas_writer_minimal.sql'
+      - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
+      - '.github/workflows/pedagogical-grade-period.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  period-writer-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: pedagogical_period_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGURL: postgresql://127.0.0.1:5432/pedagogical_period_fixture
+      PGUSER: postgres
+      PGPASSWORD: fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise actual candidate functions on disposable PG17 (no replay)
+        run: bash supabase/ops/tests/run_pedagogical_grade_period.sh
