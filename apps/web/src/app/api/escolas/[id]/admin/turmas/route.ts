@@ -3,6 +3,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import type { Database } from "~types/supabase";
 
@@ -32,13 +33,24 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const limitParam = Number(url.searchParams.get("limit") || 100);
     const limit = Number.isFinite(limitParam) ? Math.min(limitParam, 200) : 100;
 
+    const ano = url.searchParams.get("ano");
+    if (ano !== null && !/^\d{4}$/.test(ano)) {
+      return NextResponse.json({ ok: false, error: "Ano inválido." }, { status: 400 });
+    }
+    const scope = await resolveAcademicYearScope(supabase, {
+      escolaId: resolvedEscolaId,
+      requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
+      requestedYear: ano === null ? null : Number(ano),
+    });
+    if (ano !== null && scope.ano !== Number(ano)) {
+      return NextResponse.json({ ok: false, error: "Ano e sessão académica não correspondem." }, { status: 400 });
+    }
     let query = supabase
       .from("turmas")
       .select("id, nome, turma_codigo, ano_letivo, classe_id, turno, classes ( nome ), cursos ( nome )")
-      .eq("escola_id", resolvedEscolaId);
-
-    const ano = url.searchParams.get("ano");
-    if (ano && /^\d{4}$/.test(ano)) query = query.eq("ano_letivo", Number(ano));
+      .eq("escola_id", resolvedEscolaId)
+      .eq("session_id", scope.id)
+      .eq("ano_letivo", scope.ano);
 
     query = applyKf2ListInvariants(query, {
       limit,
@@ -67,6 +79,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
     return NextResponse.json({ ok: true, items });
   } catch (e) {
+    if (e instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

@@ -1,5 +1,7 @@
 import { formatDocumentoIdentificacao } from "@/lib/aluno/documento-identificacao";
 import { kf2Range } from "@/lib/db/kf2";
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
+import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status";
 import {
   alunoListFiltersSchema,
   type AlunoListFilters,
@@ -113,26 +115,19 @@ export async function listAlunos(
   const hasCursor = Boolean(filters.cursorCreatedAt && filters.cursorId);
   const { limit, from } = kf2Range(filters.limit, hasCursor ? 0 : filters.offset ?? (filters.page ? (filters.page - 1) * (filters.limit || 20) : undefined));
   const status = mapStatusForRpc(filters.status);
-  let targetAno = Number.isFinite(filters.ano) ? filters.ano : undefined;
+  const scope = await resolveAcademicYearScope(supabase, {
+    escolaId, requestedAcademicYearId: options.academicYearId, requestedYear: filters.ano,
+  });
+  if (filters.ano !== undefined && filters.ano !== scope.ano) {
+    throw new InvalidAlunoFiltersError("Ano e sessão académica não correspondem.");
+  }
+  options = { ...options, academicYearId: scope.id };
+  const targetAno = scope.ano;
   const pageLimit = Math.min(limit, 50);
   const includeResumo = options.includeResumo || Boolean(filters.includeResumo) || Boolean(filters.turmaId);
   const includeFinanceiro = Boolean(
-    options.includeFinanceiro || filters.situacaoFinanceira || filters.statusMatricula || filters.turmaId || filters.classeId || filters.turno || filters.bolsa
+    options.includeFinanceiro || includeResumo || filters.situacaoFinanceira || filters.statusMatricula || filters.turmaId || filters.classeId || filters.turno || filters.bolsa
   );
-
-  if (!targetAno) {
-    const { data: anoRow } = await supabase
-      .from("anos_letivos")
-      .select("ano")
-      .eq("escola_id", escolaId)
-      .eq("ativo", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (anoRow?.ano) {
-      targetAno = Number(anoRow.ano);
-    }
-  }
 
   if (filters.turmaId) {
     // A rota de gestão de alunos não recebe academicYearId. Nunca comparar
@@ -165,7 +160,7 @@ export async function listAlunos(
   let exhausted = false;
 
   const includeDocumento = Boolean(options.includeDocumento || filters.documento);
-  const needsPostFilter = Boolean(filters.documento || filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
+  const needsPostFilter = Boolean((includeFinanceiro && status === "ativo") || filters.documento || filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
 
   while (items.length < pageLimit) {
     const { data, error } = await supabase.rpc("secretaria_list_alunos_kf2", {
@@ -278,7 +273,8 @@ export async function listAlunos(
     if (includeResumo && alunoIds.length > 0) {
       const { data: resumoRows } = await supabase
         .from("vw_secretaria_alunos_resumo")
-        .select("aluno_id, turma_nome, total_em_atraso")
+        .select("aluno_id, total_em_atraso")
+        .eq("escola_id", escolaId)
         .in("aluno_id", alunoIds);
 
       const resumoByAluno = new Map(
@@ -291,7 +287,6 @@ export async function listAlunos(
         const resumo = resumoByAluno.get(alunoId);
         return {
           ...row,
-          turma_nome: resumo?.turma_nome ?? null,
           total_em_atraso: Number(resumo?.total_em_atraso ?? 0),
         };
       });
@@ -305,14 +300,14 @@ export async function listAlunos(
         )
         .eq("escola_id", escolaId)
         .in("aluno_id", alunoIds)
-        .in("status", ["ativo", "ativa"])
+        .eq("ativo", true)
+        .in("status", ACTIVE_MATRICULA_STATUSES)
         .order("updated_at", { ascending: false, nullsFirst: false })
         .order("created_at", { ascending: false, nullsFirst: false });
       if (options.academicYearId) {
         matriculasQuery = matriculasQuery.eq("session_id", options.academicYearId);
-      } else if (targetAno) {
-        matriculasQuery = matriculasQuery.eq("ano_letivo", targetAno);
       }
+      matriculasQuery = matriculasQuery.eq("ano_letivo", targetAno);
       const { data: matriculas, error: matriculasError } = await matriculasQuery;
       if (matriculasError) throw matriculasError;
 
@@ -342,6 +337,8 @@ export async function listAlunos(
           .from("turmas")
           .select("id, nome, turma_codigo, ano_letivo, classe_id, turno, classes ( nome ), cursos ( nome )")
           .eq("escola_id", escolaId)
+          .eq("session_id", scope.id)
+          .eq("ano_letivo", targetAno)
           .in("id", turmaIds);
 
         if (turmasError) throw turmasError;
@@ -380,6 +377,7 @@ export async function listAlunos(
       (matriculas as MatriculaResumo[] | null)?.forEach((row) => {
         if (!row?.aluno_id || matriculaMap.has(row.aluno_id)) return;
         const turma = row.turma_id ? turmaMap.get(row.turma_id) : null;
+        if (!turma) return;
         matriculaMap.set(row.aluno_id, {
           status: row.status ?? null,
           turma_id: row.turma_id ?? null,
@@ -469,7 +467,7 @@ export async function listAlunos(
 
         return {
           ...row,
-          turma_nome: matricula?.turma_nome ?? row.turma_nome ?? null,
+          turma_nome: matricula?.turma_nome ?? null,
           turma_id: matricula?.turma_id ?? null,
           turma_codigo: matricula?.turma_codigo ?? null,
           turma_ano: matricula?.turma_ano ?? null,
@@ -485,6 +483,10 @@ export async function listAlunos(
           status_matricula: statusMatricula,
         };
       });
+    }
+
+    if (includeFinanceiro && status === "ativo") {
+      enriched = enriched.filter(row => row.origem === "aluno" && row.status_matricula === "matriculado" && Boolean(row.turma_id));
     }
 
     if (filters.turmaId) {
@@ -587,20 +589,20 @@ export async function preselectExportAlunoIds(
 ): Promise<ReadonlySet<string> | null> {
   if (!filters.turmaId && !filters.classeId && !filters.turno && !filters.bolsa) return null;
 
-  let targetAno = filters.ano;
-  if (!targetAno) {
-    let anoQuery = supabase
-      .from("anos_letivos")
-      .select("ano")
-      .eq("escola_id", escolaId);
-    if (options.academicYearId) anoQuery = anoQuery.eq("id", options.academicYearId);
-    else anoQuery = anoQuery.eq("ativo", true);
-    const { data: ano, error } = await anoQuery
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) throw error;
-    if (!ano) return new Set();
-    targetAno = Number(ano.ano);
+  let scope;
+  try {
+    scope = await resolveAcademicYearScope(supabase, {
+      escolaId, requestedAcademicYearId: options.academicYearId, requestedYear: filters.ano,
+    });
+  } catch (error) {
+    if (error instanceof AcademicYearContextError && error.code === "ACADEMIC_YEAR_NOT_FOUND") return new Set();
+    throw error;
   }
+  if (filters.ano !== undefined && filters.ano !== scope.ano) {
+    throw new InvalidAlunoFiltersError("Ano e sessão académica não correspondem.");
+  }
+  const targetAno = scope.ano;
+  options = { ...options, academicYearId: scope.id };
 
   // A base pode ter turnos históricos "M"/"T"/"N" ou nomes por extenso.
   let turmaIds: string[] | null = filters.turmaId ? [filters.turmaId] : null;
@@ -637,7 +639,8 @@ export async function preselectExportAlunoIds(
     for (let offset = 0; offset < 10000; offset += 500) {
       let query = supabase.from("matriculas").select("aluno_id")
         .eq("escola_id", escolaId).eq("ano_letivo", targetAno)
-        .in("status", ["ativo", "ativa"])
+        .eq("ativo", true)
+        .in("status", ACTIVE_MATRICULA_STATUSES)
         .order("aluno_id", { ascending: true }).range(offset, offset + 499);
       if (options.academicYearId) query = query.eq("session_id", options.academicYearId);
       if (chunk !== null) query = chunk.length === 1
