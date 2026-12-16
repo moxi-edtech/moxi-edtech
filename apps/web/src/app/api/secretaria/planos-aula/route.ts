@@ -53,10 +53,16 @@ export async function GET(req: Request) {
   const ids=(field:string)=>[...new Set(rows.map(row=>row[field]).filter(Boolean))];
   // Bounded batched metadata reads under the same authenticated client/RLS.
   const [teachers,offerings]=await Promise.all([
-    ids("professor_id").length?supabase.from("professores").select("id,nome,profile_id").eq("escola_id",escolaId).in("id",ids("professor_id")):Promise.resolve({data:[],error:null}),
+    ids("professor_id").length?supabase.from("professores").select("id,profile_id").eq("escola_id",escolaId).in("id",ids("professor_id")):Promise.resolve({data:[],error:null}),
     ids("turma_disciplina_id").length?supabase.from("turma_disciplinas").select("id,turma_id,curso_matriz_id").eq("escola_id",escolaId).in("id",ids("turma_disciplina_id")):Promise.resolve({data:[],error:null})
   ]);
   if(teachers.error||offerings.error)return NextResponse.json({ok:false,error:"Contexto docente indisponível."},{status:503,headers});
+  // professores is the legacy identity link, not a name store. Resolve only
+  // the teacher profiles already admitted by the scoped plan query.
+  const teacherProfiles=[...new Set((teachers.data??[]).map((row:any)=>row.profile_id).filter(Boolean))];
+  const names=teacherProfiles.length?await supabase.rpc("tenant_profiles_by_ids",{p_user_ids:teacherProfiles}):{data:[],error:null};
+  if(names.error)return NextResponse.json({ok:false,error:"Identificação docente indisponível."},{status:503,headers});
+  const nameByProfile=new Map((names.data??[]).map((row:any)=>[row.user_id,typeof row.nome==="string"?row.nome:null]));
   const td=(offerings.data??[]) as Array<Record<string,any>>;
   const keys=(records:Array<Record<string,any>>,field:string)=>[...new Set(records.map(row=>row[field]).filter(Boolean))];
   const turmaIds=keys(td,"turma_id"),matrizIds=keys(td,"curso_matriz_id");
@@ -74,9 +80,10 @@ export async function GET(req: Request) {
   const items=rows.map(row=>{
     const teacher=tm.get(row.professor_id),offering=om.get(row.turma_disciplina_id);
     const turma=cm.get(offering?.turma_id),subject=sm.get(mm.get(offering?.curso_matriz_id)?.disciplina_id);
+    const teacherName=teacher?.profile_id?nameByProfile.get(teacher.profile_id)??null:null;
     const {created_by,...plan}=row;
-    return {...plan,...(detail?{escola_nome:schoolInfo.data?.nome??null,escola_logo_url:schoolInfo.data?.logo_url??null}:{}),professor_nome:teacher?.nome??null,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
-      can_review:detail&&row.status==="enviado"&&created_by!==user.id&&Boolean(teacher?.nome&&teacher.profile_id!==user.id&&turma?.nome&&subject?.nome)};
+    return {...plan,...(detail?{escola_nome:schoolInfo.data?.nome??null,escola_logo_url:schoolInfo.data?.logo_url??null}:{}),professor_nome:teacherName,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
+      can_review:detail&&row.status==="enviado"&&created_by!==user.id&&Boolean(teacherName&&teacher?.profile_id!==user.id&&turma?.nome&&subject?.nome)};
   });
   return NextResponse.json({ok:true,items,total:count,page:{offset,limit:50,nextOffset:offset+50<count?offset+50:null}},{headers});
 }

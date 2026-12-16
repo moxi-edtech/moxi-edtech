@@ -14,11 +14,11 @@ const classe = "00000000-0000-4000-8000-000000000031";
 const outraClasse = "00000000-0000-4000-8000-000000000032";
 
 const matriculas = [
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno1", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno2", turma_id: turmaTarde, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno3", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "inativa" },
-  { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "intruso", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2025, aluno_id: "alunoAntigo", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno1", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno2", turma_id: turmaTarde, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno3", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "inativa", ativo: false },
+  { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "intruso", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2025, aluno_id: "alunoAntigo", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
 ];
 const turmas = [
   { id: turmaManha, escola_id: escola, session_id: sessao, ano_letivo: 2026, classe_id: classe, turno: "M", nome: "A" },
@@ -107,9 +107,9 @@ test("bolsas parciais entram nos bolseiros e não entram nos não bolseiros", as
   const { client, calls, records } = createFixture();
   records.matriculas = [
     ...records.matriculas,
-    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcial", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 50, status: "ativa" },
-    { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialExterno", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 25, status: "ativa" },
-    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialInativo", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 75, status: "inativa" },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcial", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 50, status: "ativa", ativo: true },
+    { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialExterno", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 25, status: "ativa", ativo: true },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialInativo", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 75, status: "inativa", ativo: false },
   ];
   const ids = await preselectExportAlunoIds(client, escola, { bolsa: "sim", classeId: classe, turno: "manha" }, { academicYearId: sessao });
   assert.deepEqual([...ids ?? []].sort(), ["aluno1", "parcial"]);
@@ -191,4 +191,31 @@ test("filtro sem documento distingue falta de documento de falta de acesso e per
   assert.deepEqual(filtered.items.map(row => row.id), ["d"]);
   const ordinary = await listAlunos(client, escola, { limit: 4 });
   assert.ok(ordinary.items.every(row => row.documento_identificacao === undefined));
+});
+
+test("historical summary cannot present a student without a current active enrolment as a member of the current class", async () => {
+  const { client, records } = createFixture();
+  records.matriculas = [
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "repetente", turma_id: turmaManha, status: "ativo", ativo: true },
+    { escola_id: escola, session_id: "historico", ano_letivo: 2025, aluno_id: "antigo", turma_id: "turma-antiga", status: "concluido", ativo: false },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "inactivo", turma_id: turmaManha, status: "ativo", ativo: false },
+    { escola_id: escola, session_id: "outra-sessao", ano_letivo: 2026, aluno_id: "sessao-errada", turma_id: turmaManha, status: "ativo", ativo: true },
+  ];
+  records.vw_secretaria_alunos_resumo = ["antigo", "inactivo", "sessao-errada", "repetente"].map(aluno_id => ({
+    escola_id: escola, aluno_id, turma_nome: "6ª Classe do ano anterior", total_em_atraso: 10,
+  }));
+  const rows = ["antigo", "inactivo", "sessao-errada", "repetente"].map((id,i) => ({
+    id, aluno_id: id, origem: "aluno", nome: id, created_at: new Date(2026,0,4-i).toISOString(),
+  }));
+  client.rpc = async () => ({ data: rows, error: null });
+  const all = await listAlunos(client, escola, { status: "todos", limit: 10 }, { includeFinanceiro: true, includeResumo: true });
+  assert.deepEqual(all.items.map(row => [row.id, row.turma_nome]), [
+    ["antigo", null], ["inactivo", null], ["sessao-errada", null], ["repetente", "A"],
+  ]);
+  const active = await listAlunos(client, escola, { status: "active", limit: 10 }, { includeFinanceiro: true, includeResumo: true });
+  assert.deepEqual(active.items.map(row => row.id), ["repetente"]);
+  const roster = await listAlunos(client, escola, { status: "todos", turmaId: turmaManha, limit: 10 }, { includeResumo: true });
+  assert.deepEqual(roster.items.map(row => row.id), ["repetente"]);
+  const exported = await preselectExportAlunoIds(client, escola, { turmaId: turmaManha }, { academicYearId: sessao });
+  assert.deepEqual([...exported ?? []], ["repetente"]);
 });
