@@ -93,6 +93,7 @@ export function PautaRapidaModal({
   const [loadingTurmas, setLoadingTurmas] = useState(false);
   const [loadingDisciplinas, setLoadingDisciplinas] = useState(false);
   const [pautaInitial, setPautaInitial] = useState<StudentGradeRow[]>([]);
+  const [loadedPautaScope, setLoadedPautaScope] = useState<string | null>(null);
   const [pautaPesoPorTipo, setPautaPesoPorTipo] = useState<Record<string, number> | null>(null);
   const [pautaAverageMode, setPautaAverageMode] = useState<GradeAverageMode>("legacy")
   const [pautaComponentes, setPautaComponentes] = useState<string[]>([]);
@@ -228,7 +229,10 @@ export function PautaRapidaModal({
     [disciplinas, disciplinaId],
   )
 
+  const pautaScope = JSON.stringify([academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId]);
+
   useEffect(() => {
+    setLoadedPautaScope(null);
     setPautaError(null);
     setPautaInitial([]);
     setLoadingPauta(false);
@@ -277,6 +281,7 @@ export function PautaRapidaModal({
             ? mapped.filter((row) => row.id === focusAlunoId)
             : mapped;
           setPautaInitial(scoped);
+          setLoadedPautaScope(pautaScope);
           setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
           setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
@@ -301,7 +306,7 @@ export function PautaRapidaModal({
     return () => {
       active = false;
     };
-  }, [academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId]);
+  }, [academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId, pautaScope]);
 
   const disciplinasFiltradas = useMemo(() => {
     return disciplinas.filter((disciplina) => {
@@ -593,7 +598,7 @@ export function PautaRapidaModal({
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           A carregar avaliação…
         </div>
-      ) : pautaInitial.length === 0 ? (
+      ) : loadedPautaScope !== pautaScope || pautaInitial.length === 0 ? (
         <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           {focusAlunoId && turmaId && disciplinaId
             ? "O aluno não aparece na pauta desta turma para a disciplina e período selecionados."
@@ -604,6 +609,7 @@ export function PautaRapidaModal({
       ) : (
         <div className="space-y-3">
           <GradeEntryGrid
+            key={pautaScope}
             initialData={pautaInitial}
             title={focusAlunoId ? "Avaliação" : "Lançamento de notas"}
             subtitle={`${disciplinaSelecionada?.disciplina?.nome ?? "Disciplina"} • Trimestre ${periodoNumero}`}
