@@ -37,7 +37,7 @@ export function DossierTabs({
 }) {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get("tab");
-  const initialTab: DossierTab = (!pedagogical || requestedTab === "historico" || requestedTab === "historico_transitado") && (requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos")
+  const initialTab: DossierTab = requestedTab === "notas" && slotNotas ? "notas" : (!pedagogical || requestedTab === "historico" || requestedTab === "historico_transitado") && (requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos")
     ? requestedTab
     : "perfil";
   const [active, setActive] = useState<DossierTab>(initialTab);

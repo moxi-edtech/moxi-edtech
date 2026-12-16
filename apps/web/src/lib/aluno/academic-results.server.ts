@@ -1,5 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readK12SchoolAuthority } from "@/lib/auth/k12-school-authority";
+import type { Database } from "~types/supabase";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { normalizeClassificacoesRows } from "@/lib/aluno/boletimNotas";
 
@@ -10,10 +12,17 @@ export class AcademicResultsReadError extends Error {
 const STAFF_GRADE_ROLES=new Set(["admin","admin_escola","staff_admin","diretor","secretaria","admin_secretaria","admin_secretario","admin_financeiro","secretaria_financeiro"]);
 export type AcademicResultsAccess="pedagogical"|"staff";
 export async function readAcademicResultsAccess(db:SupabaseClient,schoolId:string,actor:string):Promise<AcademicResultsAccess|null>{
- const authority=await readInstitutionalAuthority(db,schoolId,actor);
- if(!authority)return null;
- if(authority.membershipRole==="diretor_pedagogico")return process.env.KLASSE_INSTITUTIONAL_PORTAL==="true"&&authority.capabilities.includes("students.read")&&authority.capabilities.includes("grades.read")?"pedagogical":null;
- return STAFF_GRADE_ROLES.has(authority.membershipRole)?"staff":null;
+ const {data:auth,error}=await db.auth.getUser();
+ if(error||auth.user?.id!==actor)return null;
+ // Staff reads use the same live membership context as the Secretaria portal.
+ // Require an exact school membership, not an inferred role or global override.
+ const membership=await readK12SchoolAuthority(db as SupabaseClient<Database>,actor,schoolId,[...STAFF_GRADE_ROLES]);
+ if(!membership||membership.globalActor)return null;
+ if(membership.papel==="diretor_pedagogico"){
+  const authority=await readInstitutionalAuthority(db,schoolId,actor);
+  return process.env.KLASSE_INSTITUTIONAL_PORTAL==="true"&&authority?.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("students.read")&&authority.capabilities.includes("grades.read")?"pedagogical":null;
+ }
+ return membership.roleAllowed===true&&membership.papel!==null&&STAFF_GRADE_ROLES.has(membership.papel)?"staff":null;
 }
 /** Existing staff read boundary, with exact RLS-visible enrollment and canonical class/session. */
 export async function resolveStaffAcademicEnrollment(db:SupabaseClient,schoolId:string,studentId:string,matriculaId:string,selectedYear:number|null){

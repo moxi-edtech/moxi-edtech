@@ -324,6 +324,17 @@ function client(role = 'admin_financeiro', extras = []) {
     from: table => { calls.push(['from', table]); throw Error('Unexpected table access: ' + table); },
     rpc: async (name, args) => {
       calls.push([name, args]);
+      if (name === 'klasse_institutional_membership_context') {
+        assert.equal(args.p_context_only,true);
+        assert.equal(args.p_school,school);
+        if(state.revoked||!state.live||!state.rotated)return {data:null,error:null};
+        return {error:null,data:{
+          user_id:actor,school_id:state.wrongSchool?'other':school,
+          membership_role:state.role,global_actor:state.global,
+          profile_role:state.global?'super_admin':null,
+          role_allowed:args.p_roles===null?null:state.global||args.p_roles.includes(state.role),
+        }};
+      }
       if (name === 'klasse_institutional_membership_authority') {
         const dp = state.role === 'diretor_pedagogico';
         return { error: null, data: state.revoked ? null : {
@@ -1031,6 +1042,10 @@ test('shared staff results require live exact institutional role, not a portal h
   const c=client(role);
   assert.equal(await readAcademicResultsAccess(c,school,actor),'staff',role);
   c.state.revoked=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.revoked=false;c.state.wrongSchool=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.wrongSchool=false;c.state.live=false;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.live=true;c.state.rotated=false;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
+  c.state.rotated=true;c.state.global=true;assert.equal(await readAcademicResultsAccess(c,school,actor),null);
  }
  for(const role of ['financeiro','professor','aluno'])assert.equal(await readAcademicResultsAccess(client(role),school,actor),null);
  assert.equal(await readAcademicResultsAccess(client('secretaria'),school,'forged'),null);
@@ -1075,4 +1090,38 @@ test('all staff dossiers use the shared results and the student portal reuses pr
  assert.match(portal,/<AcademicAssessmentRows variant="list"/);
  assert.match(portal,/avaliacoes: locked \? \[\] : subject.avaliacoes/);
  assert.doesNotMatch(portal,/api\/secretaria|context:"staff"/);
+});
+
+test('Secretaria grade consultation uses a live exact school role, and denies revoked or unrelated sessions', async()=>{
+ let membership={papel:'secretaria',roleAllowed:true};
+ let verified=actor;
+ const db={auth:{getUser:async()=>({data:{user:{id:verified}},error:null})}};
+ const {readAcademicResultsAccess:read}=loader({
+  '@/lib/auth/k12-school-authority':{readK12SchoolAuthority:async(client,user,tenant,roles)=>{
+   assert.equal(client,db);assert.equal(user,actor);assert.equal(tenant,school);
+   assert.ok(roles.includes('secretaria'));assert.ok(!roles.includes('professor'));return membership;
+  }},
+  '@/lib/institutional-access/authority.server':{readInstitutionalAuthority:async()=>{throw Error('staff must not depend on pedagogical capabilities')}}
+ })('lib/aluno/academic-results.server.ts');
+ for(const papel of ['secretaria','admin_secretaria','admin_secretario','secretaria_financeiro']){
+  membership={papel,roleAllowed:true};assert.equal(await read(db,school,actor),'staff');
+ }
+ membership={papel:'professor',roleAllowed:true};assert.equal(await read(db,school,actor),null);
+ membership={papel:'secretaria',roleAllowed:false};assert.equal(await read(db,school,actor),null);
+ membership=null;assert.equal(await read(db,school,actor),null);
+ verified=school;assert.equal(await read(db,school,actor),null);
+});
+test('Secretaria tuition page uses an explicitly scoped read-only portfolio and leaves grade entry intact',()=>{
+ const get=p=>fs.readFileSync(path.join(src,p),'utf8');
+ const page=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/propinas/page.tsx');
+ assert.match(page,/requireRoleInSchool/);
+ assert.match(page,/vw_financeiro_carteira_alunos/);
+ assert.match(page,/\.eq\("escola_id", escolaId\)\.eq\("ano_letivo", scope\.ano\)/);
+ assert.match(page,/estado === "atrasado" \? "valor_em_atraso" : "valor_em_aberto"/);
+ assert.doesNotMatch(page,/\.insert\(|\.update\(|\.delete\(|service_role/);
+ assert.match(get('lib/sidebarNav.ts'),/secretaria\/propinas", label: "Propinas"/);
+ assert.match(get('app/secretaria/(portal-secretaria)/Dashboard.tsx'),/label="Lançar nota"/);
+ const dossier=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/alunos/[alunoId]/page.tsx');
+ assert.match(dossier,/escolaId: id, searchParams/);
+ assert.match(get('components/aluno/DossierTabs.tsx'),/requestedTab === "notas" && slotNotas/);
 });
