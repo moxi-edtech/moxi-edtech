@@ -216,11 +216,11 @@ export default function ProfessoresListClient() {
         label="Pesquisar professores"
         placeholder="Pesquisar por nome, e-mail ou telefone…"
         activeFilters={Number(Boolean(q.trim())) + Number(days !== "0") + Number(cargoFilter !== "professor")}
-        onClearFilters={() => { setQ(""); setDays("30"); setCargoFilter(""); setPage(1); }}
+        onClearFilters={() => { setQ(""); setDays("0"); setCargoFilter("professor"); setPage(1); }}
       >
         <div role="group" aria-label="Filtrar por período" className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-muted-foreground">Período:</span>
-          {['1', '7', '30', '90'].map((d) => (
+          {['0', '1', '7', '30', '90'].map((d) => (
             <button
               key={d}
               type="button"
@@ -228,7 +228,7 @@ export default function ProfessoresListClient() {
               onClick={() => { setDays(d); setPage(1); }}
               className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 ${days === d ? "border-klasse-gold/50 bg-klasse-gold/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}
             >
-              {d === '1' ? '1 dia' : `${d} dias`}
+              {d === '0' ? 'Todos' : d === '1' ? '1 dia' : `${d} dias`}
             </button>
           ))}
         </div>
