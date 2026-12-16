@@ -68,7 +68,9 @@ test("institutional dashboards share heading, overview, card grid and daily orde
  for(const ui of [general,pedagogical]){
   assert.match(ui,/<OperationsDashboardHeading/);
   assert.match(ui,/<OperationsDashboardAcademicSections/);
-  assert.match(ui,/operations-dashboard-flow min-w-0 pb-10/);
+  const flow = ui.match(/"operations-dashboard-flow[^"]*"/)?.[0].slice(1,-1).split(/\s+/) ?? [];
+  for(const token of ["operations-dashboard-flow","min-w-0","pb-10"]) assert.ok(flow.includes(token),token);
+  if(ui===general) for(const token of ["w-full","max-w-full"]) assert.ok(flow.includes(token),token);
  }
  assert.ok(pedagogical.indexOf("{activity}")<pedagogical.indexOf("<QuickActionsSection"));
  const composition=src("components/layout/escola-admin/OperationsDashboardSections.tsx");
