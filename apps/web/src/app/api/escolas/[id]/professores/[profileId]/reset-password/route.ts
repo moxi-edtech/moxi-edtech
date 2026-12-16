@@ -74,13 +74,20 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return fail(503, 'RESET_IDENTITY_LOOKUP_FAILED', 'Não foi possível verificar a identidade. Solicite a verificação antes de repetir.')
     }
     if (!actorProfile.data || actorProfile.data.deleted_at || !teacher.data || !school.data ||
-      !profile || profile.deleted_at || profile.role !== 'professor' || profile.escola_id !== escolaId ||
+      !profile || profile.deleted_at || !['professor','encarregado'].includes(profile.role ?? '') || profile.escola_id !== escolaId ||
       !['','guest'].includes(profile.global_role ?? 'guest') || memberships.data?.length !== 1 ||
       memberships.data[0].escola_id !== escolaId || memberships.data[0].papel !== 'professor' || memberships.data[0].tenant_type !== 'k12' ||
       user?.id !== profileId || !email || email !== (profile.email_auth || profile.email || '').trim().toLowerCase() ||
       !user.email_confirmed_at || (user.banned_until && Date.parse(user.banned_until) > Date.now())) {
       return fail(409, 'RESET_TEACHER_IDENTITY_UNCONFIRMED', 'Não foi possível confirmar uma conta docente exclusiva desta escola. Solicite a verificação ao Super Admin.')
     }
+    if (!['professor','encarregado'].includes(String(user.app_metadata?.role ?? 'professor')) ||
+        !['','guest'].includes(String(user.app_metadata?.global_role ?? 'guest'))) {
+      return fail(409, 'RESET_TEACHER_AUTH_ROLE_CONFLICT', 'A conta possui outro papel de acesso. Solicite a verificação ao Super Admin.')
+    }
+    const eligibility = await admin.rpc('klasse_teacher_credentials_target_v1', { p_school: escolaId, p_user: profileId })
+    if (eligibility.error) return fail(503, 'RESET_IDENTITY_AUTHORITY_UNAVAILABLE', 'Não foi possível confirmar a identidade exclusiva.')
+    if (eligibility.data !== true) return fail(409, 'RESET_TEACHER_SHARED_IDENTITY', 'A conta possui outro vínculo ou uma identidade por reconciliar. Solicite a verificação ao Super Admin.')
     const ready = await admin.rpc('klasse_admin_password_assignment_status_v1', { p_user_id: profileId, p_generation: null })
     if (ready.error || ready.data !== true) return fail(503, 'RESET_AUTHORITY_UNAVAILABLE', 'Configuração de segurança indisponível.')
     if (!await authorize()) return fail(403, 'RESET_ACTOR_REVALIDATION_FAILED', 'Sessão ou permissão inválida.')

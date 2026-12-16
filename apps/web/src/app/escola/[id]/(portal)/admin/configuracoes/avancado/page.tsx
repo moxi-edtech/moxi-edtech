@@ -1,13 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
-import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
+/**
+ * Avançado não tem definições editáveis pela escola hoje: registos de
+ * auditoria, permissões e políticas de acesso são geridos pela plataforma.
+ * Esta página não grava nada nem anuncia sucesso sem efeito — aponta para
+ * as superfícies reais (acessos e Estado da escola).
+ */
 export default function AvancadoConfiguracoesPage() {
   const params = useParams() as { id?: string };
   const escolaId = params?.id;
@@ -16,39 +21,12 @@ export default function AvancadoConfiguracoesPage() {
   const pathname = usePathname();
   const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
   const menuItems = buildConfigMenuItems(base);
-  const { success, error } = useToast();
-
-  const [saving, setSaving] = useState(false);
-  const handleSave = async () => {
-    if (!escolaParam) return;
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/setup/commit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify({ changes: { avancado: true } }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.ok === false) {
-        error(json?.error || "Erro ao aplicar configurações avançadas.");
-        return;
-      }
-      success("Configurações avançadas atualizadas.");
-    } catch (err) {
-      error("Erro ao aplicar configurações avançadas.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <ConfigSystemShell
       escolaId={escolaParam ?? ""}
       title="Avançado"
-      subtitle=""
+      subtitle="Registos, permissões e políticas geridos pela plataforma."
       menuItems={menuItems}
       showInternalMenu={false} compact
       embedded
@@ -56,12 +34,29 @@ export default function AvancadoConfiguracoesPage() {
       prevHref={`${base}/fluxos`}
       nextHref={`${base}/sandbox`}
       testHref={`${base}/sandbox`}
-      onSave={handleSave}
-      saveDisabled={saving}
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
-          Logs imutáveis, permissões e políticas RLS são configuradas aqui.
+          <p>
+            Não há definições avançadas para alterar aqui. Os registos de
+            auditoria e as políticas de acesso são mantidos pela KLASSE para
+            proteger os dados da escola.
+          </p>
+          <p className="mt-2">O que pode gerir directamente:</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              href={buildContextualPortalHref(escolaParam, "/admin/gestao-acessos", pathname)}
+              className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium text-foreground"
+            >
+              Gerir acessos e papéis
+            </Link>
+            <Link
+              href={`${base}/sistema`}
+              className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium text-foreground"
+            >
+              Ver Estado da escola
+            </Link>
+          </div>
         </div>
       </div>
     </ConfigSystemShell>

@@ -1,5 +1,5 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
-import Link from "next/link";
+import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
 import { ArrowRight, Clock3, History, Wallet } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { FilaValidacaoPagamentos } from "@/components/financeiro/FilaValidacaoPagamentos";
@@ -45,6 +45,7 @@ export default async function RecebimentosPage({
     <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <DashboardHeader
         title="Recebimentos"
+        contextualFinancialNavigation
         description="Registe entradas, valide comprovativos e consulte o histórico num único lugar."
         breadcrumbs={[
           { label: "Início", href: `/escola/${escolaParam}` },

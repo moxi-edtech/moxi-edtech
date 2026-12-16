@@ -45,7 +45,8 @@ test('official view is read-only and uses the exact school, class, year and peri
   assert.match(view, /eq\('turma_disciplinas\.escola_id', escola\)\.eq\('turma_disciplinas\.turma_id', turma\.id\)/);
   assert.match(view, /eq\('ano_letivo_id', turma\.session_id\)/);
   assert.match(view, /eq\('escola_id', escola\)\.eq\('turma_id', turma\.id\)\s*\.eq\('periodo_letivo_id', period\.id\)\.eq\('tipo', 'trimestral'\)/);
-  assert.match(view, /createSignedUrl\(publication\.pdf_path, 300\)/);
+  assert.match(view, /schoolDocumentUrl\('pautas_oficiais_fechadas', publication\.pdf_path\)/);
+  assert.doesNotMatch(view,/createSignedUrl/);
   assert.doesNotMatch(view, /\.insert\(|\.update\(|\.upload\(|\.rpc\(|supabaseServerRole|publishClassPauta/);
   for (const portal of ['admin', 'operacoes']) {
     const route = source(`app/escola/[id]/(portal)/${portal}/notas/page.tsx`);

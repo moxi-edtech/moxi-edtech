@@ -19,7 +19,34 @@ CREATE POLICY legacy_read ON public.identity_test_legacy_records FOR SELECT TO a
  USING(public.user_has_role_in_school(escola_id,ARRAY['professor']));
 GRANT SELECT ON public.identity_test_legacy_records TO authenticated;
 
--- Existing audit contract, reduced fixture; no new production audit table.
-CREATE TABLE IF NOT EXISTS public.audit_logs(entity text,entity_id text,portal text,action text,acao text,created_at timestamptz DEFAULT now(),before jsonb,after jsonb);
+-- Shared disposable audit fixture: column types, defaults and constraints
+-- checked against public.audit_logs on 2026-12-14. Create once, before all
+-- consumers; IF NOT EXISTS would silently accept an incomplete table.
+CREATE TABLE public.audit_logs (
+  id bigserial PRIMARY KEY,
+  user_id uuid DEFAULT auth.uid() REFERENCES public.profiles(user_id),
+  acao text,
+  tabela text,
+  registro_id text,
+  meta jsonb,
+  created_at timestamptz DEFAULT now(),
+  escola_id uuid REFERENCES public.escolas(id) ON DELETE SET NULL,
+  portal text,
+  action text,
+  entity text,
+  entity_id text,
+  details jsonb,
+  actor_id uuid DEFAULT auth.uid(),
+  before jsonb,
+  after jsonb,
+  ip text,
+  user_agent text,
+  actor_role text,
+  command_center_source text CONSTRAINT audit_logs_command_center_source_check
+    CHECK (command_center_source IN ('portal_report','server_operation'))
+);
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+-- No new client grants or synthetic permissive policies. This fixture
+-- models the schema, not the full deployed audit authorization policies.
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_real text;

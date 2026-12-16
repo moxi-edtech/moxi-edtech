@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady } from "@/lib/server/academic-finance-release";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import type { CurriculumKey } from "@/lib/academico/curriculum-presets";
@@ -91,6 +92,9 @@ export async function applyCurriculumPreset(
     if (error || !year || Number(year.ano) !== anoLetivo) {
       throw new CurriculumApplyError("Ano lectivo não corresponde à sessão seleccionada.", "ANO_LECTIVO_INVALIDO", 409);
     }
+  }
+  if (!await academicFinanceReleaseReady(supabase)) {
+    throw new CurriculumApplyError("A configuração está temporariamente indisponível. Tente novamente.", "ACADEMIC_CONFIGURATION_TEMPORARILY_UNAVAILABLE", 503);
   }
   const { data, error } = await (supabase as any).rpc("curriculo_install_orchestrated", {
     p_escola_id: escolaId,

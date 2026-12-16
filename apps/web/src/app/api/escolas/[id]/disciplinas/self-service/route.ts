@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -141,6 +142,7 @@ export async function POST(req: NextRequest, { params }: Context) {
     const { id } = await params;
     const auth = await access(id);
     if ("response" in auth) return auth.response;
+    if (!await academicFinanceReleaseReady(auth.db)) return academicFinanceReleaseUnavailable();
     const payload:unknown=await req.json().catch(()=>null);
     const batch=prepareBatchSchema.safeParse(payload);
     if(batch.success){
@@ -190,6 +192,13 @@ export async function POST(req: NextRequest, { params }: Context) {
     if(draftOnly){
       if(data.draftOnly!==true||!Array.isArray(data.published)||data.published.length!==0)return failure("Não foi possível confirmar a gravação do rascunho.",503);
       return NextResponse.json({ok:true,data});
+    }
+    if(data.reviewRequired===true){
+      const prepared=z.array(scope.extend({version:z.number().int().positive(),draftId:uuid})).safeParse(data.prepared);
+      if(!prepared.success||prepared.data.length!==scopes.length||data.draftOnly!==true||!Array.isArray(data.published)||data.published.length!==0||
+        new Set(prepared.data.map(x=>x.cursoId+":"+x.classeId)).size!==scopes.length||prepared.data.some(x=>!scopes.some(s=>s.cursoId===x.cursoId&&s.classeId===x.classeId)))
+        return failure("Não foi possível confirmar os rascunhos. Actualize o currículo.",503);
+      return NextResponse.json({ok:true,data:{classes:scopes.length,inserted:0,updated:0,archivedRetained:0,draftOnly:true,reviewRequired:true,prepared:prepared.data,published:[]}});
     }
     const committed = z.array(scope.extend({ version: z.number().int(), publishedId: uuid })).safeParse(data.published);
     if (!committed.success) return NextResponse.json({ ok: true, data: { ...data, followUp: { eventsPending: true, notificationPending: true, scheduleReviewPending: true, scheduleReview: [] } } });

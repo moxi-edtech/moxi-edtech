@@ -17,7 +17,8 @@ import {
   BadgePercent,
   ClipboardCheck,
 } from "lucide-react";
-import Link from "next/link";
+import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { cookies, headers } from "next/headers";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -173,7 +174,8 @@ export default async function FinanceiroDashboardPage({
     iban: string | null;
     kwik_chave: string | null;
   } | null = null;
-  let anoLetivo = new Date().getFullYear();
+  let anoLetivo: number | null = null;
+  let yearActive = false;
 
   if (aluno) {
     const { data } = await supabase
@@ -212,15 +214,8 @@ export default async function FinanceiroDashboardPage({
   }
 
   if (escolaId) {
-    const [anoAtivoRes, escolaRes, notificationsRes] = await Promise.all([
-      supabase
-        .from("anos_letivos")
-        .select("ano")
-        .eq("escola_id", escolaId)
-        .eq("ativo", true)
-        .order("ano", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+    const [yearScope, escolaRes, notificationsRes] = await Promise.all([
+      resolveAcademicYearScope(supabase as any, { escolaId, requestedAcademicYearId: p.ano_letivo_id, operation: "READ" }).catch(() => null),
       supabase
         .from("escolas")
         .select("nome, logo_url, dados_pagamento")
@@ -236,7 +231,8 @@ export default async function FinanceiroDashboardPage({
         .limit(5),
     ]);
 
-    if (anoAtivoRes.data?.ano) anoLetivo = Number(anoAtivoRes.data.ano);
+    anoLetivo = yearScope?.ano ?? null;
+    yearActive = yearScope?.status === "ACTIVE";
     escolaNome = escolaRes.data?.nome ?? escolaNome;
     escolaLogoUrl = escolaRes.data?.logo_url ?? null;
     const rawPagamento = (escolaRes.data?.dados_pagamento as Record<string, unknown> | null) ?? null;
@@ -262,6 +258,7 @@ export default async function FinanceiroDashboardPage({
   const hrefForTab = (id: string) => {
     const qp = new URLSearchParams();
     if (aluno) qp.set("aluno", aluno);
+    if (p.ano_letivo_id) qp.set("ano_letivo_id", p.ano_letivo_id);
     if (id !== "visao") qp.set("view", id);
     const query = qp.toString();
     return query ? `/escola/${escolaParam}/financeiro?${query}` : `/escola/${escolaParam}/financeiro`;
@@ -271,6 +268,7 @@ export default async function FinanceiroDashboardPage({
     <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <DashboardHeader
         title="Financeiro"
+        contextualFinancialNavigation
         description="Controlo total do mês em um único ecrã operacional."
         breadcrumbs={[
           { label: "Início", href: `/escola/${escolaParam}` },
@@ -293,7 +291,7 @@ export default async function FinanceiroDashboardPage({
         }
       />
 
-      {escolaId ? <MissingPricingAlert escolaId={escolaId} anoLetivo={anoLetivo} /> : null}
+      {escolaId && anoLetivo !== null ? <MissingPricingAlert key={`${escolaId}:${anoLetivo}`} escolaId={escolaId} anoLetivo={anoLetivo} readOnly={!yearActive} /> : escolaId ? <p role="status" className="text-sm text-muted-foreground">Não foi possível verificar o ano lectivo do preçário.</p> : null}
       <FinanceiroAlerts notifications={financeNotifications} />
       {escolaId ? <OperationalFeedSection escolaId={escolaId} portalBase="admin" /> : null}
 
@@ -359,7 +357,6 @@ export default async function FinanceiroDashboardPage({
                   <QuickLink href={`/escola/${escolaParam}/financeiro/radar`} title="Histórico de Cobranças" description="Mensagens, respostas e pagamentos." icon={<Receipt className="h-6 w-6" />} />
                   <QuickLink href={`/escola/${escolaParam}/financeiro/conciliacao`} title="Conciliação TPA" description="Concilie Multicaixa/TPA sem ruído." icon={<Scale className="h-6 w-6" />} />
                   <QuickLink href={`/escola/${escolaParam}/financeiro/relatorios`} title="Relatórios Financeiros" description="Análise completa para decisão." icon={<BarChart3 className="h-6 w-6" />} />
-                  <QuickLink href={`/escola/${escolaParam}/financeiro/fiscal`} title="Fiscal & Compliance" description="Operação fiscal, SAF-T e auditoria interna." icon={<ClipboardCheck className="h-6 w-6" />} />
                 </div>
               </section>
             </>

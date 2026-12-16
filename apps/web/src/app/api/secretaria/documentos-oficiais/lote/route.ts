@@ -334,6 +334,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Já existe um lote em processamento" }, { status: 409 })
     }
 
+    let executorAccessToken: string | undefined
+    if (parsed.data.tipo === "trimestral") {
+      const { needsMarkedQuarterlyActor } = await import("@/lib/pedagogico/raa-document-contract")
+      if (await needsMarkedQuarterlyActor(supabase, escolaId, parsed.data.turma_ids)) {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token || session.user.id !== user.id)
+          return NextResponse.json({ok:false,error:"A sessão de emissão expirou."},{status:401})
+        executorAccessToken = session.access_token
+      }
+    }
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
       .insert({
@@ -384,6 +394,7 @@ export async function POST(req: Request) {
       data: {
         job_id: job.id,
         actor_id: user.id,
+        ...(executorAccessToken ? {executor_access_token:executorAccessToken} : {}),
         escola_id: escolaId,
         turma_ids: parsed.data.turma_ids,
         tipo: parsed.data.tipo,

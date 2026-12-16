@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/workspace-student-dossier.yml"
       - "apps/web/src/components/secretaria/BalcaoWorkspace.tsx"

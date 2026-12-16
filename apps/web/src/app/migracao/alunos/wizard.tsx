@@ -35,6 +35,7 @@ const KlasseColors = {
 };
 
 type ImportFinancePendencia = {
+  codigo?: "turma_nao_encontrada" | "turma_inativa" | "matricula_pendente" | "pricing_ausente";
   motivo: string;
   mensagem: string;
   aluno_id: string | null;
@@ -663,7 +664,7 @@ function AlunoMigrationWizardContent() {
                            </span>
                         </div>
                         <p className="text-xs text-slate-600 mb-4">
-                           Os alunos foram importados, mas precisam de ajustes do admin financeiro antes de cobrar.
+                           Resultado no momento da importação. Confirme cada caso na turma, matrícula ou regra financeira correspondente; não repita a importação para corrigir estes registos.
                         </p>
                         <div className="divide-y divide-slate-100">
                            {importFinanceSummary.pendencias_financeiras.itens.slice(0, 10).map((item, index) => (
@@ -677,6 +678,7 @@ function AlunoMigrationWizardContent() {
                                     )}
                                  </div>
                                  <p className="text-xs text-slate-600">{item.motivo}. {item.mensagem}</p>
+                                 <p className="mt-1 text-xs text-muted-foreground">{item.codigo==="pricing_ausente"?"Financeiro · confirmar o preço efectivo da oferta":item.codigo==="turma_nao_encontrada"||item.codigo==="turma_inativa"?"Gestão de turmas · confirmar estrutura e validação":item.codigo==="matricula_pendente"?"Secretaria · verificar matrícula existente":"Confirme o estado actual no módulo responsável."}</p>
                               </div>
                            ))}
                         </div>

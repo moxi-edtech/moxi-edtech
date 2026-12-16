@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
+import { confirmCurriculumImpact } from "@/lib/academico/curriculum-publication-client";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import {
@@ -256,7 +257,15 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   const applyToAllTurmas = async () => {
     setSaving(true);
     try {
-      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply" }) });
+      const url=`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`;
+      const preview=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({action:"apply",previewOnly:true})});
+      const review=await preview.json().catch(()=>null);
+      if(!preview.ok||!review?.ok)throw new Error(review?.error||"Não foi possível verificar o impacto.");
+      confirmOpenRef.current=true;
+      let digest:string|null;
+      try{digest=await confirmCurriculumImpact(review.preview,confirm);}finally{confirmOpenRef.current=false;}
+      if(!digest)return;
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply",expectedImpactDigest:digest }) });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) {
         if (json?.code === "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID") throw new Error("Defina a escolha de todas as turmas antes de aplicar.");

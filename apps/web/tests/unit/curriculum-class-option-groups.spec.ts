@@ -147,7 +147,8 @@ test("school curriculum apply routes share the safe request and do not expose re
   const source = readFileSync("src/components/escola/settings/CurriculumConfigurationWorkspace.tsx", "utf8");
   assert.equal((source.match(/publishCurriculum\(escolaId!,buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
   const client=readFileSync("src/lib/academico/curriculum-publication-client.ts","utf8");
-  assert.match(client,/JSON\.stringify\(body\)/);
+  assert.match(client,/JSON\.stringify\(\{\.\.\.body,expectedImpactDigest:digest\}\)/);
+  assert.match(client,/confirmCurriculumImpact/);
   assert.match(client,/invalidateSetupStateCache\(escolaId\)/);
   assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
   assert.match(source, /onClick=\{handleApplySelectedClass\}/);

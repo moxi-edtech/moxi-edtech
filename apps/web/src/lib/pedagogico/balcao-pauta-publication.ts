@@ -1,4 +1,5 @@
 import "server-only";
+import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -44,9 +45,7 @@ export async function publishClassPauta({db,escolaId,turmaId,sessionId,periodId,
   .eq("escola_id",escolaId).eq("turma_id",turmaId).eq("periodo_letivo_id",periodId).eq("tipo",type).maybeSingle();
  if(readError) throw publicationError("Não foi possível consultar a publicação.");
  if(existing && getOfficialRaaPublicationAt(existing)) {
-   const {data:signed,error}=await db.storage.from("pautas_oficiais_fechadas").createSignedUrl(existing.pdf_path,3600);
-   if(error||!signed?.signedUrl) throw publicationError("Pauta publicada. Não foi possível obter o acesso ao PDF.","PAUTA_LINK_PENDING",503);
-   return {ok:true,status:"SUCCESS",id:existing.id,download_url:signed.signedUrl};
+   return {ok:true,status:"SUCCESS",id:existing.id,download_url:schoolDocumentUrl("pautas_oficiais_fechadas",existing.pdf_path)};
  }
  const {data:anchor,error}=await db.from("matriculas").select("id,turma_id,session_id")
    .eq("escola_id",escolaId).eq("turma_id",turmaId).eq("session_id",sessionId).eq("ativo",true).eq("status","ativo")
@@ -98,7 +97,5 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
   const { data: persisted, error } = await db.from("pautas_oficiais")
     .select("id,status,pdf_path,generated_at,updated_at").eq("escola_id", escolaId).eq("id", claim.id).maybeSingle();
   if (error || !persisted || persisted.pdf_path !== claim.pdf_path || !getOfficialRaaPublicationAt(persisted)) throw publicationError("A publicação oficial ainda não foi confirmada.");
-  const { data: signed, error: signedError } = await db.storage.from("pautas_oficiais_fechadas").createSignedUrl(persisted.pdf_path, 3600);
-  if (signedError || !signed?.signedUrl) throw publicationError("Pauta publicada. Não foi possível obter o acesso ao PDF; confirme novamente.", "PAUTA_LINK_PENDING", 503);
-  return { ok: true, status: "SUCCESS", id: claim.id, download_url: signed.signedUrl };
+  return { ok: true, status: "SUCCESS", id: claim.id, download_url: schoolDocumentUrl("pautas_oficiais_fechadas",persisted.pdf_path) };
 }

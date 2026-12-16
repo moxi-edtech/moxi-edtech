@@ -52,7 +52,7 @@ function NotificacaoItem({ notificacao, onClick }: { notificacao: Notificacao; o
   return (
     <li className="border-b border-border last:border-0">
       <button type="button" onClick={onClick}
-        className={`relative flex w-full min-w-0 items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-klasse-gold ${notificacao.lida ? "text-muted-foreground" : "text-foreground"}`}>
+        className={`relative flex min-h-11 w-full min-w-0 items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-klasse-gold motion-reduce:transition-none ${notificacao.lida ? "text-muted-foreground" : "text-foreground"}`}>
         <span className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${cfg.bg}`}>
           <Icon size={17} className={cfg.text} aria-hidden="true"/>
           {!notificacao.lida && <span className={`absolute -left-1 -top-1 h-2 w-2 rounded-full ${cfg.dot}`} aria-hidden="true"/>}
@@ -159,11 +159,13 @@ export function NotificacoesSurface({ triggerRef, notificacoes, naoLidas, loadin
   </>;
 
   return <div ref={ref} className="relative">
-    <button ref={triggerRef} type="button" onClick={() => {
+    {/* data-assist-notification-trigger: ponto de retorno de foco quando o
+        host abre um resolvedor a partir do deep-link desta notificação. */}
+    <button ref={triggerRef} data-assist-notification-trigger="" type="button" onClick={() => {
       restoreFocus.current = true;
       setMobile(window.matchMedia("(max-width: 767px)").matches);
       setOpen(previous => !previous);
-    }} className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-card transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 md:h-10 md:w-10"
+    }} className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-card transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 motion-reduce:transition-none"
       aria-label={naoLidas > 0 ? `Notificações, ${naoLidas} por ler` : "Notificações"} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined}>
       <Bell size={18} className="text-muted-foreground" aria-hidden="true"/>
       {naoLidas > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full border-2 border-card bg-destructive px-0.5 text-[10px] font-bold text-background">{naoLidas > 9 ? "9+" : naoLidas}</span>}

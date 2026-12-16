@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const motivo = body?.motivo || null;
     const escolaIdParam = body?.escolaId || null;
 
-    if (alunoIds.length === 0 || (action === "reset-senha" && alunoIds.length > 50) || alunoIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+    if (alunoIds.length === 0 || (["reset-senha","pedir-alteracao-senha"].includes(action) && alunoIds.length > 50) || alunoIds.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
       return NextResponse.json({ ok: false, error: "Informe os alunos" }, { status: 400 });
     }
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
 
     const resultados: Array<{ id: string; status: string; data?: any; error?: string }> = [];
     if (action === "bloquear") {
-      const { error } = await s
+      const { data: affected, error } = await s
         .from("alunos")
         .update({
           acesso_bloqueado: true,
@@ -46,11 +46,14 @@ export async function POST(req: Request) {
           bloqueado_por: user.id,
         })
         .in("id", alunoIds)
-        .eq("escola_id", escolaId);
+        .eq("escola_id", escolaId)
+        .is("deleted_at", null)
+        .select("id");
       if (error) throw error;
+      if (affected?.length !== alunoIds.length) return NextResponse.json({ ok: false, error: "Nem todos os acessos foram bloqueados. Actualize a lista.", affected: affected?.length ?? 0 }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
     } else if (action === "restaurar") {
-      // Remover flag de bloqueio manual
-      const { error } = await s
+      // Restore portal access only. Academic status belongs to its canonical workflow.
+      const { data: affected, error } = await s
         .from("alunos")
         .update({
           acesso_bloqueado: false,
@@ -59,17 +62,33 @@ export async function POST(req: Request) {
           bloqueado_por: null,
         })
         .in("id", alunoIds)
-        .eq("escola_id", escolaId);
-      if (error) throw error;
-      
-      // Se algum estiver suspenso, restaurar para ativo
-      await s
-        .from("alunos")
-        .update({ status: "ativo" })
-        .in("id", alunoIds)
         .eq("escola_id", escolaId)
-        .eq("status", "suspenso");
+        .is("deleted_at", null)
+        .eq("status", "ativo")
+        .select("id");
+      if (error) throw error;
+      if (affected?.length !== alunoIds.length) return NextResponse.json({ ok: false, error: "Nem todos os acessos foram restaurados. Actualize a lista e confirme a situação académica.", affected: affected?.length ?? 0 }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
 
+    } else if (action === "pedir-alteracao-senha") {
+      if (req.headers.get("origin") !== new URL(req.url).origin) return NextResponse.json({ ok: false, error: "Pedido não autorizado." }, { status: 403 });
+      const { data: alunos, error } = await s.from("alunos")
+        .select("id, profile_id, usuario_auth_id, acesso_liberado, acesso_bloqueado, status")
+        .eq("escola_id", escolaId).is("deleted_at", null).in("id", alunoIds);
+      if (error) throw error;
+      const byId = new Map((alunos ?? []).map(aluno => [aluno.id, aluno]));
+      for (const id of alunoIds) {
+        const aluno = byId.get(id);
+        if (!aluno?.profile_id || aluno.profile_id !== aluno.usuario_auth_id || !aluno.acesso_liberado || aluno.acesso_bloqueado || aluno.status !== "ativo") {
+          resultados.push({ id, status: "error", error: "Conta indisponível para alteração." });
+          continue;
+        }
+        const { data, error: changeError } = await (s as any).rpc("school_require_password_change_v1", { p_school: escolaId, p_user: aluno.profile_id });
+        resultados.push(!changeError && data?.ok === true && data?.required === true
+          ? { id, status: "success" }
+          : { id, status: "error", error: "Não foi possível pedir a alteração da senha." });
+      }
+      const failures = resultados.filter(item => item.status === "error").length;
+      return NextResponse.json({ ok: failures === 0, resultados }, { status: failures ? 207 : 200, headers: { "Cache-Control": "private, no-store" } });
     } else if (action === "reset-senha") {
       // Explicit recovery; never reset blocked, archived or unbound identities.
       const { data: alunos, error: readError } = await s

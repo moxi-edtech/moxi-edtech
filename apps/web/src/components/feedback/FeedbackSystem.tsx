@@ -14,16 +14,13 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
   Info,
   Loader2,
   RefreshCw,
   WifiOff,
   X,
-  Zap,
 } from "lucide-react"
-import { motion, AnimatePresence } from "framer-motion"
-import { useRouter } from "next/navigation"
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
 
 import {
   Dialog,
@@ -35,6 +32,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
+import { AssistSuggestion } from "@/components/assist/AssistExperience"
 
 // ═════════════════════════════════════════════════════════════════════════════
 // TOAST SYSTEM
@@ -50,6 +48,8 @@ export type Toast = {
   action?: { label: string; onClick: () => void }
   duration?: number
   icon?: React.ReactNode
+  ambient?: boolean
+  onDefer?: () => void
 }
 
 type ToastAction =
@@ -99,6 +99,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** Nonessential assistance may run in shells without a feedback provider. */
+export function useOptionalFeedback() { return useContext(ToastCtx) }
+
 export function useToast() {
   const ctx = useContext(ToastCtx)
   if (!ctx) throw new Error("useToast precisa de FeedbackProvider")
@@ -133,6 +136,7 @@ export function useToast() {
 export type ConfirmOptions = {
   title: string
   message: string
+  details?: string
   confirmLabel?: string
   cancelLabel?: string
   variant?: "default" | "danger"
@@ -193,6 +197,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </DialogTitle>
               <DialogDescription>{confirmState?.message}</DialogDescription>
             </DialogHeader>
+
+            {confirmState?.details && <div role="region" aria-label="Avaliações a criar" tabIndex={0} className="max-h-[36vh] overflow-y-auto rounded-xl border border-border p-3 text-sm leading-relaxed whitespace-pre-line break-words focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20">{confirmState.details}</div>}
 
             {confirmState?.inputType && (
               <div className="py-4">
@@ -291,6 +297,7 @@ const TOAST_CONFIG: Record<
 function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const cfg = TOAST_CONFIG[toast.variant]
   const duration = toast.duration ?? 4000
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
     if (duration === 0) return
@@ -298,6 +305,18 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     return () => clearTimeout(timer)
   }, [duration, onDismiss])
 
+  const defer = () => { toast.onDefer?.(); onDismiss(); };
+  if (toast.ambient) return (
+    <motion.div data-ambient-assist="" initial={reduceMotion?false:{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion?0:0.18}}>
+      <AssistSuggestion
+        title={toast.title}
+        detail={toast.message}
+        actionLabel={toast.action?.label}
+        onAction={toast.action?.onClick}
+        onDefer={defer}
+      />
+    </motion.div>
+  )
   return (
     <motion.div
       layout
@@ -352,13 +371,18 @@ function ToastStack() {
   const { toasts, dismiss } = ctx
 
   return (
-    <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
-      <AnimatePresence mode="popLayout">
-        {toasts.map((t) => (
-          <ToastItem key={t.id} toast={t} onDismiss={() => dismiss(t.id)} />
-        ))}
-      </AnimatePresence>
-    </div>
+    <>
+      <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
+        <AnimatePresence mode="popLayout">
+          {toasts.filter(t=>!t.ambient).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-end sm:left-auto sm:right-6 sm:w-96" aria-label="Assistência contextual">
+        <AnimatePresence>
+          {!toasts.some(t=>!t.ambient)&&toasts.filter(t=>t.ambient).slice(-1).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
+        </AnimatePresence>
+      </div>
+    </>
   )
 }
 
@@ -444,319 +468,6 @@ export function OfflineBanner() {
     >
       <WifiOff size={13} />
       Sem ligação à internet — as alterações serão guardadas quando a rede voltar
-    </div>
-  )
-}
-
-export type AlertSeverity = "critical" | "warning" | "info"
-
-export type OperationalAlert = {
-  id: string
-  severity: AlertSeverity
-  categoria: "financeiro" | "academico" | "sistema" | "documentos"
-  titulo: string
-  descricao: string
-  count?: number
-  link?: string
-  link_label?: string
-  desde?: string
-}
-
-function AlertCard({ alert, onAction }: { alert: OperationalAlert; onAction?: (alert: OperationalAlert) => void }) {
-  const router = useRouter()
-  const cfg = {
-    critical: {
-      border: "border-rose-200 dark:border-rose-900",
-      bg: "bg-rose-50 dark:bg-rose-950/30",
-      icon: <AlertCircle size={16} className="text-rose-600 dark:text-rose-300 flex-shrink-0 mt-0.5" />,
-      badge: "bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300",
-      count: "text-rose-600 dark:text-rose-300",
-    },
-    warning: {
-      border: "border-amber/25",
-      bg: "bg-amber/10",
-      icon: <AlertTriangle size={16} className="text-amber dark:text-amber-300 flex-shrink-0 mt-0.5" />,
-      badge: "bg-amber/20 text-amber dark:text-amber-300",
-      count: "text-amber dark:text-amber-300",
-    },
-    info: {
-      border: "border-border",
-      bg: "bg-muted",
-      icon: <Info size={16} className="text-muted-foreground flex-shrink-0 mt-0.5" />,
-      badge: "bg-muted text-muted-foreground",
-      count: "text-muted-foreground",
-    },
-  }[alert.severity]
-
-  return (
-    <div className={`flex items-start gap-3 rounded-xl border ${cfg.border} ${cfg.bg} px-4 py-3 shadow-sm transition-all hover:shadow-md group/alert`}>
-      {cfg.icon}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <p className="text-sm font-bold text-foreground leading-tight">{alert.titulo}</p>
-          {alert.count !== undefined && (
-            <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${cfg.badge}`}>
-              {alert.count}
-            </span>
-          )}
-        </div>
-        <p className="text-xs text-muted-foreground mt-1 font-medium">{alert.descricao}</p>
-      </div>
-      {(alert.link || onAction) && (
-        <button
-          onClick={() => {
-            if (onAction) {
-              onAction(alert)
-              return
-            }
-            if (alert.link) router.push(alert.link)
-          }}
-          className={`flex items-center gap-1.5 flex-shrink-0 text-[10px] font-black uppercase tracking-widest text-foreground
-            hover:text-emerald rounded-lg border border-border px-3 py-2 bg-card shadow-sm
-            hover:border-emerald/30 transition-all active:scale-95 hover:shadow-md`}
-        >
-          {alert.link_label ?? "Resolver"} <ArrowRight size={12} />
-        </button>
-      )}
-    </div>
-  )
-}
-
-/**
- * Variante compacta (usada em operações): alinha o radar com o cartão
- * "Estado Académico" — uma linha só, ícone pequeno em caixa cinza, rótulo em
- * caixa alta e as contagens como pills suaves. A lista de alertas abre por baixo.
- *
- * Existe como componente próprio para o caminho por omissão ficar intacto: quem
- * não pede `variant="compact"` continua a receber o radar de sempre.
- */
-function RadarCompacto({
-  role,
-  critical,
-  warnings,
-  infos,
-  loading,
-  onAction,
-  collapsed,
-  onToggle,
-}: {
-  role: "secretaria" | "admin"
-  critical: OperationalAlert[]
-  warnings: OperationalAlert[]
-  infos: OperationalAlert[]
-  loading: boolean
-  onAction?: (alert: OperationalAlert) => void
-  collapsed: boolean
-  onToggle: () => void
-}) {
-  const total = critical.length + warnings.length + infos.length
-  const limpo = !loading && total === 0
-
-  const subline = loading
-    ? "A verificar…"
-    : critical.length > 0
-      ? `${critical.length} pendência${critical.length > 1 ? "s" : ""} crítica${critical.length > 1 ? "s" : ""}`
-      : warnings.length > 0
-        ? `${warnings.length} alerta${warnings.length > 1 ? "s" : ""} por resolver`
-        : infos.length > 0
-          ? `${infos.length} informaç${infos.length > 1 ? "ões" : "ão"}`
-          : "Sem pendências no radar"
-
-  return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex items-center gap-3">
-          <div
-            className={`rounded-xl border p-2 ${
-              limpo
-                ? "border-emerald-100 bg-emerald-50 text-emerald-600"
-                : "border-border bg-muted text-muted-foreground"
-            }`}
-          >
-            {limpo ? <CheckCircle2 className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
-          </div>
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              {role === "admin" ? "Cockpit de Gestão" : "Radar Operacional"}
-            </p>
-            <p className="text-xs font-bold text-foreground mt-0.5">{subline}</p>
-          </div>
-        </div>
-
-        {total > 0 && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-            {critical.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <AlertCircle className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="font-medium text-muted-foreground">Crítico:</span>
-                <span className="rounded-full border border-rose-100/50 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                  {critical.length}
-                </span>
-              </div>
-            )}
-            {warnings.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="font-medium text-muted-foreground">Alerta:</span>
-                <span className="rounded-full border border-amber-100/50 bg-amber-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700">
-                  {warnings.length}
-                </span>
-              </div>
-            )}
-            {infos.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="font-medium text-muted-foreground">Info:</span>
-                <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                  {infos.length}
-                </span>
-              </div>
-            )}
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              onClick={onToggle}
-              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-muted-foreground"
-            >
-              {collapsed ? "Ver alertas" : "Ocultar"}
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${collapsed ? "" : "rotate-180"}`}
-              />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {loading ? (
-        <div className="mt-4 flex items-center gap-2 border-t border-border pt-4 text-xs font-medium text-muted-foreground">
-          <Loader2 size={14} className="animate-spin" /> A mapear o radar…
-        </div>
-      ) : !collapsed && total > 0 ? (
-        <div className="mt-4 space-y-3 border-t border-border pt-4">
-          {[...critical, ...warnings, ...infos].map((alert) => (
-            <AlertCard key={alert.id} alert={alert} onAction={onAction} />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-export function RadarOperacional({
-  alerts,
-  loading = false,
-  role = "secretaria",
-  onAction,
-  variant = "default",
-}: {
-  alerts: OperationalAlert[]
-  loading?: boolean
-  role?: "secretaria" | "admin"
-  onAction?: (alert: OperationalAlert) => void
-  variant?: "default" | "compact"
-}) {
-  const [collapsed, setCollapsed] = useState(false)
-  const critical = alerts.filter((a) => a.severity === "critical")
-  const warnings = alerts.filter((a) => a.severity === "warning")
-  const infos = alerts.filter((a) => a.severity === "info")
-
-  if (variant === "compact") {
-    return (
-      <RadarCompacto
-        role={role}
-        critical={critical}
-        warnings={warnings}
-        infos={infos}
-        loading={loading}
-        onAction={onAction}
-        collapsed={collapsed}
-        onToggle={() => setCollapsed((c) => !c)}
-      />
-    )
-  }
-
-  if (loading) {
-    return (
-      <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <div className="flex items-center gap-3 text-sm font-bold text-muted-foreground uppercase tracking-widest">
-          <Loader2 size={16} className="animate-spin text-emerald" /> Mapeando Cockpit…
-        </div>
-      </div>
-    )
-  }
-
-  if (alerts.length === 0) {
-    return (
-      <div
-        className="flex items-center gap-4 rounded-xl border border-emerald-100 bg-card px-6 py-4 shadow-sm"
-      >
-        <div className="rounded-lg bg-emerald-50 p-2.5 text-emerald-600">
-          <CheckCircle2 size={20} />
-        </div>
-        <div>
-          <p className="text-sm font-bold text-foreground">Céu Limpo</p>
-          <p className="text-xs text-muted-foreground mt-0.5 font-medium">Zero pendências críticas no radar actual.</p>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-all hover:border-ring hover:shadow-md">
-      <button
-        onClick={() => setCollapsed((c) => !c)}
-        className="w-full flex items-center justify-between px-6 py-5 hover:bg-muted transition-colors"
-      >
-        <div className="flex items-center gap-4">
-          <div className="relative">
-            <div className="rounded-lg bg-amber-50 p-2.5">
-              <Zap size={20} className="text-amber-500" />
-            </div>
-            {critical.length > 0 && (
-              <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-rose-500 border-2 border-white animate-pulse" />
-            )}
-          </div>
-          <div className="text-left">
-            <span className="text-sm font-black text-foreground uppercase tracking-tight">
-              {role === "admin" ? "Cockpit de Gestão" : "Radar Operacional"}
-            </span>
-            <div className="flex items-center gap-2 mt-1">
-              {critical.length > 0 && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 uppercase">
-                  {critical.length} Crítico
-                </span>
-              )}
-              {warnings.length > 0 && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 uppercase">
-                  {warnings.length} Alerta
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest hidden sm:inline">Monitorização Live</span>
-          <ChevronDown
-            size={18}
-            className={`text-muted-foreground transition-transform duration-300 ${collapsed ? "" : "rotate-180"}`}
-          />
-        </div>
-      </button>
-
-      {!collapsed && (
-        <motion.div 
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          className="space-y-3 border-t border-border bg-muted/30 px-6 pb-6"
-        >
-          <div className="pt-4 space-y-3">
-            {[...critical, ...warnings, ...infos].map((alert) => (
-              <AlertCard key={alert.id} alert={alert} onAction={onAction} />
-            ))}
-          </div>
-        </motion.div>
-      )}
     </div>
   )
 }

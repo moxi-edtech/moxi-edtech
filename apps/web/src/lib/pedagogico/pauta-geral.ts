@@ -1,3 +1,4 @@
+import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
 import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
@@ -52,12 +53,15 @@ export async function buildPautaGeralPayload({
   turmaId,
   periodoNumero,
   loadSelections,
+  markedDocumentClient,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
   periodoNumero: number
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
+  // undefined: interactive authenticated caller; null: batch without a verified actor.
+  markedDocumentClient?: Client | null
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -73,6 +77,15 @@ export async function buildPautaGeralPayload({
     periodoNumero,
   })
   const turmaDisciplinaIds = Array.from(turmaDisciplinaToDisciplina.keys())
+  const marked = await readMarkedDocumentOffers(supabase, escolaId, turmaId)
+  const markedBySubject = new Map<string,string>()
+  for (const id of marked) {
+    const subject = turmaDisciplinaToDisciplina.get(id)?.id
+    if (!subject || markedBySubject.has(subject) || [...turmaDisciplinaToDisciplina.values()].filter(d=>d.id===subject).length!==1)
+      throw new Error('RAA_DOCUMENT_OFFERING_AMBIGUOUS')
+    markedBySubject.set(subject,id)
+  }
+  const legacyOfferings = turmaDisciplinaIds.filter(id=>!marked.has(id))
 
   let matriculasQuery = supabase
     .from("matriculas")
@@ -102,6 +115,9 @@ export async function buildPautaGeralPayload({
   const matriculaIds = matriculaRows.map((row: any) => row.id)
   const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
+  if (marked.size && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
+  const freshRows = await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
+
   const alunoInfo = new Map<
     string,
     { numero: number; nome: string; idade: number | "-"; sexo: string }
@@ -126,7 +142,7 @@ export async function buildPautaGeralPayload({
     { mac: number[]; npt: number[] }
   >()
 
-  if (matriculaIds.length > 0 && turmaDisciplinaIds.length > 0) {
+  if (matriculaIds.length > 0 && legacyOfferings.length > 0) {
     // A pauta completa não pode depender do limite implícito de 1.000 linhas
     // do PostgREST: 25 alunos × 8 disciplinas × 6 avaliações já o excede.
     // O join INNER filtra na base, não após a paginação. Ordem estável por PK.
@@ -141,7 +157,7 @@ export async function buildPautaGeralPayload({
         .select("id, valor, matricula_id, avaliacoes!inner ( trimestre, tipo, turma_disciplina_id )")
         .eq("escola_id", escolaId)
         .in("matricula_id", matriculaIds)
-        .in("avaliacoes.turma_disciplina_id", turmaDisciplinaIds)
+        .in("avaliacoes.turma_disciplina_id", legacyOfferings)
         .order("id", { ascending: true })
         .range(offset, offset + pageSize - 1)
 
@@ -194,7 +210,7 @@ export async function buildPautaGeralPayload({
   const weightsByDisciplina: Record<string, GradeWeights> = {}
   const matrizEntries = Array.from(matrizByDisciplina.entries())
   await Promise.all(
-    matrizEntries.map(async ([disciplinaId, matriz]) => {
+    matrizEntries.filter(([id])=>!markedBySubject.has(id)).map(async ([disciplinaId, matriz]) => {
       const modelo = await resolveModeloAvaliacao({
         supabase,
         escolaId,
@@ -225,6 +241,13 @@ export async function buildPautaGeralPayload({
       const enrollmentId=matriculaIdPorAluno.get(student.aluno_id)
       if(enrollmentId && !documentSubjectEligible(curricularSelections,enrollmentId,disciplina.id)){
         disciplinasNotas[disciplina.id]={mac:"NF",npt:"NF",mt:"NF"}
+        return
+      }
+      const offeringId = markedBySubject.get(disciplina.id)
+      if (offeringId) {
+        const fresh = enrollmentId ? freshRows.get(raaDocumentKey(enrollmentId,offeringId,periodoNumero)) : undefined
+        if (!fresh) throw new Error('RAA_DOCUMENT_SCOPE_INCOMPLETE')
+        disciplinasNotas[disciplina.id] = { mac:fresh.mac??'-', npt:fresh.npt??'-', mt:fresh.mt??'-' }
         return
       }
       const subject = student.disciplinas[disciplina.id]

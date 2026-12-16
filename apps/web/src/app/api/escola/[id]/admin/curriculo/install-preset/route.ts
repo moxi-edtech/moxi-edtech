@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { canUsePedagogicalCourseInstallScope } from "@/lib/institutional-access/course-install-release.server";
 import { confirmPedagogicalCourseInstall, officialCoursePresetKey, officialCoursePreviewSchema, pedagogicalCourseInstallSchema } from "@/lib/academico/pedagogical-course-install";
@@ -43,10 +44,10 @@ const bodySchema = z.object({
   options: z
     .object({
       autoPublish: z.boolean().default(false),
-      generateTurmas: z.boolean().default(true),
+      generateTurmas: z.boolean().default(false),
     })
     .optional()
-    .default({ autoPublish: false, generateTurmas: true }),
+    .default({ autoPublish: false, generateTurmas: false }),
 });
 
 function isMissingOrchestratorFunction(err: { message?: string | null; code?: string | null } | null): boolean {
@@ -140,6 +141,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Acesso negado a esta escola.' }, { status: 403 });
     }
 
+    if (!await academicFinanceReleaseReady(supabase)) return academicFinanceReleaseUnavailable();
     const authority=await readInstitutionalAuthority(supabase as any,resolvedEscolaId,user.id);
     if(authority?.membershipRole==="diretor_pedagogico"){
       if(resolvedEscolaId!==requestedEscolaId||!await canUsePedagogicalCourseInstallScope(supabase,authority,resolvedEscolaId))
@@ -159,6 +161,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const { presetKey, ano_letivo_id, customData, advancedConfig, options } = parsed.data;
+    if(options.generateTurmas)return NextResponse.json({ok:false,error:'Instale o curso e escolha as turmas e a capacidade no currículo.',code:'COURSE_GENERATION_REVIEW_REQUIRED'},{status:422});
     const effectiveAnoLetivoId = ano_letivo_id ?? null;
     const { data: anoLetivo, error: anoError } = await (effectiveAnoLetivoId
       ? supabase

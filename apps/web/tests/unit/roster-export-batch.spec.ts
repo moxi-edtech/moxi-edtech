@@ -156,6 +156,7 @@ test("ambas as rotas de lote enviam a ordem ao worker e permitem reprocessar", (
   assert.match(worker, /order: event\.data\.order/);
   assert.match(retry, /order: prefs\.order/);
   assert.match(download, /readNominalBatchKey/);
-  assert.match(download, /download: `Listas de Turmas - \$\{nominalOrderLabel\}\.zip`/);
-  assert.match(download, /createSignedUrl\(job\.zip_path, expiresInSec, downloadOptions\)/);
+  assert.match(download, /`Listas de Turmas - \$\{nominalOrderLabel\}\.zip`/);
+  assert.match(download, /\.download\(job\.zip_path\)\.asStream\(\)/);
+  assert.doesNotMatch(download,/createSignedUrl|NextResponse\.redirect/);
 });

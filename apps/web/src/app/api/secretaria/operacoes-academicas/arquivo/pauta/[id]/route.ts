@@ -74,13 +74,11 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     if (periodError) throw periodError;
     if (!period) return deny("A pauta não pertence ao ano selecionado.", 409);
 
-    const { data: signed, error: signError } = await supabase.storage
-      .from("pautas_oficiais_fechadas")
-      .createSignedUrl(pautaRes.data.pdf_path, 60);
-    if (signError || !signed?.signedUrl) return deny("Documento indisponível para este utilizador.", 403);
-    return NextResponse.redirect(signed.signedUrl, {
-      status: 302, headers: { "Cache-Control": "private, no-store" },
-    });
+    if (!pautaRes.data.pdf_path.startsWith(escolaId+"/")) return deny("Documento indisponível.",403);
+    const downloaded=await supabase.storage.from("pautas_oficiais_fechadas").download(pautaRes.data.pdf_path);
+    if(downloaded.error||!downloaded.data)return deny("Documento indisponível para este utilizador.",403);
+    if(downloaded.data.size>25*1024*1024)return deny("O documento excede o limite de descarga.",413);
+    return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition":'inline; filename="pauta-'+parsed.data.id+'.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}});
   } catch (err) {
     if (err instanceof AcademicYearContextError) return deny(err.message, err.status);
     console.error("[ArquivoPauta] Falha de consulta", err);

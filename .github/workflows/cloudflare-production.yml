@@ -1,6 +1,7 @@
 name: Cloudflare Production
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   push:
     branches: [main]
@@ -9,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: cloudflare-release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'production' }}
-  cancel-in-progress: false
+  # Only obsolete PR validation is cancellable; main deploy stays serialized.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CI: "true"
   NEXT_TELEMETRY_DISABLED: "1"
@@ -20,7 +22,7 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +57,17 @@ jobs:
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
       - run: python3 scripts/ci/check_capacity_envelope.py
       - run: python3 -m unittest discover -s scripts/ci -p 'test_capacity_envelope.py'
+      - name: Draft CI scope policy tests
+        run: python3 -m unittest discover -s scripts/ci -p 'test_draft_ci_scope.py'
+      - name: Full web unit suite before merge (no exclusions)
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        working-directory: apps/web
+        shell: bash
+        run: |
+          mapfile -t suites < <(find tests/unit -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.mjs' -o -name '*.spec.cjs' \) | sort)
+          test "${#suites[@]}" -gt 0
+          node --test --import tsx "${suites[@]}"
+
   build-pr:
     if: github.event_name == 'pull_request'
     needs: validate

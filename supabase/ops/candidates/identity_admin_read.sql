@@ -167,8 +167,9 @@ BEGIN
     OR (m.papel NOT IN ('aluno','encarregado') AND EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=m.id AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp()))))
    AND (access_scope='all' OR m.papel IN ('professor','diretor_pedagogico') OR EXISTS(
     SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=m.id AND a.role_code IN ('teacher','class_director','director_pedagogical')
-     AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND a.valid_from<=statement_timestamp()
-     AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp())))
+     -- Keep former academic functions discoverable for explicit reactivation.
+     -- The academic projection below still excludes administrative functions.
+     ))
   ORDER BY m.id LIMIT 26
  )
  SELECT jsonb_build_object('version',1,'school_id',p_school,'school_name',(SELECT nome FROM public.escolas WHERE id=p_school),'scope',access_scope,'authoritative',false,
@@ -244,7 +245,7 @@ GRANT EXECUTE ON FUNCTION klasse_identity.admin_phone_conflict(uuid,text) TO aut
 -- Recheck global authority in the same database statement as the update.
 CREATE FUNCTION public.klasse_identity_admin_update_profile(
  p_user uuid,p_name text,p_phone text,p_expected_name text,p_expected_phone text
-) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' SET lock_timeout='3s' AS $$
 DECLARE ctx jsonb; changed jsonb;
 BEGIN
  ctx:=public.klasse_identity_admin_profile_context(p_user);
@@ -259,7 +260,11 @@ BEGIN
  IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
    -- Serializes this command's exact contact-identifier checks. Other legacy
    -- phone writers must converge before declaring global alias uniqueness.
-   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0));
+   -- A business conflict is not a serialization failure: affected PostgREST
+   -- versions automatically retry 40001. PT409 returns the conflict once.
+   IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0)) THEN
+     RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409';
+   END IF;
    IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
      RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
    END IF;
@@ -268,8 +273,10 @@ BEGIN
   WHERE p.user_id=p_user AND p.deleted_at IS NULL AND p.nome IS NOT DISTINCT FROM p_expected_name
     AND p.telefone IS NOT DISTINCT FROM p_expected_phone
   RETURNING jsonb_build_object('user_id',p.user_id,'nome',p.nome,'telefone',p.telefone) INTO changed;
- IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001'; END IF;
+ IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409'; END IF;
  RETURN changed;
+EXCEPTION WHEN lock_not_available THEN
+ RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='PT409';
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) TO authenticated;

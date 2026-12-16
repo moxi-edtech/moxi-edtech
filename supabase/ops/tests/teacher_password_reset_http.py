@@ -117,3 +117,58 @@ assert location in (f"/escola/{school}/professor","/escola/synthetic-teacher-res
 assert sql(f"select count(*) from public.teachers where profile_id='{teacher}'")=="1"
 assert sql(f"select count(*) from public.escola_users where user_id='{teacher}' and papel='professor' and escola_id='{school}'")=="1"
 print("PASS admin_secretaria HTTP (secretaria denied): scoped reset, old session revoked, temporary login, compulsory rotation, new login and canonical professor route",flush=True)
+
+# The legacy guardian profile label alone is not proof of an actual guardian identity.
+legacy,legacy_email,legacy_pw=identity(school,"professor")
+sql(f"insert into public.professores(profile_id,escola_id) values('{legacy}','{school}'); update public.profiles set role='encarregado' where user_id='{legacy}'")
+assert sql(f"select public.klasse_teacher_credentials_target_v1('{school}','{legacy}')")=="t"
+code,result,_=app_req(reset_path(school,legacy),operator,"POST")
+assert code==200 and result.get("mustChange") is True,("exclusive legacy teacher reset",code,result.get("code"))
+assert login(legacy_email,legacy_pw)[0] in (400,401,403)
+assert login(legacy_email,result["senha_temp"])[0]==200
+assert sql(f"select role from public.profiles where user_id='{legacy}'")=="encarregado"
+shared,shared_email,shared_pw=identity(school,"professor")
+sql(f"insert into public.professores(profile_id,escola_id) values('{shared}','{school}'); update public.profiles set role='encarregado' where user_id='{shared}'; insert into public.encarregados(email) values('{shared_email}')")
+assert sql(f"select public.klasse_teacher_credentials_target_v1('{school}','{shared}')")=="f"
+code,result,_=app_req(reset_path(school,shared),operator,"POST")
+assert code==409 and result.get("code")=="RESET_TEACHER_SHARED_IDENTITY",("guardian conflict",code,result.get("code"))
+assert login(shared_email,shared_pw)[0]==200
+assert sql("select has_function_privilege('authenticated','public.klasse_teacher_credentials_target_v1(uuid,uuid)','EXECUTE')")=="f"
+assert sql("select has_function_privilege('anon','public.klasse_teacher_credentials_target_v1(uuid,uuid)','EXECUTE')")=="f"
+print("PASS exclusive legacy teacher and guardian conflict; no role rewrite",flush=True)
+
+# Run actual Auth Admin job over HTTP concurrently, with independent operator
+# identities and the same expected email. No production keys or accounts.
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+director,director_email,director_pw=identity(school,"admin_financeiro")
+code,director_session=login(director_email,director_pw)
+assert code==200
+subject,subject_email,subject_pw=identity(school,"professor")
+code,subject_session=login(subject_email,subject_pw)
+assert code==200
+sql(f"update public.profiles set email_auth=email,email_real='distinct-contact@example.invalid' where user_id='{subject}'")
+choices=["teacher-email-"+uuid.uuid4().hex+"@example.invalid" for _ in range(2)]
+barrier=Barrier(2)
+def update_email(args):
+    who,session,target=args
+    barrier.wait(timeout=20)
+    status,body,_=req(app+"/api/jobs/auth-admin","POST",{
+        "action":"updateTeacherEmail",
+        "payload":{"actorId":who,"escolaId":school,"userId":subject,
+                   "email":target,"expectedEmail":subject_email}},
+        {"x-job-token":os.environ["AUTH_ADMIN_JOB_TOKEN"],"Origin":app,"Cookie":cookie(session)})
+    return status,body,target
+with ThreadPoolExecutor(max_workers=2) as pool:
+    results=list(pool.map(update_email,[(actor,operator,choices[0]),(director,director_session,choices[1])]))
+assert sorted(x[0] for x in results)==[200,409],("concurrent email result",[(x[0],x[1].get("error")) for x in results])
+winner=next(x[2] for x in results if x[0]==200)
+loser=next(x for x in results if x[0]==409)
+assert loser[1].get("error")=="EMAIL_STALE",("stale email response",loser[1].get("error"))
+assert sql(f"select count(*) from auth.users u join public.profiles p on p.user_id=u.id where u.id='{subject}' and u.email='{winner}' and p.email=u.email and p.email_auth=u.email and p.email_real='distinct-contact@example.invalid'")=="1"
+assert login(subject_email,subject_pw)[0] in (400,401,403)
+assert login(winner,subject_pw)[0]==200
+assert rpc(subject_session)[1]["session_stale"] is True
+assert sql(f"select count(*) from klasse_auth_security.teacher_email_receipts where user_id='{subject}'")=="1"
+assert sql("select has_function_privilege('authenticated','public.klasse_teacher_email_receipt_v1(uuid,uuid)','EXECUTE')")=="f"
+print("PASS concurrent real HTTP teacher email: one success, one stale, Auth/profile match, distinct contact preserved and old session revoked",flush=True)

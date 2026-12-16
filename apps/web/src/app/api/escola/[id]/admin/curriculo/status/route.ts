@@ -6,7 +6,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
-import { observeCurriculumStatusGuard } from "@/lib/institutional-access/identity-shadow.server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

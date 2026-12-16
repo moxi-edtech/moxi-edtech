@@ -55,7 +55,6 @@ test("sidebar de Operações simplifica o Financeiro sem expor rotas legadas", (
     { href: "/escola/[escolaId]/operacoes/financeiro/conciliacao", label: "Conciliação bancária" },
     { href: "/escola/[escolaId]/operacoes/financeiro/cobrancas", label: "Cobranças" },
     { href: "/escola/[escolaId]/operacoes/financeiro/tabelas-mensalidade", label: "Taxas e propinas" },
-    { href: "/escola/[escolaId]/operacoes/financeiro/fiscal", label: "Fiscal" },
     { href: "/escola/[escolaId]/operacoes/financeiro/relatorios", label: "Relatórios" },
   ]);
   assert.equal(
@@ -262,3 +261,19 @@ test("Comunicações tem entrada unificada e alias SMS no contexto Operações",
   assert.match(readFileSync(resolve(testDir,root+"operacoes/comunicacao/sms/page.tsx"),"utf8"),/admin\/comunicacao\/sms\/page/);
   assert.match(readFileSync(resolve(testDir,root+"operacoes/comunicacao/page.tsx"),"utf8"),/admin\/comunicacao\/page/);
 });
+
+ test("financial portfolio and shared links retain the current portal and academic year",()=>{
+ const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
+ const portfolio=src("app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx");
+ assert.match(portfolio,/router\.push\(buildFinancialWorkspaceHref\(escolaId, path, pathname, anoLetivoId\)\)/);
+ const links=src("components/layout/FinancialPortalLink.tsx");
+ assert.match(links,/targetSchool !== school/);
+ assert.match(links,/buildContextualPortalHref\(school, path!, pathname\)/);
+ assert.match(links,/params\.set\("ano_letivo_id", year\)/);
+ assert.match(src("app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx"),/FinancialPortalLink as Link/);
+ const student=src("app/escola/[id]/(portal)/financeiro/turmas-alunos/page.tsx");
+ assert.match(student,/void openExtrato\(aluno\)/);
+ assert.doesNotMatch(student,/contextualPortalHref\(`\/secretaria\/alunos\//);
+ const finance=sidebarConfig.financeiro!.flatMap(x=>[x,...(x.children??[])]);
+ assert.deepEqual(finance.filter(item=>!item.href.startsWith("/escola/[escolaId]/financeiro")).map(item=>item.href),["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
+ });

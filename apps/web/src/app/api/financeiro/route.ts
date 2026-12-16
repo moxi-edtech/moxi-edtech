@@ -41,9 +41,10 @@ export async function GET(req: NextRequest) {
 
   // 4) Cursos sem tabela de preços por escola/ano
   const cursosPendentes = {
-    total: 0,
+    total: null as number | null,
     totalPorEscola: {} as Record<string, number>,
     porEscolaAno: {} as Record<string, Record<string, number>>,
+    available: false,
   };
 
   if (escolaId) {
@@ -52,6 +53,7 @@ export async function GET(req: NextRequest) {
       const total = items.length;
 
       cursosPendentes.total = total;
+      cursosPendentes.available = true;
       cursosPendentes.totalPorEscola[escolaId] = total;
       cursosPendentes.porEscolaAno[escolaId] = {
         [String(anoLetivo)]: total,

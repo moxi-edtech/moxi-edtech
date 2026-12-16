@@ -13,7 +13,7 @@ test("Pedagógico removes administrative domains and keeps existing academic mod
 });
 test("pedagogical dashboard reads only academic projection before operations query branch",()=>{
  const data=src("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
- const projection=data.slice(data.indexOf('if (mode === "admin")'),data.indexOf("let missingPricingQuery"));
+ const projection=data.slice(data.indexOf('if (mode === "admin")'),data.indexOf("const missingPricingQuery"));
  assert.match(projection,/requireRoleInSchool/);
  assert.match(projection,/klasse_auth_session_live/);
  assert.match(projection,/vw_admin_dashboard_counts/);

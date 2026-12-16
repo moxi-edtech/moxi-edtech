@@ -7,3 +7,9 @@ export function decimal(value: string, min: number, max = Number.MAX_SAFE_INTEGE
   const n = Number(value.replace(",", "."));
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
+
+/** Explicit contextual navigation must never silently select a different year. */
+export function selectPriceSession(sessions: readonly {id:string;status?:string|null}[], requested: string | null | undefined) {
+  if(requested!==null&&requested!==undefined) return sessions.find(s=>s.id===requested)?.id??"";
+  return sessions.find(s=>s.status==="ativa")?.id??sessions[0]?.id??"";
+}

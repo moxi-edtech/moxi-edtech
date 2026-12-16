@@ -16,6 +16,7 @@ import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import type { FamilySuggestion } from "@/lib/aluno/family-suggestions";
+import { financeiroPolicyChanges, policyNeedsConfirmation } from "@/lib/config/financeiroPolicyPreview";
 
 // --- TYPES ---
 type FinanceiroConfig = {
@@ -65,8 +66,13 @@ export default function FinanceiroConfiguracoesPage() {
   const [tab, setTab] = useState<"cobranca" | "descontos" | "atrasos">("cobranca");
   const [familyModal, setFamilyModal] = useState(false);
   const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
+  const [policyConfirmedSignature, setPolicyConfirmedSignature] = useState<string | null>(null);
   const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(config);
   const valid = [config.multa_atraso_percent, config.juros_diarios_percent, config.desconto_familiar_2_filhos, config.desconto_familiar_3_filhos].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
+  const policyChanges = saved ? financeiroPolicyChanges(saved, config) : [];
+  const policySignature = JSON.stringify(policyChanges);
+  const needsPolicyConfirmation = policyNeedsConfirmation(policyChanges);
+  const policyConfirmed = !needsPolicyConfirmation || policyConfirmedSignature === policySignature;
   const [familyGroups, setFamilyGroups] = useState<FamilyGroup[]>([]);
   const [familyStudents, setFamilyStudents] = useState<FamilyStudent[]>([]);
   const [familySuggestions, setFamilySuggestions] = useState<Array<FamilySuggestion & {nome:string}>>([]);
@@ -219,7 +225,7 @@ export default function FinanceiroConfiguracoesPage() {
 
   // --- HANDLERS ---
   const handleSave = async () => {
-    if (!escolaParam || !saved || !dirty || !valid || saving || loadError) return;
+    if (!escolaParam || !saved || !dirty || !valid || saving || loadError || !policyConfirmed) return;
     setSaving(true);
     
     const promise = fetch(`/api/escola/${escolaParam}/admin/configuracoes/financeiro`, {
@@ -277,13 +283,30 @@ export default function FinanceiroConfiguracoesPage() {
       backHref={base}
       onSave={handleSave}
       customSaveLabel={saving ? "A guardar…" : "Guardar política"}
-      saveDisabled={saving || loading || !!loadError || !dirty || !valid}
+      saveDisabled={saving || loading || !!loadError || !dirty || !valid || !policyConfirmed}
     >
       {loading ? (
          <div className="py-12 text-center text-sm text-muted-foreground">Carregando dados financeiros...</div>
       ) : loadError ? (<div role="alert" className="space-y-3"><p className="text-red-600">{loadError}</p><button type="button" onClick={()=>setReload(n=>n+1)} className="rounded-xl border border-border px-4 py-2 text-sm">Tentar novamente</button></div>) : (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{dirty ? "Alterações por guardar" : "Política guardada"}</span><Link className="rounded-xl border border-border px-3 py-2 text-sm font-medium" href={buildContextualPortalHref(escolaParam, "/financeiro/tabelas-mensalidade", pathname)}>Ver propinas e preços</Link></div>
+          {policyChanges.length > 0 && (
+            <div className="rounded-xl border border-border bg-muted p-4 text-sm" aria-live="polite">
+              <p className="font-semibold">O que muda ao guardar</p>
+              <ul className="mt-2 space-y-1">
+                {policyChanges.map((change) => (
+                  <li key={change.field}>{change.label}: {change.before} → {change.after}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">Guardar a política pode recalcular mensalidades elegíveis. Documentos e pagamentos já registados são preservados.</p>
+              {needsPolicyConfirmation && (
+                <label className="mt-3 flex min-h-11 items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={policyConfirmed} onChange={(e) => setPolicyConfirmedSignature(e.target.checked ? policySignature : null)} />
+                  <span>Confirmo esta alteração, mesmo aumentando encargos ou restringindo o acesso de alunos em atraso.</span>
+                </label>
+              )}
+            </div>
+          )}
           <nav aria-label="Política financeira" className="flex flex-wrap gap-2 border-b border-border pb-3">{([{id:"cobranca",label:"Cobrança"},{id:"descontos",label:"Descontos e famílias"},{id:"atrasos",label:"Atrasos e acesso"}] as const).map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>setTab(t.id)} className={tab===t.id?"rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 text-sm font-semibold":"rounded-xl border border-border px-3 py-2 text-sm"}>{t.label}</button>)}</nav>
           {tab==="cobranca" && <>
           
@@ -301,24 +324,10 @@ export default function FinanceiroConfiguracoesPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               
-              {/* Dia de Vencimento */}
-              <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
-                  Dia de Vencimento Padrão
-                </label>
-                <select
-                  value={config.dia_vencimento_padrao}
-                  onChange={(e) => setConfig({ ...config, dia_vencimento_padrao: Number(e.target.value) })}
-                  className="w-full rounded-xl border-border bg-muted text-sm font-medium text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
-                >
-                  {Array.from({length:31},(_,i)=>i+1).map(d => (
-                    <option key={d} value={d}>Dia {d}</option>
-                  ))}
-                </select>
-                <p className="mt-1.5 text-[10px] text-muted-foreground">
-                  Data limite padrão para evitar multas.
-                </p>
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold"><CalendarClock className="h-3.5 w-3.5 text-muted-foreground"/> Vencimento das propinas</p>
+                <Link href={buildContextualPortalHref(escolaParam,"/financeiro/tabelas-mensalidade?tab=cobranca",pathname)} className="inline-flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium">Definir vencimento</Link>
+                <p className="text-xs text-muted-foreground">Comum a toda a escola ou por classe.</p>
               </div>
 
               {/* Multa Fixa */}
@@ -364,7 +373,7 @@ export default function FinanceiroConfiguracoesPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-muted p-4 text-sm"><p className="font-semibold">Resumo da cobrança</p><p className="mt-1">Vencimento: dia {config.dia_vencimento_padrao} · Multa: {config.multa_atraso_percent}% · Juros diários: {config.juros_diarios_percent}%</p><p className="mt-2 text-xs text-muted-foreground">Zero desactiva a respectiva taxa. Os valores específicos continuam na área Propinas e preços.</p></div></>}
+          <div className="rounded-xl border border-border bg-muted p-4 text-sm"><p className="font-semibold">Resumo da cobrança</p><p className="mt-1">Multa: {config.multa_atraso_percent}% · Juros diários: {config.juros_diarios_percent}%</p><p className="mt-2 text-xs text-muted-foreground">Zero desactiva a respectiva taxa. Os valores específicos continuam na área Propinas e preços.</p></div></>}
           {tab==="descontos" && <>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/30 p-6">
             <div className="flex items-start gap-4">

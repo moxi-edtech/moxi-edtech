@@ -1,3 +1,4 @@
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from "next/server"
 import { createHash, randomUUID } from "crypto"
 import { supabaseServer } from "@/lib/supabaseServer"
@@ -10,7 +11,6 @@ import { hasPermission } from "@/lib/permissions"
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions"
 import { invalidateEscolaSlugCache } from "@/lib/tenant/resolveEscolaParam"
 import { supabaseServerRole } from "@/lib/supabaseServerRole"
-import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
 import { ensureCurriculumCourseOffering } from "@/lib/academico/curriculo-operacao"
 import { validPresetCohortPlan } from "@/lib/admission/curricular-cohort"
 import { prepareCanonicalMedCalendar } from "@/lib/academico/prepare-canonical-calendar"
@@ -36,230 +36,29 @@ type FinalizeSummary = {
   next_steps: string[]
 }
 
-function normalizeText(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-}
-
-function isPracticalDiscipline(name: string) {
-  const value = normalizeText(name)
-  return (
-    value.includes("laborat") ||
-    value.includes("oficina") ||
-    value.includes("pratica") ||
-    value.includes("atelier") ||
-    value.includes("ateli")
-  )
-}
-
-function getTurnoIdFromTurma(turno?: string | null) {
-  const rawTurno = String(turno || "").toUpperCase()
-  if (rawTurno === "T") return "tarde"
-  if (rawTurno === "N") return "noite"
-  return "matinal"
-}
-
-function buildDefaultSlots(escolaId: string, turnoId: string) {
-  const timeConfigs = turnoId === 'tarde'
-    ? [
-        { ordem: 1, inicio: '13:00:00', fim: '13:50:00', is_intervalo: false },
-        { ordem: 2, inicio: '13:50:00', fim: '14:40:00', is_intervalo: false },
-        { ordem: 3, inicio: '14:40:00', fim: '15:30:00', is_intervalo: false },
-        { ordem: 4, inicio: '15:30:00', fim: '15:50:00', is_intervalo: true },
-        { ordem: 5, inicio: '15:50:00', fim: '16:40:00', is_intervalo: false },
-        { ordem: 6, inicio: '16:40:00', fim: '17:30:00', is_intervalo: false },
-      ]
-    : turnoId === 'noite'
-      ? [
-          { ordem: 1, inicio: '18:00:00', fim: '18:50:00', is_intervalo: false },
-          { ordem: 2, inicio: '18:50:00', fim: '19:40:00', is_intervalo: false },
-          { ordem: 3, inicio: '19:40:00', fim: '20:30:00', is_intervalo: false },
-          { ordem: 4, inicio: '20:30:00', fim: '20:45:00', is_intervalo: true },
-          { ordem: 5, inicio: '20:45:00', fim: '21:35:00', is_intervalo: false },
-          { ordem: 6, inicio: '21:35:00', fim: '22:25:00', is_intervalo: false },
-        ]
-      : [
-          { ordem: 1, inicio: '07:30:00', fim: '08:20:00', is_intervalo: false },
-          { ordem: 2, inicio: '08:20:00', fim: '09:10:00', is_intervalo: false },
-          { ordem: 3, inicio: '09:10:00', fim: '10:00:00', is_intervalo: false },
-          { ordem: 4, inicio: '10:00:00', fim: '10:20:00', is_intervalo: true },
-          { ordem: 5, inicio: '10:20:00', fim: '11:10:00', is_intervalo: false },
-          { ordem: 6, inicio: '11:10:00', fim: '12:00:00', is_intervalo: false },
-        ]
-
-  const slots: Array<Record<string, unknown>> = []
-  for (let dia = 1; dia <= 5; dia += 1) {
-    for (const cfg of timeConfigs) {
-      slots.push({
-        escola_id: escolaId,
-        turno_id: turnoId,
-        dia_semana: dia,
-        ordem: cfg.ordem,
-        inicio: cfg.inicio,
-        fim: cfg.fim,
-        is_intervalo: cfg.is_intervalo,
-      })
-    }
-  }
-  return slots
-}
-
-async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessionId: string) {
-  let professoresAutoAtribuidos = 0
-  let cargasAutoCorrigidas = 0
+// Academic provisioning does not choose teaching slots, change workloads or publish schedules.
+async function readOperationalBase(supabase: any, escolaId: string, sessionId: string) {
   const horariosPublicadosTurmas: string[] = []
   const horariosPendentesTurmas: string[] = []
-
-  // The legacy matcher searches the teacher's name, not a verified specialty.
-  // Do not create unverified assignments during academic provisioning.
-
-  const { data: turmas, error: turmasErr } = await supabase
-    .from('turmas')
-    .select('id, nome, turno')
-    .eq('escola_id', escolaId).eq('ano_letivo_id', sessionId)
-
-  if (turmasErr) {
-    throw new Error(`Erro ao preparar horários: ${turmasErr.message}`)
+  const pageSize = 200
+  for (let offset = 0; ; offset += pageSize) {
+    const { data: turmas, error } = await supabase.from('turmas')
+      .select('id, nome').eq('escola_id', escolaId).eq('ano_letivo_id', sessionId)
+      .order('id').range(offset, offset + pageSize - 1)
+    if (error || !turmas) throw new Error('Não foi possível verificar os horários existentes.')
+    if (!turmas.length) break
+    const { data: versions, error: versionsError } = await supabase.from('horario_versoes')
+      .select('turma_id').eq('escola_id', escolaId).eq('status', 'publicada')
+      .in('turma_id', turmas.map((t: any) => t.id))
+    if (versionsError || !versions) throw new Error('Não foi possível verificar os horários publicados.')
+    const published = new Set(versions.map((v: any) => v.turma_id))
+    for (const turma of turmas) {
+      const target = published.has(turma.id) ? horariosPublicadosTurmas : horariosPendentesTurmas
+      target.push(String(turma.nome || turma.id))
+    }
+    if (turmas.length < pageSize) break
   }
-
-  for (const turma of turmas || []) {
-    const { data: cargas, error: cargasError } = await supabase.rpc('horario_auto_configurar_cargas', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_strategy: 'preset_then_default',
-      p_overwrite: false,
-    })
-    if (cargasError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    cargasAutoCorrigidas += Array.isArray(cargas) ? cargas.length : 0
-
-    const { data: publishedVer, error: publishedError } = await supabase
-      .from('horario_versoes')
-      .select('id')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id)
-      .eq('status', 'publicada')
-      .limit(1)
-      .maybeSingle()
-
-    if (publishedError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    if (publishedVer?.id) {
-      horariosPublicadosTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: versionId, error: verErr } = await supabase.rpc('ensure_horario_versao', {
-      p_escola_id: escolaId,
-      p_turma_id: turma.id,
-      p_versao_id: undefined,
-      p_status: 'draft',
-    })
-
-    if (verErr || !versionId) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: subjects, error: subjectsError } = await supabase
-      .from('turma_disciplinas')
-      .select('id, curso_matriz_id, professor_id, entra_no_horario, carga_horaria_semanal, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))')
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turma.id)
-
-    if (subjectsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    const activeSubjects = (subjects || []).filter((s: any) => s.entra_no_horario !== false)
-    if (activeSubjects.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const turnoId = getTurnoIdFromTurma(turma.turno)
-    let { data: slots, error: slotsError } = await supabase
-      .from('horario_slots')
-      .select('id, dia_semana, ordem, turno_id, is_intervalo')
-      .eq('escola_id', escolaId)
-      .eq('turno_id', turnoId)
-      .order('dia_semana', { ascending: true })
-      .order('ordem', { ascending: true })
-
-    if (slotsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
-    if (!slots || slots.length === 0) {
-      const { data: insertedSlots, error: insertSlotsErr } = await supabase
-        .from('horario_slots')
-        .insert(buildDefaultSlots(escolaId, turnoId))
-        .select('id, dia_semana, ordem, turno_id, is_intervalo')
-
-      if (insertSlotsErr || !insertedSlots) {
-        horariosPendentesTurmas.push(String(turma.nome || turma.id))
-        continue
-      }
-      slots = insertedSlots
-    }
-
-    const activeSlots = (slots || []).filter((slot: any) => slot.is_intervalo === false)
-    if (activeSlots.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const itemsToInsert: Array<Record<string, unknown>> = buildBaseHorarioAssignments(
-      activeSubjects
-        .map((subject: any) => ({
-          disciplinaId: subject.curso_matriz?.disciplina_id ?? null,
-          professorId: subject.professor_id ?? null,
-          cargaSemanal: Number(
-            subject.carga_horaria_semanal ??
-            subject.curso_matriz?.carga_horaria_semanal ??
-            0,
-          ),
-          requiresDouble: Number(
-            subject.carga_horaria_semanal ??
-            subject.curso_matriz?.carga_horaria_semanal ??
-            0,
-          ) >= 3,
-          isPractical: isPracticalDiscipline(String(subject.curso_matriz?.disciplina?.nome ?? "")),
-        }))
-        .filter((subject) => Boolean(subject.disciplinaId)),
-      activeSlots.map((slot: any) => ({
-        id: slot.id,
-        day: slot.dia_semana,
-        ordem: slot.ordem,
-        isIntervalo: Boolean(slot.is_intervalo),
-      })),
-    ).map((assignment) => ({
-      escola_id: escolaId,
-      turma_id: turma.id,
-      disciplina_id: assignment.disciplinaId,
-      professor_id: assignment.professorId,
-      slot_id: assignment.slotId,
-      versao_id: String(versionId),
-    }))
-
-    if (itemsToInsert.length === 0) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    const { data: published, error: insertErr } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
-      p_escola_id: escolaId, p_turma_id: turma.id, p_versao_id: String(versionId),
-      p_items: itemsToInsert, p_publish: true,
-    })
-
-    if (insertErr || published?.ok !== true || !published?.published_id) {
-      horariosPendentesTurmas.push(String(turma.nome || turma.id))
-      continue
-    }
-
-    horariosPublicadosTurmas.push(String(turma.nome || turma.id))
-  }
-
-  return {
-    professoresAutoAtribuidos,
-    cargasAutoCorrigidas,
-    horariosPublicadosTurmas,
-    horariosPendentesTurmas,
-  }
+  return { professoresAutoAtribuidos: 0, cargasAutoCorrigidas: 0, horariosPublicadosTurmas, horariosPendentesTurmas }
 }
 
 // POST /api/escolas/[id]/onboarding
@@ -295,6 +94,7 @@ export async function POST(
         .select('user_id').eq('escola_id', escolaIdResolved).eq('user_id', user.id).limit(1)
       if (adminLinkError || !explicitAdmin?.length) return NextResponse.json({ ok: false, error: 'Sem permissão para finalizar a configuração.' }, { status: 403 })
     }
+    if (!await academicFinanceReleaseReady(admin)) return academicFinanceReleaseUnavailable();
     const { data: escolaInfo, error: escolaInfoError } = await sserver.from('escolas').select('slug')
       .eq('id', escolaIdResolved).maybeSingle()
     if (escolaInfoError || !escolaInfo) return NextResponse.json({ ok: false, error: 'Escola não encontrada.' }, { status: 404 })
@@ -318,6 +118,26 @@ export async function POST(
       valorMensalidade: z.number().min(0),
     })
 
+    const DueDaySchema = z.number().int().min(1).max(28)
+    const FinanceSchema = z.object({
+      idempotency_key: z.string().trim().min(1).max(128),
+      ano_letivo: z.number().int().min(2020).max(2050),
+      session_id: z.string().uuid(),
+      prices: z.array(PricingRuleSchema).max(1000),
+      due: z.discriminatedUnion('mode', [
+        z.object({ mode: z.literal('common'), common_day: DueDaySchema }).strict(),
+        z.object({ mode: z.literal('specific'), scopes: z.array(z.object({
+          cursoNome: z.string().trim().min(1), classeNome: z.string().trim().min(1),
+          dia_vencimento: DueDaySchema,
+        }).strict()).min(1).max(1000) }).strict(),
+      ]),
+      expected: z.object({
+        common_day: DueDaySchema.nullable(),
+        rules: z.array(z.object({
+          id: z.string().uuid(), updated_at: z.string().datetime({ offset: true }).nullable(),
+        }).strict()).max(50000),
+      }).strict(),
+    }).strict()
     const MatrixRowSchema = z.object({
       nome: z.string().trim().min(1),
       manha: z.number().int().min(0).max(26).optional().default(0),
@@ -345,9 +165,11 @@ export async function POST(
       iban: z.string().optional(),
       valorMatricula: z.number().min(0).optional(),
       valorMensalidade: z.number().min(0).optional(),
-      diaVencimento: z.number().int().min(1).max(31).optional(),
+      diaVencimento: z.number().int().min(1).max(28).optional(),
       anoLetivo: z.number().int().min(2020).max(2050).optional(),
+      capacidadeMaxima: z.number().int().min(1).max(80).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
+      finance: FinanceSchema.optional(),
       matrix: z.array(MatrixRowSchema).optional(),
       curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
       turnos: TurnosSchema.optional(),
@@ -392,8 +214,35 @@ export async function POST(
       staffEmail,
     } = payload;
     if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
+    if(tipo==='academico' && payload.capacidadeMaxima===undefined) return NextResponse.json({ok:false,error:'Confirme a capacidade das novas turmas.'},{status:422});
+    const finance = payload.finance
+    const scopeKey = (course: string, grade: string) => JSON.stringify([course.trim().toLowerCase(), grade.trim().toLowerCase()])
+    const dueByScope = new Map<string, number>()
+    if (tipo === 'academico') {
+      if (!finance || pricingRules !== undefined) return NextResponse.json({ ok: false, code: 'ONBOARDING_FINANCE_CONFIRM_REQUIRED', error: 'Reveja os preços e o vencimento antes de concluir.' }, { status: 422 })
+      if (finance.ano_letivo !== anoLetivo || (sessionId && sessionId !== finance.session_id))
+        return NextResponse.json({ ok: false, error: 'O ano lectivo mudou. Volte ao primeiro passo.' }, { status: 409 })
+      if (new Set(finance.expected.rules.map(r => r.id)).size !== finance.expected.rules.length)
+        return NextResponse.json({ ok: false, error: 'Não foi possível confirmar o preçário. Actualize e reveja.' }, { status: 422 })
+      const keys = new Set(finance.prices.map(p => scopeKey(p.cursoNome, p.classeNome)))
+      if (keys.size !== finance.prices.length)
+        return NextResponse.json({ ok: false, error: 'Reveja os preços repetidos.' }, { status: 422 })
+      if (finance.due.mode === 'specific') {
+        for (const scope of finance.due.scopes) {
+          const key = scopeKey(scope.cursoNome, scope.classeNome)
+          if (!keys.has(key) || dueByScope.has(key))
+            return NextResponse.json({ ok: false, error: 'Reveja os vencimentos por classe e curso.' }, { status: 422 })
+          dueByScope.set(key, scope.dia_vencimento)
+        }
+        if (dueByScope.size !== keys.size)
+          return NextResponse.json({ ok: false, error: 'Confirme o vencimento de todas as regras de preço.' }, { status: 422 })
+      } else if (diaVencimento !== undefined && diaVencimento !== finance.due.common_day) {
+        return NextResponse.json({ ok: false, error: 'Os dias de vencimento não coincidem.' }, { status: 422 })
+      }
+    }
+    const confirmedDueDay = finance?.due.mode === 'common' ? finance.due.common_day : diaVencimento
     const anoParaSetup = anoLetivo || new Date().getFullYear()
-    const normalizedPricingRules = (pricingRules ?? [])
+    const normalizedPricingRules = (finance?.prices ?? pricingRules ?? [])
       .map((rule) => ({
         cursoNome: rule.cursoNome.trim(),
         classeNome: rule.classeNome.trim(),
@@ -502,7 +351,7 @@ export async function POST(
       }
       const stableKey = (operation: string, course: string, params: unknown) =>
         createHash('sha256').update(JSON.stringify([operation, escolaIdResolved, anoParaSetup, course, params])).digest('hex');
-      if (sessionId && sessionId !== anoLetivoRow.id) {
+      if ((sessionId && sessionId !== anoLetivoRow.id) || finance?.session_id !== anoLetivoRow.id) {
         return NextResponse.json({ ok: false, error: 'O ano lectivo mudou. Volte ao primeiro passo.' }, { status: 409 })
       }
       const attemptId = randomUUID()
@@ -524,7 +373,14 @@ export async function POST(
             ? 'A escola já foi configurada. Utilize as configurações da escola para fazer alterações.'
             : 'Não foi possível iniciar a finalização.' }, { status: beginError?.code === '42501' ? 403 : 409 })
       }
-      if (started.completed) return NextResponse.json({ ok: true, nextPath, summary: started.summary, invites: { sent: [], updated: [], failed: [] } })
+      if (started.finance_contract !== 2) {
+        if (!started.completed) await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'release' })
+        return NextResponse.json({ ok: false, code: 'ONBOARDING_FINANCE_UNAVAILABLE', error: 'A configuração financeira está temporariamente indisponível. Tente novamente.' }, { status: 503 })
+      }
+      if (started.completed) {
+        if (started.summary?.finance?.ok !== true) return NextResponse.json({ ok: false, error: 'A escola já foi configurada. Utilize Taxas e propinas para alterações.' }, { status: 409 })
+        return NextResponse.json({ ok: true, nextPath, summary: started.summary, finance: started.summary.finance, invites: { sent: [], updated: [], failed: [] } })
+      }
       releaseAttempt = async () => {
         const { error } = await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'release' })
         if (error) console.error('Onboarding attempt release failed:', error)
@@ -695,9 +551,10 @@ export async function POST(
             p_generation_params: {
               cursoId,
               anoLetivo: anoParaSetup,
+              capacidadeMaxima: payload.capacidadeMaxima,
               turmas: turmasPayload,
             },
-            p_idempotency_key: stableKey('turmas', cursoId, turmasPayload),
+            p_idempotency_key: stableKey('turmas', cursoId, {capacidadeMaxima:payload.capacidadeMaxima,turmas:turmasPayload}),
           },
         )
 
@@ -715,7 +572,7 @@ export async function POST(
         }
       }
 
-      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number}> = []
+      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number; dia_vencimento: number | null}> = []
       if (normalizedPricingRules.length > 0) {
         if (normalizedMatrix.length === 0) {
           throw new Error('Defina a matriz académica antes de gravar preços por curso e classe.')
@@ -748,7 +605,9 @@ export async function POST(
             ano_letivo: anoParaSetup,
             curso_id: cursoId,
             classe_id: classeId,
-            dia_vencimento: diaVencimento || 10,
+            dia_vencimento: finance?.due.mode === 'specific'
+              ? dueByScope.get(scopeKey(rule.cursoNome, rule.classeNome)) ?? null
+              : confirmedDueDay ?? null,
             valor_matricula: rule.valorMatricula,
             valor_mensalidade: rule.valorMensalidade,
             multa_atraso_percentual: 0,
@@ -777,14 +636,14 @@ export async function POST(
         // best effort only
       }
 
-      const operationalBase = await autoPrepareOperationalBase(sserver as any, escolaIdResolved, anoLetivoRow.id)
+      const operationalBase = await readOperationalBase(sserver as any, escolaIdResolved, anoLetivoRow.id)
       nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
       const pendingActions: FinalizePendingAction[] = []
 
       if (operationalBase.horariosPendentesTurmas.length > 0) {
         pendingActions.push({
           title: 'Revisar horários pendentes',
-          detail: `${operationalBase.horariosPendentesTurmas.length} turma(s) ainda precisam de ajuste fino no quadro.`,
+          detail: `${operationalBase.horariosPendentesTurmas.length} turma(s) ainda precisam de configuração ou publicação no quadro.`,
           href: `/escola/${escolaParam}/admin/configuracoes/sistema`,
         })
       }
@@ -831,12 +690,16 @@ export async function POST(
       }
       const { data: committed, error: commitError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', {
         ...finalizeArgs, p_action:'commit', p_plan:[...completionPlan.values()],
-        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:diaVencimento??null,prices:pricingRows},
+        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:confirmedDueDay??null,prices:pricingRows,due:finance?.due,expected:finance?.expected},
         p_summary:finalizeSummary,
       })
-      if (commitError || committed?.ok !== true || committed?.completed !== true) {
+      if (commitError || committed?.ok !== true || committed?.completed !== true || committed?.finance_contract !== 2 || committed?.summary?.finance?.ok !== true) {
         console.error('Onboarding commit failed:', commitError)
         const errors: Record<string,string> = {
+          TUITION_DUE_STALE:'Os preços ou o vencimento mudaram. Actualize e confirme novamente.',
+          TUITION_DUE_CONCURRENT_CHANGE:'Outra alteração financeira está em curso. Tente novamente.',
+          ONBOARDING_GENERAL_DUE_REQUIRED:'Seleccione o vencimento geral da escola.',
+          INVALID_CLASS_PRICE:'Reveja os preços e os vencimentos por classe e curso.',
           PRICING_RECONCILIATION_REQUIRED:'Existem preços gerais duplicados. Reveja os preços antes de finalizar.',
           ONBOARDING_PREFERENCES_MISSING:'Guarde primeiro as regras de avaliação e frequência.',
           ONBOARDING_CALENDAR_MISSING:'Confirme o calendário lectivo antes de finalizar.',
@@ -846,11 +709,13 @@ export async function POST(
           ONBOARDING_YEAR_NOT_ACTIVE:'O ano lectivo mudou. Volte ao primeiro passo.',
           ONBOARDING_ATTEMPT_EXPIRED:'A operação expirou. Tente novamente.',
         }
-        return NextResponse.json({ ok:false,error:errors[commitError?.message??''] || 'Não foi possível concluir a configuração. Tente novamente.' },
-          { status: commitError?.code === '42501' ? 403 : 409 })
+        const message = commitError?.message ?? ''
+        const knownError = Object.prototype.hasOwnProperty.call(errors, message)
+        return NextResponse.json({ ok:false,code:knownError?message:'ONBOARDING_COMMIT_FAILED',error:knownError?errors[message]:'Não foi possível concluir a configuração. Tente novamente.' },
+          { status: commitError?.code === '42501' ? 403 : commitError?.code === '22023' ? 400 : !commitError ? 503 : 409 })
       }
       invalidateEscolaSlugCache(oldSlug)
-      return NextResponse.json({ok:true,nextPath:nextPathResolved,summary:committed.summary,invites:{sent:[],updated:[],failed:[]}})
+      return NextResponse.json({ok:true,nextPath:nextPathResolved,summary:committed.summary,finance:committed.summary.finance,invites:{sent:[],updated:[],failed:[]}})
 
     }
 

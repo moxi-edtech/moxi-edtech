@@ -152,7 +152,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/financeiro/conciliacao", label: "Conciliação bancária" },
         { href: "/escola/[escolaId]/operacoes/financeiro/cobrancas", label: "Cobranças" },
         { href: "/escola/[escolaId]/operacoes/financeiro/tabelas-mensalidade", label: "Taxas e propinas" },
-        { href: "/escola/[escolaId]/operacoes/financeiro/fiscal", label: "Fiscal" },
         { href: "/escola/[escolaId]/operacoes/financeiro/relatorios", label: "Relatórios" },
       ],
     },
@@ -375,7 +374,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/financeiro/relatorios/detalhados", label: "Detalhados" },
       ],
     },
-    { section: "Gestão financeira", href: "/escola/[escolaId]/financeiro/fiscal", label: "Fiscal & Compliance", icon: "BadgeDollarSign" },
     { section: "Gestão escolar", href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },
   ],
   aluno: [

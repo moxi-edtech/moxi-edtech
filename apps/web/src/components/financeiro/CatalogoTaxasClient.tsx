@@ -1,5 +1,7 @@
 "use client";
 
+import { freePriceTransitions, isFreePriceTransition, parseServicePrice as parsePrice } from "@/lib/financeiro/service-price";
+import { saveServicePrice } from "@/lib/financeiro/service-price-client";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useEffect, useState, useMemo } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -37,7 +39,6 @@ const DEFAULT_SERVICO: ServicoItem = {
 
 type CatalogType = "documento" | "servico";
 type FilterPricing = "todos" | "com_preco" | "gratuito";
-const parsePrice=(raw:string|number):number|null=>{const s=String(raw).trim();if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))return null;const n=Number(s.replace(",", "."));return Number.isFinite(n)&&n>=0&&n<=99999999999.99?n:null;};
 
 function formatarKwanza(valor: number): string {
   return new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 2 })
@@ -215,7 +216,15 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
     }
   };
 
-  const handleSavePrice = async (item: ServicoItem, valorOverride?: number) => {
+  const confirmFree = (items: ServicoItem[]) => window.confirm(
+    items.length === 1
+      ? items[0].codigo === "SERV_REMATRICULA"
+        ? "Definir a taxa geral de rematrícula como gratuita (0 Kz) para as classes sem taxa própria?"
+        : `Definir «${items[0].nome}» como gratuito (0 Kz)?`
+      : `Definir ${items.length} preços como gratuitos (0 Kz)?\n${items.map((item) => "• " + item.nome).join("\n")}`,
+  );
+
+  const handleSavePrice = async (item: ServicoItem, valorOverride?: number, freeConfirmed = false) => {
     if (!escolaParam) return;
     const raw = priceDrafts[item.id] ?? "0";
     const valor = parsePrice(valorOverride ?? raw);
@@ -223,18 +232,11 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       error("Preço inválido.");
       return;
     }
+    if (!freeConfirmed && isFreePriceTransition(item.valor_base, valor) && !confirmFree([item])) return;
     setPriceSavingId(item.id);
     try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildServicoPayload(item, { valor_base: valor })),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.ok || !json?.item) {
-        throw new Error(json?.error || "Falha ao guardar preço");
-      }
-      upsertCatalogItem(json.item);
+      const saved = await saveServicePrice(escolaParam, item, valor);
+      upsertCatalogItem(saved);
       success(valor === 0 ? "Serviço marcado como gratuito." : "Preço atualizado com sucesso.");
     } catch (err) {
       error(err instanceof Error ? err.message : "Erro ao guardar preço");
@@ -245,6 +247,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
 
   const handleSaveAllDirtyPrices = async () => {
     if (!escolaParam || dirtyItemIds.length === 0) return;
+    const freeTransitions = freePriceTransitions(catalogItems.filter((item) => dirtyItemIds.includes(item.id)), priceDrafts);
+    if (freeTransitions.length > 0 && !confirmFree(freeTransitions)) return;
     setBatchSaving(true);
     try {
       let savedCount = 0;
@@ -255,16 +259,11 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
         const raw = priceDrafts[id] ?? "0";
         const valor = parsePrice(raw);
         if (valor === null) { failed.push(item.nome); continue; }
-        const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildServicoPayload(item, { valor_base: valor })),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (res.ok && json?.ok && json?.item) {
-          upsertCatalogItem(json.item);
+        try {
+          const saved = await saveServicePrice(escolaParam,item,valor);
+          upsertCatalogItem(saved);
           savedCount++;
-        } else failed.push(item.nome);
+        } catch { failed.push(item.nome); }
       }
       if (failed.length) error(`${savedCount} preço(s) guardado(s). Não guardados: ${failed.join(", ")}.`);
       else success(`${savedCount} preço(s) actualizado(s).`);
@@ -308,6 +307,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       error("Documentos devem usar o prefixo DOC_.");
       return;
     }
+    const previous = catalogItems.find((item) => item.id === catalogForm.id);
+    if (parsePrice(catalogForm.valor_base) === 0 && (!previous || isFreePriceTransition(previous.valor_base, 0)) && !confirmFree([catalogForm])) return;
     setCatalogSaving(true);
     try {
       const res = await fetch(`/api/escola/${escolaParam}/admin/servicos`, {
@@ -372,7 +373,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground font-mono text-[11px]">{item.codigo}</p>
+                {item.codigo==="SERV_REMATRICULA"?<p className="mt-0.5 text-xs text-muted-foreground">Taxa geral da escola: aplica-se às classes sem taxa própria de rematrícula.</p>:<p className="mt-0.5 text-xs text-muted-foreground">{item.codigo}</p>}
                 {item.descricao && (
                   <p className="mt-1 text-xs text-muted-foreground line-clamp-1">{item.descricao}</p>
                 )}
@@ -390,7 +391,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 {inferCatalogType(item.codigo) === "servico" && (
                   <button
                     type="button"
-                    onClick={() => void handleToggleServico(item)}
+                    onClick={() => { if (!item.ativo || window.confirm("Desactivar este serviço? Deixa de estar disponível para novas cobranças.")) void handleToggleServico(item); }}
                     disabled={!!togglingItemId || batchSaving || dirty}
                     className="ml-3 mt-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
                   >
@@ -435,8 +436,9 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 <button
                   type="button"
                   onClick={() => {
+                    if (!window.confirm(item.codigo==="SERV_REMATRICULA"?"Definir a taxa geral de rematrícula como gratuita (0 Kz) para as classes sem taxa própria?":"Definir este preço como gratuito (0 Kz)?")) return;
                     setPriceDrafts((prev) => ({ ...prev, [item.id]: "0" }));
-                    void handleSavePrice(item, 0);
+                    void handleSavePrice(item, 0, true);
                   }}
                   disabled={currentNum === 0 || !!priceSavingId || batchSaving}
                   className="h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground transition-colors"

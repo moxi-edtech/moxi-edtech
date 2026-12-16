@@ -1,7 +1,19 @@
 name: KLASSE IA Clean Chat Browser
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - 'scripts/ci/draft_ci_scope.py'
+      - 'scripts/ci/test_draft_ci_scope.py'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - 'apps/web/package.json'
+      - 'apps/web/visual-harness/vite.config.mjs'
       - 'apps/web/src/components/ai/AiChatWidget.tsx'
       - 'apps/web/scripts/visual/klasse-ai-chat-clean.mjs'
       - 'apps/web/visual-harness/**'
@@ -9,7 +21,25 @@ on:
 permissions:
   contents: read
 jobs:
+  draft-scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/draft_ci_scope.py ai
   responsive-chat-fixtures:
+    needs: draft-scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || needs.draft-scope.result != 'success' || needs.draft-scope.outputs.run != 'false') }}
     name: Responsive chat UI and interaction
     runs-on: ubuntu-24.04
     timeout-minutes: 20

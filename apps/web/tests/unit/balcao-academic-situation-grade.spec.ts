@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { resolveIndividualGradeContract } from "../../src/lib/academico/grade-completeness";
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), "src", path), "utf8");
 
@@ -30,7 +31,11 @@ test("individual grade action is not dependent on RAA pending cases and respects
 test("grade modal selects official assessment type and submits exactly one student", () => {
   const modal = source("components/secretaria/EnrollmentPostActionModal.tsx");
   assert.match(modal, /tipoAvaliacao.*"MAC".*"NPP".*"NPT"/);
-  for (const kind of ["MAC", "NPP", "NPT"]) assert.match(modal, new RegExp('<option value="' + kind + '">'));
+  assert.match(modal, /resolveIndividualGradeContract\(payload,/);
+  assert.match(modal, /activeComponents\.map\(code => <option key=\{code\} value=\{code\}>/);
+  assert.match(modal, /!activeComponents\.includes\(tipoAvaliacao\)/);
+  assert.match(modal, /loadedGradeContract\?\.scope===gradeScope/);
+  assert.doesNotMatch(modal, /<option value="(?:MAC|NPP|NPT)">/);
   assert.match(modal, /tipo_avaliacao: tipoAvaliacao/);
   assert.match(modal, /notas: \[\{ aluno_id: alunoId, valor \}\]/);
   assert.match(modal, /originAnoLetivoId/);
@@ -81,7 +86,7 @@ test("grade receipt confirms exactly what was saved and requires deliberate next
   assert.match(modal, /role="status" aria-live="polite"/);
   assert.match(modal, /Nota registada/);
   assert.match(modal, /Lançar outra avaliação/);
-  assert.match(modal, /disabled=\{loading \|\| periodUnavailable \|\| Boolean\(gradeReceipt\)\}/);
+  assert.match(modal, /disabled=\{loading \|\| periodUnavailable \|\| !activeComponents\.includes\(tipoAvaliacao\) \|\| Boolean\(gradeReceipt\)\}/);
 });
 
 test("locked periods are explained, and official write permissions remain server controlled", () => {
@@ -151,4 +156,20 @@ test("payment read failures and concurrent active orders never start another che
   assert.ok(writer.includes('pedidoError?.code === "23505"'));
   assert.ok(hook.includes('const clearStatusSnapshot = useCallback'));
   assert.ok(hook.includes('clearStatusSnapshot();'));
+});
+
+test("individual grade contract binds the exact pupil, historic enrollment and offering; no retired component fallback",()=>{
+  const scope={alunoId:"a",turmaDisciplinaId:"td",anoLetivoId:"y",historicalMatriculaId:"m"};
+  const row={aluno_id:"a",matricula_id:"m",is_isento:false};
+  const meta={turma_disciplina_id:"td",ano_letivo_id:"y",entrada_numerica_permitida:true,nota_maxima:20,media_modo:"period",componentes_ativos:["MAC","NPT"]};
+  const payload={ok:true,items:[row],meta};
+  assert.deepEqual(resolveIndividualGradeContract(payload,scope)?.components,["MAC","NPT"]);
+  assert.deepEqual(resolveIndividualGradeContract({...payload,meta:{...meta,media_modo:"deferred",componentes_ativos:["MAC"]}},scope)?.components,["MAC"]);
+  assert.deepEqual(resolveIndividualGradeContract({...payload,meta:{...meta,media_modo:"legacy",componentes_ativos:["MAC","NPP","PT"]}},scope)?.components,["MAC","NPP","NPT"]);
+  for(const patch of [{turma_disciplina_id:"other"},{ano_letivo_id:"other"},{componentes_ativos:[]},{componentes_ativos:["MAC","UNKNOWN"]},{entrada_numerica_permitida:false},{media_modo:"unknown"}]){
+    assert.equal(resolveIndividualGradeContract({...payload,meta:{...meta,...patch}},scope),null);
+  }
+  for(const items of [[],[row,row],[{...row,matricula_id:"other"}],[{...row,aluno_id:"other"}],[{...row,is_isento:true}]]){
+    assert.equal(resolveIndividualGradeContract({...payload,items},scope),null);
+  }
 });

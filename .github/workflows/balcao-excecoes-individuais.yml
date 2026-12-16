@@ -1,6 +1,7 @@
 name: Balcao Exceptional Academic and Renewal Permissions
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "supabase/migrations/20271109015000_balcao_rematricula_fora_prazo_individual.sql"
       - "supabase/migrations/20271109020000_rematricula_preserva_origem_legal_fechada.sql"
@@ -19,7 +20,7 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   exceptional-balcao:
     name: Individual historical grade and late reenrollment (PostgreSQL 17)

@@ -19,7 +19,7 @@ function retryStatus(message: string) {
 }
 
 const BodySchema = z.object({
-  action: z.enum(['teachers', 'horarios']),
+  action: z.enum(['horarios']),
   preview: z.boolean().optional(),
   expected_plan: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
@@ -54,23 +54,6 @@ export const POST = withRequestTelemetry<RouteContext>(
 
     const { action } = parsed.data;
     telemetry.setMeta('action', action);
-
-    if (action === 'teachers') {
-      if (parsed.data.preview || parsed.data.expected_plan) return NextResponse.json({ok:false,error:'A preparação de atribuições não está disponível.'},{status:422});
-      const { data, error } = await (supabase as any).rpc('auto_assign_school_teachers_by_specialty', {
-        p_escola_id: escolaId,
-      });
-
-      if (error) {
-        return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-      }
-
-      return NextResponse.json({
-        ok: true,
-        message: `Atribuição concluída. ${data?.assigned_count || 0} professores vinculados automaticamente.`,
-        details: data?.assignments || [],
-      });
-    }
 
     if (action === 'horarios') {
       const prepared = await telemetry.measure('prepare_horarios_rpc', () =>

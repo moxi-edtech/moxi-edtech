@@ -1,5 +1,6 @@
 "use client";
 
+import { setupFindingDisposition } from "./setupContextualResolution";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
 import type { SetupBadges, OperationalReadiness, SetupBlocker } from "@/lib/setupStateContract";
@@ -8,12 +9,15 @@ export { setupProgressFromBadges } from "@/lib/setupStateContract";
 
 export type OperationalBlockerAction =
   | { kind: "link"; label: string; href: string }
-  | { kind: "auto"; label: string; action: "teachers" | "horarios" };
+  | { kind: "auto"; label: string; action: "horarios" };
 
-type SetupStateResponse = {
+export type SetupStateResponse = {
   ok: boolean;
   data?: {
     escola_id?: string;
+    actor_id?: string;
+    ano_letivo_id?: string | null;
+    ano_letivo_ativo?: boolean;
     stage?: string;
     next_action?: { key?: string; label?: string; href?: string };
     blockers?: SetupBlocker[];
@@ -31,85 +35,102 @@ type SetupStateResponse = {
 const inFlight = new Map<string, Promise<SetupStateResponse>>();
 const cache = new Map<string, { expiresAt: number; value: SetupStateResponse }>();
 const SETUP_STATE_TTL_MS = 10_000;
+const MAX_CACHE_ENTRIES = 24;
 const schoolAliases = new Map<string, string>();
 let actorScope: string | null | undefined;
+let actorId: string | null = null;
 let authEpoch = 0;
+let revision = 0;
 const authListeners = new Set<() => void>();
+const stateListeners = new Set<() => void>();
 export const getSetupStateAuthEpoch = () => authEpoch;
+export const getSetupStateAuthScope = () => actorScope;
+export const getSetupStateRevision = () => revision;
 export function subscribeSetupStateAuthEpoch(listener: () => void) {
   authListeners.add(listener);
   return () => { authListeners.delete(listener); };
 }
-/** Driven by the existing AppShell auth listener, not another auth request. */
-export function setSetupStateAuthScope(scope: string | null, force = false) {
-  if (scope === actorScope && !force) return false;
-  const previouslyKnown = actorScope !== undefined;
+export function subscribeSetupStateRevision(listener: () => void) {
+  stateListeners.add(listener);
+  return () => { stateListeners.delete(listener); };
+}
+/** Driven by the existing AppShell auth listener; no extra identity lookup. */
+export function setSetupStateAuthScope(scope: string | null, force = false, verifiedActorId: string | null = null) {
+  if (scope === actorScope && verifiedActorId === actorId && !force) return false;
   actorScope = scope;
+  actorId = verifiedActorId;
+  authEpoch += 1;
   invalidateSetupStateCache();
-  if (previouslyKnown || force) {
-    authEpoch += 1;
-    for (const listener of authListeners) listener();
-  }
+  for (const listener of authListeners) listener();
   return true;
 }
+function cacheKey(school: string, session: string | null) {
+  return JSON.stringify([actorScope ?? null, school, session]);
+}
+function remember(key: string, value: SetupStateResponse, ttl: number) {
+  if (actorScope == null) return; // never retain a pre-authentication response
+  cache.delete(key);
+  cache.set(key, { value, expiresAt: Date.now() + ttl });
+  while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value!);
+}
 
-export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStateResponse> {
-  const requestedKey = String(escolaIdOrSlug ?? "").trim();
-  const key = schoolAliases.get(requestedKey) ?? requestedKey;
-  if (!key) return { ok: false, error: "Missing escola id" };
-
+/** Explicit session identity is never aliased to the active-year default. */
+export async function fetchSetupState(escolaIdOrSlug: string, anoLetivoId: string | null = null): Promise<SetupStateResponse> {
+  const requestedSchool = String(escolaIdOrSlug ?? "").trim();
+  const school = schoolAliases.get(requestedSchool) ?? requestedSchool;
+  const session = anoLetivoId?.trim().toLowerCase() || null;
+  if (!school) return { ok: false, error: "Missing escola id" };
+  if (actorScope === null) return { ok: false, error: "UNAUTHORIZED" };
+  const key = cacheKey(school, session);
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-
   const current = inFlight.get(key);
   if (current) return current;
-
   const requestEpoch = authEpoch;
-  const request: Promise<SetupStateResponse> = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
-    .then(async (res) => {
+  const expectedActor = actorId;
+  const query = session ? "?" + new URLSearchParams({ ano_letivo_id: session }) : "";
+  const request: Promise<SetupStateResponse> = fetch(`/api/escola/${encodeURIComponent(school)}/admin/setup/state${query}`, { cache: "no-store" })
+    .then(async res => {
       const json = (await res.json().catch(() => null)) as SetupStateResponse | null;
       if (requestEpoch !== authEpoch) return { ok: false, error: "UNAUTHORIZED" };
+      if (inFlight.get(key) !== request) return { ok: false, error: "STALE_SCOPE" };
       if (res.status === 401) return { ok: false, error: "UNAUTHORIZED" };
-      if (!res.ok) {
-        const result = { ok: false, error: json?.error ?? "Erro ao carregar setup" } as SetupStateResponse;
-        if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
+      if (!res.ok || !json?.ok || !json.data) {
+        const result: SetupStateResponse = { ok: false, error: json?.error ?? "Erro ao carregar setup" };
+        remember(key, result, 1_000);
         return result;
       }
-      const result = { ok: true, data: json?.data } as SetupStateResponse;
-      if (inFlight.get(key) === request) {
-        cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
-        const canonical = result.data?.escola_id;
-        if (canonical) {
-          schoolAliases.set(requestedKey, canonical);
-          schoolAliases.set(key, canonical);
-          cache.set(canonical, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
-        }
+      const canonical = json.data.escola_id;
+      if (!canonical || ((schoolAliases.has(requestedSchool) || /^[0-9a-f-]{36}$/i.test(school)) && canonical.toLowerCase() !== school.toLowerCase()) ||
+          (expectedActor !== null && json.data.actor_id !== expectedActor) ||
+          (session !== null && json.data.ano_letivo_id !== session)) return { ok: false, error: "STALE_SCOPE" };
+      const result: SetupStateResponse = { ok: true, data: json.data };
+      if (actorScope !== undefined) {
+        schoolAliases.set(requestedSchool, canonical);
+        schoolAliases.set(school, canonical);
+        remember(key, result, SETUP_STATE_TTL_MS);
+        remember(cacheKey(canonical, session), result, SETUP_STATE_TTL_MS);
       }
       return result;
-    })
-    .finally(() => {
-      if (inFlight.get(key) === request) inFlight.delete(key);
-    });
-
+    }).finally(() => { if (inFlight.get(key) === request) inFlight.delete(key); });
   inFlight.set(key, request);
   return request;
 }
 
 export function invalidateSetupStateCache(escolaIdOrSlug?: string) {
-  const key = String(escolaIdOrSlug ?? "").trim();
-  if (!key) {
-    cache.clear();
-    inFlight.clear();
-    schoolAliases.clear();
-    return;
+  const school = String(escolaIdOrSlug ?? "").trim();
+  if (!school) {
+    cache.clear(); inFlight.clear(); schoolAliases.clear();
+  } else {
+    const canonical = schoolAliases.get(school) ?? school;
+    // Remove every annual scope for this school, including alias requests in flight.
+    for (const map of [cache, inFlight]) for (const key of map.keys()) {
+      const [, entrySchool] = JSON.parse(key) as [string | null,string,string | null];
+      if ((schoolAliases.get(entrySchool) ?? entrySchool) === canonical || (map === inFlight && !schoolAliases.has(entrySchool))) map.delete(key);
+    }
   }
-  const canonical = schoolAliases.get(key) ?? key;
-  const keys = new Set([key, canonical]);
-  for (const [alias, id] of schoolAliases) if (id === canonical) keys.add(alias);
-  for (const alias of keys) {
-    cache.delete(alias);
-    inFlight.delete(alias);
-  }
+  revision += 1;
+  for (const listener of stateListeners) listener();
 }
 
 export function getOperationalBlockerAction(
@@ -120,6 +141,10 @@ export function getOperationalBlockerAction(
   if (!blocker || !escolaParam) return null;
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
 
+  const disposition=setupFindingDisposition(blocker.code);
+  if(disposition.mode==="information")return null;
+  if(disposition.mode==="workspace" || disposition.mode==="dependency")return {kind:"link",label:disposition.label,href:portalHref(disposition.path)};
+
   if (blocker.fix_cta?.href) {
     return {
       kind: "link",
@@ -129,36 +154,25 @@ export function getOperationalBlockerAction(
   }
 
   switch (blocker.code) {
-    case "TEAM_ADMIN_MISSING":
-      return { kind: "link", label: "Gerir funcionários", href: portalHref("/admin/funcionarios") };
     case "TEAM_TEACHERS_MISSING":
       return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
     case "TEAM_TEACHER_CONSISTENCY":
     case "TEACHER_ASSIGNMENT_INCONSISTENCY":
-    case "PORTAL_PROFESSOR_BLOCKED":
-      return { kind: "auto", label: "Auto-atribuir professores", action: "teachers" };
+      // Atribuição de professores é sempre manual: nunca gerar atribuições
+      // automaticamente a partir de uma pendência.
+      return { kind: "link", label: "Gerir professores", href: portalHref("/admin/professores") };
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_START_PENDING":
-    case "FINANCE_ZERO_PRICE_REVIEW":
+    case "FINANCE_START_PENDING": return {kind:"link",label:"Configurar início financeiro",href:portalHref("/financeiro/tabelas-mensalidade?pendencia=inicio")};
+    case "FINANCE_ZERO_PRICE_REVIEW": return {kind:"link",label:"Confirmar gratuidade",href:portalHref("/financeiro/tabelas-mensalidade?pendencia=gratuidade")};
+
     case "FINANCE_PRICING_MISSING":
       return { kind: "link", label: "Configurar taxas e propinas", href: portalHref("/financeiro/tabelas-mensalidade") };
     case "FINANCE_IBAN_MISSING":
       return { kind: "link", label: "Configurar dados bancários", href: portalHref("/admin/configuracoes/identidade") };
-    case "FINANCE_CONFIG_MISSING":
-      return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
-    case "PORTAL_ALUNO_DISABLED":
-    case "SCHOOL_STATUS_BLOCKED":
-      return null; // School-wide enablement remains a platform-admin action.
     case "ONBOARDING_NOT_FINISHED":
       return { kind: "link", label: "Concluir configuração", href: portalHref("/admin/configuracoes?setup=wizard") };
-    case "STUDENTS_MISSING":
-      return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
-    case "ACADEMIC_COURSES_MISSING":
-      return { kind: "link", label: "Gerir oferta formativa", href: portalHref("/admin/configuracoes/estrutura") };
-    case "ACADEMIC_ROOMS_REVIEW":
-      return { kind: "link", label: "Conferir turmas e salas", href: portalHref("/admin/turmas") };
     case "ACADEMIC_OFFER_CURRICULUM_MISSING":
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
@@ -173,6 +187,7 @@ export function getOperationalBlockerAction(
     case "PERIODOS_OVERLAP":
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
+    case "ACADEMIC_MED_PROFILE_MISSING":
     case "ACADEMIC_PERIODS_INVALID":
       return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
     case "NO_AVALIACAO_MODEL":
@@ -188,6 +203,6 @@ export function getOperationalBlockerLink(escolaParam: string | null | undefined
   const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
   if (action?.kind === "link") return action;
   if (action?.kind !== "auto") return null;
-  const path = action.action === "teachers" ? "/admin/professores" : blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
-  return { kind: "link" as const, label: action.action === "teachers" ? "Gerir professores" : "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
+  const path = blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
+  return { kind: "link" as const, label: "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
 }

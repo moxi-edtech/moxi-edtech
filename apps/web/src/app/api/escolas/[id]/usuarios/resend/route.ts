@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission } from '@/lib/permissions'
+import { canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { POST as dispatchAuthAdminJob } from '@/app/api/jobs/auth-admin/route'
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       const { data: target, error } = await s.from('escola_users').select('papel')
         .eq('escola_id', access.escolaId).eq('user_id', userId).maybeSingle()
       if (error || !target || (access.papel === 'admin_financeiro' &&
-          !['secretaria', 'professor'].includes(target.papel ?? ''))) return null
+          (!access.directorGeneral || (target.papel !== 'professor' && !canDirectorGeneralManageRole(target.papel))))) return null
       return access
     }
     const access = await authorize()
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .select('email,email_auth,email_real,deleted_at,role,global_role')
       .eq('user_id', userId).maybeSingle()
     if (profileError || !profile || profile.deleted_at)
-      return fail(409, 'PROFILE_UNCONFIRMED', 'Não foi possível confirmar a identidade.')
+      return fail(409, 'PROFILE_UNCONFIRMED', 'Não foi possível confirmar a conta.')
     if (['super_admin','global_admin'].some(role => role === profile.role || role === profile.global_role))
       return fail(403, 'TARGET_DENIED', 'Sem permissão para este utilizador.')
 

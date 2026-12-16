@@ -115,12 +115,6 @@ while read -r commit; do
     elif [[ "$path" == ".github/workflows/audit-grade-reopening-security.yml" ]]; then
       # Exact disposable loopback Postgres fixture already published on main.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
-    elif [[ "$path" == ".github/workflows/financeiro-reaplicar-preco.yml" ]]; then
-      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/financeiro_repreco_test[[:space:]]*$'
-    elif [[ "$path" == "apps/web/tests/unit/council-minutes.spec.ts" ]]; then
-      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(route,/\\\.from\\\(\|service_role\|console\\\.log/\);[[:space:]]*$'
-    elif [[ "$path" == "apps/web/tests/unit/setup-teacher-proposals.spec.ts" ]]; then
-      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(preview,/service_role\|\\\.insert\\\(\|\\\.update\\\(/\);[[:space:]]*$'
     elif [[ "$path" == "scripts/check-no-secrets.test.mjs" ]]; then
       # Exact two synthetic SQL strings used by the positive/negative scanner tests.
       fixture_allowlist="^[0-9]+:const (curricularAcl = 'REVOKE ALL ON TABLE internal\.pedagogical_curricular_execution_context|installAcl = 'REVOKE ALL ON klasse_private\.pedagogical_course_install_context) FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;';$"
@@ -131,6 +125,12 @@ while read -r commit; do
     elif [[ "$path" == "supabase/ops/candidates/pedagogical_curricular_execution_reconciliation.sql" || "$path" == "supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql" ]]; then
       # Exact reviewed ACL revocation, not a credential. No other line or path exempt.
       fixture_allowlist='^[0-9]+:REVOKE ALL ON TABLE internal\.pedagogical_curricular_execution_context FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;$'
+    elif [[ "$path" == ".github/workflows/financeiro-reaplicar-preco.yml" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/financeiro_repreco_test[[:space:]]*$'
+    elif [[ "$path" == "apps/web/tests/unit/council-minutes.spec.ts" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(route,/\\\.from\\\(\|service_role\|console\\\.log/\);[[:space:]]*$'
+    elif [[ "$path" == "apps/web/tests/unit/setup-teacher-proposals.spec.ts" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(preview,/service_role\|\\\.insert\\\(\|\\\.update\\\(/\);[[:space:]]*$'
     fi
     if git show "${commit}:${path}" | LC_ALL=C grep -nE "$SECRET_REGEX" | LC_ALL=C grep -Ev "$ALLOWLIST_REGEX" | LC_ALL=C grep -Ev "$fixture_allowlist" >"$tmpdir/current.txt"; then
       while read -r line; do

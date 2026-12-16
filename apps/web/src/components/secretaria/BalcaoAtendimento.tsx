@@ -20,7 +20,9 @@ import {
   RefreshCw,
   FileText,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -1369,6 +1371,10 @@ function Catalogo({
   onRematricula: () => void;
   onRegularize: () => void;
 }) {
+  const assistHost=useOperationalResolution();
+  const pathname=usePathname();
+  const schoolParam=getEscolaParamFromPath(pathname);
+  const destinationPricesHref=assistHost?.available&&schoolParam&&rematriculaContextYear?.id?buildContextualPortalHref(schoolParam,"/financeiro/tabelas-mensalidade?"+new URLSearchParams({view:"precos",ano_letivo_id:rematriculaContextYear.id}).toString(),pathname):null;
   const atrasadas = useMemo(
     () => mensalidades
       .filter((m) => m.atrasada)
@@ -1498,9 +1504,12 @@ function Catalogo({
             ) : null}
 
             {rematriculaState === "PRICE_NOT_CONFIGURED" ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <p className="text-sm font-bold text-amber-950">Taxa por configurar</p>
-                <p className="mt-1 text-xs text-amber-800">Defina o valor para a classe de destino.</p>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <p className="text-sm leading-relaxed text-foreground">Reparei que ainda falta uma taxa de rematrícula válida para esta classe{rematriculaContextYear ? ` no ano ${rematriculaContextYear.label}` : ""}. Isso impede a confirmação da rematrícula.{!destinationPricesHref && " Peça ao responsável financeiro para configurar o valor."}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {destinationPricesHref&&<Link href={destinationPricesHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900">Configurar preço (nova aba)</Link>}
+                  <button type="button" onClick={()=>void onRefreshRematricula()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground"><RefreshCw size={16}/> Verificar preço</button>
+                </div>
               </div>
             ) : null}
 

@@ -22,6 +22,7 @@ on:
       - 'supabase/ops/candidates/identity_admin_read_indexes.sql'
       - 'supabase/ops/candidates/identity_polo_scope_indexes.sql'
       - 'supabase/ops/tests/identity_admin_read.sql'
+      - 'supabase/ops/tests/identity_admin_profile_concurrency.py'
       - 'apps/web/src/lib/institutional-access/identity-admin*'
       - 'apps/web/src/lib/institutional-access/super-admin-profile.ts'
       - 'apps/web/tests/unit/super-admin-profile.spec.ts'
@@ -38,6 +39,11 @@ on:
       - 'supabase/ops/tests/identity_installer.sql'
       - 'supabase/ops/tests/identity_legacy_revocation.sql'
       - 'supabase/ops/candidates/identity_legacy_revocation.sql'
+      - 'supabase/ops/candidates/identity_legacy_role_revocation.sql'
+      - 'supabase/ops/candidates/identity_teaching_policy_cutover.sql'
+      - 'supabase/ops/candidates/identity_role_controls.sql'
+      - 'supabase/ops/candidates/identity_teaching_rpc_cutover.sql'
+      - 'supabase/ops/tests/identity_legacy_role_revocation.sql'
       - 'apps/web/src/lib/auth-admin-job.ts'
       - 'apps/web/src/lib/auth-admin-transport.ts'
       - 'apps/web/tests/unit/auth-admin-transport.spec.ts'
@@ -89,8 +95,12 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
+          python3 supabase/ops/tests/identity_admin_profile_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_assignment_batch.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_assignment_batch.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_legacy_role_revocation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_role_controls.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_legacy_role_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope.sql

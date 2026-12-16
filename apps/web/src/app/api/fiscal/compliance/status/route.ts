@@ -41,7 +41,7 @@ async function resolveEmpresaContext({
   escolaId: string | null;
 }): Promise<EmpresaContext> {
   if (escolaId) {
-    const { data: binding } = await supabase
+    const { data: binding,error:bindingError } = await supabase
       .from("fiscal_escola_bindings")
       .select("empresa_id, is_primary, effective_from")
       .eq("escola_id", escolaId)
@@ -51,12 +51,13 @@ async function resolveEmpresaContext({
       .limit(1)
       .maybeSingle();
 
+    if(bindingError)throw new Error("Não foi possível consultar o vínculo fiscal.");
     if (binding?.empresa_id) {
       return { empresaId: binding.empresa_id, source: "binding" };
     }
   }
 
-  const { data: membership } = await supabase
+  const { data: membership,error:membershipError } = await supabase
     .from("fiscal_empresa_users")
     .select("empresa_id, created_at")
     .eq("user_id", userId)
@@ -64,6 +65,7 @@ async function resolveEmpresaContext({
     .limit(1)
     .maybeSingle();
 
+  if(membershipError)throw new Error("Não foi possível consultar a associação fiscal.");
   if (membership?.empresa_id) {
     return { empresaId: membership.empresa_id, source: "membership" };
   }
@@ -176,6 +178,10 @@ export async function GET(req: Request) {
         .is("descontinuada_em", null),
     ]);
 
+    const metricsReads=[docsTotalRes,docsEmitidosRes,saftTotalRes,saftFailedRes,chavesAtivasRes,seriesAtivasRes];
+    if(empresaRes.error||!empresaRes.data||metricsReads.some(r=>r.error||r.count===null)) {
+      return jsonError(503,"FISCAL_METRICS_UNAVAILABLE","Não foi possível confirmar todos os indicadores fiscais.",{request_id:requestId});
+    }
     return NextResponse.json({
       ok: true,
       data: {
@@ -183,7 +189,7 @@ export async function GET(req: Request) {
         escola_id: escolaId,
         empresa_id: empresaId,
         source: ctx.source,
-        empresa: empresaRes.data ?? null,
+        empresa: empresaRes.data,
         metrics: {
           documentos_total: docsTotalRes.count ?? 0,
           documentos_emitidos: docsEmitidosRes.count ?? 0,

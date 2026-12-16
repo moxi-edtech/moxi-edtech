@@ -26,7 +26,8 @@ test("reprint reuses published item, exact school/period/path and no writer", ()
   assert.match(print, /\.eq\("escola_id", escolaId\)/);
   assert.match(print, /\.eq\("periodo_letivo_id", job.periodo_letivo_id\)/);
   assert.match(print, /\.eq\("pdf_path", item.pdf_path\)/);
-  assert.match(print, /createSignedUrl\(official.pdf_path, 60 \* 5\)/);
+  assert.match(print, /\.download\(official\.pdf_path\)\.asStream\(\)/);
+  assert.doesNotMatch(print, /createSignedUrl|NextResponse\.redirect/);
   assert.doesNotMatch(print, /\.insert\(|\.update\(|\.rpc\(|\.upload\(/);
   const ui = readFileSync(new URL("../../src/components/secretaria/DocumentosOficiaisBatchClient.tsx", import.meta.url), "utf8");
   assert.match(ui, /Imprimir pautas/);

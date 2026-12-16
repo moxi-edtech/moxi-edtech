@@ -5,11 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, Wallet, TrendingUp, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence, Variants } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import KpiSection      from "./KpiSection";
 import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
-import AcademicSection from "./AcademicSection";
 import PostWizardChecklist from "./PostWizardChecklist";
 import { OperationsDashboardHeading, OperationsDashboardOverview, OperationsDashboardAcademicSections } from "./OperationsDashboardSections";
 import AcademicDashboardMetrics, { type AcademicCounts } from "./AcademicDashboardMetrics";
@@ -20,11 +19,10 @@ import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub
 import { EstadoVitalBanner } from "./EstadoVitalBanner";
 import RadarFinanceiroCard from "./RadarFinanceiroCard";
 import SecaoLabel from "@/components/shared/SecaoLabel";
-import { RadarOperacional, type OperationalAlert } from "@/components/feedback/FeedbackSystem";
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
-import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
+import { buildPortalHref, buildContextualPortalHref } from "@/lib/navigation";
+import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
 import type {
@@ -57,7 +55,8 @@ type Props = {
   operationalSnapshot?: OperationalSnapshot;
   curriculoPendencias?: CurriculoPendencias;
   setupStatus:          SetupStatus;
-  missingPricingCount?: number;
+  missingPricingCount?: number | null;
+  feeConfiguration?: OperationalFeeConfiguration | null;
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
@@ -215,7 +214,8 @@ export default function EscolaAdminDashboardContent({
   operationalSnapshot,
   curriculoPendencias,
   setupStatus,
-  missingPricingCount = 0,
+  missingPricingCount = null,
+  feeConfiguration = null,
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
@@ -227,9 +227,9 @@ export default function EscolaAdminDashboardContent({
 }: Props) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
+  const pathname=usePathname();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
-  const [pricingModalOpen, setPricingModalOpen] = useState(false);
   const [revenueDetailsOpen, setRevenueDetailsOpen] = useState(false);
 
   useEffect(() => {
@@ -245,19 +245,6 @@ export default function EscolaAdminDashboardContent({
     setIsRefreshing(true);
     router.refresh();
     setTimeout(() => setIsRefreshing(false), 800);
-  };
-
-  const handleRadarAction = (alert: OperationalAlert) => {
-    if (alert.id === "precos-pendentes") {
-      setPricingModalOpen(true);
-      return;
-    }
-    if (alert.link) router.push(alert.link);
-  };
-
-  const closePricingModal = () => {
-    setPricingModalOpen(false);
-    router.refresh();
   };
 
   const { escolaSlug } = useEscolaId();
@@ -309,30 +296,10 @@ export default function EscolaAdminDashboardContent({
     return () => clearTimeout(timer);
   }, [percentualReceitaBar]);
 
-  const radarAlerts: OperationalAlert[] = [];
-  if (typeof pendingTurmasCount === "number" && pendingTurmasCount > 0) {
-    radarAlerts.push({
-      id: "turmas-pendentes",
-      severity: pendingTurmasCount >= 5 ? "critical" : "warning",
-      categoria: "academico",
-      titulo: `${pendingTurmasCount} turma${pendingTurmasCount > 1 ? "s" : ""} pendente${pendingTurmasCount > 1 ? "s" : ""} de validação`,
-      descricao: "Revise turmas para liberar matrículas e financeiro.",
-      count: pendingTurmasCount,
-      link: buildPortalHref(escolaParam, `/${portalBase}/turmas?status=pendente`),
-      link_label: "Ver turmas",
-    });
-  }
-  if (missingPricingCount > 0) {
-    radarAlerts.push({
-      id: "precos-pendentes",
-      severity: "warning",
-      categoria: "financeiro",
-      titulo: `${missingPricingCount} turma${missingPricingCount > 1 ? "s" : ""} sem preço completo`,
-      descricao: "Defina matrícula e mensalidade aqui, sem sair do radar.",
-      link: buildPortalHref(escolaParam, `/${portalBase}/configuracoes/mensalidades`),
-      link_label: "Configurar preços",
-    });
-  }
+  // The canonical Assist/Estado da escola owns the actual findings. Only a
+  // discreet entry point remains when there is something to check.
+  const assistReview=(pendingTurmasCount??0)>0||missingPricingCount===null||missingPricingCount>0||feeConfigurationReviews(feeConfiguration).length>0;
+  const assistHref=buildContextualPortalHref(escolaParam,"/admin/configuracoes/sistema"+(academicYearId?"?ano_letivo_id="+encodeURIComponent(academicYearId):""),pathname);
 
   const kpiSection = (
     <motion.div variants={itemVariants}>
@@ -454,7 +421,7 @@ export default function EscolaAdminDashboardContent({
       initial="hidden"
       animate="visible"
       variants={containerVariants}
-      className={isOperacoes ? "operations-dashboard-flow min-w-0 pb-10" : "min-w-0 space-y-5 pb-8 min-[1700px]:space-y-8 min-[1700px]:pb-12"} style={isOperacoes ? { containerType: "inline-size" } : undefined}
+      className={isOperacoes ? "operations-dashboard-flow w-full min-w-0 max-w-full pb-10" : "min-w-0 space-y-5 pb-8 min-[1700px]:space-y-8 min-[1700px]:pb-12"} style={isOperacoes ? { containerType: "inline-size" } : undefined}
     >
 
       {/* ── 1. HEADER ────────────────────────────────────────────────────────── */}
@@ -490,27 +457,14 @@ export default function EscolaAdminDashboardContent({
 
       {/* Na secretaria, contexto e pendências formam uma única região de leitura.
           Não alteramos os componentes, os links ou o modo Administração. */}
-      <div className={isOperacoes ? "space-y-4 empty:hidden" : "contents"}>
+      <div className={isOperacoes ? "min-w-0 space-y-4 empty:hidden" : "contents"}>
         {estadoVital && (
           <motion.div variants={itemVariants} className="min-w-0">
             <EstadoVitalBanner estado={estadoVital} compact={isOperacoes} calendarHref={isOperacoes ? buildPortalHref(escolaParam, "/operacoes/calendario") : undefined} />
           </motion.div>
         )}
-        {(!isOperacoes || radarAlerts.length > 0) && <motion.div variants={itemVariants} className="min-w-0">
-          <RadarOperacional
-            alerts={radarAlerts}
-            role={isOperacoes ? "secretaria" : "admin"}
-            variant={isOperacoes ? "compact" : "default"}
-            onAction={handleRadarAction}
-          />
-        </motion.div>}
+        {assistReview&&<div className="flex min-w-0 flex-wrap justify-end"><Link href={assistHref} className="inline-flex min-w-0 max-w-full min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 rounded-xl"><span className="min-w-0 break-words">Assist · Ver pendências</span> <ArrowRight size={16} className="shrink-0"/></Link></div>}
       </div>
-
-      <PricingConfigurationModal
-        open={pricingModalOpen}
-        escolaId={escolaParam}
-        onClose={closePricingModal}
-      />
 
       {/* Foco da operação e Fila operacional vivem agora no OperacoesPainelHub,
           abertos por modal — mantêm-se acessíveis sem pesar na página. */}
@@ -678,8 +632,8 @@ export default function EscolaAdminDashboardContent({
       </motion.div>}
 
       {/* ── 8. BOTTOM GRID (gestão) ──────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 min-[1280px]:grid-cols-3 min-[1280px]:items-start min-[1700px]:gap-8">
-        <div className="space-y-5 min-[1280px]:col-span-2 min-[1700px]:space-y-8">
+      <div className="grid min-w-0 grid-cols-1 gap-5 min-[1280px]:grid-cols-3 min-[1280px]:items-start min-[1700px]:gap-8">
+        <div className="min-w-0 space-y-5 min-[1280px]:col-span-2 min-[1700px]:space-y-8">
           {!isOperacoes && <motion.div variants={itemVariants}>
             <QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />
           </motion.div>}
@@ -687,7 +641,7 @@ export default function EscolaAdminDashboardContent({
             <NoticesSection escolaId={escolaId} notices={notices} portalBase={portalBase} />
           </motion.div>
         </div>
-        <div className="space-y-5 min-[1700px]:space-y-8">
+        <div className="min-w-0 space-y-5 min-[1700px]:space-y-8">
           <motion.div variants={itemVariants}>
             <PostWizardChecklist
               setupStatus={setupStatus}
