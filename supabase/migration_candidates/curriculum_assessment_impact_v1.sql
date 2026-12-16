@@ -1512,23 +1512,38 @@ BEGIN
       AND (NOT v_dp OR cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo))
     GROUP BY td.turma_id,cm.disciplina_id HAVING count(*)>1
   ) THEN RAISE EXCEPTION 'ASSESSMENT_OFFERING_AMBIGUOUS' USING ERRCODE='23514'; END IF;
-  WITH base AS (
+  WITH cohorts AS MATERIALIZED (
+    SELECT t.id,t.escola_id,t.curso_id,t.classe_id,t.ano_letivo_id,t.ano_letivo,t.session_id
+    FROM public.turmas t
+    WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+      AND (p_turma_ids IS NULL OR t.id=ANY(p_turma_ids))
+      AND (NOT v_dp OR cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo))
+  ), offers AS MATERIALIZED (
+    SELECT td.* FROM public.turma_disciplinas td JOIN cohorts t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+    WHERE td.escola_id=v_school
+  ), base AS MATERIALIZED (
     SELECT td.id AS turma_disciplina_id,td.avaliacao_modelo_snapshot,y.ano,unnest(coalesce(td.periodos_ativos,ARRAY[1,2,3])) AS trimestre,
       internal.curriculum_assessment_scale_v1(td.avaliacao_modelo_snapshot,cl.numero) AS nota_max
-    FROM public.turma_disciplinas td
-    JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
+    FROM offers td
+    JOIN cohorts t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
     JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
     LEFT JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id
     JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
       AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.curso_id=t.curso_id
       AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id) AND cc.ano_letivo_id=y.id AND cc.status='published'
-    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND td.escola_id=v_school AND t.curso_id=p_curso_id AND y.id=p_ano_letivo_id
+    WHERE td.escola_id=v_school AND t.curso_id=p_curso_id AND y.id=p_ano_letivo_id
       AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
       AND (p_turma_ids IS NULL OR t.id=ANY(p_turma_ids))
       AND (NOT v_dp OR cc_security.allowed_turma(t.escola_id,t.id,t.ano_letivo))
       AND CASE WHEN td.avaliacao_modelo_snapshot IS NOT NULL THEN td.avaliacao_modelo_snapshot->>'tipo'='trimestral'
         ELSE internal.raa_offering_assessment_type_v1(v_school,cm.id)='trimestral' END
+  ), existing AS MATERIALIZED (
+    SELECT a.turma_disciplina_id,a.ano_letivo,a.trimestre,a.tipo FROM public.avaliacoes a
+    JOIN offers td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
+    WHERE a.escola_id=v_school
   ), periodos AS (
     SELECT id,numero FROM public.periodos_letivos WHERE escola_id=v_school AND ano_letivo_id=p_ano_letivo_id AND tipo='TRIMESTRE'
   )
@@ -1541,7 +1556,7 @@ BEGIN
     SELECT x.tipo FROM internal.raa_quarterly_instrument_codes_v1(base.avaliacao_modelo_snapshot) AS x(tipo)
     WHERE NOT coalesce(base.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods',false)
   ) k
-  WHERE NOT EXISTS(SELECT 1 FROM public.avaliacoes existing WHERE existing.escola_id=v_school AND existing.turma_disciplina_id=base.turma_disciplina_id AND existing.ano_letivo=base.ano AND existing.trimestre=base.trimestre AND existing.tipo=k.tipo)
+  WHERE NOT EXISTS(SELECT 1 FROM existing WHERE existing.turma_disciplina_id=base.turma_disciplina_id AND existing.ano_letivo=base.ano AND existing.trimestre=base.trimestre AND existing.tipo=k.tipo)
   ON CONFLICT(escola_id,turma_disciplina_id,ano_letivo,trimestre,tipo) DO NOTHING;
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   RETURN v_rows;
