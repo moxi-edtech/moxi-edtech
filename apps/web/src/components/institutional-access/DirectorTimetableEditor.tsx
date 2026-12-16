@@ -19,8 +19,8 @@ import {useConfirm} from "@/components/feedback/FeedbackSystem";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 
 const days:Record<number,string>={1:"Segunda-feira",2:"Terça-feira",3:"Quarta-feira",4:"Quinta-feira",5:"Sexta-feira",6:"Sábado",7:"Domingo"};
-const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
-const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50";
+const field="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border min-h-11 px-3 py-2 text-sm font-medium disabled:opacity-50";
 
 export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,onResolveCurriculum,curriculumScope,initialOpen=false}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string};initialOpen?:boolean}){
  const [open,setOpen]=useState(initialOpen);
@@ -232,6 +232,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        {board&&snapshot.slots.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null}))}
          existingAssignments={items} salas={snapshot.rooms} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
+         onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
          onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}/></div>}
        {items.length>0&&<details className="rounded-xl border border-border p-3 text-sm">
          <summary className="cursor-pointer font-medium">Salas por tempo lectivo</summary>

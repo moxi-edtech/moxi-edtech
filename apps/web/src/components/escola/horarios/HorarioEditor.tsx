@@ -1589,6 +1589,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             onSalvar={handleSalvar}
             grid={grid}
             onGridChange={editGrid}
+            onUndo={undoGrid} onRedo={redoGrid} canUndo={undoStack.length>0} canRedo={redoStack.length>0}
             slotLookup={slotLookup}
             existingAssignments={existingAssignments}
             conflictSlots={conflictSlots}
@@ -1612,7 +1613,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
         {turmaId && !inlineContext && (
           <details id="horario-curriculum-references" className="mt-4 rounded-xl border border-border bg-card p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-foreground">Referências curriculares{(missingLoadCount > 0 || excessoCarga > 0 || disciplinasPendentes.length > 0 || hasCurriculoDraft) && <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">A rever</span>}</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-foreground">Referências curriculares{(missingLoadCount > 0 || excessoCarga > 0 || disciplinasPendentes.length > 0 || hasCurriculoDraft) && <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">A rever</span>}</summary>
             {autoDraftDirty && <p className="mt-2 text-sm text-muted-foreground">Guarde o rascunho antes de efectuar alterações ao currículo.</p>}
             <fieldset disabled={autoDraftDirty || saving || publishing || validating || autoScheduling}>
             <ul className="mt-3 space-y-3">
@@ -1638,7 +1639,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                   <button
                     type="button"
                     onClick={() => setCurriculoModalOpen(true)}
-                    className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                    className="rounded-lg bg-rose-600 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-white hover:bg-rose-700"
                   >
                     Corrigir carga no currículo
                   </button>
@@ -1647,7 +1648,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                       type="button"
                       onClick={handleRevertAllToStandard}
                       disabled={revertingAll}
-                      className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-all disabled:opacity-50"
+                      className="rounded-lg bg-emerald-600 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700 transition-all disabled:opacity-50"
                     >
                       {revertingAll ? "Corrigindo..." : "Corrigir cargas automaticamente (Padrão MED)"}
                     </button>
@@ -1657,7 +1658,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                         type="button"
                         onClick={handleAutoAdjustSlots}
                         disabled={adjustingSlots || !canCompressSameTurn}
-                        className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 transition-all disabled:opacity-50"
+                        className="rounded-lg bg-amber-600 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-white hover:bg-amber-700 transition-all disabled:opacity-50"
                       >
                         {adjustingSlots ? "Ajustando..." : `Comprimir no mesmo turno (${targetSlotsPerDay}/dia)`}
                       </button>
@@ -1667,7 +1668,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               )}
             </div>
             {allCurriculoAtMed && (
-              <div className="mt-3 space-y-1 text-[11px] text-rose-700">
+              <div className="mt-3 space-y-1 text-xs text-rose-700">
                 <p>
                   Meta de compressão deste turno: até {maxSlotsPerDayForTurno} tempos/dia.
                   {canCompressSameTurn ? ` O quadro pode subir de ${temposAulaCount} para ${targetSlotsPerDay} tempos/dia.` : " O turno já está nesse limite."}
@@ -1731,7 +1732,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                 type="button"
                 onClick={() => handleAutoConfigurar({ rerunAutoComplete: true })}
                 disabled={autoConfiguring}
-                className="rounded-lg bg-amber px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                className="rounded-lg bg-amber inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
               >
                 {autoConfiguring ? "Ajustando..." : "Configurar referências e sugerir distribuição"}
               </button>
@@ -1757,7 +1758,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                         onClick={() =>
                           applySuggestedLoad(disc.id, disc.suggestedHours, { rerunAutoComplete: true })
                         }
-                        className="rounded-lg border border-amber-300 bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900"
+                        className="rounded-lg border border-amber-300 bg-amber-100 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-amber-900"
                       >
                         Usar MED {disc.suggestedHours}h e redistribuir
                       </button>
@@ -1765,7 +1766,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                     <button
                       type="button"
                       onClick={() => openCurriculoForDisciplina(disc.id)}
-                      className="rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-foreground"
+                      className="rounded-lg border border-border bg-card inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-foreground"
                     >
                       Editar
                     </button>

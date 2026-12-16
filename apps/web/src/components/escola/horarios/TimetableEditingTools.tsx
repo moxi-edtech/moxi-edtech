@@ -16,7 +16,7 @@ export function TimetableSummary({filled,total,version,status,offline=false,chil
 }
 export function TimetableMoreOptions({children}:{children:ReactNode}){
  return <details className="group min-w-0 border-b border-border">
-   <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-1 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden"><span>Ferramentas</span><ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
+   <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden"><span>Ferramentas</span><ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
    <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">{children}</div>
  </details>;
 }

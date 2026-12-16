@@ -358,3 +358,43 @@ test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agru
   assert.doesNotMatch(editor,/PDF da versão publicada\./);
   assert.match(tools,/title:"PDF da versão publicada"/);
 });
+
+test("horários N2: montagem por clique, teclado, conflito com acções e um só editor de tempos",()=>{
+  const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const director=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+  const stepSlots=readFileSync("src/components/escola/horarios/wizard/StepSlots.tsx","utf8");
+  const slotsConfig=readFileSync("src/components/escola/horarios/SlotsConfig.tsx","utf8");
+  // 1+5: disciplina na mão, Esc larga, setas/Enter/Delete, Ctrl+Z/Y do dono do histórico
+  assert.match(board,/na mão — clique nos tempos para colocar em sequência/);
+  assert.match(board,/aria-pressed=\{selected\}/);
+  assert.match(board,/event\.key === "Escape" && selectedAula/);
+  assert.match(board,/ArrowUp: "up"/);
+  assert.match(board,/event\.key === "Delete" \|\| event\.key === "Backspace"/);
+  assert.match(board,/closest\("input, select, textarea/);
+  for(const consumer of [editor,director])assert.match(consumer,/onUndo=\{(?:undoGrid|undoEdit)\} onRedo=\{(?:redoGrid|redoEdit)\}/);
+  // 2: progresso com denominador só quando há carga; completa esmaece sem nova cor
+  assert.match(board,/sem carga definida/);
+  assert.match(board,/progress\.complete && !selected && !isDragging \? "opacity-60"/);
+  // 3: conflito em texto junto à célula com Trocar/Desfazer, nunca só em title
+  assert.doesNotMatch(board,/title=\{conflictReason/);
+  assert.match(board,/>Trocar</);
+  assert.match(board,/Acima da carga prevista/);
+  // 4: lote com prévia e confirmação, só tempos livres
+  assert.match(board,/Só tempos livres são preenchidos; nenhum tempo ocupado é substituído/);
+  assert.match(board,/Aplicar \{batchPreview\.plan\.changes\.length\} tempo\(s\)/);
+  // 6: alvos e texto mínimos nas superfícies de montagem
+  assert.doesNotMatch(board,/text-\[9px\]|text-\[10px\]/);
+  assert.match(board,/col-span-2 min-h-11 whitespace-normal/);
+  assert.doesNotMatch(slotsConfig,/text-\[10px\]/);
+  // 7: um só formulário de template e um só caminho de edição de tempos
+  assert.match(slotsConfig,/export function TurnoTemplateForm/);
+  assert.match(stepSlots,/<TurnoTemplateForm/);
+  assert.match(slotsConfig,/<TurnoTemplateForm/);
+  assert.doesNotMatch(stepSlots,/showAddModal|handleAddSlot/);
+  assert.match(slotsConfig,/Adicionar a segunda–sexta/);
+  // confirmação de impacto e verificação pós-gravação continuam no StepSlots
+  assert.match(stepSlots,/Alterar tempos existentes\?/);
+  assert.match(stepSlots,/await verifySaved\(changed\)/);
+  assert.match(stepSlots,/await verifySaved\(items\)/);
+});
