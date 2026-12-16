@@ -71,7 +71,7 @@ export default function AcademicStep2Config({
           {isLoadingModelos ? (
             <p className="text-xs text-muted-foreground">A carregar modelos de avaliação...</p>
           ) : modelosAvaliacao.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nenhum modelo encontrado. Vamos usar uma configuração simplificada para não travar o setup.</p>
+            <p className="text-xs text-muted-foreground">Nenhum modelo de avaliação disponível. Configure um modelo da escola antes de publicar as turmas.</p>
           ) : (
             modelosAvaliacao.map((opt) => (
               <button

@@ -28,6 +28,7 @@ type ModeloAvaliacao = {
   nome: string;
   componentes: Componente[] | { componentes?: Componente[] } | null;
   is_default?: boolean;
+  curso_id?: string | null;
 };
 
 const extractComponentes = (config?: { componentes?: ReadonlyArray<Componente> } | Componente[] | null) => {
@@ -79,9 +80,9 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
         if (cancelled) return;
         if (!configRes.ok || !modelosRes.ok || !json?.data || !Array.isArray(modelosJson?.data)) throw new Error("Não foi possível carregar as regras de avaliação.");
 
-        const listaModelos = Array.isArray(modelosJson?.data) ? modelosJson.data : [];
+        const listaModelos = Array.isArray(modelosJson?.data) ? modelosJson.data.filter((m: ModeloAvaliacao) => !m.curso_id) : [];
         if (!cancelled) setModelos(listaModelos);
-        const defaultModelo = listaModelos.find((m: ModeloAvaliacao) => m.is_default) ?? listaModelos[0];
+        const defaultModelo = listaModelos.find((m: ModeloAvaliacao) => m.is_default);
 
         if (configRes.ok && json?.data) {
           const data = json.data;
@@ -90,7 +91,8 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
           setPermitirInscricaoCondicional(data.permitir_inscricao_condicional === true);
           setPermitirProgressaoComRecurso(data.permitir_progressao_com_recurso !== false);
           setPolicyConfigured(data.policy_configured === true);
-          const modelId = listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao)?.id
+          const modelId = listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao_id)?.id
+            ?? listaModelos.find((m: ModeloAvaliacao) => m.id === data.modelo_avaliacao)?.id
             ?? listaModelos.find((m: ModeloAvaliacao) => m.nome === data.modelo_avaliacao)?.id
             ?? defaultModelo?.id
             ?? '';

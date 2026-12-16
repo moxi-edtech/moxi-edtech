@@ -9,7 +9,8 @@ on:
       - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
       - '.github/workflows/pedagogical-grade-period.yml'
       - 'supabase/ops/candidates/academic_reopening_effective_scope_v1.sql'
-      - 'supabase/ops/tests/academic_reopening_effective_scope_assert.sql'
+      - 'supabase/ops/tests/academic_*.sql'
+      - 'supabase/ops/candidates/academic_preferences_model_identity_v1.sql'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +31,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       PGURL: postgresql://127.0.0.1:5432/pedagogical_period_fixture
+      PGHOST: 127.0.0.1
       PGUSER: postgres
       PGPASSWORD: fixture
     steps:
@@ -38,5 +40,4 @@ jobs:
         run: bash supabase/ops/tests/run_pedagogical_grade_period.sh
       - name: Validate effective reopening against exact installed predecessor
         run: |
-          createdb reopening_scope_fixture
-          PGDATABASE=reopening_scope_fixture psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_notas_writer_minimal.sql -f supabase/ops/tests/pedagogical_grade_period_fixture.sql -f supabase/ops/tests/academic_reopening_effective_scope_assert.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_reopening_effective_scope_assert.sql -f supabase/ops/tests/academic_reopening_real_write.sql -f supabase/ops/tests/academic_preferences_model_identity_assert.sql

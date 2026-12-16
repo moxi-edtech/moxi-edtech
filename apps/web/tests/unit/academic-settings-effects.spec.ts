@@ -24,3 +24,11 @@ test("reopening reads exact year, curricular subject and term; stale approval ca
  assert.match(ui,/reopenAuthorizedScope === currentReopeningScope && reopenRequest\?\.status/);
  assert.match(ui,/if \(!controller.signal.aborted\) setReopenAuthorizedScope\(null\)/);
 });
+test("model identity is returned explicitly and no synthetic onboarding model is silently chosen",()=>{
+ const route=read("src/app/api/escola/[id]/admin/configuracoes/avaliacao-frequencia/route.ts");
+ assert.match(route,/modelo_avaliacao_id: defaultModel\?\.schoolModel/);
+ assert.match(route,/data.modelo_avaliacao_id !== requestedModelRef/);
+ const wizard=read("src/components/escola/onboarding/AcademicSetupWizard.tsx");
+ assert.match(wizard,/modelo_avaliacao_id \?\? configJson\?\.data\?\.modelo_avaliacao/);
+ assert.doesNotMatch(wizard,/nome: "Modelo Simplificado"/);
+});
