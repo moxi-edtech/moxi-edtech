@@ -110,7 +110,7 @@ BEGIN
  regime:=public.resolve_regime_academico_atributos(CASE WHEN context.education_level='PRIMARY' THEN 'primario' ELSE 'secundario' END,
   context.numero,NULL,NULL,NULL,NULL,context.curriculum_key);
  IF regime->>'classe_num' IS DISTINCT FROM context.numero::text
- OR regime->>'escala' IS DISTINCT FROM CASE WHEN context.education_level='PRIMARY' THEN 'quantitativa_primario' ELSE 'quantitativa_secundario' END
+ OR regime->>'escala' IS DISTINCT FROM (CASE WHEN context.education_level='PRIMARY' THEN 'quantitativa_primario' ELSE 'quantitativa_secundario' END)
  THEN RAISE EXCEPTION 'RAA_OFFICIAL_REGIME_UNRESOLVED' USING ERRCODE='23514'; END IF;
  IF regime->>'eh_classe_exame'='false' AND regime->>'codigo_regime'='transicao' AND context.numero IN (5,7,8,10,11)
  THEN profile:='transition'; subject_id:=NULL;
