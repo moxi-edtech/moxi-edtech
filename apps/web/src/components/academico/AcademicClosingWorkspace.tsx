@@ -134,7 +134,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
 
     const carregar = async () => {
       try {
-        const requestedYear = !annualOnly ? searchParams.get("ano_letivo_id") : null;
+        const requestedYear = !annualOnly ? searchParams?.get("ano_letivo_id") : null;
         const periodQuery = requestedYear ? "?ano_letivo_id=" + encodeURIComponent(requestedYear) : "";
         const res = await fetch(`/api/escola/${escolaParam}/admin/periodos-letivos${periodQuery}`, { cache: "no-store", signal: abort.signal });
         const json = (await res.json().catch(() => null)) as PeriodosResponse | null;
