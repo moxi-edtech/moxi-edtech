@@ -4,13 +4,12 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ArrowLeft, Save, RefreshCw, Calendar, Lock, AlertTriangle, CheckCircle2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Save, RefreshCw, AlertTriangle, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { CalendarSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { format, parseISO } from "date-fns";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { fetchPeriodosLetivos } from "@/lib/periodosLetivosClient";
-import { ACADEMIC_WORKSPACE_ROUTES as academicRoutes } from "@/lib/academico/academic-workspace-routes";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import { CalendarDeadlineField } from "@/components/escola/settings/CalendarDeadlineField";
@@ -56,13 +55,11 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
   const pathname = usePathname();
   const requestedYear = useSearchParams()?.get("ano_letivo_id") ?? null;
   const base = buildContextualPortalHref(escolaParam, academicOnly ? "/operacoes/configuracoes" : "/admin/configuracoes", pathname);
-  const agenda = buildContextualPortalHref(escolaParam, academicRoutes.agenda, pathname);
   const { toast, dismiss, success, error } = useToast();
   const confirm = useConfirm();
   const supabase = useMemo(() => createClient(), []);
 
   // --- STATE ---
-  const [activeTab, setActiveTab] = useState<'trimestres' | 'eventos'>('trimestres');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [conflicted,setConflicted]=useState(false);
@@ -90,11 +87,6 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
     const request = ++requestId.current;
     setLoading(true);
     setConflicted(false);
-    setAnoLetivo(null);
-    setPeriodos([]);
-    setOriginalPeriodos([]);
-    setEventos([]);
-    setIsModalOpen(false);
     try {
       const years = supabase.from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim").eq("escola_id", escolaUuid);
       const { data: activeYear, error: yearError } = await (requestedYear ? years.eq("id", requestedYear) : years.eq("ativo", true)).maybeSingle();
@@ -142,8 +134,8 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
           offering_id:original.offering_id??null,expected_updated_at:original.updated_at??null,trava_notas_em:periodo.trava_notas_em??null}];
       });
       await saveCalendarDeadlines(escolaParam, anoLetivo, edits, "Ajuste manual no calendário escolar");
-      success("Configurações guardadas.");
-      await loadData();
+      setOriginalPeriodos(periodos);
+      success("Prazos guardados.");
     } catch (err) {
       if(err instanceof CalendarDeadlineConflict)setConflicted(true);
       error(err instanceof Error ? err.message : "Erro ao guardar.");
@@ -260,10 +252,9 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
               Voltar às configurações
             </Link>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Calendário e prazos</h1>
-            <Link href={agenda + (requestedYear ? "?ano_letivo_id=" + encodeURIComponent(requestedYear) : "")} className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:underline"><Calendar className="h-4 w-4" /> Abrir agenda escolar</Link>
           </div>
 
-          {activeTab === "trimestres" && <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={handleSave}
@@ -271,61 +262,36 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
               className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-6 py-2.5 text-sm font-bold text-klasse-gold-900 shadow-sm transition-all hover:brightness-95 disabled:opacity-70"
             >
               {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? "A guardar..." : "Guardar prazos de lançamento de notas"}
+              {saving ? "A guardar..." : "Guardar prazos"}
             </button>
-          </div>}
-        </div>
-
-        {/* ACTIVE YEAR & TABS */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border">
-          <div className="flex">
-            <button 
-              onClick={() => setActiveTab('trimestres')}
-              className={`px-6 py-3 text-sm font-medium transition-colors border-b-2 ${activeTab === 'trimestres' ? 'border-amber text-amber' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-            >
-              Trimestres e prazos
-            </button>
-            <button 
-              onClick={() => setActiveTab('eventos')}
-              className={`px-6 py-3 text-sm font-medium transition-colors border-b-2 ${activeTab === 'eventos' ? 'border-amber text-amber' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-            >
-              Eventos escolares
-            </button>
-          </div>
-
-          <div className="pb-2 sm:pb-0 sm:pr-2 text-sm">
-            {anoLetivo && <span className="font-semibold text-foreground">
-              Ano lectivo {anoLetivo.ano}/{anoLetivo.ano + 1} · {anoLetivo.ativo ? "Activo" : "Consulta"}
-            </span>}
           </div>
         </div>
 
-        <section className="rounded-xl border border-border bg-card p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Lock className="h-4 w-4" /> Calendário oficial</p>
-          <p className="mt-1 text-xs text-muted-foreground">Datas oficiais fixas. Prazos de notas e eventos da escola editáveis no ano activo.</p>
-        </section>
+        <div className="flex justify-end border-b border-border pb-2 text-sm">
+          {anoLetivo && <span className="font-semibold text-foreground">
+            Ano lectivo {anoLetivo.ano}/{anoLetivo.ano + 1} · {anoLetivo.ativo ? "Activo" : "Consulta"}
+          </span>}
+        </div>
+
 
         {conflicted && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"><p className="text-sm">O calendário foi alterado. Actualize para consultar os prazos actuais.</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>void loadData()}>Actualizar calendário</button></div>}
-        {loading ? (
-          <CalendarSettingsSkeleton tab={activeTab} />
+        {loading && !anoLetivo ? (
+          <CalendarSettingsSkeleton tab="trimestres" />
         ) : (
           <div className="space-y-6">
             
-            {activeTab === 'trimestres' && (
+            {(
               <div className="space-y-6">
                 {/* DATAS MACRO DO ANO */}
                 <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-                  <h3 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-amber" />
-                    Duração do ano lectivo
-                  </h3>
+                  <h3 className="text-sm font-bold text-foreground mb-4">Ano lectivo</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-left">
                     <div>
-                      <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Início Oficial</label>
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Início</label>
                       <p className="text-sm font-semibold text-foreground">{(anoLetivo?.data_inicio || "") ? format(parseISO(anoLetivo?.data_inicio || ""), "dd/MM/yyyy") : "—"}</p>
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Término Oficial</label>
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Fim</label>
                       <p className="text-sm font-semibold text-foreground">{(anoLetivo?.data_fim || "") ? format(parseISO(anoLetivo?.data_fim || ""), "dd/MM/yyyy") : "—"}</p>
                     </div>
                   </div>
@@ -336,7 +302,7 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
                   <div className="bg-muted/50 px-6 py-4 flex justify-between items-center border-b border-border">
                     <div className="flex items-center gap-3">
                       <h3 className="text-sm font-semibold text-foreground">
-                        Trimestres oficiais
+                        Trimestres e prazos
                       </h3>
                       {anoLetivo?.ativo ? (
                         <span className="flex items-center gap-1 text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
@@ -390,8 +356,9 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
               </div>
             )}
 
-            {activeTab === 'eventos' && (
+            {(
               <div className="space-y-4">
+                <h3 className="text-sm font-bold text-foreground">Eventos escolares</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {eventos.map((ev) => (
                     <div key={ev.id} className="group relative rounded-xl border border-border bg-card p-4 hover:border-amber/30 transition-all text-left">
@@ -442,8 +409,8 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
       <ModalShell
         open={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Novo Evento de Calendário"
-        description="Adicione feriados, pausas ou datas especiais da escola."
+        title="Novo evento"
+        description=""
       >
         <form onSubmit={handleCreateEvent} className="space-y-5">
           <div className="space-y-4">

@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, BookOpen, CalendarClock, ClipboardList } from "lucide-react";
+import { ArrowRight, ClipboardList } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
-import { ACADEMIC_WORKSPACE_ROUTES as academicRoutes } from "@/lib/academico/academic-workspace-routes";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
 import { admissionLocalDay, type PublicAdmissionCutover, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
 
@@ -86,8 +85,8 @@ function mapServerError(status: number, data: unknown, context: "load" | "action
   if (status === 401) return { message: "A sessão expirou. Inicie sessão novamente e volte a esta página.", retry: false };
   if (status === 403) return {
     message: context === "load"
-      ? "Não tem permissão para ver as regras de matrícula nesta escola. Isto não é uma pendência da escola; peça acesso a quem gere os utilizadores."
-      : "Não tem permissão para alterar as regras de matrícula nesta escola. Isto não é uma pendência da escola; peça acesso a quem gere os utilizadores.",
+      ? "Sem permissão para ver as regras de matrícula."
+      : "Sem permissão para alterar as regras de matrícula.",
     retry: false,
   };
   if (missing) return { message: `${missing} Prepare o que falta e tente novamente.`, retry: false };
@@ -96,13 +95,13 @@ function mapServerError(status: number, data: unknown, context: "load" | "action
     retry: status === 503,
   };
   if (status === 409) return {
-    message: "As regras mudaram entretanto. Recarregue a página para ver o estado actual antes de tentar novamente.",
+    message: "As regras mudaram entretanto. Actualize a página.",
     retry: true,
   };
   if (status === 400) return { message: "Confirme as regras e as datas indicadas e tente novamente.", retry: false };
   return context === "load"
     ? { message: "Não foi possível carregar as regras de matrícula. Tente novamente.", retry: true }
-    : { message: "Não foi possível guardar as alterações. Tente novamente; se continuar a falhar, recarregue a página para confirmar o estado actual.", retry: true };
+    : { message: "Não foi possível guardar. Tente novamente.", retry: true };
 }
 
 function formatDay(iso: string) {
@@ -194,9 +193,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
       : pre ? "as pré-inscrições estão abertas"
       : formalOpen ? `as matrículas estão abertas para ${yearLabel}`
       : "as matrículas ainda não estão abertas";
-    const unsavedNote = dirty
-      ? "As alterações por guardar nesta página não entram nesta acção e continuam por guardar."
-      : null;
+    const unsavedNote = dirty ? "Alterações por guardar não entram nesta acção." : null;
     let payload: Record<string, unknown> = { escolaId: config.escola_id };
     let confirmation: { title: string; message: string; details: string; confirmLabel: string; cancelLabel: string } | null = null;
     if (action === "open") {
@@ -205,13 +202,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
       confirmation = {
         title: `Abrir matrículas ${yearLabel}?`,
         message: `A escola passa a receber pedidos de matrícula para ${yearLabel}, com as regras já guardadas.`,
-        details: [
-          `Pedidos online: passam a entrar como matrículas para ${yearLabel}.`,
-          `Prazo de reserva guardado: ${hoursLabel(current.reserva_expiracao_horas)}. Prazo de correcção guardado: ${hoursLabel(current.pendencia_sla_horas)}.`,
-          `Documentos pedidos: ${joinList(current.documentos_admissao_catalogo.map(doc => doc.label))}.`,
-          unsavedNote,
-          "Os pedidos recebidos depois da abertura ficam registados. Fechar novamente não é uma acção desta página.",
-        ].filter(Boolean).join("\n"),
+        details: [unsavedNote].filter(Boolean).join("\n"),
         confirmLabel: "Abrir matrículas",
         cancelLabel: "Voltar",
       };
@@ -225,9 +216,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
           scheduled && scheduled.starts_on !== startDate
             ? `Substitui o agendamento actual de ${formatDay(scheduled.starts_on)}.`
             : `Até ${formatDay(startDate)}, mantém-se o estado actual: ${currentState}.`,
-          "Não altera o ano operacional nem abre as rematrículas.",
           unsavedNote,
-          "Pode cancelar ou mudar este agendamento nesta página antes dessa data.",
         ].filter(Boolean).join("\n"),
         confirmLabel: "Agendar mudança",
         cancelLabel: "Voltar",
@@ -238,9 +227,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
           : `Os pedidos online deixam de passar para ${nextYearLabel} na data agendada.`,
         details: [
           `Volta a valer o estado actual: ${currentState}.`,
-          "Não altera o ano operacional nem as rematrículas.",
           unsavedNote,
-          "Pode agendar uma nova data depois, nesta página.",
         ].filter(Boolean).join("\n"),
         confirmLabel: "Cancelar agendamento",
         cancelLabel: "Manter agendamento",
@@ -267,17 +254,15 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
       };
       const changes: string[] = [];
       if (!scheduled && !receivingNext && draft.modo_portal_admissoes !== current.modo_portal_admissoes) {
-        changes.push(`Pedidos online: de ${modeLabel(current.modo_portal_admissoes)} para ${modeLabel(draft.modo_portal_admissoes)}. Os novos pedidos passam a entrar como ${modeLabel(draft.modo_portal_admissoes).toLowerCase()}; os pedidos já recebidos não mudam de tipo.`);
+        changes.push(`Pedidos online: ${modeLabel(current.modo_portal_admissoes)} → ${modeLabel(draft.modo_portal_admissoes)}.`);
       } else if (draft.modo_portal_admissoes !== current.modo_portal_admissoes) {
-        changes.push(`Pedidos online: mantém-se ${modeLabel(current.modo_portal_admissoes)}; esta alteração do modo não é guardada agora.`);
+        changes.push(`Pedidos online: mantém-se ${modeLabel(current.modo_portal_admissoes)}.`);
       }
       if (draft.reserva_expiracao_horas !== current.reserva_expiracao_horas) {
-        const shorter = draft.reserva_expiracao_horas < current.reserva_expiracao_horas;
-        changes.push(`Prazo de reserva: de ${hoursLabel(current.reserva_expiracao_horas)} para ${hoursLabel(draft.reserva_expiracao_horas)}. Quem tem reserva em curso fica com ${shorter ? "menos" : "mais"} tempo; confirme esses pedidos ${shorter ? "antes de guardar" : "depois de guardar"}.`);
+        changes.push(`Prazo de reserva: ${hoursLabel(current.reserva_expiracao_horas)} → ${hoursLabel(draft.reserva_expiracao_horas)}.`);
       }
       if (draft.pendencia_sla_horas !== current.pendencia_sla_horas) {
-        const shorter = draft.pendencia_sla_horas < current.pendencia_sla_horas;
-        changes.push(`Prazo de correcção: de ${hoursLabel(current.pendencia_sla_horas)} para ${hoursLabel(draft.pendencia_sla_horas)}. As pendências abertas ficam com ${shorter ? "menos" : "mais"} tempo para corrigir; confirme as pendências ${shorter ? "antes de guardar" : "depois de guardar"}.`);
+        changes.push(`Prazo de correcção: ${hoursLabel(current.pendencia_sla_horas)} → ${hoursLabel(draft.pendencia_sla_horas)}.`);
       }
       const savedById = new Map(current.documentos_admissao_catalogo.map(doc => [doc.id, doc.label.trim()]));
       const draftIds = new Set(catalog.map(doc => doc.id));
@@ -286,20 +271,17 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
       const renamed = catalog
         .filter(doc => savedById.has(doc.id) && savedById.get(doc.id) !== doc.label)
         .map(doc => `${savedById.get(doc.id)} → ${doc.label}`);
-      if (added.length) changes.push(`Documentos adicionados: ${joinList(added)}. Passam a ser pedidos nos novos pedidos; confirme se os pedidos pendentes também terão de os apresentar.`);
-      if (removed.length) changes.push(`Documentos removidos: ${joinList(removed)}. Deixam de ser pedidos; os pedidos pendentes que ainda não os entregaram deixam de ter essa exigência.`);
-      if (renamed.length) changes.push(`Documentos com nome alterado: ${joinList(renamed)}. Os pedidos pendentes passam a ver o novo nome.`);
+      if (added.length) changes.push(`Documentos adicionados: ${joinList(added)}.`);
+      if (removed.length) changes.push(`Documentos removidos: ${joinList(removed)}.`);
+      if (renamed.length) changes.push(`Documentos renomeados: ${joinList(renamed)}.`);
       if (!added.length && !removed.length && !renamed.length &&
           catalog.map(doc => doc.id).join("|") !== current.documentos_admissao_catalogo.map(doc => doc.id).join("|")) {
         changes.push(`Ordem dos documentos: passa a ser ${joinList(catalog.map(doc => doc.label))}.`);
       }
       confirmation = {
         title: "Guardar regras de matrícula?",
-        message: "As regras guardadas passam a valer para os pedidos de matrícula desta escola.",
-        details: [
-          ...(changes.length ? changes : ["Não há diferenças nas regras que serão guardadas."]),
-          "Pode voltar a alterar estas regras nesta página. Alterações seguintes não desfazem pedidos já recebidos nem prazos já vencidos.",
-        ].join("\n"),
+        message: changes.join("\n"),
+        details: "",
         confirmLabel: "Guardar regras",
         cancelLabel: "Voltar",
       };
@@ -345,7 +327,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
     } catch {
       setActionError({
         action,
-        message: "Sem ligação ou sem resposta da escola. Não foi possível confirmar se a alteração foi guardada; recarregue a página para ver o estado actual antes de repetir.",
+        message: "Sem ligação. Actualize a página antes de repetir.",
       });
     } finally {
       setBusy(null);
@@ -360,13 +342,12 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="fluxos-matriculas" className="text-lg font-bold text-foreground">Matrículas</h2>
-            <p className="text-sm text-muted-foreground">Regras aplicadas a novos pedidos, reservas e correcções.</p>
-          </div>
-          {!academicOnly && <Link prefetch={false} href={href("/secretaria/admissoes")} className={linkClass}>
+                      </div>
+          {!academicOnly && <Link href={href("/secretaria/admissoes")} className={linkClass}>
             <ClipboardList size={16} /> Abrir pedidos de matrícula <ArrowRight size={16} />
           </Link>}
         </div>
-        {failed ? (
+        {failed && !config ? (
           <div role="alert" aria-live="assertive" className="text-sm text-foreground">
             <p>{failed.message}</p>
             {failed.retry && <button type="button" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4" onClick={() => setAttempt(v => v + 1)}>Tentar novamente</button>}
@@ -382,9 +363,10 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
               <div aria-live="polite">
+              {failed && <p role="alert" className="mb-2 text-sm text-foreground">{failed.message}</p>}
                 <p className="font-semibold text-foreground">{!config.portal_publico_ativo ? "Portal público indisponível" : pre ? "Pré-inscrições abertas" : formalOpen ? "Matrículas abertas" : "Matrículas ainda não abertas"}</p>
                 <p className="text-sm text-muted-foreground">
-                  {saved?.ano_letivo_admissoes_efetivo_label ? `Ano dos pedidos formais: ${saved.ano_letivo_admissoes_efetivo_label}` : "Ainda não há ano definido para os pedidos formais."}
+                  {saved?.ano_letivo_admissoes_efetivo_label ? `Ano: ${saved.ano_letivo_admissoes_efetivo_label}` : "Sem ano definido."}
                 </p>
               </div>
               {canOpenHere && <button type="button" onClick={() => void applyRules("open")} disabled={!!busy}
@@ -393,8 +375,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
               </button>}
             </div>
             {actionError && actionError.action !== "save" && <p role="alert" aria-live="assertive" className="text-sm text-foreground">{actionError.message}</p>}
-            {canOpenHere && dirty && <p className="text-xs text-muted-foreground">A abertura usa as regras guardadas.</p>}
-            {preparingDate && (
+                        {preparingDate && (
               <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border p-4" onSubmit={e => { e.preventDefault(); void applyRules("schedule"); }}>
                 <label className="text-sm font-semibold text-foreground">
                   Começar a receber pedidos para {nextYear}/{(nextYear ?? 0) + 1}
@@ -408,16 +389,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
                   className="min-h-11 px-2 text-sm font-semibold text-muted-foreground hover:underline">Cancelar agendamento</button>}
               </form>
             )}
-            <p className="text-xs text-muted-foreground">A mudança do ano dos pedidos não altera o ano operacional nem abre as rematrículas. As pendências são resolvidas nas áreas próprias.</p>
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {(!academicOnly || academicLinks?.virada) && <Link prefetch={false} href={academicLinks?.virada ?? buildPortalHref(escolaParam, academicRoutes.anual)} className={linkClass}>
-                Preparar próximo ano <ArrowRight size={16} />
-              </Link>}
-              {!academicOnly && <Link prefetch={false} href={href("/secretaria/rematricula/janelas")} className={linkClass}>
-                <CalendarClock size={16} /> Gerir janelas de rematrícula <ArrowRight size={16} />
-              </Link>}
-            </div>
-            <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); void applyRules("save"); }}>
+                        <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); void applyRules("save"); }}>
               <fieldset disabled={!!busy} className="space-y-4">
                 <legend className="mb-3 text-sm font-bold text-foreground">Regras de matrícula</legend>
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -426,8 +398,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
                       <option value="ingresso_imediato" disabled={pre}>Matrículas</option>
                       <option value="pre_candidatura_proximo_ano">Pré-inscrições</option>
                     </select>
-                    {pre && <span className="mt-1 block text-xs text-muted-foreground">Para passar a matrículas, use a abertura do ano.</span>}
-                  </label>
+                                      </label>
                   <label className="text-sm text-foreground">Prazo de reserva (horas)
                     <input type="number" required min={1} max={168} className={inputClass} value={draft.reserva_expiracao_horas || ""} onChange={e => editDraft({ reserva_expiracao_horas: Number(e.target.value) })} />
                   </label>
@@ -437,7 +408,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
                 </div>
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-foreground">Catálogo de documentos</h3>
+                    <h3 className="text-sm font-bold text-foreground">Documentos</h3>
                     <button type="button" disabled={draft.documentos_admissao_catalogo.length >= 30} className="inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline underline-offset-4 disabled:opacity-50" onClick={() => editDraft({
                       documentos_admissao_catalogo: [...draft.documentos_admissao_catalogo, { id: `doc_${crypto.randomUUID()}`, label: "" }],
                     })}>Adicionar documento</button>
@@ -460,16 +431,6 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
             </form>
           </>
         )}
-      </section>
-      <section aria-labelledby="fluxos-notas" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
-        <h2 id="fluxos-notas" className="text-lg font-bold text-foreground">Notas e fecho académico</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(!academicOnly || academicLinks?.notas) && <Link prefetch={false} href={academicLinks?.notas ?? href("/admin/notas")} className={linkClass}><BookOpen size={16} /> Consultar notas lançadas <ArrowRight size={16} /></Link>}
-          {(!academicOnly || academicLinks?.fechos) && <Link prefetch={false} href={academicLinks?.fechos ?? href("/admin/operacoes-academicas/fechamento-academico")} className={linkClass}><CalendarClock size={16} /> {academicOnly ? "Fechar trimestre" : "Fechar trimestre ou ano"} <ArrowRight size={16} /></Link>}
-          {(!academicOnly || academicLinks?.calendario) && <Link prefetch={false} href={academicLinks?.calendario ?? href("/admin/configuracoes/calendario")} className={linkClass}><CalendarClock size={16} /> Calendário e prazos de notas <ArrowRight size={16} /></Link>}
-          {(!academicOnly || academicLinks?.avaliacao) && <Link prefetch={false} href={academicLinks?.avaliacao ?? href("/admin/configuracoes/avaliacao")} className={linkClass}><BookOpen size={16} /> Modelos de avaliação <ArrowRight size={16} /></Link>}
-          {(!academicOnly || academicLinks?.reaberturas) && <Link prefetch={false} href={academicLinks?.reaberturas ?? href("/admin/configuracoes/excecoes")} className={linkClass}><ClipboardList size={16} /> Gerir reaberturas <ArrowRight size={16} /></Link>}
-        </div>
       </section>
     </ConfigSystemShell>
   );

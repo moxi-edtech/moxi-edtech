@@ -25,9 +25,6 @@ test('the screen points to existing operations in admin and operations contexts'
   const operations = '/escola/zinga/operacoes/configuracoes/fluxos';
   const routes = [
     ['/secretaria/admissoes', '/operacoes/admissoes', 'app/escola/[id]/(portal)/operacoes/admissoes/page.tsx'],
-    ['/secretaria/rematricula/janelas', '/operacoes/rematricula/janelas', 'app/escola/[id]/(portal)/operacoes/rematricula/janelas/page.tsx'],
-    ['/admin/operacoes-academicas/fechamento-academico', '/operacoes/academico/fechamento-academico', 'app/escola/[id]/(portal)/operacoes/academico/fechamento-academico/page.tsx'],
-    ['/admin/notas', '/admin/notas', 'app/escola/[id]/(portal)/admin/notas/page.tsx'],
   ];
   for (const [path, contextual, file] of routes) {
     assert.ok(page.includes(path), path);
@@ -50,7 +47,7 @@ test('opening is one action with saved rules and keeps the real prerequisites', 
   assert.match(page, /await confirm\(/);
   assert.doesNotMatch(page, /!canOpenHere \|\| dirty/);
   assert.match(page, /previous\.documentos_admissao_catalogo/);
-  assert.match(page, /A abertura usa as regras guardadas/);
+  assert.doesNotMatch(page, /A abertura usa as regras guardadas/);
   assert.match(page, /abrir_admissoes_formais: true, ano_confirmado_abertura: year/);
   assert.match(config, /ano_confirmado_abertura !== targetYear \|\| ano_confirmado_abertura !== fallbackYear\?\.ano/);
   assert.match(config, /rpc\('get_school_operational_readiness'/);
@@ -63,6 +60,6 @@ test('opening is one action with saved rules and keeps the real prerequisites', 
 test('legacy settings route and pedagogical projection reuse exactly the same workflow',()=>{
  assert.match(read('app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx'), /<AcademicFlowSettingsWorkspace/);
  assert.match(read('app/escola/[id]/direccao/page.tsx'), /configuracoes\/fluxos\/AcademicFlowSettingsWorkspace/);
- assert.match(page,/!academicOnly && <Link prefetch=\{false\} href=\{href\("\/secretaria\/admissoes"\)\}/);
+ assert.match(page,/!academicOnly && <Link href=\{href\("\/secretaria\/admissoes"\)\}/);
  assert.match(config,/contexto !== 'regras' \|\| !await canUseAcademicFlowScope/);
 });

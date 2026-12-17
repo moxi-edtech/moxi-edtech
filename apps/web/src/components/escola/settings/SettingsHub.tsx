@@ -21,7 +21,7 @@ import {
   type ConfigModuleArea,
 } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
-import { SURFACE_ROLES, type ModulePendencyState } from "@/lib/config/hubStateConsolidation";
+import { type ModulePendencyState } from "@/lib/config/hubStateConsolidation";
 import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
@@ -184,7 +184,6 @@ export default function SettingsHub({ escolaId, onOpenWizard, moduleStates, modu
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
-            <p className="mt-1 text-xs text-muted-foreground">{SURFACE_ROLES.hub.purpose} Sugestões opcionais não bloqueiam; o Estado diagnostica e o Assist resolve no lugar.</p>
           </div>
           <div className="relative w-full sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

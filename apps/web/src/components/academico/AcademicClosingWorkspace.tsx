@@ -67,7 +67,7 @@ type PeriodosResponse = {
 function mensagemDeErro(status: number, fallback: string): string {
   if (status === 401) return "A sua sessão terminou. Inicie sessão novamente e volte a tentar.";
   if (status === 403)
-    return "Não tem permissão para fazer isto nesta escola. Se devia ter acesso, peça à direcção para rever as suas permissões.";
+    return "Sem permissão para fazer isto nesta escola.";
   if (status === 409)
     return "Isto mudou entretanto ou já existe um fecho em curso. Verifique novamente antes de continuar.";
   if (status === 503) return "O serviço está temporariamente indisponível. Tente novamente daqui a pouco.";
@@ -120,7 +120,7 @@ const REGRAS: Record<string, RegraInfo> = {
   },
   MATRICULA_INCONSISTENTE: {
     titulo: "Matrículas a corrigir",
-    semResolvedor: "Isto resolve-se no cadastro de matrículas da secretaria. Depois de corrigir, volte aqui e verifique novamente.",
+    semResolvedor: "Corrigir na secretaria.",
   },
 };
 
@@ -351,18 +351,15 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
         ? `${turmaIdsArray.length} ${turmaIdsArray.length === 1 ? "turma seleccionada" : "turmas seleccionadas"}`
         : "todas as turmas";
     const detalhes = [
-      `• Âmbito: ${ambitoPeriodo}, ${ambitoTurmas}.`,
-      "• As notas e as frequências ficam fechadas para edição.",
-      "• Os resultados dos alunos são calculados e o histórico oficial fica guardado.",
-      "• Depois do fecho, qualquer correcção exige uma reabertura autorizada, que fica registada.",
-      ...(annualOnly && reason.trim() ? [`• Motivo registado: «${reason.trim()}»`] : []),
+      "Notas e frequências ficam fechadas. Correcções depois do fecho exigem reabertura.",
+      ...(annualOnly && reason.trim() ? [`Motivo: «${reason.trim()}»`] : []),
     ].join("\n");
 
     let confirmado = false;
     try {
       confirmado = await confirm({
         title: acao === "fechar_ano" ? "Fechar o ano lectivo?" : "Fechar o trimestre?",
-        message: `Vai fechar ${ambitoPeriodo} (${ambitoTurmas}). Confirme o impacto antes de avançar.`,
+        message: `Vai fechar ${ambitoPeriodo} (${ambitoTurmas}).`,
         details: detalhes,
         confirmLabel: annualOnly ? "Iniciar fecho anual" : "Iniciar fecho",
         cancelLabel: "Cancelar",
@@ -459,20 +456,8 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
   }, [currentState, runId, escolaId]);
 
   const titulo = acao === "fechar_ano" ? "Fecho do ano lectivo" : "Fecho do trimestre";
-  const descricao =
-    acao === "fechar_ano"
-      ? "Verifique se está tudo pronto e feche o ano lectivo com os resultados calculados e o histórico guardado."
-      : "Verifique se está tudo pronto, resolva o que falta aqui e feche o trimestre sem sair desta página.";
+  const descricao = "";
 
-  if (currentState === "validando") {
-    return (
-      <div aria-live="polite" className={`${embedded ? "" : PORTAL_PAGE_INSET} rounded-xl border border-border bg-card text-center shadow-sm`}>
-        <RefreshCw className="w-10 h-10 text-klasse-green dark:text-klasse-green-300 animate-spin mx-auto mb-4" />
-        <h2 className="text-lg font-bold text-foreground font-sora">A verificar se está tudo pronto…</h2>
-        <p className="text-muted-foreground text-sm mt-2">Estamos a confirmar se há pontos por resolver antes do fecho.</p>
-      </div>
-    );
-  }
 
   const isClosing =
     currentJobStep === "CLOSING_PERIOD" ||
@@ -491,22 +476,24 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
     (currentState === "pronto" && prontidaoOk) || currentState === "rodando" || currentState === "concluido";
   // Com bloqueios, a acção primária é o «Verificar novamente» no fim dos
   // grupos de pendências; aqui fica só a linha de estado.
-  const mostrarVerificar = currentState !== "rodando" && currentState !== "concluido" && bloqueios.length === 0;
+  const mostrarVerificar = currentState !== "rodando" && currentState !== "concluido" && currentState !== "validando" && bloqueios.length === 0;
 
   const estadoTexto =
-    currentState === "rodando"
-      ? "Fecho em curso. Pode aguardar aqui enquanto tratamos dos passos abaixo."
-      : currentState === "concluido"
-        ? "Fecho concluído."
-        : currentState === "falha"
-          ? "É preciso atenção: veja a mensagem abaixo."
-          : bloqueios.length > 0
-            ? `${bloqueios.length} ${bloqueios.length === 1 ? "ponto bloqueia" : "pontos bloqueiam"} o fecho. Resolva cada um abaixo e verifique novamente.`
-            : currentState === "pronto" && prontidaoOk
-              ? avisos.length > 0
-                ? `Está tudo pronto para fechar. Há ${avisos.length} ${avisos.length === 1 ? "aviso que não bloqueia" : "avisos que não bloqueiam"} o fecho.`
-                : "Está tudo pronto para fechar."
-              : "Verifique se está tudo pronto antes de iniciar o fecho.";
+    currentState === "validando"
+      ? "A verificar…"
+      : currentState === "rodando"
+        ? "Fecho em curso."
+        : currentState === "concluido"
+          ? "Fecho concluído."
+          : currentState === "falha"
+            ? "Veja a mensagem abaixo."
+            : bloqueios.length > 0
+              ? `${bloqueios.length} ${bloqueios.length === 1 ? "ponto bloqueia" : "pontos bloqueiam"} o fecho.`
+              : currentState === "pronto" && prontidaoOk
+                ? avisos.length > 0
+                  ? `Pronto para fechar. ${avisos.length} ${avisos.length === 1 ? "aviso" : "avisos"}.`
+                  : "Pronto para fechar."
+                : "";
 
   const selectClassName =
     "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
@@ -519,7 +506,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
           <DashboardHeader
             title={titulo}
             description={descricao}
-            breadcrumbs={[
+            breadcrumbs={embedded ? [] : [
               { label: "Início", href: "/" },
               { label: academicOnly?"Direcção Pedagógica":"Secretaria", href: academicOnly?buildPortalHref(escolaParam,"/admin/dashboard"):"/secretaria" },
               { label: acao === "fechar_ano" ? "Fecho do ano" : "Fecho do trimestre" },
@@ -632,9 +619,6 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground font-sora">Ainda não dá para fechar</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Resolva cada ponto abaixo, na mesma escola, e verifique novamente.
-              </p>
             </div>
           </div>
           <PendenciasAgrupadas pendencias={bloqueios} escolaParam={escolaParam} />
@@ -649,7 +633,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
 
       {avisos.length > 0 && (bloqueios.length > 0 || (currentState === "pronto" && prontidaoOk)) && (
         <section aria-live="polite" className="mb-6 space-y-4">
-          <h2 className="text-base font-bold text-foreground font-sora">Avisos que não bloqueiam o fecho</h2>
+          <h2 className="text-base font-bold text-foreground font-sora">Avisos</h2>
           <PendenciasAgrupadas pendencias={avisos} escolaParam={escolaParam} />
         </section>
       )}
@@ -679,7 +663,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
             isPending={currentState === "pronto" || !isClosing}
             icon={<Lock className="w-5 h-5" />}
             title="1. Fechar notas e frequências"
-            description="A fechar a edição de notas e frequências."
+            description=""
           />
 
           <AutomatedStep
@@ -688,7 +672,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
             isPending={currentState === "pronto" || !isFinalizing}
             icon={<Calculator className="w-5 h-5" />}
             title="2. Calcular resultados"
-            description="A apurar médias e situação final dos alunos."
+            description=""
           />
 
           <AutomatedStep
@@ -696,8 +680,8 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
             isDone={currentJobStep === "COMPLETED"}
             isPending={currentState === "pronto" || !isHistory}
             icon={<Archive className="w-5 h-5" />}
-            title="3. Guardar histórico oficial"
-            description="A guardar o histórico final de forma segura."
+            title="3. Guardar histórico"
+            description=""
           />
         </div>
       )}
@@ -705,10 +689,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
       {currentState === "concluido" && (
         <div aria-live="polite" className="mt-10 rounded-xl border border-klasse-green/20 bg-klasse-green/10 p-6 text-center animate-klasse-fade-up">
           <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-klasse-green dark:text-klasse-green-300" />
-          <h3 className="text-xl font-bold text-klasse-green dark:text-klasse-green-300 font-sora">Fecho concluído com sucesso</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            As notas e frequências ficaram fechadas, os resultados foram calculados e o histórico oficial ficou guardado.
-          </p>
+          <h3 className="text-xl font-bold text-klasse-green dark:text-klasse-green-300 font-sora">Fecho concluído</h3>
           <button
             onClick={() => router.push(buildPortalHref(escolaParam, academicOnly ? "/admin/dashboard" : "/secretaria"))}
             className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-green px-6 text-sm font-bold text-white transition-all hover:brightness-110"
@@ -801,12 +782,6 @@ function PendenciasAgrupadas({ pendencias, escolaParam }: { pendencias: Pendenci
 
             {info.semResolvedor && <p className="text-sm text-muted-foreground">{info.semResolvedor}</p>}
 
-            {podeExcecao && (
-              <p className="text-sm text-muted-foreground">
-                Este ponto pode avançar com uma excepção autorizada pela direcção. Se for esse o caso,
-                registe a excepção e verifique novamente.
-              </p>
-            )}
 
             {(info.acaoPath || podeExcecao) && (
               <div className="flex flex-wrap gap-2">
