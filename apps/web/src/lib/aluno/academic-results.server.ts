@@ -48,7 +48,7 @@ function fail(error?:{code?:string}|null):never {throw new AcademicResultsReadEr
 /** Input enrollment must come from the private DP projection or the exact staff RLS reader.
  * All reads use the caller's session; SQL policies remain authoritative.
  * The new reader mode is also the deployment gate: no fallback to class rosters. */
-export async function loadAcademicResults(db:SupabaseClient,scope:{schoolId:string;studentId:string;enrollment:AcademicEnrollment;page:number;term:number|null;access?:AcademicResultsAccess}){
+export async function loadAcademicResults(db:SupabaseClient,scope:{schoolId:string;studentId:string;enrollment:AcademicEnrollment;page:number;term:number|null;access?:AcademicResultsAccess;includeGradeEntryScope?:boolean}){
  const {schoolId,studentId,enrollment,page,term}=scope;
  if(!Number.isInteger(page)||page<1||page>1000||!(term===null||[1,2,3].includes(term)))throw new AcademicResultsReadError(400);
  const filters={turma:enrollment.turmaId,matricula:enrollment.id,offset:(page-1)*PAGE_SIZE,limit:PAGE_SIZE,...(term===null?{}:{term})};
@@ -72,7 +72,7 @@ export async function loadAcademicResults(db:SupabaseClient,scope:{schoolId:stri
  ||grades.data.items.some((r:any)=>r.matricula_id!==enrollment.id||r.turma_id!==enrollment.turmaId||typeof r.disciplina_id!=="string"||typeof r.key!=="string"))fail();
  // Every additional query is constrained to the same authorized enrollment and year.
  // The projection may lag recent grade launches; do not calculate replacement grades.
- const year=await db.from("anos_letivos").select("id").eq("escola_id",schoolId).eq("ano",enrollment.year).maybeSingle();
+ const year=await db.from("anos_letivos").select("id,ativo,arquivado_em").eq("escola_id",schoolId).eq("ano",enrollment.year).maybeSingle();
  if(year.error||!year.data)fail(year.error);
  const yearId=year.data.id;
  const [terms,annual,exams]=await Promise.all([
@@ -113,7 +113,9 @@ export async function loadAcademicResults(db:SupabaseClient,scope:{schoolId:stri
   if(!r.sessao?.id||r.componente?.exame_sessao_id!==r.sessao.id)fail();
   return {id:r.id,disciplina:r.disciplina?.matriz?.disciplina?.nome??null,tipo:r.sessao.tipo,modalidade:r.sessao.modalidade,componente:r.componente.codigo,nota:r.nota,nota_max:r.componente.nota_max,estado:r.estado};
  });
- return {matriculaId:enrollment.id,year:enrollment.year,page,term,hasMore:grades.data.hasMore,
+ const individual=scope.includeGradeEntryScope&&scope.access!=="staff"&&year.data.ativo===true&&year.data.arquivado_em===null
+   ? {schoolId,yearId,turmaId:enrollment.turmaId,alunoId:studentId,matriculaId:enrollment.id}:null;
+ return {matriculaId:enrollment.id,year:enrollment.year,page,term,hasMore:grades.data.hasMore,individual,
   notas:grades.data.items.map((r:any)=>({id:r.key,disciplina_id:r.disciplina_id,disciplina:r.disciplina,avaliacao:r.avaliacao_nome,tipo:r.avaliacao_tipo,trimestre:r.trimestre,valor:r.valor,nota_max:r.nota_max,is_isento:r.is_isento})),
   classificacoes:classifications,exames:examRows,oficial:official};
 }

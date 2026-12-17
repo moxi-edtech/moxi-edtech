@@ -93,7 +93,8 @@ for path in ["supabase/ops/tests/pedagogical_closure_queue_fixture.sql",
  "supabase/ops/tests/pedagogical_closure_queue_baseline.sql",
  "supabase/ops/candidates/pedagogical_closure_queue_write_fence.sql",
  "supabase/ops/candidates/pedagogical_closure_trusted_queue.sql",
- "supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql"]:
+ "supabase/ops/candidates/pedagogical_closure_queue_read_scope.sql",
+ "supabase/migrations/20280325000001_pedagogical_closure_queue_scoped_read.sql"]:
     install(read(path))
 install("NOTIFY pgrst,'reload schema';")
 from pedagogical_artifact_boundary_fixture import sql as boundary_sql

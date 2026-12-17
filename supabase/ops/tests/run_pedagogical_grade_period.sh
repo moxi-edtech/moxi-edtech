@@ -21,3 +21,5 @@ for name, end in [('klasse_private.pedagogical_grade_entry_context','END $ctx$;'
     print(s[a:b])
 PY
 "${p[@]}" -f "$root/supabase/ops/tests/pedagogical_grade_period_assert.sql"
+
+"${p[@]}" -f "$root/supabase/ops/candidates/pedagogical_individual_grade_entry_v1.sql" -f "$root/supabase/ops/tests/pedagogical_grade_period_individual.sql"

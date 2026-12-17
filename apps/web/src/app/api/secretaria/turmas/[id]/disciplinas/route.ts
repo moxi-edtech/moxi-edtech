@@ -1,3 +1,4 @@
+import { hasPedagogicalCapabilities } from '@/lib/institutional-access/authority.server'
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { authorizeTurmasManage, authorizeTeacherManage } from '@/lib/escola/disciplinas'
@@ -44,6 +45,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem acesso à escola.' }, { status: 403, headers })
 
+    const assignmentView = searchParams.get('view') === 'atribuicoes'
+    if (assignmentView && await hasPedagogicalCapabilities(supabase, escolaId, ['classes.read','teachers.read','teachers.assign'], user.id)) {
+      scope = { escola_id: escolaId, turma_id: turmaId }
+      const { data, error } = await supabase.rpc('klasse_pedagogical_turma_assignment_read_v1', {p_school: escolaId, p_turma: turmaId})
+      if (error?.code === '42501') return NextResponse.json({ ok: false, error: 'Sem acesso às atribuições desta turma.' }, { status: 403, headers })
+      if (error?.code === 'PT409') return NextResponse.json({ ok: false, error: 'Existem vínculos de docentes divergentes nesta turma.' }, { status: 409, headers })
+      if (error || !Array.isArray(data)) return readFailure('pedagogical_assignments', error?.code)
+      return NextResponse.json({ ok: true, items: data, total: data.length }, { headers })
+    }
+
     const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed && !(await authorizeTeacherManage(supabase as any, escolaId, user.id)).allowed) {
       // Reading the list of disciplines for one selected student's pauta
@@ -53,7 +64,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
       if (!alunoId || !anoLetivoId || !uuid.test(alunoId) || !uuid.test(anoLetivoId) ||
           !await authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id)) {
-        return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
+        return NextResponse.json({ ok: false, error: assignmentView ? 'Sem acesso às atribuições desta turma.' : 'Sem acesso à pauta deste aluno.' }, { status: 403, headers })
       }
       const { data: matricula, error: linkError } = await supabase
         .from('matriculas').select('id')
