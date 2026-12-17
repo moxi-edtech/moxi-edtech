@@ -62,7 +62,7 @@ export const PEDAGOGICAL_PARITY: ReadonlyArray<PedagogicalParitySurface> = [
   s("curriculo", "Currículo, classes, cursos, disciplinas e publicar", true, "/operacoes/configuracoes/turmas", "curriculo", "parcial", "P", "b", "Mesmo workspace; sem excluir classes persistidas nem commit global."),
   s("oferta", "Oferta formativa / instalar cursos", true, "/operacoes/configuracoes/estrutura", "oferta", "sim", "P", "c", "Condicionado a sonda de backend por escola."),
   s("horarios", "Horários montar, editar e publicar", true, "/operacoes/horarios/quadro", "horarios", "parcial", "P", "b", "Mesmo editor; sem configuração estrutural do montador."),
-  s("calendario", "Calendário escolar e configuração", true, "/operacoes/calendario", "calendario", "parcial", "P", "c", "Escrita com capability e sonda de backend."),
+  s("calendario", "Calendário escolar e configuração", true, "/operacoes/calendario", "calendario", "parcial", "P", "c", "Escrita com capability e sonda de backend.", ["configuracao-calendario"]),
   s("calendario-avaliacoes", "Calendário de avaliações", true, "/operacoes/academico/calendario-avaliacoes", "calendario-avaliacoes", "parcial", "L", "c", "Escrita só com calendar.manage concedida."),
   s("avaliacao", "Sistema de avaliação (modelos e regras)", true, "/operacoes/configuracoes/avaliacao", "avaliacao", "sim", "P", "c", "Publicar/reaplicar modelo indisponível para todos (Academic Core), não é gap do papel."),
   s("notas", "Notas: gestão e pautas (leitura)", true, "/operacoes/notas", "notas", "não", "P", null, "GradeOverview partilhado."),
