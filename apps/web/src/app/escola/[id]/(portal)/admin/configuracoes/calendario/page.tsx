@@ -10,6 +10,7 @@ import { format, parseISO } from "date-fns";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { fetchPeriodosLetivos } from "@/lib/periodosLetivosClient";
+import { ACADEMIC_WORKSPACE_ROUTES as academicRoutes } from "@/lib/academico/academic-workspace-routes";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import { CalendarDeadlineField } from "@/components/escola/settings/CalendarDeadlineField";
@@ -55,7 +56,7 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
   const pathname = usePathname();
   const requestedYear = useSearchParams()?.get("ano_letivo_id") ?? null;
   const base = buildContextualPortalHref(escolaParam, academicOnly ? "/operacoes/configuracoes" : "/admin/configuracoes", pathname);
-  const agenda = buildContextualPortalHref(escolaParam, "/operacoes/calendario", pathname);
+  const agenda = buildContextualPortalHref(escolaParam, academicRoutes.agenda, pathname);
   const { toast, dismiss, success, error } = useToast();
   const confirm = useConfirm();
   const supabase = useMemo(() => createClient(), []);
