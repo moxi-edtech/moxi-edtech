@@ -55,7 +55,7 @@ test('both portals keep scoped notification URLs on the existing report', () => 
 test('Direction menu exposes consultation in Académico only inside its verified school context', () => {
   const nav = readFileSync(new URL('../../src/lib/sidebarNav.ts', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../../src/components/layout/klasse/AppShell.tsx', import.meta.url), 'utf8');
-  assert.match(nav, /operacoes\/notas", label: "Gestão de Notas", requiresDirectionScope: true/);
+  assert.match(nav, /academicWorkspaceHref\("\[escolaId\]", "notas"\), label: "Gestão de Notas", requiresDirectionScope: true/);
   assert.match(shell, /showDirectionLinks = preservesDirectionContext\(safePathname, directionScope, presentationActor\)/);
   assert.match(shell, /!child.requiresDirectionScope \|\| showDirectionLinks/);
 });
