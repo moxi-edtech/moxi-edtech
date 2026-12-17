@@ -169,15 +169,16 @@ export function PendenciaBadge({ status, label, count, total }: {
 }
 
 
-export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRecovery, onResetPassword, onRequirePasswordChange, escolaId, onWorkloadSaved, academicOnly=false, canManageWorkload=true }: {
+export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRecovery, onResetPassword, onRequirePasswordChange, escolaId, onWorkloadSaved, academicOnly=false, pedagogical=false, canManageWorkload=true }: {
   escolaId: string
   academicOnly?: boolean
+  pedagogical?: boolean
   canManageWorkload?: boolean
   onWorkloadSaved: (config: TeacherWorkloadConfig) => void
   prof:            Professor
   pendenciasState: PendenciasState | undefined
   onClose:         () => void
-  onEdit:          () => void
+  onEdit?:         () => void
   onRecovery?:     () => void
   onResetPassword?: () => void
   onRequirePasswordChange?: () => void
@@ -254,11 +255,11 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
           <section className="space-y-2 rounded-xl border border-border p-4">
             <h3 className="text-sm font-semibold text-foreground">Carga lectiva semanal</h3>
             <p className="text-sm text-muted-foreground">{cargaLabel}</p>
-            {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
+            {canManageWorkload && <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} academicOnly={academicOnly || pedagogical} onBusyChange={setBusy} onDirtyChange={setDirty} onSaved={onWorkloadSaved}/>}
           </section>
 
           {!academicOnly && <div className="space-y-2">
-            <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>
+            {!pedagogical && <TeacherAuthAccess key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id}/>}
             {(onRecovery || onResetPassword || onRequirePasswordChange) && <div className="flex flex-wrap gap-2">
               {onRecovery && Boolean(prof.email) && <button type="button" disabled={busy} onClick={() => { if (close()) onRecovery(); }}
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-50"><RefreshCw size={16}/> Enviar link para alterar senha</button>}
@@ -269,7 +270,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
             </div>}
           </div>}
 
-          {academicOnly && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
+          {(academicOnly || pedagogical) && <TeacherOperationalSituation key={escolaId+":"+prof.user_id} schoolId={escolaId} profileId={prof.user_id}/>}
 
           {/* Dados pessoais + formação */}
           <section>
@@ -289,10 +290,10 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
             </div>
           </section>
 
-          {!academicOnly && <TeacherClassDirection key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id} nome={prof.nome || prof.email}/>}
+          {!academicOnly && !pedagogical && <TeacherClassDirection key={escolaId+":"+prof.user_id} escolaId={escolaId} profileId={prof.user_id} nome={prof.nome || prof.email}/>}
 
           {/* Turmas atribuídas */}
-          {!academicOnly && <section>
+          {!academicOnly && !pedagogical && <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
               Turmas e disciplinas {(!academicOnly || prof.atribuicoes!==undefined) && "("+atribuicoes.length+")"}
             </h3>
@@ -320,7 +321,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
           </section>}
 
           {/* Pendências de pauta */}
-          {!academicOnly && <section>
+          {!academicOnly && !pedagogical && <section>
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
               Pendências de pauta
             </h3>
@@ -386,7 +387,7 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
             className="rounded-xl border border-border px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted transition-colors">
             Fechar
           </button>
-          {!academicOnly && <button disabled={busy} onClick={() => { if(close())onEdit() }}
+          {!academicOnly && onEdit && <button disabled={busy} onClick={() => { if(close())onEdit() }}
             className="rounded-xl bg-klasse-gold px-5 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-all active:scale-95">
             Editar professor
           </button>}
@@ -400,9 +401,9 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
   prof:    Professor
   academicOnly?: boolean
   onView:  () => void
-  onEdit:  () => void
-  onResend: () => void
-  onReset:  () => void
+  onEdit?:  () => void
+  onResend?: () => void
+  onReset?:  () => void
 }) {
   const atribuicoes = prof.atribuicoes ?? []
   const totalTurmas = new Set(atribuicoes.map((a) => a.turma_id).filter(Boolean)).size
@@ -451,10 +452,10 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           }
           <span className="text-muted-foreground">·</span>
           <span className="text-muted-foreground">
-            {totalTurmas > 0 ? `${totalTurmas} turma(s)` : "Sem turmas neste ano"}
+            {prof.atribuicoes === undefined ? "Consultar atribuições" : totalTurmas > 0 ? `${totalTurmas} turma(s)` : "Sem turmas neste ano"}
           </span>
         </div>
-        <PendenciasResumoBadge total={prof.pendencias_total ?? 0} />
+        {prof.atribuicoes !== undefined && <PendenciasResumoBadge total={prof.pendencias_total ?? 0} />}
       </div>
 
       {/* Turmas */}
@@ -472,7 +473,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           )}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground mb-3">Sem turmas atribuídas.</p>
+        <p className="text-xs text-muted-foreground mb-3">{prof.atribuicoes === undefined ? "Atribuições no perfil do professor." : "Sem turmas atribuídas."}</p>
       )}
 
       </>}
@@ -484,20 +485,20 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           className="p-1.5 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-green-50 rounded-lg transition-colors">
           <Eye size={14} /><span className="ml-1 text-xs">Consultar</span>
         </button>
-        {!academicOnly && <><button onClick={onEdit} title="Editar"
+        {!academicOnly && <>{onEdit && <button onClick={onEdit} title="Editar"
           className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
           <Pencil size={14} />
-        </button>
-        {Boolean(prof.email) && (
+        </button>}
+        {onResend && Boolean(prof.email) && (
           <button onClick={onResend} title="Enviar link para alterar senha" aria-label="Enviar link para alterar senha"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
           </button>
         )}
-        <button onClick={onReset} title="Nova senha"
+        {onReset && <button onClick={onReset} title="Nova senha"
           className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
           <KeyRound size={14} />
-        </button></>}
+        </button>}</>}
       </div>
     </div>
   )

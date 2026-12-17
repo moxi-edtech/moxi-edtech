@@ -7,6 +7,8 @@ import { printStudentAccessCredentials } from "@/lib/client/student-access-print
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
 import TeacherProfileEditDialog from "@/components/professores/TeacherProfileEditDialog"
+import TeacherProfileAccessActions from "@/components/professores/TeacherProfileAccessActions"
+import { usePedagogicalDirectoryScope } from "@/components/professores/TeacherDirectoryScope"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react"
@@ -100,7 +102,7 @@ function ConfirmDialog({ open, message, loading, onConfirm, onCancel }: {
 
 // ─── Pill tabs ────────────────────────────────────────────────────────────────
 
-function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => void }) {
+function PillTabs({ active, onChange, canRegister }: { active: Tab; onChange: (t: Tab) => void; canRegister: boolean }) {
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: "adicionar", label: "Adicionar",  icon: UserPlusIcon },
     { id: "atribuir",  label: "Atribuir",   icon: ClipboardDocumentListIcon },
@@ -108,7 +110,7 @@ function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => voi
   ]
   return (
     <div className="inline-flex items-center gap-1 bg-muted rounded-xl p-1">
-      {tabs.map(({ id, label, icon: Icon }) => (
+      {tabs.filter(({ id }) => id !== "adicionar" || canRegister).map(({ id, label, icon: Icon }) => (
         <button key={id} onClick={() => onChange(id)}
           className={`
             flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200
@@ -175,17 +177,22 @@ export default function ProfessoresPage() {
 
 function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secretaria: boolean }) {
   const router = useRouter()
+  const pedagogical = usePedagogicalDirectoryScope()
+  const academicScope = pedagogical !== null
+  const canRegister = pedagogical?.canRegister ?? true
+  const canEdit = pedagogical?.canEdit ?? true
   const bootstrapEpoch = useRef(0)
   useEffect(() => () => { ++bootstrapEpoch.current }, [])
 
   // ── Core state ──────────────────────────────────────────────────────────────
-  const [tab,       setTab]       = useState<Tab>("gerenciar")
+  const [tab,       setTab]       = useState<Tab>(pedagogical?.initialAssignment ? "atribuir" : "gerenciar")
   const [loading,   setLoading]   = useState(true)
   const [toast,     setToast]     = useState<ToastState>(null)
   const [professores, setProfessores] = useState<Professor[]>([])
   const [turmas,    setTurmas]    = useState<{ id: string; nome: string }[]>([])
   const [todasTurmas, setTodasTurmas] = useState<{ id: string; nome: string }[]>([])
   const [cursos,    setCursos]    = useState<{ id: string; nome: string }[]>([])
+  const [courseCountKnown, setCourseCountKnown] = useState(true)
   const [disciplinas,  setDisciplinas]  = useState<{
     cursoMatrizId: string;
     nome: string;
@@ -240,6 +247,11 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   const [atribuicaoFilter,  setAtribuicaoFilter]  = useState("todos")
   const [complianceFilter,  setComplianceFilter]  = useState("todos")
   const [viewMode,          setViewMode]          = useState<"grid" | "list">("grid")
+  const [scopedSelection, setScopedSelection] = useState<{ mode: "edit" | "detail"; teacher: Professor } | null>(null)
+  const [scopedSelectedUser, setScopedSelectedUser] = useState<{ id: string; credentials: boolean } | null>(null)
+  const [scopedLoading, setScopedLoading] = useState(false)
+  const [scopedError, setScopedError] = useState("")
+  const [accessBusy, setAccessBusy] = useState(false)
   const [editOpen,          setEditOpen]          = useState(false)
   const [editTarget,        setEditTarget]        = useState<Professor | null>(null)
   const [detailTarget,          setDetailTarget]          = useState<Professor | null>(null)
@@ -276,13 +288,14 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         : complianceFilter === "ok" ? cs === "OK"
         : complianceFilter === "pendente" ? cs === "PENDING_MAC"
         : cs === "CRITICAL"
-      return matchSearch && matchStatus && matchAccess && matchAtrib && matchCompliance
+      return matchSearch && (academicScope || (matchStatus && matchAccess && matchAtrib && matchCompliance))
     })
-  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
+  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter, academicScope])
 
   // ── Persist view / filters ──────────────────────────────────────────────────
+  // Do not inherit another portal session’s stored personnel searches.
   useEffect(() => {
-    if (typeof window === "undefined") return
+    if (typeof window === "undefined" || academicScope) return
     const vm = window.localStorage.getItem("professoresViewMode")
     if (vm === "grid" || vm === "list") setViewMode(vm)
     const saved = window.localStorage.getItem("professoresFilters")
@@ -295,19 +308,19 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       if (parsed.atribuicaoFilter)  setAtribuicaoFilter(parsed.atribuicaoFilter)
       if (parsed.complianceFilter)  setComplianceFilter(parsed.complianceFilter)
     } catch {}
-  }, [])
+  }, [academicScope])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
+    if (typeof window === "undefined" || academicScope) return
     window.localStorage.setItem("professoresViewMode", viewMode)
-  }, [viewMode])
+  }, [viewMode, academicScope])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
+    if (typeof window === "undefined" || academicScope) return
     window.localStorage.setItem("professoresFilters", JSON.stringify(
       { search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter }
     ))
-  }, [search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
+  }, [search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter, academicScope])
 
   useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
@@ -352,11 +365,11 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     }
     const [profItems, turmasRes, cursosRes] = await Promise.all([
       loadTeachers(),
-      fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
+      academicScope ? Promise.resolve(null) : fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
       fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
     ])
 
-    const turmasJson = await turmasRes.json().catch(() => null)
+    const turmasJson = await turmasRes?.json().catch(() => null)
     const cursosJson = await cursosRes.json().catch(() => null)
 
     if (epoch !== bootstrapEpoch.current) return
@@ -381,13 +394,13 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       habilitacoes: pp.habilitacoes ?? null, area_formacao: pp.area_formacao ?? null,
       vinculo_contratual: pp.vinculo_contratual ?? null,
       is_diretor_turma: pp.is_diretor_turma ?? false,
-      atribuicoes: Array.isArray(pp.atribuicoes) ? pp.atribuicoes : [],
+      atribuicoes: Array.isArray(pp.atribuicoes) ? pp.atribuicoes : academicScope ? undefined : [],
       carga_horaria_real: pp.carga_horaria_real ?? null,
       compliance_status: pp.compliance_status ?? null,
       pendencias_total: typeof pp.pendencias_total === "number" ? pp.pendencias_total : 0,
     }))
 
-    const turmasList: { id: string; nome: string }[] = turmasRes.ok && Array.isArray(turmasJson?.items ?? turmasJson?.data)
+    const turmasList: { id: string; nome: string }[] = turmasRes?.ok && Array.isArray(turmasJson?.items ?? turmasJson?.data)
       ? (turmasJson.items ?? turmasJson.data).map((t: any) => ({
           id: t.id, nome: t.nome ?? t.turma_nome ?? t.turma_codigo ?? "Sem nome",
         }))
@@ -401,7 +414,8 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     setTurmas(turmasList)
     setTodasTurmas(turmasList)
     setCursos(cursosList)
-  }, [escolaId])
+    setCourseCountKnown(cursosRes.ok && Array.isArray(cursosJson?.data) && !cursosJson?.next_cursor)
+  }, [escolaId, academicScope])
 
   // ── Load data ─────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -658,19 +672,52 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   }
 
   const openEdit = useCallback((prof: Professor) => {
+    if (!canEdit) return
+    if (academicScope) {
+      setScopedSelectedUser(null)
+      setScopedSelection({ mode: "edit", teacher: prof })
+      return
+    }
     setEditTarget(prof)
     setEditOpen(true)
-  }, [])
+  }, [academicScope, canEdit])
+
+  useEffect(() => {
+    if (!academicScope || !canEdit || !scopedSelection) return
+    const { mode, teacher } = scopedSelection
+    const controller = new AbortController()
+    setScopedLoading(true)
+    setScopedError("")
+    void fetch(`/api/escolas/${encodeURIComponent(escolaId)}/professores/${encodeURIComponent(teacher.user_id)}/update`, {
+      cache: "no-store", signal: controller.signal,
+    }).then(async (response) => {
+      const data = await response.json().catch(() => null)
+      if (!response.ok || data?.ok !== true || data.teacher?.user_id !== teacher.user_id)
+        throw new Error(data?.error || "Não foi possível consultar o cadastro.")
+      if (controller.signal.aborted) return
+      const selected: Professor = { ...teacher, ...data.teacher, login_history_available: false }
+      setScopedSelectedUser({ id: teacher.user_id, credentials: data.credentials_allowed === true })
+      if (mode === "edit") {
+        setEditTarget(selected)
+        setEditOpen(true)
+      } else {
+        setDetailTarget((current) => current?.user_id === teacher.user_id ? selected : current)
+      }
+    }).catch((error) => {
+      if (!controller.signal.aborted) setScopedError(error instanceof Error ? error.message : "Não foi possível consultar o cadastro.")
+    }).finally(() => { if (!controller.signal.aborted) setScopedLoading(false) })
+    return () => controller.abort()
+  }, [academicScope, canEdit, escolaId, scopedSelection])
 
   // Consume a requested tab once, including when there are no teachers yet.
   useEffect(() => {
     const url = new URL(window.location.href)
     const requestedTab = url.searchParams.get("tab")
-    if (requestedTab === "adicionar" || requestedTab === "gerenciar" || (requestedTab === "atribuir" && !secretaria)) setTab(requestedTab)
-  }, [secretaria])
+    if ((requestedTab === "adicionar" && canRegister) || requestedTab === "gerenciar" || (requestedTab === "atribuir" && !secretaria)) setTab(requestedTab)
+  }, [secretaria, canRegister])
   // Deep link utilizado pela Secretaria: abrir diretamente o professor.
   useEffect(() => {
-    if (!professores.length || typeof window === "undefined") return
+    if (!canEdit || !professores.length || typeof window === "undefined") return
     const url = new URL(window.location.href)
     const targetId = url.searchParams.get("editar")
     if (!targetId) return
@@ -680,7 +727,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     openEdit(prof)
     url.searchParams.delete("editar")
     window.history.replaceState(window.history.state, "", url.pathname + url.search)
-  }, [professores, openEdit])
+  }, [professores, openEdit, canEdit])
 
   const recoveryFlight = useRef(new Set<string>())
   const recoveryDeadline = useRef(new Map<string, number>())
@@ -694,7 +741,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
+        body: JSON.stringify({ userId: prof.user_id, email: prof.email || undefined }),
       })
       const json = await res.json().catch(() => null)
       if (res.status === 429 || (res.ok && json?.ok)) recoveryDeadline.current.set(prof.user_id, Date.now() + RECOVERY_RETRY_SECONDS * 1000)
@@ -774,7 +821,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
 
   const openDetail = (prof: Professor) => {
     setDetailTarget(prof)
-    loadPendencias(prof.user_id)
+    if (academicScope) {
+      setScopedSelectedUser(null)
+      if (canEdit) setScopedSelection({ mode: "detail", teacher: prof })
+    } else loadPendencias(prof.user_id)
   }
 
   const createdTeacher = lastCreatedTeacher?.escolaId === escolaId
@@ -817,7 +867,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-8`}>
+    <div className={`${academicScope ? "" : PORTAL_PAGE_INSET} space-y-8`}>
 
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -842,9 +892,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Total",     value: professores.length, icon: UsersIcon,      dark: true  },
-          { label: "Já entraram", value: ativos,              icon: UserCheck,      dark: false, green: true },
-          { label: "Nunca entraram", value: pendentes,           icon: UserX,          dark: false, amber: true },
-          { label: "Cursos",    value: cursos.length,       icon: Cog6ToothIcon, dark: false },
+          { label: "Já entraram", value: academicScope ? "—" : ativos,              icon: UserCheck,      dark: false, green: true },
+          { label: "Nunca entraram", value: academicScope ? "—" : pendentes,           icon: UserX,          dark: false, amber: true },
+          { label: "Cursos",    value: courseCountKnown ? cursos.length : "—",       icon: Cog6ToothIcon, dark: false },
         ].map(({ label, value, icon: Icon, dark, green, amber }) => (
           <div key={label} className={`
             flex items-center gap-4 p-5 rounded-2xl border shadow-sm transition-all
@@ -869,7 +919,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       </div>
 
       {/* ── Pill tabs ───────────────────────────────────────────────────────── */}
-      <PillTabs active={tab} onChange={setTab} />
+      <PillTabs active={tab} onChange={setTab} canRegister={canRegister} />
+      {scopedLoading && scopedSelection?.mode === "edit" && <p role="status" className="text-sm text-muted-foreground">A carregar cadastro…</p>}
+      {scopedError && <p role="alert" className="text-sm text-destructive">{scopedError}</p>}
 
       {(tab === "gerenciar" || tab === "atribuir") && lastCredentials?.escolaId === escolaId && (
         <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials} onPrint={handlePrintCredentials}
@@ -882,6 +934,8 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
             <p className="text-xs text-muted-foreground">{lastCreatedTeacher?.accepted ? "Envio de e-mail aceite. Entrega não confirmada." : "Envio de credenciais não confirmado. Copie a senha ou gere uma nova sem repetir o cadastro."}</p>
             {!lastCreatedTeacher?.accepted && <button type="button" onClick={() => handleResetPassword(createdTeacher)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium"><KeyRound size={16}/> Nova senha</button>}
           </div>
+          {academicScope && canEdit && lastCreatedTeacher?.accepted === false &&
+            <TeacherProfileAccessActions schoolId={escolaId} profileId={createdTeacher.user_id} allowed showReset={false}/>}
           <button type="button" onClick={startNewTeacherAssignment}
             className="inline-flex min-h-11 items-center rounded-xl bg-klasse-green px-4 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Atribuir turma
@@ -890,11 +944,11 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       )}
 
       {/* ── Tab: Adicionar ─────────────────────────────────────────────────── */}
-      {tab === "adicionar" && <TeacherRegistrationForm escolaId={escolaId} disciplinasCatalogo={disciplinasCatalogo}
+      {tab === "adicionar" && canRegister && <TeacherRegistrationForm escolaId={escolaId} disciplinasCatalogo={disciplinasCatalogo} academicOnly={academicScope}
         onCreated={handleTeacherCreated}/>}
 
       {/* ── Tab: Atribuir ──────────────────────────────────────────────────── */}
-      {tab === "atribuir" && (
+      {tab === "atribuir" && (academicScope ? pedagogical?.assignment : (
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="flex items-center gap-3 mb-6 pb-4 border-b border-border">
             <div className="p-2 rounded-xl bg-klasse-gold/10">
@@ -1171,7 +1225,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
             </div>
           )}
         </div>
-      )}
+      ))}
 
       {/* ── Tab: Gerenciar ─────────────────────────────────────────────────── */}
       {tab === "gerenciar" && (
@@ -1183,7 +1237,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                 onChange={(e) => setSearch(e.target.value)}
                 className={`${inputCls} flex-1 min-w-[180px] max-w-xs`} />
 
-              {[
+              {!academicScope && [
                 { value: statusFilter, onChange: setStatusFilter, options: [
                   ["todos","Último acesso: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Último acesso indisponível"]
                 ]},
@@ -1203,7 +1257,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                 </select>
               ))}
 
-              {activeFilterCount > 0 && (
+              {(academicScope ? Boolean(search.trim()) : activeFilterCount > 0) && (
                 <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAccessFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">
                   <X size={13} /> Limpar ({activeFilterCount})
@@ -1237,9 +1291,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                 {filteredProfessores.map((p) => (
                   <ProfCard key={p.user_id} prof={p}
                     onView={() => openDetail(p)}
-                    onEdit={() => openEdit(p)}
-                    onResend={() => handleResendInvite(p)}
-                    onReset={() => handleResetPassword(p)} />
+                    onEdit={canEdit ? () => openEdit(p) : undefined}
+                    onResend={academicScope ? undefined : () => handleResendInvite(p)}
+                    onReset={academicScope ? undefined : () => handleResetPassword(p)} />
                 ))}
                 {filteredProfessores.length === 0 && (
                   <div className="col-span-full py-12 text-center text-muted-foreground text-sm">
@@ -1290,10 +1344,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                           </td>
                           <td className="px-5 py-4 text-xs text-muted-foreground">
                             {visible.join(" · ")}{remaining > 0 ? ` +${remaining}` : ""}
-                            {visible.length === 0 && <span className="text-muted-foreground">Sem turmas</span>}
+                            {visible.length === 0 && <span className="text-muted-foreground">{p.atribuicoes === undefined ? "Consultar no perfil" : "Sem turmas"}</span>}
                           </td>
                           <td className="px-5 py-4">
-                            <PendenciasResumoBadge total={p.pendencias_total ?? 0} />
+                            {academicScope ? "—" : <PendenciasResumoBadge total={p.pendencias_total ?? 0} />}
                           </td>
                           <td className="px-5 py-4">
                             <ComplianceBadge status={p.compliance_status ?? "UNAVAILABLE"} />
@@ -1304,20 +1358,20 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-klasse-green/30 hover:text-klasse-green dark:hover:text-klasse-green-300 transition-colors">
                                 Ver
                               </button>
-                              <button onClick={() => openEdit(p)}
+                              {canEdit && <button onClick={() => openEdit(p)}
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Editar
-                              </button>
-                              {Boolean(p.email) && (
+                              </button>}
+                              {!academicScope && Boolean(p.email) && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Enviar link para alterar senha
                                 </button>
                               )}
-                              <button onClick={() => handleResetPassword(p)}
+                              {!academicScope && <button onClick={() => handleResetPassword(p)}
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Nova senha
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         </tr>
@@ -1343,6 +1397,8 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         <ProfDetailDrawer
           prof={detailTarget}
           escolaId={escolaId}
+          pedagogical={academicScope}
+          canManageWorkload={pedagogical?.canManageWorkload ?? true}
           onWorkloadSaved={(config) => {
             const patch = (p: Professor): Professor => ({ ...p,
               carga_horaria_maxima: config.unidade === "tempos" ? config.limite : p.carga_horaria_maxima,
@@ -1355,17 +1411,20 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
             setDetailTarget(prev => prev?.user_id === detailTarget.user_id ? patch(prev) : prev)
           }}
           pendenciasState={pendenciasByProfessor[detailTarget.user_id]}
-          onClose={() => setDetailTarget(null)}
-          onEdit={() => openEdit(detailTarget)}
-          onRecovery={() => void handleResendInvite(detailTarget)}
-          onResetPassword={() => handleResetPassword(detailTarget)}
-          onRequirePasswordChange={() => { if (!resetFlight.current) setRequireChangeTarget(detailTarget) }}
+          onClose={() => { setDetailTarget(null); setScopedSelection(null) }}
+          onEdit={canEdit ? () => openEdit(detailTarget) : undefined}
+          onRecovery={!academicScope || (scopedSelectedUser?.id === detailTarget.user_id && scopedSelectedUser.credentials) ? () => void handleResendInvite(detailTarget) : undefined}
+          onResetPassword={!academicScope || (scopedSelectedUser?.id === detailTarget.user_id && scopedSelectedUser.credentials) ? () => handleResetPassword(detailTarget) : undefined}
+          onRequirePasswordChange={academicScope ? undefined : () => { if (!resetFlight.current) setRequireChangeTarget(detailTarget) }}
         />
       )}
 
       {editOpen && editTarget && <TeacherProfileEditDialog key={escolaId+":"+editTarget.user_id} escolaId={escolaId} editTarget={editTarget} disciplinasCatalogo={disciplinasCatalogo}
-        onClose={()=>{setEditOpen(false);setEditTarget(null)}}
-        onSaved={async(message,success)=>{showToast(message,success?"success":"error");setEditOpen(false);setEditTarget(null);await loadBootstrapData()}}/>}
+        emailWritable={!academicScope || (scopedSelectedUser?.id === editTarget.user_id && scopedSelectedUser.credentials)}
+        accessBusy={academicScope && accessBusy}
+        accessActions={academicScope && <TeacherProfileAccessActions schoolId={escolaId} profileId={editTarget.user_id} email={editTarget.email} allowed={scopedSelectedUser?.id === editTarget.user_id && scopedSelectedUser.credentials} onBusyChange={setAccessBusy}/>}
+        onClose={()=>{setEditOpen(false);setEditTarget(null);setScopedSelection(null)}}
+        onSaved={async(message,success)=>{showToast(message,success?"success":"error");setEditOpen(false);setEditTarget(null);setScopedSelection(null);await loadBootstrapData()}}/>}
 
       {quickAssignTurmaId && escolaId && (
         <TurmaAtribuirProfessoresModal

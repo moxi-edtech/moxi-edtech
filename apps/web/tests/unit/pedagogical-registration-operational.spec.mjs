@@ -4,11 +4,12 @@ import {readFileSync} from "node:fs";
 const read=path=>readFileSync(new URL("../../"+path,import.meta.url),"utf8");
 test("pedagogical teacher registration is exposed only after the purpose-bound SQL readiness probe",()=>{
  const page=read("src/app/escola/[id]/direccao/page.tsx");
- const list=read("src/components/institutional-access/DirectorAcademicTeacherList.tsx");
+ const list=read("src/app/escola/[id]/(portal)/professores/page.tsx");
  const form=read("src/components/professores/PedagogicalTeacherRegistration.tsx");
  const route=read("src/app/api/escolas/[id]/professores/create/route.ts");
  assert.match(page,/teacherRegistrationAllowed=showTeachers&&await canRegisterPedagogicalTeacher/);
- assert.match(list,/canRegister&&<PedagogicalTeacherRegistration/);
+ assert.match(page,/TeacherDirectoryScope value=\{\{canRegister:teacherRegistrationAllowed/);
+ assert.match(list,/canRegister && <TeacherRegistrationForm[^\n]*academicOnly=\{academicScope\}/);
  assert.match(form,/<TeacherRegistrationForm.*academicOnly/);
  assert.match(route,/rawRole==='diretor_pedagogico'\|\|authority\?\.membershipRole==='diretor_pedagogico'/);
  assert.match(route,/body\.carga_contratual_minutos == null/);
