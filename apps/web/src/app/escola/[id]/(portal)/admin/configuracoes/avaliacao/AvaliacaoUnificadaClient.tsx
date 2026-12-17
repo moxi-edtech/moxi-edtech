@@ -58,6 +58,7 @@ function ModelGroup({ group }: { group: EffectiveGroup }) {
           </table>
         </div>}
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="font-semibold text-foreground">Avaliações existentes</dt><dd className="mt-1 text-muted-foreground">{group.instrumentos.length ? group.instrumentos.join(" · ") : "—"}</dd></div>
           <div><dt className="font-semibold text-foreground">Escala das avaliações</dt><dd className="mt-1 text-muted-foreground">{group.escalas.length ? group.escalas.map(n => "0–" + displayNumber(n)).join(" · ") : "—"}</dd></div>
           <div><dt className="font-semibold text-foreground">Turmas</dt><dd className="mt-1 text-muted-foreground">{group.turmas.map(t => t.nome).join(", ")}</dd></div>
           <div className="sm:col-span-2"><dt className="font-semibold text-foreground">Disciplinas</dt><dd className="mt-1 text-muted-foreground">{group.disciplinas.join(", ")}</dd></div>
