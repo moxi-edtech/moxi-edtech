@@ -73,7 +73,26 @@ export async function GET(req: Request) {
       });
     }
 
-    return NextResponse.json({ ok: true, relatorio });
+    // Nome legível da turma para a lista de pendências: o identificador
+    // interno nunca é apresentado ao director. Falha de leitura degrada
+    // para ausência de nome, sem inventar nem expor o id.
+    const turmaIdsPendentes = [...new Set(relatorio.pendencias.map((p) => p.turma_id).filter(Boolean))] as string[];
+    let turmaNomes = new Map<string, string>();
+    if (turmaIdsPendentes.length) {
+      const { data: turmas, error: turmasError } = await (supabase as any)
+        .from("turmas").select("id,nome").eq("escola_id", escolaId).in("id", turmaIdsPendentes);
+      if (!turmasError && Array.isArray(turmas)) {
+        turmaNomes = new Map(turmas.filter((t: any) => t?.id && t?.nome).map((t: any) => [t.id, t.nome]));
+      }
+    }
+    const relatorioLegivel = {
+      ...relatorio,
+      pendencias: relatorio.pendencias.map((p) => ({
+        ...p,
+        turma_nome: p.turma_id ? turmaNomes.get(p.turma_id) ?? null : null,
+      })),
+    };
+    return NextResponse.json({ ok: true, relatorio: relatorioLegivel });
   } catch (error) {
     if (error instanceof CanonicalPeriodReadError) {
       return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });

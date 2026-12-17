@@ -47,7 +47,8 @@ test('viewing rules skips the grade workflow API and academic catalogue; saving 
 });
 
 test('opening is one action with saved rules and keeps the real prerequisites', () => {
-  assert.doesNotMatch(page, /useConfirm|await confirm\(|!canOpenHere \|\| dirty/);
+  assert.match(page, /await confirm\(/);
+  assert.doesNotMatch(page, /!canOpenHere \|\| dirty/);
   assert.match(page, /previous\.documentos_admissao_catalogo/);
   assert.match(page, /A abertura usa as regras guardadas/);
   assert.match(page, /abrir_admissoes_formais: true, ano_confirmado_abertura: year/);
