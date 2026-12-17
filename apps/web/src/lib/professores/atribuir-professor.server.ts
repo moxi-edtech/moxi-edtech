@@ -74,7 +74,7 @@ export async function handleAtribuirProfessor(
     const pedagogicalEligible = ctx.escolaId === escolaId &&
       !body.replace_existing && body.horarios == null && body.planejamento == null
     const probePedagogical = () =>
-      hasPedagogicalCapability(supabase as any, escolaId, "teachers.assign", user.id)
+      hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign",user.id)
     const pedagogicalAssignment = Boolean(
       !authz.allowed && pedagogicalEligible && await probePedagogical())
     if (!authz.allowed && !pedagogicalAssignment) {

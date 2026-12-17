@@ -88,7 +88,7 @@ test("DP specialist changes reuse the existing CAS routes, never the administrat
 
 test("official synchronization reuses the existing assignment confirmation UI and preserves conflict feedback",()=>{
  const ui=read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
- for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
+ for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/lib/professores/atribuir-professor.server.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
  assert.match(ui,/row.synchronizesOfficial/);
  assert.match(ui,/mantendo os tempos e salas/);
 });
