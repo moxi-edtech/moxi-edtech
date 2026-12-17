@@ -92,7 +92,7 @@ export async function GET(
         if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
         const enrollment="academicEnrollments" in result?result.academicEnrollments?.find(m=>m.id===parsed.data.matricula):null;
         if(!enrollment||(selectedYear!==null&&enrollment.year!==selectedYear))return reply({ok:false,error:"Matrícula não encontrada."},404);
-        const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term});
+        const results=await loadAcademicResults(supabase,{schoolId:escolaId,studentId:alunoId,enrollment,page:parsed.data.page,term:parsed.data.term,includeGradeEntryScope:authority.capabilities.includes("grades.write")});
         return reply({ok:true,academicOnly:true,studentId:alunoId,schoolId:escolaId,...results});
       }
       return reply({ok:true,academicOnly:true,aluno:result.aluno,canReadAttendance:authority.capabilities.includes("attendance.read"),canReadGrades:authority.capabilities.includes("grades.read")});

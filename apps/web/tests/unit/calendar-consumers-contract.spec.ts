@@ -253,3 +253,15 @@ test("academic completion atomically commits only after reserved preparation and
   assert.match(sql, /internal\.curricular_cohort_matrix_ids_v1/);
   assert.match(sql, /v_fin:=public\.klasse_onboarding_finance_v1[\s\S]*?UPDATE public\.escolas SET onboarding_finalizado=true[\s\S]*?INSERT INTO public\.audit_logs[\s\S]*?UPDATE public\.idempotency_keys SET result=jsonb_build_object\('status','completed'/);
 });
+
+test("Pedagogical calendar settings can read MED periods without inheriting admin privileges", () => {
+  const page=read("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
+  const route=read("app/api/escola/[id]/admin/periodos-letivos/route.ts");
+  assert.match(page,/fetchPeriodosLetivos\(escolaParam, activeYear\.id\)/);
+  assert.match(route,/if \(!userEscolaId\)[\s\S]+authorizePedagogicalOperation\(\s*supabase, userEscolaId, user\.id, "calendar\.read", \[\],/);
+  assert.match(route,/if \(!calendar\.pedagogical \|\| !calendar\.allowed\)/);
+  assert.match(route,/requestedEscolaId: userEscolaId,\s*operation: "READ"/);
+  assert.match(route,/\.eq\('escola_id', userEscolaId\)\s*\.eq\('ano_letivo_id', anoLetivo\.id\)/);
+  assert.match(route,/await verifyCanonicalPeriodsRead\(/);
+  assert.doesNotMatch(route,/export async function (POST|PATCH|PUT|DELETE)/);
+});

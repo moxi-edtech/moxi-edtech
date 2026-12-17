@@ -2,7 +2,7 @@
 import { parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import { useEffect, useMemo, useRef, useState, Suspense } from "react"
+import { useEffect, useMemo, useRef, useState, Suspense, type RefObject } from "react"
 import { useSearchParams } from "next/navigation"
 import { GradeEntryGrid, calculateMT, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { DashboardHeader } from "@/components/layout/DashboardHeader"
@@ -45,7 +45,9 @@ type PautaDetalhadaRow = {
   is_isento?: boolean
 }
 
-export default function GradeEntryWorkspace({schoolId}:{schoolId?:string}={}) {
+export type IndividualGradeScope={schoolId:string;yearId:string;turmaId:string;alunoId:string;matriculaId:string};
+type GradeWorkspaceProps={schoolId?:string;individual?:IndividualGradeScope;embedded?:boolean;onSaved?:()=>void;beforeCloseRef?:RefObject<(() => Promise<void>)|null>};
+export default function GradeEntryWorkspace({schoolId,individual,embedded,onSaved,beforeCloseRef}:GradeWorkspaceProps={}) {
   return (
     <Suspense fallback={
       <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
@@ -57,19 +59,19 @@ export default function GradeEntryWorkspace({schoolId}:{schoolId?:string}={}) {
         </div>
       </div>
     }>
-      <SecretariaNotasContent schoolId={schoolId}/>
+      <SecretariaNotasContent schoolId={schoolId} individual={individual} embedded={embedded} onSaved={onSaved} beforeCloseRef={beforeCloseRef}/>
     </Suspense>
   )
 }
 
-function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
+function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeCloseRef}:GradeWorkspaceProps) {
   const pedagogical=Boolean(schoolId)
   const entryUrl=(mode:string,params:Record<string,string>)=>'/api/secretaria/notas?'+new URLSearchParams({mode,school_id:schoolId!,...params}).toString()
   const searchParams = useSearchParams()
-  const requestedAcademicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null
+  const requestedAcademicYearId = individual?.yearId ?? searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null
   const [academicYearId, setAcademicYearId] = useState<string | null>(null)
-  const initialTurmaId = searchParams?.get("turmaId") ?? ""
-  const initialDisciplinaId = searchParams?.get("disciplinaId") ?? ""
+  const initialTurmaId = individual?.turmaId ?? searchParams?.get("turmaId") ?? ""
+  const initialDisciplinaId = individual ? "" : searchParams?.get("disciplinaId") ?? ""
   const requestedTrimestre = Number(searchParams?.get("trimestre"))
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ" | null>(null)
   const [academicContextError, setAcademicContextError] = useState<string | null>(null)
@@ -101,7 +103,17 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
   const retries=useRef(new Map<'MAC'|'NPP'|'NPT',GradeRetry>())
   const saveControl=useRef<(()=>Promise<void>)|null>(null)
   const changing=useRef(false)
-  const scope=JSON.stringify([schoolId,academicYearId,turmaId,disciplinaId,turmaDisciplinaId,periodoNumero,offset])
+  const individualMatriculaId=individual?.matriculaId;
+  const individualAlunoId=individual?.alunoId;
+  useEffect(()=>{
+    if(!beforeCloseRef)return;
+    beforeCloseRef.current=async()=>{
+      if(changing.current)throw new Error("Aguarde a gravação antes de fechar.");
+      await saveControl.current?.();
+    };
+    return()=>{beforeCloseRef.current=null;};
+  },[beforeCloseRef]);
+  const scope=JSON.stringify([schoolId,academicYearId,turmaId,disciplinaId,turmaDisciplinaId,periodoNumero,offset,individualMatriculaId,individualAlunoId])
   const scopeRef=useRef(scope);scopeRef.current=scope
   const selectSafely=async(action:()=>void)=>{
     if(!pedagogical){action();return}
@@ -156,7 +168,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     let active = true
     setTurmas([])
     setTurmasError(null)
-    if (!academicYearId) return () => { active = false }
+    if (!academicYearId || individualMatriculaId) return () => { active = false }
 
     const load = async () => {
       try {
@@ -168,7 +180,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     }
     void load()
     return () => { active = false }
-  }, [academicYearId,schoolId,pedagogical])
+  }, [academicYearId,schoolId,pedagogical,individualMatriculaId])
 
   useEffect(() => {
     if (!turmaId || (pedagogical&&!academicYearId)) {
@@ -189,7 +201,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
         setPeriodos(json.periodos || [])
         const firstNumero = json.periodos?.[0]?.numero
         const selectedNumero = (json.periodos ?? []).some(
-          (periodo: PeriodoItem) => periodo.numero === requestedTrimestre,
+          (periodo: PeriodoItem) => !individualMatriculaId && periodo.numero === requestedTrimestre,
         ) ? requestedTrimestre : firstNumero
         if (typeof selectedNumero === "number") {
           setPeriodoNumero(selectedNumero)
@@ -206,7 +218,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     return () => {
       active = false
     }
-  }, [turmaId, requestedTrimestre,academicYearId,schoolId,pedagogical])
+  }, [turmaId, requestedTrimestre,academicYearId,schoolId,pedagogical,individualMatriculaId])
 
   const disciplinasFiltradas = useMemo(() => {
     return disciplinas.filter((disciplina) => {
@@ -218,6 +230,10 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
 
   useEffect(() => {
     if (!disciplinaId) {
+      if(individualMatriculaId){
+        const first=disciplinasFiltradas.find(item=>item.disciplina?.id)?.disciplina?.id;
+        if(first){setDisciplinaId(first);return;}
+      }
       setTurmaDisciplinaId(null)
       setDisciplinaNome(null)
       return
@@ -226,7 +242,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     setTurmaDisciplinaId(selected?.id ?? null)
     setDisciplinaNome(selected?.disciplina?.nome ?? null)
     if (!selected) setDisciplinaId("")
-  }, [disciplinaId, disciplinasFiltradas])
+  }, [disciplinaId, disciplinasFiltradas,individualMatriculaId])
 
   useEffect(() => {
     if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId) {
@@ -250,7 +266,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
           anoLetivoId: academicYearId,
           turmaDisciplinaId,
         })
-        const res = await fetch(pedagogical?entryUrl('roster',{ano_letivo_id:academicYearId,turma_id:turmaId,disciplina_id:disciplinaId,turma_disciplina_id:turmaDisciplinaId,trimestre:String(periodoNumero),offset:String(offset)}):`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
+        const res = await fetch(pedagogical?entryUrl('roster',{ano_letivo_id:academicYearId,turma_id:turmaId,disciplina_id:disciplinaId,turma_disciplina_id:turmaDisciplinaId,trimestre:String(periodoNumero),offset:String(offset),...(individualMatriculaId?{matricula_id:individualMatriculaId}:{})}):`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
           cache: "no-store",
         })
         const json = await res.json().catch(() => ({}))
@@ -271,6 +287,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
           if(pedagogical){
             const items=json.items as PautaDetalhadaRow[];
             const meta=json.meta;
+            if(individualMatriculaId&&(rows.length!==1||items[0]?.matricula_id!==individualMatriculaId||items[0]?.aluno_id!==individualAlunoId||json.has_more!==false))throw new Error("Não foi possível confirmar este aluno na pauta.");
             if(rows.length>50||items.some(r=>!r.matricula_id||!r.versions||typeof r.versions!=='object')||!meta?.codes||typeof meta.codes!=='object'||!Array.isArray(meta.componentes_ativos)||!meta.componentes_ativos.length||meta.componentes_ativos.some((k:string)=>!['MAC','NPP','NPT'].includes(k)||typeof meta.codes[k]!=='string')||typeof meta.read_only!=='boolean')throw new Error('Contrato da pauta inválido.');
             for(const row of rows)row.mt1=row.is_isento?null:calculateMT(row,meta.peso_por_tipo,meta.componentes_ativos,parseGradeAverageMode(meta.media_modo));
             baselines.current=new Map(rows.map((row,index)=>[row.id,{row:{...row},matriculaId:items[index].matricula_id!,versions:items[index].versions!}]));
@@ -303,7 +320,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     return () => {
       active = false
     }
-  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,offset,schoolId,pedagogical])
+  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,offset,schoolId,pedagogical,individualMatriculaId,individualAlunoId])
 
   const handleSaveBatch = async (rows: StudentGradeRow[]) => {
     setSaveError(null)
@@ -316,8 +333,10 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
     }
 
     if(pedagogical){
+      if(individualAlunoId&&rows.some(row=>row.id!==individualAlunoId))throw new Error("A nota não pertence ao aluno selecionado.");
       if(readOnly)throw new Error('Período fechado para lançamento.');
       await savePedagogicalGrades(fetch,{escola_id:schoolId!,ano_letivo_id:academicYearId,turma_id:turmaId,disciplina_id:disciplinaId,turma_disciplina_id:turmaDisciplinaId,trimestre:periodoNumero},rows,codes,baselines.current,retries.current,()=>scopeRef.current===scope);
+      if(scopeRef.current===scope)onSaved?.();
       return
     }
 
@@ -378,8 +397,8 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
   }
 
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
-      <div>
+    <div className={embedded?"min-w-0 space-y-4":`${PORTAL_PAGE_INSET} space-y-6`}>
+      {!embedded&&<div>
         <DashboardHeader
           title="Lançamento de Notas"
           description={pedagogical?"Seleccione a turma, disciplina e trimestre para lançar notas.":"Pauta reativa da secretaria."}
@@ -389,7 +408,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
             { label: "Notas" },
           ]}
         />
-      </div>
+      </div>}
 
       {academicContextError ? (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
@@ -416,8 +435,9 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
         </div>
       ) : null}
 
-      <div className="grid md:grid-cols-2 gap-3 items-center">
-        <select
+      <div className={individual?"grid gap-3":"grid md:grid-cols-2 gap-3 items-center"}>
+        {!individual&&<select
+          aria-label="Turma"
           value={turmaId}
           disabled={switching||!academicYearId || Boolean(academicContextError) || Boolean(turmasError)}
           onChange={(event) => {const value=event.target.value;void selectSafely(()=>{
@@ -439,8 +459,9 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
               </option>
             )
           })}
-        </select>
+        </select>}
         <select
+          aria-label="Disciplina"
           value={disciplinaId}
           onChange={(event) => {const value=event.target.value;void selectSafely(()=>{setOffset(0);setDisciplinaId(value);if(pedagogical){setTurmaDisciplinaId(null);setPauta([])}})}}
           className="border rounded p-2"
@@ -457,6 +478,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
 
       <div className="grid md:grid-cols-[1fr] gap-3 items-center">
         <select
+          aria-label="Trimestre"
           value={periodoNumero}
           onChange={(event) => {const value=Number(event.target.value);void selectSafely(()=>{setOffset(0);setPeriodoNumero(value);if(pedagogical)setPauta([])})}}
           className="border rounded p-2"
@@ -477,7 +499,7 @@ function SecretariaNotasContent({schoolId}:{schoolId?:string}) {
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">Carregando pauta...</div>
       ) : pauta.length === 0 ? (
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">
-          Selecione a turma e disciplina para carregar os alunos.
+          {individual?"Seleccione a disciplina e o trimestre para lançar a nota.":"Selecione a turma e disciplina para carregar os alunos."}
         </div>
       ) : (
         <GradeEntryGrid
