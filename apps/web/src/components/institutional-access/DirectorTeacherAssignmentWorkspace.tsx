@@ -24,7 +24,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
  const curriculumTurma=classes.find(t=>t.id===curriculumTurmaId);
  const assignmentTurma=classes.find(t=>t.id===assignmentClassId)??turma;
  const base="/escola/"+schoolId+"/admin/dashboard";
- const teacherListHref=base+"?"+new URLSearchParams({area:"professores",q:teacherQuery,page:teacherPage,turma_q:classQuery}).toString();
+ const teacherListHref=base+"?"+new URLSearchParams({area:"professores",q:teacherQuery,page:teacherPage}).toString();
  const rosterHref=(page:number,id?:string)=>base+"?"+new URLSearchParams({area,q:classQuery,turma_page:String(page),...(area==="turmas"?{status:classStatus}:{}),...(id?{turma:id}:{})}).toString();
  const navigate=(url:string)=>{if(!closeGuardRef.current?.())router.push(url);};
  return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
@@ -34,7 +34,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     <input type="hidden" name="area" value={area}/>
     {area==="professores"&&<><input type="hidden" name="q" value={teacherQuery}/><input type="hidden" name="page" value={teacherPage}/></>}
     <label className="min-w-0 flex-1 space-y-1 text-sm font-medium"><span>Turma</span>
-     <select name="turma" defaultValue={selected} required className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
+     <select key={selected} name="turma" defaultValue={selected} required className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
       <option value="">Seleccione a turma</option>
       {classes.map(t=><option key={t.id} value={t.id}>{t.nome}</option>)}
      </select>
@@ -42,10 +42,9 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     <button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Consultar</button>
   </form>}
   {truncated&&<p role="status" className="text-sm text-muted-foreground">Lista limitada a 200 turmas. Utilize o filtro por nome para localizar outra turma.</p>}
-  {!(area==="horarios"&&turma)&&<form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(closeGuardRef.current?.())e.preventDefault();}}>
+  {area!=="professores"&&!(area==="horarios"&&turma)&&<form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(closeGuardRef.current?.())e.preventDefault();}}>
    <input type="hidden" name="area" value={area}/>
-    {area==="professores"&&<><input type="hidden" name="q" value={teacherQuery}/><input type="hidden" name="page" value={teacherPage}/></>}
-   <label className="min-w-0 flex-1 space-y-1 text-sm font-medium"><span>Pesquisar turma</span><input name={area==="professores"?"turma_q":"q"} defaultValue={classQuery} maxLength={80} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
+   <label className="min-w-0 flex-1 space-y-1 text-sm font-medium"><span>Pesquisar turma</span><input name="q" defaultValue={classQuery} maxLength={80} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
    {area==="turmas"&&<label className="space-y-1 text-sm font-medium"><span>Estado</span><select name="status" defaultValue={classStatus} className="block rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="ativo">Activas</option><option value="pendente">Pendentes</option></select></label>}
    <button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Pesquisar</button>
   </form>}
