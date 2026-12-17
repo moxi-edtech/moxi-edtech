@@ -11,7 +11,11 @@ test("school preference route authorizes the resolved UUID and the UI confirms c
  const page=read("src/app/escola/[id]/(portal)/admin/configuracoes/avaliacao/AvaliacaoUnificadaClient.tsx");
  assert.match(page,/json\?\.data\?\.ok !== true/);
  assert.match(page,/Preferências guardadas/);
- assert.match(page,/regras já fixadas nas turmas não são substituídas/);
+ const save=page.slice(page.indexOf('async function savePreferences()'),page.indexOf('const shown ='));
+ assert.match(save,/scope: "operacional"/);
+ assert.doesNotMatch(save,/modelo_avaliacao|avaliacao_config/);
+ const operational=route.slice(route.indexOf("if (payload.scope === 'operacional')"),route.indexOf("const defaultModel = await resolveDefaultModel",route.indexOf("if (payload.scope === 'operacional')")));
+ assert.match(operational,/p_modelo_avaliacao: null,[\s\S]*p_avaliacao_config: null,[\s\S]*p_modelo_id: null/);
  assert.doesNotMatch(page,/recalculará automaticamente as médias/);
 });
 test("reopening reads exact year, curricular subject and term; stale approval cannot unlock another scope",()=>{
