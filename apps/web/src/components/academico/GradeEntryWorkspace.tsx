@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, Suspense, type RefObject } from "
 import { useSearchParams } from "next/navigation"
 import { GradeEntryGrid, calculateMT, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { DashboardHeader } from "@/components/layout/DashboardHeader"
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters"
+import { formatTurmaDisplayName } from "@/utils/formatters"
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context"
 import { loadAllGradeTurmas } from "@/lib/secretaria/grade-class-picker"
 import { saveGradesInChunks, type GradeNote } from "@/lib/secretaria/grade-save"
@@ -17,7 +17,7 @@ type TurmaItem = {
   turma_nome?: string | null
   nome?: string | null
   turno?: string | null
-  classe_nome?: string | null
+  curso_nome?: string | null
 }
 
 type DisciplinaItem = {
@@ -26,6 +26,12 @@ type DisciplinaItem = {
   meta?: { periodos_ativos?: number[] | null } | null
 }
 
+const gradeEntryUnavailableCopy:Record<string,string>={
+  technical_curriculum_unresolved:"Confirme o currículo técnico publicado desta turma antes de lançar notas.",
+  technical_grid_unavailable:"A grelha de notas do ensino técnico-profissional ainda não está disponível nesta área.",
+  regime_unresolved:"Confirme o currículo publicado desta turma antes de lançar notas.",
+  qualitative_grid_unavailable:"Esta turma usa avaliação qualitativa. A grelha numérica não se aplica.",
+}
 type PeriodoItem = {
   id: string
   numero: number
@@ -83,6 +89,10 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([])
   const [periodoNumero, setPeriodoNumero] = useState<number>(1)
   const [turmaId, setTurmaId] = useState(initialTurmaId)
+  const entryKey=schoolId+":"+academicYearId+":"+turmaId
+  const [entryState,setEntryState]=useState<{key:string;block:string|null}|null>(null)
+  const currentEntry=entryState?.key===entryKey?entryState:null
+  const entryUnavailable=currentEntry?.block??null
   const [disciplinaId, setDisciplinaId] = useState(initialDisciplinaId)
   const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(null)
   const [disciplinaNome, setDisciplinaNome] = useState<string | null>(null)
@@ -192,11 +202,18 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     }
 
     let active = true
+    if(pedagogical){setEntryState(null);setPautaError(null);setDisciplinas([]);setPeriodos([])}
     const load = async () => {
       const res = await fetch(pedagogical?entryUrl('subjects',{ano_letivo_id:academicYearId!,turma_id:turmaId}):`/api/secretaria/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
       const json = await res.json().catch(() => ({}))
       if (!active) return
       if (res.ok && json.ok) {
+        if(pedagogical){
+          const reason=json.entry_unavailable
+          const block=typeof reason==="string"?(Object.prototype.hasOwnProperty.call(gradeEntryUnavailableCopy,reason)?gradeEntryUnavailableCopy[reason]:"Esta turma ainda não está disponível para lançamento."):null
+          setEntryState({key:entryKey,block})
+          if(block){setDisciplinaId("");setTurmaDisciplinaId(null);setPauta([]);setHasMore(false);return}
+        }
         setDisciplinas(json.items || [])
         setPeriodos(json.periodos || [])
         const firstNumero = json.periodos?.[0]?.numero
@@ -218,7 +235,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     return () => {
       active = false
     }
-  }, [turmaId, requestedTrimestre,academicYearId,schoolId,pedagogical,individualMatriculaId])
+  }, [turmaId, requestedTrimestre,academicYearId,schoolId,pedagogical,individualMatriculaId,entryKey])
 
   const disciplinasFiltradas = useMemo(() => {
     return disciplinas.filter((disciplina) => {
@@ -229,6 +246,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
   }, [disciplinas, periodoNumero])
 
   useEffect(() => {
+    if(pedagogical&&!currentEntry)return
     if (!disciplinaId) {
       if(individualMatriculaId){
         const first=disciplinasFiltradas.find(item=>item.disciplina?.id)?.disciplina?.id;
@@ -242,10 +260,11 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     setTurmaDisciplinaId(selected?.id ?? null)
     setDisciplinaNome(selected?.disciplina?.nome ?? null)
     if (!selected) setDisciplinaId("")
-  }, [disciplinaId, disciplinasFiltradas,individualMatriculaId])
+  }, [disciplinaId, disciplinasFiltradas,individualMatriculaId,pedagogical,currentEntry])
 
   useEffect(() => {
-    if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId) {
+    if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId || (pedagogical&&(!currentEntry||entryUnavailable))) {
+      setLoading(false)
       setPauta([])
       setPautaPesoPorTipo({})
       setPautaComponentes([])
@@ -320,7 +339,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     return () => {
       active = false
     }
-  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,offset,schoolId,pedagogical,individualMatriculaId,individualAlunoId])
+  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,offset,schoolId,pedagogical,individualMatriculaId,individualAlunoId,currentEntry,entryUnavailable])
 
   const handleSaveBatch = async (rows: StudentGradeRow[]) => {
     setSaveError(null)
@@ -450,22 +469,14 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           className="border rounded p-2"
         >
           <option value="">Selecione a turma</option>
-          {turmas.map((turma) => {
-            const label = formatTurmaDisplayName(turma)
-            const meta = [turma.classe_nome, formatTurnoDisplay(turma.turno)].filter(Boolean).join(" • ")
-            return (
-              <option key={turma.id} value={turma.id}>
-                {meta ? `${label} (${meta})` : label}
-              </option>
-            )
-          })}
+          {turmas.map(turma=><option key={turma.id} value={turma.id}>{formatTurmaDisplayName(turma)}</option>)}
         </select>}
-        <select
+        {!entryUnavailable&&<select
           aria-label="Disciplina"
           value={disciplinaId}
           onChange={(event) => {const value=event.target.value;void selectSafely(()=>{setOffset(0);setDisciplinaId(value);if(pedagogical){setTurmaDisciplinaId(null);setPauta([])}})}}
           className="border rounded p-2"
-          disabled={!turmaId||switching}
+          disabled={!turmaId||switching||(pedagogical&&!currentEntry)}
         >
           <option value="">Selecione a disciplina</option>
           {disciplinasFiltradas.map((disciplina) => (
@@ -473,10 +484,10 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
               {disciplina.disciplina?.nome ?? "Disciplina"}
             </option>
           ))}
-        </select>
+        </select>}
       </div>
 
-      <div className="grid md:grid-cols-[1fr] gap-3 items-center">
+      {!entryUnavailable&&<div className="grid md:grid-cols-[1fr] gap-3 items-center">
         <select
           aria-label="Trimestre"
           value={periodoNumero}
@@ -491,15 +502,17 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       {pedagogical&&pauta.length>0&&readOnly&&<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Período em consulta. O lançamento está indisponível nesta janela.</p>}
-      {pedagogical&&(offset>0||hasMore)&&<div className="flex flex-wrap items-center gap-3 text-sm"><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||offset===0} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>Math.max(0,v-50))})}>Anterior</button><span>Página {offset/50+1}</span><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||!hasMore} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>v+50)})}>Seguinte</button></div>}
-      {loading ? (
+      {!entryUnavailable&&pedagogical&&(offset>0||hasMore)&&<div className="flex flex-wrap items-center gap-3 text-sm"><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||offset===0} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>Math.max(0,v-50))})}>Anterior</button><span>Página {offset/50+1}</span><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||!hasMore} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>v+50)})}>Seguinte</button></div>}
+      {entryUnavailable ? (
+        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{entryUnavailable}</p>
+      ) : pautaError ? null : loading ? (
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">Carregando pauta...</div>
       ) : pauta.length === 0 ? (
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">
-          {individual?"Seleccione a disciplina e o trimestre para lançar a nota.":"Selecione a turma e disciplina para carregar os alunos."}
+          {turmaId&&disciplinaId&&turmaDisciplinaId?"Não há alunos nesta pauta.":individual?"Seleccione a disciplina e o trimestre para lançar a nota.":"Seleccione a turma e a disciplina para carregar os alunos."}
         </div>
       ) : (
         <GradeEntryGrid

@@ -1,3 +1,4 @@
+import {formatTurmaDisplayName} from "../../src/utils/formatters";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -42,4 +43,22 @@ test("SQL gate and both entry API paths retain canonical writer",()=>{
  assert.match(s,/klasse_professor_grade_save_v1/);
  assert.match(s,/lancar_notas_batch/);
  assert.match(readFileSync("src/app/escola/[id]/direccao/page.tsx","utf8"),/<GradeEntryWorkspace.*schoolId=\{escolaId\}/);
+});
+
+test("grade entry applies the canonical class gate before offering subjects, without changing writers",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/ops/candidates/pedagogical_grade_grid_availability_v1.sql",import.meta.url),"utf8");
+ assert.match(sql,/PEDAGOGICAL_GRADE_GRID_CONTRACT_DRIFT/);
+ assert.match(sql,/block_reason_v1\(v_regime\) IS NOT NULL[\s\S]*?PEDAGOGICAL_GRADE_MODEL_NOT_SUPPORTED/);
+ assert.match(sql,/block_reason_v1\(public\.resolve_regime_academico\(v_turma\)\)/);
+ assert.match(sql,/entry_unavailable',v_block_reason/);
+ assert.match(sql,/LEFT JOIN public\.cursos c ON c\.id=t\.curso_id AND c\.escola_id=t\.escola_id/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION klasse_private\.pedagogical_grade_grid_block_reason_v1/);
+ const workspace=readFileSync(new URL("../../src/components/academico/GradeEntryWorkspace.tsx",import.meta.url),"utf8");
+ assert.match(workspace,/if\(block\)\{setDisciplinaId\(""\);setTurmaDisciplinaId\(null\)/);
+ assert.match(workspace,/entryUnavailable \? \(/);
+});
+test("grade picker prefers the full canonical course name and shows the shift once",()=>{
+ const label=formatTurmaDisplayName({nome:"ACL-10ª Classe-M-A",turno:"M",curso_nome:"Análises Clínicas"});
+ assert.equal(label,"Análises Clínicas — 10ª Classe — Turma A (Manhã)");
+ assert.equal(formatTurmaDisplayName({nome:"ESG-7-M-A",turno:"M",curso_nome:"Ensino Geral"}),"7ª Classe — Turma A (Manhã)");
 });
