@@ -25,7 +25,7 @@ const excludedFragments = [
   "/FiscalOperationsClient", "/FiscalLedger",
 ];
 const darkPanelFiles = new Set([
-  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace.tsx",
   "apps/web/src/app/escola/[id]/(portal)/professores/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx",
   "apps/web/src/components/secretaria/QuickViewTimeline.tsx",

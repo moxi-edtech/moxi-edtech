@@ -3,6 +3,7 @@ type TurmaDisplayInput = {
   turma_nome?: string | null;
   turno?: string | null;
   turma_turno?: string | null;
+  curso_nome?: string | null;
 };
 
 type AnoLetivoDisplayInput = {
@@ -113,7 +114,7 @@ export const formatTurmaDisplayName = (turma: TurmaDisplayInput) => {
         return `${levelPart} — Turma ${turmaLetra}${turnoSuffix}`;
       } else {
         // Cursos do Ensino Médio / Técnico (ex: TI, TG, ENF, AC, CONT, ELT, etc.)
-        const cursoSiglaOrNome = TURMA_CURSO_LABELS[prefix] ?? prefix;
+        const cursoSiglaOrNome = turma.curso_nome?.trim() || (TURMA_CURSO_LABELS[prefix] ?? prefix);
         return `${cursoSiglaOrNome} — ${levelPart} — Turma ${turmaLetra}${turnoSuffix}`;
       }
     }

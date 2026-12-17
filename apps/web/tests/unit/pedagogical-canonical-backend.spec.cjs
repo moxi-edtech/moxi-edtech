@@ -289,7 +289,7 @@ test('the proposed institutional bundle covers every current academic dashboard 
   assert.equal(routes.canAccessDirectorArea({...a,capabilities:a.capabilities.filter(c=>c!=='curriculum.read')},'classes'),false);
   assert.ok(nav.flatMap(x=>x.children??[]).some(x=>x.label==='Pendentes'&&x.href.endsWith('/operacoes/turmas?status=pendente')));
   const labels=nav.flatMap(x=>[x.label,...(x.children??[]).map(y=>y.label)]);
-  for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Calendário escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Sanidade Académica'])
+  for(const label of ['Alunos','Turmas & Classes','Professores','Planos de aula','Frequência','Gestão de Notas','Central de provas','Agenda escolar','Documentos Oficiais (MED)','Mapa de Aproveitamento','Fecho do trimestre'])
     assert.ok(labels.includes(label),label);
   for(const label of ['Financeiro','Matrículas','Acessos ao Portal','Funcionários','Subscrição'])
     assert.ok(!labels.includes(label),label);

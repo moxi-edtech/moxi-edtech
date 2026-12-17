@@ -85,7 +85,7 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  assert.match(route,/const showTeachers=query.area==="professores"/);
  assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
  assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
- assert.match(route,/const courseInstallAllowed=await canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
+ assert.match(route,/const \[allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school\]=await Promise\.all\(\[[\s\S]*?canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
  assert.match(route,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
  assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
  assert.match(route,/const canManageClasses=\(showClasses\|\|query.area==="docencia"\)&&canAssign&&authority.capabilities.includes\("classes.create"\)&&authority.capabilities.includes\("classes.edit"\)/);
