@@ -69,7 +69,7 @@ test("teacher actions and calendar writes fail closed without the corresponding 
  assert.match(modal,/if \(!permissions.replace\) return/);assert.match(modal,/if \(!permissions.assign\) return/);
  assert.match(src("components/academico/CalendarioAvaliacoesClient.tsx"),/if\(readOnly\)return false/);
  const teacher=src("components/professores/TeacherDirectoryPresentation.tsx");
- assert.match(teacher,/!academicOnly && <button/);assert.match(teacher,/onDirtyChange=\{setDirty\}/);
+ assert.match(teacher,/!academicOnly && onEdit && <button/);assert.match(teacher,/onDirtyChange=\{setDirty\}/);
  assert.match(src("components/professores/TeacherWorkloadEditor.tsx"),/contratual: academicOnly \? "" : contract/);
 });
 test("official academic documents filter mixed types and unavailable reads never show successful emptiness",()=>{

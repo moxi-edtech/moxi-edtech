@@ -121,7 +121,7 @@ export async function POST(req: Request) {
         });
         if(error){
           const status=error.code==='42501'?403:['PT409','40001','23514','55P03','P0002','P0003'].includes(error.code??'')||/fechad|travado|bloqueado/i.test(error.message)?409:/^DATA:/.test(error.message)?400:503;
-          return NextResponse.json({ok:false,error:status===503?'Não foi possível confirmar a gravação.':error.message,code:error.code},{status,headers:privateHeaders});
+          return NextResponse.json({ok:false,error:error.message?.includes('MODEL_NOT_SUPPORTED')?'Esta disciplina requer o seu modelo de avaliação específico.':status===503?'Não foi possível confirmar a gravação.':error.message,code:error.code},{status,headers:privateHeaders});
         }
         if((data as any)?.ok!==true)return NextResponse.json({ok:false,error:'Gravação não confirmada.'},{status:503,headers:privateHeaders});
         return NextResponse.json({ok:true,data},{headers:privateHeaders});

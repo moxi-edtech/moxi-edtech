@@ -18,7 +18,7 @@ test("selected academic teacher profile uses canonical readers and capabilities 
  assert.match(panel,/a.turmaId/);
  assert.match(panel,/coverage_available\?data.daily.summary.chamadas_completas:null/);
  assert.doesNotMatch(panel,/setInterval|\.channel\(/);
- assert.match(src("components/professores/TeacherDirectoryPresentation.tsx"),/academicOnly && <TeacherOperationalSituation/);
+ assert.match(src("components/professores/TeacherDirectoryPresentation.tsx"),/\(academicOnly \|\| pedagogical\) && <TeacherOperationalSituation/);
 });
 test("atomic review retains transition guard and protects direct writes",()=>{
  const sql=readFileSync(new URL("../../../../supabase/ops/candidates/school_reopening_review_atomic.sql",import.meta.url),"utf8");

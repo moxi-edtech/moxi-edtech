@@ -41,7 +41,7 @@ const cloneConfig = (config?: { componentes?: ReadonlyArray<Componente> } | Comp
   componentes: extractComponentes(config).map((item) => ({ ...item })),
 });
 
-export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escolaId, contextual = false, onSaved }: { escolaId: string; escolaParam?: string; contextual?: boolean; onSaved?: () => void }) {
+export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escolaId, contextual = false, startEditing = contextual, onSaved }: { escolaId: string; escolaParam?: string; contextual?: boolean; startEditing?: boolean; onSaved?: () => void }) {
   const pathname = usePathname();
   const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
   const { toast, dismiss, success, error } = useToast();
@@ -51,7 +51,7 @@ export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escol
   const [loadFailure, setLoadFailure] = useState("");
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [isEditing, setIsEditing] = useState(contextual);
+  const [isEditing, setIsEditing] = useState(startEditing);
 
   // Dados do formulário
   const [frequenciaModelo, setFrequenciaModelo] = useState<'POR_AULA' | 'POR_PERIODO'>('POR_AULA');

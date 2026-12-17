@@ -21,6 +21,7 @@ import AcademicClosingChecksWorkspace from "@/components/academico/AcademicClosi
 import AcademicClosingWorkspace from "@/components/academico/AcademicClosingWorkspace";
 import MapaAproveitamentoClient from "@/app/secretaria/(portal-secretaria)/relatorios/mapa-aproveitamento/ui";
 import DocumentosOficiaisBatchClient from "@/components/secretaria/DocumentosOficiaisBatchClient";
+import AssessmentModelSteps from "@/components/escola/settings/AssessmentModelSteps";
 import AvaliacaoUnificadaClient from "@/app/escola/[id]/(portal)/admin/configuracoes/avaliacao/AvaliacaoUnificadaClient";
 import CalendarioAvaliacoesClient from "@/components/academico/CalendarioAvaliacoesClient";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
@@ -254,7 +255,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="configuracoes"?<SettingsHub escolaId={escolaId} moduleLinks={settingsLinks}/>
         :query.area==="lancamento-notas"&&exactPedagogical?<GradeEntryWorkspace key={authority.userId+":"+escolaId} schoolId={escolaId}/>
-        :query.area==="avaliacao"?<AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual/>
+        :query.area==="avaliacao"?<div className="space-y-4"><AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual startEditing={false}/><AssessmentModelSteps /></div>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
         :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>
         :query.area==="classes"?classDetailId?<div className="space-y-3">

@@ -59,14 +59,14 @@ test("teacher account status is scoped, live, minimal and read only", () => {
 test("teacher detail exposes recovery and reset without nested drawers", () => {
   const ui = read("../../src/app/escola/[id]/(portal)/professores/page.tsx");
   const presentation = read("../../src/components/professores/TeacherDirectoryPresentation.tsx");
-  assert.match(presentation, /!academicOnly && <div className="space-y-2">\s*<TeacherAuthAccess/);
+  assert.match(presentation, /!academicOnly && <div className="space-y-2">\s*\{!pedagogical && <TeacherAuthAccess/);
   assert.match(presentation, /return \(\) => controller\.abort\(\)/);
   assert.match(presentation, /result\.key === key/);
   assert.match(presentation, /if \(close\(\)\) onResetPassword\(\)/);
-  assert.match(ui, /onRecovery=\{\(\) => void handleResendInvite\(detailTarget\)\}/);
-  assert.match(ui, /onResetPassword=\{\(\) => handleResetPassword\(detailTarget\)\}/);
+  assert.match(ui, /onRecovery=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => void handleResendInvite\(detailTarget\) : undefined\}/);
+  assert.match(ui, /onResetPassword=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => handleResetPassword\(detailTarget\) : undefined\}/);
   assert.match(ui, /recoveryFlight\.current\.has\(prof\.user_id\)/);
-  assert.match(ui, /\{Boolean\(p\.email\) && \(/);
+  assert.match(ui, /\{!academicScope && Boolean\(p\.email\) && \(/);
 });
 
 test("teacher printing is isolated and uses only issued credentials", () => {

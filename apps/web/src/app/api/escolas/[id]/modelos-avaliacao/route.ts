@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
 const createSchema = z.object({
@@ -28,7 +30,14 @@ export async function GET(
     const user = auth?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const access = await assertEscolaAccessAndPermissions({
+    const school = await resolveEscolaIdForUser(supabase as any, user.id, escolaId);
+    const authority = school ? await readInstitutionalAuthority(supabase as any, school, user.id) : null;
+    const exactPedagogical = authority?.membershipRole === "diretor_pedagogico";
+    if (exactPedagogical && (!school || (tipo !== "trimestral") ||
+        !await hasPedagogicalCapability(supabase as any, school, "academic.settings.manage", user.id))) {
+      return NextResponse.json({ ok: false, error: "Sem permissão para consultar estes modelos." }, { status: 403 });
+    }
+    const access = exactPedagogical ? { ok: true as const, escolaId: school! } : await assertEscolaAccessAndPermissions({
       client: supabase as any,
       userId: user.id,
       requestedEscolaId: escolaId,
@@ -61,7 +70,7 @@ export async function GET(
 
     const { data, error } = await query;
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    return NextResponse.json({ ok: true, data: data ?? [], next_cursor: null });
+    return NextResponse.json({ ok: true, data: data ?? [], next_cursor: null }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erro inesperado";
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
