@@ -5,7 +5,7 @@ const read=(p:string)=>readFileSync(new URL("../../"+p,import.meta.url),"utf8");
 test("teacher assignment is manual only: no generated proposals or automatic assignment in the Assist",()=>{
  const resolver=read("src/components/professores/PendingTeacherResolution.tsx");
  const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
- const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const writer=read("src/lib/professores/atribuir-professor.server.ts");
  const quick=read("src/lib/professores/quick-assignment.ts");
  // O Assist oferece só a atribuição manual, no lugar, pelo componente canónico.
  assert.match(resolver,/<TurmaAtribuirProfessoresModal embedded/);
@@ -36,12 +36,12 @@ test("automatic teacher assignment is not offered or callable from any setup sur
 
 test("DP manual assignment and proposal confirmation use narrow canonical routes",()=>{
  const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
- const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const writer=read("src/lib/professores/atribuir-professor.server.ts");
  const shell=read("src/app/escola/[id]/direccao/page.tsx");
  const host=read("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
  assert.match(preview,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",auth.user.id\)/);
  assert.match(preview,/resolveEscolaIdForUser\(supabase as any,auth.user.id,id,id\)/);
- assert.match(writer,/const pedagogicalAssignment = Boolean\(ctx\.escolaId === escolaId &&/);
+ assert.match(writer,/const pedagogicalEligible = ctx\.escolaId === escolaId &&/);
  assert.match(writer,/if \(!authz\.allowed && !pedagogicalAssignment\)/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);

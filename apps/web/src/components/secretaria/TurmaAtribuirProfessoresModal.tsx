@@ -117,6 +117,19 @@ export default function TurmaAtribuirProfessoresModal({
     return json.items as DisciplinaItem[];
   }, [escolaId, turma.id]);
 
+  // After a server-confirmed write the modal already knows the new owner of
+  // each touched subject, so it patches its own list locally instead of
+  // refetching disciplinas; onUpdated then reloads only the parent view.
+  // A refetch still runs on the error paths to reconcile stale state.
+  const patchProfessor = useCallback((matrizIds: string[], professor: ProfessorOption | null) => {
+    const touched = new Set(matrizIds);
+    setDisciplinas((prev) => prev.map((d) => touched.has(d.curso_matriz_id)
+      ? { ...d, professor: professor
+          ? { id: professor.professor_id, nome: professor.nome, email: professor.email ?? null }
+          : null }
+      : d));
+  }, []);
+
   const loadData = useCallback(async () => {
     if (!isOpen || !turma.id || !escolaId) return;
     setLoading(true);
@@ -230,9 +243,7 @@ export default function TurmaAtribuirProfessoresModal({
       setClassProfessor("");
       setClassSelected([]);
       success(classConflicts > 0 ? "Professor substituído" : "Professor atribuído", "As disciplinas seleccionadas foram guardadas.");
-      await refreshDisciplinas().catch(() => {
-        toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados.");
-      });
+      patchProfessor(selected.map((d) => d.curso_matriz_id), classTeacher ?? null);
       onUpdated?.();
     } catch (err) {
       setClassError(err instanceof Error ? err.message : "Não foi possível atribuir o professor.");
@@ -292,7 +303,7 @@ export default function TurmaAtribuirProfessoresModal({
       });
       const result = await res.json().catch(() => null);
       if (!res.ok || !result?.ok) throw new Error(result?.error || "Não foi possível trocar o professor.");
-      await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A troca foi guardada. Reabra a turma para ver os dados actualizados."); });
+      patchProfessor([disc.curso_matriz_id], next);
       setReplaceDisciplinaId(null);
       setReplaceProfessorUserId("");
       success("Professor substituído", "A atribuição foi actualizada.");
@@ -322,7 +333,7 @@ export default function TurmaAtribuirProfessoresModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
-      await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados."); });
+      patchProfessor([disc.curso_matriz_id], professor);
       setSingleRetry(null);
       success("Atribuição guardada", "O professor foi associado à turma.");
       onUpdated?.();
@@ -369,7 +380,9 @@ export default function TurmaAtribuirProfessoresModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir turmas.");
-      await refreshDisciplinas();
+      if (itens.some((item) => item.turma_id === turma.id)) {
+        patchProfessor([activeDisciplina.curso_matriz_id], selectedProfessor!);
+      }
       success("Atribuições guardadas", `${json.atribuicoes_criadas} turma(s) atribuída(s) numa única operação.`);
       setBulkDisciplinaId(null);
       setBulkCandidates([]);
@@ -388,7 +401,7 @@ export default function TurmaAtribuirProfessoresModal({
     removeLock.current=true;setSavingId("remove");setRemoveError("");
     try{const res=await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/turmas/${encodeURIComponent(turma.id)}/disciplinas/${encodeURIComponent(removal.disciplina.id)}`,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({professor_anterior_id:removal.professor.id,scope:"subject"})});
       const json=await res.json().catch(()=>null);if(!res.ok||!json?.ok)throw Error(json?.error||"Não foi possível remover o vínculo docente.");
-      setRemoval(null);await refreshDisciplinas();onUpdated?.();success("Vínculo docente removido.");
+      setRemoval(null);patchProfessor([removal.curso_matriz_id],null);onUpdated?.();success("Vínculo docente removido.");
     }catch(error){setRemoveError(error instanceof Error?error.message:"Remoção não confirmada.");}finally{removeLock.current=false;setSavingId(null);}
   };
 

@@ -27,7 +27,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
   if(!canAssign&&!canReplace){setLoading(false);return ()=>controller.abort();}
   void (async()=>{
    try{
-    const query=new URLSearchParams({year:yearId,turma:turmaId});
+    const query=new URLSearchParams({year:yearId,turma:turmaId,...(matrixId?{matrix:matrixId}:{})});
     const res=await fetch(`/api/escola/${encodeURIComponent(schoolId)}/admin/setup/teacher-proposals?${query}`,{cache:"no-store",signal:controller.signal});
     const body=await res.json().catch(()=>null);
     if(!res.ok)throw new Error(body?.error||"Não foi possível consultar os docentes.");
