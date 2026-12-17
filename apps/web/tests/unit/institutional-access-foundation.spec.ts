@@ -154,7 +154,7 @@ test("exam authority requires explicit authoring and distribution capabilities a
  assert.match(a,/author=authority.capabilities.includes\("exams.author"\)/);
  assert.match(a,/distribute=authority.capabilities.includes\("exams.distribute"\)/);
  assert.match(a,/admin:true,author,distribute,reviewOnly:!author/);
- assert.match(source("app/api/escola/[id]/provas/route.ts"),/access.reviewOnly&&data.acao!=="aprovar"&&data.acao!=="devolver"/);
+ assert.match(source("app/api/escola/[id]/provas/route.ts"),/access\.reviewOnly&&!\["aprovar","devolver","publicar_revisao","devolver_revisao"\]\.includes\(data\.acao\)/);
  assert.match(source("app/api/escola/[id]/provas/agendamento/route.ts"),/access.reviewOnly/);
  assert.match(source("app/api/escola/[id]/provas/print/route.ts"),/access.reviewOnly&&mode!=="conferencia"/);
  assert.match(source("app/escola/[id]/direccao/page.tsx"),/showExams&&!canReview/);
