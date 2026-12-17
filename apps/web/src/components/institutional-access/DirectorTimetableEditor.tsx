@@ -53,12 +53,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [publishedProof,setPublishedProof]=useState(false);
  const [previewProfessor,setPreviewProfessor]=useState(false);
  const lock=useRef(false);
- const [teacherResolution,setTeacherResolution]=useState<{id:string;slotKey?:string}|null>(null);
+ const [teacherResolution,setTeacherResolution]=useState<{id:string;slotKey:string}|null>(null);
  const [loadResolution,setLoadResolution]=useState<string|null>(null);
  const [loadBusy,setLoadBusy]=useState(false);
  const quickOpen=!!(teacherResolution||loadResolution||loadBusy);
  const canResolveTeachers=canAssignTeachers||canReplaceTeachers;
- const requestTeacherAssignment=(id:string,slotKey?:string)=>{if(busy||stale||quickOpen||!canResolveTeachers||!persistence.ready)return;const matrix=id?snapshot?.subjects.find(s=>s.id===id)?.curso_matriz_id:null;if(id&&!matrix){setMessage("Disciplina sem vínculo curricular. Reveja o currículo.");return;}setTeacherResolution({id:matrix??"",slotKey});};
+ const requestTeacherAssignment=(id:string,slotKey:string)=>{if(busy||stale||quickOpen||!canResolveTeachers||!persistence.ready)return;const matrix=id?snapshot?.subjects.find(s=>s.id===id)?.curso_matriz_id:null;if(id&&!matrix){setMessage("Disciplina sem vínculo curricular. Reveja o currículo.");return;}setTeacherResolution({id:matrix??"",slotKey});};
  const scope={schoolId,turmaId,yearId};
  async function load(preserve=false){
    if(lock.current)return;
@@ -244,9 +244,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      {snapshot&&<>
        {!snapshot.slots.length&&<p role="alert" className="text-sm text-muted-foreground">A Direcção-Geral precisa de configurar os tempos deste turno. Depois, actualize o quadro.</p>}
        {!snapshot.subjects.length&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>Não existem disciplinas publicadas para o horário.</span>{onResolveCurriculum&&<button type="button" className={secondary} disabled={busy} onClick={()=>void resolveLoad("")}>Rever currículo</button>}</div>}
-       <TimetablePendingActions pending={pending} issue={issue} busy={busy||quickOpen} onTeachers={canResolveTeachers?requestTeacherAssignment:undefined} onCurriculum={onResolveCurriculum?id=>void resolveLoad(id):undefined} onRefresh={()=>void load(true)} onRegenerate={()=>void generate()} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
-       {canResolveTeachers&&snapshot.subjects.some(s=>!s.professor_id)&&<button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>requestTeacherAssignment("")}>Atribuir docentes pendentes</button>}
-        {!teacherResolution?.slotKey&&teacherPicker}
+       <TimetablePendingActions pending={pending} issue={issue} busy={busy||quickOpen} onCurriculum={onResolveCurriculum?id=>void resolveLoad(id):undefined} onRefresh={()=>void load(true)} onRegenerate={()=>void generate()} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
        {loadResolution&&curriculumScope&&snapshot.actor_id&&snapshot.school_id&&<TeachingLoadQuickEditor key={loadResolution} schoolId={snapshot.school_id} actorId={snapshot.actor_id} yearId={yearId} courseId={curriculumScope.courseId} classId={curriculumScope.classId} matrixId={loadResolution} onBusyChange={setLoadBusy} onClose={()=>setLoadResolution(null)} onSaved={()=>{setLoadResolution(null);void load(true);onSaved();}}/>}
        <TimetableMoreOptions>
          <TimetableEditingTools busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canClear={items.length>0}
@@ -256,7 +254,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        </TimetableMoreOptions>
        {board&&snapshot.slots.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null}))}
-         existingAssignments={items} salas={snapshot.rooms} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
+         existingAssignments={items} salas={snapshot.rooms} canAssignTeacher={canAssignTeachers} canReplaceTeacher={canReplaceTeachers} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
          onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}/></div>}
        {items.length>0&&<details className="rounded-xl border border-border p-3 text-sm">
