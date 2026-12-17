@@ -254,6 +254,7 @@ print("PASS institutional authority with a signed JWT and exact school membershi
 # No business-table ACL or Auth/session double is introduced.
 sql("""
 CREATE ROLE klasse_curriculum_writer NOLOGIN NOBYPASSRLS;
+GRANT klasse_curriculum_writer TO CURRENT_USER;
 GRANT USAGE ON SCHEMA klasse_private TO klasse_curriculum_writer;
 GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid),
   klasse_private.institutional_membership_authority(uuid) TO klasse_curriculum_writer;
