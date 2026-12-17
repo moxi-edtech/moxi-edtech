@@ -8,7 +8,7 @@ import ClasseDetailClient from "@/components/secretaria/ClasseDetailClient";
 import Link from "next/link";
 import AcademicArchiveHub from "@/components/academico/AcademicArchiveHub";
 import { canUsePedagogicalArchive } from "@/lib/institutional-access/archive-release.server";
-import FluxosConfiguracaoPage from "@/app/escola/[id]/(portal)/admin/configuracoes/fluxos/page";
+import FluxosConfiguracaoPage from "@/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace";
 import { canUsePedagogicalAcademicFlows } from "@/lib/institutional-access/academic-flow-release.server";
 import CalendarSettingsPage from "@/app/escola/[id]/(portal)/admin/configuracoes/calendario/page";
 import { canUsePedagogicalCalendarSettings } from "@/lib/institutional-access/calendar-settings-release.server";
