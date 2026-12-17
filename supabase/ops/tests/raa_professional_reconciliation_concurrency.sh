@@ -10,7 +10,7 @@ db <<'SQL'
 BEGIN;
 SELECT set_config('fixture.school','00000000-0000-4000-8000-000000000010',false),
  set_config('fixture.actor','00000000-0000-4000-8000-000000000011',false);
-ALTER TABLE public.modelos_avaliacao DROP CONSTRAINT raa_typed_model_default_activation_gate_v1;
+ALTER TABLE public.modelos_avaliacao DROP CONSTRAINT IF EXISTS raa_typed_model_default_activation_gate_v1;
 UPDATE public.modelos_avaliacao SET componentes='[{"code":"DESEMPENHO","peso":60},{"code":"RELATORIO","peso":40}]'
  WHERE id='00000000-0000-4000-8000-000000000031';
 SELECT public.raa_set_model_default_v1('00000000-0000-4000-8000-000000000010',NULL,'estagio','00000000-0000-4000-8000-000000000031');

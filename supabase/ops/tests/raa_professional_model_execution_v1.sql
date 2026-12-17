@@ -91,6 +91,9 @@ BEGIN;
 -- No production gate is removed; only this disposable transaction enables
 -- candidate professional models.
 ALTER TABLE public.modelos_avaliacao DROP CONSTRAINT raa_typed_model_default_activation_gate_v1;
+\if :{?raa_disposable_concurrency}
+SELECT set_config('fixture.professional_concurrency','true',true);
+\endif
 DO $$
 DECLARE e uuid:='00000000-0000-4000-8000-000000000010'; c uuid:='00000000-0000-4000-8000-000000000020';
  t uuid:='00000000-0000-4000-8000-000000000052'; m uuid:='00000000-0000-4000-8000-000000000085';
@@ -230,6 +233,9 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='legado_com_instrumentos')
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='resolvido')
  THEN RAISE EXCEPTION 'readiness failed %',r; END IF;
+ -- Concurrent scenarios need the original MAC and the pending synthetic import.
+ -- The full default run continues through rollback, replacement and PAP.
+ IF current_setting('fixture.professional_concurrency',true)='true' THEN RETURN; END IF;
  -- Existing staged reference kept the initial reconciliation blocked. Remove
  -- only the synthetic reference now to exercise a truly unused assessment.
  DELETE FROM public.virada_importacao_linhas WHERE importacao_id='00000000-0000-4000-8000-000000000099';
