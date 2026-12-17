@@ -78,7 +78,8 @@ export const PEDAGOGICAL_PARITY: ReadonlyArray<PedagogicalParitySurface> = [
   s("documentos", "Documentos oficiais, declarações e exportações", true, "/operacoes/documentos-oficiais", "documentos", "parcial", "L", "d", "Tipos académicos; sem certificados — fronteira por decidir.", ["declaracoes", "exportacoes"]),
   s("relatorios", "Relatórios académicos (mapa de aproveitamento)", true, "/operacoes/relatorios/mapa-aproveitamento", "relatorios", "não", "P", "d", "Auditoria e mensal escolar sem acesso; mensal mistura financeiro."),
   s("arquivo", "Arquivo académico", true, "/operacoes/academico/arquivo", "arquivo", "não", "P", "c", "Condicionado a sonda de backend."),
-  s("configuracoes", "Configurações académicas (hub)", true, "/operacoes/configuracoes", "configuracoes", "parcial", "L", "d", "Só estrutura, calendário, avaliação e turmas/currículo; fluxos e excepções por decidir."),
+  s("configuracoes", "Configurações académicas (hub)", true, "/operacoes/configuracoes", "configuracoes", "parcial", "L", "d", "Estrutura, calendário, avaliação, currículo e fluxos; excepções noutras operações."),
+  s("fluxos", "Fluxos académicos (regras de matrículas e ligações académicas)", true, "/operacoes/configuracoes/fluxos", "fluxos", "sim", "L", "c", "Workspace comum, condicionado à instalação e homologação do escritor; não concede janelas nem pedidos de matrícula."),
   s("comunicacao", "Comunicação, avisos, alertas e WhatsApp", false, "/operacoes/comunicacao", null, "não", "S", "d", "Comunicado académico vs geral por decidir."),
   s("assist", "Assist académico (resolução no lugar)", false, "/direccao", null, "não", "S", "b", "Host canónico excluído da apresentação pedagógica: diagnóstico transversal inclui financeiro; exige diagnóstico filtrado por capability."),
 ];
@@ -114,7 +115,6 @@ export const NON_ACADEMIC_SIDEBAR_ROUTES: Readonly<Record<string, string>> = {
   "/operacoes/configuracoes/sistema": "sistema (administrativo)",
   "/operacoes/configuracoes/avancado": "avançado (administrativo)",
   "/operacoes/configuracoes/comunicacao": "canal de comunicação (configuração)",
-  "/operacoes/configuracoes/fluxos": "fluxos — decisão (d) registada em configuracoes",
   "/operacoes/configuracoes/excecoes": "excepções — decisão (d) registada em configuracoes",
   "/operacoes/importacoes": "integração de dados (administrativo)",
   "/operacoes/migracao/alunos": "migração (administrativo)",
