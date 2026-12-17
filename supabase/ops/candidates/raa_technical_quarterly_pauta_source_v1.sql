@@ -3,13 +3,13 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
-CREATE FUNCTION internal.raa_technical_pauta_policy_source_v1(p_preset text,p_from date,p_until date)
+CREATE FUNCTION internal.raa_technical_pauta_policy_source_v1(p_from date,p_until date)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO ''
 AS $source$
  WITH eligible AS (
    SELECT p.id,p.version,p.source_reference,p.source_document_id,p.effective_from,p.effective_until
    FROM public.assessment_policy_versions p
-   WHERE p.key='raa.pauta.trimestral.'||p_preset
+   WHERE p.key='raa.pauta.trimestral.formacao_media_tecnica_regular'
      AND p.education_level='secundario'
      AND p.regulatory_profile='formacao_media_tecnica_regular'
      AND p.status='approved' AND p.source_document_id IS NOT NULL
@@ -21,7 +21,7 @@ AS $source$
    FROM eligible e
  )
  SELECT CASE
-   WHEN p_preset IS NULL OR p_preset !~ '^tec_[a-z0-9_]+$' OR p_from IS NULL OR p_until IS NULL OR p_from>p_until
+   WHEN p_from IS NULL OR p_until IS NULL OR p_from>p_until
      THEN jsonb_build_object('state','invalid_context')
    WHEN n=0 THEN jsonb_build_object('state','source_missing')
    WHEN n<>1 THEN jsonb_build_object('state','source_ambiguous')
@@ -30,7 +30,7 @@ AS $source$
  END
  FROM evidence;
 $source$;
-REVOKE ALL ON FUNCTION internal.raa_technical_pauta_policy_source_v1(text,date,date) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION internal.raa_technical_pauta_policy_source_v1(date,date) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION internal.raa_technical_pauta_context_v1(p_school uuid,p_year uuid,p_turma uuid,p_period uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
@@ -62,7 +62,7 @@ BEGIN
      AND cv.curso_id=ctx.curso_id AND cv.classe_id=ctx.classe_id AND cv.status='published')
  THEN RETURN jsonb_build_object('state','curriculum_unresolved'); END IF;
 
- evidence:=internal.raa_technical_pauta_policy_source_v1(ctx.curriculum_key,ctx.data_inicio,ctx.data_fim);
+ evidence:=internal.raa_technical_pauta_policy_source_v1(ctx.data_inicio,ctx.data_fim);
  -- Source confirmed is not permission to issue. The approved model must still
  -- be frozen at offering/period and wired to the canonical readers and writer.
  RETURN evidence||jsonb_build_object('curso_curriculo_id',version_id,'periodo_id',p_period,'trimestre',ctx.numero);

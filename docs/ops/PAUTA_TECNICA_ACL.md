@@ -8,14 +8,14 @@
 
 ## Contrato
 
-A fonte é resolvida pelo curso do currículo publicado da própria turma, ano e período oficial. O catálogo existente é a única fonte de aprovação: a chave `raa.pauta.trimestral.<preset>` precisa de referência, documento e vigência que cubra todo o trimestre. Sobreposição ou cobertura parcial permanece sem selecção. Não se escolhe a política técnica por nome, por escola, por UUID vindo da UI ou pela fórmula de ensino geral. PAP, Projecto e Estágio mantêm os próprios contratos.
+O currículo publicado da própria turma confirma que o curso pertence à Formação Média-Técnica regular. A mesma política trimestral serve os cursos desse regime, incluindo ACL, sem criar uma regra por curso. O catálogo existente é a única fonte de aprovação: a chave `raa.pauta.trimestral.formacao_media_tecnica_regular` precisa de referência, documento e vigência que cubra todo o trimestre. Sobreposição ou cobertura parcial permanece sem selecção. Não se escolhe a política técnica por nome, por escola, por UUID vindo da UI ou pela fórmula de ensino geral. PAP, Projecto e Estágio mantêm os próprios contratos.
 
 `source_confirmed` **não autoriza publicar**: é a identificação da versão documental. A política de lançamento e fecho requer o modelo e os componentes de nota da oferta, associados à versão e congelados por período. A pauta oficial tem de ler o mesmo resultado do fecho, nunca recalcular com pesos correntes. Nota zero é nota; componente não entregue é pendente. Nenhum consumidor de produção é modificado neste candidato.
 
 ## O que falta para a primeira pauta de ACL
 
 1. Homologar/publicar a versão curricular corrigida sem apagar oferta, nota ou vínculo docente.
-2. Obter do MED/Direcção Nacional ou da instituição responsável o regulamento aplicável a ACL 10.ª em 2026/2027 (com alcance formal confirmado): componentes obrigatórios, fórmula e arredondamento, escala, ausências/isenções e modelo oficial de pauta. Uma pauta antiga é útil para layout, não certifica a regra.
+2. Obter do MED/Direcção Nacional ou da instituição responsável o regulamento comum da Formação Média-Técnica aplicável à ACL 10.ª em 2026/2027 (com alcance formal confirmado): componentes obrigatórios, fórmula e arredondamento, escala, ausências/isenções e modelo oficial de pauta. Uma pauta antiga é útil para layout, não certifica a regra.
 3. Usar a versão confirmada no modelo existente por oferta e trimestre. Validar em duas escolas fictícias: guardar como professor/Pedagógico, fechar com o perfil autorizado e abrir PDF com o mesmo resultado, preservando zero, ausência, isolamentos e notas históricas. Incluir escrita concorrente e repetição da publicação.
 
 ## Ensaios
