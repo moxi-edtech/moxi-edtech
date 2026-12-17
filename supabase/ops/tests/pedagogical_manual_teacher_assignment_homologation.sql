@@ -1,8 +1,7 @@
--- HOMOLOGATION ONLY. Load both new candidates in this transaction before using this fixture.
+-- HOMOLOGATION ONLY. Run with both #735 candidates inside the same transaction.
 BEGIN;
 DO $only_homolog$ BEGIN
- IF NOT EXISTS (SELECT 1 FROM public.escolas
-  WHERE id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND slug='klasse-homologacao-alfa')
+ IF NOT EXISTS (SELECT 1 FROM public.escolas WHERE id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND slug='klasse-homologacao-alfa')
  THEN RAISE EXCEPTION 'HOMOLOGATION_FIXTURE_REQUIRED'; END IF;
 END $only_homolog$;
 UPDATE public.escola_users SET papel='diretor_pedagogico' WHERE escola_id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND user_id='9de986e9-b0e1-4ac6-b9f0-a10d84086dfc';
@@ -10,7 +9,7 @@ INSERT INTO public.teachers(escola_id,profile_id,nome_completo,genero,habilitaco
 INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','9de986e9-b0e1-4ac6-b9f0-a10d84086dfc',clock_timestamp(),clock_timestamp());
 UPDATE public.escola_users SET papel='admin_escola' WHERE escola_id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND user_id='9de986e9-b0e1-4ac6-b9f0-a10d84086dfc';
 SELECT set_config('request.jwt.claims','{"sub":"9de986e9-b0e1-4ac6-b9f0-a10d84086dfc","role":"authenticated","session_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","escola_id":"4089c237-b2f8-4317-b2d5-8a9db07284af"}',true);
-UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_assignments_enabled=true, enabled=true WHERE school_id='4089c237-b2f8-4317-b2d5-8a9db07284af';
+UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_assignments_enabled=true,pedagogical_assignment_changes_enabled=true, enabled=true WHERE school_id='4089c237-b2f8-4317-b2d5-8a9db07284af';
 DO $seed$
 DECLARE e uuid:='4089c237-b2f8-4317-b2d5-8a9db07284af'; u uuid:='d95db246-d4d5-4452-bb68-d92d66b3d7de';
  y uuid; a integer; c uuid; cl uuid; cv uuid; sd uuid; m uuid; t uuid; pr uuid;
@@ -37,6 +36,13 @@ BEGIN
  PERFORM set_config('klasse.qa.batch_subject',sd::text,true);
  PERFORM set_config('klasse.qa.manual_matrix',m::text,true);
  PERFORM set_config('klasse.qa.manual_teacher',pr::text,true);
+ SELECT user_id INTO STRICT u FROM public.escola_users WHERE escola_id=e AND papel='secretaria';
+ UPDATE public.escola_users SET papel='professor' WHERE escola_id=e AND user_id=u;
+ INSERT INTO public.teachers(escola_id,profile_id,nome_completo,genero,habilitacoes,vinculo_contratual,carga_horaria_maxima,turnos_disponiveis,is_diretor_turma)
+ VALUES(e,u,'Docente QA substituto','M','Licenciatura','Efetivo',20,ARRAY['Manhã'],false);
+ SELECT id INTO pr FROM public.professores WHERE escola_id=e AND profile_id=u LIMIT 1;
+ IF pr IS NULL THEN INSERT INTO public.professores(escola_id,profile_id) VALUES(e,u) RETURNING id INTO pr; END IF;
+ PERFORM set_config('klasse.qa.replacement',pr::text,true);
 END $seed$;
 UPDATE public.escola_users SET papel='diretor_pedagogico' WHERE escola_id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND user_id='9de986e9-b0e1-4ac6-b9f0-a10d84086dfc';
 SET LOCAL ROLE authenticated;
@@ -48,6 +54,7 @@ DO $manual$ DECLARE
  m uuid:=current_setting('klasse.qa.manual_matrix')::uuid;
  p uuid:=current_setting('klasse.qa.manual_teacher')::uuid;
  batch_t uuid:=current_setting('klasse.qa.batch_turma')::uuid;
+ replacement uuid:=current_setting('klasse.qa.replacement')::uuid;
  sd uuid:=current_setting('klasse.qa.batch_subject')::uuid; row jsonb; r text; n integer;
 BEGIN
  row:=public.klasse_pedagogical_turma_assignment_read_v1(e,t)->0;
@@ -69,7 +76,13 @@ BEGIN
  row:=public.klasse_pedagogical_turma_assignment_read_v1(e,batch_t)->0;
  IF n <> 1 OR row#>>'{professor,id}' IS DISTINCT FROM p::text
  THEN RAISE EXCEPTION 'BATCH_NOT_PERSISTED %',n; END IF;
+ PERFORM public.trocar_professor_turma_disciplina_atomic(e,t,m,p,replacement);
+ row:=public.klasse_pedagogical_turma_assignment_read_v1(e,t)->0;
+ IF row#>>'{professor,id}' IS DISTINCT FROM replacement::text THEN RAISE EXCEPTION 'SWAP_NOT_PERSISTED'; END IF;
+ PERFORM public.remove_teacher_assignment_atomic(e,t,sd,replacement,'subject',NULL::uuid[]);
+ row:=public.klasse_pedagogical_turma_assignment_read_v1(e,t)->0;
+ IF row#>>'{professor,id}' IS NOT NULL THEN RAISE EXCEPTION 'REMOVAL_NOT_PERSISTED'; END IF;
 END $manual$;
 RESET ROLE;
-SELECT 'MANUAL_TEACHER_ASSIGNMENT_READ_AND_WRITE' AS verdict;
+SELECT 'OPEN_ASSIGN_BATCH_REPLACE_REMOVE' AS verdict;
 ROLLBACK;
