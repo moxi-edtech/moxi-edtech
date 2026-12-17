@@ -20,6 +20,7 @@ export type RegimeAcademico = {
    * while the incremental candidate is not installed. */
   subsistema?: "tecnico_profissional" | "por_confirmar";
   curriculum_key?: string | null;
+  curso_curriculo_id?: string;
   modalidade_tecnica?: "formacao_media_tecnica_regular" | "por_confirmar";
   classe_terminal?: number | null;
   etapa_terminal?: boolean | null;

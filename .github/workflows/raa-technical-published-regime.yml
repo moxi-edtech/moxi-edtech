@@ -1,0 +1,36 @@
+name: RAA technical published curriculum
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/raa_technical*.sql'
+      - 'supabase/ops/tests/raa_technical*.sql'
+      - 'supabase/ops/raa_technical_published_regime_preflight.sql'
+      - '.github/workflows/raa-technical-published-regime.yml'
+permissions:
+  contents: read
+jobs:
+  pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify runtime and execute isolated contract fixture
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/raa_technical_published_regime_v2.sql
