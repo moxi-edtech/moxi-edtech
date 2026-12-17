@@ -20,7 +20,8 @@ function object(value: unknown): Record<string, unknown> {
 function components(value: unknown): EffectiveComponent[] {
   const raw = Array.isArray(value) ? value : object(value).componentes;
   if (!Array.isArray(raw)) return [];
-  const parsed = raw.filter(c => c && c.ativo !== false);
+  if (raw.some(c => !c || typeof c !== "object" || Array.isArray(c))) return [];
+  const parsed = raw.filter(c => c.ativo !== false);
   if (parsed.some(c => typeof c.code !== "string" || !c.code.trim() || typeof c.peso !== "number" || !Number.isFinite(c.peso) || c.peso <= 0 || c.peso > 100)) return [];
   const result = parsed.map(c => ({ code: c.code.trim(), peso: c.peso }));
   if (new Set(result.map(c => c.code)).size !== result.length) return [];
@@ -31,7 +32,7 @@ export function describeEffectiveOffer(offer: EffectiveOffer): Pick<EffectiveGro
   const tipo = typeof snapshot.tipo === "string" ? snapshot.tipo : "indefinido";
   const pending = { tipo, estado: "por_configurar" as const, periods: [] };
   if (!offer.published || snapshot.version !== 1 || !["resolvido","configuracao_legada"].includes(String(snapshot.estado))) return pending;
-  const terms = offer.periodos ?? [1,2,3];
+  const terms = offer.periodos ?? (tipo === "trimestral" ? [1,2,3] : [1]);
   if (!terms.length || terms.some(t => !Number.isInteger(t) || t<1 || t>3) || new Set(terms).size !== terms.length) return pending;
   try {
     const marked = formula.raa_106_26_periods !== undefined;
@@ -51,7 +52,7 @@ export function groupEffectiveOffers(offers: EffectiveOffer[]): EffectiveGroup[]
     if (seen.has(offer.id)) throw new Error("Oferta curricular duplicada.");
     seen.add(offer.id);
     const model = describeEffectiveOffer(offer);
-    const escalas = [...new Set(offer.escalas)].sort((a,b)=>a-b);
+    const escalas = [...new Set(offer.escalas.filter(n => Number.isFinite(n) && n > 0))].sort((a,b)=>a-b);
     const key = JSON.stringify([offer.cursoId,offer.classeId,model,escalas]);
     const group = groups.get(key) ?? { key, curso:offer.curso, classe:offer.classe,...model,escalas,turmas:[],ofertas:0,disciplinas:[] };
     group.ofertas++;
