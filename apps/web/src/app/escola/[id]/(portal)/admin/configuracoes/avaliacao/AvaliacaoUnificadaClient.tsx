@@ -70,7 +70,7 @@ function ModelGroup({ group }: { group: EffectiveGroup }) {
 
 export default function AvaliacaoUnificadaClient({ escolaId, escolaParam = escolaId, contextual = false, startEditing = contextual, onSaved }: { escolaId: string; escolaParam?: string; contextual?: boolean; startEditing?: boolean; onSaved?: () => void }) {
   const pathname = usePathname();
-  const yearId = useSearchParams().get("ano_letivo_id");
+  const yearId = useSearchParams()?.get("ano_letivo_id") ?? null;
   const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
   const url = "/api/escola/" + encodeURIComponent(escolaParam) + "/admin/configuracoes/avaliacao-frequencia";
   const { success, error } = useToast();
