@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
+import { readPedagogicalTeacherProfile } from '@/lib/professores/pedagogical-profile.server'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission } from '@/lib/permissions'
 import { canDirectorGeneralManageRole } from '@/lib/auth/institutional-staff'
@@ -36,6 +37,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (actor.id === userId) return fail(403, 'SELF_DENIED', 'Altere a senha no menu da sua conta.')
 
     const authorize = async () => {
+      const dp = await readPedagogicalTeacherProfile(s as any, schoolParam, userId)
+      if(dp.status==='OK' && dp.teacher?.user_id===userId && dp.credentials_allowed===true && dp.teacher.email)
+        return {escolaId:schoolParam,teacherEmail:dp.teacher.email}
       const [access, live, rotation] = await Promise.all([
         resolveSchoolStaffAccess(s, actor.id, schoolParam),
         s.rpc('klasse_auth_session_live'),
@@ -48,13 +52,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         .eq('escola_id', access.escolaId).eq('user_id', userId).maybeSingle()
       if (error || !target || (access.papel === 'admin_financeiro' &&
           (!access.directorGeneral || (target.papel !== 'professor' && !canDirectorGeneralManageRole(target.papel))))) return null
-      return access
+      return {escolaId:access.escolaId,teacherEmail:null}
     }
     const access = await authorize()
     if (!access) return fail(403, 'MEMBERSHIP_DENIED', 'Sem permissão para este utilizador.')
-    const { data: profile, error: profileError } = await s.from('profiles')
-      .select('email,email_auth,email_real,deleted_at,role,global_role')
-      .eq('user_id', userId).maybeSingle()
+    const { data: profile, error: profileError } = access.teacherEmail
+      ? { data:{email:access.teacherEmail,email_auth:access.teacherEmail,email_real:access.teacherEmail,deleted_at:null,role:'professor',global_role:'guest'},error:null }
+      : await s.from('profiles').select('email,email_auth,email_real,deleted_at,role,global_role').eq('user_id', userId).maybeSingle()
     if (profileError || !profile || profile.deleted_at)
       return fail(409, 'PROFILE_UNCONFIRMED', 'Não foi possível confirmar a conta.')
     if (['super_admin','global_admin'].some(role => role === profile.role || role === profile.global_role))
@@ -69,7 +73,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         email !== normalEmail(profile.email_real || profile.email) ||
         (parsed.data.email && email !== normalEmail(parsed.data.email)))
       return fail(409, 'EMAIL_UNCONFIRMED', 'Confirme o endereço de acesso antes de reenviar.')
-    if (['super_admin','global_admin'].includes(String(account.app_metadata?.role ?? '')) ||
+    if ((access.teacherEmail && (!['professor','encarregado'].includes(String(account.app_metadata?.role ?? 'professor')) || !['','guest'].includes(String(account.app_metadata?.global_role ?? 'guest')))) ||
+        ['super_admin','global_admin'].includes(String(account.app_metadata?.role ?? '')) ||
         (account.banned_until && Date.parse(account.banned_until) > Date.now()))
       return fail(403, 'ACCOUNT_DENIED', 'Não é possível reenviar o acesso desta conta.')
 
@@ -77,7 +82,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const key = (process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim()
     if (!url || !key) return fail(503, 'RECOVERY_UNAVAILABLE', 'Serviço de recuperação indisponível.')
     const revalidated = await authorize()
-    if (!revalidated || revalidated.escolaId !== access.escolaId)
+    if (!revalidated || revalidated.escolaId !== access.escolaId || revalidated.teacherEmail !== access.teacherEmail)
       return fail(403, 'ACTOR_REVALIDATION_FAILED', 'Sessão ou permissão inválida.')
     // Same recovery issuer as the Super Admin; no password mutation and no
     // inviteUserByEmail fallback for an account that already exists.
