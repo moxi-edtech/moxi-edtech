@@ -33,3 +33,10 @@ test("duplicate offer IDs fail instead of inflating counts; differing scales sta
   assert.throws(()=>groupEffectiveOffers([offer("a"),offer("a")]),/duplicada/);
   assert.equal(groupEffectiveOffers([offer("a"),offer("b",{escalas:[10]})]).length,2);
 });
+
+test("existing legacy instruments are visible without treating them as a certified formula", () => {
+  const group=groupEffectiveOffers([offer("old",{snapshot:null,instrumentos:["MAC","NPP","NPT","MAC"]})])[0];
+  assert.deepEqual(group.instrumentos,["MAC","NPP","NPT"]);
+  assert.equal(group.estado,"por_configurar");
+  assert.deepEqual(group.periods,[]);
+});
