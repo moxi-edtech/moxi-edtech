@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { ACADEMIC_WORKSPACE_ROUTES, academicWorkspaceHref } from "../../src/lib/academico/academic-workspace-routes";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 import {
   DIRECTOR_AREA_CAPABILITIES,
@@ -122,4 +123,16 @@ test("academic flow aliases converge without granting access or exposing unready
   assert.equal(pedagogicalSettingsLinks(authority,"school","actor",false).fluxos,undefined);
   assert.equal(pedagogicalSettingsLinks(authority,"school","actor",false,new Set(["fluxos"])).fluxos,"/escola/school/operacoes/configuracoes/fluxos");
   assert.deepEqual(pedagogicalSettingsLinks(authority,"other","actor",false,new Set(["fluxos"])),{});
+});
+
+test("academic sidebar has one closure entrance; diagnostics remain valid deep links", () => {
+  const routes = sidebarOperacoesRoutes();
+  assert.equal(routes.filter(route=>route===ACADEMIC_WORKSPACE_ROUTES.fecho).length,1);
+  assert.equal(routes.includes(ACADEMIC_WORKSPACE_ROUTES.prontidao),false);
+  assert.equal(routes.includes(ACADEMIC_WORKSPACE_ROUTES.pendencias),false);
+  assert.equal(directorRouteAlias(ACADEMIC_WORKSPACE_ROUTES.prontidao,"diretor_pedagogico"),"fechos-cockpit");
+  assert.equal(directorRouteAlias(ACADEMIC_WORKSPACE_ROUTES.pendencias,"diretor_pedagogico"),"fechos-sanidade");
+  assert.equal(pedagogicalActiveHref("school","configuracao-calendario"),academicWorkspaceHref("school","calendario"));
+  assert.equal(pedagogicalActiveHref("school","calendario"),academicWorkspaceHref("school","agenda"));
+  assert.notEqual(academicWorkspaceHref("school","agenda"),academicWorkspaceHref("school","calendario"));
 });
