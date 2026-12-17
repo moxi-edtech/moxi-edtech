@@ -79,17 +79,20 @@ export default async function DirectorPage({ params, searchParams }: { params: P
       }
     }
   }
-  const allowed = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
-    ? await (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : null;
-  const canManage = allowed?.data === true && !allowed.error;
-  const courseInstallAllowed=await canUsePedagogicalCourseInstallScope(db,authority,escolaId);
-  const canOpenCurriculum=canManage||courseInstallAllowed;
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
-  const calendarSettingsAllowed=await canUsePedagogicalCalendarSettings(db,authority,escolaId);
+  const [allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school]=await Promise.all([
+    process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
+      ? (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : Promise.resolve(null),
+    canUsePedagogicalCourseInstallScope(db,authority,escolaId),
+    canUsePedagogicalCalendarSettings(db,authority,escolaId),
+    canUsePedagogicalAcademicFlows(db,authority,escolaId),
+    canUsePedagogicalArchive(db,authority,escolaId),
+    db.from("escolas").select("nome").eq("id",escolaId).maybeSingle(),
+  ]);
+  const canManage = allowed?.data === true && !allowed.error;
+  const canOpenCurriculum=canManage||courseInstallAllowed;
   const availableAreas=new Set<DirectorArea>(calendarSettingsAllowed?["configuracao-calendario"]:[]);
-  const flowsAllowed=await canUsePedagogicalAcademicFlows(db,authority,escolaId);
   if(flowsAllowed)availableAreas.add("fluxos");
-  const archiveAllowed=await canUsePedagogicalArchive(db,authority,escolaId);
   if(courseInstallAllowed)availableAreas.add("oferta");
   if(archiveAllowed)availableAreas.add("arquivo");
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
@@ -245,7 +248,6 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     .select("id,nome,turma_codigo,ano_letivo,classe_id,turno,classes(nome)")
     .eq("escola_id",escolaId).eq("session_id",studentYearId).eq("ano_letivo_id",studentYearId)
     .order("nome").order("id").limit(51):null;
-  const school = await db.from("escolas").select("nome").eq("id",escolaId).maybeSingle();
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
   const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
@@ -262,8 +264,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
         :fluxosIndisponivel?<section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
           <h1 className="text-lg font-semibold text-foreground">Fluxos académicos</h1>
-          <p className="text-sm text-muted-foreground">As regras de matrícula ainda não estão disponíveis para a direcção nesta escola. Não é uma pendência da escola nem falta de permissão sua: a activação é feita pela equipa KLASSE e, quando estiver pronta, esta área abre aqui, na mesma tela.</p>
-        </section>:query.area==="fluxos"?<FluxosConfiguracaoPage key={authority.userId+":"+escolaId} schoolId={escolaId} academicLinks={Object.fromEntries((["notas","fechos","avaliacao","reaberturas","virada","configuracao-calendario"] as const).filter(area=>canAccessDirectorArea(authority,area)&&(!["virada","configuracao-calendario"].includes(area)||availableAreas.has(area))).map(area=>[area==="configuracao-calendario"?"calendario":area,pedagogicalActiveHref(escolaId,area)]))}/>
+          <p className="text-sm text-muted-foreground">Regras de matrícula indisponíveis nesta escola.</p>
+        </section>:query.area==="fluxos"?<FluxosConfiguracaoPage key={authority.userId+":"+escolaId} schoolId={escolaId} academicLinks={{}}/>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>

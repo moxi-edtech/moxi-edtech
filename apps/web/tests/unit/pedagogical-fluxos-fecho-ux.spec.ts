@@ -40,12 +40,31 @@ test('linguagem: sem sanidade, fechamento, severidade ou turma crus visíveis', 
   assert.doesNotMatch(fecho, /json\?\.error|json\.error/);
 });
 
-test('estados: sem permissão não é pendência nem falha genérica', () => {
-  assert.match(fluxos, /não é uma pendência da escola/);
+test('estados: mensagens curtas, sem texto de compliance', () => {
+  assert.match(fluxos, /Sem permissão para ver as regras de matrícula/);
   assert.match(fecho, /403/);
   assert.match(direccao, /fluxosIndisponivel/);
-  assert.match(direccao, /Não é uma pendência da escola nem falta de permissão/);
   assert.doesNotMatch(direccao, /query\.area==="fluxos"&&!flowsAllowed\)notFound/);
+  for (const compliance of [/não é uma pendência/, /peça acesso a quem gere/, /equipa KLASSE/, /fica registada/, /histórico oficial/, /na mesma tela/, /sem sair desta página/]) {
+    assert.doesNotMatch(fluxos, compliance);
+    assert.doesNotMatch(fecho, compliance);
+    assert.doesNotMatch(direccao, compliance);
+  }
+});
+
+test('fluxos: uma tela, sem links para outras áreas nem prefetch desligado', () => {
+  assert.doesNotMatch(fluxos, /prefetch=\{false\}/);
+  assert.doesNotMatch(fluxos, /Notas e fecho académico|Consultar notas lançadas|Modelos de avaliação|Gerir reaberturas|Preparar próximo ano|janelas de rematrícula/);
+});
+
+test('fecho: verificar não substitui a tela', () => {
+  assert.doesNotMatch(fecho, /A verificar se está tudo pronto…/);
+  assert.match(fecho, /A verificar…/);
+});
+
+test('direccao: sondas de área em paralelo, não em cascata', () => {
+  assert.match(direccao, /Promise\.all\(\[/);
+  assert.doesNotMatch(direccao, /const flowsAllowed=await/);
 });
 
 test('alvos de 44px nas superfícies da #743', () => {
