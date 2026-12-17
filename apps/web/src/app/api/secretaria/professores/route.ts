@@ -17,6 +17,7 @@ export async function GET(req: Request) {
     const q = (url.searchParams.get('q') || '').trim()
     const days = (url.searchParams.get('days') || '30').trim()
     const cargo = (url.searchParams.get('cargo') || '').trim()
+    const assignmentView = url.searchParams.get('view') === 'atribuicao'
     const requestedEscolaId = (url.searchParams.get('escola_id') || '').trim() || null
     const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1)
     const pageSize = Math.min(50, Math.max(1, parseInt(url.searchParams.get('pageSize') || '20', 10) || 20))
@@ -46,7 +47,9 @@ export async function GET(req: Request) {
       if (cargo && cargo !== "professor") {
         return NextResponse.json({ ok: false, error: "Filtro de cargo não disponível nesta consulta académica." }, { status: 400 })
       }
-      const result = await readAcademicTeachers(s, escolaId, { q, page, pageSize, directory: true })
+      const result = assignmentView
+        ? await readAcademicTeachers(s, escolaId, { q, page, pageSize })
+        : await readAcademicTeachers(s, escolaId, { q, page, pageSize, directory: true })
       return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } })
     }
 

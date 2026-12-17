@@ -90,7 +90,7 @@ test("official synchronization reuses the existing assignment confirmation UI an
  const ui=read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
  for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
  assert.match(ui,/row.synchronizesOfficial/);
- assert.match(ui,/mantendo os tempos e salas/);
+ assert.match(ui,/Mantém os tempos e as salas do horário oficial se não houver conflitos/);
 });
 
 test("pedagogical class organization uses the existing curricular generator and CAS metadata route",()=>{

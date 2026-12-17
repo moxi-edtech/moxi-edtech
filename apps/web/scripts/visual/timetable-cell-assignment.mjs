@@ -22,7 +22,12 @@ try{
   const before=await Promise.all([cell.boundingBox(),other.boundingBox()]);
   await cell.getByRole("button",{name:"Atribuir professor",exact:true}).click();
   const panel=page.locator("[data-timetable-teacher-popover]:popover-open");
-  await panel.getByLabel("Professor",{exact:true}).waitFor();
+  const teacherSelect=panel.getByLabel("Professor",{exact:true});
+  await teacherSelect.waitFor();
+  assert.equal(await teacherSelect.locator("option").count(),25,"eligible teachers must not depend on a separate search");
+  await teacherSelect.selectOption("u23");
+  assert.equal(await teacherSelect.inputValue(),"u23");
+  assert.equal(await panel.getByRole("button",{name:"Atribuir professor",exact:true}).isEnabled(),true);
   assert.equal(await panel.locator('input').count(),0,"context does not repeat search");
   assert.equal(await cell.locator("[data-timetable-teacher-popover]").count(),0,"popup participates in the cell layout");
   const after=await Promise.all([cell.boundingBox(),other.boundingBox()]);

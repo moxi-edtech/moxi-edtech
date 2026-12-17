@@ -29,3 +29,12 @@ test('teacher selection is contextual and cannot enlarge the timetable row',()=>
  assert.doesNotMatch(picker,/Pesquisar professor/);
  assert.match(picker,/<select className=\{field\} value=\{teacher\}/);
 });
+
+test("class assignment options use the bounded roster, not management metrics or page-size guesses",()=>{
+ const modal=read('secretaria/TurmaAtribuirProfessoresModal.tsx');
+ const route=readFileSync(new URL('../../src/app/api/secretaria/professores/route.ts',import.meta.url),'utf8');
+ assert.match(modal,/view=atribuicao/);
+ assert.match(modal,/if \(!json.page.hasMore\)/);
+ assert.match(modal,/typeof item.professor_id !== "string"/);
+ assert.match(route,/assignmentView\s*\? await readAcademicTeachers\(s, escolaId, \{ q, page, pageSize \}\)/);
+});

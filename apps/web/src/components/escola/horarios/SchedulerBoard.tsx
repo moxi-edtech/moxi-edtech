@@ -920,6 +920,7 @@ const DraggableSource = React.memo(({ aula, selected = false, onToggle }: { aula
 
   return (
     <div ref={setNodeRef} {...listeners} {...attributes}
+      data-timetable-load={progress.complete?"complete":"pending"}
       aria-pressed={selected}
       aria-label={`${aula.disciplina}, ${progress.label}. ${selected ? "Na mão: clique nos tempos para colocar, Esc larga." : "Enter ou clique para pegar e colocar nos tempos; também pode arrastar."}`}
       title={selected ? "Na mão — clique nos tempos para colocar. Esc larga." : "Clique para pegar e colocar nos tempos, ou arraste"}
