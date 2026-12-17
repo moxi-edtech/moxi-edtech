@@ -40,7 +40,8 @@ const EntryRead = z.object({
   mode:z.enum(['classes','subjects','roster']),school_id:z.string().uuid(),ano_letivo_id:z.string().uuid(),
   turma_id:z.string().uuid().optional(),disciplina_id:z.string().uuid().optional(),turma_disciplina_id:z.string().uuid().optional(),
   trimestre:z.coerce.number().int().min(1).max(3).optional(),offset:z.coerce.number().int().min(0).max(10000).default(0),
-}).strict()
+  matricula_id:z.string().uuid().optional(),
+}).strict().refine(q=>!q.matricula_id||(q.mode==="roster"&&q.offset===0))
 const privateHeaders={'Cache-Control':'private, no-store'};
 
 export async function GET(req:Request) {
@@ -58,7 +59,7 @@ export async function GET(req:Request) {
     const context=await resolveAcademicYearContext(db,{userId:user.id,requestedAcademicYearId:q.ano_letivo_id,operation:'READ'});
     if(context.escolaId!==school||context.anoLetivoId!==q.ano_letivo_id||context.mode!=='CURRENT')
       return NextResponse.json({ok:false,error:'Seleccione o ano lectivo activo.'},{status:409,headers:privateHeaders});
-    const filters={year:context.anoLetivoId,offset:q.offset,...(q.turma_id?{turma:q.turma_id}:{}),...(q.disciplina_id?{subject:q.disciplina_id}:{}),...(q.turma_disciplina_id?{offering:q.turma_disciplina_id}:{}),...(q.trimestre?{term:q.trimestre}:{})};
+    const filters={year:context.anoLetivoId,offset:q.offset,...(q.turma_id?{turma:q.turma_id}:{}),...(q.disciplina_id?{subject:q.disciplina_id}:{}),...(q.turma_disciplina_id?{offering:q.turma_disciplina_id}:{}),...(q.trimestre?{term:q.trimestre}:{}),...(q.matricula_id?{matricula:q.matricula_id}:{})};
     const {data,error}=await db.rpc('klasse_pedagogical_grade_read_v1' as any,{p_school:school,p_mode:'entry_'+q.mode,p_filters:filters} as any);
     if(error){
       const status=error.code==='42501'?403:['23514','22023','40001','P0002','P0003'].includes(error.code??'')?409:503;

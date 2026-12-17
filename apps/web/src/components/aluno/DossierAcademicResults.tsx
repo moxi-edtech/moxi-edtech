@@ -1,5 +1,7 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import PedagogicalGradeEntryModal from "@/components/academico/PedagogicalGradeEntryModal";
+import type {IndividualGradeScope} from "@/components/academico/GradeEntryWorkspace";
 import {ChevronLeft,ChevronRight,RefreshCw} from "lucide-react";
 import {AcademicAssessmentRows,AcademicGradeValue} from "@/components/aluno/academico/AcademicAssessmentRows";
 import {formatPublishedGrade} from "@/lib/aluno/gradesPresentation";
@@ -9,7 +11,7 @@ import {DossierGradeMatrix} from "@/components/aluno/academico/DossierGradeMatri
 import type {DossierGrade as Grade,DossierClassification as Classification} from "@/lib/aluno/dossier-grade-matrix";
 type Exam={id:string;disciplina:string|null;tipo:string;modalidade:string;componente:string;nota:number|null;nota_max:number|null;estado:string};
 type Official={resultado:string|null;media:number|null;data_fechamento:string|null;disciplinas:{id:string;disciplina_nome:string|null;nota_final:number|null;resultado:string|null}[]};
-type Result={studentId:string;schoolId:string;matriculaId:string;year:number;page:number;term:number|null;hasMore:boolean;notas:Grade[];classificacoes:Classification[];exames:Exam[];oficial:Official|null};
+type Result={studentId:string;schoolId:string;matriculaId:string;year:number;page:number;term:number|null;hasMore:boolean;notas:Grade[];classificacoes:Classification[];exames:Exam[];oficial:Official|null;individual?:IndividualGradeScope|null};
 const grade=(value:number|null|undefined)=>value==null?"—":Number.isFinite(Number(value))?formatPublishedGrade(Number(value)):"—";
 const label=(value:string|null|undefined)=>value?value.replace(/_/g," "):"—";
 const field="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm";
@@ -35,6 +37,8 @@ export function DossierAcademicResults({aluno,escolaId,academicYearId,selectedYe
 }
 function ResultsEvidence({id,studentId,escolaId,academicYearId,selectedYear,context}:{id:string;studentId:string;escolaId:string;academicYearId?:string;selectedYear?:number|null;context:"academic"|"staff"}){
  const [page,setPage]=useState(1),[term,setTerm]=useState<number|null>(null),[retry,setRetry]=useState(0);
+ const [entry,setEntry]=useState<IndividualGradeScope|null>(null);
+ const entryTrigger=useRef<HTMLButtonElement>(null);
  const [snapshot,setSnapshot]=useState<{key:string;data:Result}|null>(null),[failure,setFailure]=useState<{key:string;message:string}|null>(null);
  const isAcademic=context==="academic";
  const [loaded,setLoaded]=useState<{scope:string;pages:Record<number,Result>}|null>(null);
@@ -54,16 +58,21 @@ function ResultsEvidence({id,studentId,escolaId,academicYearId,selectedYear,cont
  const pages=loaded?.scope===scope?loaded.pages:{};
  const result=snapshot?.key===key?snapshot.data:isAcademic?page>1?pages[page-1]??null:null:null;
  const settled=snapshot?.key===key;
+ const individual=result?.individual;
+ const canLaunch=Boolean(settled&&isAcademic&&individual?.schoolId===escolaId&&individual.alunoId===studentId&&individual.matriculaId===id);
  const loadedGrades=isAcademic?Object.entries(pages).filter(([index])=>Number(index)<=page).flatMap(([,data])=>data.notas):[];
  const error=failure?.key===key?failure.message:null;
  return <div className="space-y-4">
   <div className="flex flex-wrap items-end justify-between gap-3"><h3 className="font-semibold">Aproveitamento por disciplina</h3>
    <label className="text-xs font-medium">Avaliações do período<select value={term??""} onChange={e=>{setTerm(e.target.value?Number(e.target.value):null);setPage(1);}} className={field}><option value="">Todos os trimestres</option>{[1,2,3].map(n=><option key={n} value={n}>{n}.º trimestre</option>)}</select></label>
   </div>
+  {entry&&<PedagogicalGradeEntryModal schoolId={escolaId} individual={entry} onClose={()=>{setEntry(null);setRetry(v=>v+1);}} onRestoreFocus={()=>entryTrigger.current?.focus({preventScroll:true})}/>}
   {error&&<div role="alert" className={empty}><p>{error}</p><button type="button" onClick={()=>setRetry(v=>v+1)} className="mt-2 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2"><RefreshCw size={16}/>Tentar novamente</button></div>}
   {!result ? !error&&<p role="status" className={empty}>A consultar resultados académicos…</p> : <>
    {isAcademic?<section className={panel}>
-    <header className="border-b border-border p-3"><h4 className="text-sm font-semibold">Grelha de notas</h4></header>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3"><h4 className="text-sm font-semibold">Grelha de notas</h4>
+      {canLaunch&&individual&&<button ref={entryTrigger} type="button" onClick={()=>setEntry(individual)} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-klasse-green hover:bg-muted">Lançar nota</button>}
+    </header>
     <DossierGradeMatrix grades={loadedGrades} classifications={result.classificacoes} term={term} partial={result.hasMore}/>
     {result.hasMore&&<div className="border-t border-border p-3">
      <button type="button" disabled={!settled} onClick={()=>setPage(v=>v+1)} className="min-h-11 rounded-xl border border-border px-3 text-sm font-medium disabled:opacity-60">{settled?"Mostrar mais notas":"A carregar notas…"}</button>

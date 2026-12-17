@@ -10,7 +10,7 @@ import { EstadoVitalBanner } from "./EstadoVitalBanner";
 import type { EstadoVital } from "./dashboard.types";
 
 export type AcademicPending={key:string;count:number|null;label:string;description:string;href:string};
-export type AcademicQuickLink={area?:DirectorArea;label:string;description:string;href:string;icon:LucideIcon;action?:{kind:"provas";schoolId:string}};
+export type AcademicQuickLink={area?:DirectorArea;label:string;description:string;href:string;icon:LucideIcon;action?:{kind:"provas"|"nota";schoolId:string}};
 export default function PedagogicalDashboardPresentation({description,estado,calendarHref,metrics,links,pending,activity,schoolId,scopedTimetable,canManageTimetable,gradeSchoolId}:{gradeSchoolId?:string;schoolId?:string;scopedTimetable?:boolean;canManageTimetable?:boolean;description:string;estado:EstadoVital|null;calendarHref?:string;metrics:ReactNode;links:AcademicQuickLink[];pending?:AcademicPending[];activity?:ReactNode}){
  return <div className="operations-dashboard-flow min-w-0 pb-10" style={{containerType:"inline-size"}} data-testid="pedagogical-dashboard">
   <OperationsDashboardHeading title="Direção Pedagógica" description={description}/>
