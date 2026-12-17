@@ -94,6 +94,7 @@ class Harness:
             assert urlparse(location).hostname in LOOPBACK, "Only loopback services are permitted"
         self.anon, self.service = state["ANON_KEY"], state["SERVICE_ROLE_KEY"]
         self.psql = ["psql", db, "-X", "-v", "ON_ERROR_STOP=1"]
+        self.fixture_owner_psql = None
         # Refuse to touch populated databases even if configured at a loopback host.
         assert self.sql("SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999"
                         " AND to_regclass('public.escolas') IS NULL"
@@ -102,7 +103,8 @@ class Harness:
                         " AND NOT EXISTS (SELECT 1 FROM auth.users)") == "t"
 
     def sql(self, statement):
-        return subprocess.check_output(self.psql + ["-At", "-c", statement], text=True).strip()
+        cmd = self.fixture_owner_psql or self.psql
+        return subprocess.check_output(cmd + ["-At", "-c", statement], text=True).strip()
 
     def load(self, contract):
         source = {"stage": "raa_professional_model_execution_v1.sql",
@@ -124,9 +126,10 @@ class Harness:
                     ["docker", "inspect", "--format", "{{.Name}}", container], text=True
                 ).strip()
                 assert name == "/" + container
-                subprocess.run(["docker", "exec", "-i", container, "sh", "-ec",
-                                'export PGPASSWORD="${POSTGRES_PASSWORD:?disposable password missing}"; '
-                                'exec psql -w -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1'],
+                self.fixture_owner_psql = ["docker", "exec", "-i", container, "sh", "-ec",
+                    'export PGPASSWORD="${POSTGRES_PASSWORD:?disposable password missing}"; '
+                    'exec psql -w -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 "$@"', "fixture-owner"]
+                subprocess.run(self.fixture_owner_psql,
                                input=inline_psql_includes(prepared) + tenant, text=True, check=True)
             else:
                 subprocess.run(self.psql + ["-f", str(prepared)], check=True)
@@ -244,6 +247,30 @@ def run_pap_project(h, owner, jwt, excluded):
     assert payload["pap"]["estado"] == "aguarda_activacao"
     assert payload["pap"]["activacao_bloqueada"] is True and payload["pap"]["nota"] is None
     assert not ({"pap_acta", "archive_object_id", "object_key", "jury"} & payload["pap"].keys())
+    # Bind only the synthetic Projecto component to the published matrix and
+    # write its fixture evidence independently from Estágio. The application
+    # still uses the real signed reader and must not infer a conclusion.
+    h.sql("""INSERT INTO public.turma_disciplinas (id,escola_id,turma_id,curso_matriz_id,avaliacao_disciplina_id)
+        VALUES ('00000000-0000-4000-8000-000000000083','00000000-0000-4000-8000-000000000010',
+                '00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000048',
+                '00000000-0000-4000-8000-000000000049');
+      INSERT INTO public.avaliacoes(id,escola_id,turma_disciplina_id,ano_letivo,nota_max)
+        VALUES ('00000000-0000-4000-8000-000000000084','00000000-0000-4000-8000-000000000010',
+                '00000000-0000-4000-8000-000000000083',2026,20);
+      INSERT INTO public.notas(id,escola_id,avaliacao_id,matricula_id,valor,is_isento)
+        VALUES ('00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000010',
+                '00000000-0000-4000-8000-000000000084','00000000-0000-4000-8000-000000000080',15,false);
+      """)
+    complete = h.ok(h.rpc(rpc, jwt, PAP))
+    resolved = {item["tipo"]: item for item in complete["componentes"]}
+    assert resolved["projeto"]["turma_disciplina_id"] == "00000000-0000-4000-8000-000000000083"
+    assert resolved["projeto"]["matriz_id"] == "00000000-0000-4000-8000-000000000048"
+    assert resolved["projeto"]["disciplina_id"] == "00000000-0000-4000-8000-000000000049"
+    assert resolved["projeto"]["estado"] == "registos_disponiveis"
+    assert resolved["projeto"]["notas_registadas"] == 1
+    assert resolved["estagio"] == by_type["estagio"]
+    assert complete["vinculos_por_reconciliar"] == 0 and complete["autoriza_conclusao"] is False
+    assert complete["pap"] == payload["pap"]
     for other in excluded:
         h.deny(h.rpc(rpc, other, PAP), "42501")
     h.deny(h.rpc(rpc, jwt, dict(PAP, p_escola=OTHER)), "42501")
@@ -257,7 +284,7 @@ def run_pap_project(h, owner, jwt, excluded):
     assert h.ok(h.http("/rest/v1/exame_sessoes?select=id&tipo=eq.pap", jwt, method="GET")) == []
     assert h.sql("SELECT count(*) FROM public.exame_resultados WHERE alvo_pap") == "0"
     h.revoke(owner, jwt, rpc, PAP)
-    print("RAA_REAL_GOTRUE_JWT_PAP_PROJECT_PASSED: stage zero, missing project, protected PAP, exact roles and revocation.")
+    print("RAA_REAL_GOTRUE_JWT_PAP_PROJECT_PASSED: stage zero, missing/linked project readback, protected PAP, exact roles and revocation.")
 
 
 if __name__ == "__main__":
