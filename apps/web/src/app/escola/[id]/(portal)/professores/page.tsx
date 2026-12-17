@@ -2,7 +2,7 @@
 import { RECOVERY_RETRY_SECONDS } from "@/lib/auth/recovery-fragment";
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
-import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import {ProfCard,ProfDetailDrawer,teacherAccessLabel,teacherHasLoggedIn,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
 import { printStudentAccessCredentials } from "@/lib/client/student-access-print"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
@@ -258,8 +258,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   const [pendenciasByProfessor, setPendenciasByProfessor] = useState<Record<string, PendenciasState>>({})
 
   // ── Derived ──────────────────────────────────────────────────────────────────
-  const ativos    = professores.filter((p) => !!p.last_login).length
-  const pendentes = professores.filter((p) => p.login_history_available !== false && !p.last_login).length
+  const activosConhecidos = professores.filter((p) => p.login_history_available !== false)
+  const ativos = activosConhecidos.filter(teacherHasLoggedIn).length
+  const pendentes = activosConhecidos.length - ativos
+  const contagemAcessosCompleta = activosConhecidos.length === professores.length
   const quickAssignTurma = useMemo(
     () => todasTurmas.find((turma) => turma.id === quickAssignTurmaId) ?? null,
     [todasTurmas, quickAssignTurmaId],
@@ -274,23 +276,23 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         : true
       const matchStatus =
         statusFilter === "todos" ? true
-        : statusFilter === "ativos" ? Boolean(p.last_login)
-        : statusFilter === "pendentes" ? p.login_history_available !== false && !p.last_login
+        : statusFilter === "ativos" ? p.login_history_available !== false && teacherHasLoggedIn(p)
+        : statusFilter === "pendentes" ? p.login_history_available !== false && !teacherHasLoggedIn(p)
         : statusFilter === "indisponivel" ? p.login_history_available === false : false
       const matchAccess = accessFilter === "todos" || (accessFilter === "change" ? p.password_change_required === true : (p.access_state ?? "unavailable") === accessFilter)
       const hasAtrib = (p.atribuicoes?.length ?? 0) > 0
       const matchAtrib =
         atribuicaoFilter === "todos" ? true
-        : atribuicaoFilter === "com" ? hasAtrib : !hasAtrib
+        : atribuicaoFilter === "com" ? hasAtrib : p.atribuicoes !== undefined && !hasAtrib
       const cs = (p.compliance_status ?? "UNAVAILABLE").toUpperCase()
       const matchCompliance =
         complianceFilter === "todos" ? true
         : complianceFilter === "ok" ? cs === "OK"
         : complianceFilter === "pendente" ? cs === "PENDING_MAC"
         : cs === "CRITICAL"
-      return matchSearch && (academicScope || (matchStatus && matchAccess && matchAtrib && matchCompliance))
+      return matchSearch && matchStatus && matchAccess && matchAtrib && matchCompliance
     })
-  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter, academicScope])
+  }, [professores, search, statusFilter, accessFilter, atribuicaoFilter, complianceFilter])
 
   // ── Persist view / filters ──────────────────────────────────────────────────
   // Do not inherit another portal session’s stored personnel searches.
@@ -377,9 +379,11 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     const profs: Professor[] = profItems.map((pp: any) => ({
       user_id: pp.user_id, email: pp.email || "", nome: pp.nome || "",
       last_login: pp.last_login ?? null,
+      has_logged_in: typeof pp.has_logged_in === "boolean" ? pp.has_logged_in : null,
+      credentials_allowed: pp.credentials_allowed === true,
       access_state: ["confirmed","blocked","unconfirmed","unavailable"].includes(pp.access_state) ? pp.access_state : "unavailable",
       password_change_required: typeof pp.password_change_required === "boolean" ? pp.password_change_required : null,
-      login_history_available: Object.prototype.hasOwnProperty.call(pp, "last_login"),
+      login_history_available: typeof pp.has_logged_in === "boolean" || Object.prototype.hasOwnProperty.call(pp, "last_login"),
       disciplinas: Array.isArray(pp.disciplinas) ? pp.disciplinas : [],
       disciplinas_ids: Array.isArray(pp.disciplinas_ids) ? pp.disciplinas_ids : [],
       teacher_id: pp.teacher_id ?? null,
@@ -397,7 +401,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       atribuicoes: Array.isArray(pp.atribuicoes) ? pp.atribuicoes : academicScope ? undefined : [],
       carga_horaria_real: pp.carga_horaria_real ?? null,
       compliance_status: pp.compliance_status ?? null,
-      pendencias_total: typeof pp.pendencias_total === "number" ? pp.pendencias_total : 0,
+      pendencias_total: typeof pp.pendencias_total === "number" ? pp.pendencias_total : academicScope ? null : 0,
     }))
 
     const turmasList: { id: string; nome: string }[] = turmasRes?.ok && Array.isArray(turmasJson?.items ?? turmasJson?.data)
@@ -695,7 +699,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       if (!response.ok || data?.ok !== true || data.teacher?.user_id !== teacher.user_id)
         throw new Error(data?.error || "Não foi possível consultar o cadastro.")
       if (controller.signal.aborted) return
-      const selected: Professor = { ...teacher, ...data.teacher, login_history_available: false }
+      const selected: Professor = { ...teacher, ...data.teacher, login_history_available: teacher.login_history_available }
       setScopedSelectedUser({ id: teacher.user_id, credentials: data.credentials_allowed === true })
       if (mode === "edit") {
         setEditTarget(selected)
@@ -892,8 +896,8 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Total",     value: professores.length, icon: UsersIcon,      dark: true  },
-          { label: "Já entraram", value: academicScope ? "—" : ativos,              icon: UserCheck,      dark: false, green: true },
-          { label: "Nunca entraram", value: academicScope ? "—" : pendentes,           icon: UserX,          dark: false, amber: true },
+          { label: "Já entraram", value: contagemAcessosCompleta ? ativos : "—",              icon: UserCheck,      dark: false, green: true },
+          { label: "Nunca entraram", value: contagemAcessosCompleta ? pendentes : "—",           icon: UserX,          dark: false, amber: true },
           { label: "Cursos",    value: courseCountKnown ? cursos.length : "—",       icon: Cog6ToothIcon, dark: false },
         ].map(({ label, value, icon: Icon, dark, green, amber }) => (
           <div key={label} className={`
@@ -1237,7 +1241,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                 onChange={(e) => setSearch(e.target.value)}
                 className={`${inputCls} flex-1 min-w-[180px] max-w-xs`} />
 
-              {!academicScope && [
+              {[
                 { value: statusFilter, onChange: setStatusFilter, options: [
                   ["todos","Último acesso: todos"],["ativos","Já entraram"],["pendentes","Nunca entraram"],["indisponivel","Último acesso indisponível"]
                 ]},
@@ -1257,7 +1261,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                 </select>
               ))}
 
-              {(academicScope ? Boolean(search.trim()) : activeFilterCount > 0) && (
+              {activeFilterCount > 0 && (
                 <button onClick={() => { setSearch(""); setStatusFilter("todos"); setAccessFilter("todos"); setAtribuicaoFilter("todos"); setComplianceFilter("todos") }}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">
                   <X size={13} /> Limpar ({activeFilterCount})
@@ -1292,8 +1296,8 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                   <ProfCard key={p.user_id} prof={p}
                     onView={() => openDetail(p)}
                     onEdit={canEdit ? () => openEdit(p) : undefined}
-                    onResend={academicScope ? undefined : () => handleResendInvite(p)}
-                    onReset={academicScope ? undefined : () => handleResetPassword(p)} />
+                    onResend={!academicScope || p.credentials_allowed ? () => handleResendInvite(p) : undefined}
+                    onReset={!academicScope || p.credentials_allowed ? () => handleResetPassword(p) : undefined} />
                 ))}
                 {filteredProfessores.length === 0 && (
                   <div className="col-span-full py-12 text-center text-muted-foreground text-sm">
@@ -1335,10 +1339,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                           </td>
                           <td className="px-5 py-4">
                             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${
-                              p.last_login ? "ring-klasse-green/20 text-klasse-green dark:text-klasse-green-300" : "ring-amber-200 text-amber-600"
+                              teacherHasLoggedIn(p) ? "ring-klasse-green/20 text-klasse-green dark:text-klasse-green-300" : "ring-amber-200 text-amber-600"
                             }`}>
-                              <span className={`h-1.5 w-1.5 rounded-full ${p.last_login ? "bg-klasse-green" : "bg-amber-400"}`} />
-                              {p.login_history_available === false ? "Último acesso indisponível" : p.last_login ? "Já entrou" : "Nunca entrou"}
+                              <span className={`h-1.5 w-1.5 rounded-full ${teacherHasLoggedIn(p) ? "bg-klasse-green" : "bg-amber-400"}`} />
+                              {p.login_history_available === false ? "Último acesso indisponível" : teacherHasLoggedIn(p) ? "Já entrou" : "Nunca entrou"}
                             </span>
                             <div className="mt-1 text-xs text-muted-foreground">{teacherAccessLabel(p.access_state)}{p.password_change_required === true ? " · Alterar senha" : ""}</div>
                           </td>
@@ -1347,7 +1351,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                             {visible.length === 0 && <span className="text-muted-foreground">{p.atribuicoes === undefined ? "Consultar no perfil" : "Sem turmas"}</span>}
                           </td>
                           <td className="px-5 py-4">
-                            {academicScope ? "—" : <PendenciasResumoBadge total={p.pendencias_total ?? 0} />}
+                            {p.pendencias_total == null ? "—" : <PendenciasResumoBadge total={p.pendencias_total} />}
                           </td>
                           <td className="px-5 py-4">
                             <ComplianceBadge status={p.compliance_status ?? "UNAVAILABLE"} />
@@ -1362,13 +1366,13 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Editar
                               </button>}
-                              {!academicScope && Boolean(p.email) && (
+                              {((!academicScope && Boolean(p.email)) || p.credentials_allowed === true) && (
                                 <button onClick={() => handleResendInvite(p)}
                                   className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                   Enviar link para alterar senha
                                 </button>
                               )}
-                              {!academicScope && <button onClick={() => handleResetPassword(p)}
+                              {(!academicScope || p.credentials_allowed === true) && <button onClick={() => handleResetPassword(p)}
                                 className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-border hover:text-foreground transition-colors">
                                 Nova senha
                               </button>}

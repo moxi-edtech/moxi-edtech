@@ -18,8 +18,9 @@ test("teacher directory consumes all pages, including filtered short pages", () 
 test("last login is a history signal, not an account lifecycle state", () => {
   const ui = read("../../src/app/escola/[id]/(portal)/professores/page.tsx");
   const presentation = read("../../src/components/professores/TeacherDirectoryPresentation.tsx");
-  assert.match(ui, /login_history_available: Object\.prototype\.hasOwnProperty\.call\(pp, "last_login"\)/);
-  assert.match(ui, /statusFilter === "pendentes" \? p\.login_history_available !== false && !p\.last_login/);
+  assert.match(ui, /login_history_available: typeof pp\.has_logged_in === "boolean" \|\| Object\.prototype\.hasOwnProperty\.call\(pp, "last_login"\)/);
+  assert.match(ui, /statusFilter === "pendentes" \? p\.login_history_available !== false && !teacherHasLoggedIn\(p\)/);
+  assert.match(presentation, /prof\.has_logged_in \?\? Boolean\(prof\.last_login\)/);
   assert.match(ui, /"Já entraram"/);
   assert.match(ui, /"Nunca entraram"/);
   assert.match(presentation, /"Último acesso indisponível"/);
@@ -66,7 +67,7 @@ test("teacher detail exposes recovery and reset without nested drawers", () => {
   assert.match(ui, /onRecovery=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => void handleResendInvite\(detailTarget\) : undefined\}/);
   assert.match(ui, /onResetPassword=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => handleResetPassword\(detailTarget\) : undefined\}/);
   assert.match(ui, /recoveryFlight\.current\.has\(prof\.user_id\)/);
-  assert.match(ui, /\{!academicScope && Boolean\(p\.email\) && \(/);
+  assert.match(ui, /\{\(\(!academicScope && Boolean\(p\.email\)\) \|\| p\.credentials_allowed === true\) && \(/);
 });
 
 test("teacher printing is isolated and uses only issued credentials", () => {

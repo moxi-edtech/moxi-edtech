@@ -46,7 +46,7 @@ export async function GET(req: Request) {
       if (cargo && cargo !== "professor") {
         return NextResponse.json({ ok: false, error: "Filtro de cargo não disponível nesta consulta académica." }, { status: 400 })
       }
-      const result = await readAcademicTeachers(s, escolaId, { q, page, pageSize })
+      const result = await readAcademicTeachers(s, escolaId, { q, page, pageSize, directory: true })
       return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } })
     }
 
