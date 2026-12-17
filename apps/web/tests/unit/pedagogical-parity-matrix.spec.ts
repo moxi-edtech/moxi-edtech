@@ -7,6 +7,8 @@ import {
   DIRECTOR_AREA_CAPABILITIES,
   canAccessDirectorArea,
   directorRouteAlias,
+  pedagogicalActiveHref,
+  pedagogicalSettingsLinks,
 } from "../../src/lib/institutional-access/director-routes";
 import {
   NON_ACADEMIC_SIDEBAR_ROUTES,
@@ -33,11 +35,11 @@ function sidebarOperacoesRoutes(): string[] {
   return [...routes];
 }
 
-test("matriz enumera as 36 superfícies com estado real, sem declarar paridade falsa", () => {
-  assert.equal(PEDAGOGICAL_PARITY.length, 36);
-  assert.equal(new Set(PEDAGOGICAL_PARITY.map((x) => x.id)).size, 36);
+test("matriz enumera as 37 superfícies com estado real, sem declarar paridade falsa", () => {
+  assert.equal(PEDAGOGICAL_PARITY.length, 37);
+  assert.equal(new Set(PEDAGOGICAL_PARITY.map((x) => x.id)).size, 37);
   const counts = parityCounts();
-  assert.equal(counts.P + counts.L + counts.S, 36);
+  assert.equal(counts.P + counts.L + counts.S, 37);
   for (const surface of PEDAGOGICAL_PARITY) {
     if (surface.estado !== "P") {
       assert.ok(surface.gap, `${surface.id}: L/S exige classe do gap`);
@@ -108,4 +110,16 @@ test("gestão de acessos do Pedagógico é leitura restrita a relações académ
   const page = readFileSync(join(root, "app/escola/[id]/direccao/page.tsx"), "utf8");
   assert.ok(page.includes('KLASSE_IDENTITY_ADMIN_READ === "true"'));
   assert.ok(page.includes("klasse_identity_admin_portals"));
+});
+
+test("academic flow aliases converge without granting access or exposing unready settings", () => {
+  const authority = {schoolId:"school",userId:"actor",membershipRole:"diretor_pedagogico",capabilities:["dashboard.read","academic.settings.manage"]} as never;
+  assert.equal(directorRouteAlias("/admin/configuracoes/fluxos","diretor_pedagogico"), "fluxos");
+  assert.equal(directorRouteAlias("/operacoes/configuracoes/fluxos","diretor_pedagogico"), "fluxos");
+  assert.equal(pedagogicalActiveHref("school","fluxos"),"/escola/school/operacoes/configuracoes/fluxos");
+  assert.equal(canAccessDirectorArea(authority,"fluxos"),true);
+  assert.equal(canAccessDirectorArea(authority,"fechos"),false);
+  assert.equal(pedagogicalSettingsLinks(authority,"school","actor",false).fluxos,undefined);
+  assert.equal(pedagogicalSettingsLinks(authority,"school","actor",false,new Set(["fluxos"])).fluxos,"/escola/school/operacoes/configuracoes/fluxos");
+  assert.deepEqual(pedagogicalSettingsLinks(authority,"other","actor",false,new Set(["fluxos"])),{});
 });
