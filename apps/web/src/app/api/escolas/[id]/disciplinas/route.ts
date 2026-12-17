@@ -80,8 +80,17 @@ export async function GET(
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
     // A delegated class creator reads only the published curriculum projection
     // needed by the canonical cohort selector, never drafts or the catalogue writer.
-    const pedagogical = !allowed && userEscolaId===escolaId && !!publishedYear && !!cursoId &&
+    // Leitura pedagógica: criador delegado lê a projecção publicada;
+    // quem tem a área Classes (classes.read + curriculum.read) lê o
+    // detalhe da classe na mesma tela do Director Geral, escopado a uma
+    // classe da própria escola. Escrita continua fora deste caminho.
+    const pedagogicalPublished = !allowed && userEscolaId===escolaId && !!publishedYear && !!cursoId &&
       z.string().uuid().safeParse(cursoId).success && await hasPedagogicalCapability(supabase as any,userEscolaId,"classes.create");
+    const pedagogicalClassDetail = !allowed && !pedagogicalPublished && userEscolaId===escolaId &&
+      !!classeId && z.string().uuid().safeParse(classeId).success && !publishedYear && !curriculumYear &&
+      await hasPedagogicalCapability(supabase as any,userEscolaId,"classes.read") &&
+      await hasPedagogicalCapability(supabase as any,userEscolaId,"curriculum.read");
+    const pedagogical = pedagogicalPublished || pedagogicalClassDetail;
     if (!allowed && !pedagogical) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const rows = await (async () => {

@@ -151,6 +151,13 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     ? await db.from("anos_letivos").select("id").eq("escola_id",escolaId)
         .eq("ativo",true).is("arquivado_em",null).limit(2).maybeSingle()
     : null;
+  // Detalhe de classe: mesma tela do Director Geral. A classe tem de
+  // pertencer a esta escola; sem currículo publicado o detalhe abre na
+  // mesma (a API revalida classes.read + curriculum.read no servidor).
+  const classRow = classDetailId
+    ? await db.from("classes").select("id").eq("escola_id",escolaId).eq("id",classDetailId).maybeSingle()
+    : null;
+  if(classDetailId && (!classRow?.data || classRow.error))notFound();
   const publishedClass = classDetailId && classYear?.data && !classYear.error
     ? await db.from("curso_curriculos").select("id,curso_id,ano_letivo_id")
         .eq("escola_id",escolaId).eq("classe_id",classDetailId)
@@ -262,7 +269,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
           <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-klasse-green underline" href={pedagogicalActiveHref(escolaId,"classes")}>Voltar às classes</Link>
           {publishedClass?.data?.curso_id && !publishedClass.error && classYear?.data
             ? <ClasseDetailClient key={escolaId+":"+classDetailId+":"+publishedClass.data.id} classeId={classDetailId} published={{school:escolaId,course:publishedClass.data.curso_id,year:classYear.data.id,curriculum:publishedClass.data.id}}/>
-            : <p role="status">{!publishedClass||publishedClass.error?"Não foi possível confirmar o currículo da classe.":"Sem currículo publicado disponível para esta classe no ano activo."}</p>}
+            : <ClasseDetailClient key={escolaId+":"+classDetailId} classeId={classDetailId}/>}
         </div>:<ClassesListClient operations editHref={canManage&&canUsePedagogicalClassDefinitions(authority)?pedagogicalActiveHref(escolaId,"curriculo"):undefined}/>
         :query.area==="curriculo"&&exactPedagogical?<CurriculumConfigurationWorkspace key={escolaId+":"+(canManage?"manage":"install")} schoolId={escolaId} polos={curriculumPolos?.error?[]:(curriculumPolos?.data??[]).flatMap((x:any)=>x.escola_polos?.ativo===true?[{id:x.polo_id,nome:x.escola_polos.nome}]:[])} academicOnly canInstallCourses={courseInstallAllowed} installationOnly={!canManage} canEditClassDefinitions={canUsePedagogicalClassDefinitions(authority)} canManageClasses={authority.capabilities.includes("classes.create")&&authority.capabilities.includes("classes.edit")}/>
         :showStudent ? !academicSearch ? <section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">

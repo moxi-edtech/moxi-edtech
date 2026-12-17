@@ -51,7 +51,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/admin/operacoes-academicas/calendario-avaliacoes", "calendario-avaliacoes"],
   ["/admin/configuracoes/turmas", "curriculo"], ["/operacoes/configuracoes/turmas", "curriculo"],
 ]);
-const areaCapabilities = {
+export const DIRECTOR_AREA_CAPABILITIES = {
   configuracoes: ["dashboard.read"],
   "historicos": ["students.read","grades.read","classes.read"],
   "finalistas": ["students.read","grades.read","classes.read"],
@@ -103,10 +103,10 @@ export function rewriteDirectorQuery(query: URLSearchParams, area: DirectorArea)
 export function canAccessDirectorArea(authority: InstitutionalAuthority | null, area: unknown): boolean {
   if (!authority || authority.membershipRole !== "diretor_pedagogico") return false;
   const selected = area === undefined ? "dashboard" : area;
-  if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(areaCapabilities, selected)) return false;
+  if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(DIRECTOR_AREA_CAPABILITIES, selected)) return false;
   if (selected === "configuracoes") return authority.capabilities.includes("dashboard.read") &&
     (["oferta","curriculo","avaliacao","configuracao-calendario"] as const).some(area=>canAccessDirectorArea(authority,area));
-  return areaCapabilities[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
+  return DIRECTOR_AREA_CAPABILITIES[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
 }
 
 export function directorNavigation(authority: InstitutionalAuthority | null, schoolId: string, userId: string): NavItem[] {
