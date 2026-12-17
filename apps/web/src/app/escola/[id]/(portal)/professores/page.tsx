@@ -1,4 +1,5 @@
 "use client"
+import { RECOVERY_RETRY_SECONDS } from "@/lib/auth/recovery-fragment";
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
 import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
@@ -682,8 +683,13 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   }, [professores, openEdit])
 
   const recoveryFlight = useRef(new Set<string>())
+  const recoveryDeadline = useRef(new Map<string, number>())
   const handleResendInvite = async (prof: Professor) => {
     if (recoveryFlight.current.has(prof.user_id)) return
+    if ((recoveryDeadline.current.get(prof.user_id) ?? 0) > Date.now()) {
+      showToast("Aguarde antes de solicitar outro link. O professor deve usar o mais recente.", "error")
+      return
+    }
     recoveryFlight.current.add(prof.user_id)
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
@@ -691,8 +697,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
       })
       const json = await res.json().catch(() => null)
+      if (res.status === 429 || (res.ok && json?.ok)) recoveryDeadline.current.set(prof.user_id, Date.now() + RECOVERY_RETRY_SECONDS * 1000)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Pedido de recuperação aceite. Peça ao professor para verificar o e-mail.", "success")
+      showToast("Pedido aceite. Peça ao professor para utilizar apenas o link mais recente.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao enviar recuperação", "error") }
     finally { recoveryFlight.current.delete(prof.user_id) }
   }

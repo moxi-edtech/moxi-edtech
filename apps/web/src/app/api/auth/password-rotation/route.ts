@@ -5,7 +5,7 @@ import { z } from "zod";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { readPasswordRotationStatus } from "@moxi/auth-middleware";
 import { readJsonWithLimit } from "@/lib/http/readJsonWithLimit";
-import { RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
+import { RECOVERY_TOKEN_HASH_PATTERN, classifyRecoveryProofError } from "@/lib/auth/recovery-fragment";
 
 export const dynamic = "force-dynamic";
 const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/\d/).regex(/[^A-Za-z0-9]/)
@@ -27,6 +27,9 @@ export async function POST(request: Request) {
   const input = parsed.data;
   const tokenHash = input.mode === "recovery" ? input.tokenHash : undefined;
   let recoveryClient: ReturnType<typeof createClient> | undefined;
+  const recoveryRequestId = tokenHash ? randomUUID() : undefined;
+  let proofConsumed = false;
+  let passwordUpdated = false;
   try {
     const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const anon = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -38,7 +41,15 @@ export async function POST(request: Request) {
       // Use an isolated session: a recovery link must not replace the browser’s existing identity.
       recoveryClient = createClient(url, anon, options);
       const proof = await recoveryClient.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
-      if (proof.error || !proof.data.session || !proof.data.user) return reply(400, { error: "Link inválido ou expirado. Solicite um novo link." });
+      if (proof.error || !proof.data.session || !proof.data.user) {
+        const reason = classifyRecoveryProofError(proof.error);
+        console.warn("RECOVERY_PROOF_REJECTED", { requestId: recoveryRequestId, reason });
+        if (reason === "rate_limited") return reply(429, { error: "Aguarde antes de tentar novamente." });
+        if (reason === "verification_failed") return reply(503, { error: "Não foi possível verificar o link. Tente novamente." });
+        return reply(400, { code: "RECOVERY_LINK_UNUSABLE", error: "Utilize o link mais recente ou solicite outro." });
+      }
+      proofConsumed = true;
+      console.info("RECOVERY_PROOF_CONSUMED", { requestId: recoveryRequestId });
     }
     const supabase = recoveryClient ?? await supabaseRouteClient();
     const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -94,6 +105,7 @@ export async function POST(request: Request) {
     if (input.mode === "recovery" && !state.required) {
       const updated = await supabase.auth.updateUser({ password: input.next });
       if (updated.error) return reply(409, { error: "Não foi possível alterar a senha. Solicite um novo link." });
+      passwordUpdated = true;
       const revoked = await supabase.auth.signOut({ scope: "global" }).catch(() => null);
       return reply(200, { ok: true, reauthenticate: true, revocationConfirmed: Boolean(revoked && !revoked.error) });
     }
@@ -125,12 +137,14 @@ export async function POST(request: Request) {
       user_metadata: { must_change_password: false },
     });
     if (updated.error) return reply(409, { error: "Não foi possível alterar a senha. Entre novamente ou solicite a recuperação." });
+    passwordUpdated = true;
     // Old JWTs are denied by the DB authority even if Auth logout fails.
     const revoked = await supabase.auth.signOut({ scope: "global" }).catch(() => null);
     return reply(200, { ok: true, reauthenticate: true, ...(tokenHash ? { revocationConfirmed: Boolean(revoked && !revoked.error) } : {}) });
   } catch {
     return reply(503, { error: "Serviço temporariamente indisponível. Tente novamente." });
   } finally {
+    if (proofConsumed) console.info("RECOVERY_PROOF_OUTCOME", { requestId: recoveryRequestId, passwordUpdated });
     // Never leave a failed isolated proof session active; do not log the token or provider response.
     if (recoveryClient) await recoveryClient.auth.signOut({ scope: "local" }).catch(() => null);
   }

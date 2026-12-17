@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
+import { isRecoveryRateLimited, RECOVERY_RETRY_SECONDS } from "@/lib/auth/recovery-fragment";
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { readPedagogicalTeacherProfile } from '@/lib/professores/pedagogical-profile.server'
@@ -89,13 +90,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const sent = await requestPasswordRecovery(email, new URL(req.url).origin, { url, key })
       .catch(() => null)
     const accepted = !!sent && !sent.error
+    const rateLimited = isRecoveryRateLimited(sent?.error)
     await recordAuditServer({ escolaId: access.escolaId, portal: 'admin_escola',
       acao: 'USUARIO_REINVITE', entity: 'usuario', entityId: userId,
-      details: { request_id: requestId, request_accepted: accepted, via: 'supabase_auth', mode: 'recovery' } }).catch(() => null)
-    if (!accepted) return sent?.error?.status === 429
-      ? fail(429, 'RECOVERY_RATE_LIMITED', 'Já foi solicitado um link recentemente. Tente mais tarde.')
+      details: { request_id: requestId, request_accepted: accepted, outcome: accepted ? 'accepted' : rateLimited ? 'rate_limited' : 'unconfirmed', via: 'supabase_auth', mode: 'recovery' } }).catch(() => null)
+    if (!accepted) return rateLimited
+      ? fail(429, 'RECOVERY_RATE_LIMITED', 'Já foi solicitado um link recentemente. Aguarde cinco minutos e utilize apenas o link mais recente.')
       : fail(502, 'RECOVERY_NOT_CONFIRMED', 'Não foi possível confirmar o envio. A senha não foi alterada.')
-    return respond({ ok: true, emailStatus: { attempted: true, ok: true, kind: 'recovery', via: 'supabase_auth' } }, 200)
+    return respond({ ok: true, emailStatus: { attempted: true, ok: true, kind: 'recovery', via: 'supabase_auth' }, retryAfterSeconds: RECOVERY_RETRY_SECONDS }, 200)
   } catch {
     return fail(503, 'RECOVERY_UNEXPECTED_FAILURE', 'Não foi possível confirmar o reenvio.')
   }

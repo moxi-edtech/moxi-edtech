@@ -23,6 +23,7 @@ test("credential actions are purpose bound and do not create another account",()
  assert.match(access,/\/reset-password/);
  assert.doesNotMatch(access,/\/create/);
  assert.match(access,/if\(flight\.current\|\|!allowed\)return/);
+ assert.match(access,/if\(!reset&&retryUntil>Date\.now\(\)\)return/);
  assert.match(sql,/REVOKE ALL ON FUNCTION public\.klasse_pedagogical_teacher_profile_actor_v1\(uuid,uuid\) FROM PUBLIC,anon,authenticated,service_role/);
  assert.match(sql,/klasse_teacher_credentials_target_v1\(school,NEW.id\)/i);
  assert.match(sql,/cc_security\.is_enforced\(p_school\) IS FALSE/);

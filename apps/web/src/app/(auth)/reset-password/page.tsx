@@ -6,9 +6,10 @@ import { readPasswordRotationStatus } from "@moxi/auth-middleware";
 import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN, hasRecoveryLinkError } from "@/lib/auth/recovery-fragment";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
+import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import RecoveryRequestForm from "@/components/auth/RecoveryRequestForm";
 
 type Status = "loading" | "ready" | "invalid" | "unavailable";
 
@@ -159,7 +160,16 @@ export default function ResetPasswordPage() {
         body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : mode === "temporary" ? { mode: "temporary", current: currentPwd, next: nextPwd } : { mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
-      if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
+      if (!rotationResponse.ok) {
+        if (token && rotation.code === "RECOVERY_LINK_UNUSABLE") {
+          recoveryToken.current = null;
+          setNextPwd(""); setConfirm("");
+          setStatus("invalid");
+          return;
+        }
+        setError(rotation.error || "Não foi possível alterar a senha.");
+        return;
+      }
       if (token) {
         if (rotation.reauthenticate !== true) { setError("Não foi possível confirmar a alteração."); return; }
         recoveryToken.current = null;
@@ -225,11 +235,10 @@ export default function ResetPasswordPage() {
                   <AlertCircle size={24} aria-hidden="true" />
                 </div>
                 <div className="space-y-2">
-                  <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Link inválido ou expirado</h1>
+                  <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Este link já não está disponível</h1>
+                  <p className="text-sm text-muted-foreground">Utilize o link mais recente do seu e-mail ou solicite outro abaixo.</p>
                 </div>
-                <Button asChild fullWidth tone="gold" className="h-12 font-semibold">
-                  <Link href="/forgot-password"><KeyRound size={16} /> Solicitar novo link</Link>
-                </Button>
+                <RecoveryRequestForm />
                 <Link href="/login" className="flex min-h-10 items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                   <ArrowLeft size={16} /> Voltar ao login
                 </Link>
@@ -238,6 +247,7 @@ export default function ResetPasswordPage() {
               <>
                 <header className="space-y-2">
                   <h1 id="reset-title" className="text-2xl font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">Definir nova senha</h1>
+                  {mode === "recovery" && <p className="text-sm text-muted-foreground">Utilize apenas o link mais recente enviado para o seu e-mail.</p>}
                 </header>
 
                 {email && (
@@ -266,7 +276,7 @@ export default function ResetPasswordPage() {
                   )}
                   {error && (
                     <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{error}</span>
+                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{error}{mode === "recovery" && <button type="button" className="mt-1 block font-medium underline" onClick={() => { recoveryToken.current = null; setNextPwd(""); setConfirm(""); setStatus("invalid"); }}>Solicitar novo link</button>}</span>
                     </div>
                   )}
                   {ok && (

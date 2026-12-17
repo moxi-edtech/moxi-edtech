@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
-import { readRecoveryFragment, hasRecoveryLinkError, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS } from "../../src/lib/auth/recovery-fragment";
+import { readRecoveryFragment, hasRecoveryLinkError, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS, classifyRecoveryProofError } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -43,7 +43,7 @@ test("password recovery UI retains the existing rotation and logout contract", (
 
 test("central login points to the canonical recovery page and recovery handles provider errors", () => {
   const login = readFileSync(new URL("../../../auth/app/login/LoginForm.tsx", import.meta.url), "utf8");
-  const forgot = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  const forgot = readFileSync(new URL("../../src/components/auth/RecoveryRequestForm.tsx", import.meta.url), "utf8");
   assert.ok(login.includes("NEXT_PUBLIC_KLASSE_K12_URL"));
   assert.ok(login.includes("https://app.klasse.ao"));
   assert.ok(login.includes("/forgot-password"));
@@ -179,15 +179,15 @@ test("recovery rate limits use a neutral acknowledgement and bounded retry count
   assert.equal(isRecoveryRateLimited({ status: 503 }), false);
   assert.equal(isRecoveryRateLimited({ code: "user_not_found" }), false);
   assert.equal(isRecoveryRateLimited(null), false);
-  assert.equal(RECOVERY_RETRY_SECONDS, 60);
+  assert.equal(RECOVERY_RETRY_SECONDS, 300);
   assert.equal(recoveryRetryRemaining(60000, 1001), 59);
   assert.equal(recoveryRetryRemaining(60000, 62000), 0);
-  const page = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../src/components/auth/RecoveryRequestForm.tsx", import.meta.url), "utf8");
   assert.ok(page.includes("isRecoveryRateLimited(recoveryError)"));
   assert.ok(page.includes("recoveryRetryRemaining(retryDeadline.current, Date.now()) > 0"));
   assert.ok(page.includes("disabled={loading || retrySeconds > 0}"));
   assert.ok(page.includes("window.clearTimeout(timer)"));
-  assert.ok(page.includes("Se já solicitou um link"));
+  assert.ok(page.includes("Utilize apenas o link mais recente"));
 });
 
  test("provider error never falls back to an unrelated session", () => {
@@ -197,4 +197,36 @@ test("recovery rate limits use a neutral acknowledgement and bounded retry count
   const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
   assert.ok(page.indexOf("if (hasRecoveryLinkError(") < page.indexOf("const resolveSession"));
   assert.ok(page.includes('if (!token && !supabase)'));
+});
+
+test("ambiguous provider errors stay ambiguous; explicit reasons and throttling remain distinct", () => {
+  assert.equal(classifyRecoveryProofError({code:"otp_expired",message:"Email link is invalid or has expired"}), "invalid_or_expired");
+  assert.equal(classifyRecoveryProofError({code:"otp_expired",message:"One-time token not found"}), "invalid_or_expired");
+  assert.equal(classifyRecoveryProofError({code:"otp_expired",message:"Token has expired"}), "expired");
+  assert.equal(classifyRecoveryProofError({code:"otp_expired",message:"Token already used"}), "already_used");
+  assert.equal(classifyRecoveryProofError({code:"otp_expired",message:"Token superseded"}), "superseded");
+  assert.equal(classifyRecoveryProofError({status:429}), "rate_limited");
+  assert.equal(classifyRecoveryProofError({status:503}), "verification_failed");
+});
+
+test("unusable recovery proof renders the shared request form and never retains submitted passwords", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  const forgot = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  const form = readFileSync(new URL("../../src/components/auth/RecoveryRequestForm.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  assert.match(page, /rotation.code === "RECOVERY_LINK_UNUSABLE"[\s\S]*?recoveryToken.current = null;[\s\S]*?setNextPwd\(""\); setConfirm\(""\);[\s\S]*?setStatus\("invalid"\)/);
+  assert.match(page, /status === "invalid"[\s\S]*?<RecoveryRequestForm \/>/);
+  assert.ok(forgot.includes("<RecoveryRequestForm />"));
+  assert.equal(form.split("Se o e-mail estiver registado, consulte a caixa de entrada. Utilize apenas o link mais recente.").length, 3);
+  assert.match(route, /RECOVERY_PROOF_REJECTED", { requestId: recoveryRequestId, reason }/);
+  assert.match(route, /RECOVERY_PROOF_OUTCOME", { requestId: recoveryRequestId, passwordUpdated }/);
+  assert.doesNotMatch(route, /console\.(?:info|warn)\([^\n]*(?:tokenHash|input\.next|proof\.error)/);
+});
+
+test("email template and local Auth provider use the same recovery policy", () => {
+  const config = readFileSync(new URL("../../../../supabase/config.toml", import.meta.url), "utf8");
+  const templates = JSON.parse(readFileSync(new URL("../../../../supabase/templates/klasse-auth-draft.json", import.meta.url), "utf8"));
+  assert.match(config, /\[auth.email\][\s\S]*?max_frequency = "5m"/);
+  assert.match(templates.templates.recovery.html, /link mais recente/);
+  assert.match(templates.templates.recovery.html, /#token_hash=\{\{ \.TokenHash \}\}/);
 });
