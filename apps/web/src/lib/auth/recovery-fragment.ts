@@ -35,8 +35,8 @@ export function isPublicRecoveryResource(pathname: string, method: string): bool
     ["/manifest.json", "/fonts/sora-variable.ttf", "/logo-klasse-ui.png", "/favicon.ico", "/favicon-32x32.png", "/favicon-16x16.png", "/apple-touch-icon.png"].includes(path);
 }
 
-// UX cooldown only; the provider remains the authority for all rate limits.
-export const RECOVERY_RETRY_SECONDS = 60;
+// The provider must enforce the same per-recipient interval across all callers.
+export const RECOVERY_RETRY_SECONDS = 300;
 export function isRecoveryRateLimited(error: { status?: number; code?: string } | null | undefined): boolean {
   return Boolean(error && (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit"));
 }
@@ -49,4 +49,18 @@ export function hasRecoveryLinkError(search: string, hash: string): boolean {
   const query = new URLSearchParams(search);
   const fragment = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
   return ["error", "error_code", "error_description"].some(key => query.has(key) || fragment.has(key));
+}
+
+/** The provider deliberately conflates missing, replaced, consumed and expired proof. */
+export function classifyRecoveryProofError(error: { code?: string; status?: number; message?: string } | null | undefined) {
+  if (isRecoveryRateLimited(error)) return "rate_limited";
+  if (error?.code === "otp_expired") {
+    // Only classify explicit, unambiguous messages; never infer from the generic code.
+    const message = error.message?.trim().toLowerCase();
+    if (message === "email link has expired" || message === "token has expired") return "expired";
+    if (message === "token already used" || message === "token has already been used") return "already_used";
+    if (message === "token has been replaced" || message === "token superseded") return "superseded";
+    return "invalid_or_expired";
+  }
+  return "verification_failed";
 }

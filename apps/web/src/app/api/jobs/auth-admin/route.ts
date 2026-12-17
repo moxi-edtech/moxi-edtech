@@ -245,8 +245,12 @@ export async function POST(req: Request) {
         }
         const { data: actorLinks, error: actorError } = await admin.from("escola_users")
           .select("papel,role").eq("escola_id", escolaId as string).eq("user_id", actorId as string).eq("tenant_type", "k12").limit(1);
-        if (actorError || !actorLinks?.some((row) =>
-          ["admin", "admin_escola", "admin_secretaria", "admin_secretario", "admin_financeiro", "diretor", "staff_admin", "secretaria", "secretaria_financeiro"].includes(row.papel || row.role || ""))) {
+        const dp = actorLinks?.some(row => row.papel === "diretor_pedagogico")
+        const dpAuthority = dp && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
+          ? await (admin as any).rpc("klasse_pedagogical_teacher_profile_actor_v1", {p_school:escolaId,p_actor:actorId}) : null
+        if (actorError || (!actorLinks?.some((row) =>
+          ["admin", "admin_escola", "admin_secretaria", "admin_secretario", "admin_financeiro", "diretor", "staff_admin", "secretaria", "secretaria_financeiro"].includes(row.papel || row.role || "")) &&
+          (dpAuthority?.error || dpAuthority?.data !== true))) {
           return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
         }
         const { data: teacherLinks, error: teacherError } = await admin.from("teachers")

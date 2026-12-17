@@ -2,6 +2,7 @@ import Link from "next/link";
 import {Search} from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {readAcademicTeachers} from "@/lib/professores/academic-read";
+import {readPedagogicalTeacherProfile} from "@/lib/professores/pedagogical-profile.server";
 import AcademicTeacherCards from "@/components/professores/AcademicTeacherCards";
 import PedagogicalTeacherRegistration from "@/components/professores/PedagogicalTeacherRegistration";
 import {OperationalTableEmptyState} from "@/components/ui/OperationalTableStates";
@@ -13,10 +14,10 @@ export default async function DirectorAcademicTeacherList({db,schoolId,query,pag
   const base="/escola/"+schoolId+"/admin/dashboard";
   const classSearch=typeof classQuery==="string"?classQuery.trim().slice(0,80):"";
   const href=(p:number)=>base+"?"+new URLSearchParams({area:"professores",q,page:String(p),...(classSearch?{turma_q:classSearch}: {})}).toString();
-  const result=await readAcademicTeachers(db,schoolId,{q,page,pageSize:PAGE_SIZE}).catch(()=>null);
+  const [result,profileRelease]=await Promise.all([readAcademicTeachers(db,schoolId,{q,page,pageSize:PAGE_SIZE}).catch(()=>null),canRegister?readPedagogicalTeacherProfile(db,schoolId).catch(()=>null):Promise.resolve(null)]);
   return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
     <header><h2 className="font-semibold text-klasse-green">Corpo docente</h2><p className="mt-1 text-sm text-muted-foreground">Formação, disponibilidade e limites de carga lectiva.</p></header>
-    {canRegister&&<PedagogicalTeacherRegistration key={schoolId} schoolId={schoolId}/>}
+    {canRegister&&<PedagogicalTeacherRegistration key={schoolId} schoolId={schoolId} canRecover={profileRelease?.status==="OK"}/>}
     <form method="GET" action={base} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="area" value="professores"/>
       {classSearch&&<input type="hidden" name="turma_q" value={classSearch}/>}
@@ -25,7 +26,7 @@ export default async function DirectorAcademicTeacherList({db,schoolId,query,pag
     </form>
     {!result?<div role="alert" className="space-y-2 text-sm text-muted-foreground"><p>Não foi possível consultar os professores.</p><Link href={href(page)} className="font-semibold text-klasse-green underline">Tentar novamente</Link></div>:<>
       {!result.items.length?<OperationalTableEmptyState title="Nenhum professor encontrado" description="Ajuste a pesquisa ou volte à página anterior."/>:
-      <AcademicTeacherCards schoolId={schoolId} items={result.items} canManageWorkload={canManageWorkload}/>}
+      <AcademicTeacherCards schoolId={schoolId} items={result.items} canManageWorkload={canManageWorkload} canManageProfile={profileRelease?.status==="OK"}/>}
       <nav aria-label="Paginação de professores" className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">Página {page} · {result.items.length} nesta página</span>
         <div className="flex gap-2">{page>1&&<Link className="rounded-xl border border-border px-3 py-2" href={href(page-1)}>Anterior</Link>}{result.page.hasMore&&page<501&&<Link className="rounded-xl border border-border px-3 py-2" href={href(page+1)}>Seguinte</Link>}</div>

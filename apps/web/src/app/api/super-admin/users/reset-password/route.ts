@@ -1,3 +1,4 @@
+import { isRecoveryRateLimited } from "@/lib/auth/recovery-fragment";
 import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
     const anon = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     if (!anon) return reply(503, { ok: false, error: 'Serviço de recuperação indisponível.' })
     const { error } = await requestPasswordRecovery(email, new URL(request.url).origin, { url, key: anon })
-    if (error) return reply(error.status === 429 ? 429 : 502, { ok: false, error: 'Não foi possível solicitar o link de recuperação.' })
+    if (error) return isRecoveryRateLimited(error) ? reply(429, { ok: false, error: 'Já foi solicitado um link. Aguarde cinco minutos e utilize o mais recente.' }) : reply(502, { ok: false, error: 'Não foi possível solicitar o link de recuperação.' })
     await recordAuditServer({ escolaId: school, portal: 'super_admin', acao: 'RESET_PASSWORD_SOLICITADO',
       entity: 'usuario', entityId: userId, details: { email } }).catch(() => null)
     return reply(200, { ok: true, sentViaResend: false, tempPassword: null })

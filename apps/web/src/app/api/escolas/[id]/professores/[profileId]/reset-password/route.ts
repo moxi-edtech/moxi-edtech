@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { hasPermission, normalizePapel } from '@/lib/permissions'
 import { recordAuditServer } from '@/lib/audit'
+import { readPedagogicalTeacherProfile } from '@/lib/professores/pedagogical-profile.server'
 
 const ids = z.object({ id: z.string().uuid(), profileId: z.string().uuid() })
 const allowed = new Set(['admin','admin_escola','staff_admin','staff','administrador','gestor','admin_financeiro','admin_secretaria','admin_secretario'])
@@ -51,6 +52,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         s.from('escola_users').select('papel,role').eq('escola_id', escolaId).eq('user_id', actor.id).eq('tenant_type','k12').maybeSingle(),
       ])
       const raw = String(membership.data?.papel ?? membership.data?.role ?? '').trim().toLowerCase()
+      if(raw==='diretor_pedagogico' && !membership.error){
+        const dp=await readPedagogicalTeacherProfile(s as any,escolaId,profileId)
+        return dp.status==='OK' && dp.teacher?.user_id===profileId && dp.credentials_allowed===true
+      }
       return !live.error && live.data === true && !rotation.error && rotation.data?.required === false &&
         rotation.data?.session_stale === false && !membership.error && allowed.has(raw) && hasPermission(normalizePapel(raw), 'editar_usuario')
     }

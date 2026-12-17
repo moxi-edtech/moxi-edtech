@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isRecoveryRateLimited } from "@/lib/auth/recovery-fragment";
 import { requestPasswordRecovery } from "@/lib/auth/recovery-issuer";
 import { POST as dispatchAuthAdminJob } from "@/app/api/jobs/auth-admin/route";
 import { z } from "zod";
@@ -108,9 +109,9 @@ export async function POST(request: Request) {
     // and recovery template. No password write or secondary email is performed.
     const result = await requestPasswordRecovery(actualEmail, new URL(request.url).origin, { url, key: anon }).catch(() => null);
     const accepted = Boolean(result && !result.error);
-    const rateLimited = result?.error?.status === 429;
+    const rateLimited = isRecoveryRateLimited(result?.error);
     const message = accepted ? null : rateLimited
-      ? "Foi solicitado um link recentemente. Aguarde antes de tentar novamente."
+      ? "Foi solicitado um link recentemente. Aguarde cinco minutos e utilize apenas o link mais recente."
       : "Não foi possível confirmar o pedido de recuperação. A senha existente não foi alterada.";
 
     await recordAuditServer({
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
       acao: "RESET_PASSWORD_SOLICITADO",
       entity: "usuario",
       entityId: userId,
-      details: { email, escolaId, papel, request_accepted: accepted, via: "supabase_auth", mode: "recovery" },
+      details: { email, escolaId, papel, request_accepted: accepted, outcome: accepted ? "accepted" : rateLimited ? "rate_limited" : "unconfirmed", via: "supabase_auth", mode: "recovery" },
     }).catch(() => null);
 
     return NextResponse.json({

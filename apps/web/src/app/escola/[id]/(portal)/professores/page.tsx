@@ -1,11 +1,12 @@
 "use client"
+import { RECOVERY_RETRY_SECONDS } from "@/lib/auth/recovery-fragment";
 
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
-import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,hoursInput,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
+import {ProfCard,ProfDetailDrawer,teacherAccessLabel,ComplianceBadge,PendenciasResumoBadge,PendenciaBadge,workloadLabel,type Professor,type PendenciasState} from "@/components/professores/TeacherDirectoryPresentation"
 import { printStudentAccessCredentials } from "@/lib/client/student-access-print"
 import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
-import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDraft } from "@/lib/professores/teacher-workload-form"
+import TeacherProfileEditDialog from "@/components/professores/TeacherProfileEditDialog"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react"
@@ -241,21 +242,6 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   const [viewMode,          setViewMode]          = useState<"grid" | "list">("grid")
   const [editOpen,          setEditOpen]          = useState(false)
   const [editTarget,        setEditTarget]        = useState<Professor | null>(null)
-  const [editSaving,        setEditSaving]        = useState(false)
-  const [editWorkload, setEditWorkload] = useState<TeacherWorkloadDraft>(DEFAULT_TEACHER_WORKLOAD)
-  const [editForm,          setEditForm]          = useState({
-    email: "",
-    nome_completo: "",
-    genero: "M" as "M" | "F", data_nascimento: "", numero_bi: "",
-    telefone_principal: "",
-    habilitacoes: "Licenciatura" as "Ensino Médio" | "Bacharelato" | "Licenciatura" | "Mestrado" | "Doutoramento",
-    area_formacao: "",
-    vinculo_contratual: "Efetivo" as "Efetivo" | "Colaborador" | "Eventual",
-    carga_horaria_maxima: 20,
-    turnos_disponiveis: [] as Array<"Manhã" | "Tarde" | "Noite">,
-    disciplinas_habilitadas: [] as string[],
-    is_diretor_turma: false,
-  })
   const [detailTarget,          setDetailTarget]          = useState<Professor | null>(null)
   const [pendenciasByProfessor, setPendenciasByProfessor] = useState<Record<string, PendenciasState>>({})
 
@@ -673,24 +659,6 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
 
   const openEdit = useCallback((prof: Professor) => {
     setEditTarget(prof)
-    setEditWorkload({ unidade: prof.carga_lectiva_limite_minutos != null ? "minutos" : "tempos",
-      limite: prof.carga_lectiva_limite_minutos != null ? hoursInput(prof.carga_lectiva_limite_minutos) : String(prof.carga_horaria_maxima ?? 20),
-      contratual: hoursInput(prof.carga_contratual_minutos) })
-    setEditForm({
-      email: prof.email || "",
-      nome_completo: prof.nome || "",
-      genero: (prof.genero as any) || "M",
-      data_nascimento: prof.data_nascimento || "",
-      numero_bi: prof.numero_bi || "",
-      telefone_principal: prof.telefone_principal || "",
-      habilitacoes: (prof.habilitacoes as any) || "Licenciatura",
-      area_formacao: prof.area_formacao || "",
-      vinculo_contratual: (prof.vinculo_contratual as any) || "Efetivo",
-      carga_horaria_maxima: prof.carga_horaria_maxima || 20,
-      turnos_disponiveis: prof.turnos_disponiveis || [],
-      disciplinas_habilitadas: prof.disciplinas_ids || [],
-      is_diretor_turma: Boolean(prof.is_diretor_turma),
-    })
     setEditOpen(true)
   }, [])
 
@@ -714,38 +682,14 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     window.history.replaceState(window.history.state, "", url.pathname + url.search)
   }, [professores, openEdit])
 
-  const handleUpdateProfessor = async () => {
-    if (!editTarget || editSaving) return
-    let workload
-    try { workload = parseTeacherWorkload(editWorkload) }
-    catch (err) { showToast(err instanceof Error ? err.message : "Informe a carga lectiva.", "error"); return }
-    setEditSaving(true)
-    try {
-      const res  = await fetch(`/api/escolas/${escolaId}/professores/${editTarget.user_id}/update`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...editForm, email_atual: editTarget.email,
-          carga_horaria_maxima: Number(editForm.carga_horaria_maxima), ...workload }),
-      })
-      const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) {
-        if (["EMAIL_UPDATED_DETAILS_FAILED", "EMAIL_STALE", "EMAIL_UPDATE_UNCONFIRMED"].includes(json?.code)) {
-          setEditOpen(false)
-          setEditTarget(null)
-          await loadBootstrapData()
-        }
-        throw new Error(json?.error || "Falha ao atualizar professor")
-      }
-      showToast("Professor atualizado.", "success")
-      await loadBootstrapData()
-      setEditOpen(false)
-      setEditTarget(null)
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao atualizar professor", "error") }
-    finally { setEditSaving(false) }
-  }
-
   const recoveryFlight = useRef(new Set<string>())
+  const recoveryDeadline = useRef(new Map<string, number>())
   const handleResendInvite = async (prof: Professor) => {
     if (recoveryFlight.current.has(prof.user_id)) return
+    if ((recoveryDeadline.current.get(prof.user_id) ?? 0) > Date.now()) {
+      showToast("Aguarde antes de solicitar outro link. O professor deve usar o mais recente.", "error")
+      return
+    }
     recoveryFlight.current.add(prof.user_id)
     try {
       const res  = await fetch(`/api/escolas/${escolaId}/usuarios/resend`, {
@@ -753,8 +697,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         body: JSON.stringify({ userId: prof.user_id, email: prof.email }),
       })
       const json = await res.json().catch(() => null)
+      if (res.status === 429 || (res.ok && json?.ok)) recoveryDeadline.current.set(prof.user_id, Date.now() + RECOVERY_RETRY_SECONDS * 1000)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao reenviar convite")
-      showToast("Pedido de recuperação aceite. Peça ao professor para verificar o e-mail.", "success")
+      showToast("Pedido aceite. Peça ao professor para utilizar apenas o link mais recente.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao enviar recuperação", "error") }
     finally { recoveryFlight.current.delete(prof.user_id) }
   }
@@ -1418,133 +1363,9 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         />
       )}
 
-      {/* ── Modal: editar professor ─────────────────────────────────────────── */}
-      {editOpen && editTarget && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-klasse-dark/60 backdrop-blur-sm p-4">
-          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted">
-              <div>
-                <h3 className="font-bold text-foreground">Editar Professor</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">{editTarget.nome || editTarget.email}</p>
-              </div>
-              <button onClick={() => setEditOpen(false)}
-                className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors" aria-label="Fechar">
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold text-muted-foreground">Nome completo</span>
-                <input className={inputCls} maxLength={160} value={editForm.nome_completo}
-                  onChange={(e) => setEditForm((p) => ({ ...p, nome_completo: e.target.value }))} />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold text-muted-foreground">E-mail de acesso</span>
-                <input className={inputCls} type="email" autoComplete="email" required maxLength={254}
-                  value={editForm.email}
-                  onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} />
-                <span className="block text-xs text-muted-foreground">Alterar o e-mail também altera o acesso do professor. Se o professor utilizar a mesma conta noutra escola ou função, peça-lhe para alterar o e-mail na própria conta.</span>
-              </label>
-              <div className="grid gap-4 md:grid-cols-2">
-                <select className={selectCls} value={editForm.genero}
-                  onChange={(e) => setEditForm((p) => ({ ...p, genero: e.target.value as any }))}>
-                  <option value="M">Masculino</option>
-                  <option value="F">Feminino</option>
-                </select>
-                <input className={inputCls} type="date" value={editForm.data_nascimento}
-                  onChange={(e) => setEditForm((p) => ({ ...p, data_nascimento: e.target.value }))} />
-                <input className={inputCls} placeholder="Número do BI" maxLength={14} value={editForm.numero_bi}
-                  onChange={(e) => setEditForm((p) => ({ ...p, numero_bi: e.target.value }))} />
-                <input className={inputCls} type="tel" placeholder="Telefone principal" value={editForm.telefone_principal}
-                  onChange={(e) => setEditForm((p) => ({ ...p, telefone_principal: e.target.value }))} />
-                <select className={selectCls} value={editForm.habilitacoes}
-                  onChange={(e) => setEditForm((p) => ({ ...p, habilitacoes: e.target.value as any }))}>
-                  {["Ensino Médio","Bacharelato","Licenciatura","Mestrado","Doutoramento"].map((o) => (
-                    <option key={o} value={o}>{o}</option>
-                  ))}
-                </select>
-                <input className={inputCls} placeholder="Área de formação" value={editForm.area_formacao}
-                  onChange={(e) => setEditForm((p) => ({ ...p, area_formacao: e.target.value }))} />
-                <select className={selectCls} value={editForm.vinculo_contratual}
-                  onChange={(e) => setEditForm((p) => ({ ...p, vinculo_contratual: e.target.value as any }))}>
-                  {["Efetivo","Colaborador","Eventual"].map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
-                <div className="space-y-1">
-                  <label htmlFor="teacher-lective-limit" className="text-xs font-semibold text-muted-foreground">Referência lectiva semanal</label>
-                  <div className="flex gap-2">
-                    <input id="teacher-lective-limit" className={inputCls} type="number" min={0.01}
-                      step={editWorkload.unidade === "tempos" ? 1 : "any"} value={editWorkload.limite}
-                      onChange={(e) => setEditWorkload((p) => ({ ...p, limite: e.target.value }))}/>
-                    <select aria-label="Unidade da carga lectiva" className={selectCls} value={editWorkload.unidade}
-                      onChange={(e) => setEditWorkload((p) => ({ ...p, unidade: e.target.value as "tempos" | "minutos", limite: "" }))}>
-                      <option value="tempos">Tempos</option><option value="minutos">Horas</option>
-                    </select>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Máximo de aulas que o professor pode leccionar.</p>
-                </div>
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-muted-foreground">Carga contratual semanal (opcional)</span>
-                  <input className={inputCls} type="number" min={0.01} step="any" placeholder="Horas" value={editWorkload.contratual}
-                    onChange={(e) => setEditWorkload((p) => ({ ...p, contratual: e.target.value }))}/>
-                </label>
-              </div>
-
-              <div className="flex flex-wrap gap-4 rounded-xl border border-border px-3 py-2.5">
-                {(["Manhã","Tarde","Noite"] as const).map((t) => (
-                  <label key={t} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input type="checkbox" className="accent-klasse-gold"
-                      checked={editForm.turnos_disponiveis.includes(t)}
-                      onChange={(e) => {
-                        const next = new Set(editForm.turnos_disponiveis)
-                        e.target.checked ? next.add(t) : next.delete(t)
-                        setEditForm((p) => ({ ...p, turnos_disponiveis: Array.from(next) }))
-                      }} />
-                    {t}
-                  </label>
-                ))}
-              </div>
-
-              <div className="rounded-xl border border-border bg-muted p-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-1">Disciplinas recomendadas</p>
-                <p className="mb-3 text-xs text-muted-foreground">Opcional. Ajuste isto para melhorar sugestões futuras.</p>
-                <div className="grid gap-2 md:grid-cols-2">
-                  {disciplinasCatalogo.map((d) => (
-                    <label key={d.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" className="accent-klasse-gold"
-                        checked={editForm.disciplinas_habilitadas.includes(d.id)}
-                        onChange={(e) => {
-                          const next = new Set(editForm.disciplinas_habilitadas)
-                          e.target.checked ? next.add(d.id) : next.delete(d.id)
-                          setEditForm((p) => ({ ...p, disciplinas_habilitadas: Array.from(next) }))
-                        }} />
-                      {d.nome}
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" className="accent-klasse-gold"
-                  checked={editForm.is_diretor_turma}
-                  onChange={(e) => setEditForm((p) => ({ ...p, is_diretor_turma: e.target.checked }))} />
-                Professor pode ser Diretor de Turma
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-3 px-6 py-4 border-t border-border bg-muted">
-              <button onClick={() => setEditOpen(false)}
-                className="rounded-xl border border-border px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted transition-colors">
-                Cancelar
-              </button>
-              <button onClick={handleUpdateProfessor} disabled={editSaving || !editForm.email.trim()}
-                className="rounded-xl bg-klasse-gold px-5 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-all active:scale-95">
-                {editSaving ? "A guardar…" : "Guardar alterações"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {editOpen && editTarget && <TeacherProfileEditDialog key={escolaId+":"+editTarget.user_id} escolaId={escolaId} editTarget={editTarget} disciplinasCatalogo={disciplinasCatalogo}
+        onClose={()=>{setEditOpen(false);setEditTarget(null)}}
+        onSaved={async(message,success)=>{showToast(message,success?"success":"error");setEditOpen(false);setEditTarget(null);await loadBootstrapData()}}/>}
 
       {quickAssignTurmaId && escolaId && (
         <TurmaAtribuirProfessoresModal

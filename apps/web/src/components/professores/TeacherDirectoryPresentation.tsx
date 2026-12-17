@@ -54,6 +54,7 @@ export type Professor = {
   access_state?: TeacherDirectoryAccess
   password_change_required?: boolean | null
   user_id:              string
+  profile_revision?:    string
   nome:                 string
   email:                string
   last_login:           string | null
