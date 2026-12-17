@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migration_candidates/raa_technical*.sql'
       - 'supabase/ops/tests/raa_technical*.sql'
+      - 'supabase/migration_candidates/raa_professional_plurianual_evidence_v1.sql'
+      - 'supabase/ops/tests/raa_professional_plurianual_evidence_v1.sql'
       - 'supabase/ops/raa_technical_published_regime_preflight.sql'
       - '.github/workflows/raa-technical-published-regime.yml'
 permissions:
@@ -35,3 +37,5 @@ jobs:
           psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/raa_technical_published_regime_v2.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/raa_technical_pap_policy_integrity_v1.sql
+          createdb raa_professional_path_fixture
+          psql -X -v ON_ERROR_STOP=1 -d raa_professional_path_fixture -f supabase/ops/tests/raa_professional_plurianual_evidence_v1.sql

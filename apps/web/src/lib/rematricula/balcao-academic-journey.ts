@@ -5,6 +5,10 @@ export type ProfessionalReadiness = {
     tipo: "projeto" | "estagio"; avaliacoes: number; notas_registadas: number;
     modelo_estado?: "resolvido" | "legado_com_instrumentos" | "por_preparar";
     estado: "sem_vinculo" | "pendente_registos" | "registos_disponiveis" }>;
+  percurso?: {
+    estado: "nao_aplicavel" | "contexto_por_confirmar" | "historico_confirmado" | "historico_por_confirmar";
+    classes: Array<{ classe: number; ano: number | null; estado: "confirmada" | "fecho_por_confirmar" | "sem_vinculo" }>;
+  };
   vinculos_por_reconciliar: number;
   estagio_activacao_bloqueada?: boolean;
   pap: { estado: "publicada" | "nao_aplicavel" | "politica_indisponivel" | "modelo_indisponivel" | "aguarda_activacao";

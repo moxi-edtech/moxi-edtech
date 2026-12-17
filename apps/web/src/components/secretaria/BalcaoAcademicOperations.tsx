@@ -238,6 +238,15 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
       {recheckPending && <button type="button" disabled={saving} onClick={() => void recheck()} className={inputClass}>Verificar rematrícula sem repetir a operação</button>}
       {ctx?.professional && <div className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="text-sm font-semibold">Avaliação profissional</h5>
+        {!!ctx.professional.percurso?.classes.length && <div className="space-y-1 border-b border-border pb-2">
+          <p className="text-xs font-medium">Classes anteriores</p>
+          <ul className="space-y-1 text-sm">
+            {ctx.professional.percurso.classes.map((item) => <li key={item.classe} className="flex justify-between gap-2">
+              <span>{item.classe}.ª Classe{item.ano ? ` · ${item.ano}/${item.ano + 1}` : ""}</span>
+              <span className="text-muted-foreground">{item.estado === "confirmada" ? "Fecho confirmado" : item.estado === "fecho_por_confirmar" ? "Fecho por conferir" : "Matrícula anterior por ligar"}</span>
+            </li>)}
+          </ul>
+        </div>}
         {ctx.professional.componentes.map((component) => <div key={component.matriz_id + (component.turma_disciplina_id ?? "")} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
           <div><p className="font-medium">{component.tipo === "estagio" ? "Estágio curricular" : "Projecto tecnológico"}</p>
             <p className="text-xs text-muted-foreground">{component.estado === "sem_vinculo" ? "Disciplina por vincular" : component.modelo_estado === "legado_com_instrumentos" ? "Instrumentos anteriores por conferir" : component.avaliacoes === 0 ? "Avaliações por elaborar" : component.notas_registadas + "/" + component.avaliacoes + " notas registadas"}</p></div>
