@@ -8,6 +8,8 @@ import ClasseDetailClient from "@/components/secretaria/ClasseDetailClient";
 import Link from "next/link";
 import AcademicArchiveHub from "@/components/academico/AcademicArchiveHub";
 import { canUsePedagogicalArchive } from "@/lib/institutional-access/archive-release.server";
+import FluxosConfiguracaoPage from "@/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace";
+import { canUsePedagogicalAcademicFlows } from "@/lib/institutional-access/academic-flow-release.server";
 import CalendarSettingsPage from "@/app/escola/[id]/(portal)/admin/configuracoes/calendario/page";
 import { canUsePedagogicalCalendarSettings } from "@/lib/institutional-access/calendar-settings-release.server";
 import type { DirectorArea } from "@/lib/institutional-access/director-routes";
@@ -85,6 +87,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
   const calendarSettingsAllowed=await canUsePedagogicalCalendarSettings(db,authority,escolaId);
   const availableAreas=new Set<DirectorArea>(calendarSettingsAllowed?["configuracao-calendario"]:[]);
+  const flowsAllowed=await canUsePedagogicalAcademicFlows(db,authority,escolaId);
+  if(flowsAllowed)availableAreas.add("fluxos");
   const archiveAllowed=await canUsePedagogicalArchive(db,authority,escolaId);
   if(courseInstallAllowed)availableAreas.add("oferta");
   if(archiveAllowed)availableAreas.add("arquivo");
@@ -117,6 +121,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const studentState=academicAlunoListState(query);
   if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
   if(query.area==="configuracao-calendario"&&!calendarSettingsAllowed)notFound();
+  const fluxosIndisponivel=query.area==="fluxos"&&!flowsAllowed;
   if(query.area==="oferta"&&!courseInstallAllowed)notFound();
   if(query.area==="classes"&&!exactPedagogical)notFound();
   if(query.area==="arquivo"&&!archiveAllowed)notFound();
@@ -255,6 +260,10 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="declaracoes"||query.area==="exportacoes"?<DocumentosOficiaisBatchClient key={escolaId+":"+query.area} schoolId={escolaId} embedded academicOnly declarationsOnly={query.area==="declaracoes"} downloadsOnly={query.area==="exportacoes"} canIssue={query.area==="declaracoes"&&authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="arquivo"?<AcademicArchiveHub key={authority.userId+":"+escolaId} schoolId={escolaId} academicOnly/>:query.area==="configuracao-calendario"?<CalendarSettingsPage key={authority.userId+":"+escolaId} params={Promise.resolve({id:escolaId})} academicOnly/>:query.area==="preparar-turmas"?<NextYearClassPlan key={escolaId} escolaParam={escolaId}/>:query.area==="visao-academica"?<OperacoesAcademicasPage params={Promise.resolve({id:escolaId})} searchParams={Promise.resolve({periodo:query.periodo,tipo:query.tipo,status:typeof query.status==="string"?query.status:undefined})}/>:query.area==="ocupacao"?<OccupancyPage/>
         :query.area==="planos"?<section className="space-y-4"><h1 className="text-xl font-semibold">Planos de aula</h1><PlanosAulaReviewPanel escolaId={escolaId} userId={authority.userId}/></section>
+        :fluxosIndisponivel?<section role="status" className="space-y-3 rounded-xl border border-border bg-card p-5">
+          <h1 className="text-lg font-semibold text-foreground">Fluxos académicos</h1>
+          <p className="text-sm text-muted-foreground">As regras de matrícula ainda não estão disponíveis para a direcção nesta escola. Não é uma pendência da escola nem falta de permissão sua: a activação é feita pela equipa KLASSE e, quando estiver pronta, esta área abre aqui, na mesma tela.</p>
+        </section>:query.area==="fluxos"?<FluxosConfiguracaoPage key={authority.userId+":"+escolaId} schoolId={escolaId} academicLinks={Object.fromEntries((["notas","fechos","avaliacao","reaberturas","virada","configuracao-calendario"] as const).filter(area=>canAccessDirectorArea(authority,area)&&(!["virada","configuracao-calendario"].includes(area)||availableAreas.has(area))).map(area=>[area==="configuracao-calendario"?"calendario":area,pedagogicalActiveHref(escolaId,area)]))}/>
         :query.area==="fechos-cockpit"?<AcademicClosingReadinessWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>

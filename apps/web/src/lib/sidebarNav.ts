@@ -1,5 +1,8 @@
 // apps/web/src/lib/sidebarNav.ts
 import { type UserRole } from "@/hooks/useUserRole";
+import { academicWorkspaceHref } from "./academico/academic-workspace-routes";
+import { CONFIG_MODULES } from "./config/configModules";
+const configLabel = (id: string) => CONFIG_MODULES.find(module=>module.id===id)?.label ?? id;
 
 export type IconName = string;
 
@@ -106,26 +109,24 @@ export const sidebarConfig: SidebarConfig = {
       ],
       children: [
         { href: "/escola/[escolaId]/operacoes/academico", label: "Visão geral" },
-        { href: "/escola/[escolaId]/operacoes/notas", label: "Gestão de Notas", requiresDirectionScope: true },
+        { href: academicWorkspaceHref("[escolaId]", "notas"), label: "Gestão de Notas", requiresDirectionScope: true },
         { href: "/escola/[escolaId]/operacoes/academico/arquivo", label: "Arquivo Académico" },
         { href: "/escola/[escolaId]/operacoes/academico/calendario-avaliacoes", label: "Calendário de avaliações" },
         { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", whenPreviousAcademicYear: true, badge: "Resolver" },
         { href: "/escola/[escolaId]/operacoes/academico/reconciliacao-historica", label: "Reconciliação Histórica" },
         { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", whenPreviousAcademicYear: true },
-        { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", whenAcademicYearRollover: true },
-        { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico", label: "Fechamento Trimestral" },
-        { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico/cockpit", label: "Cockpit de Prontidão" },
-        { href: "/escola/[escolaId]/operacoes/academico/sanidade", label: "Sanidade Académica" },
+        { href: academicWorkspaceHref("[escolaId]", "anual"), label: "Fecho anual", whenAcademicYearRollover: true },
+        { href: academicWorkspaceHref("[escolaId]", "fecho"), label: "Fecho do trimestre" },
       ],
     },
     {
       section: "Académico",
-      href: "/escola/[escolaId]/operacoes/calendario",
+      href: academicWorkspaceHref("[escolaId]", "agenda"),
       label: "Horários & Calendário",
       icon: "CalendarDays",
       children: [
         { href: "/escola/[escolaId]/operacoes/horarios/quadro", label: "Quadro de horários" },
-        { href: "/escola/[escolaId]/operacoes/calendario", label: "Calendário escolar" },
+        { href: academicWorkspaceHref("[escolaId]", "agenda"), label: "Agenda escolar" },
       ],
     },
     {
@@ -212,13 +213,13 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/configuracoes", label: "Visão geral" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/estrutura", label: "Oferta formativa" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/identidade", label: "Identidade" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/calendario", label: "Calendário escolar" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/avaliacao", label: "Sistema de avaliação" },
+        { href: academicWorkspaceHref("[escolaId]", "calendario"), label: configLabel("calendario") },
+        { href: academicWorkspaceHref("[escolaId]", "avaliacao"), label: configLabel("avaliacao") },
         { href: "/escola/[escolaId]/operacoes/configuracoes/turmas", label: "Turmas e currículo" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/financeiro", label: "Políticas financeiras" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/assinatura", label: "Assinatura Klasse" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Comunicação" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/fluxos", label: "Matrículas e notas" },
+        { href: academicWorkspaceHref("[escolaId]", "fluxos"), label: configLabel("fluxos") },
         { href: "/escola/[escolaId]/operacoes/configuracoes/excecoes", label: "Exceções" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/sistema", label: "Sistema" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/avancado", label: "Avançado" },
@@ -242,15 +243,15 @@ export const sidebarConfig: SidebarConfig = {
       { href: "/escola/[escolaId]/admin/operacoes-academicas", label: "Visão geral" },
       { href: "/escola/[escolaId]/admin/notas", label: "Gestão de notas" },
       { href: "/escola/[escolaId]/admin/operacoes-academicas/calendario-avaliacoes", label: "Calendário de avaliações" },
-      { href: "/escola/[escolaId]/admin/operacoes-academicas/fechamento-academico", label: "Fechamento trimestral" },
+      { href: "/escola/[escolaId]/admin/operacoes-academicas/fechamento-academico", label: "Fecho do trimestre" },
       { href: "/escola/[escolaId]/admin/operacoes-academicas/reconciliacao-historica", label: "Reconciliação histórica" },
     ] },
-    { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", icon: "RefreshCw", section: "Académico", whenAcademicYearRollover: true },
+    { href: academicWorkspaceHref("[escolaId]", "anual"), label: "Virada do ano letivo", icon: "RefreshCw", section: "Académico", whenAcademicYearRollover: true },
     { href: "/escola/[escolaId]/admin/provas", label: "Central de provas", icon: "ClipboardCheck", section: "Académico" },
     { href: "/escola/[escolaId]/admin/relatorios/mapa-aproveitamento", label: "Mapa de aproveitamento", icon: "BarChart3", section: "Gestão" },
     { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: "Configurações pedagógicas", icon: "Settings", section: "Gestão", children: [
-      { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: "Avaliações e frequência" },
-      { href: "/escola/[escolaId]/admin/configuracoes/calendario", label: "Calendário escolar" },
+      { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: configLabel("avaliacao") },
+      { href: "/escola/[escolaId]/admin/configuracoes/calendario", label: configLabel("calendario") },
     ] },
   ],
   secretaria: [

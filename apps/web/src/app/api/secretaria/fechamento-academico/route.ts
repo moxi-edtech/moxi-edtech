@@ -349,7 +349,7 @@ export async function GET(req: Request) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, url.searchParams.get("escola_id") ?? undefined);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
 
     let q = supabase.from("fechamento_academico_jobs").select("*").eq("escola_id", escolaId).order("created_at", { ascending: false }).limit(20);

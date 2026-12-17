@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { z } from 'zod'
 
+import { canUseAcademicFlowScope } from '@/lib/institutional-access/academic-flow-release.server';
 import { requireRoleInSchool } from '@/lib/authz';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug'
@@ -104,7 +105,7 @@ export async function GET(request: Request) {
     escolaId, 
     roles: [...ADMISSOES_READ_ROLE_GROUP],
   });
-  if (authError) return authError;
+  if (authError && (contexto !== 'regras' || !await canUseAcademicFlowScope(supabase, escolaId))) return authError;
 
   try {
     const cursosQuery = contexto === 'regras' ? null : applyKf2ListInvariants(
@@ -195,7 +196,7 @@ export async function PATCH(request: Request) {
     escolaId,
     roles: [...ADMISSOES_MANAGE_ROLE_GROUP],
   })
-  if (authError) return authError
+  if (authError && !await canUseAcademicFlowScope(supabase, escolaId)) return authError
 
   try {
     const { data: escola, error: fetchError } = await supabase

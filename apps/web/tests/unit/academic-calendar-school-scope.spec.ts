@@ -33,9 +33,10 @@ test("selector rejects unavailable URL ids and never reuses options from a diffe
   assert.doesNotMatch(selector, /currentLabel|calendario_templates/);
 });
 
-test("calendar settings only display the active year and save changed deadlines", () => {
+test("calendar settings display the requested or active year within the school and save changed deadlines", () => {
   const calendar = source("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
-  assert.match(calendar, /\.eq\("escola_id", escolaUuid\)\.eq\("ativo", true\)\.maybeSingle\(\)/);
+  assert.match(calendar, /\.eq\("escola_id", escolaUuid\)/);
+  assert.match(calendar, /requestedYear \? years\.eq\("id", requestedYear\) : years\.eq\("ativo", true\)/);
   assert.match(calendar, /fetchPeriodosLetivos\(escolaParam, activeYear.id\)/);
   assert.doesNotMatch(calendar, /selectedAnoId|anosDisponiveis|handleAnoChange/);
   assert.match(calendar, /!hasDeadlineChanges/);
