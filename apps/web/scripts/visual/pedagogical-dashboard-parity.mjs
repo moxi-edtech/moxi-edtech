@@ -66,6 +66,18 @@ try{
      await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
+    if(role==="academic"){
+     await page.goto(base+"/?module=professores&area=professores",{waitUntil:"domcontentloaded"});
+     const turma=page.getByRole("combobox",{name:"Turma",exact:true});
+     await turma.selectOption({label:"10.ª A"},{timeout:30000});
+     const assignment=page.getByRole("region",{name:"Atribuir professores · 10.ª A"});
+     await assignment.getByText("Matemática",{exact:true}).first().waitFor({timeout:30000});
+     assert.equal(await turma.inputValue(),"00000000-0000-4000-8000-000000000001");
+     assert.equal(await page.getByRole("dialog").count(),0,"seleccionar turma não abre modal");
+     assert.equal(await page.getByText("Pesquisar turma",{exact:true}).count(),0);
+     assert.equal(await page.getByRole("button",{name:"Gerir atribuições docentes",exact:true}).count(),0);
+     assert.equal(await assignment.getByRole("button",{name:"Fechar",exact:true}).count(),0);
+    }
     assert.deepEqual(errors,[],"browser runtime errors");
    } catch(e){
     row.error=String(e);

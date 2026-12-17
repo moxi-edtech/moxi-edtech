@@ -155,9 +155,17 @@ test("pedagogical lists share visual identity without importing administrative d
  assert.match(classes,/<SecretaryCardView academicOnly/);
  assert.match(src("components/secretaria/TurmasListClient.tsx"),/<SecretaryCardView/);
  assert.match(src("components/secretaria/TurmasListClient.tsx"),/<ClassListIdentity/);
- assert.match(route,/\.eq\("escola_id",escolaId\)\.eq\("session_id",assignmentYear.data.id\)/);
+ assert.match(route,/\.eq\("escola_id",escolaId\)\.eq\("session_id",activeAssignmentYearId\)/);
  assert.match(classes,/closeGuardRef.current\?\.\(\)\)router.push\(teacherListHref\)/);
- assert.match(classes,/name=\{area==="professores"\?"turma_q":"q"\}/);
+ assert.match(classes,/area!=="professores"[^\n]+<form[^\n]+\n[\s\S]*?<span>Pesquisar turma<\/span>/);
+ assert.match(classes,/<select[^>]+name="turma"[^>]*>[\s\S]*?classes\.map/);
+ assert.match(classes,/area==="professores"&&turma&&<TurmaAtribuirProfessoresModal[^\n]+isOpen embedded[^\n]+onBusyChange={setAssignmentBusy}/);
+ assert.match(classes,/onChange={area==="professores"\?event=>selectAssignmentTurma/);
+ assert.match(classes,/area!=="professores"&&area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
+ assert.doesNotMatch(classes,/turma_q/);
+ assert.doesNotMatch(route,/turma_q/);
+ assert.match(route,/if\(showTeachers\)\{[\s\S]*?scopedClasses\(\)\.range\(offset,offset\+rosterSize-1\)[\s\S]*?data:classes/);
+ assert.match(route,/const rosterRows=showTeachers\?\(assignmentClasses\?\.data\?\?\[\]\)/);
 });
 
 test("pedagogical settings overview uses the existing hub and exact ready academic destinations",()=>{

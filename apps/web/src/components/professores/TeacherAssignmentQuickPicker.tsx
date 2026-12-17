@@ -6,7 +6,7 @@ import {Button} from "@/components/ui/Button";
 
 import {selectQuickAssignmentProposals,quickAssignmentRequest,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
 type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void;onResolveEligibility?:(matrixId:string)=>void};
-const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const field="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
 /** Contextual, single-subject assignment. All choices and writes use existing institutional contracts. */
 export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,canAssign,canReplace,onClose,onSaved}:Props){
@@ -27,7 +27,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
   if(!canAssign&&!canReplace){setLoading(false);return ()=>controller.abort();}
   void (async()=>{
    try{
-    const query=new URLSearchParams({year:yearId,turma:turmaId});
+    const query=new URLSearchParams({year:yearId,turma:turmaId,...(matrixId?{matrix:matrixId}:{})});
     const res=await fetch(`/api/escola/${encodeURIComponent(schoolId)}/admin/setup/teacher-proposals?${query}`,{cache:"no-store",signal:controller.signal});
     const body=await res.json().catch(()=>null);
     if(!res.ok)throw new Error(body?.error||"Não foi possível consultar os docentes.");
@@ -66,7 +66,6 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
      <label className="block space-y-1 text-sm font-medium">Pesquisar professor<input value={search} onChange={e=>setSearch(e.target.value)} className={field} placeholder="Nome do professor"/></label>
      <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}</select></label>
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível para esta atribuição.</p>}
-     {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">A atribuição actualizará os vínculos do horário oficial, mantendo os tempos e salas, se não houver conflitos.</p>}
     </>}
    </>}
 

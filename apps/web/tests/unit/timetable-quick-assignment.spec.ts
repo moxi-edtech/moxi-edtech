@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {selectQuickAssignmentProposals,quickAssignmentRequest} from "../../src/lib/professores/quick-assignment";
+import {canAssignInPublishedTimetable} from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
 const candidate={professorId:"p",profileId:"u",name:"Professor"};
@@ -29,7 +30,9 @@ test("both timetable editors mount the compact picker; full class assignment rem
  const source=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
  for(const editor of [source("components/escola/horarios/HorarioEditor.tsx"),source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   assert.match(editor,/<TeacherAssignmentQuickPicker/);
-  assert.match(editor,/onRequestProfessor=/);
+  assert.match(editor,/onRequestProfessor=\{!?canResolveTeachers/);
+  assert.doesNotMatch(editor,/onTeachers=\{/);
+  assert.match(editor,/teacherPicker=canResolveTeachers&&teacherResolution/);
   assert.doesNotMatch(editor,/<TurmaAtribuirProfessoresModal/);
  }
  const host=source("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
@@ -44,4 +47,16 @@ test("manual selection accepts a fourth teacher even without matching subject or
  const [selected]=selectQuickAssignmentProposals({...data,items:[item]},scope);
  assert.equal(selected.candidates.length,4);
  assert.equal(quickAssignmentRequest(scope,selected,"u4").body.professor_user_id,"u4");
+});
+
+test("quick assignment is available only on the saved published timetable",()=>{
+ const published={revision:"r",draft_id:null,official_id:"official",source_id:"official",items:[]};
+ assert.equal(canAssignInPublishedTimetable(published,false),true);
+ assert.equal(canAssignInPublishedTimetable(published,true),false);
+ assert.equal(canAssignInPublishedTimetable({...published,official_id:null,draft_id:"draft",source_id:"draft"},false),false);
+ assert.equal(canAssignInPublishedTimetable({...published,draft_id:"draft",source_id:"draft"},false),false);
+ assert.equal(canAssignInPublishedTimetable({...published,draft_id:"draft",source_id:undefined},false),false);
+ assert.equal(canAssignInPublishedTimetable({...published,draft_id:"draft"},false),true);
+ assert.equal(canAssignInPublishedTimetable({...published,source_id:null},false),false);
+ assert.equal(canAssignInPublishedTimetable(null,false),false);
 });

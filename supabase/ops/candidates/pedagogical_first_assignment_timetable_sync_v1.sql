@@ -1,4 +1,9 @@
--- Incremental candidate: first assignment with an existing working timetable.
+-- Incremental candidate: first assignment AND teacher swap with an existing
+-- working timetable (Director Pedagogico, own school, same screens).
+-- Swap coverage added on top of the first-assignment candidate: the swap RPC
+-- itself is unchanged (digest-guarded below); only the capture/flush sync
+-- barriers learn the swap case (old owner -> new owner). Removal stays
+-- blocked when a draft coexists with a published version.
 -- Keeps the scoped authority and canonical deferred publication; no data backfill.
 BEGIN;
 SET LOCAL lock_timeout='5s';
@@ -7,6 +12,7 @@ BEGIN
 IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb)')) IS DISTINCT FROM 'ac2a6a8b224f82ad99833466d4bf1cec'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.capture_teacher_timetable_sync()')) IS DISTINCT FROM 'f4d59dfc445976e61412322b43217b03'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.flush_teacher_timetable_sync()')) IS DISTINCT FROM 'bfae887283ae8b097448acf3ca6dea7c'
+ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.trocar_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,uuid)')) IS DISTINCT FROM '2afaa74b77901dd506778dcb506068f5'
  THEN RAISE EXCEPTION 'TEACHER_TIMETABLE_DRAFT_BASELINE_DRIFT'; END IF;
 END $check$;
 CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic(p_escola_id uuid, p_turma_id uuid, p_curso_matriz_id uuid, p_professor_id uuid, p_horarios jsonb DEFAULT NULL::jsonb, p_planejamento jsonb DEFAULT NULL::jsonb)
@@ -332,7 +338,7 @@ BEGIN
     IF NOT klasse_private.pedagogical_assignment_allowed(v_escola,v_turma,v_year)
       OR EXISTS(SELECT 1 FROM public.quadro_horarios q JOIN public.horario_versoes hv
        ON hv.id=q.versao_id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id
-       WHERE q.escola_id=v_escola AND q.turma_id=v_turma AND q.disciplina_id=v_subject AND ((hv.status='draft' AND (v_old IS NOT NULL OR v_new IS NULL) AND EXISTS(SELECT 1 FROM public.horario_versoes official WHERE official.escola_id=v_escola AND official.turma_id=v_turma AND official.status='publicada')) OR (hv.status='publicada' AND NOT coalesce((public.klasse_institutional_membership_authority(v_escola)->'capabilities') ? 'schedules.sync_assignments',false))))
+       WHERE q.escola_id=v_escola AND q.turma_id=v_turma AND q.disciplina_id=v_subject AND ((hv.status='draft' AND v_new IS NULL AND EXISTS(SELECT 1 FROM public.horario_versoes official WHERE official.escola_id=v_escola AND official.turma_id=v_turma AND official.status='publicada')) OR (hv.status='publicada' AND NOT coalesce((public.klasse_institutional_membership_authority(v_escola)->'capabilities') ? 'schedules.sync_assignments',false))))
     THEN RAISE EXCEPTION 'PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED' USING ERRCODE='42501'; END IF;
   ELSE
     PERFORM public.horario_assert_writer(v_escola);
@@ -344,7 +350,7 @@ BEGIN
   -- If there is no published period yet, the publication guard will derive
   -- the confirmed owner when the first timetable is published.
   IF EXISTS(SELECT 1 FROM public.quadro_horarios q
-      JOIN public.horario_versoes hv ON hv.id=q.versao_id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id AND (hv.status='publicada' OR (hv.status='draft' AND v_old IS NULL AND v_new IS NOT NULL AND klasse_private.pedagogical_domain_restricted(v_escola)))
+      JOIN public.horario_versoes hv ON hv.id=q.versao_id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id AND (hv.status='publicada' OR (hv.status='draft' AND v_new IS NOT NULL AND klasse_private.pedagogical_domain_restricted(v_escola)))
       WHERE q.escola_id=v_escola AND q.turma_id=v_turma AND q.disciplina_id=v_subject
         AND (q.professor_id IS DISTINCT FROM v_new OR v_old IS DISTINCT FROM v_new)) THEN
     SELECT * INTO v_initial FROM internal.teacher_timetable_owners(v_escola,v_turma,v_subject);
@@ -384,12 +390,13 @@ BEGIN
     JOIN public.turmas t ON t.id=hv.turma_id AND t.escola_id=hv.escola_id AND t.session_id=t.ano_letivo_id
     JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ativo
     WHERE hv.escola_id=NEW.escola_id AND hv.turma_id=NEW.turma_id AND hv.status='publicada' AND t.status_validacao='ativo' FOR UPDATE OF hv;
-  -- First assignment: update only the teacher cell in the working version.
+  -- First assignment and swap: update only the teacher cell in the working version.
   -- The regular deferred writer separately versions and validates the official schedule.
   IF v_dp THEN
     FOR v_queued IN SELECT * FROM internal.teacher_timetable_sync_queue x
       WHERE x.transaction_id=NEW.transaction_id AND x.escola_id=NEW.escola_id AND x.turma_id=NEW.turma_id
-        AND x.old_canonical IS NULL AND x.old_legacy IS NULL
+        AND ((x.old_canonical IS NULL AND x.old_legacy IS NULL)
+          OR (x.old_canonical IS NOT NULL AND x.old_canonical IS NOT DISTINCT FROM x.old_legacy))
       ORDER BY x.disciplina_id
     LOOP
       SELECT * INTO v_final FROM internal.teacher_timetable_owners(NEW.escola_id,NEW.turma_id,v_queued.disciplina_id);
@@ -401,6 +408,7 @@ BEGIN
         JOIN public.horario_versoes hv ON hv.id=q.versao_id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id
         WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.disciplina_id=v_queued.disciplina_id
           AND hv.status='draft' AND q.professor_id IS NOT NULL AND q.professor_id IS DISTINCT FROM v_final.canonical_owner
+          AND q.professor_id IS DISTINCT FROM v_queued.old_canonical
       ) THEN RAISE EXCEPTION 'HORARIO_SYNC_CONFLICT: o rascunho já tem outro docente' USING ERRCODE='PT409'; END IF;
       IF EXISTS (
         SELECT 1 FROM public.quadro_horarios q
@@ -420,7 +428,7 @@ BEGIN
         FROM public.horario_versoes hv
         WHERE q.versao_id=hv.id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id AND hv.status='draft'
           AND q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.disciplina_id=v_queued.disciplina_id
-          AND q.professor_id IS NULL
+          AND (q.professor_id IS NULL OR q.professor_id=v_queued.old_canonical)
         RETURNING q.versao_id
       )
       UPDATE public.horario_versoes h SET updated_at=clock_timestamp(),updated_by=auth.uid()
