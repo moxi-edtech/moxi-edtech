@@ -37,7 +37,8 @@ Decisão do David (2026-12-17): acesso completo a todo o domínio pedagógico/ac
 | Documentos oficiais, declarações e exportações | sim | `/operacoes/documentos-oficiais` | documentos | parcial | L | d | Tipos académicos; sem certificados — fronteira por decidir. |
 | Relatórios académicos (mapa de aproveitamento) | sim | `/operacoes/relatorios/mapa-aproveitamento` | relatorios | não | P | d | Auditoria e mensal escolar sem acesso; mensal mistura financeiro. |
 | Arquivo académico | sim | `/operacoes/academico/arquivo` | arquivo | não | P | c | Condicionado a sonda de backend. |
-| Configurações académicas (hub) | sim | `/operacoes/configuracoes` | configuracoes | parcial | L | d | Só estrutura, calendário, avaliação e turmas/currículo; fluxos e excepções por decidir. |
+| Configurações académicas (hub) | sim | `/operacoes/configuracoes` | configuracoes | parcial | L | d | Estrutura, calendário, avaliação, currículo e fluxos; excepções noutras operações. |
+| Fluxos académicos (regras e ligações) | sim | `/operacoes/configuracoes/fluxos` | fluxos | sim | L | c | Writer incremental por homologar; pedidos e janelas continuam nas áreas próprias. |
 | Comunicação, avisos, alertas e WhatsApp | não | `/operacoes/comunicacao` | — | não | S | d | Comunicado académico vs geral por decidir. |
 | Assist académico (resolução no lugar) | não | `/direccao` | — | não | S | b | Host canónico excluído da apresentação pedagógica: diagnóstico transversal inclui financeiro; exige diagnóstico filtrado por capability. |
 
