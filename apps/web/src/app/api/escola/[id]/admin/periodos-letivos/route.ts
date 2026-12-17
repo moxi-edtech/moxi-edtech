@@ -4,6 +4,7 @@ import type { Database } from "~types/supabase";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { CanonicalPeriodReadError, verifyCanonicalPeriodsRead } from "@/lib/academico/verify-canonical-periods-read";
 
@@ -32,7 +33,14 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Erro ao verificar permissões" }, { status: 500 });
     }
     if (!hasRole) {
-      return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+      // Calendar settings share this GET with legacy staff. Permit only the
+      // exact pedagogical profile with the calendar read capability.
+      const calendar = await authorizePedagogicalOperation(
+        supabase, userEscolaId, user.id, "calendar.read", [],
+      );
+      if (!calendar.pedagogical || !calendar.allowed) {
+        return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+      }
     }
 
     const academicContext = await resolveAcademicYearContext(supabase, {
