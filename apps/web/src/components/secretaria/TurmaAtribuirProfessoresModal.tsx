@@ -101,7 +101,7 @@ export default function TurmaAtribuirProfessoresModal({
   const classBusy = savingId === "class";
 
   const refreshDisciplinas = useCallback(async () => {
-    const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}`, { cache: "no-store" }).catch(() => {
+    const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}&view=atribuicoes`, { cache: "no-store" }).catch(() => {
       const message = "Não foi possível confirmar as atribuições. Actualize a turma.";
       setLoadError(message);
       throw new Error(message);
@@ -420,11 +420,13 @@ export default function TurmaAtribuirProfessoresModal({
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-3 text-xs sm:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {loading || loadError ? <span className="text-muted-foreground">{loading ? "A carregar disciplinas…" : "Disciplinas indisponíveis"}</span> : <>
             <span className="text-foreground"><strong>{disciplinas.length}</strong> disciplinas</span>
             <span className="flex items-center gap-1 font-medium text-klasse-green"><UserCheck size={13}/>{atribuidas} atribuídas</span>
             {pending > 0 && <span className="flex items-center gap-1 font-medium text-amber-700"><UserX size={13}/>{pending} sem professor</span>}
+            </>}
           </div>
-          {disciplinas.length > 5 && <input value={search} onChange={(e) => setSearch(e.target.value)}
+          {!loading && !loadError && disciplinas.length > 5 && <input value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Filtrar disciplina…" aria-label="Filtrar disciplina"
             className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs outline-none focus:border-klasse-gold sm:w-44" />}
         </div>
