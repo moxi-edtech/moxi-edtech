@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
-import * as XLSX from "xlsx";
+import { intakeStudentRecord } from "@/lib/crm/student-intake";
+import { intakeContextFromSource } from "@/lib/student-records/intake-context";
+import { readStudentImportTable } from "@/lib/migracao/student-import-table";
 
 import { buildTurmaCode, normalizeTurmaCode, resolveCourseCode } from "@/lib/turma";
 import type { AlunoCSV, AlunoStagingRecord, MappedColumns } from "~types/migracao";
@@ -54,7 +56,7 @@ export function normalizeDateString(value?: string | null): string | undefined {
         // Validação extra: verificar se é uma data real
         const isoDate = map(match[1], match[2], match[3]);
         const d = new Date(isoDate);
-        if (!isNaN(d.getTime())) return isoDate;
+        if (!isNaN(d.getTime()) && d.toISOString().slice(0, 10) === isoDate) return isoDate;
       } catch {
         continue;
       }
@@ -145,93 +147,7 @@ function isCanonicalTurmaCode(value?: string | null): boolean {
 // ------------- CSV PARSER -------------
 
 export function csvToJsonLines(csv: string): AlunoCSV[] {
-  if (!csv) return [];
-  
-  try {
-    let lines = csv.split(/\r?\n/).filter(line => line.trim().length > 0);
-    if (lines.length === 0) return [];
-
-    // Detecção automática de delimitador (conta ocorrências na primeira linha)
-    let headerLine = lines[0];
-    
-    // Se a primeira linha contiver a assinatura do template KLASSE, pula as 3 primeiras linhas
-    if (headerLine.includes("KLASSE") && (headerLine.includes("Modelo de Importação") || headerLine.includes("Importação") || headerLine.includes("Mapa de Atribuições"))) {
-      lines = lines.slice(3);
-      if (lines.length === 0) return [];
-      headerLine = lines[0];
-    }
-
-    const countSemi = (headerLine.match(/;/g) || []).length;
-    const countComma = (headerLine.match(/,/g) || []).length;
-    const delimiter = countSemi >= countComma ? ";" : ",";
-
-    // Limpeza de headers (remove BOM, quotes e espaços)
-    const headers = headerLine.split(delimiter).map((h) => 
-      h.replace(/^[\uFEFF]/, '').trim().replace(/^"|"$/g, '')
-    );
-
-    return lines.slice(1).map((line) => {
-      // Tratamento básico para CSV quotes (não perfeito, mas melhor que split simples)
-      const values = line.split(delimiter);
-      
-      const entry: AlunoCSV = {};
-      headers.forEach((header, idx) => {
-        // Remove aspas envolventes dos valores
-        let val = values[idx]?.trim();
-        if (val && val.startsWith('"') && val.endsWith('"')) {
-          val = val.slice(1, -1);
-        }
-        entry[header] = val || "";
-      });
-      return entry;
-    });
-  } catch (error) {
-    console.error("Erro ao processar CSV:", error);
-    return [];
-  }
-}
-
-export async function fileToCsvText(
-  file: Blob,
-  opts: { fileName?: string; mimeType?: string } = {}
-): Promise<string> {
-  const buffer = Buffer.from(await file.arrayBuffer());
-
-  // Detecta XLSX pelo magic number "PK\x03\x04" + mime/ext
-  const nameLower = (opts.fileName || (file as any).name || "").toLowerCase();
-  const contentType = opts.mimeType || (file as any).type || "";
-  const isXlsx =
-    (!!nameLower && nameLower.endsWith(".xlsx")) ||
-    contentType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
-    (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04);
-
-  if (isXlsx) {
-    const wb = XLSX.read(buffer, { type: "buffer" });
-    const targetSheetName = wb.SheetNames.find(n => n === "Importacao_Alunos" || n === "Lista_Professores") || wb.SheetNames[0];
-    if (!targetSheetName) return "";
-    const sheet = wb.Sheets[targetSheetName];
-    if (!sheet) return "";
-
-    const a1Val = String(sheet["A1"]?.v || "");
-    const isKlasseTemplate = a1Val.includes("KLASSE") && (a1Val.includes("Modelo de Importação") || a1Val.includes("Importação") || a1Val.includes("Mapa de Atribuições"));
-
-    const json = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, range: isKlasseTemplate ? 3 : 0 });
-    const csvLines = json.map((row) => {
-      if (!Array.isArray(row)) return "";
-      return row.map(cell => {
-        const str = cell === null || cell === undefined ? "" : String(cell).trim();
-        if (str.includes(",") || str.includes("\"") || str.includes("\n")) {
-          return `"${str.replace(/"/g, '""')}"`;
-        }
-        return str;
-      }).join(",");
-    });
-    
-    return csvLines.join("\n");
-  }
-
-  // Fallback: trata como texto (CSV)
-  return buffer.toString("utf8");
+  return readStudentImportTable(csv).rows.map(row => row.values);
 }
 
 // ------------- MAPPER PRINCIPAL -------------
@@ -276,6 +192,19 @@ export function mapAlunoFromCsv(
 
   // Helper para pegar valor cru de forma segura
   const getVal = (key?: string) => key && entry[key] ? String(entry[key]) : null;
+
+  const supplementary = Object.fromEntries([
+    "naturalidade","provincia","pai_nome","mae_nome","encarregado_relacao",
+    "encarregado_profissao","documento_data_emissao","documento_data_validade","documento_local_emissao",
+    "escola_proveniencia","modalidade_ingresso","situacao_classe","lingua_estrangeira",
+    "disciplina_opcional","dependencias_declaradas","processo_individual",
+  ].map(key => [key, getVal(columnMap[key])?.trim() ?? ""]));
+  const context = intakeContextFromSource(supplementary);
+  if (!context.success) throw new Error(`Linha ${rowNumber ?? "?"}: confira os dados declarados de ingresso.`);
+  const record = intakeStudentRecord(supplementary);
+  if (!record.success) throw new Error(`Linha ${rowNumber ?? "?"}: confira os dados complementares do documento/encarregado.`);
+  // Keep original source under its own key; only mapped fields can become cadastro.
+  mapped.raw_data = { ...entry, ...supplementary, student_record_v1: record.data, intake_context_v1: context.data } as AlunoStagingRecord["raw_data"];
 
   // --- DADOS PESSOAIS ---
   mapped.nome = cleanString(getVal(columnMap.nome));

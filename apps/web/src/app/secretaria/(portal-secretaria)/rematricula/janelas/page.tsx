@@ -1,7 +1,7 @@
 "use client";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CheckCircle2, Loader2, Plus, Power, Trash2 } from "lucide-react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -39,7 +39,7 @@ type FormState = {
 function getInitialFormState(anoId?: number): FormState {
   const now = new Date();
   const later = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // +30 days
-  const offsetMs = now.getTimezoneOffset() * 60_000;
+  const offsetMs = -60 * 60_000; // Africa/Luanda (UTC+1)
   return {
     ano_letivo: anoId ? String(anoId) : "",
     data_inicio: new Date(now.getTime() - offsetMs).toISOString().slice(0, 16),
@@ -53,18 +53,19 @@ function toLocalInputValue(value: string | null | undefined) {
   if (!value) return "";
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
-  const offsetMs = date.getTimezoneOffset() * 60_000;
+  const offsetMs = -60 * 60_000; // Africa/Luanda (UTC+1)
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
 }
 
 function toIsoFromLocal(value: string) {
-  return new Date(value).toISOString();
+  return new Date(`${value}:00+01:00`).toISOString();
 }
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("pt-AO", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Africa/Luanda",
   }).format(new Date(value));
 }
 
@@ -93,20 +94,21 @@ export default function RematriculaJanelasPage() {
   const [items, setItems] = useState<Janela[]>([]);
   const [form, setForm] = useState<FormState>(getInitialFormState());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const endpoint = escolaParam ? `/api/secretaria/rematricula/janelas?escolaId=${encodeURIComponent(escolaParam)}` : null;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const toastErrorRef = useRef(toastError);
 
   const activeWindow = useMemo(() => items.find(isOpen) ?? null, [items]);
 
-  useEffect(() => {
-    toastErrorRef.current = toastError;
-  }, [toastError]);
 
   const load = useCallback(async () => {
+    if (!endpoint) return;
     setLoading(true);
+    setLoadError("");
     try {
-      const res = await fetch("/api/secretaria/rematricula/janelas", { cache: "no-store" });
+      const res = await fetch(endpoint!, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Falha ao carregar janelas");
       setItems(json.items ?? []);
@@ -116,11 +118,11 @@ export default function RematriculaJanelasPage() {
         return { ...current, ano_letivo: String(json.anos[0].ano ?? "") };
       });
     } catch (err) {
-      toastErrorRef.current("Falha ao carregar", err instanceof Error ? err.message : "Não foi possível carregar as janelas.");
+      setLoadError(err instanceof Error ? err.message : "Não foi possível carregar as janelas.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     load();
@@ -128,11 +130,13 @@ export default function RematriculaJanelasPage() {
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingVersion(null);
     setForm(getInitialFormState(anos[0]?.ano));
   };
 
   const edit = (janela: Janela) => {
     setEditingId(janela.id);
+    setEditingVersion(janela.updated_at);
     setForm({
       ano_letivo: String(janela.ano_letivo),
       data_inicio: toLocalInputValue(janela.data_inicio),
@@ -144,6 +148,7 @@ export default function RematriculaJanelasPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!endpoint || saving || loading || loadError) return;
     if (!form.ano_letivo || !form.data_inicio || !form.data_fim) {
       toastError("Dados incompletos", "Informe ano letivo, início e fim da janela.");
       return;
@@ -152,7 +157,7 @@ export default function RematriculaJanelasPage() {
     setSaving(true);
     try {
       const payload = {
-        ...(editingId ? { id: editingId } : {}),
+        ...(editingId ? { id: editingId, expected_updated_at: editingVersion ?? undefined } : {}),
         ano_letivo: Number(form.ano_letivo),
         data_inicio: toIsoFromLocal(form.data_inicio),
         data_fim: toIsoFromLocal(form.data_fim),
@@ -160,7 +165,7 @@ export default function RematriculaJanelasPage() {
         observacao: form.observacao || null,
       };
 
-      const res = await fetch("/api/secretaria/rematricula/janelas", {
+      const res = await fetch(endpoint!, {
         method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -168,7 +173,7 @@ export default function RematriculaJanelasPage() {
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Falha ao salvar janela");
 
-      success("Janela salva", form.ativa ? "A janela foi salva e está ativa." : "A janela foi salva como inativa.");
+      success("Janela guardada", `Estado: ${getWindowStatus(json.item).label}.`);
       resetForm();
       await load();
     } catch (err) {
@@ -179,12 +184,13 @@ export default function RematriculaJanelasPage() {
   };
 
   const toggle = async (janela: Janela) => {
+    if (!endpoint || saving || loading || loadError) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/secretaria/rematricula/janelas", {
+      const res = await fetch(endpoint!, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: janela.id, ativa: !janela.ativa }),
+        body: JSON.stringify({ id: janela.id, ativa: !janela.ativa, expected_updated_at: janela.updated_at ?? undefined }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Falha ao atualizar janela");
@@ -198,6 +204,7 @@ export default function RematriculaJanelasPage() {
   };
 
   const remove = async (janela: Janela) => {
+    if (!endpoint || saving || loading || loadError) return;
     const ok = await confirm({
       title: "Remover janela",
       message: `Deseja remover a janela de rematrícula de ${janela.ano_letivo}? Esta ação não remove candidaturas já submetidas.`,
@@ -209,7 +216,7 @@ export default function RematriculaJanelasPage() {
 
     setSaving(true);
     try {
-      const res = await fetch("/api/secretaria/rematricula/janelas", {
+      const res = await fetch(endpoint!, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: janela.id }),
@@ -226,7 +233,7 @@ export default function RematriculaJanelasPage() {
   };
 
   return (
-    <div className="${PORTAL_PAGE_INSET} space-y-6">
+    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <DashboardHeader
         title="Janelas de Rematrícula"
         description="Abra ou feche o período em que alunos podem confirmar a rematrícula pelo portal."
@@ -237,12 +244,13 @@ export default function RematriculaJanelasPage() {
         ]}
       />
 
+      {loadError && <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm"><p>{loadError}</p><button type="button" onClick={()=>void load()} className="mt-2 font-semibold underline">Tentar novamente</button></div>}
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Estado atual</p>
             <h2 className="mt-1 text-lg font-bold text-foreground">
-              {activeWindow ? `Portal aberto para ${activeWindow.ano_letivo}` : "Nenhuma janela aberta agora"}
+              {loading ? "A consultar janelas…" : loadError ? "Estado indisponível" : activeWindow ? `Janela aberta para ${activeWindow.ano_letivo}` : "Nenhuma janela aberta agora"}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {activeWindow
@@ -330,7 +338,7 @@ export default function RematriculaJanelasPage() {
               {editingId ? "Salvar alterações" : "Criar janela"}
             </Button>
             {editingId && (
-              <Button type="button" variant="outline" onClick={resetForm} disabled={saving}>
+              <Button type="button" variant="outline" onClick={resetForm} disabled={saving || loading || !!loadError}>
                 Cancelar edição
               </Button>
             )}

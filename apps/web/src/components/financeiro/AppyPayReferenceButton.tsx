@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useRouter } from 'next/navigation';
 import { Copy, Loader2, ReceiptText, RefreshCw } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { usePortalDrawerGuard, usePortalDrawerNavigation } from '@/components/portal/ui/PortalDrawerNavigator';
+import { PortalSheet } from '@/components/portal/ui/PortalSheet';
 
 type Reference = { id: string; entity: string; reference: string; amount: number; currency: string; expires_at: string; status: string };
 type Preview = { amount: number; environment: 'production' | 'sandbox'; canIssue: boolean; reference: Reference | null; message?: string };
@@ -30,11 +31,13 @@ async function requestJson(url: string, escolaId: string, init?: RequestInit) {
   if (!response.ok || !body) throw new Error(body?.error || 'Não foi possível consultar o pagamento. Tente consultar novamente.');
   return body;
 }
-function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid, onClose, restoreFocus, student }: Props & { onClose: () => void; restoreFocus: () => void }) {
+function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid, onClose, student }: Props & { onClose: () => void }) {
   const router = useRouter();
   const paths = api({ escolaId, mensalidadeId, alunoNome, descricao, student });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<'load' | 'create' | 'check' | null>('load');
+  const navigation = usePortalDrawerNavigation();
+  usePortalDrawerGuard(false, busy === 'create' || busy === 'check');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [uncertain, setUncertain] = useState(false);
@@ -60,7 +63,7 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
     locked.current = true; setBusy('create'); setError(''); setNotice('');
     try {
       const body = await requestJson(paths.issue, escolaId, { method: 'POST', body: JSON.stringify({ ...paths.issueBody, expectedAmount: preview.amount }) });
-      if (mounted.current) setPreview({ ...preview, canIssue: false, reference: body.reference });
+      if (mounted.current) { navigation?.notifyChanged("/api/aluno/financeiro"); setPreview({ ...preview, canIssue: false, reference: body.reference }); }
     } catch (e) {
       if (mounted.current) { setUncertain(true); setError(`${e instanceof Error ? e.message : 'Emissão indisponível.'} Consulte o estado antes de voltar a emitir.`); }
     } finally { locked.current = false; if (mounted.current) setBusy(null); }
@@ -73,7 +76,7 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
       if (!mounted.current) return;
       if (body.status === 'reconciled') {
         setPreview({ ...preview, reference: { ...preview.reference, status: 'paid' } });
-        setNotice('Pagamento confirmado e registado.'); onPaid?.(mensalidadeId); router.refresh();
+        setNotice('Pagamento confirmado e registado.'); navigation?.notifyChanged('/api/aluno/financeiro', '/api/aluno/documentos/catalogo', '/api/aluno/minhas-notas', '/api/aluno/rematricula/status'); onPaid?.(mensalidadeId); if (!navigation) router.refresh();
       } else setNotice(body.status === 'manual_review' ? 'O pagamento precisa de conferência pela tesouraria.' : 'O pagamento ainda não foi confirmado.');
     } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : 'Verificação indisponível.'); }
     finally { locked.current = false; if (mounted.current) setBusy(null); }
@@ -88,12 +91,7 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
       setNotice('Dados copiados.');
     } catch { setError('Não foi possível copiar. Selecione os dados da referência para os copiar.'); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && busy !== 'create') onClose(); }}>
-    <DialogContent onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }} className="max-h-[90vh] overflow-y-auto bg-card text-foreground" closeButton={busy !== 'create'}>
-      <DialogHeader>
-        <DialogTitle>Pagamento por referência</DialogTitle>
-        <DialogDescription>{alunoNome} · {descricao}</DialogDescription>
-      </DialogHeader>
+  const controls = <>
       <div aria-busy={Boolean(busy)}>
         {busy === 'load' ? <p role="status" className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />A consultar a mensalidade…</p> : null}
         {preview && !issued ? <div className="space-y-3">
@@ -114,26 +112,25 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
         <p role="status" aria-live="polite" className="mt-3 text-sm text-muted-foreground">{notice}</p>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className={button} onClick={onClose} disabled={busy === 'create'}>Fechar</button>
+        <button type="button" className={button} onClick={onClose} disabled={busy === 'create' || busy === 'check'}>Fechar</button>
         {issued ? <>
           <button type="button" className={button} onClick={copy} disabled={Boolean(busy)}><Copy className="h-4 w-4" aria-hidden="true" />Copiar dados</button>
           {reference.status !== 'paid' ? <button type="button" className={button} onClick={check} disabled={Boolean(busy)}><RefreshCw className={`h-4 w-4 ${busy === 'check' ? 'animate-spin' : ''}`} aria-hidden="true" />Verificar pagamento</button> : null}
         </> : preview?.canIssue && !uncertain ? <button type="button" className={`${button} border-amber-500 bg-amber-500 text-amber-950 hover:bg-amber-400`} onClick={create} disabled={Boolean(busy)}>{busy === 'create' ? 'A emitir…' : `Gerar referência de ${money(preview.amount)}`}</button>
           : <button type="button" className={button} onClick={() => load()} disabled={Boolean(busy)}>Consultar estado</button>}
       </div>
-    </DialogContent>
-  </Dialog>;
+  </>;
+  return <PortalSheet open title="Pagamento por referência" description={`${alunoNome} · ${descricao}`} busy={busy === 'create' || busy === 'check'} onClose={onClose}>{controls}</PortalSheet>;
 }
 export function AppyPayReferenceButton(props: Props) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   const paths = api(props);
   const { data } = useSWR(props.escolaId || props.student ? [paths.status, props.escolaId] : null,
     ([url, school]: [string, string]) => requestJson(url, school), { revalidateOnFocus: true, shouldRetryOnError: false });
   if (!data?.enabled) return null;
   return <>
-    <button ref={trigger} type="button" className={button} onClick={() => setOpen(true)}><ReceiptText className="h-4 w-4" aria-hidden="true" />{props.student ? 'Pagar com AppyPay' : 'Gerar referência'}</button>
-    {open ? <ReferenceDialog key={`${props.escolaId}:${props.mensalidadeId}`} {...props} onClose={() => setOpen(false)} restoreFocus={() => trigger.current?.focus()} /> : null}
+    <button type="button" className={button} onClick={() => setOpen(true)}><ReceiptText className="h-4 w-4" aria-hidden="true" />{props.student ? 'Pagar com AppyPay' : 'Gerar referência'}</button>
+    {open ? <ReferenceDialog key={`${props.escolaId}:${props.mensalidadeId}`} {...props} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 

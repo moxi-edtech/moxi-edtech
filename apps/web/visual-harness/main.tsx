@@ -1,4 +1,25 @@
 import React, { useState } from "react";
+import { StudentSmsDialog } from "../src/components/klasse-connect/StudentSmsDialog";
+import { ManualSmsComposer } from "../src/components/klasse-connect/ManualSmsComposer";
+import ConnectSuperPage from "../src/app/super-admin/klasse-connect/page";
+import ConnectSchoolPage from "../src/app/escola/[id]/(portal)/admin/comunicacao/sms/page";
+import { TabFinanceiro } from "../src/components/aluno/tabs/TabFinanceiro";
+import { TabFaltas } from "../src/components/aluno/tabs/TabFaltas";
+import { EstadoVitalBanner } from "../src/components/layout/escola-admin/EstadoVitalBanner";
+import { PortalDrawerNavigator, usePortalDrawerNavigation } from "../src/components/portal/ui/PortalDrawerNavigator";
+import { PortalPullToRefresh } from "../src/components/portal/ui/PortalPullToRefresh";
+import { AcademicoWorkspace } from "../src/components/aluno/academico/AcademicoWorkspace";
+import { RematriculaBanner } from "../src/components/aluno/home/RematriculaBanner";
+import { ProfessorExamList } from "../src/components/professor/ProfessorExamList";
+import { ProfessorStudentGrades } from "../src/components/professor/ProfessorStudentGrades";
+import { ProfessorGradesWorkspace } from "../src/components/professor/ProfessorGradesWorkspace";
+import { StudentAppyPayButton } from "../src/components/financeiro/AppyPayReferenceButton";
+import { ProfessorFrequenciasWorkspace } from "../src/components/professor/ProfessorFrequenciasWorkspace";
+import { PortalSheet } from "../src/components/portal/ui/PortalSheet";
+import { ModalShell } from "../src/components/ui/ModalShell";
+import { FilaAtendimentoModal } from "../src/components/secretaria/FilaAtendimentoModal";
+import ProfessorCalendarioPage from "../src/app/professor/calendario/page";
+import { PaymentDrawer } from "../src/components/aluno/financeiro-portal/PaymentDrawer";
 import { emitFixtureAuth } from "./auth-fixture";
 import CommandCenterVisualFixture, { installCommandCenterVisualMocks } from "./CommandCenterVisualFixture";
 import { canUseOperationalCopilot } from "../src/lib/roles/ai-roles";
@@ -21,7 +42,7 @@ import "./fixture.css";
 import "../src/app/globals.css";
 import "../src/app/theme-print.css";
 import {
-  AcademicoAcessivel, DocumentosPendentes, DocumentosRejeitados, NotasPagas, ProfessorComTurmas, DashboardClean, DashboardPending, DashboardRejected, DashboardRematricula, DashboardOverdue, DashboardEmpty, DashboardApproved, GradePaid, GradeUnpaid, GradePending, GradeRejected, GradeEmpty, NoticeInformativo, NoticeAtencao, NoticeCritico, NoticeSucesso, NoticeRematricula, NoticeFinanceiro,
+  AcademicoAcessivel, DocumentosPendentes, DocumentosRejeitados, NotasPagas, ProfessorComTurmas, DashboardClean, DashboardPending, DashboardRejected, DashboardRematricula, DashboardOverdue, DashboardEmpty, DashboardApproved, GradePaid, GradeUnpaid, GradePending, GradeRejected, GradeEmpty, GradeNoFee, GradeAwaitingProof, NoticeInformativo, NoticeAtencao, NoticeCritico, NoticeSucesso, NoticeRematricula, NoticeFinanceiro,
 } from "../src/components/aluno/PortalVisualFixtures.stories";
 
 const stories: Record<string, { render?: (...args: unknown[]) => React.ReactNode }> = {
@@ -42,6 +63,8 @@ const stories: Record<string, { render?: (...args: unknown[]) => React.ReactNode
   "grade-pending": GradePending,
   "grade-rejected": GradeRejected,
   "grade-empty": GradeEmpty,
+  "grade-no-fee": GradeNoFee,
+  "grade-awaiting-proof": GradeAwaitingProof,
   "notice-info": NoticeInformativo,
   "notice-attention": NoticeAtencao,
   "notice-critical": NoticeCritico,
@@ -64,6 +87,8 @@ const fixtureModes: Record<string, NonNullable<Window["__klasseVisualFixture"]>>
   "grade-pending": "grade-pending",
   "grade-rejected": "grade-rejected",
   "grade-empty": "grade-empty",
+  "grade-no-fee": "grade-no-fee",
+  "grade-awaiting-proof": "grade-awaiting-proof",
   "notice-info": "notice-info",
   "notice-attention": "notice-attention",
   "notice-critical": "notice-critical",
@@ -291,6 +316,16 @@ if (name === "school-intelligence") {
     return originalFetch(input, init);
   };
 }
+if (name === "professor-calendar-context") {
+  const previous = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (!String(input).startsWith("/api/professor/calendario")) return previous(input, init);
+    return Promise.resolve(new Response(JSON.stringify({ok:true,ano_letivo:null,periodos:[],items:[
+      {id:"fixture-event",escola_id:"fixture",nome:"Reunião pedagógica",descricao:"Informações completas da reunião pedagógica sintética. Consulta sem abandonar o calendário.",data_inicio:"2099-11-26",data_fim:"2099-11-26",tipo:"REUNIAO",publico_alvo:null,cor_hex:null},
+      {id:"fixture-past-assessment",escola_id:"fixture",nome:"Avaliação anterior sintética",descricao:"Evento oficial sintético.",data_inicio:"2000-11-20",data_fim:"2000-11-20",tipo:"AVALIACAO_ESCOLAR",publico_alvo:null,cor_hex:null}
+    ]}),{headers:{"Content-Type":"application/json"}}));
+  };
+}
 const Scene = stories[name]?.render;
 const target = document.getElementById("root");
 if (target && name === "school-intelligence") {
@@ -365,7 +400,89 @@ function BalcaoFinancialRefreshFixture(){
   </main>;
 }
 
-if (target && name === "roster-export") createRoot(target).render(<RosterExportVisualFixture />);
+function DashboardDialogFixture() {
+  const [open,setOpen]=useState<"compact"|"medium"|"expanded"|"modal"|"queue"|null>(null);
+  return <main className="min-h-screen p-4" style={{transform:"translateX(40px)"}}>
+    {(["compact","medium","expanded","modal","queue"] as const).map(mode=>
+      <button key={mode} type="button" onClick={()=>setOpen(mode)}>Abrir {mode}</button>)}
+    <PortalSheet open={open==="compact"||open==="medium"||open==="expanded"} onClose={()=>setOpen(null)}
+      desktopPresentation="centered" size={open==="compact"||open==="medium"||open==="expanded"?open:"medium"}
+      title="Consulta sintética" description="Geometria da dashboard" navigationKey="fixture">
+      <div className="space-y-3">{Array.from({length:30},(_,i)=><p key={i}>Registo sintético {i+1}</p>)}</div>
+    </PortalSheet>
+    <ModalShell open={open==="modal"} title="Operação sintética" onClose={()=>setOpen(null)}><p>Conteúdo sintético</p></ModalShell>
+    <FilaAtendimentoModal open={open==="queue"} onClose={()=>setOpen(null)}/>
+  </main>;
+}
+function PortalPaymentSheetFixture() {
+  const [open,setOpen]=useState(false);
+  const [received,setReceived]=useState(false);
+  return <main className="klasse-portal-theme klasse-academic-mobile min-h-screen p-4">
+    <button type="button" onClick={()=>setOpen(true)} className="min-h-11 rounded-xl border border-border px-4">Pagar propinas</button>
+    <output data-testid="receipt-status">{received?"Recebido":"Por enviar"}</output>
+    <PaymentDrawer open={open} onClose={()=>setOpen(false)} onUploaded={()=>setReceived(true)}
+      mensalidades={[{id:"00000000-0000-4000-8000-000000000401",competencia:"2026-11",valor:5000},{id:"00000000-0000-4000-8000-000000000403",competencia:"2026-12",valor:5000},{id:"00000000-0000-4000-8000-000000000404",competencia:"2027-01",valor:5000}]}
+      dadosPagamento={null} studentId="00000000-0000-4000-8000-000000000402" />
+  </main>;
+}
+const drawerScopes = [
+  ["school-a","actor-a","turma-a","disc-a","year-a"],
+  ["school-b","actor-a","turma-a","disc-a","year-a"],
+  ["school-b","actor-b","turma-a","disc-a","year-a"],
+  ["school-b","actor-b","turma-b","disc-a","year-a"],
+  ["school-b","actor-b","turma-b","disc-b","year-a"],
+  ["school-b","actor-b","turma-b","disc-b","year-b"],
+];
+function ScopedDrawerRead({ advance }: { advance: () => void }) {
+  const read = usePortalDrawerNavigation()?.read;
+  const [value, setValue] = useState("");
+  React.useEffect(() => {
+    const controller = new AbortController();
+    if (read) void read("/api/fixture/scoped-read", { signal: controller.signal }).then(response => response.json()).then(body => {
+      if (!controller.signal.aborted) setValue(body.value);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [read]);
+  return <><button type="button" onClick={advance}>Mudar contexto</button><p data-testid="scoped-value">{value || "A carregar contexto"}</p></>;
+}
+function DrawerScopeFixture() {
+  const [index, setIndex] = useState(0);
+  const [open, setOpen] = useState(true);
+  return <PortalDrawerNavigator open={open} root={{
+    id: JSON.stringify(drawerScopes[index]), title: "Contexto sintético", description: "Isolamento de sessão",
+    content: <ScopedDrawerRead advance={() => setIndex(current => Math.min(current + 1, drawerScopes.length - 1))} />,
+  }} onClose={() => setOpen(false)} onReopen={() => setOpen(true)} />;
+}
+function DrawerDataFixture() {
+  const [open, setOpen] = useState(false);
+  const flow = new URLSearchParams(location.search).get("flow");
+  const content = flow === "academic" ? <AcademicoWorkspace embedded />
+    : flow === "exams" ? <ProfessorExamList school="fixture" yearId="year-a" editor="/professor/provas" />
+    : flow === "enrollment" ? <RematriculaBanner embedded />
+    : flow === "grade-entry" ? <ProfessorGradesWorkspace embedded requestedAnoLetivoId="year-a" requestedTurmaId="fixture-class" requestedDisciplinaId="disc" />
+    : flow === "individual-grades" ? <ProfessorStudentGrades turmaId="fixture-class" academicYearId="year-a" studentId="fixture-student" matriculaId="fixture-enrollment" subjects={[{id:"disc",nome:"Matemática"},{id:"disc-2",nome:"Português"}]} />
+    : flow === "appypay" ? <StudentAppyPayButton targetId="fixture-month" kind="monthly" studentId="fixture-student" descricao="Propina sintética" />
+    : <ProfessorFrequenciasWorkspace embedded urlTurmaId="fixture-class" urlDisciplinaId="disc" />;
+  return <FeedbackProvider>
+    <button onClick={() => setOpen(true)}>Abrir portal</button>
+    <PortalDrawerNavigator open={open} root={{ id: "fixture", title: "Portal", description: "Teste de navegação", content }}
+      onClose={() => setOpen(false)} onReopen={() => setOpen(true)} />
+  </FeedbackProvider>;
+}
+if (target && name === "student-sms-dialog") createRoot(target).render(<StudentSmsDialog school="fixture" student={{id:"00000000-0000-4000-8000-000000000402",label:"Aluno sintético"}}/>);
+else if (target && name === "connect-super-admin") createRoot(target).render(<ConnectSuperPage/>);
+else if (target && name === "connect-school") createRoot(target).render(<React.Suspense fallback={<p>A carregar...</p>}><ConnectSchoolPage params={Promise.resolve({id:"fixture"})}/></React.Suspense>);
+else if (target && name === "sms-composer") createRoot(target).render(<ManualSmsComposer school="fixture" initialStudent={new URLSearchParams(window.location.search).get("student")==="1"?{id:"00000000-0000-4000-8000-000000000402",label:"Aluno sintético com nome de teste longo"}:null}/>);
+else if (target && name === "pull-to-refresh") createRoot(target).render(<PullRefreshFixture />);
+else if (target && name === "drawer-data") createRoot(target).render(<DrawerDataFixture />);
+else if (target && name === "drawer-scope") createRoot(target).render(<DrawerScopeFixture />);
+else if (target && name === "dashboard-dialog-geometry") createRoot(target).render(<DashboardDialogFixture />);
+else if (target && name === "portal-finance-context") createRoot(target).render(<main className="klasse-portal-theme klasse-academic-mobile min-h-screen p-4"><TabFinanceiro /></main>);
+else if (target && name === "portal-absence-context") createRoot(target).render(<main className="klasse-portal-theme klasse-academic-mobile min-h-screen p-4"><TabFaltas /></main>);
+else if (target && name === "operations-academic-card") createRoot(target).render(<main className="mx-auto min-h-screen max-w-6xl p-4"><EstadoVitalBanner compact calendarHref="/escola/fixture/operacoes/calendario" estado={{escola_id:"fixture",session_id:null,ano_ativo:2026,periodo_id:null,periodo_tipo:"TRIMESTRE",periodo_numero:1,hoje_bloqueado_pedagogico:false,evento_hoje_nome:"Reunião pedagógica sintética",fase_operacional:"REGULAR"}} /></main>);
+else if (target && name === "professor-calendar-context") createRoot(target).render(<main className="klasse-portal-theme klasse-academic-mobile min-h-screen"><ProfessorCalendarioPage /></main>);
+else if (target && name === "portal-payment-sheet") createRoot(target).render(<PortalPaymentSheetFixture />);
+else if (target && name === "roster-export") createRoot(target).render(<RosterExportVisualFixture />);
 else if (target && name === "theme-switcher") createRoot(target).render(<ThemeSwitcherVisualFixture />);
 else if (target && name === "balcao-financial-refresh") createRoot(target).render(<FeedbackProvider><BalcaoFinancialRefreshFixture /></FeedbackProvider>);
 else if (target && name === "school-intelligence") { /* Mounted above with synthetic auth. */ }
@@ -390,3 +507,23 @@ else if (target && name === "balcao-perf") {
 } else if (target && name === "class-transfer") createRoot(target).render(<main style={{maxWidth:720,margin:"24px auto",padding:16}}><h1>Correção de turma · Matrícula sintética</h1><TransferForm matriculaId="00000000-0000-4000-8000-000000000021" currentTurmaId="00000000-0000-4000-8000-000000000011" anoLetivo={2026} anoLetivoId="00000000-0000-4000-8000-000000000006" onSuccess={()=>{}} /></main>);
 else if (target && Scene) createRoot(target).render(<>{Scene()}</>);
 else if (target) target.textContent = "Visual fixture not found";
+
+function PullRefreshFixture() {
+  const [dirty, setDirty] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [completed, setCompleted] = useState(0);
+  const [busy, setBusy] = useState(false);
+  return <PortalPullToRefresh data-testid="pull-fixture" className="min-h-[1600px] p-4" disabled={dirty || open} onRefresh={async () => {
+    const response = await fetch("/api/fixture/pull-refresh");
+    if (response.ok) setCompleted(n => n + 1);
+  }}>
+    <h1 data-testid="pull-target">Dados da página</h1>
+    <output data-testid="pull-completed">{completed}</output>
+    <button type="button" onClick={() => setDirty(value => !value)}>Alternar edição</button>
+    <button type="button" onClick={() => setOpen(true)}>Abrir drawer de teste</button>
+    <button type="button" onClick={() => setBusy(value => !value)}>Alternar operação</button>
+    <PortalDrawerNavigator open={open} root={{ id:"pull-drawer", title:"Drawer de teste", description:"Sem actualização", content:
+      <PortalPullToRefresh onRefresh={() => fetch("/api/fixture/forbidden")}><p data-testid="drawer-pull-target">Dados do drawer</p></PortalPullToRefresh> }}
+      onClose={() => { if (!busy) setOpen(false); }} onReopen={() => setOpen(true)} />
+  </PortalPullToRefresh>;
+}

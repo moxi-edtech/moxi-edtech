@@ -1,3 +1,6 @@
+import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
+import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -59,13 +62,9 @@ export async function GET() {
   if (!user) return noStore({ ok: false, error: "Não autenticado" }, { status: 401 });
   if (!escolaId || !professorId) return noStore({ ok: false, error: "Professor não encontrado" }, { status: 403 });
 
-  const { data: assignments } = await supabase
-    .from("turma_disciplinas_professores")
-    .select("turma_id, disciplina_id")
-    .eq("escola_id", escolaId)
-    .eq("professor_id", professorId)
-    .limit(50);
-  const allowed = new Set((assignments ?? []).map((row: any) => `${row.turma_id}:${row.disciplina_id}`));
+  const year = await resolveAcademicYearScope(supabase, { escolaId })
+  const { items: assignments } = await readTeacherAssignments(supabase, user.id, { escolaId, anoLetivoId: year.id })
+  const allowed = new Set(assignments.map(row => `${row.turma.id}:${row.disciplina.id}`));
 
   const { data, error } = await supabase
     .from("atividades_pedagogicas")
@@ -86,23 +85,17 @@ export async function POST(request: Request) {
   const parsed = ActivitySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return noStore({ ok: false, error: "Dados da actividade inválidos" }, { status: 400 });
   const input = parsed.data;
-  const { data: assignment } = await supabase
-    .from("turma_disciplinas_professores")
-    .select("id")
-    .eq("escola_id", escolaId)
-    .eq("professor_id", professorId)
-    .eq("turma_id", input.turma_id)
-    .eq("disciplina_id", input.disciplina_id)
-    .maybeSingle();
+  const assignment = await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id, turmaId: input.turma_id,
+    disciplinaId: input.disciplina_id, anoLetivoId: input.ano_letivo_id ?? undefined, requireActiveYear: true });
   if (!assignment) return noStore({ ok: false, error: "Não lecciona esta disciplina nesta turma" }, { status: 403 });
 
   if (input.plano_aula_id) {
-    const { data: plan } = await supabase.from("planos_aula").select("id").eq("id", input.plano_aula_id).eq("escola_id", escolaId).eq("professor_id", professorId).eq("turma_disciplina_id", assignment.id).maybeSingle();
+    const { data: plan } = await supabase.from("planos_aula").select("id").eq("id", input.plano_aula_id).eq("escola_id", escolaId).eq("professor_id", professorId).eq("turma_disciplina_id", assignment.turmaDisciplinaId).maybeSingle();
     if (!plan) return noStore({ ok: false, error: "O plano de aula não pertence a esta turma/disciplina" }, { status: 400 });
   }
   if (input.aula_id) {
     const { data: aula } = await supabase.from("aulas").select("id, turma_disciplina_id, professor_id").eq("id", input.aula_id).eq("escola_id", escolaId).maybeSingle();
-    if (!aula || aula.turma_disciplina_id !== assignment.id || aula.professor_id !== professorId) return noStore({ ok: false, error: "A aula não pertence ao professor nesta turma/disciplina" }, { status: 400 });
+    if (!aula || aula.turma_disciplina_id !== assignment.turmaDisciplinaId || aula.professor_id !== professorId) return noStore({ ok: false, error: "A aula não pertence ao professor nesta turma/disciplina" }, { status: 400 });
   }
 
   if (input.source_material_ids.length > 0) {

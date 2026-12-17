@@ -1,0 +1,46 @@
+name: Pedagogical grade period writer
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pedagogical_grade_entry.sql'
+      - 'supabase/ops/candidates/pedagogical_individual_grade_entry_v1.sql'
+      - 'supabase/ops/tests/pedagogical_grade_period_*.sql'
+      - 'supabase/ops/tests/run_pedagogical_grade_period.sh'
+      - 'supabase/ops/tests/bootstrap_notas_writer_minimal.sql'
+      - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
+      - '.github/workflows/pedagogical-grade-period.yml'
+      - 'supabase/ops/candidates/academic_reopening_effective_scope_v1.sql'
+      - 'supabase/ops/tests/academic_*.sql'
+      - 'supabase/ops/candidates/academic_preferences_model_identity_v1.sql'
+      - 'supabase/ops/candidates/academic_regulated_model_guard_v1.sql'
+      - 'supabase/ops/candidates/academic_official_calendar_model_v1.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  period-writer-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: pedagogical_period_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGURL: postgresql://127.0.0.1:5432/pedagogical_period_fixture
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise actual candidate functions on disposable PG17 (no replay)
+        run: bash supabase/ops/tests/run_pedagogical_grade_period.sh
+      - name: Validate effective reopening against exact installed predecessor
+        run: |
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_reopening_effective_scope_assert.sql -f supabase/ops/tests/academic_reopening_real_write.sql -f supabase/ops/tests/academic_preferences_model_identity_assert.sql -f supabase/ops/tests/academic_official_calendar_model_assert.sql

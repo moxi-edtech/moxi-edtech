@@ -1,6 +1,5 @@
 'use client'
 
-import { track } from '@vercel/analytics'
 import { motion, Variants } from 'framer-motion'
 import { LaptopPreview } from './LaptopPreview'
 
@@ -68,7 +67,6 @@ export function HeroSection({ titleLines, eyebrow, subtitle, primaryCta, note }:
                 className="btn-p"
                 target="_blank"
                 rel="noreferrer"
-                onClick={() => track('conversion_click', { section: 'hero', label: primaryCta.label })}
               >
                 {primaryCta.label}
               </a>

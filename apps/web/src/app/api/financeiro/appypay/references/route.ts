@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { AppyPayClient, configForSchool, PaymentError, publicReference, sameAmount, type Reference } from '@/lib/server/payments/providers/appypay/core';
-import { issueReference } from '@/lib/server/payments/providers/appypay/service';
+import { issueReference, monthlyCollectionBlocked } from '@/lib/server/payments/providers/appypay/service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -37,18 +37,19 @@ export async function GET(request: Request) {
     const id = new URL(request.url).searchParams.get('obligationId');
     if (!id || !uuid.test(id)) throw new PaymentError(400, 'Mensalidade inválida');
     const [{ data: obligation, error }, { data, error: refError }] = await Promise.all([
-      supabase.from('mensalidades').select('valor,valor_previsto,valor_pago_total,status').eq('id', id).eq('escola_id', escolaId).maybeSingle(),
+      supabase.from('mensalidades').select('aluno_id,valor,valor_previsto,valor_pago_total,status').eq('id', id).eq('escola_id', escolaId).maybeSingle(),
       supabase.from('payment_references' as never).select('*').eq('school_id', escolaId).eq('obligation_id', id)
         .in('status', ['pending', 'active', 'paid']).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
     ]);
     if (error || refError) throw new PaymentError(503, 'Consulta indisponível');
     if (!obligation) throw new PaymentError(404, 'Mensalidade não encontrada');
     const amount = Math.round((Number(obligation.valor_previsto ?? obligation.valor) - Number(obligation.valor_pago_total ?? 0)) * 100) / 100;
+    const held = await monthlyCollectionBlocked(supabase, escolaId, String(obligation.aluno_id), id);
     const existing = data as Reference | null;
-    const reference = existing?.provider_id === provider.id && (existing.status === 'paid' || sameAmount(existing.amount, amount)) ? publicReference(existing) : null;
-    const canIssue = Number.isFinite(amount) && amount > 0 && !['pago', 'isento', 'cancelado'].includes(String(obligation.status)) && !existing;
+    const reference = existing?.provider_id === provider.id && (!held || existing.status === 'paid') && (existing.status === 'paid' || sameAmount(existing.amount, amount)) ? publicReference(existing) : null;
+    const canIssue = !held && Number.isFinite(amount) && amount > 0 && !['pago', 'isento', 'cancelado'].includes(String(obligation.status)) && !existing;
     return NextResponse.json({ ok: true, amount, currency: 'AOA', environment: config.environment, reference, canIssue,
-      message: existing && !reference ? 'Existe uma referência que precisa de revisão pela tesouraria.' : null }, { headers });
+      message: held ? 'Mensalidade temporariamente indisponível para pagamento.' : existing && !reference ? 'Existe uma referência que precisa de revisão pela tesouraria.' : null }, { headers });
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {

@@ -1,4 +1,7 @@
+import { formatDocumentoIdentificacao } from "@/lib/aluno/documento-identificacao";
 import { kf2Range } from "@/lib/db/kf2";
+import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
+import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status";
 import {
   alunoListFiltersSchema,
   type AlunoListFilters,
@@ -7,11 +10,16 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type ListOptions = {
+  /** Select only academic fields before any mixed RPC or enrichment. */
+  academicOnly?: boolean;
   includeFinanceiro?: boolean;
   includeResumo?: boolean;
+  includeDocumento?: boolean;
   academicYearId?: string;
   /** Pré-seleção opcional para reduzir enriquecimento por lote em exportações filtradas. */
   matchingAlunoIds?: ReadonlySet<string>;
+  /** Export scans one raw RPC batch at a time. */
+  scanSingleBatch?: boolean;
 };
 
 type ListPage = {
@@ -69,6 +77,7 @@ export function parseAlunoListFilters(url: URL): AlunoListFilters {
     classeId: url.searchParams.get("classe_id") || undefined,
     turno: url.searchParams.get("turno") || undefined,
     bolsa: url.searchParams.get("bolsa") || undefined,
+    documento: url.searchParams.get("documento") || undefined,
     limit: url.searchParams.get("limit") || url.searchParams.get("pageSize") || undefined,
     page: url.searchParams.get("page") || undefined,
     offset: url.searchParams.get("offset") || undefined,
@@ -102,29 +111,23 @@ export async function listAlunos(
   filters: AlunoListFilters,
   options: ListOptions = {}
 ): Promise<ListResult> {
+  if (options.academicOnly) return listAcademicAlunos(supabase, escolaId, filters, options.academicYearId);
   const hasCursor = Boolean(filters.cursorCreatedAt && filters.cursorId);
   const { limit, from } = kf2Range(filters.limit, hasCursor ? 0 : filters.offset ?? (filters.page ? (filters.page - 1) * (filters.limit || 20) : undefined));
   const status = mapStatusForRpc(filters.status);
-  let targetAno = Number.isFinite(filters.ano) ? filters.ano : undefined;
+  const scope = await resolveAcademicYearScope(supabase, {
+    escolaId, requestedAcademicYearId: options.academicYearId, requestedYear: filters.ano,
+  });
+  if (filters.ano !== undefined && filters.ano !== scope.ano) {
+    throw new InvalidAlunoFiltersError("Ano e sessão académica não correspondem.");
+  }
+  options = { ...options, academicYearId: scope.id };
+  const targetAno = scope.ano;
   const pageLimit = Math.min(limit, 50);
   const includeResumo = options.includeResumo || Boolean(filters.includeResumo) || Boolean(filters.turmaId);
   const includeFinanceiro = Boolean(
-    options.includeFinanceiro || filters.situacaoFinanceira || filters.statusMatricula || filters.turmaId || filters.classeId || filters.turno || filters.bolsa
+    options.includeFinanceiro || includeResumo || filters.situacaoFinanceira || filters.statusMatricula || filters.turmaId || filters.classeId || filters.turno || filters.bolsa
   );
-
-  if (!targetAno) {
-    const { data: anoRow } = await supabase
-      .from("anos_letivos")
-      .select("ano")
-      .eq("escola_id", escolaId)
-      .eq("ativo", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (anoRow?.ano) {
-      targetAno = Number(anoRow.ano);
-    }
-  }
 
   if (filters.turmaId) {
     // A rota de gestão de alunos não recebe academicYearId. Nunca comparar
@@ -156,7 +159,8 @@ export async function listAlunos(
   let offset = hasCursor ? 0 : from;
   let exhausted = false;
 
-  const needsPostFilter = Boolean(filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
+  const includeDocumento = Boolean(options.includeDocumento || filters.documento);
+  const needsPostFilter = Boolean((includeFinanceiro && status === "ativo") || filters.documento || filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
 
   while (items.length < pageLimit) {
     const { data, error } = await supabase.rpc("secretaria_list_alunos_kf2", {
@@ -201,20 +205,31 @@ export async function listAlunos(
           options.matchingAlunoIds!.has(row.aluno_id ?? row.id))
       : mapped;
     let enriched: AlunoListItem[] = scoped;
-    const alunoIds = scoped
+    const biPorRegisto = includeDocumento
+      ? new Map<string, string | null>((data ?? []).map((row: any) => [row.id, row.bi_numero ?? null]))
+      : null;
+    if (includeDocumento) {
+      enriched = enriched.map(row => row.origem === "aluno" ? row : {
+        ...row,
+        documento_identificacao: formatDocumentoIdentificacao({ bi_numero: biPorRegisto?.get(row.id) }),
+      });
+    }
+    let alunoIds = scoped
       .filter((row) => row.origem === "aluno")
       .map((row) => row.aluno_id ?? row.id)
       .filter(Boolean) as string[];
 
     if (alunoIds.length > 0) {
-      const { data: alunosDetails } = await supabase
+      const { data: alunosDetails, error: alunosDetailsError } = await supabase
         .from("alunos")
         .select(
-          "id, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, telefone_responsavel"
+          "id, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, telefone_responsavel" +
+          (includeDocumento ? ", tipo_documento, numero_documento, bi_numero" : "")
         )
         .in("id", alunoIds)
         .eq("escola_id", escolaId);
 
+      if (includeDocumento && alunosDetailsError) throw alunosDetailsError;
       const responsavelMap = new Map(
         (alunosDetails ?? []).map((row: any) => [row.id, row])
       );
@@ -226,6 +241,13 @@ export async function listAlunos(
         if (!detail) return row;
         return {
           ...row,
+          ...(includeDocumento ? {
+            documento_identificacao: formatDocumentoIdentificacao({
+              tipo_documento: detail.tipo_documento,
+              numero_documento: detail.numero_documento,
+              bi_numero: detail.bi_numero?.trim() || biPorRegisto?.get(row.id),
+            }),
+          } : {}),
           responsavel:
             row.responsavel ??
             detail.responsavel ??
@@ -242,10 +264,17 @@ export async function listAlunos(
       });
     }
 
+    if (filters.documento === "sem") {
+      // Ausência de leitura não equivale a ausência de documento.
+      enriched = enriched.filter(row => row.documento_identificacao === null);
+      alunoIds = enriched.filter(row => row.origem === "aluno").map(row => row.aluno_id ?? row.id);
+    }
+
     if (includeResumo && alunoIds.length > 0) {
       const { data: resumoRows } = await supabase
         .from("vw_secretaria_alunos_resumo")
-        .select("aluno_id, turma_nome, total_em_atraso")
+        .select("aluno_id, total_em_atraso")
+        .eq("escola_id", escolaId)
         .in("aluno_id", alunoIds);
 
       const resumoByAluno = new Map(
@@ -258,7 +287,6 @@ export async function listAlunos(
         const resumo = resumoByAluno.get(alunoId);
         return {
           ...row,
-          turma_nome: resumo?.turma_nome ?? null,
           total_em_atraso: Number(resumo?.total_em_atraso ?? 0),
         };
       });
@@ -272,14 +300,14 @@ export async function listAlunos(
         )
         .eq("escola_id", escolaId)
         .in("aluno_id", alunoIds)
-        .in("status", ["ativo", "ativa"])
+        .eq("ativo", true)
+        .in("status", ACTIVE_MATRICULA_STATUSES)
         .order("updated_at", { ascending: false, nullsFirst: false })
         .order("created_at", { ascending: false, nullsFirst: false });
       if (options.academicYearId) {
         matriculasQuery = matriculasQuery.eq("session_id", options.academicYearId);
-      } else if (targetAno) {
-        matriculasQuery = matriculasQuery.eq("ano_letivo", targetAno);
       }
+      matriculasQuery = matriculasQuery.eq("ano_letivo", targetAno);
       const { data: matriculas, error: matriculasError } = await matriculasQuery;
       if (matriculasError) throw matriculasError;
 
@@ -309,6 +337,8 @@ export async function listAlunos(
           .from("turmas")
           .select("id, nome, turma_codigo, ano_letivo, classe_id, turno, classes ( nome ), cursos ( nome )")
           .eq("escola_id", escolaId)
+          .eq("session_id", scope.id)
+          .eq("ano_letivo", targetAno)
           .in("id", turmaIds);
 
         if (turmasError) throw turmasError;
@@ -347,6 +377,7 @@ export async function listAlunos(
       (matriculas as MatriculaResumo[] | null)?.forEach((row) => {
         if (!row?.aluno_id || matriculaMap.has(row.aluno_id)) return;
         const turma = row.turma_id ? turmaMap.get(row.turma_id) : null;
+        if (!turma) return;
         matriculaMap.set(row.aluno_id, {
           status: row.status ?? null,
           turma_id: row.turma_id ?? null,
@@ -436,7 +467,7 @@ export async function listAlunos(
 
         return {
           ...row,
-          turma_nome: matricula?.turma_nome ?? row.turma_nome ?? null,
+          turma_nome: matricula?.turma_nome ?? null,
           turma_id: matricula?.turma_id ?? null,
           turma_codigo: matricula?.turma_codigo ?? null,
           turma_ano: matricula?.turma_ano ?? null,
@@ -452,6 +483,10 @@ export async function listAlunos(
           status_matricula: statusMatricula,
         };
       });
+    }
+
+    if (includeFinanceiro && status === "ativo") {
+      enriched = enriched.filter(row => row.origem === "aluno" && row.status_matricula === "matriculado" && Boolean(row.turma_id));
     }
 
     if (filters.turmaId) {
@@ -478,6 +513,12 @@ export async function listAlunos(
 
     if (filters.statusMatricula) {
       enriched = enriched.filter((row) => row.status_matricula === filters.statusMatricula);
+    }
+
+    if (options.scanSingleBatch) {
+      items = enriched;
+      exhausted = mapped.length < pageLimit;
+      break;
     }
 
     // Cursor deve apontar para o último item efetivamente devolvido, caso
@@ -548,20 +589,20 @@ export async function preselectExportAlunoIds(
 ): Promise<ReadonlySet<string> | null> {
   if (!filters.turmaId && !filters.classeId && !filters.turno && !filters.bolsa) return null;
 
-  let targetAno = filters.ano;
-  if (!targetAno) {
-    let anoQuery = supabase
-      .from("anos_letivos")
-      .select("ano")
-      .eq("escola_id", escolaId);
-    if (options.academicYearId) anoQuery = anoQuery.eq("id", options.academicYearId);
-    else anoQuery = anoQuery.eq("ativo", true);
-    const { data: ano, error } = await anoQuery
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) throw error;
-    if (!ano) return new Set();
-    targetAno = Number(ano.ano);
+  let scope;
+  try {
+    scope = await resolveAcademicYearScope(supabase, {
+      escolaId, requestedAcademicYearId: options.academicYearId, requestedYear: filters.ano,
+    });
+  } catch (error) {
+    if (error instanceof AcademicYearContextError && error.code === "ACADEMIC_YEAR_NOT_FOUND") return new Set();
+    throw error;
   }
+  if (filters.ano !== undefined && filters.ano !== scope.ano) {
+    throw new InvalidAlunoFiltersError("Ano e sessão académica não correspondem.");
+  }
+  const targetAno = scope.ano;
+  options = { ...options, academicYearId: scope.id };
 
   // A base pode ter turnos históricos "M"/"T"/"N" ou nomes por extenso.
   let turmaIds: string[] | null = filters.turmaId ? [filters.turmaId] : null;
@@ -598,7 +639,8 @@ export async function preselectExportAlunoIds(
     for (let offset = 0; offset < 10000; offset += 500) {
       let query = supabase.from("matriculas").select("aluno_id")
         .eq("escola_id", escolaId).eq("ano_letivo", targetAno)
-        .in("status", ["ativo", "ativa"])
+        .eq("ativo", true)
+        .in("status", ACTIVE_MATRICULA_STATUSES)
         .order("aluno_id", { ascending: true }).range(offset, offset + 499);
       if (options.academicYearId) query = query.eq("session_id", options.academicYearId);
       if (chunk !== null) query = chunk.length === 1
@@ -618,12 +660,54 @@ export async function preselectExportAlunoIds(
   return matching;
 }
 
+/** Canonical SQL reader owns scope, projection, filters, collation and pagination.
+ * Never fall back to raw student rows when the privacy boundary is unavailable. */
+async function listAcademicAlunos(supabase: SupabaseClient, escolaId: string, filters: AlunoListFilters, yearId?: string): Promise<ListResult> {
+  if (filters.situacaoFinanceira || filters.bolsa || filters.documento) {
+    throw new InvalidAlunoFiltersError("Filtro não disponível na consulta académica.");
+  }
+  const parsedFilters = alunoListFiltersSchema.safeParse(filters);
+  if (!parsedFilters.success || Boolean(filters.cursorCreatedAt) !== Boolean(filters.cursorId) ||
+      (filters.cursorCreatedAt && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(filters.cursorCreatedAt) || Number.isNaN(Date.parse(filters.cursorCreatedAt)))) ||
+      (filters.orderBy && filters.cursorId) || (filters.q && filters.q.length > 120)) {
+    throw new InvalidAlunoFiltersError("Paginação ou pesquisa inválida.");
+  }
+  const limit = Math.min(filters.limit ?? 20, 50);
+  const offset = filters.cursorId ? 0 : filters.offset ?? ((filters.page ?? 1) - 1) * limit;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000) throw new InvalidAlunoFiltersError("Página inválida.");
+  const { readPedagogicalBackendContract, BackendContractUnavailableError } = await import("@/lib/institutional-access/backend-contract.server");
+  const auth = await supabase.auth.getUser();
+  if (auth.error || !auth.data.user) throw new BackendContractUnavailableError();
+  const backend = await readPedagogicalBackendContract(supabase, escolaId, auth.data.user.id);
+  if (!backend.students) throw new BackendContractUnavailableError();
+  const response = await supabase.rpc("klasse_pedagogical_students_page_v1", {
+    p_school: escolaId, p_year: yearId ?? null, p_filters: { ...parsedFilters.data, limit, offset },
+  });
+  if (response.error) throw new BackendContractUnavailableError();
+  const { academicStudentPageSchema } = await import("@/lib/aluno/academic-list-contract");
+  const parsed = academicStudentPageSchema.safeParse(response.data);
+  if (!parsed.success || parsed.data.page.limit !== limit || parsed.data.page.offset !== offset) {
+    throw new BackendContractUnavailableError();
+  }
+  return parsed.data;
+}
+
 export async function listAllAlunos(
   supabase: SupabaseClient,
   escolaId: string,
   filters: AlunoListFilters,
   options: ListOptions = {}
 ): Promise<AlunoListItem[]> {
+  if (options.academicOnly) {
+    const all: AlunoListItem[] = [];
+    for (let offset = 0; offset <= 10000; offset += 50) {
+      const page = await listAlunos(supabase, escolaId, { ...filters, limit: 50, offset, page: undefined, cursorId: undefined, cursorCreatedAt: undefined }, options);
+      all.push(...page.items);
+      if (all.length > 10000) throw new InvalidAlunoFiltersError("Refine os filtros para exportar até 10000 alunos.");
+      if (!page.page.hasMore) return all;
+    }
+    throw new InvalidAlunoFiltersError("A exportação excede o limite seguro.");
+  }
   let cursorCreatedAt: string | undefined;
   let cursorId: string | undefined;
   const all: AlunoListItem[] = [];
@@ -637,23 +721,29 @@ export async function listAllAlunos(
       escolaId,
       {
         ...filters,
+        limit: 50,
         cursorCreatedAt,
         cursorId,
         page: undefined,
         offset: undefined,
       },
-      { ...options, matchingAlunoIds: matchingAlunoIds ?? undefined }
+      { ...options, matchingAlunoIds: matchingAlunoIds ?? undefined, scanSingleBatch: true }
     );
 
     all.push(...items);
 
-    if (!page.hasMore || !page.nextCursor) break;
+    if (all.length > 10000) throw new Error("A exportação excede o limite seguro de registos; refine os filtros.");
+    if (!page.hasMore) break;
+    if (!page.nextCursor?.created_at || !page.nextCursor.id ||
+        (cursorCreatedAt === page.nextCursor.created_at && cursorId === page.nextCursor.id)) {
+      throw new Error("Não foi possível avançar a paginação da exportação.");
+    }
 
     cursorCreatedAt = page.nextCursor.created_at;
     cursorId = page.nextCursor.id;
 
     iterations += 1;
-    if (iterations > 220 || all.length >= 10000) {
+    if (iterations > 220) {
       throw new Error("A exportação excede o limite seguro de registos; refine os filtros.");
     }
   }

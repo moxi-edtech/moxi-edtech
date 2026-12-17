@@ -33,7 +33,16 @@ test("rotas usam utilizador autenticado, escola, turma, ano, professor e status 
   assert.match(request, /supabase\.auth\.getUser\(\)/);
   assert.match(request, /resolveEscolaIdForUser/);
   assert.match(request, /\.eq\("ano_letivo_id", parsed\.data\.ano_letivo_id\)/);
-  assert.match(request, /\.eq\("professor_id", professor\.id\)/);
+  const context = readFileSync(resolve(repoRoot, "apps/web/src/lib/professor/resolveProfessorAcademicContext.ts"), "utf8");
+  const reader = readFileSync(resolve(repoRoot, "apps/web/src/lib/professor/read-teacher-assignments.ts"), "utf8");
+  const selector = readFileSync(resolve(repoRoot, "apps/web/src/lib/professor/select-canonical-assignments.ts"), "utf8");
+  assert.match(request, /resolveProfessorAcademicContext\(\{ supabase, escolaId, userId: user\.id,\s*turmaId: parsed\.data\.turma_id, turmaDisciplinaId: td\.id, anoLetivoId: parsed\.data\.ano_letivo_id/);
+  assert.match(request, /if \(!assignment\)[^\n]+status: 403/);
+  assert.doesNotMatch(request, /turma_disciplinas_professores/);
+  assert.match(context, /readTeacherAssignments\(supabase, userId,/);
+  assert.match(context, /item\.turma_disciplina_id === turmaDisciplinaId/);
+  assert.match(reader, /\.eq\('escola_id', escolaId\)\.eq\('professor_id', professorId\)/);
+  assert.match(selector, /if \(link\.professor_id !== scope\.professorId\) continue/);
   assert.match(decision, /requireRoleInSchool/);
   assert.match(decision, /\.eq\("status", parsed\.data\.status === "EXPIRADO"/);
   assert.match(migration, /DROP POLICY IF EXISTS tenant_all_access/);

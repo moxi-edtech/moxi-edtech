@@ -33,6 +33,10 @@ import {
 import { DocumentUpload } from '@/app/(publico)/admissoes/[escolaSlug]/DocumentUpload'
 import { AdmissionCalendarResolution, type AdmissionCalendarIssue } from './AdmissionCalendarResolution'
 import { AdmissionReceiptRecovery } from './AdmissionReceiptRecovery'
+import { readStudentRecord, studentRecordPatch, type StudentRecordForm } from '@/lib/student-records/contract'
+import { StudentRecordFields } from '@/components/secretaria/StudentRecordFields'
+import { readIntakeContext, intakeContextChanges, intakeContextSchema, type IntakeContextForm } from '@/lib/student-records/intake-context'
+import { IntakeContextFields } from '@/components/secretaria/IntakeContextFields'
 type Props = {
   isOpen: boolean
   onClose: () => void
@@ -53,6 +57,8 @@ type CandidaturaDetail = {
   ano_letivo: number | null
   status: string
   dados_candidato: {
+    campos_extras?: unknown
+    intake_context_v1?: unknown
     tipo_documento?: string
     numero_documento?: string
     bi_numero?: string
@@ -129,12 +135,17 @@ export function AdmissaoConversionSheet({
   elevated = false,
 }: Props) {
   const { success, error: toastError } = useToast()
-  const { turmas, loading: loadingTurmas } = useTurmas(escolaId)
 
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const idempotencyKeyRef = useRef<string | null>(null)
   const [detail, setDetail] = useState<CandidaturaDetail | null>(null)
+  const { turmas, loading: loadingTurmas, error: turmasError } = useTurmas(
+    isOpen && detail?.id === candidaturaId ? escolaId : null,
+    detail?.ano_letivo,
+    detail?.curso_id,
+    detail?.classe_id,
+  )
   
   // Form State
   const [studentData, setStudentData] = useState({
@@ -153,6 +164,10 @@ export function AdmissaoConversionSheet({
     email: '',
     relacao: ''
   })
+  const [studentRecord, setStudentRecord] = useState<StudentRecordForm>(readStudentRecord(null))
+  const [initialRecord, setInitialRecord] = useState<StudentRecordForm>(readStudentRecord(null))
+  const [intakeContext, setIntakeContext] = useState<IntakeContextForm>(readIntakeContext(null))
+  const [initialContext, setInitialContext] = useState<IntakeContextForm>(readIntakeContext(null))
   const [documentos, setDocumentos] = useState<Record<string, string>>({})
 
   const [academic, setAcademic] = useState({
@@ -258,6 +273,12 @@ export function AdmissaoConversionSheet({
           })
           
           setDocumentos(item.dados_candidato?.documentos || {})
+          const record = readStudentRecord(item.dados_candidato?.campos_extras)
+          setStudentRecord(record)
+          setInitialRecord(record)
+          const context = readIntakeContext(item.dados_candidato?.intake_context_v1)
+          setIntakeContext(context)
+          setInitialContext(context)
 
           setAcademic({
             cursoId: item.curso_id || '',
@@ -340,6 +361,8 @@ export function AdmissaoConversionSheet({
           classe_id: academic.classeId,
           turma_preferencial_id: academic.turmaId,
           documentos: documentos,
+          student_record_patch: studentRecordPatch(studentRecord, initialRecord),
+          intake_context_patch: intakeContextSchema.parse(intakeContextChanges(intakeContext, initialContext)),
           ano_letivo: detail?.ano_letivo
         })
       })
@@ -401,6 +424,8 @@ export function AdmissaoConversionSheet({
           classe_id: academic.classeId,
           turma_preferencial_id: academic.turmaId,
           documentos: documentos,
+          student_record_patch: studentRecordPatch(studentRecord, initialRecord),
+          intake_context_patch: intakeContextSchema.parse(intakeContextChanges(intakeContext, initialContext)),
           ano_letivo: detail?.ano_letivo
         })
       })
@@ -638,11 +663,12 @@ export function AdmissaoConversionSheet({
           </div>
           <SheetTitle className="text-2xl font-bold text-foreground">Efetivar Matrícula</SheetTitle>
           <SheetDescription className="text-muted-foreground">
-            Conclua o processo acadêmico e financeiro para este candidato sem sair do Balcão.
+            {detail?.ano_letivo ? `Ano lectivo do pedido: ${detail.ano_letivo}/${detail.ano_letivo + 1}` : "Escolha a turma para concluir a matrícula."}
           </SheetDescription>
         </SheetHeader>
 
         <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto bg-muted/30 p-4 sm:p-6">
+          {turmasError && <p role="alert" className="text-sm text-foreground">Não foi possível carregar as turmas deste ano lectivo.</p>}
           {calendarIssue && (
             <AdmissionCalendarResolution
               escolaId={escolaId}
@@ -893,6 +919,15 @@ export function AdmissaoConversionSheet({
                   </div>
                 </div>
               </section>
+
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <h3 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h3>
+                <StudentRecordFields value={studentRecord} disabled={submitting}
+                  onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
+              </section>
+
+              <IntakeContextFields value={intakeContext} disabled={submitting}
+                onChange={(key, value) => setIntakeContext(prev => ({ ...prev, [key]: value }))} />
 
               {/* Seção 2: Dados do Responsável */}
               <section className="space-y-4">

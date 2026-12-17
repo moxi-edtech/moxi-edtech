@@ -1,21 +1,32 @@
 "use client";
+import Link from "next/link";
+import { useProfessorDirection } from "@/components/professor/layout/ProfessorDirectionContext";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
+
 
 import AssignmentsBanner from "@/components/professor/AssignmentsBanner";
 import { ProfessorAgendaSkeleton, ProfessorSkeletonBone, ProfessorTurmasSkeleton } from "@/components/professor/ProfessorLoadingSkeletons";
 import ProfessorReopeningRequests from "@/components/professor/ProfessorReopeningRequests";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { PortalDrawerNavigator, PortalDrawerPushButton, type PortalDrawerFrame } from "@/components/portal/ui/PortalDrawerNavigator";
+import { ProfessorTurmaWorkspace, type ProfessorAssignment } from "@/components/professor/ProfessorTurmaWorkspace";
+import { ProfessorFrequenciasWorkspace as AttendanceWorkspace } from "@/components/professor/ProfessorFrequenciasWorkspace";
+import { ProfessorPlanosWorkspace as PlansWorkspace } from "@/components/professor/ProfessorPlanosWorkspace";
+import { ProfessorMateriaisWorkspace as MaterialsWorkspace } from "@/components/professor/ProfessorMateriaisWorkspace";
+import { ProfessorCalendarWorkspace as CalendarWorkspace } from "@/components/professor/ProfessorCalendarWorkspace";
+import { ProfessorGradesWorkspace as GradesWorkspace } from "@/components/professor/ProfessorGradesWorkspace";
+import { ProfessorExamList as ExamList } from "@/components/professor/ProfessorExamList";
+import { PortalWelcomeCard } from "@/components/portal/ui/PortalWelcomeCard";
+import { PortalSection } from "@/components/portal/ui/PortalSection";
+import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { formatTurmaDisplayName } from "@/utils/formatters";
-import { BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Pencil, RefreshCw, School, UsersRound } from "lucide-react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Pencil, RefreshCw, UsersRound } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
-type AtribItem = {
-  turma: { id: string; nome: string | null };
-  disciplina: { id: string | null; nome: string | null };
-};
+type AtribItem = ProfessorAssignment;
 
 type AgendaItem = {
   id?: string | null;
@@ -86,7 +97,14 @@ const dayLabel = (day: number) => {
   }
 };
 
+type OperationKind = "exams" | "attendance" | "plans" | "materials" | "grades" | "calendar" | "assessments" | "periods";
+
 export default function Page() {
+  const { state: direction, reload: reloadDirection } = useProfessorDirection();
+  const [historical, setHistorical] = useState(false);
+  const [loadedLessonScope, setLoadedLessonScope] = useState<string | null>(null);
+  const [lessonYearId, setLessonYearId] = useState<string | null>(null);
+  const lessonWriteLock = useRef(false);
   const [atribs, setAtribs] = useState<AtribItem[]>([]);
   const [academicYearLabel, setAcademicYearLabel] = useState<string | null>(null);
   const [agenda, setAgenda] = useState<AgendaItem[]>([]);
@@ -99,12 +117,16 @@ export default function Page() {
   const [finalizeSummary, setFinalizeSummary] = useState("");
   const [finalizing, setFinalizing] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [operation, setOperation] = useState<{ scope: string; frame: PortalDrawerFrame } | null>(null);
   const [expandedTurmaId, setExpandedTurmaId] = useState<string | null>(null);
+  const [selectedLessonKey, setSelectedLessonKey] = useState<string | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
   const pollingInFlight = useRef(false);
   const pollingFailures = useRef(0);
   const { success, error: toastError } = useToast();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const requestedAcademicYearId = searchParams?.get("ano_letivo_id") ?? "";
   const { escolaId, escolaSlug } = useEscolaId();
   const escolaParam = getEscolaParamFromPath(pathname) ?? escolaSlug ?? escolaId;
   const professorHref = (path: string) => buildPortalHref(escolaParam, path);
@@ -121,27 +143,35 @@ export default function Page() {
     const load = async () => {
       try {
         setLoading(true);
+        setLoadedLessonScope(null);
+        setLessonYearId(null);
         setLoadError(null);
         setPendenciasResumo(null);
         const todayIso = getSchoolNow().date;
-        const [atribsRes, agendaRes, aulasRes, pendRes, overviewRes] = await Promise.all([
-          fetch("/api/professor/atribuicoes", { cache: "no-store" }),
-          fetch("/api/professor/agenda", { cache: "no-store" }),
+        const scopeQuery = new URLSearchParams({ include_assignments: "1" });
+        if (requestedAcademicYearId) scopeQuery.set("ano_letivo_id", requestedAcademicYearId);
+        if (escolaParam) scopeQuery.set("escola_id", escolaParam);
+        const [agendaRes, aulasRes, pendRes, overviewRes] = await Promise.all([
+          fetch("/api/professor/agenda?" + scopeQuery.toString(), { cache: "no-store" }),
           fetch(`/api/professor/aulas?from=${todayIso}`, { cache: "no-store" }),
           fetch("/api/professor/dashboard/pendencias", { cache: "no-store" }),
           fetch("/api/professor/dashboard/overview", { cache: "no-store" }),
         ]);
-        if (![atribsRes, agendaRes, aulasRes].every((response) => response.ok)) throw new Error("Não foi possível consultar as turmas e aulas.");
-        const atribsJson = await atribsRes.json().catch(() => null);
+        if (![agendaRes, aulasRes].every((response) => response.ok)) throw new Error("Não foi possível consultar as turmas e aulas.");
         const agendaJson = await agendaRes.json().catch(() => null);
         const aulasJson = await aulasRes.json().catch(() => null);
         const pendJson = await pendRes.json().catch(() => null);
         const overviewJson = await overviewRes.json().catch(() => null);
-        if (!atribsJson?.ok || !agendaJson?.ok || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
+        if (!agendaJson?.ok || !Array.isArray(agendaJson.assignments) || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
         if (!cancelled) {
-          setAtribs((atribsJson?.items || []) as AtribItem[]);
-          setAcademicYearLabel(typeof atribsJson?.context?.anoLetivoLabel === "string" ? atribsJson.context.anoLetivoLabel : null);
-          const actualLessons = (aulasJson?.items || []) as AgendaItem[];
+          const context = agendaJson.context;
+          const current = context?.mode === "CURRENT" && context.status === "ACTIVE" && !context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS") && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
+          setHistorical(context?.mode === "HISTORICAL_READ");
+          setLoadedLessonScope(current ? JSON.stringify([escolaParam ?? "", requestedAcademicYearId]) : null);
+          setLessonYearId(current ? context.anoLetivoId : null);
+          setAtribs((agendaJson.assignments || []) as AtribItem[]);
+          setAcademicYearLabel(typeof agendaJson?.context?.anoLetivoLabel === "string" ? agendaJson.context.anoLetivoLabel : null);
+          const actualLessons = (current ? (aulasJson?.items || []) : []) as AgendaItem[];
           const actualByKey = new Map(actualLessons.map((lesson) => [`${lesson.turma_id}:${lesson.disciplina_id}:${lesson.slot_id ?? lesson.inicio}`, lesson]));
           setAgenda(((agendaJson?.items || []) as AgendaItem[]).map((item) => {
             const actual = actualByKey.get(`${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`);
@@ -174,9 +204,10 @@ export default function Page() {
     return () => {
       cancelled = true;
     };
-  }, [retryVersion]);
+  }, [retryVersion, requestedAcademicYearId, escolaParam]);
 
   useEffect(() => {
+    if (loading || historical || !lessonYearId || loadedLessonScope !== JSON.stringify([escolaParam ?? "", requestedAcademicYearId])) return;
     let disposed = false;
     const poll = async () => {
       if (disposed || document.hidden || pollingInFlight.current || loadError) return;
@@ -215,17 +246,19 @@ export default function Page() {
       if (timeout !== undefined) clearTimeout(timeout);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadError]);
+  }, [loadError, historical, escolaParam, requestedAcademicYearId, loadedLessonScope, lessonYearId, loading]);
 
-  const loadAgain = () => setRetryVersion((current) => current + 1);
+  const loadAgain = () => { setLoading(true); setRetryVersion((current) => current + 1); };
 
+  const lessonWritable = !historical && !loading && !loadError && Boolean(lessonYearId) && loadedLessonScope === JSON.stringify([escolaParam ?? "", requestedAcademicYearId]);
   const startLesson = async (item: AgendaItem) => {
-    if (!item.turma_id || !item.disciplina_id) return;
+    if (!lessonWritable || lessonWriteLock.current || !item.turma_id || !item.disciplina_id) return;
+    lessonWriteLock.current = true;
     const key = `${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`;
     setStartingKey(key);
     try {
       const data = getSchoolNow().date;
-      const response = await fetch("/api/professor/aulas/iniciar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turma_id: item.turma_id, disciplina_id: item.disciplina_id, data, slot_id: item.slot_id ?? undefined, inicio_previsto: item.inicio, fim_previsto: item.fim }) });
+      const response = await fetch("/api/professor/aulas/iniciar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ano_letivo_id: lessonYearId, turma_id: item.turma_id, disciplina_id: item.disciplina_id, data, slot_id: item.slot_id ?? undefined, inicio_previsto: item.inicio, fim_previsto: item.fim }) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível confirmar a aula.");
       const aulaId = payload.aula?.id ?? payload.aula_id ?? null;
@@ -234,15 +267,17 @@ export default function Page() {
     } catch (cause) {
       toastError("Não foi possível confirmar", cause instanceof Error ? cause.message : "Tente novamente.");
     } finally {
+      lessonWriteLock.current = false;
       setStartingKey(null);
     }
   };
 
   const finalizeLesson = async (item: AgendaItem) => {
-    if (!item.aula_id) return;
+    if (!lessonWritable || lessonWriteLock.current || !item.aula_id) return;
+    lessonWriteLock.current = true;
     setFinalizing(true);
     try {
-      const response = await fetch("/api/professor/aulas/finalizar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aula_id: item.aula_id, resumo: finalizeSummary.trim() || null }) });
+      const response = await fetch("/api/professor/aulas/finalizar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ano_letivo_id: lessonYearId, aula_id: item.aula_id, resumo: finalizeSummary.trim() || null }) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível finalizar a aula.");
       setAgenda((current) => current.map((candidate) => candidate.aula_id === item.aula_id ? { ...candidate, status: "finalizada" } : candidate));
@@ -258,6 +293,7 @@ export default function Page() {
     } catch (cause) {
       toastError("Não foi possível finalizar", cause instanceof Error ? cause.message : "Tente novamente.");
     } finally {
+      lessonWriteLock.current = false;
       setFinalizing(false);
     }
   };
@@ -298,6 +334,7 @@ export default function Page() {
   }, [agenda, todayKey]);
 
   const aulaAtiva = useMemo(() => {
+    if (!lessonWritable) return null;
     const aulasHojeList = agendaByDay.get(todayKey) || [];
     if (aulasHojeList.length === 0) return null;
     
@@ -315,51 +352,54 @@ export default function Page() {
       }
     }
     return null;
-  }, [agendaByDay, nowTick, todayKey]);
+  }, [agendaByDay, nowTick, todayKey, lessonWritable]);
 
+  const selectedTurma = !loading && !loadError ? turmaMap.find(turma => turma.id === expandedTurmaId) : undefined;
+  const selectedLesson = !loading && !loadError ? (agendaByDay.get(todayKey) ?? []).find(item => `${getSchoolNow(new Date(nowTick)).date}:${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}` === selectedLessonKey) : undefined;
+  const lessonQuery = selectedLesson?.turma_id && selectedLesson.disciplina_id && selectedLesson.turma_nome && atribs.some(row => row.turma?.id === selectedLesson.turma_id && row.disciplina?.id === selectedLesson.disciplina_id) ? `?turma_id=${encodeURIComponent(selectedLesson.turma_id)}&disciplina_id=${encodeURIComponent(selectedLesson.disciplina_id)}` : null;
+  const operationScope = JSON.stringify([escolaParam ?? "", requestedAcademicYearId, lessonYearId]);
+  useEffect(() => {
+    setExpandedTurmaId(null);
+    setSelectedLessonKey(null);
+    setOperation(null);
+    setFinalizingKey(null);
+    setFinalizeSummary("");
+  }, [operationScope]);
+  const operationFrame = (kind: OperationKind, turmaId?: string | null, disciplinaId?: string | null): PortalDrawerFrame => ({
+    id: JSON.stringify([operationScope, kind, turmaId ?? "", disciplinaId ?? ""]),
+    title: ({ exams: "Provas", attendance: "Registar chamada", plans: "Planos de aula", materials: "Materiais pedagógicos", grades: "Lançamento de notas", calendar: "Calendário académico", assessments: "Calendário de avaliações", periods: "Períodos lectivos" })[kind],
+    description: ({ exams: "Consulta as provas das tuas disciplinas.", attendance: "Regista e guarda as presenças da turma.", plans: "Prepara, guarda e acompanha os planos de aula.", materials: "Cria, consulta e publica os materiais.", grades: "Selecciona o contexto, guarda as notas e exporta a mini-pauta.", calendar: "Consulta eventos oficiais da escola.", assessments: "Consulta avaliações próximas e anteriores.", periods: "Consulta períodos e datas de fecho." })[kind],
+    content: (historical || (requestedAcademicYearId && (loading || loadError))) && (kind === "plans" || kind === "materials") ? <p>Esta operação está disponível no ano lectivo activo.</p> : kind === "exams" ? <ExamList school={escolaId || escolaParam || ""} yearId={requestedAcademicYearId} editor={professorHref("/professor/provas")} /> : kind === "attendance" ? <AttendanceWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} urlTurmaId={turmaId} urlDisciplinaId={disciplinaId} /> : kind === "plans" ? <PlansWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "materials" ? <MaterialsWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "grades" ? <GradesWorkspace embedded requestedAnoLetivoId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : <CalendarWorkspace embedded initialView={kind} academicYearId={requestedAcademicYearId} />,
+  });
+  const openOperation = (kind: OperationKind, turmaId?: string | null, disciplinaId?: string | null) => {
+    setExpandedTurmaId(null);
+    setSelectedLessonKey(null);
+    setOperation({ scope: operationScope, frame: operationFrame(kind, turmaId, disciplinaId) });
+  };
+  const activeOperation = operation?.scope === operationScope ? operation.frame : null;
   const turmasAtivas = turmaMap.length;
-  const avaliacoesPendentes = pendenciasResumo?.avaliacoes_pendentes ?? 0;
-  const faltasALancar = pendenciasResumo?.faltas_a_lancar ?? 0;
+  const avaliacoesPendentes = pendenciasResumo?.avaliacoes_pendentes ?? null;
+  const faltasALancar = pendenciasResumo?.faltas_a_lancar ?? null;
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 pb-24">
-      <div className="mx-auto max-w-6xl space-y-5 p-3 sm:space-y-8 sm:p-6">
+    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) { loadAgain(); reloadDirection(); } }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
+      <div className="klasse-academic-home mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8 max-md:space-y-6">
         
-        {/* HEADER PREMIUM */}
-        <header aria-busy={loading} className="flex flex-col justify-between gap-2 sm:gap-4 md:flex-row md:items-center">
-          <div className="space-y-1">
-             <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber animate-pulse" />
-                <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">Portal do Professor</span>
-             </div>
-             <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Olá, {loading ? (
-                  <span className="inline-block align-middle"><ProfessorSkeletonBone className="h-6 w-28 motion-safe:animate-pulse sm:h-8" /></span>
-                ) : (
-                  <span className="text-klasse-green">{overview?.primeiro_nome || "Professor"}</span>
-                )}
-             </h1>
-             <p className="text-sm font-medium text-slate-500">
-                {loading ? (
-                  <ProfessorSkeletonBone className="h-4 w-52 max-w-full motion-safe:animate-pulse" />
-                ) : (
-                  overview?.escola_nome || "Bem-vindo de volta ao seu painel académico."
-                )}
-             </p>
-          </div>
-          
-          <div className="hidden items-center gap-3 sm:flex">
-             <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground shadow-sm">
-                <School className="w-6 h-6" />
-             </div>
-             <div className="hidden sm:block">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Status</p>
-                <p className="text-xs font-bold text-emerald-600 flex items-center gap-1">
-                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Painel académico
-                </p>
-             </div>
-          </div>
-        </header>
+        <PortalWelcomeCard
+          role="professor"
+          name={overview?.primeiro_nome}
+          context={overview?.escola_nome}
+          date={new Date(nowTick)}
+          loading={loading}
+        />
+
+        {direction.status === "ready" && direction.items.length > 0 && !historical && (
+          <Link href={professorHref("/professor/direccao-turma")} className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-4 hover:border-klasse-gold focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-klasse-green"><UsersRound className="h-5 w-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-klasse-green">Direcção de turma</span><span className="block text-xs text-muted-foreground">{direction.items.length} {direction.items.length === 1 ? "turma sob a sua direcção" : "turmas sob a sua direcção"}</span></span>
+            <span className="text-sm font-semibold text-klasse-green">Ver turmas</span>
+          </Link>
+        )}
 
         {loadError && (
           <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
@@ -373,165 +413,106 @@ export default function Page() {
 
         {/* Aula actual: só mostra o estado real da aula, não presume que já começou. */}
         {aulaAtiva && (
-          <section className="rounded-xl border border-klasse-green-700 bg-klasse-green p-3 text-white shadow-sm sm:rounded-[2rem] sm:p-5">
+          <section className="rounded-xl border border-border bg-card p-4 text-foreground sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-klasse-green-700/70 text-white sm:h-11 sm:w-11">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground sm:h-11 sm:w-11">
                   <CalendarDays className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="rounded-full bg-klasse-green-700/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">
                       {aulaAtiva.status === "em_andamento" ? "Em andamento" : aulaAtiva.status === "finalizada" ? "Finalizada" : "Aula agora"}
                     </span>
-                    <span className="text-xs font-medium tabular-nums text-white/80">
+                    <span className="text-xs font-medium tabular-nums text-muted-foreground">
                       {aulaAtiva.inicio} – {aulaAtiva.fim}
                     </span>
                   </div>
-                  <h3 className="mt-1 text-sm font-semibold leading-snug text-white sm:text-lg">
+                  <h3 className="mt-1 text-sm font-semibold leading-snug text-foreground sm:text-lg">
                     {aulaAtiva.disciplina_nome} · {formatTurmaDisplayName({ turma_nome: aulaAtiva.turma_nome })}
                   </h3>
                   {aulaAtiva.sala_nome && (
-                    <p className="mt-0.5 text-xs text-white/75">Sala {aulaAtiva.sala_nome}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Sala {aulaAtiva.sala_nome}</p>
                   )}
                 </div>
               </div>
               {aulaAtiva.turma_id && aulaAtiva.disciplina_id && (
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-                  <Link
-                    href={professorHref(`/professor/frequencias?turma_id=${encodeURIComponent(aulaAtiva.turma_id)}&disciplina_id=${encodeURIComponent(aulaAtiva.disciplina_id)}`)}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-klasse-gold px-2.5 py-2 text-xs font-semibold text-klasse-gold-900 transition-colors hover:brightness-95 sm:px-4"
+                  <button type="button" aria-haspopup="dialog"
+                    onClick={() => openOperation("attendance", aulaAtiva.turma_id, aulaAtiva.disciplina_id)}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:brightness-95 sm:px-4"
                   >
                     <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
                     Fazer chamada
-                  </Link>
-                  <Link
-                    href={professorHref(`/professor/notas?turma_id=${encodeURIComponent(aulaAtiva.turma_id)}&disciplina_id=${encodeURIComponent(aulaAtiva.disciplina_id)}`)}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-klasse-green-700 bg-klasse-green-700/60 px-2.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-klasse-green-700 sm:px-4"
+                  </button>
+                  <button type="button" aria-haspopup="dialog"
+                    onClick={() => openOperation("grades", aulaAtiva.turma_id, aulaAtiva.disciplina_id)}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:px-4"
                   >
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                     Lançar notas
-                  </Link>
+                  </button>
                 </div>
               )}
             </div>
           </section>
         )}
 
-        {/* RESUMO DE IMPACTO */}
-        <section aria-busy={loading} className="relative overflow-hidden rounded-xl bg-klasse-green p-3 text-white shadow-sm sm:rounded-[2rem] sm:p-6">
-          {/* Background Elements */}
-          <div className="absolute -right-10 -top-10 h-64 w-64 rounded-full bg-amber/10 blur-3xl" />
-          <div className="absolute -bottom-20 -left-10 h-64 w-64 rounded-full bg-emerald-500/5 blur-3xl" />
-          
-          <div className="relative z-10 grid gap-3 sm:gap-8 md:grid-cols-2 lg:grid-cols-4">
-             <div className="col-span-full space-y-1 sm:space-y-4 lg:col-span-1">
-                <div>
-                   <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400/70">Resumo do dia</p>
-                   <h2 className="mt-0.5 text-lg font-bold text-white sm:mt-1 sm:text-2xl">Sua Agenda</h2>
-                </div>
-                <p className="hidden text-xs font-medium leading-relaxed text-white/75 sm:block">
-                   Acompanhe suas aulas e tarefas pendentes para manter o ciclo académico em dia.
-                </p>
-             </div>
-
-             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4 lg:col-span-3">
-                {[
-                  { label: "Aulas hoje", value: aulasHoje, color: "text-white" },
-                  { label: "Turmas", value: turmasAtivas, color: "text-white" },
-                  { label: "Avaliações", value: avaliacoesPendentes, color: "text-amber-400", alert: avaliacoesPendentes > 0 },
-                  { label: "Faltas", value: faltasALancar, color: "text-rose-400", alert: faltasALancar > 0 },
-                ].map((item) => (
-                  <div key={item.label} className="group relative rounded-xl border border-klasse-green-700 bg-klasse-green-700/40 p-2.5 transition-colors hover:bg-klasse-green-700/60 sm:rounded-3xl sm:p-4">
-                    <p className="mb-0.5 text-[11px] font-medium text-white/75 sm:mb-1 sm:text-[9px] sm:font-black sm:uppercase sm:tracking-widest">{item.label}</p>
-                    <div className="flex items-center gap-2">
-                       {loading ? (
-                         <ProfessorSkeletonBone inverse className="mt-1 h-6 w-9 motion-safe:animate-pulse sm:h-7" />
-                       ) : (
-                         <p className={`text-xl font-bold sm:text-2xl ${item.color}`}>{item.value}</p>
-                       )}
-                       {item.alert && <span className="h-2 w-2 rounded-full bg-current animate-ping" />}
-                    </div>
-                  </div>
-                ))}
-             </div>
+        <PortalSection id="professor-today" title="Hoje">
+          <div aria-busy={loading} className="grid grid-cols-2 gap-3 max-md:gap-2">
+            {[
+              { label: "Aulas hoje", value: loadError ? null : aulasHoje },
+              { label: "Turmas", value: loadError ? null : turmasAtivas },
+            ].map(item => (
+              <div key={item.label} className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4 max-md:px-2.5 max-md:py-1.5">
+                {loading ? <ProfessorSkeletonBone className="h-7 w-10 motion-safe:animate-pulse" /> : (
+                  <p className="text-2xl font-semibold tabular-nums text-klasse-green max-md:text-xl">{item.value ?? "—"}</p>
+                )}
+                <p className="mt-1 text-xs text-muted-foreground">{item.label}</p>
+              </div>
+            ))}
           </div>
-        </section>
+        </PortalSection>
 
-        {/* GRID DE OPERAÇÕES */}
-        <div className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {[
-            { 
-               title: "Registrar Presenças", 
-               desc: "Controle diário de assiduidade", 
-               icon: ClipboardCheck, 
-               href: "/professor/frequencias",
-               color: "from-emerald-500 to-teal-600",
-               light: "bg-emerald-50 text-emerald-600"
-            },
-            { 
-               title: "Lançar Notas", 
-               desc: "Gestão de avaliações e médias", 
-               icon: Pencil, 
-               href: "/professor/notas",
-               color: "from-amber-500 to-orange-600",
-               light: "bg-amber-50 text-amber-600"
-            },
-            { 
-               title: "Materiais de Estudo", 
-               desc: "Upload de guias e manuais", 
-               icon: BookOpen, 
-               href: "/professor/materiais",
-               color: "from-blue-500 to-indigo-600",
-               light: "bg-muted text-foreground"
-            },
-            {
-               title: "Planos de Aula",
-               desc: "Preparação e revisão pedagógica",
-               icon: ClipboardCheck,
-               href: "/professor/planos-aula",
-               color: "from-emerald-500 to-green-700",
-               light: "bg-emerald-50 text-emerald-600"
-            },
-            { 
-               title: "Calendário Académico", 
-               desc: "Prazos, exames e marcos lectivos", 
-               icon: CalendarDays, 
-               href: "/professor/calendario",
-               color: "from-slate-600 to-slate-800",
-               light: "bg-slate-100 text-slate-600"
-            }
-          ].map((action) => (
-            <Link 
-               key={action.title} 
-               href={professorHref(action.href)} 
-               className="group relative overflow-hidden rounded-xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-klasse-gold/50 sm:rounded-[2rem] sm:p-6 sm:hover:-translate-y-1 sm:hover:shadow-md last:col-span-2 sm:last:col-span-1 last:flex last:items-center last:gap-3 sm:last:block"
-            >
-               <div className={`mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105 sm:mb-4 sm:h-14 sm:w-14 sm:rounded-2xl ${action.light}`}>
-                  <action.icon className="h-5 w-5 sm:h-7 sm:w-7" />
-               </div>
-               <div className="space-y-1">
-                  <h3 className="text-sm font-semibold leading-snug text-foreground sm:text-base sm:font-black">{action.title}</h3>
-                  <p className="hidden text-[11px] font-medium text-muted-foreground sm:block">{action.desc}</p>
-               </div>
-               {/* Arrow Icon on Hover */}
-               <div className="absolute bottom-6 right-6 hidden opacity-0 transition-opacity group-hover:opacity-100 sm:block">
-                  <div className="h-8 w-8 rounded-full bg-slate-900 text-white flex items-center justify-center">
-                     <Pencil className="h-4 w-4" />
-                  </div>
-               </div>
-            </Link>
-          ))}
-        </div>
+        <PortalSection id="professor-shortcuts" title="Acesso rápido">
+          <div className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-3 max-md:gap-2">
+            <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean label="Presenças" icon={<ClipboardCheck className="h-5 w-5" />} onClick={() => openOperation("attendance")} dialogOpen={activeOperation?.title === "Registar chamada"} />
+            <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean label="Lançar notas" icon={<Pencil className="h-5 w-5" />} onClick={() => openOperation("grades")} dialogOpen={activeOperation?.title === "Lançamento de notas"} />
+            {escolaParam && <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean prefetch={false} label="Provas" icon={<ClipboardCheck className="h-5 w-5" />} onClick={() => openOperation("exams")} />}
+            <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean label="Materiais" icon={<BookOpen className="h-5 w-5" />} onClick={() => openOperation("materials")} dialogOpen={activeOperation?.title === "Materiais pedagógicos"} />
+            <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean label="Planos de aula" icon={<ClipboardCheck className="h-5 w-5" />} onClick={() => openOperation("plans")} dialogOpen={activeOperation?.title === "Planos de aula"} />
+            <AcaoRapidaCard dashboardCompact mobileCompact portalTile portalClean prefetch={false} label="Calendário de Avaliações" icon={<CalendarDays className="h-5 w-5" />} onClick={() => openOperation("assessments")} dialogOpen={activeOperation?.title === "Calendário de avaliações"} />
+          </div>
+        </PortalSection>
+
+        <PortalSection id="professor-attention" title="A acompanhar">
+          <div aria-busy={loading} className="grid gap-3 md:grid-cols-3 max-md:gap-2">
+            <AcaoRapidaCard dashboardCompact mobileCompact portalClean label="Avaliações pendentes"
+              icon={<Pencil className="h-4 w-4" />}
+              unavailable={!loading && (loadError !== null || avaliacoesPendentes === null)}
+              needsAttention={!loading && !loadError && avaliacoesPendentes !== null && avaliacoesPendentes > 0}
+              sublabel={loading ? "A carregar…" : loadError || avaliacoesPendentes === null ? "Dados indisponíveis" : String(avaliacoesPendentes)}
+              onClick={() => openOperation("grades")} dialogOpen={activeOperation?.title === "Lançamento de notas"} />
+            <AcaoRapidaCard dashboardCompact mobileCompact portalClean label="Faltas a lançar"
+              icon={<ClipboardCheck className="h-4 w-4" />}
+              unavailable={!loading && (loadError !== null || faltasALancar === null)}
+              needsAttention={!loading && !loadError && faltasALancar !== null && faltasALancar > 0}
+              sublabel={loading ? "A carregar…" : loadError || faltasALancar === null ? "Dados indisponíveis" : String(faltasALancar)}
+              onClick={() => openOperation("attendance")} dialogOpen={activeOperation?.title === "Registar chamada"} />
+            <AcaoRapidaCard dashboardCompact mobileCompact portalClean label="Calendário académico"
+              icon={<CalendarDays className="h-4 w-4" />} sublabel="Consultar eventos e avaliações"
+              onClick={() => openOperation("calendar")} dialogOpen={activeOperation?.title === "Calendário académico"} />
+          </div>
+        </PortalSection>
 
         {/* CONTEÚDO ACADÊMICO */}
-        <div className="grid gap-5 sm:gap-8 lg:grid-cols-[1.5fr_1fr]">
+        <div className="grid gap-5 sm:gap-8 max-md:gap-6 lg:grid-cols-[1.5fr_1fr]">
           
           {/* TURMAS */}
-          <section className="space-y-3 sm:space-y-4">
-            <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-3">
+            <div className="klasse-academic-home-heading flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Minhas turmas</h2>
-              <Link href={professorHref("/professor/frequencias")} className="text-xs font-semibold text-klasse-green hover:underline">Registar presença</Link>
+              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("attendance")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Registar presença</button>
             </div>
 
             {loadError ? (
@@ -556,9 +537,9 @@ export default function Page() {
                     <div key={turma.id} className={`rounded-xl border bg-card p-3 shadow-sm transition-colors sm:p-4 ${expanded ? "border-klasse-gold/50" : "border-border hover:border-klasse-gold/30"}`}>
                       <button
                         type="button"
-                        onClick={() => setExpandedTurmaId((current) => current === turma.id ? null : turma.id)}
+                        onClick={() => setExpandedTurmaId(turma.id)}
                         aria-expanded={expanded}
-                        aria-controls={`turma-acoes-${turma.id}`}
+                        aria-haspopup="dialog"
                         className="flex min-h-14 w-full items-center gap-3 text-left"
                       >
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-klasse-green" aria-hidden="true">
@@ -574,16 +555,7 @@ export default function Page() {
                         </span>
                         <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
                       </button>
-                      <div
-                        id={`turma-acoes-${turma.id}`}
-                        className={expanded ? "mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3" : "hidden"}
-                      >
-                        <Link href={professorHref(`/professor/frequencias?turma_id=${encodeURIComponent(turma.id)}`)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-klasse-gold px-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">Chamada</Link>
-                        <Link href={professorHref(`/professor/notas?turma_id=${encodeURIComponent(turma.id)}`)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Notas</Link>
-                        <Link href={professorHref(`/professor/planos-aula?turma_id=${encodeURIComponent(turma.id)}`)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Plano de aula</Link>
-                        <Link href={professorHref(`/professor/materiais?turma_id=${encodeURIComponent(turma.id)}`)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Materiais</Link>
-                        <Link href={professorHref(`/professor/turmas/${turma.id}/horario`)} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-2 text-xs font-semibold text-foreground hover:bg-muted">Horário da turma</Link>
-                      </div>
+
                     </div>
                   );
                 })}
@@ -592,12 +564,12 @@ export default function Page() {
           </section>
 
           {/* AGENDA COMPACTA */}
-          <section className="space-y-3 sm:space-y-4">
-            <div className="flex items-center justify-between gap-2 px-1 sm:px-2">
+          <section className="space-y-3 sm:space-y-4 max-md:space-y-3">
+            <div className="klasse-academic-home-heading flex items-center justify-between gap-2 px-1 sm:px-2">
               <h2 className="text-sm font-semibold text-foreground">Agenda de {dayLabel(todayKey)}</h2>
-              <Link href={professorHref("/professor/calendario")} className="text-xs font-semibold text-klasse-green hover:underline">Ver calendário</Link>
+              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("calendar")} className="min-h-11 text-xs font-semibold text-klasse-green hover:underline">Ver calendário</button>
             </div>
-            <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:rounded-[2rem] sm:p-6">
+            <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:rounded-xl sm:p-6">
               {loadError ? (
                 <p role="status" className="py-4 text-sm text-muted-foreground">Agenda indisponível. Utilize «Tentar novamente» acima.</p>
               ) : loading ? (
@@ -609,15 +581,12 @@ export default function Page() {
                   {(agendaByDay.get(todayKey) || []).map((item, idx) => {
                     const key = `${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`;
                     const canNavigate = Boolean(item.turma_id && item.disciplina_id);
-                    const query = canNavigate
-                      ? `?turma_id=${encodeURIComponent(item.turma_id!)}&disciplina_id=${encodeURIComponent(item.disciplina_id!)}`
-                      : "";
                     const isCurrentLesson = aulaAtiva?.turma_id === item.turma_id
                       && aulaAtiva?.disciplina_id === item.disciplina_id
                       && (aulaAtiva?.slot_id ?? aulaAtiva?.inicio) === (item.slot_id ?? item.inicio);
                     return (
                       <div key={`${key}:${idx}`} className="py-3 first:pt-0 last:pb-0">
-                        <div className="flex min-w-0 items-center gap-3">
+                        <button type="button" aria-haspopup="dialog" aria-expanded={selectedLessonKey === `${getSchoolNow(new Date(nowTick)).date}:${key}`} onClick={() => setSelectedLessonKey(`${getSchoolNow(new Date(nowTick)).date}:${key}`)} className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-ring">
                           <span className="w-11 shrink-0 text-center text-xs font-semibold tabular-nums text-foreground">
                             {item.inicio.slice(0, 5)}
                           </span>
@@ -631,7 +600,8 @@ export default function Page() {
                               {item.sala_nome && ` · Sala ${item.sala_nome}`}
                             </p>
                           </div>
-                        </div>
+                          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </button>
                         {canNavigate && isCurrentLesson ? (
                           <>
                             <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-14 text-xs">
@@ -645,20 +615,20 @@ export default function Page() {
                               ) : item.status === "finalizada" ? (
                                 <span className="font-semibold text-muted-foreground">Finalizada</span>
                               ) : (
-                                <button type="button" onClick={() => void startLesson(item)} disabled={startingKey === key} className="inline-flex min-h-10 items-center rounded-xl border border-border px-2.5 font-semibold text-klasse-green disabled:opacity-50">
+                                <button type="button" onClick={() => void startLesson(item)} disabled={!lessonWritable || startingKey !== null || finalizing} className="inline-flex min-h-10 items-center rounded-xl border border-border px-2.5 font-semibold text-klasse-green disabled:opacity-50">
                                   {startingKey === key ? "A confirmar..." : "Entrar na sala"}
                                 </button>
                               )}
-                              <Link href={professorHref(`/professor/frequencias${query}`)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Chamada</Link>
-                              <Link href={professorHref(`/professor/notas${query}`)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Notas</Link>
-                              <Link href={professorHref(`/professor/planos-aula${query}`)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Plano</Link>
+                              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("attendance", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Chamada</button>
+                              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("grades", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Notas</button>
+                              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("plans", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Plano</button>
                             </div>
                             {finalizingKey === key && (
                               <div className="mt-2 space-y-2 rounded-xl border border-border bg-muted p-3">
                                 <label className="block text-xs font-semibold text-foreground" htmlFor={`resumo-${idx}`}>Resumo da aula (opcional)</label>
                                 <textarea id={`resumo-${idx}`} value={finalizeSummary} onChange={(event) => setFinalizeSummary(event.target.value)} rows={2} className="w-full rounded-xl border border-border bg-card p-2 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
                                 <div className="grid grid-cols-2 gap-2">
-                                  <button type="button" onClick={() => void finalizeLesson(item)} disabled={finalizing} className="min-h-11 rounded-xl bg-klasse-gold px-2 text-xs font-semibold text-klasse-gold-900 disabled:opacity-50">
+                                  <button type="button" onClick={() => void finalizeLesson(item)} disabled={!lessonWritable || finalizing || startingKey !== null} className="min-h-11 rounded-xl bg-klasse-gold px-2 text-xs font-semibold text-klasse-gold-900 disabled:opacity-50">
                                     {finalizing ? "A finalizar..." : "Confirmar saída"}
                                   </button>
                                   <button type="button" onClick={() => setFinalizingKey(null)} disabled={finalizing} className="min-h-11 rounded-xl border border-border bg-card px-2 text-xs font-semibold text-foreground disabled:opacity-50">Cancelar</button>
@@ -677,7 +647,29 @@ export default function Page() {
             </div>
           </section>
         </div>
+        <PortalDrawerNavigator key={`${operationScope}:turma`} open={Boolean(selectedTurma)} onReopen={() => setExpandedTurmaId(expandedTurmaId)} onClose={() => setExpandedTurmaId(null)} onChanged={loadAgain} root={{
+          id: `${operationScope}:turma:${selectedTurma?.id ?? "closed"}`,
+          title: selectedTurma ? formatTurmaDisplayName({ nome: selectedTurma.nome }) : "Perfil da turma",
+          description: "Disciplinas atribuídas e operações pedagógicas.",
+          content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}
+            turmaId={selectedTurma.id} yearId={requestedAcademicYearId || lessonYearId || ""}
+            historical={historical} assignments={atribs} canonicalAssignmentsReady={lessonWritable} />,
+        }} />
+        <PortalDrawerNavigator key={`${operationScope}:lesson`} open={Boolean(selectedLesson)} onReopen={() => setSelectedLessonKey(selectedLessonKey)} onClose={() => setSelectedLessonKey(null)} onChanged={loadAgain} root={{ id: `${operationScope}:lesson:${selectedLessonKey ?? "closed"}`, title: selectedLesson?.disciplina_nome ?? "Detalhes da aula", description: "Consulta da agenda de hoje.", size: "medium", content: selectedLesson && <>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div><dt className="text-muted-foreground">Turma</dt><dd className="font-medium">{formatTurmaDisplayName({ turma_nome: selectedLesson.turma_nome })}</dd></div>
+              <div><dt className="text-muted-foreground">Horário</dt><dd className="font-medium">{selectedLesson.inicio.slice(0, 5)} – {selectedLesson.fim.slice(0, 5)}</dd></div>
+              <div><dt className="text-muted-foreground">Sala</dt><dd className="font-medium">{selectedLesson.sala_nome || "Não indicada"}</dd></div>
+              <div><dt className="text-muted-foreground">Estado</dt><dd className="font-medium">{selectedLesson.status === "em_andamento" ? "Em andamento" : selectedLesson.status === "finalizada" ? "Finalizada" : selectedLesson.status === "cancelada" ? "Cancelada" : "Sem confirmação de realização"}</dd></div>
+            </dl>
+            {lessonQuery && <div className="grid grid-cols-2 gap-2">
+              <PortalDrawerPushButton frame={operationFrame("attendance", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground">Chamada</PortalDrawerPushButton>
+              <PortalDrawerPushButton frame={operationFrame("grades", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium">Notas</PortalDrawerPushButton>
+              <PortalDrawerPushButton frame={operationFrame("plans", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium">Plano de aula</PortalDrawerPushButton>
+            </div>}
+          </>, }} />
+        <PortalDrawerNavigator key={`${operationScope}:operation`} open={Boolean(activeOperation)} onReopen={() => setOperation(operation)} onClose={() => setOperation(null)} onChanged={loadAgain} root={activeOperation ?? { id: "closed", title: "Operação", description: "", content: null }} />
       </div>
-    </div>
+    </PortalPullToRefresh>
   );
 }

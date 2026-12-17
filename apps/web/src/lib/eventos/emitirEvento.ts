@@ -28,6 +28,13 @@ export async function emitirEvento(
     } as any);
 
   if (error) {
+    // Callers may treat a failed notification/event as non-blocking; retain
+    // diagnostic evidence without exposing the event payload or raw SQL.
+    console.error({
+      event: "eventos.write_failed",
+      event_type: /^[a-z0-9_.]{1,100}$/.test(input.tipo) ? input.tipo : "invalid",
+      error_code: error.code ?? "EVENT_WRITE_FAILED",
+    });
     throw error;
   }
 }

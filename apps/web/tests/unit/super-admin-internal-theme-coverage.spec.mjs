@@ -30,8 +30,8 @@ test("six operational super-admin components have theme-aware neutral surfaces",
 
 test("CRM pipeline tables remain keyboard reachable and visually contextual", () => {
   const content = read("CrmSection.tsx");
-  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Pipeline recente de escolas"/);
-  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Carteiras e faturamento de parceiros"/);
+  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Acompanhamento recente de escolas"/);
+  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Histórico comercial de parceiros"/);
   for (const status of ["rose", "amber", "emerald"]) {
     assert.match(content, new RegExp("dark:bg-" + status + "-950/30"));
     assert.match(content, new RegExp("dark:text-" + status + "-300"));
@@ -49,14 +49,15 @@ test("super-admin school settings retain privileged change workflow and explicit
   assert.match(content, /tone="gold"/);
 });
 
-test("student reclassification preserves financial choice, danger colors and summary", () => {
+test("student reclassification preserves financial integrity, danger colors and summary", () => {
   const content = read("StudentReclassificationTool.tsx");
-  for (const token of ["reprecificarAbertas", "reprecificarPagas", "motivo", "canSubmit"]) {
+  for (const token of ["mensalidades_para_revisao", "motivo", "canSubmit"]) {
     assert.match(content, new RegExp("\\b" + token + "\\b"));
   }
   assert.match(content, /dark:bg-rose-950\/30/);
   assert.match(content, /dark:bg-emerald-950\/30/);
-  assert.match(content, /dark:text-rose-100/);
+  assert.match(content, /dark:text-rose-300/);
+  assert.doesNotMatch(content, /reprecificarPagas|reprecificarAbertas|Atualizar meses pagos/);
   assert.match(content, /bg-card/);
   assert.match(content, /fetch\("\/api\/super-admin\/alunos\/reclassificar"/);
 });

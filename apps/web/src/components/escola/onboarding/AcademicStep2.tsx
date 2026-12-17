@@ -42,6 +42,8 @@ import {
   SchoolCurriculumManager,
   type BaseCurriculumSubject,
 } from "./SchoolCurriculumManager";
+import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
+import { cohortGroupLabel } from "@/lib/admission/curricular-cohort";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
 // --- CONFIGURAÇÃO ---
@@ -57,6 +59,7 @@ const PRESET_CATEGORY_MAP: Record<CurriculumKey, CurriculumCategory> = {
   tec_informatica_gestao: "tecnico_serv",
   tec_recursos_humanos: "tecnico_serv",
   tec_secretariado: "tecnico_serv",
+  tec_comunicacao_social: "tecnico_serv",
   tec_financas: "tecnico_serv",
   tec_comercio: "tecnico_serv",
   tec_saude_analises: "tecnico_serv",
@@ -253,6 +256,7 @@ export default function AcademicStep2({
   const [selectedCurriculumCourse, setSelectedCurriculumCourse] = useState<CurriculumKey | "">("");
   const [selectedCurriculumClass, setSelectedCurriculumClass] = useState<string>("");
   const [managerSeed, setManagerSeed] = useState(0);
+  const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
   const [presetBlueprints, setPresetBlueprints] = useState<Record<string, any[]>>({});
   const presetKeys = useMemo(
     () => Object.keys(CURRICULUM_PRESETS_META) as CurriculumKey[],
@@ -309,7 +313,7 @@ export default function AcademicStep2({
 
     const { data: presetRows, error: presetErr } = await supabase
       .from("curriculum_preset_subjects")
-      .select("id, name, grade_level, component, weekly_hours, subject_type, conta_para_media_med, is_avaliavel, avaliacao_mode")
+      .select("id, name, grade_level, component, weekly_hours, subject_type, conta_para_media_med, is_avaliavel, avaliacao_mode, is_active")
       .eq("preset_id", presetKey);
 
     if (presetErr) throw presetErr;
@@ -329,8 +333,9 @@ export default function AcademicStep2({
     const blueprint = (presetRows || [])
       .map((row: any) => {
         const override = schoolMap.get(row.id);
-        if (override?.is_active === false) return null;
+        if (row.is_active !== true || override?.is_active === false) return null;
         return {
+          presetId: row.id as string,
           nome: String(override?.custom_name ?? row.name ?? "").trim(),
           classe: String(row.grade_level ?? "").trim(),
           componente: row.component ?? "GERAL",
@@ -480,6 +485,8 @@ export default function AcademicStep2({
     );
   }, [curriculumOverrides, selectedCurriculumCourse, selectedCurriculumClass]);
 
+  const choiceRow = matrix.find(row=>row.cursoKey===selectedCurriculumCourse&&row.nome===selectedCurriculumClass);
+  const choiceSubjects = curriculumBlueprint.filter(d=>d.classe===selectedCurriculumClass).map(d=>({id:d.presetId as string,nome:d.nome as string,grupo_opcao_turma:choiceRow?.subjectOptionsByPresetId?.[d.presetId]?.group??null}));
   const selectedCourseLabel = useMemo(() => {
     if (!selectedCurriculumCourse) return "";
     return presetsCatalog[selectedCurriculumCourse]?.name ??
@@ -665,15 +672,15 @@ export default function AcademicStep2({
           <div className="mt-8 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-muted px-5 py-4">
               <div>
-                <h4 className="text-sm font-bold text-foreground">Ajuste de carga horária (visão macro)</h4>
+                <h4 className="text-sm font-bold text-foreground">Personalizar currículo</h4>
                 <p className="text-xs text-muted-foreground">
-                  Ajuste os tempos por disciplina antes de gerar turmas e horários.
+                  Seleccione a classe e ajuste as disciplinas da escola.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
                 <select
                   value={selectedCurriculumCourse}
-                  onChange={(event) => setSelectedCurriculumCourse(event.target.value as CurriculumKey)}
+                  onChange={(event) => {setChoiceEditorOpen(false);setSelectedCurriculumCourse(event.target.value as CurriculumKey);}}
                   className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground"
                 >
                   {availableCurriculumCourses.map((course) => (
@@ -684,7 +691,7 @@ export default function AcademicStep2({
                 </select>
                 <select
                   value={selectedCurriculumClass}
-                  onChange={(event) => setSelectedCurriculumClass(event.target.value)}
+                  onChange={(event) => {setChoiceEditorOpen(false);setSelectedCurriculumClass(event.target.value);}}
                   className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground"
                 >
                   {availableCurriculumClasses.map((cls) => (
@@ -733,6 +740,29 @@ export default function AcademicStep2({
                 onCancel={() => setManagerSeed((prev) => prev + 1)}
               />
             )}
+            {choiceRow && choiceSubjects.length>=2 && <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+              <h3 className="text-sm font-semibold text-klasse-green dark:text-klasse-green-300">Disciplinas à escolha da turma</h3>
+              {Array.from(new Set(choiceSubjects.map(d=>d.grupo_opcao_turma).filter((g):g is string=>Boolean(g)))).map(key=><div key={key} className="rounded-xl border border-border p-3 text-sm"><strong>{cohortGroupLabel(key)}</strong><p className="text-muted-foreground">{choiceSubjects.filter(d=>d.grupo_opcao_turma===key).map(d=>d.nome).join(" / ")}</p></div>)}
+              {!choiceEditorOpen ? <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><Plus size={16}/> Criar escolha da turma</button> :
+                <CurricularChoiceEditor key={choiceRow.id} subjects={choiceSubjects} onClose={()=>setChoiceEditorOpen(false)} onSave={(group,ids)=>onMatrixChange(matrix.map(row=>row.id!==choiceRow.id?row:{...row,subjectOptionsByPresetId:{...row.subjectOptionsByPresetId,...Object.fromEntries(ids.map(id=>[id,{classification:"optativa" as const,group}]))}}))}/>}
+              <h3 className="text-sm font-semibold">Disciplinas facultativas</h3>
+              {choiceSubjects.filter(d=>!d.grupo_opcao_turma).map(d=><label key={d.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={choiceRow.subjectOptionsByPresetId?.[d.id]?.classification==="optativa"} onChange={event=>onMatrixChange(matrix.map(row=>row.id!==choiceRow.id?row:{...row,subjectOptionsByPresetId:{...row.subjectOptionsByPresetId,[d.id]:{classification:event.target.checked?"optativa":"core"}}}))} className="accent-klasse-gold"/>{d.nome}</label>)}
+            </section>}
+            {matrix.filter(row=>Object.values(row.subjectOptionsByPresetId??{}).some(o=>o.group)).map(row=>{
+              const groups=Array.from(new Set(Object.values(row.subjectOptionsByPresetId??{}).map(o=>o.group).filter((g):g is string=>Boolean(g))));
+              const blueprint=presetBlueprints[row.cursoKey]??[];
+              return <section key={row.id} className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <h3 className="font-semibold text-sm">{row.cursoNome} · {row.nome}</h3>
+                {(["manha","tarde","noite"] as const).map((shift)=>{
+                  const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
+                  if(!turnos[label])return null;
+                  return Array.from({length:Math.min(26,Math.max(0,Math.trunc(row[shift])))},(_,index)=><div key={shift+index} className="rounded-xl border border-border p-3 space-y-2">
+                    <h4 className="text-sm font-medium">{label} · Turma {String.fromCharCode(65+index)}</h4>
+                    {groups.map(group=><fieldset key={group} className="space-y-2"><legend className="text-sm">{cohortGroupLabel(group)}</legend><div className="grid gap-2 sm:grid-cols-2">{Object.entries(row.subjectOptionsByPresetId??{}).filter(([,o])=>o.group===group).map(([id])=><label key={id} className="flex items-center gap-2 rounded-xl border border-border p-3 text-sm"><input type="radio" name={row.id+shift+index+group} checked={row.turmaChoices?.[shift]?.[index]?.[group]===id} onChange={()=>onMatrixChange(matrix.map(item=>{if(item.id!==row.id)return item;const choices=Array.from({length:item[shift]},(_,i)=>item.turmaChoices?.[shift]?.[i]??{});choices[index]={...choices[index],[group]:id};return {...item,turmaChoices:{...item.turmaChoices,[shift]:choices}};}))} className="accent-klasse-gold"/>{blueprint.find(d=>d.presetId===id)?.nome??"Disciplina indisponível"}</label>)}</div></fieldset>)}
+                  </div>);
+                })}
+              </section>;
+            })}
           </div>
         )}
 

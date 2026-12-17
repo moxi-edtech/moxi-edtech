@@ -128,12 +128,21 @@ test("histórico só permite leitura, sem enviar reapreciação ou melhoria da m
  assert.match(ui,/safeIsLiberado && !historicalRead && melhoriaDisc/);
 });
 
-test("cartão das notas bloqueadas é conciso e não repete explicações de pagamento", async () => {
+test("boletim usa uma única acção contextual na grelha, sem cartão de pagamento", async () => {
  const fs=await import("node:fs/promises");
  const ui=await fs.readFile(new URL("../../src/components/aluno/tabs/TabNotas.tsx",import.meta.url),"utf8");
  assert.match(ui,/serviceUnconfigured/);
- assert.match(ui,/Boletim ainda indisponível/);
- assert.match(ui,/onOpenDocuments\(serviceUnconfigured \? null : BOLETIM_SERVICE_CODE\)/);
- assert.match(ui,/rounded-xl border border-border bg-card p-4/);
+ assert.match(ui,/Boletim indisponível/);
+ assert.match(ui,/onOpenDocuments\(BOLETIM_SERVICE_CODE\)/);
+ assert.doesNotMatch(ui,/boletim-locked/);
+ assert.match(ui,/officialAction=\{!canDownload \?/);
+ assert.match(ui,/const canDownload = boletimPago && safeIsLiberado/);
+ assert.match(ui,/const boletimPago = catalogScope === bulletinQuery && catalogPaid/);
+ assert.match(ui,/!boletimPago \|\| !safeIsLiberado \|\| downloading/);
+ assert.match(ui,/paymentRequest\.current \|\| paymentBusy \|\| historicalRead/);
+ assert.match(ui,/retry: moneyStatus === "rejected"/);
+ const grid=await fs.readFile(new URL("../../src/components/aluno/academico/BoletimGradeGrid.tsx",import.meta.url),"utf8");
+ assert.match(grid,/officialAction \?\? <button/);
+ assert.match(grid,/disabled=\{locked \|\| downloading \|\| !canDownloadOfficial\}/);
  assert.doesNotMatch(ui,/A aprovação do pedido, por si só, não libera as avaliações/);
 });

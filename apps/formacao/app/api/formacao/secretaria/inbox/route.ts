@@ -1,3 +1,4 @@
+import { privateProofLink } from "@/lib/private-proof";
 import { NextResponse } from "next/server";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
 import { requireFormacaoRoles } from "@/lib/route-auth";
@@ -235,7 +236,7 @@ export async function GET() {
         bi: row.bi_passaporte,
         email: row.email,
         telefone: row.telefone,
-        comprovativo_url: row.comprovativo_url,
+        comprovativo_url: privateProofLink("staging", row.id, row.comprovativo_url),
         status: row.status,
         created_at: row.created_at,
         cohort_id: row.cohort_id,

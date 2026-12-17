@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
-import { authorizeTurmasManage, authorizePedagogicalManage } from '@/lib/escola/disciplinas'
+import { authorizeTurmasManage, authorizeTimetableManage } from '@/lib/escola/disciplinas'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 
 export const dynamic = 'force-dynamic'
@@ -23,6 +23,7 @@ const SlotSchema = z.object({
 
 const PayloadSchema = z.object({
   slots: z.array(SlotSchema),
+  append_empty_days: z.literal(true).optional(),
 })
 
 type SlotPayload = z.infer<typeof SlotSchema>
@@ -141,7 +142,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const escolaIdResolved = await resolveEscolaIdForUser(supabase as any, user.id, escolaId, escolaId)
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
-    const authz = await authorizePedagogicalManage(supabase as any, escolaIdResolved, user.id)
+    const authz = await authorizeTimetableManage(supabase as any, escolaIdResolved, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = PayloadSchema.safeParse(await req.json().catch(() => ({})))
@@ -149,6 +150,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
 
+    if(parsed.data.append_empty_days){
+      const slots=parsed.data.slots;
+      if(!slots.length||slots.length>224||slots.some(s=>s.id!==undefined||!["matinal","tarde","noite"].includes(s.turno_id))||new Set(slots.map(s=>s.turno_id)).size!==1||new Set(slots.map(s=>s.dia_semana+":"+s.ordem)).size!==slots.length)
+        return NextResponse.json({ok:false,error:"Tempos inválidos."},{status:400})
+      const days=[...new Set(slots.map(s=>s.dia_semana))]
+      if(days.some(d=>!slots.some(s=>s.dia_semana===d&&s.ordem===1)))return NextResponse.json({ok:false,error:"Cada dia deve começar no primeiro tempo."},{status:400})
+      const {data:occupied,error:readError}=await supabase.from('horario_slots').select('id').eq('escola_id',escolaIdResolved).eq('turno_id',slots[0].turno_id).in('dia_semana',days).limit(1)
+      if(readError||occupied?.length)return NextResponse.json({ok:false,error:"Os dias já foram configurados. Actualize os tempos."},{status:409})
+    }
     for (const slot of parsed.data.slots) {
       if (toSeconds(slot.inicio) >= toSeconds(slot.fim)) {
         return NextResponse.json(
@@ -219,12 +229,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
     })
 
-    const { data, error } = await supabase
-      .from('horario_slots')
-      .upsert(payload, { onConflict: 'id' })
-      .select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
+    const writer=supabase.from('horario_slots')
+    const { data, error } = await (parsed.data.append_empty_days?writer.insert(payload):writer.upsert(payload,{onConflict:'id'})).select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
 
     if (error) {
+      if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
+        return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
+      }
+      if (error.code === '40001' || /HORARIO_SLOT_REFERENCED|HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
+        return NextResponse.json({ ok: false, error: 'Este tempo pertence a uma versão oficial ou está em edição. Recarregue antes de alterar.' }, { status: 409 })
+      }
       if (error.message?.includes('excl_horario_slots_temporal')) {
         return NextResponse.json({ ok: false, error: 'SLOT_TEMPORAL_CONFLICT', detail: error.message }, { status: 409 })
       }
@@ -234,6 +248,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
     }
 
+    if (!Array.isArray(data) || data.length !== payload.length) return NextResponse.json({ok:false,error:'Não foi possível confirmar todos os tempos guardados. Actualize antes de repetir.'},{status:409})
     const response = NextResponse.json({ ok: true, items: data || [] })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response

@@ -40,12 +40,12 @@ test("validarPagamentoAction resolve escola do pagamento antes de validar ou mut
   const functionStart = source.indexOf("export async function validarPagamentoAction");
   const resolveIndex = source.indexOf("resolvePagamentoEscolaId(supabase, pagamentoId)", functionStart);
   const authIndex = source.indexOf("requireFinanceiroAccess(supabase, pagamentoEscolaId)", functionStart);
-  const mutationIndex = source.indexOf('supabase.rpc("validar_pagamento"', functionStart);
+  const mutationIndex = source.indexOf('.rpc("validar_lote_pagamentos"', functionStart);
 
   assert.notEqual(functionStart, -1);
   assert.notEqual(resolveIndex, -1);
   assert.notEqual(authIndex, -1);
   assert.notEqual(mutationIndex, -1);
   assert.ok(resolveIndex < authIndex, "payment school must be resolved before role check");
-  assert.ok(authIndex < mutationIndex, "role check must run before validar_pagamento RPC");
+  assert.ok(authIndex < mutationIndex, "role check must run before validar_lote_pagamentos RPC");
 });

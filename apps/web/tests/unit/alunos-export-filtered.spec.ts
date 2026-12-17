@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-import { listAllAlunos, preselectExportAlunoIds } from "../../src/lib/services/alunos.service";
+import { listAlunos, listAllAlunos, preselectExportAlunoIds } from "../../src/lib/services/alunos.service";
 
 type RecordRow = Record<string, unknown>;
 const escola = "00000000-0000-4000-8000-000000000001";
@@ -14,11 +14,11 @@ const classe = "00000000-0000-4000-8000-000000000031";
 const outraClasse = "00000000-0000-4000-8000-000000000032";
 
 const matriculas = [
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno1", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno2", turma_id: turmaTarde, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno3", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "inativa" },
-  { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "intruso", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
-  { escola_id: escola, session_id: sessao, ano_letivo: 2025, aluno_id: "alunoAntigo", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa" },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno1", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno2", turma_id: turmaTarde, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "aluno3", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 0, status: "inativa", ativo: false },
+  { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "intruso", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
+  { escola_id: escola, session_id: sessao, ano_letivo: 2025, aluno_id: "alunoAntigo", turma_id: turmaManha, bolsa_integral: true, bolsa_parcial_percentagem: 0, status: "ativa", ativo: true },
 ];
 const turmas = [
   { id: turmaManha, escola_id: escola, session_id: sessao, ano_letivo: 2026, classe_id: classe, turno: "M", nome: "A" },
@@ -107,9 +107,9 @@ test("bolsas parciais entram nos bolseiros e não entram nos não bolseiros", as
   const { client, calls, records } = createFixture();
   records.matriculas = [
     ...records.matriculas,
-    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcial", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 50, status: "ativa" },
-    { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialExterno", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 25, status: "ativa" },
-    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialInativo", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 75, status: "inativa" },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcial", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 50, status: "ativa", ativo: true },
+    { escola_id: outraEscola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialExterno", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 25, status: "ativa", ativo: true },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "parcialInativo", turma_id: turmaManha, bolsa_integral: false, bolsa_parcial_percentagem: 75, status: "inativa", ativo: false },
   ];
   const ids = await preselectExportAlunoIds(client, escola, { bolsa: "sim", classeId: classe, turno: "manha" }, { academicYearId: sessao });
   assert.deepEqual([...ids ?? []].sort(), ["aluno1", "parcial"]);
@@ -152,8 +152,70 @@ test("erros de filtros têm resposta acionável sem expor mensagens SQL no naveg
   const admin = readFileSync(new URL("../../src/components/escola-admin/AlunosListClient.tsx", import.meta.url), "utf8");
   const secretaria = readFileSync(new URL("../../src/components/secretaria/AlunosSecretariaPage.tsx", import.meta.url), "utf8");
   const context = readFileSync(new URL("../../src/lib/services/alunosExportPdfContext.server.ts", import.meta.url), "utf8");
-  assert.match(admin, /payload\?\.error/);
-  assert.match(secretaria, /response\.json\(\)\.catch/);
+  const download = readFileSync(new URL("../../src/lib/services/alunosExportDownload.client.ts", import.meta.url), "utf8");
+  for (const client of [admin, secretaria]) assert.match(client, /await downloadAlunosExport\(/);
+  assert.match(download, /response\.json\(\)\.catch/);
+  assert.match(download, /response\.status === 400 && typeof body\?\.error === "string"/);
+  assert.match(download, /response\.status === 504/);
+  assert.match(download, /content-type/);
+  assert.equal((download.match(/throw new Error\(body\.error\)/g) ?? []).length, 1);
   assert.doesNotMatch(secretaria, /window\.open\(\`\/api\/secretaria\/alunos\/exportar/);
   assert.match(context, /new InvalidAlunoFiltersError/);
+});
+
+test("filtro sem documento distingue falta de documento de falta de acesso e percorre o cursor", async () => {
+  const { client, calls, records } = createFixture();
+  const pages = [
+    { id: "a", aluno_id: "a", origem: "aluno", bi_numero: "BI123456", created_at: "2026-11-24T00:00:00Z" },
+    { id: "b", aluno_id: "b", origem: "aluno", bi_numero: null, created_at: "2026-11-23T00:00:00Z" },
+    { id: "c", aluno_id: "c", origem: "aluno", bi_numero: null, created_at: "2026-11-22T00:00:00Z" },
+    { id: "d", aluno_id: "d", origem: "aluno", bi_numero: null, created_at: "2026-11-21T00:00:00Z" },
+  ];
+  records.alunos = [
+    { id: "a", escola_id: escola, bi_numero: "BI123456" },
+    { id: "b", escola_id: escola, tipo_documento: "Passaporte", numero_documento: "P123456" },
+    { id: "c", escola_id: outraEscola, bi_numero: "BI999999" },
+    { id: "d", escola_id: escola, numero_documento: " " },
+  ];
+  client.rpc = async (_name: string, args: Record<string, unknown>) => {
+    assert.equal(args.p_escola_id, escola);
+    const start = args.p_cursor_id ? pages.findIndex(row => row.id === args.p_cursor_id) + 1 : 0;
+    return { data: pages.slice(start, start + Number(args.p_limit)), error: null };
+  };
+  const all = await listAlunos(client, escola, { limit: 4 }, { includeDocumento: true });
+  assert.deepEqual(all.items.map(row => row.documento_identificacao), ["BI: ••••3456", "Passaporte: ••••3456", undefined, null]);
+  assert.ok(!JSON.stringify(all.items).includes("BI123456"));
+  assert.ok(!JSON.stringify(all.items).includes("P123456"));
+  assert.ok(calls.filter(call => call.table === "alunos").every(call => call.filters.includes(`escola_id=${escola}`)));
+  const filtered = await listAlunos(client, escola, { limit: 1, documento: "sem" }, { includeDocumento: true });
+  assert.deepEqual(filtered.items.map(row => row.id), ["d"]);
+  const ordinary = await listAlunos(client, escola, { limit: 4 });
+  assert.ok(ordinary.items.every(row => row.documento_identificacao === undefined));
+});
+
+test("historical summary cannot present a student without a current active enrolment as a member of the current class", async () => {
+  const { client, records } = createFixture();
+  records.matriculas = [
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "repetente", turma_id: turmaManha, status: "ativo", ativo: true },
+    { escola_id: escola, session_id: "historico", ano_letivo: 2025, aluno_id: "antigo", turma_id: "turma-antiga", status: "concluido", ativo: false },
+    { escola_id: escola, session_id: sessao, ano_letivo: 2026, aluno_id: "inactivo", turma_id: turmaManha, status: "ativo", ativo: false },
+    { escola_id: escola, session_id: "outra-sessao", ano_letivo: 2026, aluno_id: "sessao-errada", turma_id: turmaManha, status: "ativo", ativo: true },
+  ];
+  records.vw_secretaria_alunos_resumo = ["antigo", "inactivo", "sessao-errada", "repetente"].map(aluno_id => ({
+    escola_id: escola, aluno_id, turma_nome: "6ª Classe do ano anterior", total_em_atraso: 10,
+  }));
+  const rows = ["antigo", "inactivo", "sessao-errada", "repetente"].map((id,i) => ({
+    id, aluno_id: id, origem: "aluno", nome: id, created_at: new Date(2026,0,4-i).toISOString(),
+  }));
+  client.rpc = async () => ({ data: rows, error: null });
+  const all = await listAlunos(client, escola, { status: "todos", limit: 10 }, { includeFinanceiro: true, includeResumo: true });
+  assert.deepEqual(all.items.map(row => [row.id, row.turma_nome]), [
+    ["antigo", null], ["inactivo", null], ["sessao-errada", null], ["repetente", "A"],
+  ]);
+  const active = await listAlunos(client, escola, { status: "active", limit: 10 }, { includeFinanceiro: true, includeResumo: true });
+  assert.deepEqual(active.items.map(row => row.id), ["repetente"]);
+  const roster = await listAlunos(client, escola, { status: "todos", turmaId: turmaManha, limit: 10 }, { includeResumo: true });
+  assert.deepEqual(roster.items.map(row => row.id), ["repetente"]);
+  const exported = await preselectExportAlunoIds(client, escola, { turmaId: turmaManha }, { academicYearId: sessao });
+  assert.deepEqual([...exported ?? []], ["repetente"]);
 });

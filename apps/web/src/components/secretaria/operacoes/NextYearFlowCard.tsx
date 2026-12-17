@@ -1,70 +1,64 @@
 "use client";
 
 import Link from "next/link";
+import { buildPortalHref } from "@/lib/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2, Sparkles, TriangleAlert } from "lucide-react";
+import { CalendarCheck, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { academicYearLabel } from "@/lib/operacoes-academicas/presentation";
 
 type FlowState = {
   current_year: number | null;
   next_year: number | null;
-  target_year?: { ano?: number } | null;
+  window_status?: string;
   steps: {
     next_year_created: boolean;
     academic_structure_ready: boolean;
     intake_window_open: boolean;
+    formal_admissions_open?: boolean;
+    formal_admissions_scheduled?: boolean;
+    rematricula_window_open?: boolean;
     pending_reclassification: number;
     candidates_next_year: number;
   };
   primary_action: { label: string; href: string };
 };
 
-const items = [
-  ["next_year_created", "Ano letivo preparado"],
-  ["academic_structure_ready", "Estrutura académica pronta"],
-  ["intake_window_open", "Inscrições e rematrículas abertas"],
-] as const;
-
-export function NextYearFlowCard({ href }: { href: (path: string) => string }) {
-  const [state, setState] = useState<FlowState | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/secretaria/operacoes-academicas/proximo-ano", { cache: "no-store" })
-      .then((response) => response.json())
-      .then((json) => { if (!cancelled && json?.ok) setState(json); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  if (loading) return <div className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />A preparar o próximo passo…</div>;
-  if (!state) return null;
-
-  const pending = state.steps.pending_reclassification;
-  const done = items.filter(([key]) => state.steps[key]).length;
-  const action = state.primary_action;
-
-  if (!action?.href) return null;
-
-  return (
-    <section className="rounded-2xl border border-klasse-gold/30 bg-gradient-to-br from-klasse-gold/5 to-card p-5 shadow-sm">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-klasse-gold-700 dark:text-klasse-gold-300"><Sparkles className="h-4 w-4" /> Próximo ano letivo</div>
-          <h2 className="text-lg font-bold text-foreground">{state.next_year ? `Prepare ${state.next_year} sem saltos` : "Prepare o próximo ano sem saltos"}</h2>
-          <p className="mt-1 text-xs text-muted-foreground">O sistema encontrou o próximo passo mais importante para a escola.</p>
-        </div>
-        <Link href={href(action.href)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 hover:brightness-95">{action.label}<ArrowRight className="h-4 w-4" /></Link>
-      </div>
-      <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {items.map(([key, label]) => {
-          const ok = state.steps[key];
-          return <div key={key} className={`rounded-xl border px-3 py-2 text-xs ${ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
-            {ok ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" /> : <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5" />}{label}
-          </div>;
-        })}
-      </div>
-      <p className="mt-3 text-[11px] text-muted-foreground">{done}/3 etapas principais concluídas{pending > 0 ? ` · ${pending} finalistas aguardam resolução` : ""}{state.steps.candidates_next_year > 0 ? ` · ${state.steps.candidates_next_year} candidaturas no próximo ano` : ""}</p>
-    </section>
-  );
+export function NextYearFlowCard({ escolaParam }: { escolaParam: string | null }) {
+  const [state,setState]=useState<FlowState|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState(false);
+  const [retry,setRetry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setLoading(true);setError(false);setState(null);
+    if (!escolaParam) {setLoading(false);setError(true);return;}
+    fetch("/api/secretaria/operacoes-academicas/proximo-ano?escolaId="+encodeURIComponent(escolaParam),{cache:"no-store",signal:controller.signal})
+      .then(async response=>{const json=await response.json();if(!response.ok||!json?.ok||!json.steps)throw new Error("Consulta indisponível");return json;})
+      .then(json=>{if(!controller.signal.aborted)setState(json);})
+      .catch(() => {if(!controller.signal.aborted)setError(true);})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[escolaParam,retry]);
+  if(loading)return <section className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status"><Loader2 className="mr-2 inline h-4 w-4 animate-spin"/>A consultar o ano lectivo…</section>;
+  if(error||!state)return <section className="rounded-xl border border-border bg-card p-5 space-y-2"><h2 className="text-base font-semibold text-foreground">Próximo ano lectivo</h2><p role="alert" className="text-sm text-muted-foreground">Não foi possível consultar a preparação do ano. Tente novamente.</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm font-medium" onClick={()=>setRetry(v=>v+1)}>Tentar novamente</button></section>;
+  const admissionsScheduled=state.steps.formal_admissions_scheduled===true;
+  const rematriculaScheduled=state.window_status==="AGENDADA";
+  const items=[
+    {label:"Ano lectivo criado",done:state.steps.next_year_created},
+    {label:"Turmas, currículos e preços preparados",done:state.steps.academic_structure_ready},
+    {label:"Inscrições abertas",done:state.steps.formal_admissions_open===true,scheduled:admissionsScheduled},
+    {label:"Rematrículas abertas",done:state.steps.rematricula_window_open===true,scheduled:rematriculaScheduled},
+  ];
+  const action=state.primary_action;
+  return <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><p className="flex items-center gap-2 text-sm font-medium text-klasse-green dark:text-klasse-green-300"><CalendarCheck className="h-4 w-4"/> Próximo ano lectivo</p><h2 className="mt-1 text-xl font-bold text-foreground">{state.next_year?academicYearLabel(state.next_year):"Preparação do próximo ano"}</h2></div>
+      {action?.href&&<Link href={buildPortalHref(escolaParam, action.href)} className="inline-flex items-center justify-center rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">{action.label}</Link>}
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{items.map(item=><div key={item.label} className="flex items-start gap-2 text-sm text-foreground">
+      {item.done?<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald"/>:<Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/>}
+      <div>{item.label}<p className="mt-0.5 text-xs text-muted-foreground">{item.done?"Concluído":item.scheduled?"Agendado":"Por concluir"}</p></div>
+    </div>)}</div>
+    {(state.steps.pending_reclassification>0||state.steps.candidates_next_year>0)&&<p className="border-t border-border pt-3 text-sm text-muted-foreground">{state.steps.pending_reclassification>0?`${state.steps.pending_reclassification} finalista(s) aguardam decisão. `:""}{state.steps.candidates_next_year>0?`${state.steps.candidates_next_year} candidatura(s) recebida(s).`:""}</p>}
+  </section>;
 }

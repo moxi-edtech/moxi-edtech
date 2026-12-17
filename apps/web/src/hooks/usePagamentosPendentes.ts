@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
-import type { Database } from "~types/supabase";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReceivingPeriodFilter } from "@/lib/financeiro/receiving-history";
+import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
 
 export type PagamentoPendenteRow = {
   pagamento_id: string;
@@ -19,6 +18,7 @@ export type PagamentoPendenteRow = {
   reference: string | null;
   metodo: string | null;
   created_at: string;
+  comprovativo_enviado_em?: string | null;
   tipo_entidade: 'mensalidade' | 'servico';
   servico_codigo: string | null;
   servico_nome: string | null;
@@ -27,53 +27,19 @@ export type PagamentoPendenteRow = {
   prioridade: "normal" | "importante" | "urgente";
   pagamento_ids?: string[];
   quantidade_itens?: number;
+  competencias?: string[] | null;
 };
 
 export type PagamentosPendentesFilters = {
   origem?: "todos" | "mensalidade" | "servico";
   estado?: "todos" | "sem_comprovativo" | "comprovativo_enviado";
   prioridade?: "todos" | "normal" | "importante" | "urgente";
+  period?: ReceivingPeriodFilter;
+  paymentId?: string;
 };
 
-type ValidarPagamentoReturn = {
-  ok?: boolean;
-  error?: string;
-};
-
-type ValidarPagamentoRpc = (
-  fn: "validar_lote_pagamentos",
-  args: { p_pagamento_id: string; p_aprovado: boolean; p_mensagem_secretaria?: string | null },
-) => Promise<{ data: ValidarPagamentoReturn | null; error: { message: string } | null }>;
-
-type ExtendedDatabase = Omit<Database, "public"> & {
-  public: Omit<Database["public"], "Views" | "Functions"> & {
-    Views: Database["public"]["Views"] & {
-      vw_pagamentos_pendentes: {
-        Row: PagamentoPendenteRow;
-      };
-    };
-    Functions: Database["public"]["Functions"] & {
-      validar_pagamento: {
-        Args: {
-          p_pagamento_id: string;
-          p_aprovado: boolean;
-          p_mensagem_secretaria?: string | null;
-        };
-        Returns: ValidarPagamentoReturn;
-      };
-      validar_lote_pagamentos: {
-        Args: { p_pagamento_id: string; p_aprovado: boolean; p_mensagem_secretaria?: string | null };
-        Returns: ValidarPagamentoReturn;
-      };
-    };
-  };
-};
-
-export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendentesFilters = {}) {
-  const supabase = useMemo(
-    () => createClient() as unknown as SupabaseClient<ExtendedDatabase>,
-    [],
-  );
+export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendentesFilters = {}, escolaId?: string) {
+  const decisionLock=useRef(false);
   const [rows, setRows] = useState<PagamentoPendenteRow[]>([]);
   const [page, setPage] = useState(0);
   const [total, setTotal] = useState(0);
@@ -81,69 +47,53 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
   const [error, setError] = useState<string | null>(null);
   const [actioningById, setActioningById] = useState<Record<string, boolean>>({});
 
+  const readSequence = useRef(0);
   const load = useCallback(
-    async (targetPage: number) => {
-      setLoading(true);
-      setError(null);
+    async (targetPage: number, quiet = false) => {
+      const sequence = ++readSequence.current;
+      if (!quiet) { setLoading(true); setError(null); }
 
-      const from = targetPage * pageSize;
-      const to = from + pageSize - 1;
-
-      let query = supabase
-        .from("vw_pagamentos_pendentes")
-        .select("*", { count: "exact" })
-        .order("created_at", { ascending: false });
-
-      if (filters.origem && filters.origem !== "todos") {
-        query = query.eq("tipo_entidade", filters.origem);
-      }
-      if (filters.estado && filters.estado !== "todos") {
-        query = query.eq("estado_operacional", filters.estado);
-      }
-      if (filters.prioridade && filters.prioridade !== "todos") {
-        query = query.eq("prioridade", filters.prioridade);
+      let data: PagamentoPendenteRow[]|null=null, count=0, queryError: {message:string}|null=null;
+      try {
+        if (!escolaId) throw Error("Escola não seleccionada.");
+        const result=await getPagamentosPendentes(escolaId,{page:targetPage+1,pageSize,entity:filters.origem,estado:filters.estado,prioridade:filters.prioridade,period:filters.period,paymentId:filters.paymentId});
+        data=result.rows as PagamentoPendenteRow[]; count=result.total;
+      } catch {
+        queryError={message:"Não foi possível consultar os recebimentos."};
       }
 
-      const { data, count, error: queryError } = await query.range(from, to);
-
+      if (sequence !== readSequence.current) return null;
       if (queryError) {
-        setRows([]);
-        setTotal(0);
+        if (!quiet) { setRows([]); setTotal(0); }
         setError(queryError.message || "Falha ao carregar pagamentos pendentes.");
       } else {
-        const grouped = new Map<string, PagamentoPendenteRow>();
-        for (const row of (data as PagamentoPendenteRow[]) ?? []) {
-          const key = row.tipo_entidade === "mensalidade" && row.comprovante_url ? `proof:${row.comprovante_url}` : `payment:${row.pagamento_id}`;
-          const current = grouped.get(key);
-          if (!current) {
-            grouped.set(key, { ...row, pagamento_ids: [row.pagamento_id], quantidade_itens: 1 });
-          } else {
-            current.pagamento_ids = [...(current.pagamento_ids ?? []), row.pagamento_id];
-            current.quantidade_itens = (current.quantidade_itens ?? 1) + 1;
-            current.valor_esperado = Number(current.valor_esperado) + Number(row.valor_esperado);
-            current.valor_enviado = Number(current.valor_enviado) + Number(row.valor_enviado);
-          }
-        }
-        setRows([...grouped.values()]);
+        setError(null);
+        setRows((data as PagamentoPendenteRow[]) ?? []);
         setTotal(count ?? 0);
+        if(targetPage>0&&targetPage*pageSize>=(count??0))setPage(Math.max(0,Math.ceil((count??0)/pageSize)-1));
       }
 
       setLoading(false);
+      return queryError ? null : data ?? [];
     },
-    [filters.estado, filters.origem, filters.prioridade, pageSize, supabase],
+    [filters.estado, filters.origem, filters.prioridade, filters.period, filters.paymentId, pageSize, escolaId],
   );
 
+  const previousLoad = useRef(load);
   useEffect(() => {
-    if (page !== 0) {
-      setPage(0);
-      return;
+    if (previousLoad.current !== load) {
+      previousLoad.current = load;
+      setRows([]);
+      setTotal(0);
+      if (page !== 0) { setPage(0); return; }
     }
     void load(page);
+    return () => { readSequence.current += 1; };
   }, [load, page]);
 
   const validar = useCallback(
     async (pagamentoId: string, aprovado: boolean, mensagemSecretaria?: string | null) => {
-      if (actioningById[pagamentoId]) {
+      if (decisionLock.current || actioningById[pagamentoId]) {
         return { ok: false, error: "Ação já em andamento." };
       }
 
@@ -153,35 +103,30 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
         return { ok: false, error: "Pagamento não encontrado na listagem." };
       }
 
+      decisionLock.current=true;
+      try {
+      readSequence.current += 1;
+      setLoading(false);
       setActioningById((prev) => ({ ...prev, [pagamentoId]: true }));
       setRows((prev) => prev.filter((row) => row.pagamento_id !== pagamentoId));
 
-      const { data, error: rpcError } = await (supabase.rpc.bind(supabase) as unknown as ValidarPagamentoRpc)("validar_lote_pagamentos", {
-        p_pagamento_id: pagamentoId,
-        p_aprovado: aprovado,
-        p_mensagem_secretaria: mensagemSecretaria ?? undefined,
-      });
-
-      const rpcData = (data as ValidarPagamentoReturn) || {};
-
-      if (rpcError || rpcData.ok !== true) {
-        setRows(snapshot);
-        setActioningById((prev) => ({ ...prev, [pagamentoId]: false }));
-        
-        const errorMsg = rpcError?.message || rpcData.error || "Falha ao validar pagamento.";
-        console.error("[usePagamentosPendentes] Erro na validação:", { rpcError, rpcData });
-
-        return {
-          ok: false,
-          error: errorMsg,
-        };
+      let decision: Awaited<ReturnType<typeof validarPagamentoAction>>;
+      try { decision = await validarPagamentoAction(pagamentoId, aprovado, mensagemSecretaria ?? undefined); }
+      catch { decision = { success: false, error: "Não foi possível confirmar o resultado." }; }
+      if (!decision.success) {
+        setActioningById(prev => ({ ...prev, [pagamentoId]: false }));
+        await load(page);
+        return { ok: false, error: decision.error || "Falha ao validar pagamento." };
       }
 
       setTotal((prev) => Math.max(0, prev - 1));
       setActioningById((prev) => ({ ...prev, [pagamentoId]: false }));
-      return { ok: true };
+      window.dispatchEvent(new CustomEvent("klasse:manual-receivings", { detail: escolaId }));
+      const freshRows=await load(page, true);
+      return { ok: true, freshRows };
+      } finally { decisionLock.current=false; }
     },
-    [actioningById, rows, supabase],
+    [actioningById, rows, load, page, escolaId],
   );
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -199,7 +144,7 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
     canPrev,
     canNext,
     setPage,
-    reload: () => load(page),
+    reload: (quiet = false) => load(page, quiet),
     validar,
   };
 }

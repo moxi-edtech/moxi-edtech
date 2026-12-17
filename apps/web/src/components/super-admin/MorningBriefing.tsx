@@ -54,11 +54,11 @@ export default function MorningBriefing({ data }: Props) {
           </motion.div>
 
           <div>
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs font-medium tracking-tight text-muted-foreground">
               <Zap className="h-3 w-3 fill-current" />
               <span>Status da Rede • {agora}</span>
             </div>
-            <h2 className="mt-2 text-3xl font-black tracking-tight text-foreground md:text-4xl">
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
               {saudacao}, <span className="text-muted-foreground font-medium">Gestor.</span>
             </h2>
             <p className="mt-3 max-w-md text-base leading-relaxed text-muted-foreground">
@@ -72,9 +72,9 @@ export default function MorningBriefing({ data }: Props) {
         <div className="flex flex-wrap items-center gap-6 lg:border-l lg:border-border lg:pl-10">
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">Health Score</p>
+              <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Saúde da rede</p>
               <div className="flex items-baseline gap-1">
-                <span className={`text-5xl font-black tabular-nums tracking-tighter ${scoreMedio > 90 ? "text-emerald" : "text-rose-600 dark:text-rose-300"}`}>
+                <span className={`text-2xl font-semibold tabular-nums tracking-tighter ${scoreMedio > 90 ? "text-emerald" : "text-rose-600 dark:text-rose-300"}`}>
                   {scoreMedio}
                 </span>
                 <span className="text-lg font-bold text-muted-foreground">%</span>
@@ -92,7 +92,7 @@ export default function MorningBriefing({ data }: Props) {
 
           <button
             onClick={() => window.location.reload()}
-            className="group flex h-14 items-center gap-3 rounded-2xl bg-klasse-gold px-6 text-sm font-bold text-klasse-gold-900 transition-all hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klasse-gold active:scale-95"
+            className="group flex h-14 items-center gap-3 rounded-xl bg-klasse-gold px-6 text-sm font-bold text-klasse-gold-900 transition-all hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klasse-gold active:scale-95"
           >
             <RefreshCw className="h-4 w-4 transition-transform group-hover:rotate-180" />
             <span>Sincronizar Dados</span>

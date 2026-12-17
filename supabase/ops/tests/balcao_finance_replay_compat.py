@@ -422,6 +422,55 @@ for begin, end in zip(learning_starts, learning_ends):
     "\n".join("ALTER TABLE public." + table + " ENABLE ROW LEVEL SECURITY;" for table in
               ["conquistas_catalogo", "aluno_conquistas", "diario_familiar_entries"]) + "\n")
 print("STAGED-COMPAT 20260812125000_ci_only_early_learning_visibility_tables.sql")
+
+# The August service-payment SELECT policy calls June 2027's actual student
+# access helper. Copy only the authentic function and its exact restrictive
+# ACL, not the later replacement policies. Guardian tables already exist
+# from 20260315000003; the original June migration still runs unchanged.
+guardian_source = (root / "20270616140000_fix_servico_pedidos_portal_rls_recursion.sql").read_text()
+guardian_start = "CREATE OR REPLACE FUNCTION public.portal_user_can_access_aluno(p_aluno_id uuid)"
+guardian_end = "DROP POLICY IF EXISTS "
+assert guardian_source.count(guardian_start) == 1
+guardian_helper = guardian_source[guardian_source.index(guardian_start):guardian_source.index(guardian_end)].strip()
+assert "SECURITY DEFINER" in guardian_helper
+assert "REVOKE ALL ON FUNCTION public.portal_user_can_access_aluno(uuid) FROM PUBLIC;" in guardian_helper
+assert "GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO authenticated;" in guardian_helper
+assert guardian_helper.endswith("GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO service_role;")
+guardian_target = root / "20260812140000_ci_only_early_guardian_access_helper.sql"
+assert not any(root.glob("20260812140000_*.sql")), "Unexpected migration version collision"
+guardian_target.write_text(guardian_helper + "\n")
+print("STAGED-COMPAT original guardian access helper and ACL before August payment policy")
+
+# The August 2026 lesson-plan linkage precedes the real August 2027
+# activities table. Stage exactly that parent table, closed under RLS.
+# The original learning migration creates its policies and other tables later.
+activities_source = (root / "20270812160000_learning_activities_backend.sql").read_text()
+activities_start = "CREATE TABLE IF NOT EXISTS public.atividades_pedagogicas ("
+activities_end = "CREATE INDEX IF NOT EXISTS idx_atividades_pedagogicas_turma_status"
+assert activities_source.count(activities_start) == 1 and activities_source.count(activities_end) == 1
+activities_ddl = activities_source[activities_source.index(activities_start):activities_source.index(activities_end)].strip()
+assert activities_ddl.endswith(");")
+assert "ALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;" in activities_source
+assert not any(root.glob("20260813135900_*.sql")), "Unexpected migration version collision"
+(root / "20260813135900_ci_only_early_learning_activities_table.sql").write_text(
+    activities_ddl + "\nALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;\n"
+)
+print("STAGED-COMPAT original activities table before lesson-plan linkage, RLS enabled")
+
+# The academic regime migration updates a legacy column which is present in
+# production but absent at this point in the checked-in history.
+# Verified against production information_schema (metadata only):
+# public.turmas.is_classe_exame boolean NOT NULL DEFAULT false.
+# Restore only that prerequisite on the empty disposable database. The
+# original resolver still computes the column and executes its contract tests.
+assert not any(root.glob("20260815135900_*.sql")), "Unexpected migration version collision"
+(root / "20260815135900_ci_only_legacy_exam_class_column.sql").write_text(
+    "ALTER TABLE public.turmas ADD COLUMN IF NOT EXISTS is_classe_exame boolean NOT NULL DEFAULT false;\n"
+)
+print("STAGED-COMPAT restore verified legacy exam-class column before academic regime resolver")
+
+
+
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
 
 # Supabase migration tracking uses version as PRIMARY KEY. Six pairs in the
@@ -442,6 +491,16 @@ manifest = []
 for original, renamed in version_collisions.items():
     src = root / original
     target = root / renamed
+    if not src.exists() and target.is_file():
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        manifest.append({"original": original, "staged": renamed, "reason": "already-canonical", "sha256": digest})
+        print("STAGED-COMPAT already canonical", renamed)
+        continue
+    legacy = root.parent / "ops" / "legacy" / original
+    if original == "20261215012000_fix_matriculas_numero_constraint_status_aliases.sql" and not src.exists() and not target.exists() and legacy.is_file():
+        manifest.append({"original": original, "staged": None, "reason": "already-archived-by-repository", "sha256": hashlib.sha256(legacy.read_bytes()).hexdigest()})
+        print("STAGED-COMPAT already archived", original)
+        continue
     if not src.is_file() or target.exists():
         raise RuntimeError(f"unexpected migration version collision: {original} -> {renamed}")
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
@@ -451,10 +510,128 @@ for original, renamed in version_collisions.items():
     print("STAGED-COMPAT version-only rename", original, "=>", renamed)
 rollback = root / "20260924010000_fix_gerar_mensalidades_preco_zero.rollback.sql"
 forward = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
-assert rollback.is_file() and forward.is_file(), "unexpected rollback/forward pair"
-rollback_digest = hashlib.sha256(rollback.read_bytes()).hexdigest()
-rollback.unlink()
+archived_rollback = root.parent / "ops" / "rollback" / rollback.name
+assert forward.is_file() and (rollback.is_file() != archived_rollback.is_file()), "unexpected rollback/forward pair"
+rollback_digest = hashlib.sha256((rollback if rollback.is_file() else archived_rollback).read_bytes()).hexdigest()
+if rollback.is_file():
+    rollback.unlink()
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
+# September 2026 hotfixes were written for psql against a particular live
+# school, not the SQL-only CLI on an empty database. Preserve the exact
+# function bodies and schema assertions. Do not fabricate historical payments
+# or weaken a production assertion: exclude the live-data-only probes solely
+# from the disposable staged copies, after checking the original byte hashes.
+def stage_september_hotfix(filename, expected_sha, kind):
+    path = root / filename
+    original = path.read_bytes()
+    if hashlib.sha256(original).hexdigest() != expected_sha:
+        raise RuntimeError(f"historical hotfix changed; review CI compatibility: {filename}")
+    sql = original.decode("utf-8")
+    lines = sql.splitlines(keepends=True)
+    directives = [line for line in lines if line.startswith("\\")]
+    expected_count = 3 if kind == "ledger" else 1
+    assert len(directives) == expected_count
+    assert all(line.startswith(("\\set ON_ERROR_STOP on", "\\echo ")) for line in directives)
+    sql = "".join(line for line in lines if not line.startswith("\\"))
+    # Never execute production-specific assertions or writes against a populated
+    # copy of the original school's database. No test data or identities are imported.
+    guard = """DO $ci_empty_hotfix$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.escolas WHERE id='f406f5a7-a077-431c-b118-297224925726')
+     OR EXISTS (SELECT 1 FROM public.mensalidades WHERE id IN (
+       '701f821d-555e-459f-9d78-70ac050ba726',
+       'e5326df5-ad49-407e-9bc2-2453afab7458',
+       '99e4827a-747f-4ed2-b9a8-00df21a8dc4b')) THEN
+    RAISE EXCEPTION 'CI_REPLAY_REQUIRES_EMPTY_HISTORICAL_SCHOOL';
+  END IF;
+END $ci_empty_hotfix$;
+"""
+    if kind == "ledger":
+        # Keep backup-table DDL (empty in CI), exact function, and all
+        # conservation checks. No historical row may be changed.
+        anchor = "CREATE TABLE IF NOT EXISTS public._bk_20260924_mensalidades_caroline AS"
+        assert sql.count(anchor) == 1
+        sql = sql.replace(anchor, guard + "\n" + anchor, 1)
+        for old, new in (
+            ("IF n <> 2 THEN RAISE EXCEPTION", "IF n <> 0 THEN RAISE EXCEPTION"),
+            ("(SELECT n_pago FROM _verif_20260924) + 2", "(SELECT n_pago FROM _verif_20260924)"),
+            ("(SELECT n_pendente FROM _verif_20260924) - 2", "(SELECT n_pendente FROM _verif_20260924)"),
+            ("o número de mensalidades pagas não subiu exatamente 2", "CI: unexpected paid-row mutation"),
+            ("o número de mensalidades pendentes não desceu exatamente 2", "CI: unexpected pending-row mutation"),
+            ("só % de 2 mensalidades viraram", "CI: unexpected historical rows (%)"),
+        ):
+            assert sql.count(old) == 1, (filename, old)
+            sql = sql.replace(old, new, 1)
+        start_marker = "-- ------------------------------------------------------ TESTE DE COMPORTAMENTO"
+        assert sql.count(start_marker) == 1
+        start = sql.index(start_marker)
+        end = sql.index("\nCOMMIT;", start)
+        sql = sql[:start] + "-- CI only: historical payment probe requires real records; not executed.\n" + sql[end:]
+    else:
+        anchor = "BEGIN;\n\nCREATE OR REPLACE FUNCTION"
+        assert sql.count(anchor) == 1
+        sql = sql.replace(anchor, "BEGIN;\n\n" + guard + "\nCREATE OR REPLACE FUNCTION", 1)
+        start_marker = "  -- --------------------------------- PROVA A: turma sem preco nao gera nada --"
+        end_marker = "  SELECT count(*), COALESCE(sum(valor_pago_total), 0) INTO n_depois, v_depois"
+        assert sql.count(start_marker) == 1 and sql.count(end_marker) == 1
+        start = sql.index(start_marker)
+        end = sql.index(end_marker, start)
+        sql = sql[:start] + "  -- CI only: live-school probes A/B require historical enrolments; not executed.\n" + sql[end:]
+        sql = sql.replace("guarda de preco activa, provas A e B conformes, mensalidades intactas", "CI: guarda de preco activa, mensalidades intactas")
+    # The deployed business logic must remain byte-for-byte equivalent.
+    def function_definition(text):
+        start = text.index("CREATE OR REPLACE FUNCTION public.")
+        end = text.index("\n$function$;", start) + len("\n$function$;")
+        return text[start:end]
+    assert function_definition(sql) == function_definition(original.decode("utf-8"))
+    path.write_text(sql)
+    manifest.append({"original": filename, "staged": filename,
+                     "reason": "psql directives and live-data probes on empty CI only",
+                     "sha256": expected_sha, "staged_sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+    print("STAGED-COMPAT historical hotfix, exact function preserved", filename)
+
+stage_september_hotfix("20260924000000_fix_registrar_pagamento_ledger_pago.sql",
+                      "a945e4ddf154794ede2113afa89826de1dd5a3fbfd79f22e50cec18f2dd409f6", "ledger")
+stage_september_hotfix("20260924010000_fix_gerar_mensalidades_preco_zero.sql",
+                      "73fa338127b46a0682583b6e1178be9e7cf217bb20e69920561a7dcb9d38788a", "zero-price")
+
+# October's original SQL uses a two-character ESCAPE string with standard
+# conforming strings. Match the intended literal prefix/suffix directly in
+# disposable replay; no historical migration, audit predicate or trigger is skipped.
+audit_name = "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+audit_path = root / audit_name
+audit_original = audit_path.read_bytes()
+audit_sha = "76ef094ef96360d5235c0327a2dff0c275128419f3669c783787e4824ac9753b"
+assert hashlib.sha256(audit_original).hexdigest() == audit_sha, audit_name
+audit_sql = audit_original.decode("utf-8")
+for old, new in (
+    (r"c.relname not like '\\_bk\\_%' escape '\\'", "left(c.relname, 4) <> '_bk_'"),
+    (r"c.relname not like '%\\_archive' escape '\\'", "right(c.relname, 8) <> '_archive'"),
+    (r"c.relname not like '%\\_audit' escape '\\'", "right(c.relname, 6) <> '_audit'"),
+):
+    assert audit_sql.count(old) == 1, (audit_name, old)
+    audit_sql = audit_sql.replace(old, new, 1)
+audit_path.write_text(audit_sql)
+manifest.append({"original": audit_name, "staged": audit_name,
+                 "reason": "literal audit table prefix/suffix matching; disposable PG replay only",
+                 "sha256": audit_sha, "staged_sha256": hashlib.sha256(audit_path.read_bytes()).hexdigest()})
+print("STAGED-COMPAT exact audit exclusion predicate", audit_name)
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
+
+# RAA progression alters a pedagogical configuration table before its original
+# CREATE TABLE migration. Extract the exact later table/RLS/policy prelude only;
+# its original migration remains in the ledger and is idempotent for this DDL.
+pedagogical = root / "20261218090000_harden_mapa_aproveitamento_rpc.sql"
+pedagogical_text = pedagogical.read_text()
+pedagogical_start = "CREATE TABLE IF NOT EXISTS public.configuracoes_pedagogicas ("
+pedagogical_end = "CREATE OR REPLACE FUNCTION public.calcular_status_pedagogico("
+assert pedagogical_text.count(pedagogical_start) == 1 and pedagogical_text.count(pedagogical_end) == 1
+pedagogical_ddl = pedagogical_text.split(pedagogical_start, 1)[1].split(pedagogical_end, 1)[0]
+assert "ENABLE ROW LEVEL SECURITY" in pedagogical_ddl and "CREATE POLICY configuracoes_pedagogicas_select" in pedagogical_ddl
+pedagogical_version = root / "20260815215900_ci_only_early_pedagogical_config.sql"
+assert not pedagogical_version.exists()
+pedagogical_version.write_text(pedagogical_start + pedagogical_ddl)
+print("STAGED-COMPAT exact historical pedagogical configuration prelude before RAA policy")

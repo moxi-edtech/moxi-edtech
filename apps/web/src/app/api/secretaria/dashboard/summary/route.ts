@@ -1,3 +1,5 @@
+import { getSecretariaOverdueCount } from "@/lib/secretaria/dashboard-tuition-count";
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { NextResponse } from "next/server";
 import { performance } from "node:perf_hooks";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -156,19 +158,21 @@ export async function GET(request: Request) {
     const pendencias = pendenciasMatriculas + pendenciasImportacao;
     const anoLetivoId = anoLetivoRes.data?.id ?? null;
     const anoLetivo = anoLetivoRes.data?.ano ?? null;
-    const liveCounts = await getLiveSecretariaAcademicCounts(supabase, escolaId, anoLetivo, anoLetivoId);
+    const [liveCounts, propinasEmAtraso] = await Promise.all([
+      getLiveSecretariaAcademicCounts(supabase, escolaId, anoLetivo, anoLetivoId),
+      getSecretariaOverdueCount(supabase, escolaId, anoLetivo),
+    ]);
     const periodoStart = shouldLog ? performance.now() : 0;
-    const { data: periodoFecho, error: periodoError } = anoLetivoId
-      ? await supabase
-          .from("periodos_letivos")
-          .select("numero, trava_notas_em")
-          .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", anoLetivoId)
-          .gte("trava_notas_em", nowIso)
-          .order("trava_notas_em", { ascending: true })
-          .limit(1)
-          .maybeSingle()
-      : { data: null, error: null };
+    const { data: periodosFecho, error: periodoError } = anoLetivoId
+      ? await supabase.from("periodos_letivos").select("numero,data_fim,trava_notas_em")
+          .eq("escola_id",escolaId).eq("ano_letivo_id",anoLetivoId).eq("tipo","TRIMESTRE").is("offering_id",null)
+          .order("numero",{ascending:true}).limit(4)
+      : {data:[],error:null};
+    const periodoFecho=(periodosFecho??[]).length===3 && [1,2,3].every(n=>(periodosFecho??[]).some(p=>p.numero===n))
+      ? (periodosFecho??[]).map(row=>({numero:row.numero,trava_notas_em:effectiveGradeDeadline(row)}))
+          .filter(row=>row.trava_notas_em!==null&&Date.parse(row.trava_notas_em)>Date.parse(nowIso))
+          .sort((a,b)=>Date.parse(a.trava_notas_em!)-Date.parse(b.trava_notas_em!))[0]??null
+      : null;
     if (shouldLog) log("periodo", performance.now() - periodoStart);
 
     if (periodoError) {
@@ -183,6 +187,7 @@ export async function GET(request: Request) {
         anoLetivoId,
         anoLetivo,
         turmas: liveCounts.turmas,
+        propinasEmAtraso,
         pendencias,
       },
       recentes: {

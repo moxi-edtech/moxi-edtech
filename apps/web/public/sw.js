@@ -1,5 +1,5 @@
-const STATIC_CACHE = "klasse-static-v5";
-const DATA_CACHE = "klasse-data-v1";
+const STATIC_CACHE = "klasse-static-v6";
+const DATA_CACHE = "klasse-data-v2";
 const OFFLINE_URL = "/offline.html";
 
 const STATIC_ASSETS = [
@@ -44,6 +44,12 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
+
+  // Recovery links and their navigations are never served from the offline cache.
+  if (/^\/(reset-password|forgot-password|mudar-senha)\/?$/.test(url.pathname)) return;
+
+  // Attendance identity and roster must never be served from a shared URL cache.
+  if (url.pathname === "/api/professor/presencas" || /^\/api\/professor\/turmas\/[^/]+\/alunos$/.test(url.pathname)) return;
 
   // Bypass cache for hard refreshes (manual refresh or post-action refresh)
   if (request.cache === 'no-store' || request.cache === 'no-cache') {
@@ -99,7 +105,8 @@ self.addEventListener("fetch", (event) => {
         if (cachedResponse) return cachedResponse;
 
         return fetch(request).then((networkResponse) => {
-          if (networkResponse.status === 200) {
+          const contentType = networkResponse.headers.get("content-type") || "";
+          if (networkResponse.status === 200 && !networkResponse.redirected && !contentType.includes("text/html")) {
             return caches.open(STATIC_CACHE).then((cache) => {
               cache.put(request, networkResponse.clone());
               return networkResponse;

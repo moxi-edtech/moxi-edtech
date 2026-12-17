@@ -1,0 +1,15 @@
+# Cloudflare staging implementation
+
+2026-12-05. Branch infra/cloudflare-migration, PR #553. Three independently named workers created via Cloudflare API: klasse-landing-homologacao, klasse-auth-homologacao, klasse-app-homologacao. Each currently has only a fail-closed 503 maintenance handler, zero bindings, logs/traces enabled and workers.dev/previews disabled (verified). No DNS or production routes changed. This is reserved staging infrastructure, not a deployed application.
+
+Routing fix: moved sole root pages/_document.tsx to src/pages/ alongside the existing 500.tsx. After removing the empty root directory, vinext 1.4.7 check detected 453 pages, 719 handlers, 29 layouts, and reported 91% versus 87%. Scanner success is not runtime parity. Knowledge runtime now statically imports the versioned JSON; builder remains Node-only and has ESM-safe path/entrypoint handling. Verify KB unit tests and full Next and vinext builds.
+
+Generated vinext configuration with pinned versions and no cache, no image optimization, no deploy script or cron. React/React DOM/RSC 19.3.1 are required by vinext 1.4.7; Vite plugin 2.0.0-rc.0 and cf 1.0.0-rc.7 are pre-release dependencies. Do not merge the React/ESM changes until regression tests pass. Tailwind/loader CommonJS extensions and references updated. Lockfile regenerated successfully; check frozen installation and both runtime builds. Do not use production credentials in staging; require separate Supabase project and access control before publishing a functional application.
+
+Remaining blockers: sharp in CRM logo normalization; child_process/xmllint in fiscal SAF-T validation (must remain fail-closed); archiver/fs in batch jobs; native PDF handling, direct postgres, AWS KMS, Inngest, Sentry, route parity and cache/session isolation. OpenNext remains fallback if vinext introduces broader React/ESM regressions; neither adapter fixes native binary execution. Do not disable fiscal validation, image checks, security gates or RLS. Keep production Vercel and schedules untouched. Deploy staging only after a successful build, secret inventory and staging isolation review.
+
+## Validation follow-up
+- Frozen dependency installation (`pnpm install --frozen-lockfile --ignore-scripts`) succeeded. Knowledge-base module unit tests: 5/5.
+- Build runtime: Node 24.21.0. Node 22.14.0 rejected by Cloudflare config loader (minimum 22.18.0). CI for these experimental builds must use Node 24.
+- Pinned workerd binary only supports compatibility dates up to 2026-11-23; aligned all three configs to that date rather than disabling runtime checks. Landing and Auth rebuilt successfully; local Workers preview returned HTTP 200 on `/` and `/login` respectively. Synthetic `.invalid` Supabase URL and dummy key only; no real login, mutation, or tenant isolation verified.
+- Actual cloud Workers remain disabled maintenance placeholders. Do not deploy production or enable public URLs until the staging credentials, full app build and access protections are verified. Generated next-env.d.ts changes from vinext are not included in this commit.

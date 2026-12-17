@@ -96,7 +96,8 @@ test("PR #455 e #456 coexistem no fluxo de admissão sem perder bolsa nem duplic
   const wizard = src("components/secretaria/AdmissaoWizardClient.tsx");
   assert.match(wizard, /Bolsa integral de estudo/);
   assert.match(wizard, /percentagemDesconto: 100, motivoDesconto: "Bolsa integral"/);
-  assert.match(wizard, /const canAdvance = safeUuid\(sel\.turmaId\) && safeUuid\(candidaturaId\) && !saving && !error/);
+  assert.match(wizard, /const canAdvance = Boolean\(safeUuid\(sel\.turmaId\) && safeUuid\(candidaturaId\) && selectedCompatibleTurma && cohortComplete && !saving && !error && scopeReady\)/);
+  assert.match(wizard, /if \(!canAdvance \|\| !selectedCompatibleTurma\) return;/);
   assert.match(wizard, /result\.comprovante\?\.printUrl/);
   assert.match(wizard, /router\.push\(\`\$\{secretariaBase\}\/documentos\?\$\{params\.toString\(\)\}\`\)/);
   assert.doesNotMatch(wizard, /postActionDocumentRequestRef/);
@@ -166,8 +167,8 @@ test("official document previews never open a native print dialog on mount", () 
   assert.match(trigger, /if \(autoPrint && !showManualButton\) return null/);
   assert.match(trigger, /onClick=\{\(\) => \{[\s\S]*?window\.print\(\)/);
   assert.match(trigger, /Imprimir documento/);
-  for (const path of ["app/secretaria/documentos/[docId]/cartao/print/page.tsx","app/secretaria/documentos/[docId]/frequencia/print/page.tsx","app/secretaria/documentos/[docId]/ficha/print/page.tsx","app/secretaria/documentos/[docId]/boletim-trimestral/print/page.tsx","app/secretaria/documentos/_print/ComprovanteMatriculaPrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoNotasPrintPage.tsx","app/aluno/documentos/[docId]/_final/FinalDocumentPrint.tsx"]) {
+  for (const path of ["app/secretaria/documentos/_print/CartaoEstudantePrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoFrequenciaPrintDocument.tsx","app/secretaria/documentos/_print/FichaInscricaoPrintDocument.tsx","app/secretaria/documentos/[docId]/boletim-trimestral/print/page.tsx","app/secretaria/documentos/_print/ComprovanteMatriculaPrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoNotasPrintPage.tsx","app/aluno/documentos/[docId]/_final/FinalDocumentPrint.tsx"]) {
     assert.match(src(path), /<PrintTrigger autoPrint=\{false\} \/>/, path);
   }
-  assert.match(src("app/secretaria/documentos/_print/ReciboPrintDocument.tsx"), /<PrintTrigger showManualButton \/>/);
+  assert.match(src("app/secretaria/documentos/_print/ReciboPrintDocument.tsx"), /<ReceiptPrintTrigger docId=/);
 });

@@ -17,6 +17,9 @@ export async function PATCH(request: Request, context: any) {
 
   const { cursos, turmas } = await request.json();
 
+  if (turmas !== undefined && (!Array.isArray(turmas) || turmas.length > 0)) {
+    return NextResponse.json({ error: "Configure as turmas na estrutura académica." }, { status: 409 });
+  }
   if (!cursos && !turmas) {
     return NextResponse.json(
       { error: "Pelo menos um dos campos 'cursos' ou 'turmas' deve ser fornecido." },
@@ -47,7 +50,7 @@ export async function PATCH(request: Request, context: any) {
       .rpc("update_import_configuration", {
         p_import_id: importId,
         p_cursos_data: cursos || [],
-        p_turmas_data: turmas || [],
+        p_turmas_data: [],
       })
       .single();
 

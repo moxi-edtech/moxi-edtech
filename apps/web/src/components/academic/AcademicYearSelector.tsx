@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, ChevronDown } from "lucide-react";
-import { ACADEMIC_YEAR_PARAM, type AcademicWorkspaceContext } from "@/lib/academic-year/context";
+import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 
 type AcademicYearOption = {
   id: string;
@@ -23,39 +23,42 @@ export default function AcademicYearSelector({ escolaId }: { escolaId?: string |
   const pathname = usePathname() ?? "";
   const searchParams = useSearchParams();
   const selectedId = searchParams?.get(ACADEMIC_YEAR_PARAM);
-  const [options, setOptions] = useState<AcademicYearOption[]>([]);
-  const [context, setContext] = useState<AcademicWorkspaceContext | null>(null);
+  const scope = escolaId ?? "";
+  const [loaded, setLoaded] = useState<{ scope: string; options: AcademicYearOption[] } | null>(null);
+  const options = loaded?.scope === scope ? loaded.options : [];
 
   useEffect(() => {
-    let cancelled = false;
-    const query = selectedId ? `?${ACADEMIC_YEAR_PARAM}=${encodeURIComponent(selectedId)}` : "";
-    Promise.all([
-      fetch(`/api/secretaria/school-sessions${escolaId ? `?escolaId=${encodeURIComponent(escolaId)}` : ""}`, { cache: "no-store" }),
-      fetch(`/api/academic-context${query}`, { cache: "no-store" }),
-    ]).then(async ([sessionsRes, contextRes]) => {
-      const sessionsJson = await sessionsRes.json().catch(() => null);
-      const contextJson = await contextRes.json().catch(() => null);
-      if (cancelled) return;
-      const items = Array.isArray(sessionsJson?.data) ? sessionsJson.data : [];
-      setOptions(items.map((item: SchoolSessionResponse) => ({
-        id: String(item.id),
-        label: String(item.nome ?? `${item.ano_letivo}/${Number(item.ano_letivo) + 1}`),
-        status: mapStatus(item.status, item.data_inicio),
-      })));
-      if (contextJson?.ok) setContext(contextJson.context as AcademicWorkspaceContext);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [escolaId, selectedId]);
+    const controller = new AbortController();
+    const query = scope ? `?escolaId=${encodeURIComponent(scope)}` : "";
+    fetch(`/api/secretaria/school-sessions${query}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.ok !== true || !Array.isArray(payload.data)) {
+          throw new Error("Não foi possível consultar os anos lectivos.");
+        }
+        if (controller.signal.aborted) return;
+        setLoaded({ scope, options: payload.data.map((item: SchoolSessionResponse) => ({
+          id: String(item.id),
+          label: String(item.nome ?? `${item.ano_letivo}/${Number(item.ano_letivo) + 1}`),
+          status: mapStatus(item.status, item.data_inicio),
+        })) });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoaded({ scope, options: [] });
+      });
+    return () => controller.abort();
+  }, [scope]);
 
-  const currentValue = selectedId ?? context?.anoLetivoId ?? "";
-  const currentLabel = useMemo(
-    () => options.find((option) => option.id === currentValue)?.label ?? context?.anoLetivoLabel ?? "Ano letivo",
-    [context?.anoLetivoLabel, currentValue, options],
-  );
+  const active = options.find((option) => option.status === "ACTIVE");
+  // Never manufacture an option from a stale URL or a different tenant.
+  const currentValue = selectedId
+    ? (options.some((option) => option.id === selectedId) ? selectedId : "")
+    : (active?.id ?? "");
 
-  if (!currentValue && options.length === 0) return null;
+  if (options.length === 0) return null;
 
   function changeYear(nextId: string) {
+    if (!options.some((option) => option.id === nextId)) return;
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.set(ACADEMIC_YEAR_PARAM, nextId);
     for (const key of ["turma_id", "matricula_id", "disciplina_id", "aluno_id", "periodo_id"]) params.delete(key);
@@ -69,13 +72,14 @@ export default function AcademicYearSelector({ escolaId }: { escolaId?: string |
       <select
         aria-label="Ano letivo"
         value={currentValue}
+        disabled={options.length === 1 && Boolean(currentValue)}
         onChange={(event) => changeYear(event.target.value)}
         className="max-w-[140px] appearance-none bg-transparent pr-5 font-semibold text-foreground outline-none"
       >
-        {options.length === 0 && <option value={currentValue}>{currentLabel}</option>}
+        {!currentValue && <option value="" disabled>{selectedId ? "Ano indisponível" : "Seleccionar ano"}</option>}
         {options.map((option) => (
           <option key={option.id} value={option.id}>
-            {option.label}{option.status === "ACTIVE" ? " · atual" : " · histórico"}
+            {option.label}{option.status === "ACTIVE" ? " · actual" : option.status === "PLANNED" ? " · planeado" : " · histórico"}
           </option>
         ))}
       </select>

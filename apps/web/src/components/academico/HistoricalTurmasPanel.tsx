@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Search } from "lucide-react";
 import ArchiveTurmaRecordsPanel from "@/components/academico/ArchiveTurmaRecordsPanel";
+import { formatTurmaNomeHumano } from "@/utils/formatters";
 
 type TurmaHistorica = {
   id: string;
@@ -29,11 +30,13 @@ export default function HistoricalTurmasPanel({
   yearLabel,
   escolaParam,
   portalBase,
+  academicOnly=false,
 }: {
   academicYearId: string;
   yearLabel: string;
   escolaParam: string | null;
   portalBase: string;
+  academicOnly?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -141,7 +144,7 @@ export default function HistoricalTurmasPanel({
                   <BookOpen className="h-4 w-4 text-klasse-green" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{turma.codigo || turma.nome}</p>
+                  <p className="text-sm font-semibold text-foreground">{formatTurmaNomeHumano({ ...turma, classe_nome: turma.classe, curso_nome: turma.curso })}</p>
                   <p className="text-xs text-muted-foreground">
                     {[turma.classe, turma.curso, turma.turno].filter(Boolean).join(" · ") || "Informações da turma"}
                   </p>
@@ -153,6 +156,7 @@ export default function HistoricalTurmasPanel({
                   className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold">
                   {expandedTurmaId === turma.id ? "Fechar histórico" : "Consultar histórico"}
                 </button>
+                {!academicOnly && <>
                 <a
                   href={`/api/secretaria/turmas/${encodeURIComponent(turma.id)}/alunos/pdf?mode=ano_letivo`}
                   className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-klasse-gold"
@@ -173,6 +177,7 @@ export default function HistoricalTurmasPanel({
                 >
                   Ver turma <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 </Link>
+                </>}
               </div>
               </div>
               {expandedTurmaId === turma.id && (

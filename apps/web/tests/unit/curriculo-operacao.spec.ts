@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildInstallPresetSkippedAppliedPayload,
+  buildSelfServicePublicationRequest,
   buildSyncTurmasSummary,
   requiresNoRebuildConfirmation,
 } from '../../src/lib/academico/curriculo-operacao';
@@ -67,4 +68,18 @@ test('buildInstallPresetSkippedAppliedPayload retorna motivo e acao recomendada'
   assert.equal(payload.skipped, true);
   assert.equal(payload.reason_code, 'CURRICULO_JA_PUBLICADO');
   assert.equal(payload.recommended_action.path, '/escola/escola-123/admin/configuracoes/turmas');
+});
+
+test('self-service publication is explicitly additive and never generates or rebuilds classes', () => {
+  const scope = { cursoId: 'curso', anoLetivoId: 'ano', version: 3 };
+  const request = buildSelfServicePublicationRequest(scope);
+  assert.deepEqual(request, {
+    ...scope,
+    rebuildTurmas: false,
+    confirmNoRebuildWithExistingTurmas: true,
+    autoGenerateTurmas: false,
+    syncMode: 'additive',
+    bulk: true,
+  });
+  assert.equal(requiresNoRebuildConfirmation({ ...request, existingTurmasCount: 27 }), false);
 });

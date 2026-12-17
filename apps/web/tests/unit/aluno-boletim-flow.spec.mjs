@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
-import Access from '../../src/lib/aluno/boletimAccess.ts';
-const { isBoletimPaid, checkBoletimAccess } = Access;
-import Notas from '../../src/lib/aluno/boletimNotas.ts';
-const { organizarNotasLancadas, loadNotasLancadas } = Notas;
-import Pdf from '../../src/lib/aluno/boletimPdf.ts';
-const { criarPdfBoletim } = Pdf;
+import * as AccessModule from '../../src/lib/aluno/boletimAccess.ts';
+const { isBoletimPaid, checkBoletimAccess } = (AccessModule.default ?? AccessModule);
+import * as NotasModule from '../../src/lib/aluno/boletimNotas.ts';
+const { organizarNotasLancadas, loadNotasLancadas } = (NotasModule.default ?? NotasModule);
+import * as PdfModule from '../../src/lib/aluno/boletimPdf.ts';
+const { criarPdfBoletim } = (PdfModule.default ?? PdfModule);
 
 const ESCOLA_A = 'escola-a';
 const ESCOLA_B = 'escola-b';
@@ -20,6 +20,19 @@ function bancoFalso(tabelas, errorTable = null) {
   const queries = [];
   return {
     queries,
+    rpc(name, args) {
+      assert.equal(name, 'aluno_boletim_pago');
+      const filtros = [
+        (row) => row.escola_id === args.p_escola_id,
+        (row) => row.aluno_id === args.p_aluno_id,
+        (row) => row.matricula_id === args.p_matricula_id,
+        (row) => row.status === 'granted',
+      ];
+      queries.push({ tabela: name, filtros });
+      return Promise.resolve(errorTable === 'servico_pedidos'
+        ? { data: null, error: { message: 'sem conexão' } }
+        : { data: isBoletimPaid((tabelas.servico_pedidos ?? []).filter((row) => filtros.every((filter) => filter(row)))), error: null });
+    },
     from(nome) {
       const filtros = [];
       queries.push({ tabela: nome, filtros });
@@ -56,6 +69,8 @@ test('não desbloqueia por comprovativo pendente, cancelado, gratuito ou liquida
     { valor_cobrado: 0 },
     { pagamento_intents: [{ status: 'pending' }] },
     { pagamento_intents: [{ status: 'draft' }] },
+    { pagamento_intents: [{ status: 'failed' }] },
+    { pagamento_intents: [{ status: 'rejected' }] },
     { pagamento_intents: [] },
   ]) {
     const order = { ...GRANT, ...variant };
@@ -73,9 +88,17 @@ test('validação pela secretaria muda a autorização sem login adicional', asy
   const db = bancoFalso({ servico_pedidos: [pedido] });
   const scope = { escolaId: ESCOLA_A, alunoId: A, matriculaId: MAT_A };
   assert.equal((await checkBoletimAccess(db, scope)).granted, false);
+  // A rejected proof, or just conceding the service without settlement,
+  // must never unlock the student's grades.
+  pedido.pagamento_intents[0].status = 'failed';
+  assert.equal((await checkBoletimAccess(db, scope)).granted, false);
   pedido.status = 'granted';
+  assert.equal((await checkBoletimAccess(db, scope)).granted, false);
   pedido.pagamento_intents[0].status = 'settled';
   assert.equal((await checkBoletimAccess(db, scope)).granted, true);
+  assert.equal((await checkBoletimAccess(db, { ...scope, matriculaId: MAT_B })).granted, false);
+  assert.equal((await checkBoletimAccess(db, { ...scope, escolaId: ESCOLA_B })).granted, false);
+  assert.equal((await checkBoletimAccess(db, { ...scope, alunoId: B })).granted, false);
 });
 
 test('falha da consulta financeira bloqueia acesso, não inventa estado de pagamento', async () => {
@@ -116,4 +139,24 @@ test('PDF mantém avaliações e pagina quando há muitas notas, sem exigir trim
   assert.ok(pdf.getPageCount() >= 3, `esperadas múltiplas páginas, obtidas ${pdf.getPageCount()}`);
   const empty = await PDFDocument.load(await criarPdfBoletim({ nomeAluno: 'Sem avaliações', escola: { nome: 'Escola de Teste' }, disciplinas: [], dataEmissao: '13/10/2026' }));
   assert.equal(empty.getPageCount(), 1);
+});
+
+// A paid bulletin is not a prerequisite for the student's operational enrollment decision.
+test('progressão protegida usa decisão do banco sem reler notas', async () => {
+  const mod = await import('../../src/lib/academico/raa-progression-server.ts');
+  const resolve = mod.resolveRaaProgressionForMatricula ?? mod.default.resolveRaaProgressionForMatricula;
+  const calls = [];
+  const db = { rpc: async (name, args) => {
+    calls.push({ name, args });
+    assert.equal(name, 'resolve_raa_progression_for_matricula');
+    return { error: null, data: { decision: 'transitou', destino: 'proxima_etapa', motivo: 'sem_pendencias',
+      regime: { nivel_ensino: 'secundario', classe_num: 7, eh_classe_exame: false },
+      disciplinas: [], disciplina_ids_pendentes: [], efetivacao_matricula_bloqueada: false, grade_details_restricted: true } };
+  } };
+  const result = await resolve(db, ESCOLA_A, { id: MAT_A, turma_id: 'turma-a' });
+  assert.equal(result.progression.decision, 'transitou');
+  assert.equal(result.progression.destino, 'proxima_etapa');
+  assert.equal(result.efetivacaoMatriculaBloqueada, false);
+  assert.deepEqual(result.disciplinas, []);
+  assert.deepEqual(calls, [{ name: 'resolve_raa_progression_for_matricula', args: { p_escola_id: ESCOLA_A, p_matricula_id: MAT_A } }]);
 });

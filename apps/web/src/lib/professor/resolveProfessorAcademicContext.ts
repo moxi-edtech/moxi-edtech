@@ -1,8 +1,7 @@
 import "server-only"
-
-type SupabaseLike = {
-  from: (table: string) => any
-}
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { Database } from "~types/supabase"
+import { readTeacherAssignments } from "./read-teacher-assignments"
 
 export type ProfessorAcademicContext = {
   professorId: string
@@ -11,67 +10,51 @@ export type ProfessorAcademicContext = {
   disciplinaId: string
 }
 
+// A single canonical resolver for grades, plans, lessons and class access.
+// The class itself determines its academic year; callers that select a year
+// explicitly must also pass that identity. No legacy link grants permission.
 export async function resolveProfessorAcademicContext({
-  supabase,
-  escolaId,
-  userId,
-  turmaId,
-  disciplinaId,
-  turmaDisciplinaId,
+  supabase, escolaId, userId, turmaId, disciplinaId, turmaDisciplinaId, anoLetivoId, requireActiveYear, allowAssessmentSubject,
 }: {
-  supabase: SupabaseLike
+  supabase: SupabaseClient<Database>
   escolaId: string
   userId: string
   turmaId: string
   disciplinaId?: string
   turmaDisciplinaId?: string
+  anoLetivoId?: string
+  requireActiveYear?: boolean
+  allowAssessmentSubject?: boolean
 }): Promise<ProfessorAcademicContext | null> {
-  const { data: professor } = await supabase
-    .from("professores")
-    .select("id")
-    .eq("profile_id", userId)
-    .eq("escola_id", escolaId)
-    .maybeSingle()
-  if (!professor?.id) return null
+  const { data: turma, error } = await supabase.from("turmas")
+    .select("id, ano_letivo_id, session_id").eq("id", turmaId).eq("escola_id", escolaId).maybeSingle()
+  if (error) throw error
+  if (!turma?.ano_letivo_id || turma.session_id !== turma.ano_letivo_id ||
+      (anoLetivoId && turma.ano_letivo_id !== anoLetivoId)) return null
 
-  let assignmentQuery = supabase
-    .from("turma_disciplinas_professores")
-    .select("disciplina_id")
-    .eq("escola_id", escolaId)
-    .eq("turma_id", turmaId)
-    .eq("professor_id", professor.id)
-  if (disciplinaId) assignmentQuery = assignmentQuery.eq("disciplina_id", disciplinaId)
-  const { data: assignment } = await assignmentQuery.limit(1).maybeSingle()
-  if (!assignment?.disciplina_id) return null
-
-  let turmaDisciplinaQuery = supabase
-    .from("turma_disciplinas")
-    .select("id, curso_matriz_id")
-    .eq("escola_id", escolaId)
-    .eq("turma_id", turmaId)
-  if (turmaDisciplinaId) turmaDisciplinaQuery = turmaDisciplinaQuery.eq("id", turmaDisciplinaId)
-  const { data: turmaDisciplinas } = await turmaDisciplinaQuery
-  const matrizIds = (turmaDisciplinas ?? []).map((row: any) => row.curso_matriz_id).filter(Boolean)
-  if (matrizIds.length === 0) return null
-
-  const { data: matrizes } = await supabase
-    .from("curso_matriz")
-    .select("id, disciplina_id")
-    .eq("escola_id", escolaId)
-    .in("id", matrizIds)
-  const matrizById = new Map<string, { id: string; disciplina_id: string | null }>(
-    (matrizes ?? []).map((row: any) => [row.id, row as { id: string; disciplina_id: string | null }]),
-  )
-  const resolved = (turmaDisciplinas ?? []).find((row: any) => {
-    const matriz = matrizById.get(row.curso_matriz_id)
-    return matriz?.disciplina_id === assignment.disciplina_id
-  })
-  if (!resolved?.id || !resolved.curso_matriz_id) return null
-
-  return {
-    professorId: professor.id,
-    turmaDisciplinaId: resolved.id,
-    cursoMatrizId: resolved.curso_matriz_id,
-    disciplinaId: assignment.disciplina_id,
+  if (requireActiveYear) {
+    const { data: year, error: yearError } = await supabase.from("anos_letivos").select("id")
+      .eq("escola_id", escolaId).eq("id", turma.ano_letivo_id).eq("ativo", true).maybeSingle()
+    if (yearError) throw yearError
+    if (!year) return null
   }
+  const { items, professorId } = await readTeacherAssignments(supabase, userId, {
+    escolaId, anoLetivoId: turma.ano_letivo_id,
+  }, turmaId)
+  if (!professorId) return null
+  let subjectMatrixIds: Set<string> | null = null
+  if (allowAssessmentSubject && disciplinaId && items.length) {
+    const { data: matrices, error: matrixError } = await supabase.from("curso_matriz").select("id")
+      .eq("escola_id", escolaId).eq("avaliacao_disciplina_id", disciplinaId)
+      .in("id", items.map(item => item.curso_matriz_id))
+    if (matrixError) throw matrixError
+    subjectMatrixIds = new Set((matrices ?? []).map(matrix => matrix.id))
+  }
+  const matched = items.filter(item =>
+    (!disciplinaId || item.disciplina.id === disciplinaId || subjectMatrixIds?.has(item.curso_matriz_id)) &&
+    (!turmaDisciplinaId || item.turma_disciplina_id === turmaDisciplinaId))
+  if (!matched.length || ((disciplinaId || turmaDisciplinaId) && matched.length !== 1)) return null
+  const resolved = matched[0]
+  return { professorId, turmaDisciplinaId: resolved.turma_disciplina_id,
+    cursoMatrizId: resolved.curso_matriz_id, disciplinaId: resolved.disciplina.id }
 }

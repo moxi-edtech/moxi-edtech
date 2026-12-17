@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FinancialPortalLink } from "./FinancialPortalLink";
 import { ChevronRight } from "lucide-react";
 import React from 'react';
 
@@ -10,16 +11,21 @@ type Breadcrumb = {
 type DashboardHeaderProps = {
   title: string;
   description?: string;
+  largeDesktopTitle?: boolean;
   breadcrumbs?: Breadcrumb[];
   actions?: React.ReactNode;
+  contextualFinancialNavigation?: boolean;
 };
 
 export function DashboardHeader({
   title,
   description,
+  largeDesktopTitle = false,
   breadcrumbs,
   actions,
+  contextualFinancialNavigation = false,
 }: DashboardHeaderProps) {
+  const BreadcrumbLink = contextualFinancialNavigation ? FinancialPortalLink : Link;
   return (
     <div className="space-y-2">
       {/* Breadcrumbs */}
@@ -28,12 +34,12 @@ export function DashboardHeader({
           {breadcrumbs.map((bc, idx) => (
             <span key={idx} className="flex items-center gap-1">
               {bc.href ? (
-                <Link
+                <BreadcrumbLink
                   href={bc.href}
                   className="hover:text-muted-foreground transition"
                 >
                   {bc.label}
-                </Link>
+                </BreadcrumbLink>
               ) : (
                 <span className="text-muted-foreground">{bc.label}</span>
               )}
@@ -48,7 +54,7 @@ export function DashboardHeader({
       {/* Title + Actions */}
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="klasse-dashboard-header-title text-xl font-semibold text-foreground tracking-tight">
+          <h1 className={`klasse-dashboard-header-title text-xl font-semibold text-foreground tracking-tight ${largeDesktopTitle ? "lg:text-2xl" : ""}`}>
             {title}
           </h1>
           {description && (

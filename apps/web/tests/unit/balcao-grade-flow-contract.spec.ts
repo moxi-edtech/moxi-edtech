@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const modal = readFileSync("src/components/secretaria/PautaRapidaModal.tsx", "utf8");
-const gradePage = readFileSync("src/app/secretaria/(portal-secretaria)/notas/page.tsx", "utf8");
+const gradePage = readFileSync("src/components/academico/GradeEntryWorkspace.tsx", "utf8");
 const afterEnrollment = readFileSync("src/components/secretaria/EnrollmentPostActionModal.tsx", "utf8");
 const gradeWriter = readFileSync("src/app/api/secretaria/notas/route.ts", "utf8");
 const picker = readFileSync("src/app/api/secretaria/notas/turmas/route.ts", "utf8");

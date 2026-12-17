@@ -76,7 +76,7 @@ test("contextual history, supervision and cash experience",()=>{
  const access=src("lib/secretaria/expediente.ts");
  const api=src("app/api/escola/[id]/expediente/route.ts");
  assert.match(ui,/Expediente de hoje/);
- assert.match(ui,/Encerrar sem declaração de caixa/);
+ assert.match(ui,/O expediente será encerrado\. O caixa continua por concluir\./);
  assert.match(ui,/Detalhes técnicos/);
  assert.match(ui,/student_name/);
  assert.match(history,/Caixas por validar/);
@@ -143,7 +143,7 @@ test("daily-close shortcut is inside quick actions and modal uses a non-translat
  assert.match(shell,/max-h-full/);
  assert.match(shell,/overflow-y-auto overscroll-contain/);
  assert.match(quick,/<ExpedienteDashboardCard escolaId=\{escolaId\} portal=\{portalBase\} \/>/);
- assert.match(secretaria,/<SecaoLabel>Ações rápidas<\/SecaoLabel>[\s\S]*?<ExpedienteDashboardCard escolaId=\{escolaId\} portal="secretaria"/);
+ assert.match(secretaria,/<h2[^>]*>\s*Ações rápidas\s*<\/h2>[\s\S]*?<ExpedienteDashboardCard\s+escolaId=\{escolaId\}\s+portal="secretaria"/);
  assert.doesNotMatch(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/ExpedienteDashboardCard/);
  assert.doesNotMatch(src("app/secretaria/(portal-secretaria)/page.tsx"),/ExpedienteDashboardCard/);
 });
@@ -166,4 +166,76 @@ test("operations quick actions mount canonical receipts and timetable workspaces
  assert.match(receipts,/closeGuardRef.current = \(\) => decisionLock.current \|\| Boolean\(approvalTarget\)/);
  assert.match(receipts,/if \(!pagamento \|\| decisionLock.current\) return;/);
  assert.match(receipts,/finally \{\s*decisionLock.current = false;/);
+});
+
+test("financial close has one workspace, legacy navigation and server-side report restriction",()=>{
+ const legacy=src("app/escola/[id]/(portal)/financeiro/fecho/page.tsx");
+ const control=src("app/escola/[id]/(portal)/financeiro/controle-caixa/page.tsx");
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ const report=src("components/financeiro/FechoMovimentacoes.tsx");
+ const access=src("lib/secretaria/expediente.ts");
+ const financial=src("lib/financeiro/fecho.ts");
+ assert.match(legacy,/redirect\(/);
+ assert.match(legacy,/financeiro\/fecho-diario/);
+ assert.doesNotMatch(legacy,/fetch\(|useState/);
+ assert.match(control,/query.vista === "fecho"/);
+ assert.match(control,/conciliacao/);
+ assert.match(ui,/FechoMovimentacoes/);
+ for(const [id,label] of [["cash","Caixa"],["detail","Expediente"],["history","Histórico"]])assert.ok(ui.includes(`{id:"${id}",label:"${label}"`));
+ assert.match(ui,/visibleData\?\.canViewMovements/);
+ assert.match(report,/if \(!enabled\) return;/);
+ assert.match(report,/AbortController/);
+ assert.match(report,/operador_scope: scope/);
+ assert.match(financial,/expedienteAccess\(escolaIdParam\)/);
+ assert.match(financial,/!access.canSupervise/);
+ assert.match(financial,/canReadCashMovements\(access, snapshot.data\?\.status\)/);
+ assert.ok(financial.indexOf("canReadCashMovements(access, snapshot.data?.status)") < financial.indexOf('from("pagamentos")'));
+ assert.match(access,/status === "declared" \|\| status === "approved"/);
+ assert.match(access,/canViewMovements:access.canSupervise&&canReadCashMovements/);
+});
+
+test("secretaria presents a short guided close and loads activity only on demand",()=>{
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ const cash=src("components/secretaria/FechoCaixaCego.tsx");
+ const alias=src("app/escola/[id]/(portal)/secretaria/(portal-secretaria)/fecho/page.tsx");
+ const globalAlias=src("app/secretaria/(portal-secretaria)/fecho/page.tsx");
+ const route=src("app/escola/[id]/(portal)/secretaria/(portal-secretaria)/fecho-diario/page.tsx");
+ assert.match(ui,/const simple=portal==="secretaria"/);
+ assert.match(ui,/data\.cash\?\.status==="rejected"\?"Regularizar caixa":"Declarar caixa"/);
+ assert.match(ui,/<Button[^\n]+onClick=\{\(\)=>setConfirm\(true\)\}>Encerrar expediente<\/Button>/);
+ assert.match(ui,/const cashApproved=visibleData\?\.cash\?\.status==="approved"/);
+ assert.match(ui,/\(simple&&!activityOpen\)/);
+ assert.match(ui,/Ver atividade do dia/);
+ assert.match(ui,/enabled=\{!simple&&canViewMovements\}/);
+ assert.match(ui,/compact=\{simple\}/);
+ assert.match(ui,/onCompleted=\{\(\)=>\{if\(simple\)setTab\("detail"\);\}\}/);
+ assert.match(cash,/open=\{!compact\|\|result.status==="DIVERGENT"\}/);
+ assert.match(cash,/values.every\(value=>value===0\)&&!zeroConfirmed/);
+ for(const old of [alias,globalAlias]){
+   assert.match(old,/secretaria\/fecho-diario\?view=cash/);
+   assert.doesNotMatch(old,/FechoCaixaCego|fetch\(/);
+ }
+ assert.match(route,/initialCash=\{queryParams.view==="cash"\}/);
+});
+
+test("finance dashboard takes users directly to the authorised daily cash view",()=>{
+ const dashboard=src("app/escola/[id]/(portal)/financeiro/page.tsx");
+ const route=src("app/escola/[id]/(portal)/financeiro/fecho-diario/page.tsx");
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ assert.match(dashboard,/actions=\{\s*escolaId \?/);
+ assert.match(dashboard,/href=\{\x60\/escola\/\$\{encodeURIComponent\(escolaParam\)\}\/financeiro\/fecho-diario\x60\}[\s\S]*?> Conferir caixa/);
+ assert.match(route,/const access=await expedienteAccess\(id\);\s*if\(!access.ok\)redirect\("\/redirect"\)/);
+ assert.match(route,/portal="financeiro"/);
+ assert.match(ui,/portal==="secretaria"\?"detail":"cash"/);
+ assert.match(ui,/data\.cash\?\.status==="declared"&&data\.canApprove/);
+ assert.match(ui,/mutate\(\{action:"close",date\}\)\}>Confirmar encerramento do expediente/);
+});
+
+test("both cash decisions require a nonblank reason at the UI and HTTP boundary",()=>{
+ const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
+ const route=src("app/api/financeiro/fecho/aprovar/route.ts");
+ assert.match(ui,/!data\.canApprove\|\|!cashNote\.trim\(\)\)return/);
+ assert.equal((ui.match(/disabled=\{dayBlocked\|\|!cashNote\.trim\(\)\}/g)??[]).length,2);
+ assert.match(route,/justificativa: z\.string\(\)\.trim\(\)\.min\(1\)\.max\(255\),/);
+ assert.match(route,/p_justificativa: parsed\.data\.justificativa,/);
 });

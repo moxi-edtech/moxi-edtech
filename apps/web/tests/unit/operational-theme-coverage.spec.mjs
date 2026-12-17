@@ -24,7 +24,7 @@ const files = [
   "apps/web/src/components/escola/onboarding/SchoolCurriculumManager.tsx",
   "apps/web/src/components/escola/horarios/HorarioWizard.tsx",
   "apps/web/src/components/escola/horarios/wizard/StepSlots.tsx",
-  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace.tsx",
   "apps/web/src/components/academic/AcademicYearSelector.tsx",
 ];
 

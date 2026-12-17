@@ -2,7 +2,7 @@ import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 import AlunoPerfilPage from "@/components/aluno/AlunoPerfilPage";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 
-export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ ano?: string }> }) {
+export default async function Page({ params, searchParams, escolaId }: { escolaId?: string; params: Promise<{ id: string }>; searchParams?: Promise<{ ano?: string }> }) {
   const { id } = await params;
   const query = searchParams ? await searchParams : {};
   const selectedYear = query.ano && /^\d{4}$/.test(query.ano) ? Number(query.ano) : null;
@@ -19,7 +19,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         ]}
       />
       </div>
-      <AlunoPerfilPage alunoId={id} role="secretaria" selectedYear={selectedYear} />
+      <AlunoPerfilPage escolaId={escolaId} alunoId={id} role="secretaria" selectedYear={selectedYear} />
     </div>
   );
 }

@@ -8,6 +8,12 @@ export const ACTIVITY_FEED_ALLOWED_FAMILIES = [
   "operacional",
 ] as const satisfies readonly ActivityFamily[];
 
+/** Technical draft writes remain in the audit history, not in Direção's daily feed. */
+export const DIRECTION_ACTIVITY_EXCLUDED_TYPES = [
+  "ADMISSAO.DRAFT.UPSERT",
+  "ADMISSAO.DRAFT.UPSERT_FAILED",
+] as const;
+
 const allowedActivityFamilies = new Set<string>(ACTIVITY_FEED_ALLOWED_FAMILIES);
 
 export type ActivityFeedItem = {

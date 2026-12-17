@@ -30,9 +30,9 @@ Padronizar o cadastro e manutencao de precos (propina/matricula) e do catalogo d
 
 ## 4.1 Estado fiel ao codigo
 
-Validado contra `apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx` e `apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient.tsx`.
+Validado contra `apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx` e `apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx`.
 
-- A pagina mostra `Tabela de Preços` e incorpora `PrecosClient` em modo embutido.
+- A pagina redirecciona para o workspace canónico de Taxas e propinas (`MensalidadesPrecosWorkspace`).
 - O catalogo apresenta contadores de servicos, itens com preco e padroes em falta; as acoes visiveis sao `Pré-configurar serviços`, `Novo serviço`, `Editar detalhes`, `Guardar` e `Grátis`.
 - O modal real chama-se `Catálogo de Serviços`, com tipo `Serviço`/`Documento`, campos `Código`, `Nome`, `Preço (Kz)`, `Status` e `Descrição`.
 - A mensagem de sucesso para detalhe de catalogo e `Serviço salvo com sucesso.`; para preco direto e `Preço actualizado.` ou `Serviço marcado como gratuito.`.

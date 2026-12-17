@@ -26,6 +26,7 @@ export async function resolveOpenRematriculaWindow(
     .gte("data_fim", now)
     .order("ano_letivo", { ascending: true })
     .order("data_inicio", { ascending: false })
+    .order("id", { ascending: true })
     .limit(1)
     .maybeSingle();
   if (error) throw error;

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppyPayClient, PaymentError, newReference, publicReference, sameAmount, type Reference } from './core';
-import { issueReference, reconcileCharge } from './service';
+import { issueReference, reconcileCharge, monthlyCollectionBlocked } from './service';
 import type { PortalCommand } from './portal-broker';
 
 function checked<T>(result: { data: T; error: unknown }): T {
@@ -11,6 +11,7 @@ export async function portalOperation(db: SupabaseClient, client: AppyPayClient,
   const { schoolId, studentId, targetId, kind } = command;
   const isService = kind === 'service';
   let obligationId: string, amount: number, eligible: boolean;
+  let held = false;
   if (isService) {
     const intent = checked(await db.from('pagamento_intents').select('id,servico_pedido_id,amount,currency,status,evidence_url')
       .eq('id', targetId).eq('escola_id', schoolId).eq('aluno_id', studentId).maybeSingle());
@@ -29,7 +30,8 @@ export async function portalOperation(db: SupabaseClient, client: AppyPayClient,
     amount = Math.round((Number(obligation.valor_previsto ?? obligation.valor) - Number(obligation.valor_pago_total ?? 0)) * 100) / 100;
     const pending = checked(await db.from('pagamentos').select('id').eq('escola_id', schoolId)
       .eq('mensalidade_id', obligationId).eq('status', 'pending').limit(1));
-    eligible = !['pago', 'isento', 'cancelado'].includes(obligation.status) && !pending?.length;
+    held = await monthlyCollectionBlocked(db, schoolId, studentId, obligationId);
+    eligible = !held && !['pago', 'isento', 'cancelado'].includes(obligation.status) && !pending?.length;
   }
   if (!Number.isFinite(amount)) throw new PaymentError(409, 'Valor inválido; contacte a tesouraria');
   const table = isService ? 'appypay_service_references' : 'payment_references';
@@ -38,12 +40,13 @@ export async function portalOperation(db: SupabaseClient, client: AppyPayClient,
   const existing = row ? { ...row, kind } as Reference : null;
   const compatible = existing?.provider_id === providerId && (existing.status === 'paid' || sameAmount(existing.amount, amount));
   if (command.action === 'preview') return { amount, currency: 'AOA', canIssue: eligible && amount > 0 && !existing,
-    reference: existing && compatible ? publicReference(existing) : null,
-    message: existing && !compatible ? 'Esta referência precisa de conferência pela tesouraria.' : !eligible ? 'Este débito está pago, bloqueado ou possui um comprovativo em validação.' : null };
+    reference: existing && compatible && (!held || existing.status === 'paid') ? publicReference(existing) : null,
+    message: held ? 'Mensalidade temporariamente indisponível para pagamento.' : existing && !compatible ? 'Esta referência precisa de conferência pela tesouraria.' : !eligible ? 'Este débito está pago, bloqueado ou possui um comprovativo em validação.' : null };
   if (command.action === 'check') {
     if (!existing || existing.id !== command.referenceId || existing.provider_id !== providerId || existing.status === 'pending') throw new PaymentError(409, 'Referência ainda em processamento; consulte o estado');
     return reconcileCharge(db, client, existing);
   }
+  if (held) throw new PaymentError(409, 'Mensalidade temporariamente indisponível para pagamento');
   if (!sameAmount(amount, command.expectedAmount)) throw new PaymentError(409, 'O saldo foi alterado. Consulte o débito antes de emitir.');
   if (existing) {
     if (!compatible || existing.status !== 'active' || Date.parse(existing.expires_at) <= Date.now()) throw new PaymentError(409, 'Referência em processamento ou em revisão; consulte o estado');

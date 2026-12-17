@@ -885,6 +885,14 @@ export type DBWithRPC = Omit<Database, "public"> & {
       };
     };
     Functions: Database["public"]["Functions"] & {
+      // Installed by 20280126000300_school_staff_session_guard.sql.
+      klasse_auth_session_live: { Args: Record<string, never>; Returns: boolean };
+      klasse_password_rotation_status: { Args: Record<string, never>; Returns: { required: boolean; session_stale: boolean } };
+      director_general_staff_directory_v1: { Args: { p_school: string; p_query: string; p_page: number; p_page_size: number }; Returns: Json };
+      institutional_staff_provision_available_v1: { Args: { p_school: string }; Returns: boolean };
+      klasse_touch_presence: { Args: Record<string, never>; Returns: undefined };
+      klasse_command_center_report: { Args: { p_section: string; p_offset: number; p_days?: number }; Returns: Json };
+      klasse_admin_active_users: { Args: { p_limit?: number; p_offset?: number; p_search?: string }; Returns: Json };
       command_center_class_roster_summary: {
         Args: {
           p_escola_id: string;
@@ -1007,6 +1015,18 @@ export type DBWithRPC = Omit<Database, "public"> & {
           p_window_seconds: number;
           p_block_seconds: number;
         };
+        Returns: Json;
+      };
+      super_admin_mensalidades_transfer_revisao: {
+        Args: { p_escola_id: string; p_aluno_id: string };
+        Returns: Json;
+      };
+      super_admin_reconciliar_mensalidade_transferida: {
+        Args: { p_escola_id: string; p_mensalidade_id: string };
+        Returns: Json;
+      };
+      financeiro_estado_cobranca_mensalidade: {
+        Args: { p_escola_id: string; p_aluno_id: string; p_mensalidade_id: string };
         Returns: Json;
       };
       super_admin_reclassificar_aluno_turma: {

@@ -1,6 +1,11 @@
+import { createHash, randomUUID } from "node:crypto";
+import { executeSchoolStaffAdminAction } from "@/lib/auth/school-staff-admin.server";
+import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
+import { assertStudentAccessOperator } from "@/lib/student-integrity/operator-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
+import { markTemporaryPassword } from "@/lib/auth/temporary-password";
 import { generateFriendlyPassword } from "@/lib/auth/passwords";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +17,8 @@ type AdminAction =
   | "inviteUserByEmail"
   | "updateUserById"
   | "updateTeacherEmail"
+  | "schoolStaffLifecycle"
+  | "completeSchoolStaffProvision"
   | "upsertProfile"
   | "upsertEscolaUser"
   | "upsertEscolaAdministrador"
@@ -66,6 +73,7 @@ function buildLoginIdentifierCandidates(value: string) {
   }
   return Array.from(new Set(candidates.filter(Boolean)));
 }
+
 
 export async function POST(req: Request) {
   const token = normalizeToken(resolveJobToken(req));
@@ -209,9 +217,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data: { email: email ? String(email).toLowerCase() : null } });
       }
       case "createUser": {
-        const { data, error } = await admin.auth.admin.createUser(payload as any);
-        if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-        return NextResponse.json({ ok: true, data });
+        const result = await executeSchoolStaffAdminAction(admin, "createUser", payload);
+        return NextResponse.json(result.body, { status: result.status });
       }
       case "inviteUserByEmail": {
         const { email, options } = payload as any;
@@ -221,7 +228,7 @@ export async function POST(req: Request) {
       }
       case "updateUserById": {
         const { userId, attributes } = payload as any;
-        const { data, error } = await admin.auth.admin.updateUserById(userId, attributes);
+        const { data, error } = await admin.auth.admin.updateUserById(userId, markTemporaryPassword(attributes));
         if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
         return NextResponse.json({ ok: true, data });
       }
@@ -231,15 +238,19 @@ export async function POST(req: Request) {
         const { actorId, escolaId, userId, email, expectedEmail } = payload as Record<string, unknown>;
         const isUuid = (v: unknown) => typeof v === "string" && /^[a-f0-9-]{36}$/i.test(v);
         const newEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-        if (!isUuid(actorId) || !isUuid(escolaId) || !isUuid(userId) ||
+        if (!isUuid(actorId) || !isUuid(escolaId) || !isUuid(userId) || actorId === userId ||
             !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail.length > 254 ||
             typeof expectedEmail !== "string") {
           return NextResponse.json({ ok: false, error: "Invalid teacher email payload" }, { status: 400 });
         }
         const { data: actorLinks, error: actorError } = await admin.from("escola_users")
-          .select("papel,role").eq("escola_id", escolaId as string).eq("user_id", actorId as string).limit(1);
-        if (actorError || !actorLinks?.some((row) =>
-          ["admin", "admin_escola", "admin_secretaria", "admin_secretario", "admin_financeiro", "diretor", "staff_admin", "secretaria", "secretaria_financeiro"].includes(row.papel || row.role || ""))) {
+          .select("papel,role").eq("escola_id", escolaId as string).eq("user_id", actorId as string).eq("tenant_type", "k12").limit(1);
+        const dp = actorLinks?.some(row => row.papel === "diretor_pedagogico")
+        const dpAuthority = dp && process.env.KLASSE_INSTITUTIONAL_PORTAL === "true"
+          ? await (admin as any).rpc("klasse_pedagogical_teacher_profile_actor_v1", {p_school:escolaId,p_actor:actorId}) : null
+        if (actorError || (!actorLinks?.some((row) =>
+          ["admin", "admin_escola", "admin_secretaria", "admin_secretario", "admin_financeiro", "diretor", "staff_admin", "secretaria", "secretaria_financeiro"].includes(row.papel || row.role || "")) &&
+          (dpAuthority?.error || dpAuthority?.data !== true))) {
           return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
         }
         const { data: teacherLinks, error: teacherError } = await admin.from("teachers")
@@ -260,6 +271,15 @@ export async function POST(req: Request) {
         if (authErr || !authResult?.user?.email) {
           return NextResponse.json({ ok: false, error: "Teacher auth identity not found" }, { status: 404 });
         }
+        const identity = authResult.user;
+        if (!["professor", "encarregado"].includes(String(identity.app_metadata?.role ?? "professor")) ||
+            !["", "guest"].includes(String(identity.app_metadata?.global_role ?? "guest")) ||
+            !identity.email_confirmed_at || (identity.banned_until && Date.parse(identity.banned_until) > Date.now())) {
+          return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
+        }
+        const eligibility = await (admin as any).rpc("klasse_teacher_credentials_target_v1", { p_school: escolaId, p_user: userId });
+        if (eligibility.error) return NextResponse.json({ ok: false, error: "EMAIL_IDENTITY_AUTHORITY_UNAVAILABLE" }, { status: 503 });
+        if (eligibility.data !== true) return NextResponse.json({ ok: false, error: "EMAIL_SHARED_IDENTITY" }, { status: 409 });
         const oldEmail = authResult.user.email.toLowerCase();
         if (oldEmail !== expectedEmail.trim().toLowerCase()) {
           return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
@@ -268,7 +288,7 @@ export async function POST(req: Request) {
         const { data: profileBefore, error: profileBeforeError } = await admin.from("profiles")
           .select("user_id,email,email_auth,email_real")
           .eq("user_id", userId as string).maybeSingle();
-        if (profileBeforeError || !profileBefore || profileBefore.email?.toLowerCase() !== oldEmail) {
+        if (profileBeforeError || !profileBefore || profileBefore.email?.toLowerCase() !== oldEmail || (profileBefore.email_auth ?? profileBefore.email)?.toLowerCase() !== oldEmail) {
           return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
         }
         for (const field of ["email", "email_auth", "email_real"] as const) {
@@ -277,30 +297,44 @@ export async function POST(req: Request) {
           if (duplicateErr) return NextResponse.json({ ok: false, error: "Cannot check email uniqueness" }, { status: 500 });
           if (duplicate?.length) return NextResponse.json({ ok: false, error: "EMAIL_IN_USE" }, { status: 409 });
         }
-        // Auth Admin is the login authority; profile fields mirror that identity.
-        // Compensation is necessary because the Auth HTTP API and PostgREST are not one transaction.
+        // Auth row update and the profile mirror are one DB transaction.
+        // The deferred constraint validates the actual pre-write email under
+        // the Auth row lock, including when GoTrue writes metadata separately.
+        const ready = await (admin as any).rpc("klasse_teacher_email_receipt_v1", { p_user: userId, p_generation: null });
+        if (ready.error || ready.data !== true) return NextResponse.json({ ok: false, error: "EMAIL_IDENTITY_AUTHORITY_UNAVAILABLE" }, { status: 503 });
+        const generation = randomUUID();
+        const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
         const { error: changeErr } = await admin.auth.admin.updateUserById(userId as string, {
           email: newEmail, email_confirm: true,
+          app_metadata: {
+            teacher_email_generation: generation,
+            teacher_email_actor: actorId,
+            teacher_email_school: escolaId,
+            teacher_email_expected_hash: digest(oldEmail),
+            teacher_email_desired_hash: digest(newEmail),
+          },
         });
-        if (changeErr) return NextResponse.json({ ok: false, error: changeErr.message }, { status: 409 });
-        // Only synchronize existing aliases that actually followed Auth.
-        // email_real can be a separate contact address; never erase unrelated data.
-        const mirrorFields: { email: string; email_auth?: string; email_real?: string } = { email: newEmail };
-        if (profileBefore.email_auth?.toLowerCase() === oldEmail) mirrorFields.email_auth = newEmail;
-        if (profileBefore.email_real?.toLowerCase() === oldEmail) mirrorFields.email_real = newEmail;
-        const { data: mirrored, error: mirrorErr } = await admin.from("profiles")
-          .update(mirrorFields)
-          .eq("user_id", userId as string).eq("email", oldEmail)
-          .select("user_id,email").maybeSingle();
-        if (mirrorErr || mirrored?.email?.toLowerCase() !== newEmail) {
-          const { error: rollbackErr } = await admin.auth.admin.updateUserById(userId as string, {
-            email: oldEmail, email_confirm: true,
-          });
-          return NextResponse.json({
-            ok: false, error: rollbackErr ? "EMAIL_RECONCILIATION_REQUIRED" : "EMAIL_MIRROR_FAILED",
-          }, { status: 500 });
+        const receipt = await (admin as any).rpc("klasse_teacher_email_receipt_v1", { p_user: userId, p_generation: generation });
+        if (!receipt.error && receipt.data === true) {
+          return NextResponse.json({ ok: true, data: { email: newEmail } });
         }
-        return NextResponse.json({ ok: true, data: { email: newEmail } });
+        if (changeErr) {
+          const actual = await admin.auth.admin.getUserById(userId as string);
+          if (!actual.error && actual.data.user?.email?.toLowerCase() !== oldEmail) {
+            return NextResponse.json({ ok: false, error: "EMAIL_STALE" }, { status: 409 });
+          }
+          if (!actual.error && !receipt.error) return NextResponse.json({ ok: false, error: "EMAIL_UPDATE_REJECTED" }, { status: 409 });
+        }
+        // Unknown outcome is never repaired by a second, blind Auth write.
+        return NextResponse.json({ ok: false, error: "EMAIL_UPDATE_UNCONFIRMED" }, { status: 503 });
+      }
+      case "schoolStaffLifecycle": {
+        const result = await executeSchoolStaffAdminAction(admin, "schoolStaffLifecycle", payload);
+        return NextResponse.json(result.body, { status: result.status });
+      }
+      case "completeSchoolStaffProvision": {
+        const result = await executeSchoolStaffAdminAction(admin, "completeSchoolStaffProvision", payload);
+        return NextResponse.json(result.body, { status: result.status });
       }
       case "upsertProfile": {
         const { profile, onConflict } = payload as {
@@ -402,207 +436,21 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data });
       }
       case "activateStudentAccess": {
-        const { codigo, bi, resetExistingPassword } = payload as any;
-        const code = String(codigo || "").trim();
-        const biInput = String(bi || "").trim();
-        const shouldResetExistingPassword = resetExistingPassword === true;
-        if (!code) {
-          return NextResponse.json({ ok: false, error: "Missing codigo" }, { status: 400 });
+        const { actorId, escolaId, alunoId, resetExistingPassword } = payload as any;
+        if(typeof actorId==="string"&&typeof escolaId==="string"&&typeof alunoId==="string") {
+          await assertStudentAccessOperator(admin,actorId,escolaId);
+          const result=await provisionStudentAccess(admin,escolaId,alunoId,resetExistingPassword===true);
+          return NextResponse.json({ok:true,data:result});
         }
-
-        const { data: aluno, error } = await admin
-          .from("alunos")
-          .select("id, nome, escola_id, bi_numero, numero_processo, usuario_auth_id, profile_id, codigo_ativacao, acesso_liberado")
-          .eq("codigo_ativacao", code)
-          .is("deleted_at", null)
-          .maybeSingle();
-
-        if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-        if (!aluno) return NextResponse.json({ ok: false, error: "Código inválido" }, { status: 404 });
-
-        const biBanco = (aluno as any).bi_numero as string | null;
-        if (biBanco && biBanco.trim().toLowerCase() !== biInput.trim().toLowerCase()) {
-          return NextResponse.json({ ok: false, error: "BI não confere" }, { status: 400 });
-        }
-
-        const escolaId = (aluno as any).escola_id as string;
-        let numeroProcessoRaw = (aluno as any).numero_processo
-          ? String((aluno as any).numero_processo).trim()
-          : "";
-        if (!numeroProcessoRaw) {
-          const { data: matriculaAno } = await admin
-            .from("matriculas")
-            .select("ano_letivo")
-            .eq("escola_id", escolaId)
-            .eq("aluno_id", (aluno as any).id)
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          const anoLetivo = matriculaAno?.ano_letivo ?? new Date().getFullYear();
-          const { data: numeroGerado } = await (admin as any).rpc("next_numero_processo", {
-            p_escola_id: escolaId,
-            p_year: anoLetivo,
-          });
-          numeroProcessoRaw = String(numeroGerado ?? "").trim();
-          if (numeroProcessoRaw) {
-            await admin
-              .from("alunos")
-              .update({ numero_processo: numeroProcessoRaw })
-              .eq("id", (aluno as any).id)
-              .eq("escola_id", escolaId);
-          }
-        }
-
-        const existingProfileId = (aluno as any).profile_id || (aluno as any).usuario_auth_id || null;
-        let loginDisplay = "";
-        if (existingProfileId) {
-          const { data: existingProfile } = await admin
-            .from("profiles")
-            .select("numero_processo_login")
-            .eq("user_id", existingProfileId)
-            .maybeSingle();
-          loginDisplay = String(existingProfile?.numero_processo_login || "").trim();
-        }
-        if (!loginDisplay) {
-          const { data: loginLabel, error: loginError } = await (admin as any).rpc("build_numero_login", {
-            p_escola_id: escolaId,
-            p_numero_processo: numeroProcessoRaw,
-          });
-          if (loginError || !loginLabel) {
-            return NextResponse.json(
-              { ok: false, error: loginError?.message || "Falha ao gerar login do aluno" },
-              { status: 400 }
-            );
-          }
-          loginDisplay = String(loginLabel).trim();
-        }
-        const loginCandidate = (loginDisplay
-          ? `${loginDisplay}@klasse.ao`
-          : `aluno_${(aluno as any).id}@klasse.ao`
-        ).toLowerCase();
-        let login = loginCandidate;
-        let senha = generateFriendlyPassword();
-        let created = false;
-
-        let userId = (aluno as any).usuario_auth_id as string | null;
-        if (!userId) {
-          const createRes = await admin.auth.admin.createUser({
-            email: loginCandidate,
-            password: senha,
-            email_confirm: true,
-            user_metadata: {
-              nome: (aluno as any).nome,
-              role: "aluno",
-              escola_id: escolaId,
-              aluno_id: (aluno as any).id,
-              numero_processo: numeroProcessoRaw,
-              primeiro_acesso: true,
-              must_change_password: true,
-            },
-            app_metadata: { role: "aluno", escola_id: escolaId },
-          });
-
-          if (createRes.error) {
-            if (createRes.error.message?.toLowerCase().includes("registered")) {
-              const { data: listUsers } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-              const existing = listUsers?.users?.find((u) => u.email === loginCandidate);
-              userId = existing?.id ?? null;
-              if (!shouldResetExistingPassword) {
-                senha = "";
-              }
-            } else {
-              return NextResponse.json({ ok: false, error: createRes.error.message }, { status: 400 });
-            }
-          } else {
-            userId = createRes.data.user?.id || null;
-            created = true;
-          }
-        }
-
-        if (userId && !created && shouldResetExistingPassword) {
-          const { data: userData } = await admin.auth.admin.getUserById(userId);
-          const metadata = userData?.user?.user_metadata || {};
-          const { error: updatePasswordError } = await admin.auth.admin.updateUserById(userId, {
-            password: senha,
-            user_metadata: { ...metadata, must_change_password: true, primeiro_acesso: false },
-          });
-
-          if (updatePasswordError) {
-            return NextResponse.json({ ok: false, error: updatePasswordError.message }, { status: 400 });
-          }
-        }
-
-        if (userId) {
-          const { data: userData } = await admin.auth.admin.getUserById(userId);
-          login = userData?.user?.email || loginCandidate;
-        }
-
-        if (!userId) return NextResponse.json({ ok: false, error: "Falha ao criar usuário" }, { status: 500 });
-
-        await admin.from("profiles").upsert(
-          {
-            user_id: userId,
-            email: login,
-            nome: (aluno as any).nome,
-            role: "aluno" as any,
-            escola_id: escolaId,
-            current_escola_id: escolaId,
-            numero_processo_login: loginDisplay || null,
-            email_auth: loginCandidate,
-          } as TablesInsert<"profiles">,
-          { onConflict: "user_id" }
-        );
-
-        await admin.from("escola_users").upsert(
-          { escola_id: escolaId, user_id: userId, papel: "aluno" } as any,
-          { onConflict: "escola_id,user_id" }
-        );
-
-        await admin
-          .from("alunos")
-          .update({ acesso_liberado: true, data_ativacao: new Date().toISOString(), usuario_auth_id: userId, profile_id: userId })
-          .eq("id", (aluno as any).id)
-          .eq("escola_id", escolaId);
-
-        if (!created && !shouldResetExistingPassword) {
-          senha = "";
-        }
-
-        const loginResposta = loginDisplay || String(login || "").split("@")[0];
-        return NextResponse.json({ ok: true, data: { login: loginResposta, senha, created } });
+        return NextResponse.json({ok:false,error:"Solicite um novo convite de activação."},{status:403});
       }
       case "resetStudentPassword": {
-        const { userId, login } = payload as any;
-        const targetUserId = String(userId || "").trim();
-        if (!targetUserId) {
-          return NextResponse.json({ ok: false, error: "Missing userId" }, { status: 400 });
-        }
-
-        const { data: userData, error: userError } = await admin.auth.admin.getUserById(targetUserId);
-        if (userError || !userData?.user) {
-          return NextResponse.json({ ok: false, error: userError?.message || "User not found" }, { status: 404 });
-        }
-
-        const senha = generateFriendlyPassword();
-        const metadata = userData.user.user_metadata || {};
-        const { error: updateError } = await admin.auth.admin.updateUserById(targetUserId, {
-          password: senha,
-          user_metadata: { ...metadata, must_change_password: true, primeiro_acesso: false },
-        });
-
-        if (updateError) {
-          return NextResponse.json({ ok: false, error: updateError.message }, { status: 400 });
-        }
-
-        const { data: profile } = await admin
-          .from("profiles")
-          .select("numero_processo_login")
-          .eq("user_id", targetUserId)
-          .maybeSingle();
-        const loginResposta =
-          profile?.numero_processo_login ||
-          String(login || userData.user.email || "").split("@")[0];
-        return NextResponse.json({ ok: true, data: { login: loginResposta, senha } });
+        const {actorId,escolaId,alunoId,userId}=payload as any;
+        if([actorId,escolaId,alunoId,userId].some(value=>typeof value!=="string"||!value))
+          return NextResponse.json({ok:false,error:"Dados inválidos"},{status:400});
+        await assertStudentAccessOperator(admin,actorId,escolaId);
+        const result=await provisionStudentAccess(admin,escolaId,alunoId,true,userId);
+        return NextResponse.json({ok:true,data:result});
       }
       case "seedSuperAdmin": {
         const { email, password, nome } = payload as any;

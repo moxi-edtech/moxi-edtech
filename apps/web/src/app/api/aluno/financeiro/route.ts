@@ -1,9 +1,12 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
+import { angolaDate } from "@/lib/financeiro/payment-priority";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import type { Database, Json } from "~types/supabase";
+import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
 import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib/financeiro/servicosPagamento";
 
 export const dynamic = "force-dynamic";
@@ -51,8 +54,8 @@ export async function GET(request: Request) {
       .eq("escola_id", ctx.escolaId)
       .gte("ano_referencia", fromAno)
       .lte("ano_referencia", toAno)
-      .order("ano_referencia", { ascending: false })
-      .order("mes_referencia", { ascending: false }).order("id", { ascending: false });
+      .order("ano_referencia", { ascending: true })
+      .order("mes_referencia", { ascending: true }).order("id", { ascending: true });
 
     if (mensError) throw mensError;
 
@@ -75,23 +78,9 @@ export async function GET(request: Request) {
     if (anoAtivoError) throw anoAtivoError;
 
     const mensalidadeIds = (mensalidades ?? []).map((m) => m.id);
-    const reciboByMensalidadeId = new Map<string, string>();
-
-    if (mensalidadeIds.length) {
-      const { data: recibos } = await supabase
-        .from("documentos_emitidos")
-        .select("id, mensalidade_id, created_at")
-        .eq("tipo", "recibo").eq("escola_id", ctx.escolaId)
-        .in("mensalidade_id", mensalidadeIds)
-        .order("created_at", { ascending: false }).order("id", { ascending: false });
-
-      for (const recibo of recibos ?? []) {
-        const mensalidadeId = String(recibo.mensalidade_id ?? "");
-        if (mensalidadeId && !reciboByMensalidadeId.has(mensalidadeId)) {
-          reciboByMensalidadeId.set(mensalidadeId, recibo.id);
-        }
-      }
-    }
+    const reciboByMensalidadeId = await loadIssuedMonthlyReceipts(supabase, {
+      escolaId: ctx.escolaId, alunoId, mensalidadeIds,
+    });
 
     // 2. Buscar Movimentos do Ledger (SSOT)
     const { data: movimentos, error: ledgerError } = await supabase
@@ -144,23 +133,45 @@ export async function GET(request: Request) {
     }
 
     // 4. Mapear status pendente real baseado no Ledger (opcional, ou manter o flag da tabela legada)
-    const hoje = new Date().toISOString().slice(0, 10);
+    const proofByMonthly = new Map<string, {status:string; reason:string|null; at:string|null; confirmadoEm:string|null}>();
+    if(mensalidadeIds.length){
+      const {data:proofs,error:proofError}=await supabase.from("pagamentos")
+        .select("mensalidade_id,status,meta,updated_at,settled_at").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
+        .in("mensalidade_id",mensalidadeIds).in("status",["pending","rejected","settled"]).not("evidence_url","is",null)
+        .order("updated_at",{ascending:false});
+      if(proofError)throw proofError;
+      for(const p of proofs??[]){
+        if(!p.mensalidade_id)continue;
+        const previous=proofByMonthly.get(p.mensalidade_id);
+        if(previous&&(previous.status==="pending"||p.status!=="pending"))continue;
+        const meta=p.meta as {validacao?:{mensagem_secretaria?:string}}|null;
+        proofByMonthly.set(p.mensalidade_id,{status:p.status,reason:meta?.validacao?.mensagem_secretaria??null,at:p.updated_at,confirmadoEm:p.status==="settled"?p.settled_at:null});
+      }
+    }
+    const hoje = angolaDate();
     const rows = (mensalidades || []).map((m) => {
       const competencia = `${m.ano_referencia}-${String(m.mes_referencia).padStart(2, "0")}`;
       const vencimento = m.data_vencimento ?? "";
       let status = m.status;
-      if (status === "pendente" && vencimento < hoje) status = "atrasado";
+      const proof=proofByMonthly.get(m.id);
+      if(proof?.status==="pending" && !["pago","isento","cancelado"].includes(status??"")) status="em_verificacao";
+      if (status === "pendente" && vencimento && vencimento < hoje) status = "atrasado";
       return { 
         id: m.id, 
         competencia, 
         valor: Math.max(Number(m.valor_previsto ?? m.valor ?? 0) - Number(m.valor_pago_total ?? 0), 0),
         vencimento, 
         status, 
+        comprovativo_rejeitado: proof?.status==="rejected"&&!["pago","isento","cancelado"].includes(status??"")?proof.reason:null,
+        comprovativo_confirmado: proof?.status==="settled",
+        comprovativo_confirmado_em: proof?.confirmadoEm??null,
         pago_em: m.data_pagamento_efetiva,
         recibo_id: reciboByMensalidadeId.get(m.id) ?? null,
         bolsa_isencao_integral: Boolean(m.bolsa_isencao_integral),
       };
     });
+
+    const competenciasLegadas = await loadLegacyCompetencies(supabase, { escolaId: ctx.escolaId, alunoId, fromYear: fromAno, toYear: toAno });
 
     // 5. Calcular Saldo Consolidado
     const ledgerMovimentos = (movimentos ?? []) as FinanceiroLedgerMovimento[];
@@ -176,6 +187,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ok: true,
       mensalidades: rows,
+      competencias_legadas: competenciasLegadas,
       ano_letivo_atual: anoAtivo?.ano ?? null,
       bolsas: (matriculasBolsa ?? []).map(m => ({
         ano_letivo: m.ano_letivo,
@@ -190,6 +202,7 @@ export async function GET(request: Request) {
         total_pendente: saldoConsolidado > 0 ? saldoConsolidado : 0,
         em_dia: saldoConsolidado <= 0
       },
+      comprovativo_status: {pendentes: rows.filter(r=>r.status==="em_verificacao").length,ultimo_envio_em: [...proofByMonthly.values()].filter(p=>p.status==="pending"&&p.at).map(p=>p.at!).sort().reverse()[0]??null},
       dados_pagamento,
       fonte: "financeiro_ledger (SSOT)"
     }, { headers: { "Cache-Control": "no-store" } });

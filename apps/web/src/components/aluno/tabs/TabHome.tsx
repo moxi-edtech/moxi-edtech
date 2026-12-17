@@ -11,7 +11,8 @@ import { CircularProgressbar, buildStyles } from "react-circular-progressbar";
 import "react-circular-progressbar/dist/styles.css";
 import { 
     TrendingUp, 
-    Calendar, 
+    Calendar,
+    Printer, 
     Wallet, 
     User, 
     ChevronRight, 
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
+import { recentGradesAverageLabel } from "@/lib/academico/experience-presentation";
 
 type StatusResponse = { 
     nome: string; 
@@ -35,7 +37,7 @@ type StatusResponse = {
 
 type FinanceResponse = { id: string; valor: number; mes: string | null } | null;
 type GradeItem = { disciplina: string; tipo: string; nota: number | null; data: string | null };
-type AcademicEvent = { id: string; nome: string; data_inicio: string; data_fim: string; tipo: string };
+type AcademicEvent = { id: string; nome: string; data_inicio: string; data_fim: string; tipo: string; descricao?: string | null };
 
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 
@@ -100,11 +102,14 @@ export function TabHome() {
     setRefreshing(false);
   };
 
+  // Simple mean of the recent published grades, computed here only as a
+  // provisional indication. The official trimester/final average comes from
+  // the server model and is shown in the grades area, never from this mean.
+  const notasRecentes = useMemo(() => grades.filter(g => typeof g.nota === 'number'), [grades]);
   const mediaNotas = useMemo(() => {
-    const validas = grades.filter(g => typeof g.nota === 'number');
-    if (!validas.length) return null;
-    return Number((validas.reduce((acc, curr) => acc + (curr.nota || 0), 0) / validas.length).toFixed(1));
-  }, [grades]);
+    if (!notasRecentes.length) return null;
+    return Number((notasRecentes.reduce((acc, curr) => acc + (curr.nota || 0), 0) / notasRecentes.length).toFixed(1));
+  }, [notasRecentes]);
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -166,16 +171,16 @@ export function TabHome() {
                     maxValue={20}
                     text={mediaNotas === null ? "—" : String(mediaNotas)}
                     styles={buildStyles({
-                        pathColor: mediaNotas === null ? "#94A3B8" : mediaNotas >= 14 ? "var(--primary)" : mediaNotas >= 10 ? "var(--color-klasse-gold)" : "#E11D48",
+                        pathColor: mediaNotas === null ? "#94A3B8" : "var(--primary)",
                         textColor: "#0F172A",
                         trailColor: "#F1F5F9",
                         textSize: "24px",
                     })}
                 />
             </div>
-            <p className="text-xs font-semibold  text-muted-foreground">Média recente</p>
+            <p className="text-xs font-semibold  text-muted-foreground">Notas recentes</p>
             <p className="mt-2 text-xs text-muted-foreground">
-              {mediaNotas === null ? "Sem notas publicadas" : "Avaliações disponíveis"}
+              {recentGradesAverageLabel(notasRecentes.length)}
             </p>
          </AlunoCard>
 
@@ -223,6 +228,11 @@ export function TabHome() {
         </motion.div>
       )}
 
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-klasse-green">Próximas avaliações</h3><a href={"/api/aluno/home/academic-events?"+new URLSearchParams({modo:"imprimir",...(studentId?{studentId}:{})})} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 text-xs font-semibold text-klasse-green"><Printer size={16}/> Ver / imprimir calendário</a></div>
+        {events.filter(e=>e.tipo==="AVALIACAO_ESCOLAR").slice(0,3).map(e=><div key={e.id} className="flex items-start gap-3 border-t border-border pt-2 text-sm"><Calendar size={18} className="shrink-0 text-klasse-green"/><div className="min-w-0"><p className="font-medium break-words">{e.nome}</p><p className="text-xs text-muted-foreground">{format(parseISO(e.data_inicio),"dd/MM/yyyy")} {e.descricao??""}</p></div></div>)}
+        {!events.some(e=>e.tipo==="AVALIACAO_ESCOLAR")&&<p className="text-xs text-muted-foreground">Nenhuma avaliação publicada na agenda próxima.</p>}
+      </section>
       {/* TIMELINE: Próximas Avaliações / Eventos */}
       <section className="space-y-4">
         <div className="flex items-center justify-between px-1">
@@ -231,7 +241,7 @@ export function TabHome() {
         </div>
         
         <div className="grid gap-3">
-            {events.slice(0, 2).map((ev) => (
+            {events.filter(e=>e.tipo!=="AVALIACAO_ESCOLAR").slice(0, 2).map((ev) => (
                 <div key={ev.id} className="flex items-center gap-4 rounded-xl bg-card p-4 border border-border shadow-sm">
                     <div className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl ${
                         ev.tipo === 'FERIADO' ? 'bg-rose-50 text-rose-600' : 

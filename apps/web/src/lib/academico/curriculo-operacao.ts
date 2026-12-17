@@ -1,3 +1,30 @@
+export type SelfServicePublicationScope = {
+  cursoId: string;
+  anoLetivoId: string;
+  version: number;
+};
+
+// An explicit Apply click authorises additive synchronisation only.
+// Creating turmas remains a separate school action.
+export function buildSelfServicePublicationRequest(scope: SelfServicePublicationScope) {
+  return {
+    cursoId: scope.cursoId,
+    anoLetivoId: scope.anoLetivoId,
+    version: scope.version,
+    rebuildTurmas: false,
+    confirmNoRebuildWithExistingTurmas: true,
+    autoGenerateTurmas: false,
+    syncMode: 'additive',
+    bulk: true,
+  } as const;
+}
+
+// The selected class and exact draft version are mandatory. Do not publish
+// other classes that happen to share a numeric version.
+export function buildClassCurriculumApplicationRequest(scope: SelfServicePublicationScope & { classeId: string }) {
+  return { ...buildSelfServicePublicationRequest(scope), classeId: scope.classeId, bulk: false } as const;
+}
+
 export type NoRebuildConfirmInput = {
   rebuildTurmas: boolean;
   existingTurmasCount: number;

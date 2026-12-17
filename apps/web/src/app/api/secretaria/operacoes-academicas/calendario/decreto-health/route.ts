@@ -49,13 +49,21 @@ export async function GET(request: NextRequest) {
     }
 
     const db = supabase as any;
-    const { data: offerings, error: offeringsError } = await db
+    const { data: rawOfferings, error: offeringsError } = await db
       .from("school_education_offerings")
       .select("id,education_subsystem,calendar_profile_id")
       .eq("escola_id", escolaId)
       .eq("status", "active");
     if (offeringsError) throw offeringsError;
 
+    const {data:annualBindings,error:bindingError}=await db.from("school_offering_med_year_profiles")
+      .select("offering_id,calendar_profile_id").eq("escola_id",escolaId).eq("ano_letivo_id",year.id);
+    if(bindingError)throw bindingError;
+    const annualByOffering=new Map<string,string>((annualBindings??[]).map((r:{offering_id:string;calendar_profile_id:string})=>[r.offering_id,r.calendar_profile_id]));
+    // Never fall back to the active-year compatibility pointer for official years.
+    const offerings=(rawOfferings??[]).map((o:{id:string;education_subsystem:string;calendar_profile_id:string|null})=>({
+      ...o,calendar_profile_id:year.ano>=2026?annualByOffering.get(o.id)??null:o.calendar_profile_id,
+    }));
     const templateIds = [...new Set(
       ((offerings ?? []) as Array<{ calendar_profile_id: string | null }>)
         .map((o) => o.calendar_profile_id)
@@ -63,11 +71,13 @@ export async function GET(request: NextRequest) {
     )];
 
     const [templatesResult, periodsResult, eventsResult] = await Promise.all([
-      templateIds.length
+      year.ano>=2026
         ? db.from("calendario_templates")
           .select("id,ano_base,subsistema,data_inicio,data_fim,estado,is_oficial,versao_documento,fonte_documento_url,fonte_referencia,items:calendario_template_items(id,tipo,numero,nome,data_inicio,data_fim,peso,applies_to_all_offerings)")
-          .in("id", templateIds)
-        : Promise.resolve({ data: [], error: null }),
+          .eq("calendario_canonico_ano",year.ano).eq("estado","PUBLICADO").eq("is_oficial",true)
+        : templateIds.length ? db.from("calendario_templates")
+          .select("id,ano_base,subsistema,data_inicio,data_fim,estado,is_oficial,versao_documento,fonte_documento_url,fonte_referencia,items:calendario_template_items(id,tipo,numero,nome,data_inicio,data_fim,peso,applies_to_all_offerings)")
+          .in("id",templateIds) : Promise.resolve({ data: [], error: null }),
       db.from("periodos_letivos")
         .select("id,numero,tipo,data_inicio,data_fim,offering_id,source_template_id,source_item_id,source_version")
         .eq("escola_id", escolaId).eq("ano_letivo_id", year.id),

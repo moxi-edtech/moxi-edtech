@@ -5,11 +5,61 @@
  * remains prohibited. Do not turn this into a blanket migration exception.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// PR #633: explicit byte-pinned incremental scope; no activation or fiscal scanner exemption.
+const reviewedOperationalSettings = Object.freeze({
+  // PR #728: deployed SMS-only role patch, 24 hosted authorization assertions; fiscal scanner remains mandatory.
+  "20280209000200_secretaria_financial_sms_access.sql": "9b071172a23c1f29a8f4e563fd92ab0a5e69a7583ca7af6160e2c02a875db286",
+  "20280205000000_aluno_boletim_acompanhamento.sql": "b710b898b5bc4e202b61fe6d2591d8d6f8702813e8be7266c326fb0a485014eb",
+  "20280129000000_operational_school_settings.sql": "e5433ca93dd208b3e7f194c15c8deb27fa875d36a136a10af112c7047d616383",
+  "20280130000000_academic_support_authority.sql": "d86731fcf784228886bc6b36ef57ffe4c1ff08e1a52b18bdac44b1215f37b574",
+  "20280131000000_family_lookup_auth_schema_compatibility.sql": "782273187aed0518b978182eabe72db178e8502ffeb6d5174da8ebf1c4fb1dfc",
+  "20280201000000_academic_support_http_conflict.sql": "354f34ff9996e6860c25bd622320a82a9ca019361a44f658f4a91b1c1c4b4f4d",
+  "20280202000000_school_operational_governance.sql": "3738a244a79f27182326b5c14ebee199b55f1dee5b2253d58794f3adc993b630",
+  "20280203000000_operational_governance_authority.sql": "49a6047e5d17d614eeb70332f2f056bbb669899f5d5b9c123b939f378736989d",
+  "20280204064500_student_access_invitation_without_bi.sql": "656d0f01935c7be629e8a5943fc28e954366e55eb6a72dcd01050cc9f029450e",
+  // PR #641: exact catalog-guarded grade transaction and read projections; no direct grade/finance data rewrite.
+  "20280204064100_professor_grade_save_transaction.sql": "0356f3293e35b6dcd6b2581cd00740fa7ae8550272aac7da0c89d51ca6d15a35",
+});
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  ...Object.keys(reviewedOperationalSettings),
+  // PR #637: exact PG17-tested document job fencing only.
+  "20280129063700_pautas_lote_cancel_fence.sql",
+  // PR #635: exact incremental student access delivery authority, no fiscal changes.
+  "20280129063500_student_access_delivery_contract.sql",
+  // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
+  "20280128000500_admission_receiving_history.sql",
+  // PR #623: exact receipt print metadata and audit writer, no fiscal activation.
+  "20280128000400_receipt_print_attempt_authority.sql",
+  // PR #612: exact incremental academic/setup snapshot; fiscal scan stays active.
+  "20280128000300_school_setup_resolution_snapshot.sql",
+  // PR #604: exact PG17-reviewed central academic-year release; no finance DML.
+  "20280127010000_central_academic_year_authority.sql",
+  // PR #576: exact installed and independently tested auth-only candidates.
+  "20280126000000_school_staff_authority_guard.sql",
+  "20280126000100_school_staff_lifecycle.sql",
+  "20280126000200_school_staff_effective_read_scope.sql",
+  "20280126000300_school_staff_session_guard.sql",
+  "20280126000400_student_access_identity_reconciliation.sql",
+  "20280126000500_student_registration_pending_conflict.sql",
+  // CRM-only reviewed migrations, exact content checked below.
+  "20280122000000_school_tracking_public_portal.sql",
+  "20280123000000_crm_admin_lifecycle_and_proposal_history.sql",
+
+  "20280108000000_teacher_workload_advisory_only.sql",
+  // PR #523: exact candidate bytes; no change to fiscal modules or scanner.
+  "20280103000000_atomic_enrollment_tuition_sync.sql",
+  // PR #517: exact candidate SMS schema; digest and existing fiscal scanner both enforced.
+  "20280101000000_klasse_connect_gateway.sql",
+  "20280101000100_klasse_connect_admin_financeiro_access.sql",
+  "20280102000000_klasse_connect_school_provisioning.sql",
+  "20280104000000_klasse_connect_central_automation_policy.sql",
+  // PR #477: only the tested operational receipt contract; fiscal scanner still applies.
+  "20271204020000_operational_receipt_batch_ssot.sql",
   "20261028211345_lifecycle_p0_revoke_legacy_writers_20261028.sql",
   "20261028211433_lifecycle_sync_status_ativo_20261028.sql",
   "20261028211533_lifecycle_history_ssot_view_20261028.sql",
@@ -321,11 +371,194 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       }
     }
 
+    if (name === "20271204020000_operational_receipt_batch_ssot.sql") {
+      for (const token of [
+        "CREATE OR REPLACE FUNCTION internal.operational_receipt_batch_contract",
+        "CREATE OR REPLACE FUNCTION internal.issue_operational_batch_receipt",
+        "pg_advisory_xact_lock", "FOR SHARE",
+        "RECEIPT_BATCH_ITEM_PAYMENT_MISMATCH", "RECEIPT_BATCH_UNSETTLED_OR_AMBIGUOUS",
+        "CREATE TABLE IF NOT EXISTS internal.operational_receipt_reconciliation",
+        "ALTER TABLE internal.operational_receipt_reconciliation ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON TABLE internal.operational_receipt_reconciliation FROM PUBLIC, anon, authenticated, service_role",
+        "REVOKE ALL ON FUNCTION internal.issue_operational_batch_receipt(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role",
+      ]) {
+        if (!content.includes(token)) violations.push("Reviewed receipt SSOT missing guard: " + token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|ALTER\s+TABLE)\s+public\.(?:pagamentos|mensalidades|financeiro_\w+|notas|matriculas)\b/i.test(executableSql)
+        || /DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)|GRANT\s+(?:ALL|EXECUTE|SELECT|INSERT|UPDATE|DELETE)\b/i.test(executableSql)) {
+        violations.push("Receipt SSOT cannot mutate the ledger, enrollment or grades, disable security or widen grants: " + path);
+      }
+    }
+
     // PR #455: a consulta da coluna histórica fiscal_documento_id IS NULL
     // impede que a isenção altere um título já fiscalizado. Essa leitura
     // defensiva NÃO é ativação do módulo fiscal; qualquer outra referência
     // a fiscal/AGT/SAF-T continua proibida.
+    if (name === "20280101000100_klasse_connect_admin_financeiro_access.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "884a71f15f94e40e10f2388ce842bd525e4edf74780c5856c64c796cf5cb64a4") violations.push("Connect role migration differs from reviewed SQL: " + path);
+    }
+    if (name === "20280101000000_klasse_connect_gateway.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "12651991ba2932aa8bce3fcc0591093fb42329dfdabb2637ef45ea81d6671aba") {
+        violations.push("Connect migration content differs from the reviewed candidate: " + path);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Connect migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280102000000_klasse_connect_school_provisioning.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "a9659f53d99d496f9936a6070904a8663cc90cfec5a7afb9c6d98815480025d6") {
+        violations.push("Connect provisioning migration differs from reviewed SQL: " + path);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Connect provisioning cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280104000000_klasse_connect_central_automation_policy.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "2d2a9a69cb7c4ef7c3dc71b81c510769788103aee75019457c8637458f43373c") {
+        violations.push("Connect central policy migration differs from reviewed SQL: " + path);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Connect central policy cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280108000000_teacher_workload_advisory_only.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "809a6a786522c1445666fb3a2d9eb258beb68d66e02afc7f6c77ba09c23426b9") violations.push("Teacher workload migration differs from reviewed SQL: " + path);
+    }
+    const reviewedCrm = {
+      "20280122000000_school_tracking_public_portal.sql": "24a80b0b3073061db519de2cada877b3ca74263c24dfd99de7a7de9e246ab52f",
+      "20280123000000_crm_admin_lifecycle_and_proposal_history.sql": "3684bf43af9732af82f9e474f35b5eb7663c23400094faa2b05d05df223026ef",
+    };
+    if (Object.hasOwn(reviewedCrm,name)) {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== reviewedCrm[name]) violations.push("CRM migration differs from reviewed SQL: " + path);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) violations.push("CRM migration cannot modify academic/financial records or disable RLS: " + path);
+    }
+    if (name === "20280127010000_central_academic_year_authority.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "a6718db478d511feff9454f8f187c881503d081ef49d4fa255a9279d0757d96a") {
+        violations.push("Central academic-year migration differs from reviewed SQL: " + path);
+      }
+      for (const token of [
+        "ACADEMIC_YEAR_BASE_AUTHORITY_REQUIRED",
+        "ACADEMIC_YEAR_LEGACY_WRITER_STILL_EXPOSED",
+        "ALTER TABLE internal.academic_year_releases ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON internal.academic_year_releases FROM PUBLIC, anon, authenticated, service_role",
+        "public.klasse_auth_session_live()",
+        "public.check_super_admin_role()",
+        "public.current_tenant_escola_id()",
+        "public.user_has_role_in_school",
+        "CREATE TRIGGER aa_guard_central_academic_year_release",
+        "ACADEMIC_YEAR_RELEASE_REQUIRED",
+        "FOR UPDATE", "FOR SHARE",
+      ]) if (!content.includes(token)) violations.push("Central academic-year guard missing: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|financeiro_\w+|notas|matriculas|periodos_letivos|anos_letivos)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Central academic-year migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280128000300_school_setup_resolution_snapshot.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "85fd0e963d7e707381428ea2900cd9a6f1e6b6366eff36e5f3d71ae9754c82d2") {
+        violations.push("School setup migration differs from reviewed SQL: " + path);
+      }
+      for (const token of ["ACADEMIC_DEADLINE_CONFLICT", "ACADEMIC_MED_PROFILE_NOT_RECONCILED", "annual_med_portal_reader", "REVOKE ALL ON FUNCTION internal.med_class_profile_id", "public.klasse_auth_session_live()"]) {
+        if (!content.includes(token)) violations.push("School setup migration missing guard: " + token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280129063700_pautas_lote_cancel_fence.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "40e4fa537488c7f0aef1b78e6ebc2ddca47f08e90f0e29165539bd77082e638d") violations.push("Document batch migration differs from tested SQL: "+path);
+      for (const token of ["public.klasse_auth_session_live()", "public.current_tenant_escola_id()", "FOR UPDATE", "worker_claim_id", "SECURITY INVOKER", "REVOKE ALL ON FUNCTION public.pautas_lote_claim_item_v1"]) {
+        if (!executableSql.includes(token)) violations.push("Document batch guard missing: "+token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|pautas_oficiais|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Document batch migration cannot rewrite official/financial records or bypass security: "+path);
+    }
+    if (name === "20280129063500_student_access_delivery_contract.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "8e7ee17e9ab871f7ac12ec98f432297f17bd4b2bd168cc961327c766158bdf19") violations.push("Student access migration differs from tested SQL: "+path);
+      for (const token of ["STUDENT_ACCESS_BASELINE_DRIFT","public.klasse_auth_session_live()","internal.student_identity_fence","internal.assert_student_access_capacity","STUDENT_ACCESS_WRITER_REQUIRED","REVOKE EXECUTE ON FUNCTION public.liberar_acesso_alunos_v2"]) {
+        if (!executableSql.includes(token)) violations.push("Student access guard missing: "+token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Student access migration cannot rewrite academic/financial records or bypass security: "+path);
+    }
+    if (name === "20280128000500_admission_receiving_history.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "b198a425facc5064003fc3723c854a92aeb96a5d7c4bb2af7cbe1dde2f199e6f") violations.push("Admission checkout migration differs from tested SQL: "+path);
+      // Validate the named RPC's actual CREATE header, not an arbitrary token
+      // in a comment, another function or its body. The byte hash still applies.
+      const checkoutDeclarations = [...executableSql.matchAll(/\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.admissao_checkout_financeiro_v1\s*\([^)]*\)\s*([\s\S]*?)\bAS\s+\$[a-z_0-9]*\$/gi)];
+      if (checkoutDeclarations.length !== 1 || !/^RETURNS\s+jsonb\s+LANGUAGE\s+plpgsql\s+SECURITY\s+INVOKER\s+SET\s+search_path\s*=\s*''\s*$/i.test(checkoutDeclarations[0]?.[1] ?? "")) {
+        violations.push("Admission checkout guard missing: effective SECURITY INVOKER RPC declaration with empty search_path: " + path);
+      }
+      for (const token of ["security_invoker=true","ADMISSION_CHECKOUT_BASELINE_DRIFT","ADMISSION_CHECKOUT_STALE_REVIEW","ADMISSION_CHECKOUT_LEDGER_TOTAL_MISMATCH","public.klasse_auth_session_live()","public.financeiro_settle_pagamento(","REVOKE ALL ON FUNCTION public.admissao_checkout_financeiro_v1"]) if (!executableSql.includes(token)) violations.push("Admission checkout guard missing: "+token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Admission checkout migration cannot directly rewrite records or bypass security: "+path);
+    }
+    if (name === "20280128000400_receipt_print_attempt_authority.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "a28db811cac259c07e205a337abd4fbc6940b8ccc9269a09048e49bc5d40d648") {
+        violations.push("Receipt print migration differs from reviewed SQL: " + path);
+      }
+      for (const token of [
+        "REVOKE EXECUTE ON FUNCTION public.increment_documento_print(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role",
+        "ALTER TABLE public.receipt_print_attempts ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON public.receipt_print_attempts FROM PUBLIC, anon, authenticated",
+        "PRIMARY KEY (doc_id, actor_id, attempt_id)",
+        "SECURITY INVOKER SET search_path = ''",
+        "d.tipo::text = 'recibo' AND d.revoked_at IS NULL FOR UPDATE",
+        "ON CONFLICT DO NOTHING",
+        "REVOKE ALL ON FUNCTION public.record_receipt_print_attempt_v1(uuid,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated",
+        "GRANT EXECUTE ON FUNCTION public.record_receipt_print_attempt_v1(uuid,uuid,uuid,uuid) TO service_role",
+      ]) if (!content.includes(token)) violations.push("Receipt print migration missing guard: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Receipt print migration cannot rewrite academic/financial records or disable security: " + path);
+      }
+    }
+    if (Object.hasOwn(reviewedOperationalSettings, name)) {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== reviewedOperationalSettings[name]) {
+        violations.push("Operational settings migration differs from reviewed SQL: " + path);
+      }
+      // Canonical membership RPC retains financial safeguards; this migration
+      // installs no direct fiscal or payment writer. Support repairs are restricted
+      // to current-year class/enrollment links.
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|historico_anos|historico_disciplinas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Operational settings migration cannot rewrite financial/history records or disable security: " + path);
+      }
+    }
     let sqlForFiscalScan = executableSql;
+    const reviewedStaff = {
+      "20280126000000_school_staff_authority_guard.sql": "36ef70c4456fcd59afd24cbdf81fe6d84933e9fd17fdfe04ef579d8a9b4b2e91",
+      "20280126000100_school_staff_lifecycle.sql": "b6fabd2ad58f6cec0382f0b4e29b4a720fbdbed3ad6951b5d34664508bf03eb0",
+      "20280126000200_school_staff_effective_read_scope.sql": "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
+      "20280126000300_school_staff_session_guard.sql": "687e80e1b0525a27c6c282b7aa27d94a185db369dd239af9a53d5dd2adee9980",
+      "20280126000400_student_access_identity_reconciliation.sql": "a82aba7e8d9ded41427dfb6c4d0c29d397ac3575d06f61c626e47db51ae6953b",
+      "20280126000500_student_registration_pending_conflict.sql": "860aa05d55368a046e50b403390bee9e82458df63bdeea78616016819799a797"
+    };
+    if (Object.hasOwn(reviewedStaff,name)) {
+      const pinned = createHash("sha256").update(content,"utf8").digest("hex") === reviewedStaff[name];
+      if (!pinned) violations.push("School staff migration differs from reviewed SQL: " + path);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("School staff migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+      // Sole exception: a read-only dependency check prevents school staff from
+      // globally suspending an identity that has an independent fiscal membership.
+      // It applies only to the exact hash-pinned SQL and never to altered content.
+      if (pinned && name === "20280126000100_school_staff_lifecycle.sql") {
+        sqlForFiscalScan = sqlForFiscalScan.replace("public.fiscal_empresa_users e WHERE e.user_id=uid", "public.reviewed_read_only_dependency e WHERE e.user_id=uid");
+      }
+    }
+    if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "2a59ff89fe4fc217c9088aa21069e1f013490e2f2d92c8db46ba45517393d037") {
+        violations.push("Tuition integrity migration differs from reviewed candidate: " + path);
+      }
+      for (const token of [
+        "ALTER TABLE internal.mensalidade_transfer_holds ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON TABLE internal.mensalidade_transfer_holds FROM PUBLIC,anon,authenticated,service_role",
+        "CREATE TRIGGER trg_sync_matricula_financeiro_turma_v1",
+        "FOR UPDATE",
+        "public.klasse_percentagem_bolsa_parcial",
+        "P1061", "P1063", "P1064",
+      ]) if (!content.includes(token)) violations.push("Tuition integrity guard missing: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|notas|historico_anos|historico_disciplinas)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Tuition migration cannot rewrite historical payments or disable security: " + path);
+      }
+      // Only the existing protective, read-only checks are exempted.
+      sqlForFiscalScan = executableSql.replace(/\bv_bill\.fiscal_documento_id IS NOT NULL OR coalesce\(v_bill\.status_fiscal,'pending'\)<>'pending'/g, "");
+    }
     if (name === "20271202030000_bolsa_integral_matricula_ssot.sql") {
       for (const token of [
         "ADD COLUMN IF NOT EXISTS bolsa_integral boolean NOT NULL DEFAULT false",

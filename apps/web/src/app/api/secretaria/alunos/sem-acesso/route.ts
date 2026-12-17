@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { assertPortalAccess } from "@/lib/portalAccess";
 
@@ -13,26 +11,22 @@ export async function GET(req: Request) {
     const user = userRes?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria");
+    const url = new URL(req.url);
+    const escolaIdParam = url.searchParams.get("escolaId") || null;
+    const portalCheck = await assertPortalAccess(s as any, user.id, "secretaria", escolaIdParam);
     if (!portalCheck.ok) {
       return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
     }
-
-    const url = new URL(req.url);
-    const escolaIdParam = url.searchParams.get("escolaId") || null;
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id, escolaIdParam);
-    if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
-
-    const authz = await authorizeEscolaAction(s as any, escolaId, user.id, []);
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
+    const escolaId = portalCheck.escolaId;
 
     let query = s
       .from("alunos")
-      .select("id, nome, codigo_ativacao, created_at, responsavel_contato, telefone_responsavel, encarregado_telefone")
+      .select("id, nome, codigo_ativacao, created_at, acesso_liberado, responsavel_contato, telefone_responsavel, encarregado_telefone")
       .eq("escola_id", escolaId)
       .is("deleted_at", null)
-      .eq("acesso_liberado", false)
-      .not("status", "eq", "inativo")
+      .or("acesso_liberado.eq.false,usuario_auth_id.is.null,profile_id.is.null")
+      .eq("acesso_bloqueado", false)
+      .not("status", "in", "(inativo,suspenso,transferido,desistente)")
       .order("created_at", { ascending: false });
 
     query = applyKf2ListInvariants(query, { defaultLimit: 50 });
@@ -47,6 +41,7 @@ export async function GET(req: Request) {
         id: row.id,
         nome: row.nome,
         codigo_ativacao: row.codigo_ativacao ?? null,
+        acesso_liberado: row.acesso_liberado === true,
         criado_em: row.created_at ?? null,
         telefone,
       };

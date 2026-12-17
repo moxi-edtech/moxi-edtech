@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationBlocked } from "@moxi/auth-middleware";
 import { NextResponse } from "next/server";
 import { createKlasseIntegrationClient, readBearerToken } from "@/lib/integrations/klasse-chatgpt/client";
 import { allowedRolesByTool, isKlasseToolName, isWriteToolName, toolSchemas } from "@/lib/integrations/klasse-chatgpt/schemas";
@@ -31,6 +32,14 @@ export async function POST(request: Request, context: { params: Promise<{ tool: 
   const supabase = createKlasseIntegrationClient(accessToken);
   const { data: auth, error: authError } = await supabase.auth.getUser(accessToken);
   if (authError || !auth.user) return NextResponse.json({ ok: false, error: "Sessão inválida ou expirada" }, { status: 401 });
+  try {
+    if (passwordRotationBlocked(await readPasswordRotationStatus(supabase))) {
+      return NextResponse.json({ ok: false, error: "PASSWORD_ROTATION_REQUIRED" }, { status: 403 });
+    }
+  } catch {
+    return NextResponse.json({ ok: false, error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503 });
+  }
+
 
   // Membership is checked here and repeated by the RPC using auth.uid().
   const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);

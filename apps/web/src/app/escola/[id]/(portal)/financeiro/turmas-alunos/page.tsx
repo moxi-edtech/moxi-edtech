@@ -2,15 +2,15 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import Link from 'next/link';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, Eye, AlertCircle, 
   CheckCircle, Clock, ChevronDown, ChevronUp, Mail, 
-  Download, ArrowUpRight, Ban, Wallet, MessageCircle, X, Loader2
+  Download, Ban, Wallet, MessageCircle, X, Loader2
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
-import { buildContextualPortalHref } from '@/lib/navigation';
+import { buildFinancialWorkspaceHref } from '@/lib/navigation';
 import { formatTurmaDisplayName } from '@/utils/formatters';
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
@@ -95,12 +95,24 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get('ano_letivo_id') ?? '';
+  const [canWrite, setCanWrite] = useState(false);
+  useEffect(() => {
+    setCanWrite(false);
+    const controller = new AbortController();
+    const q = new URLSearchParams({ escola_id: escolaParam, ano_letivo_id: anoLetivoId });
+    fetch(`/api/academic-context?${q}`, { cache: "no-store", signal: controller.signal })
+      .then(r => r.json()).then(j => { if (!controller.signal.aborted) setCanWrite(j?.ok && j.context?.mode === "CURRENT"); })
+      .catch(() => { if (!controller.signal.aborted) setCanWrite(false); });
+    return () => controller.abort();
+  }, [escolaParam, anoLetivoId]);
   
   // --- States ---
   const [data, setData] = useState<{ turmas: Turma[], alunos: Aluno[] }>({ turmas: [], alunos: [] });
   const [loading, setLoading] = useState(true);
   const [paymentRevision, setPaymentRevision] = useState(0);
-  const [mensalidadesByAluno, setMensalidadesByAluno] = useState<Record<string, MensalidadeAluno[]>>({});
+  const [extrato, setExtrato] = useState<{ key: string; mensalidades: MensalidadeAluno[]; legados: string[]; anoId: string; activo: boolean; loading: boolean; error?: string }>({ key: '', mensalidades: [], legados: [], anoId: '', activo: false, loading: false });
+  const extractRequest = useRef(0);
+  const scopeKey = (alunoId: string) => `${escolaParam}:${anoLetivoId}:${alunoId}`;
   
   // UX States
   const [expandedTurmas, setExpandedTurmas] = useState<string[]>([]);
@@ -115,9 +127,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   // Hooks
   const { success, error, warning } = useToast();
   const confirm = useConfirm();
-  const contextualPortalHref = (path: string) =>
-    buildContextualPortalHref(escolaParam, path, pathname);
-
   // --- Data Fetching ---
   useEffect(() => {
     if (!escolaParam) return;
@@ -180,27 +189,32 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     );
   };
 
-  const openExtrato = async (aluno: Aluno) => {
-    setModalExtrato({ show: true, aluno });
-    if (mensalidadesByAluno[aluno.id]) return;
+  useEffect(() => {
+    extractRequest.current++;
+    setModalExtrato({ show: false, aluno: null });
+  }, [escolaParam, anoLetivoId]);
 
+  const loadExtrato = async (aluno: Aluno) => {
+    const key = scopeKey(aluno.id);
+    const requestId = ++extractRequest.current;
+    setExtrato({ key, mensalidades: [], legados: [], anoId: '', activo: false, loading: true });
     try {
       const response = await fetch(
-        `/api/financeiro/mensalidades?alunoId=${encodeURIComponent(aluno.id)}&escola_id=${encodeURIComponent(escolaParam)}&ano_letivo_id=${encodeURIComponent(anoLetivoId)}`,
+        `/api/financeiro/mensalidades?alunoId=${encodeURIComponent(aluno.id)}&escola_id=${encodeURIComponent(escolaParam)}&ano_letivo_id=${encodeURIComponent(anoLetivoId)}&include_legacy=1`,
         { cache: 'no-store' }
       );
       const payload = await response.json();
-      setMensalidadesByAluno(prev => ({
-        ...prev,
-        [aluno.id]: Array.isArray(payload) ? payload : [],
-      }));
-    } catch (error) {
-      console.error("Erro ao carregar extrato do aluno", error);
-      setMensalidadesByAluno(prev => ({
-        ...prev,
-        [aluno.id]: [],
-      }));
+      if (!response.ok || !Array.isArray(payload.mensalidades)) throw new Error('Não foi possível consultar o extrato.');
+      if (requestId !== extractRequest.current) return;
+      setExtrato({ key, mensalidades: payload.mensalidades, legados: Array.isArray(payload.competencias_legadas) ? payload.competencias_legadas : [], anoId: payload.ano_letivo_id ?? '', activo: payload.ano_activo === true, loading: false });
+    } catch {
+      if (requestId !== extractRequest.current) return;
+      setExtrato({ key, mensalidades: [], legados: [], anoId: '', activo: false, loading: false, error: 'Não foi possível consultar o extrato.' });
     }
+  };
+  const openExtrato = async (aluno: Aluno) => {
+    setModalExtrato({ show: true, aluno });
+    await loadExtrato(aluno);
   };
 
   const getResumoFinanceiro = (turmaId: string) => {
@@ -228,6 +242,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   }, [data.alunos]);
 
   const handleCobrarWhatsApp = async (aluno: Aluno) => {
+    if (!canWrite) return;
     if (aluno.valorEmDivida <= 0) {
       warning("Aviso", "Este aluno não possui dívidas pendentes.");
       return;
@@ -247,6 +262,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messageType: 'finance_charge',
+          ano_letivo_id: anoLetivoId || undefined,
           title: 'Aviso de Mensalidade',
           body: `Prezado responsável, gostaríamos de lembrar sobre a mensalidade pendente de ${aluno.nome} no valor de ${formatCurrency(aluno.valorEmDivida)}. Agradecemos a regularização.`,
           filters: {
@@ -258,7 +274,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
 
       const res = await response.json();
       if (response.ok && res.ok !== false) {
-        success("Sucesso", "Cobrança enviada com sucesso.");
+        success("Cobrança registada", res.data?.requiresApproval ? "Aguarda aprovação." : "Na fila de envio.");
       } else {
         error("Erro", res.error || "Não foi possível enviar a cobrança.");
       }
@@ -357,6 +373,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
           )}
 
           <button 
+            disabled={!canWrite}
             onClick={() => setModalCobranca(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-klasse-gold text-klasse-gold-900 rounded-xl hover:brightness-95 transition-all text-sm font-bold shadow-sm print:hidden"
           >
@@ -377,7 +394,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
           Alunos e turmas
         </button>
         <Link
-          href={contextualPortalHref('/financeiro/radar')}
+          href={buildFinancialWorkspaceHref(escolaParam, 'radar', pathname, anoLetivoId)}
           className="rounded-lg px-3 py-2 text-sm font-semibold text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
         >
           Inadimplência
@@ -591,13 +608,14 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                                     {aluno.nome.charAt(0)}
                                   </div>
                                   <div>
-                                    <Link
-                                      href={contextualPortalHref(`/secretaria/alunos/${aluno.id}`)}
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="font-bold text-foreground hover:text-primary hover:underline"
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
+                                      className="text-left font-bold text-foreground hover:text-primary hover:underline"
+                                      aria-label={`Ver extrato financeiro de ${aluno.nome}`}
                                     >
                                       {aluno.nome}
-                                    </Link>
+                                    </button>
                                     <div className="text-[10px] text-muted-foreground font-mono">
                                       ID: {aluno.numeroEstudante || 'N/A'}
                                     </div>
@@ -616,17 +634,10 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                               </td>
                               <td className="px-6 py-4 pr-8 text-right">
                                 <div className="flex items-center justify-end gap-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                                  {/* Botão Pagar: Dourado (Ação) */}
-                                  <button 
-                                    title="Ver Extrato"
-                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
-                                    className="p-1.5 text-klasse-gold-700 dark:text-klasse-gold-300 bg-klasse-gold/10 hover:bg-klasse-gold hover:text-klasse-gold-900 rounded-lg transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                  </button>
                                   {/* Botão Cobrar WhatsApp: Verde (Sucesso) */}
                                   <button 
                                     title="Cobrar por WhatsApp"
+                                    disabled={!canWrite}
                                     onClick={(e) => { e.stopPropagation(); void handleCobrarWhatsApp(aluno); }}
                                     className="p-1.5 text-emerald-600 bg-emerald-50 hover:bg-emerald-600 hover:text-white rounded-lg transition-colors"
                                   >
@@ -634,20 +645,21 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                                   </button>
                                   {/* Botão Cobrar: Slate (Neutro) */}
                                   <button 
-                                    title="Cobrar por Email"
+                                    title="Email de cobrança indisponível"
+                                    disabled
                                     className="p-1.5 text-muted-foreground bg-muted hover:bg-border rounded-lg transition-colors"
                                   >
                                     <Mail className="w-4 h-4" />
                                   </button>
-                                  {/* Botão Perfil: Slate (Neutro) */}
-                                  <Link
-                                    href={contextualPortalHref(`/secretaria/alunos/${aluno.id}`)}
-                                    title="Ver perfil completo"
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
+                                    title="Ver extrato financeiro"
                                     className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1.5 text-xs font-bold text-foreground/80 hover:bg-border hover:text-foreground transition-colors"
                                   >
-                                    <ArrowUpRight className="w-4 h-4" />
-                                    <span className="hidden lg:inline">Perfil</span>
-                                  </Link>
+                                    <Eye className="w-4 h-4" />
+                                    <span className="hidden lg:inline">Extrato</span>
+                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -678,22 +690,28 @@ const TurmasAlunosFinanceiro: React.FC = () => {
             nome: modalExtrato.aluno.nome, 
             turma: modalExtrato.aluno.turmaNome 
           }}
-          mensalidades={mensalidadesByAluno[modalExtrato.aluno.id] ?? []}
-          onPaymentConfirmed={(mensalidadeId) => {
-            const alunoId = modalExtrato.aluno!.id;
-            setMensalidadesByAluno(prev => ({
-              ...prev,
-              [alunoId]: (prev[alunoId] ?? []).map(item => item.id === mensalidadeId ? { ...item, status: 'paga' as const } : item),
-            }));
+          key={scopeKey(modalExtrato.aluno.id)}
+          mensalidades={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.mensalidades : []}
+          competenciasLegadas={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.legados : []}
+          anoLetivoId={extrato.key === scopeKey(modalExtrato.aluno.id) && extrato.activo ? extrato.anoId : ''}
+          loading={extrato.key !== scopeKey(modalExtrato.aluno.id) || extrato.loading}
+          loadError={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.error : undefined}
+          onLegacyConfirmed={() => {
+            void loadExtrato(modalExtrato.aluno!);
             setPaymentRevision(value => value + 1);
           }}
-          onClose={() => setModalExtrato({ show: false, aluno: null })}
+          onPaymentConfirmed={() => {
+            void loadExtrato(modalExtrato.aluno!);
+            setPaymentRevision(value => value + 1);
+          }}
+          onClose={() => { extractRequest.current++; setModalExtrato({ show: false, aluno: null }); }}
         />
       )}
       {/* Modal de Cobrança em Massa */}
-      {modalCobranca && (
+      {modalCobranca && canWrite && (
         <ModalBulkCobranca
           escolaParam={escolaParam}
+          anoLetivoId={anoLetivoId}
           turmas={data.turmas}
           alunos={data.alunos}
           onClose={() => setModalCobranca(false)}
@@ -705,12 +723,13 @@ const TurmasAlunosFinanceiro: React.FC = () => {
 
 interface ModalBulkCobrancaProps {
   escolaParam: string;
+  anoLetivoId: string;
   turmas: Turma[];
   alunos: Aluno[];
   onClose: () => void;
 }
 
-const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, turmas, alunos, onClose }) => {
+const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, anoLetivoId, turmas, alunos, onClose }) => {
   const [canal, setCanal] = useState<'whatsapp' | 'email'>('whatsapp');
   const [turmaId, setTurmaId] = useState<string>('todas');
   const [grupo, setGrupo] = useState<'inadimplentes' | 'todos'>('inadimplentes');
@@ -737,6 +756,7 @@ const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, turm
       return;
     }
 
+    if (targetAlunos.length > 50) { warning("Limite por lote", "Seleccione até 50 destinatários por envio."); return; }
     setSending(true);
 
     try {
@@ -746,6 +766,7 @@ const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, turm
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messageType: 'finance_charge',
+          ano_letivo_id: anoLetivoId || undefined,
             title: 'Lembrete de Propinas',
             body: mensagem,
             filters: {
@@ -757,15 +778,13 @@ const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, turm
 
         const res = await response.json();
         if (response.ok && res.ok !== false) {
-          success("Sucesso", `Mensagens enviadas para a fila de processamento (${targetAlunos.length} contatos).`);
+          success("Cobranças registadas", `${res.data?.created ?? 0} avisos ${res.data?.requiresApproval ? "aguardam aprovação" : "na fila de envio"}.`);
           onClose();
         } else {
           error("Erro", res.error || "Não foi possível disparar as mensagens via WhatsApp.");
         }
       } else {
-        // Email mock or placeholder
-        success("Sucesso", `E-mails de cobrança enviados para processamento (${targetAlunos.length} contatos).`);
-        onClose();
+        error("Email indisponível", "Use WhatsApp ou SMS no Radar.");
       }
     } catch (err) {
       console.error(err);
@@ -804,6 +823,8 @@ const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, turm
               </button>
               <button
                 type="button"
+                disabled
+                title="Email indisponível"
                 onClick={() => setCanal('email')}
                 className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-2 transition ${
                   canal === 'email' ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-border text-foreground/80 hover:border-border'

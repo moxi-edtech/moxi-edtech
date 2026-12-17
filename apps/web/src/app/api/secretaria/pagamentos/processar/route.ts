@@ -1,3 +1,4 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { resolveCheckoutOriginMatricula } from "@/lib/financeiro/checkout-origin";
@@ -245,7 +246,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   }
 
-  const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+  const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escola_id"));
   if (!escolaId) {
     return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
   }
@@ -256,6 +257,7 @@ export async function POST(request: Request) {
     roles: [
       "secretaria",
       "secretaria_financeiro",
+      "financeiro",
       "admin_financeiro",
       "admin",
       "admin_escola",
@@ -270,6 +272,7 @@ export async function POST(request: Request) {
   try {
     academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: parsed.data.ano_letivo_id ?? undefined,
       operation: "WRITE",
     });
@@ -307,6 +310,8 @@ export async function POST(request: Request) {
   );
 
   if (batchError) {
+    const conflict=archivedStudentConflictResponse(batchError,escolaId,"balcao.payment.batch");
+    if(conflict)return conflict;
     console.error("[SECRETARIA-PAGAMENTOS-BATCH][RPC_ERROR]", {
       message: batchError.message,
       code: batchError.code ?? null,

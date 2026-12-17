@@ -213,6 +213,9 @@ export async function resolveDecretoDecision(
   regime: RegimeAcademico,
   disciplinaIds: string[],
 ) {
+  // The technical legal policy is resolved in PostgreSQL. Do not recompute
+  // it using the general-education decree or a frontend fallback.
+  if (regime.politica_academica === "pendente_homologacao_tecnica") return null
   if (regime?.nivel_ensino === "eja" && regime.escala === "qualitativa") {
     const { data, error } = await supabase.rpc("resolve_raa_eja_oficial", {
       p_escola_id: escolaId, p_matricula_id: matriculaId,
@@ -281,6 +284,7 @@ export async function resolveRaaProgressionForMatricula(
   supabase: any,
   escolaId: string,
   matricula: { id: string; aluno_id?: string | null; turma_id: string },
+  options: { canonicalOnly?: boolean } = {},
 ): Promise<RaaProgressionServerResult> {
   const { data: databaseResult, error: databaseError } = await supabase.rpc(
     "resolve_raa_progression_for_matricula",
@@ -289,9 +293,11 @@ export async function resolveRaaProgressionForMatricula(
 
   if (!databaseError && databaseResult) {
     const decision = databaseResult.decision as RaaProgressionResult["decision"]
-    const regime = databaseResult.regime as RegimeAcademico
+    const regime = (databaseResult.regime ?? await resolveRegimeAcademico(supabase, matricula.turma_id)) as RegimeAcademico
     const databaseDisciplinas = (databaseResult.disciplinas ?? []) as Array<{ disciplina_id: string; status: RaaAcademicStatus }>
-    const legal = await resolveDecretoDecision(
+    // The database has already resolved eligibility. Re-reading classifications
+    // would incorrectly require a paid boletim to rematriculate.
+    const legal = options.canonicalOnly || databaseResult.grade_details_restricted === true ? null : await resolveDecretoDecision(
       supabase,
       escolaId,
       matricula.id,
@@ -332,7 +338,13 @@ export async function resolveRaaProgressionForMatricula(
       progression: finalProgression,
       decreto: legal,
       efetivacaoMatriculaBloqueada,
-      orientacao: buildGuidance(
+      orientacao: regime.politica_academica === "pendente_homologacao_tecnica" ? {
+        estado: "pendente",
+        titulo: "Regime técnico-profissional por homologar",
+        mensagem: "É necessário confirmar as regras de avaliação do curso antes de decidir a progressão ou a conclusão.",
+        proximo_passo: "Conferir o currículo e as componentes profissionais aplicáveis.",
+        acoes: [],
+      } : buildGuidance(
         finalProgression,
         legal,
         matricula.id,
@@ -357,6 +369,8 @@ export async function resolveRaaProgressionForMatricula(
     }
     throw databaseError
   }
+
+  if (options.canonicalOnly) throw new RaaProgressionUnavailableError('ACADEMIC_RESULT_INVALID', 'A decisão académica oficial está indisponível.')
 
   const [links, { data: config, error: configError }] = await Promise.all([
     loadCanonicalRaaLinks(supabase, escolaId, matricula.turma_id),
@@ -394,6 +408,12 @@ export async function resolveRaaProgressionForMatricula(
   }
 
   const regime = await resolveRegimeAcademico(supabase, matricula.turma_id)
+  if (regime.politica_academica === "pendente_homologacao_tecnica") {
+    throw new RaaProgressionUnavailableError(
+      "RAA_PROGRESSION_POLICY_NOT_CONFIGURED",
+      "A política de avaliação e conclusão técnico-profissional ainda não foi homologada.",
+    )
+  }
   const { data: frequencias, error: frequenciasError } = await supabase
     .from("frequencia_status_periodo")
     .select("faltas, aulas_previstas, frequencia_min_percent")

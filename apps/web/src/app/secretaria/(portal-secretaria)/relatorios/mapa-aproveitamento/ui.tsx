@@ -3,7 +3,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useMemo, useState } from "react";
 import { BarChart3, Filter } from "lucide-react";
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 
 type TurmaOption = { id: string; nome: string; codigo: string | null; turno: string | null };
 type PeriodoOption = { id: string; numero: number | null; tipo: string | null };
@@ -23,7 +23,7 @@ type ApiData = {
   report?: { colunas: Coluna[]; linhas: Linha[] } | null;
 };
 
-export default function MapaAproveitamentoClient() {
+export default function MapaAproveitamentoClient({escolaId,embedded=false}:{escolaId?:string;embedded?:boolean}={}) {
   const [turmaId, setTurmaId] = useState("");
   const [periodoId, setPeriodoId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -49,6 +49,7 @@ export default function MapaAproveitamentoClient() {
     setError(null);
 
     const params = new URLSearchParams();
+    if(escolaId)params.set("escola_id",escolaId);
     if (incluirDados && turmaId) params.set("turma_id", turmaId);
     if (incluirDados && periodoId) params.set("periodo_letivo_id", periodoId);
 
@@ -70,7 +71,7 @@ export default function MapaAproveitamentoClient() {
   }
 
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-4`}>
+    <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-4`}>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2 text-klasse-green dark:text-klasse-green-300">
           <BarChart3 className="h-5 w-5" />
@@ -91,9 +92,8 @@ export default function MapaAproveitamentoClient() {
               <option value="">Selecione a turma</option>
               {turmas.map((turma) => (
                 <option key={turma.id} value={turma.id}>
-                  {formatTurmaDisplayName(turma)}
+                  {formatTurmaNomeHumano(turma)}
                   {turma.turno ? ` - ${formatTurnoDisplay(turma.turno)}` : ""}
-                  {turma.codigo ? ` (${turma.codigo})` : ""}
                 </option>
               ))}
             </select>

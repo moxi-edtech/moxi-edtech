@@ -1,7 +1,10 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { pedagogicalTeacherRegistrationPreflight } from "@/lib/institutional-access/teacher-registration-release.server";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { authorizeDisciplinaManage,authorizeTeacherManage } from "@/lib/escola/disciplinas";
 import { canManageEscolaResources } from "../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
@@ -44,6 +47,11 @@ export async function GET(
     const cursoId = url.searchParams.get('curso_id');
     const classeId = url.searchParams.get('classe_id');
     const statusCompletude = url.searchParams.get('status_completude');
+    const publishedYear = url.searchParams.get('published_year_id');
+    const curriculumYear = url.searchParams.get('curriculum_year_id');
+    if ((publishedYear || curriculumYear) && (!cursoId || !z.string().uuid().safeParse(publishedYear ?? curriculumYear).success || (publishedYear && curriculumYear))) {
+      return NextResponse.json({ok:false,error:'Seleccione o curso e ano lectivo.'},{status:400});
+    }
     const limitParam = url.searchParams.get('limit');
     const cursor = url.searchParams.get('cursor');
     const limit = limitParam ? Number(limitParam) : undefined;
@@ -57,26 +65,53 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
+    if(url.searchParams.get("catalogue")==="1"){
+      const authz=await authorizeTeacherManage(supabase as any,userEscolaId,user.id);
+      if(!authz.allowed && !(userEscolaId===escolaId && await pedagogicalTeacherRegistrationPreflight(supabase as any,userEscolaId)==="OK"))
+        return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+      if(cursor&&!z.string().uuid().safeParse(cursor).success)return NextResponse.json({ok:false,error:"Página inválida"},{status:400});
+      let q=(supabase as any).from("disciplinas_catalogo").select("id,nome").eq("escola_id",userEscolaId).order("id").limit(201);
+      if(cursor)q=q.gt("id",cursor);
+      const {data,error}=await q;
+      if(error||!Array.isArray(data))return NextResponse.json({ok:false,error:"Não foi possível carregar as disciplinas."},{status:503});
+      const page=data.slice(0,200);
+      return NextResponse.json({ok:true,data:page,next_cursor:data.length>200?page[199].id:null},{headers:{"Cache-Control":"no-store"}});
+    }
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
-    if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    // A delegated class creator reads only the published curriculum projection
+    // needed by the canonical cohort selector, never drafts or the catalogue writer.
+    // Leitura pedagógica: criador delegado lê a projecção publicada;
+    // quem tem a área Classes (classes.read + curriculum.read) lê o
+    // detalhe da classe na mesma tela do Director Geral, escopado a uma
+    // classe da própria escola. Escrita continua fora deste caminho.
+    const pedagogicalPublished = !allowed && userEscolaId===escolaId && !!publishedYear && !!cursoId &&
+      z.string().uuid().safeParse(cursoId).success && await hasPedagogicalCapability(supabase as any,userEscolaId,"classes.create");
+    const pedagogicalClassDetail = !allowed && !pedagogicalPublished && userEscolaId===escolaId &&
+      !!classeId && z.string().uuid().safeParse(classeId).success && !publishedYear && !curriculumYear &&
+      await hasPedagogicalCapability(supabase as any,userEscolaId,"classes.read") &&
+      await hasPedagogicalCapability(supabase as any,userEscolaId,"curriculum.read");
+    const pedagogical = pedagogicalPublished || pedagogicalClassDetail;
+    if (!allowed && !pedagogical) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const rows = await (async () => {
       let query = (supabase as any)
         .from("curso_matriz")
         .select(
           `id, curso_id, classe_id, disciplina_id, carga_horaria, carga_horaria_semanal, obrigatoria, ordem,
-           classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id,
+           classificacao, grupo_opcao_turma, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id,
            conta_para_media_med,
            status_completude, curso_curriculo_id,
            disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome, sigla, is_avaliavel, area),
            classe:classes(id, nome, turno, ano_letivo_id, carga_horaria_semanal, min_disciplinas_core),
            curso:cursos(id, nome),
-           curriculo:curso_curriculos(status)
+           curriculo:curso_curriculos${publishedYear || curriculumYear ? '!inner' : ''}(status,ano_letivo_id)
           `
         )
         .eq("escola_id", userEscolaId);
 
       if (cursoId) query = query.eq('curso_id', cursoId);
+      if (publishedYear) query = query.eq('curriculo.ano_letivo_id',publishedYear).eq('curriculo.status','published').eq('ativo',true);
+      if (curriculumYear) query = query.eq('curriculo.ano_letivo_id',curriculumYear).in('curriculo.status',['draft','published']);
       if (classeId) query = query.eq('classe_id', classeId);
       if (statusCompletude) query = query.eq('status_completude', statusCompletude);
 
@@ -124,6 +159,7 @@ export async function GET(
       ordem: r.ordem ?? undefined,
       disciplina_id: r.disciplina_id,
       classificacao: r.classificacao ?? undefined,
+      grupo_opcao_turma: r.grupo_opcao_turma ?? null,
       periodos_ativos: r.periodos_ativos ?? undefined,
       entra_no_horario: r.entra_no_horario ?? undefined,
       avaliacao_mode: r.avaliacao_mode ?? undefined,
@@ -135,6 +171,7 @@ export async function GET(
       is_avaliavel: r.disciplina?.is_avaliavel ?? undefined,
       area: r.disciplina?.area ?? undefined,
       curriculo_status: r.curriculo?.status ?? undefined,
+      curriculo_id: r.curso_curriculo_id,
     }));
 
     const pageLimit = limit ?? 500;
@@ -168,7 +205,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
+    const { allowed } = await authorizeDisciplinaManage(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));
@@ -185,6 +222,7 @@ export async function POST(
       conta_para_media_med: z.boolean().nullable().optional(),
       area: z.string().trim().nullable().optional(),
       classificacao: z.enum(['core', 'complementar', 'optativa']).nullable().optional(),
+      grupo_opcao_turma: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional(),
       periodos_ativos: z.array(z.number().int()).nullable().optional(),
       entra_no_horario: z.boolean().nullable().optional(),
       avaliacao_mode: z.enum(['inherit_school', 'custom', 'inherit_disciplina']).nullable().optional(),
@@ -204,25 +242,19 @@ export async function POST(
     // Resolve/insere disciplina no catálogo
     let disciplinaId: string | null = null;
     {
-      const { data: exist } = await (supabase as any)
+      const { data: exist, error: lookupError } = await (supabase as any)
         .from('disciplinas_catalogo')
-        .select('id')
+        .select('id,nome,sigla,is_avaliavel,area')
         .eq('escola_id', userEscolaId)
         .eq('nome', parsed.data.nome)
         .maybeSingle();
+      if (lookupError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar o catálogo.' }, { status: 503 });
       if (exist?.id) {
         disciplinaId = exist.id;
-        const updatePayload: Record<string, any> = {};
-        if (parsed.data.sigla !== undefined) updatePayload.sigla = parsed.data.sigla;
-        if (parsed.data.is_avaliavel !== undefined) updatePayload.is_avaliavel = isAvaliavel;
-        if (parsed.data.area !== undefined) updatePayload.area = parsed.data.area;
-        if (Object.keys(updatePayload).length > 0) {
-          const { error: updateErr } = await (supabase as any)
-            .from('disciplinas_catalogo')
-            .update(updatePayload)
-            .eq('id', disciplinaId)
-            .eq('escola_id', userEscolaId);
-          if (updateErr) return NextResponse.json({ ok: false, error: updateErr.message }, { status: 400 });
+        // Reusing a catalogue entry never rewrites its metadata.
+        const identity = { sigla: parsed.data.sigla, is_avaliavel: parsed.data.is_avaliavel, area: parsed.data.area };
+        if (Object.entries(identity).some(([key, value]) => value !== undefined && value !== exist[key])) {
+          return NextResponse.json({ ok: false, code: 'DISCIPLINA_CATALOGO_PARTILHADO', error: 'A disciplina já existe com outra configuração. Utilize a disciplina do catálogo sem alterar os seus dados.' }, { status: 409 });
         }
       }
       else {
@@ -254,6 +286,7 @@ export async function POST(
     }
 
     const classificacao = parsed.data.classificacao ?? (parsed.data.obrigatoria ? 'core' : 'complementar');
+    if (parsed.data.grupo_opcao_turma && classificacao !== 'optativa') return NextResponse.json({ok:false,error:'Uma alternativa deve ser optativa.'},{status:400});
     const periodosAtivos = parsed.data.periodos_ativos ?? [1, 2, 3];
     const avaliacaoMode = parsed.data.avaliacao_mode ?? 'inherit_school';
     const modeloExcecaoId = parsed.data.modelo_excecao_id
@@ -338,6 +371,7 @@ export async function POST(
       modelo_excecao_id: modeloExcecaoId,
       status_completude: statusCompletude,
     };
+    if (parsed.data.grupo_opcao_turma !== undefined) payload.grupo_opcao_turma = parsed.data.grupo_opcao_turma;
     if (parsed.data.carga_horaria !== undefined) payload.carga_horaria = parsed.data.carga_horaria;
     if (parsed.data.carga_horaria_semanal !== undefined) {
       payload.carga_horaria_semanal = parsed.data.carga_horaria_semanal;
@@ -377,4 +411,24 @@ export async function POST(
     const msg = e instanceof Error ? e.message : "Erro inesperado";
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
+}
+
+export async function PATCH(req:NextRequest,context:{params:Promise<{id:string}>}) {
+ const {id}=await context.params;
+ const schema=z.object({cursoId:z.string().uuid(),classeId:z.string().uuid(),anoLetivoId:z.string().uuid(),curriculoId:z.string().uuid(),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),disciplinaIds:z.array(z.string().uuid()).min(2).max(64)}).strict();
+ const parsed=schema.safeParse(await req.json().catch(()=>null));
+ if(!parsed.success || new Set(parsed.data.disciplinaIds).size!==parsed.data.disciplinaIds.length) return NextResponse.json({ok:false,error:"Seleccione pelo menos duas disciplinas."},{status:400});
+ const supabase=await createRouteClient();
+ const {data:{user}}=await supabase.auth.getUser();
+ if(!user) return NextResponse.json({ok:false,error:"Não autenticado."},{status:401});
+ const school=await resolveEscolaIdForUser(supabase as any,user.id,id);
+ if(!school || !(await authorizeDisciplinaManage(supabase as any,school,user.id)).allowed) return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
+ const p=parsed.data;
+ const {data,error}=await (supabase as any).rpc("curriculo_assign_cohort_group",{p_escola_id:school,p_curso_id:p.cursoId,p_classe_id:p.classeId,p_ano_letivo_id:p.anoLetivoId,p_expected_curriculo_id:p.curriculoId,p_group:p.group,p_disciplina_ids:p.disciplinaIds});
+ if(error || data?.ok!==true) {
+   if(error?.code==="42501") return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
+   if(error?.code==="40001") return NextResponse.json({ok:false,error:"O currículo mudou. Actualize e tente novamente."},{status:409});
+   return NextResponse.json({ok:false,error:"Não foi possível guardar a escolha. Confirme as disciplinas."},{status:error?.code==="23514"?422:500});
+ }
+ return NextResponse.json({ok:true,data});
 }

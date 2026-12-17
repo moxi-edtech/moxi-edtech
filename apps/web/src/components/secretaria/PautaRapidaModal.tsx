@@ -1,5 +1,6 @@
 "use client";
 
+import { parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -92,7 +93,9 @@ export function PautaRapidaModal({
   const [loadingTurmas, setLoadingTurmas] = useState(false);
   const [loadingDisciplinas, setLoadingDisciplinas] = useState(false);
   const [pautaInitial, setPautaInitial] = useState<StudentGradeRow[]>([]);
+  const [loadedPautaScope, setLoadedPautaScope] = useState<string | null>(null);
   const [pautaPesoPorTipo, setPautaPesoPorTipo] = useState<Record<string, number> | null>(null);
+  const [pautaAverageMode, setPautaAverageMode] = useState<GradeAverageMode>("legacy")
   const [pautaComponentes, setPautaComponentes] = useState<string[]>([]);
   const [pautaNotaMaxima, setPautaNotaMaxima] = useState<number | null>(20);
   const [pautaNotaCorte, setPautaNotaCorte] = useState<number | null>(10);
@@ -226,8 +229,13 @@ export function PautaRapidaModal({
     [disciplinas, disciplinaId],
   )
 
+  const pautaScope = JSON.stringify([academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId]);
+
   useEffect(() => {
+    setLoadedPautaScope(null);
     setPautaError(null);
+    setPautaInitial([]);
+    setLoadingPauta(false);
     if (!academicYearId || !turmaId || !disciplinaId || !periodoNumero || !selectedTurmaDisciplinaId) {
       setPautaInitial([]);
       setPautaPesoPorTipo(null);
@@ -273,7 +281,9 @@ export function PautaRapidaModal({
             ? mapped.filter((row) => row.id === focusAlunoId)
             : mapped;
           setPautaInitial(scoped);
+          setLoadedPautaScope(pautaScope);
           setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
+          setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
           setPautaNotaMaxima(typeof json.meta?.nota_maxima === "number" ? json.meta.nota_maxima : null);
           setPautaNotaCorte(typeof json.meta?.nota_corte === "number" ? json.meta.nota_corte : null);
@@ -296,7 +306,7 @@ export function PautaRapidaModal({
     return () => {
       active = false;
     };
-  }, [academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId]);
+  }, [academicYearId, turmaId, disciplinaId, periodoNumero, focusAlunoId, selectedTurmaDisciplinaId, pautaScope]);
 
   const disciplinasFiltradas = useMemo(() => {
     return disciplinas.filter((disciplina) => {
@@ -353,19 +363,9 @@ export function PautaRapidaModal({
       throw new Error("Disciplina inválida para lançamento.");
     }
 
-    const configured = new Set(pautaComponentes.map((tipo) => tipo.toUpperCase()));
-    const allEntries = [
-      { tipo: "MAC", campo: "mac1" as const },
-      { tipo: "NPP", campo: "npp1" as const },
-      { tipo: "NPT", campo: "npt1" as const },
-    ];
-    const entries = configured.size === 0
-      ? allEntries.filter((entry) => entry.tipo !== "NPP")
-      : allEntries.filter(
-          (entry) =>
-            configured.has(entry.tipo) ||
-            (entry.tipo === "NPT" && configured.has("PT")),
-        );
+    const configured = requiredGradeComponents(pautaComponentes)
+    if (!configured) throw new Error("Componentes de avaliação indisponíveis. Actualize a pauta.")
+    const entries = configured.map(tipo=>({tipo,campo:gradeComponentFields[tipo]}))
 
     const postNotas = async (params: {
       tipo: string;
@@ -598,15 +598,18 @@ export function PautaRapidaModal({
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           A carregar avaliação…
         </div>
-      ) : pautaInitial.length === 0 ? (
+      ) : loadedPautaScope !== pautaScope || pautaInitial.length === 0 ? (
         <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
           {focusAlunoId && turmaId && disciplinaId
             ? "O aluno não aparece na pauta desta turma para a disciplina e período selecionados."
-            : "Selecione turma, disciplina e período para visualizar a pauta."}
+            : turmaId && disciplinaId && periodoNumero && !pautaError
+              ? "Nenhum aluno com matrícula elegível nesta turma e ano lectivo."
+              : pautaError ? "Não foi possível carregar os alunos." : "Selecione turma, disciplina e período para visualizar a pauta."}
         </div>
       ) : (
         <div className="space-y-3">
           <GradeEntryGrid
+            key={pautaScope}
             initialData={pautaInitial}
             title={focusAlunoId ? "Avaliação" : "Lançamento de notas"}
             subtitle={`${disciplinaSelecionada?.disciplina?.nome ?? "Disciplina"} • Trimestre ${periodoNumero}`}
@@ -616,6 +619,8 @@ export function PautaRapidaModal({
             }}
             pesoPorTipo={pautaPesoPorTipo ?? undefined}
             componentesAtivos={pautaComponentes}
+                      averageMode={pautaAverageMode}
+                      trimestre={periodoNumero}
             showIsento={true}
             studentMode={Boolean(focusAlunoId)}
             readOnly={academicMode !== "CURRENT" || pautaNotaMaxima === null}

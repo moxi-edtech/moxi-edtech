@@ -15,7 +15,7 @@ import { dispatchAdminNotificacao } from '@/lib/notificacoes/dispatchAdminNotifi
 
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
-  if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ ok: false, error: 'Não autorizado' }, { status: 401 });
   }
 

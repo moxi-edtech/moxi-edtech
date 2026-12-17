@@ -83,11 +83,11 @@ function ChartCard({
   );
 }
 
-function EmptyState() {
+function EmptyState({ message = "Sem dados disponíveis" }: { message?: string } = {}) {
   return (
     <div className="flex flex-col h-full items-center justify-center gap-2 text-muted-foreground">
       <BarChart3 className="h-10 w-10" />
-      <p className="text-sm font-medium text-muted-foreground">Sem dados disponíveis</p>
+      <p className="text-sm font-medium text-muted-foreground">{message}</p>
     </div>
   );
 }
@@ -212,7 +212,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
           </div>
         </div>
         <div className="h-48 min-w-0 min-[1700px]:h-56">
-          {resumo ? (
+          {(billingView === "valor" ? pagamentosValores != null : resumo != null) ? (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={barData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                 <CartesianGrid stroke={SLATE_GRID} vertical={false} />
@@ -241,7 +241,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
                 />
               </BarChart>
             </ResponsiveContainer>
-          ) : <EmptyState />}
+          ) : <EmptyState message="Indicadores indisponíveis" />}
         </div>
       </ChartCard>
 

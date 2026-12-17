@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import { requireRoleInSchool } from "@/lib/authz";
+import { readPedagogicalAgenda, PedagogicalAgendaError, agendaRpcError } from "@/lib/institutional-access/agenda.server";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
@@ -9,6 +10,9 @@ import {
   readScopedAcademicCalendarEvents,
   resolveCalendarOfferingForCourse,
 } from "@/lib/academico/calendar-events-read";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(req: Request) {
   try {
@@ -24,15 +28,12 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, items: [] });
     }
 
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
-      escolaId,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (roleError) return roleError;
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "calendar.read", K12_SECRETARIA_OPERACIONAL_ROLE_GROUP);
+    if (!operation.allowed || (operation.pedagogical && requestedEscolaId && requestedEscolaId !== escolaId)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
       .from("anos_letivos")
       .select("id, ano, ativo, data_inicio, data_fim")
       .eq("escola_id", escolaId)
-      .order("ano", { ascending: false })
+      .order("ano", { ascending: false }).order("id")
       .limit(20);
     const { data: years, error: yearsError } = await yearsQuery;
     if (yearsError) return NextResponse.json({ ok: false, error: yearsError.message }, { status: 400 });
@@ -96,7 +97,7 @@ export async function GET(req: Request) {
       courseOptions.map((option: any) => [option.offering_id, option.nome]),
     );
     const [genericResult, academicEvents] = await Promise.all([
-      supabase
+      operation.pedagogical ? readPedagogicalAgenda(supabase,escolaId,selectedYear.id) : supabase
         .from("events")
         .select("id, escola_id, titulo, descricao, inicio_at, fim_at, publico_alvo")
         .eq("escola_id", escolaId),
@@ -167,6 +168,7 @@ export async function GET(req: Request) {
       context: academicContext,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
+    if(e instanceof PedagogicalAgendaError)return NextResponse.json({ok:false,error:e.message},{status:e.status});
     if (e instanceof CalendarEventScopeError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code },
         { status: e.code === "CALENDAR_INVALID_SCOPE" ? 400 : 409 });
@@ -193,12 +195,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 });
     }
 
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
-      escolaId,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (roleError) return roleError;
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,user.id,"calendar.manage",K12_SECRETARIA_OPERACIONAL_ROLE_GROUP);
+    if(!operation.allowed||(operation.pedagogical&&requestedEscolaId&&requestedEscolaId!==escolaId))
+      return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
 
     const body = await req.json();
     const { titulo, descricao, inicio_at, fim_at, publico_alvo, ano_letivo_id } = body;
@@ -209,10 +208,20 @@ export async function POST(req: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: ano_letivo_id,
       operation: "WRITE",
     });
 
+    if(operation.pedagogical){
+      const {data,error}=await supabase.rpc("klasse_pedagogical_agenda_event_v1",{
+        p_school:escolaId,p_year:academicContext.anoLetivoId,p_title:titulo,
+        p_description:descricao??null,p_start:inicio_at,p_end:fim_at??null,p_audience:publico_alvo||"todos",
+      });
+      if(error)agendaRpcError(error);
+      if(!data||data.escola_id!==escolaId)throw new PedagogicalAgendaError(503,"Não foi possível confirmar o evento criado.");
+      return NextResponse.json({ok:true,context:academicContext,data});
+    }
     const { data: newEvent, error } = await supabase
       .from('events')
       .insert({
@@ -233,6 +242,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, context: academicContext, data: newEvent });
 
   } catch (e) {
+    if(e instanceof PedagogicalAgendaError)return NextResponse.json({ok:false,error:e.message},{status:e.status});
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });
     }

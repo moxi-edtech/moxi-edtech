@@ -1,14 +1,18 @@
+import { resolveGradeAverageMode } from "@/lib/academico/grade-completeness"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
-import { authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
+import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
+import { readK12SchoolAuthority } from '@/lib/auth/k12-school-authority'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import {
   buildComponentesAtivos,
   buildPesoPorTipo,
   resolveModeloAvaliacao,
+  resolvePeriodComponents,
+  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
@@ -50,37 +54,41 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     // Academic staff may read the selected student's pauta without the
     // unrelated permission to manage the school's classes.
-    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) &&
-      await authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id)
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
-    if (!authz.allowed && !canPreviewPending) {
+    const membership = await readK12SchoolAuthority(supabase as any, user.id, escolaId)
+    const [canWriteAcademic, canWritePending, authz] = await Promise.all([
+      authorizeBalcaoAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeTurmasManage(supabase as any, escolaId, user.id),
+    ])
+    const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
+    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
+    if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
       return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
     }
 
-    const academicContext = parsed.data.anoLetivoId
-      ? await resolveAcademicYearContext(supabase as any, {
-          userId: user.id,
-          requestedAcademicYearId: parsed.data.anoLetivoId,
-          operation: 'READ',
-        })
-      : null
-
-    if (academicContext) {
-      await assertAcademicYearEntity(supabase as any, {
-        table: 'turmas',
-        entityId: turmaId,
-        escolaId,
-        anoLetivoId: academicContext.anoLetivoId,
-      })
-    }
-
-    const { data: turma } = await supabase
+    // The class owns its academic session, including direct navigation without
+    // an explicit year in the URL. Never infer the current school's year.
+    const { data: turma, error: turmaError } = await supabase
       .from('turmas')
-      .select('id, curso_id, classe_id')
+      .select('id, curso_id, classe_id, ano_letivo, session_id')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
       .maybeSingle()
+    if (turmaError) return NextResponse.json({ ok: false, error: turmaError.message }, { status: 400 })
     if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409 })
+
+    const academicContext = await resolveAcademicYearContext(supabase as any, {
+      userId: user.id,
+      requestedAcademicYearId: parsed.data.anoLetivoId ?? turma.session_id,
+      operation: 'READ',
+    })
+    await assertAcademicYearEntity(supabase as any, {
+      table: 'turmas',
+      entityId: turmaId,
+      escolaId,
+      anoLetivoId: academicContext.anoLetivoId,
+    })
 
     let matriz: {
       id: string
@@ -154,10 +162,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       cursoId: turma.curso_id,
       classeId: turma.classe_id,
       matriz,
+      turmaDisciplinaId: turmaDisciplina.id,
     })
 
-    const componentesAtivos = buildComponentesAtivos(modelo.componentes)
-    const pesoPorTipo = buildPesoPorTipo(modelo.componentes)
+    const periodContract = modelo.formula.raa_106_26_periods !== undefined
+    const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
+    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, parsed.data.trimestre)
+    const componentesAtivos = buildComponentesAtivos(periodComponents)
+    const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const regime = await resolveRegimeAcademico(supabase as any, turmaId)
     const notaMaxima =
       regime.escala === 'quantitativa_primario'
@@ -239,9 +251,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
-        .select('valor, is_isento, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
+        .select('valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
         .eq('escola_id', escolaId)
         .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
+        .eq('avaliacoes.ano_letivo', turma.ano_letivo)
         .in('matricula_id', matriculaIds)
 
       if (modelo.tipo === 'trimestral') {
@@ -300,6 +313,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
 
     const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
+        if (periodContract) {
+          // T3 in exam class is a raw MAC component, not the final MT3.
+          if (averageMode === 'deferred') return null
+          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
+        }
       const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
         tipo: string
         valor: number
@@ -335,6 +353,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         }))
       )
       return {
+        matricula_id: row.id,
         aluno_id: row.aluno_id,
         nome: row.alunos?.nome ?? 'Sem nome',
         foto: row.alunos?.profiles?.avatar_url ?? null,
@@ -353,6 +372,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       items: payload,
       meta: {
         componentes_ativos: componentesAtivos,
+        media_modo: averageMode,
+        turma_disciplina_id: turmaDisciplina.id,
+        ano_letivo_id: academicContext?.anoLetivoId ?? null,
+        academic_mode: academicContext?.mode ?? null,
         peso_por_tipo: Object.fromEntries(pesoPorTipo),
         escala: regime.escala,
         nota_maxima: notaMaxima,

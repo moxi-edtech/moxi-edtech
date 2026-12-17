@@ -1,13 +1,12 @@
 // apps/web/src/components/layout/escola-admin/QuickActionsSection.tsx
 "use client";
 
-import Link from "next/link";
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { HorarioDataProvider } from "@/components/escola/horarios/HorarioDataProvider";
 import { Button } from "@/components/ui/Button";
-import { PlusCircle, UserPlus, FileText, Megaphone, Calendar, Table2, Wallet, UploadCloud } from "lucide-react";
+import { PlusCircle, UserPlus, FileText, Megaphone, Calendar, Table2, Wallet, ClipboardCheck } from "lucide-react";
 import type { SetupStatus } from "./setupStatus";
 import AvisosNovoPage from "@/app/escola/[id]/(portal)/admin/avisos/novo/page";
 import EventosPage from "@/app/escola/[id]/(portal)/eventos/page";
@@ -27,7 +26,10 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 
+const PedagogicalGradeEntryModal = dynamic(() => import("@/components/academico/PedagogicalGradeEntryModal"), {ssr:false});
+const ProvasModal = dynamic(() => import("@/components/provas/ProvasModal"), {ssr:false});
 const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/FilaValidacaoPagamentos").then(m => m.FilaValidacaoPagamentos), { ssr: false, loading: () => <WorkspaceLoading /> });
+const ScopedHorarioWorkspace = dynamic(() => import("@/components/institutional-access/DirectorTimetableModalWorkspace"), {ssr:false, loading: () => <WorkspaceLoading />});
 const HorarioWorkspace = dynamic(() => import("@/components/escola/horarios/HorarioEditor").then(m => m.HorarioEditor), { ssr: false, loading: () => <WorkspaceLoading /> });
 
 function WorkspaceLoading() {
@@ -36,8 +38,9 @@ function WorkspaceLoading() {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+type AcademicQuickAction = {key:string;label:string;description:string;href:string;icon:ReactNode;kind?:"provas"|"horarios"|"nota"};
 type QuickAction = {
-  key:      "funcionario" | "nota" | "aviso" | "evento" | "migracao_pautas" | "recebimentos" | "importacoes" | "horarios" | "criar_aviso";
+  key:      "funcionario" | "nota" | "aviso" | "evento" | "migracao_pautas" | "recebimentos" | "importacoes" | "horarios" | "criar_aviso" | "provas" | "calendario_avaliacoes";
   label:    string;
   href:     string;
   icon:     React.ElementType;
@@ -53,19 +56,26 @@ export default function QuickActionsSection({
   escolaId,
   setupStatus,
   portalBase = "admin",
+  academicActions,
+  scopedTimetable = false,
 }: {
   escolaId:    string;
-  setupStatus: SetupStatus;
+  setupStatus?: SetupStatus;
+  academicActions?: AcademicQuickAction[];
+  scopedTimetable?: boolean;
   portalBase?: "admin" | "operacoes";
 }) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { anoLetivoOk, avaliacaoFrequenciaOk, turmasOk } = setupStatus;
+  const anoLetivoOk = setupStatus?.anoLetivoOk ?? false;
+  const turmasOk = setupStatus?.turmasOk ?? false;
   const [selectedAction, setSelectedAction] = useState<QuickAction | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
   const closeGuardRef = useRef<(() => boolean) | null>(null);
   const actionTriggerRef = useRef<HTMLElement | null>(null);
-  const operationalModal = selectedAction?.key === "recebimentos" || selectedAction?.key === "horarios";
+  const selectedAllowed = !academicActions || academicActions.some(action=>action.kind===selectedAction?.key);
+  const activeAction = selectedAllowed ? selectedAction : null;
+  const operationalModal = activeAction?.key === "recebimentos" || activeAction?.key === "horarios";
   const launchAction = (action: QuickAction) => {
     actionTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCloseWarning(false);
@@ -78,31 +88,8 @@ export default function QuickActionsSection({
     window.requestAnimationFrame(() => actionTriggerRef.current?.focus({preventScroll:true}));
   };
 
-  const canLaunchNota = avaliacaoFrequenciaOk && turmasOk;
-
   const actions: QuickAction[] = portalBase === "operacoes"
     ? [
-        {
-          key: "funcionario",
-          label: "Nova Matrícula",
-          icon: UserPlus,
-          href: buildPortalHref(escolaParam, "/operacoes/matriculas/nova"),
-          variant: "green",
-        },
-        {
-          key: "nota",
-          label: "Nova Admissão",
-          icon: FileText,
-          href: buildPortalHref(escolaParam, "/operacoes/admissoes/nova"),
-          variant: "green",
-        },
-        {
-          key: "aviso",
-          label: "Importar Alunos",
-          icon: UploadCloud,
-          href: buildPortalHref(escolaParam, "/operacoes/importacoes"),
-          variant: "green",
-        },
         {
           key: "recebimentos",
           label: "Recebimentos",
@@ -122,6 +109,13 @@ export default function QuickActionsSection({
           variant: "yellow",
         },
         {
+          key: "provas",
+          label: "Central de provas",
+          opensModal: true,
+          icon: ClipboardCheck,
+          href: buildPortalHref(escolaParam, "/operacoes/provas"),
+        },
+        {
           key: "criar_aviso",
           label: "Criar Aviso",
           icon: Megaphone,
@@ -130,6 +124,19 @@ export default function QuickActionsSection({
         },
       ]
     : [
+        {
+          key: "provas",
+          label: "Central de provas",
+          icon: ClipboardCheck,
+          opensModal: true,
+          href: buildPortalHref(escolaParam, "/operacoes/provas"),
+        },
+        {
+          key: "calendario_avaliacoes",
+          label: "Calendário de Avaliações",
+          icon: Calendar,
+          href: buildPortalHref(escolaParam, "/admin/operacoes-academicas/calendario-avaliacoes"),
+        },
         {
           key: "funcionario",
           label: "Novo Funcionário",
@@ -140,14 +147,9 @@ export default function QuickActionsSection({
         },
         {
           key: "nota",
-          label:    "Lançar Nota",
-          icon:     FileText,
-          href:     buildPortalHref(escolaParam, "/admin/notas"),
-          opensModal: true,
-          disabled: !canLaunchNota,
-          reason:   !avaliacaoFrequenciaOk
-            ? "Configure avaliação e frequência primeiro."
-            : "Crie turmas antes de lançar notas.",
+          label: "Gestão de Notas",
+          icon: FileText,
+          href: buildPortalHref(escolaParam, "/admin/notas"),
           variant: "green",
         },
         {
@@ -186,29 +188,14 @@ export default function QuickActionsSection({
         return <AvisosNovoPage />;
       case "evento":
         return <EventosPage />;
-      case "nota":
-        return (
-          <div className="py-6 space-y-4">
-            <p className="text-sm text-foreground/80">
-              A gestão completa de notas fica disponível na página dedicada. Abra para lançar,
-              revisar e exportar notas com todos os filtros.
-            </p>
-            <Link
-              href={buildPortalHref(escolaParam, "/admin/notas")}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald px-4 py-2 text-sm font-semibold text-white hover:brightness-95 transition-all shadow-md shadow-emerald/20"
-            >
-              Abrir Painel de Notas
-            </Link>
-          </div>
-        );
       default:
         return null;
     }
   };
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
-      <header className="mb-5">
+    <section className={portalBase === "operacoes" ? "min-w-0" : "rounded-xl border border-border bg-card p-5 shadow-sm"}>
+      {portalBase === "operacoes" ? <h2 className="mb-4 text-base font-semibold text-foreground">Ações rápidas</h2> : <header className="mb-5">
         <SecaoLabel className="text-emerald">Atalhos do portal</SecaoLabel>
         <div className="mt-1 flex items-center gap-2.5">
           <div className="rounded-lg bg-emerald/10 p-2 text-emerald">
@@ -216,11 +203,15 @@ export default function QuickActionsSection({
           </div>
           <h3 className="text-sm font-bold text-foreground">Ações rápidas</h3>
         </div>
-      </header>
+      </header>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1280px]:grid-cols-5">
-        <ExpedienteDashboardCard escolaId={escolaId} portal={portalBase} />
-        {actions.map((action) => (
+      <div className={portalBase === "operacoes" ? "operations-actions-grid grid" : "grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1280px]:grid-cols-5"}>
+        {!academicActions && <ExpedienteDashboardCard escolaId={escolaId} portal={portalBase} />}
+        {academicActions ? academicActions.map(action=><AcaoRapidaCard key={action.key}
+          icon={action.kind==="horarios"?<Table2 className="h-5 w-5"/>:action.kind==="provas"?<ClipboardCheck className="h-5 w-5"/>:action.icon} label={action.kind==="horarios"?"Quadro de Horários":action.label}
+          sublabel={!action.kind||action.kind==="nota"?action.description:undefined} dashboardCompact
+          onClick={action.kind?()=>launchAction({key:action.kind!,label:action.label,href:action.href,icon:Table2}):undefined}
+          dialogOpen={action.kind?activeAction?.key===action.kind:undefined} href={!action.kind?action.href:undefined}/>) : actions.map((action) => (
           <AcaoRapidaCard
             key={action.key}
             icon={<action.icon className="h-5 w-5" />}
@@ -230,21 +221,25 @@ export default function QuickActionsSection({
             href={!action.opensModal ? action.href : undefined}
             disabled={action.disabled}
             disabledReason={action.reason}
+            dashboardCompact={portalBase === "operacoes"}
             variant={action.variant}
           />
         ))}
       </div>
 
       <ModalShell open={Boolean(operationalModal)} size="wide"
-        title={selectedAction?.key === "horarios" ? "Quadro de horários" : "Recebimentos"}
-        description={selectedAction?.key === "horarios" ? "Seleccione uma turma para gerir, validar e publicar o horário." : "Conferência e validação de propinas, taxas e serviços."}
+        title={academicActions || activeAction?.key === "horarios" ? "Quadro de horários" : "Recebimentos"}
+        description={academicActions || activeAction?.key === "horarios" ? "Seleccione uma turma para gerir, validar e publicar o horário." : "Conferência e validação de propinas, taxas e serviços."}
         onClose={closeOperationalModal}
         footer={closeWarning ? <div role="status" className="flex items-center justify-between gap-3 text-sm"><p>Conclua ou cancele a operação aberta antes de fechar.</p><Button type="button" variant="outline" onClick={() => setCloseWarning(false)}>Continuar</Button></div> : undefined}>
-        {selectedAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
-        {selectedAction?.key === "horarios" && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
+        {!academicActions && activeAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
+        {activeAction?.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} advancedHref={!scopedTimetable?buildPortalHref(escolaParam,"/operacoes/horarios/quadro"):undefined}/>}
+        {activeAction?.key === "horarios" && portalBase !== "operacoes" && !scopedTimetable && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
       </ModalShell>
 
-      <Sheet open={!!selectedAction && !operationalModal} onOpenChange={(open) => !open && setSelectedAction(null)}>
+      {academicActions && activeAction?.key === "nota" && <PedagogicalGradeEntryModal schoolId={escolaId} onClose={closeOperationalModal} onRestoreFocus={()=>actionTriggerRef.current?.focus({preventScroll:true})}/>}
+      {activeAction?.key === "provas" && <ProvasModal escolaId={escolaId} onClose={closeOperationalModal} />}
+      <Sheet open={!academicActions && !!selectedAction && !operationalModal && selectedAction.key !== "provas"} onOpenChange={(open) => !open && setSelectedAction(null)}>
         <SheetContent side="right" className="sm:max-w-3xl overflow-y-auto scrollbar-hide">
           <SheetHeader className="border-b border-border pb-4 mb-4">
             <SheetTitle className="flex items-center gap-2 text-xl font-black tracking-tight">
@@ -252,7 +247,7 @@ export default function QuickActionsSection({
               {selectedAction?.label}
             </SheetTitle>
             <SheetDescription>
-              Execute ações operacionais rapidamente sem sair do seu cockpit.
+              Execute ações operacionais rapidamente sem sair do painel.
             </SheetDescription>
           </SheetHeader>
           <div className="mt-4">

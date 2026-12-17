@@ -1,0 +1,88 @@
+name: KLASSE ID — Cloudflare visual laboratory
+on:
+  push:
+    branches: [feat/institutional-access-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: klasse-identity-visual-lab
+  cancel-in-progress: false
+jobs:
+  visual:
+    if: github.ref == 'refs/heads/feat/institutional-access-foundation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the isolated synthetic visual bundle
+        run: |
+          pnpm -C apps/web exec vite build --config visual-harness/identity-lab.vite.config.mjs
+          cp apps/web/visual-harness/dist-identity-lab/identity-lab.html apps/web/visual-harness/dist-identity-lab/index.html
+          cp apps/web/visual-harness/identity-lab.headers apps/web/visual-harness/dist-identity-lab/_headers
+      - name: Validate release isolation
+        run: python3 -m unittest discover -s scripts/ci -p test_identity_visual_release.py
+      - name: Browser validation against the compiled bundle
+        run: |
+          npm --prefix "$RUNNER_TEMP/identity-playwright" install --no-save playwright@1.57.0
+          "$RUNNER_TEMP/identity-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          python3 -m http.server 8613 --bind 127.0.0.1 --directory apps/web/visual-harness/dist-identity-lab > "$RUNNER_TEMP/identity-lab.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8613/identity-lab.html >/dev/null && break; sleep 1; done
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/identity-playwright/node_modules/playwright/index.mjs"
+          export IDENTITY_FIXTURE_ORIGIN=http://127.0.0.1:8613
+          export IDENTITY_VISUAL_EVIDENCE="$RUNNER_TEMP/identity-evidence"
+          node apps/web/scripts/visual/identity-lab.mjs
+          CRM_FIXTURE_ORIGIN="$IDENTITY_FIXTURE_ORIGIN" node apps/web/scripts/visual/institutional-access.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: identity-visual-bundle
+          path: apps/web/visual-harness/dist-identity-lab/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: identity-visual-evidence
+          path: ${{ runner.temp }}/identity-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    if: github.ref == 'refs/heads/feat/institutional-access-foundation' && vars.KLASSE_ID_VISUAL_PUBLISH == 'true'
+    needs: visual
+    environment: cloudflare-identity-lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 0af60d45b087ac9bda2bcbc3485d9ebf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: identity-visual-bundle
+          path: apps/web/visual-harness/dist-identity-lab/
+      - name: Publish protected staging static worker only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.KLASSE_ID_LAB_CF_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/identity_visual_release.py

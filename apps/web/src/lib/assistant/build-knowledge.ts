@@ -1,13 +1,16 @@
 import * as fs from "fs";
 import * as path from "path";
+import { fileURLToPath } from "node:url";
+const sourceFile = fileURLToPath(import.meta.url);
+const sourceDir = path.dirname(sourceFile);
 import { KLASSE_ROUTES } from "./route-registry";
 import { ASSISTANT_ACTIONS } from "./action-registry";
 import { KLASSE_HELP_TOPICS } from "../klasse-help/help-topics";
 import { KnowledgeDocument, KnowledgeChunk } from "./knowledge-types";
 
 // Path definitions relative to workspace root or current directory
-const DOCS_DIR = path.join(__dirname, "docs");
-const OUTPUT_FILE = path.join(__dirname, "knowledge-base-data.json");
+const DOCS_DIR = path.join(sourceDir, "docs");
+const OUTPUT_FILE = path.join(sourceDir, "knowledge-base-data.json");
 
 /**
  * Módulo de cada documento em docs/, declarado à mão.
@@ -297,6 +300,6 @@ ${topic.steps.map((s, idx) => `${idx + 1}. ${s}`).join("\n")}
 }
 
 // Support running directly via npx tsx
-if (require.main === module) {
+if (process.argv[1] && path.resolve(process.argv[1]) === sourceFile) {
   buildKnowledgeBase();
 }

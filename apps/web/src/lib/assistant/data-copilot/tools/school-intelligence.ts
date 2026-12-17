@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { disabledIntelligenceReason } from "../intelligence-activation";
 import { resolveRaaProgressionForMatricula, RaaProgressionUnavailableError } from "@/lib/academico/raa-progression-server";
@@ -141,14 +142,16 @@ async function teacherGrades(
   const today = new Date();
   const { data: periods, error: periodError } = await supabase.from("periodos_letivos")
     .select("numero,data_inicio,data_fim,trava_notas_em")
-    .eq("escola_id", schoolId).eq("ano_letivo_id", year.id).eq("tipo", "TRIMESTRE").limit(4).abortSignal(signal);
+    .eq("escola_id", schoolId).eq("ano_letivo_id", year.id).eq("tipo", "TRIMESTRE").is("offering_id",null).limit(4).abortSignal(signal);
   if (periodError) throw periodError;
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda", year: "numeric", month: "2-digit", day: "2-digit" }).format(today);
   const period = filters.trimester
     ? (periods ?? []).find((item) => item.numero === filters.trimester)
     : (periods ?? []).find((item) => item.data_inicio <= todayKey && todayKey <= item.data_fim);
   if (!period) return failure("Trimestre ambíguo ou inexistente no calendário. Indique 1.º, 2.º ou 3.º trimestre.", "periodos_letivos");
-  if (!period.trava_notas_em) return failure("Sem prazo registado para o lançamento de notas neste trimestre.", "periodos_letivos.trava_notas_em");
+  if((periods??[]).length!==3||![1,2,3].every(n=>(periods??[]).some(p=>p.numero===n)))return failure("Os trimestres oficiais precisam de conciliação.","periodos_letivos");
+  const deadline=effectiveGradeDeadline(period);
+  if(!deadline)return failure("Sem prazo efectivo verificável para as notas ordinárias.","periodos_letivos");
   const { data: classes, count: totalClasses, error: classError } = await supabase.from("vw_turmas_para_matricula")
     .select("id,classe_nome,turma_nome", { count: "exact" }).eq("escola_id", schoolId).eq("ano_letivo", year.ano).limit(MAX_CLASS_ROWS).abortSignal(signal);
   if (classError) throw classError;
@@ -184,7 +187,7 @@ async function teacherGrades(
   if (!coverage.verified) return failure(
     `O denominador de docentes não está comprovado: ${coverage.unobserved} atribuições sem avaliação na view e ${coverage.unknown} avaliações sem atribuição atual. A atribuição encerrada e as avaliações previstas precisam de confirmação no calendário.`,
     "turma_disciplinas_professores + vw_professor_pendencias");
-  const result = summarizeTeacherGrades(rows, period.trava_notas_em, today);
+  const result = summarizeTeacherGrades(rows, deadline, today);
   if (!result.ok) return failure(result.reason, "vw_professor_pendencias + periodos_letivos");
   const delayed = [...result.pending, ...result.incomplete];
   const grouped = new Map<string, Set<string>>();
@@ -220,7 +223,7 @@ async function teacherGrades(
     recommendation: "Rever lançamentos por turma e disciplina na área de Notas. Esta é uma constatação factual de dados; não é uma acusação ao docente.",
     evidence: [
       { label: "Ano letivo", value: String(year.ano) }, { label: "Trimestre", value: String(period.numero) },
-      { label: "Prazo de referência", value: String(period.trava_notas_em) },
+      { label: "Prazo ordinário de referência", value: deadline },
       { label: "Turmas afetadas", value: String(result.affectedClasses) },
       { label: "Disciplinas afetadas", value: String(result.affectedDisciplines) },
       { label: "Docentes distintos em atraso", value: `${result.teachersOverdue}/${coverage.denominator}` },

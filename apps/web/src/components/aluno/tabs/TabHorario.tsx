@@ -1,9 +1,15 @@
 "use client";
+import { MedActivityPlanDetails } from "@/components/portal/ui/MedActivityPlanDetails";
+import type { MedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
-import { useEffect, useMemo, useState } from "react";
-import { Clock, MapPin, User, Calendar, FileCheck, CheckCircle2 } from "lucide-react";
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Calendar, FileCheck } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
+import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { TimetableLessonRow } from "@/components/shared/TimetableLessonRow";
+import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { TableSkeleton } from "@/components/feedback/FeedbackSystem";
 
 type Slot = {
@@ -59,7 +65,13 @@ const DIAS_SEMANA = [
   { id: 5, nome: "Sexta" },
 ];
 
-export function TabHorario() {
+type TimetableSnapshot = { key: string; data: TimetableData };
+export function TabHorario({ dailyOnly = false, snapshot, children }: {
+  dailyOnly?: boolean;
+  snapshot?: TimetableSnapshot;
+  children?: (snapshot?: TimetableSnapshot) => ReactNode;
+} = {}) {
+  const read = usePortalDrawerNavigation()?.read;
   const searchParams = useSearchParams();
   const studentId = searchParams?.get("aluno") ?? null;
   const academicYearId = searchParams?.get("ano_letivo_id") ?? null;
@@ -70,16 +82,23 @@ export function TabHorario() {
   const [horarioRetry, setHorarioRetry] = useState(0);
   const requestKey = `${studentId ?? "default"}:${academicYearId ?? "active"}`;
   const [resolvedRequestKey, setResolvedRequestKey] = useState<string | null>(null);
-  const visibleData = resolvedRequestKey === requestKey ? data : null;
-  const timetableLoading = loading || resolvedRequestKey !== requestKey;
-  const [activeDay, setActiveDay] = useState<number>(Math.min(5, Math.max(1, new Date().getDay())));
+  const initial = snapshot?.key === requestKey ? snapshot.data : null;
+  const visibleData = initial ?? (resolvedRequestKey === requestKey ? data : null);
+  const timetableLoading = !initial && (loading || resolvedRequestKey !== requestKey);
+  const [activeDay, setActiveDay] = useState<number>(() => {
+    const day = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Luanda", weekday: "short" }).format(new Date());
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(day);
+  });
   const [activeTab, setActiveTab] = useState<"horario" | "agenda">("horario");
   const [academicEvents, setAcademicEvents] = useState<AcademicEvent[]>([]);
+  const [activityPlan,setActivityPlan]=useState<{key:string;plan:MedActivityPlan}|null>(null);
   const [agendaLoading, setAgendaLoading] = useState(false);
   const [agendaError, setAgendaError] = useState<string | null>(null);
+  const [agendaRequested, setAgendaRequested] = useState(false);
   const [agendaRetry, setAgendaRetry] = useState(0);
 
   useEffect(() => {
+    if (initial) return;
     const ctrl = new AbortController();
     setLoading(true);
     setData(null);
@@ -110,7 +129,7 @@ export function TabHorario() {
       }
     })();
     return () => ctrl.abort();
-  }, [studentId, academicYearId, horarioRetry, requestKey]);
+  }, [studentId, academicYearId, horarioRetry, requestKey, initial]);
 
   const slotsPorDia = useMemo(() => {
     if (!visibleData?.slots) return [];
@@ -124,20 +143,20 @@ export function TabHorario() {
   // Fonte: calendário oficial, autorizado pela API para aluno/ano/curso/escola.
   // Não construir provas a partir do horário nem inventar datas.
   useEffect(() => {
-    if (activeTab !== "agenda") return;
+    if (!agendaRequested) return;
     const ctrl = new AbortController();
     const params = new URLSearchParams();
     if (studentId) params.set("studentId", studentId);
     if (academicYearId) params.set("ano_letivo_id", academicYearId);
     const query = params.toString();
     setAcademicEvents([]);
+    setActivityPlan(null);
     setAgendaError(null);
     setAgendaLoading(true);
     void (async () => {
       try {
-        const response = await fetch(`/api/aluno/home/academic-events${query ? `?${query}` : ""}`, {
-          cache: "no-store", signal: ctrl.signal,
-        });
+        const url = `/api/aluno/home/academic-events${query ? `?${query}` : ""}`;
+        const response = await (read ? read(url, { signal: ctrl.signal, fresh: agendaRetry > 0 }) : fetch(url, { cache: "no-store", signal: ctrl.signal }));
         const json = await response.json().catch(() => null);
         if (!response.ok || json?.ok !== true || !Array.isArray(json.items)) {
           throw new Error("Não foi possível consultar os próximos eventos.");
@@ -151,6 +170,7 @@ export function TabHorario() {
             && typeof item.data_fim === "string";
         });
         setAcademicEvents(items.slice(0, 100));
+        if(json.plano_actividades) setActivityPlan({key:requestKey,plan:json.plano_actividades});
       } catch {
         if (!ctrl.signal.aborted) setAgendaError("Não foi possível carregar os eventos do teu curso.");
       } finally {
@@ -158,46 +178,47 @@ export function TabHorario() {
       }
     })();
     return () => ctrl.abort();
-  }, [studentId, academicYearId, activeTab, agendaRetry]);
+  }, [studentId, academicYearId, agendaRequested, agendaRetry, read,requestKey]);
 
   return (
-    <div className="space-y-6 pb-8">
-      <header className="space-y-1 px-1">
-        <h2 className="text-xl font-semibold text-primary tracking-tight">Horário e calendário</h2>
-        <p className="text-xs font-medium text-muted-foreground">Consulta o teu horário e os próximos eventos do ano letivo.</p>
+    <PortalPullToRefresh onRefresh={() => { if (activeTab === "agenda") { setAgendaLoading(true); setAgendaRequested(true); setAgendaRetry(value => value + 1); } else { setLoading(true); setHorarioRetry(value => value + 1); } }} busy={activeTab === "agenda" ? agendaLoading : timetableLoading} disabled={dailyOnly || Boolean(initial)} className="min-w-0 space-y-6">
+      {!dailyOnly && <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-primary">Horário</h1>
         {visibleData?.context?.anoLetivoLabel && (
           <p className="text-xs font-semibold text-primary">
             Ano letivo {visibleData.context.anoLetivoLabel}
             {visibleData.context.mode === "HISTORICAL_READ" ? " · Histórico" : ""}
           </p>
         )}
-      </header>
+      </header>}
 
       {/* Switcher Sóbrio de Modos */}
-      <div className="flex w-full rounded-2xl bg-muted p-1">
+      {!dailyOnly && <div role="group" aria-label="Horário e calendário" className="flex w-full rounded-xl bg-muted p-1">
         <button
           type="button"
           onClick={() => setActiveTab("horario")}
-          className={`flex-1 rounded-xl py-2 text-xs font-semibold transition-all ${
+          aria-pressed={activeTab === "horario"}
+          className={`min-h-11 flex-1 rounded-xl py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring transition-colors ${
             activeTab === "horario"
-              ? "bg-card text-primary shadow-sm ring-1 ring-klasse-gold/40"
+              ? "bg-accent text-accent-foreground ring-1 ring-primary/15"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          Grade de Aulas
+          Aulas
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab("agenda")}
-          className={`flex-1 rounded-xl py-2 text-xs font-semibold transition-all ${
+          onClick={() => { setAgendaRequested(true); setActiveTab("agenda"); }}
+          aria-pressed={activeTab === "agenda"}
+          className={`min-h-11 flex-1 rounded-xl py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring transition-colors ${
             activeTab === "agenda"
-              ? "bg-card text-primary shadow-sm ring-1 ring-klasse-gold/40"
+              ? "bg-accent text-accent-foreground ring-1 ring-primary/15"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           Próximos eventos
         </button>
-      </div>
+      </div>}
 
       {/* MODO 1: Grade de Aulas Semanal */}
       {activeTab === "horario" && (timetableLoading ? (
@@ -228,85 +249,37 @@ export function TabHorario() {
         </section>
       ) : (
         <div className="space-y-4 animate-in fade-in duration-200">
+          {dailyOnly && visibleData.context?.anoLetivoLabel && <p className="text-xs text-muted-foreground">Ano lectivo {visibleData.context.anoLetivoLabel}</p>}
           {/* Selector de Dias */}
-          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+          <div role="group" aria-label="Dia da semana" className="grid grid-cols-5 gap-1.5">
             {DIAS_SEMANA.map((dia) => (
               <button
                 key={dia.id}
+                type="button"
+                aria-pressed={activeDay === dia.id}
+                aria-label={dia.nome}
                 onClick={() => setActiveDay(dia.id)}
-                className={`flex-shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                className={`min-h-11 min-w-0 rounded-xl px-1 py-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring transition-colors ${
                   activeDay === dia.id
-                    ? "bg-klasse-gold text-klasse-gold-900 shadow-sm"
+                    ? "bg-accent text-accent-foreground ring-1 ring-primary/15"
                     : "bg-card text-foreground border border-border hover:bg-muted"
                 }`}
               >
-                {dia.nome}
+                <span className="sm:hidden">{dia.nome.slice(0,3)}</span><span className="hidden sm:inline">{dia.nome}</span>
               </button>
             ))}
           </div>
 
-          {/* Lista de Aulas */}
-          <div className="space-y-3">
+          {/* Lista de aulas em leitura, sem acções de edição. */}
+          <div className="overflow-hidden rounded-xl border border-border divide-y divide-border">
             {slotsPorDia.map((slot) => {
               const aula = getAssignment(slot.id);
-              
-              if (slot.is_intervalo) {
-                return (
-                  <div key={slot.id} className="relative flex items-center gap-4 py-2">
-                    <div className="flex-shrink-0 w-12 text-[10px] font-bold text-muted-foreground uppercase">
-                      {slot.inicio}
-                    </div>
-                    <div className="flex-grow border-t border-dashed border-border" />
-                    <div className="bg-muted/40 px-3 py-0.5 rounded-full text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                      Intervalo
-                    </div>
-                    <div className="flex-grow border-t border-dashed border-border" />
-                  </div>
-                );
-              }
-
-              return (
-                <AlunoCard key={slot.id} className="relative overflow-hidden group border border-border/80 bg-card p-4 rounded-2xl">
-                  <div className="flex items-start gap-4">
-                    <div className="flex-shrink-0 pt-0.5 text-center min-w-[48px]">
-                      <div className="text-xs font-semibold text-foreground">{slot.inicio}</div>
-                      <div className="text-[10px] font-semibold text-muted-foreground">{slot.fim}</div>
-                    </div>
-
-                    <div className="flex-grow min-w-0 space-y-1">
-                      <h4 className="text-sm font-bold text-foreground truncate">
-                        {aula?.disciplina || "Sem aula agendada"}
-                      </h4>
-                      
-                      {aula && (
-                        <div className="flex flex-wrap gap-3 pt-0.5">
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                            <User className="h-3 w-3" />
-                            <span className="truncate max-w-[140px]">{aula.professor}</span>
-                          </div>
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                            <MapPin className="h-3 w-3" />
-                            <span>{aula.sala}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {aula && (
-                      <div className="flex-shrink-0 flex items-center justify-center h-8 w-8 rounded-xl bg-muted/40 text-muted-foreground">
-                        <Clock className="h-4 w-4" />
-                      </div>
-                    )}
-                  </div>
-                </AlunoCard>
-              );
+              return <TimetableLessonRow key={slot.id} start={slot.inicio} end={slot.fim}
+                title={slot.is_intervalo ? "Intervalo" : aula?.disciplina || "Sem aula agendada"}
+                interval={slot.is_intervalo} empty={!slot.is_intervalo && !aula}
+                detail={slot.is_intervalo ? undefined : [aula?.professor, aula?.sala].filter(Boolean).join(" · ")} />;
             })}
-
-            {slotsPorDia.length === 0 && (
-              <div className="py-12 text-center text-xs text-muted-foreground font-medium">
-                Nenhuma aula agendada para este dia.
-              </div>
-            )}
+            {slotsPorDia.length === 0 && <p className="bg-card p-4 text-sm text-muted-foreground">Nenhuma aula agendada para este dia.</p>}
           </div>
         </div>
       ))}
@@ -314,6 +287,7 @@ export function TabHorario() {
       {/* Próximos eventos do calendário académico oficial */}
       {activeTab === "agenda" && (
         <section className="space-y-3" aria-label="Próximos eventos académicos">
+          {!agendaLoading&&!agendaError&&activityPlan?.key===requestKey&&<MedActivityPlanDetails plans={[activityPlan.plan]}/>}
           {agendaLoading ? (
             <p role="status" className="rounded-xl border border-border bg-muted p-4 text-sm text-muted-foreground">A consultar o calendário…</p>
           ) : agendaError ? (
@@ -330,29 +304,14 @@ export function TabHorario() {
               <p className="mt-1 text-sm text-muted-foreground">Ainda não há avaliações ou eventos futuros publicados para o teu curso.</p>
             </div>
           ) : academicEvents.map((item) => (
-            <article key={item.id} className="rounded-xl border border-border bg-card p-4">
-              <div className="flex items-start gap-3">
-                <FileCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">{item.nome}</p>
-                  {item.tipo === "AVALIACAO_ESCOLAR" && item.descricao && (
-                    <p className="mt-1 text-xs text-primary">{item.descricao}</p>
-                  )}
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {formatAcademicDate(item.data_inicio)}
-                    {item.data_fim.slice(0, 10) !== item.data_inicio.slice(0, 10)
-                      ? ` — ${formatAcademicDate(item.data_fim)}` : ""}
-                  </p>
-                </div>
-              </div>
-            </article>
+            <AcaoRapidaCard key={item.id} dashboardCompact mobileCompact
+              icon={<FileCheck className="h-4 w-4" />} label={item.nome}
+              sublabel={[formatAcademicDate(item.data_inicio) + (item.data_fim.slice(0, 10) !== item.data_inicio.slice(0, 10) ? " – " + formatAcademicDate(item.data_fim) : ""), item.tipo === "AVALIACAO_ESCOLAR" ? item.descricao : null].filter(Boolean).join(" · ")} />
           ))}
-          {academicEvents.length > 0 && (
-            <p className="text-xs text-muted-foreground">As avaliações publicadas pela escola aparecem aqui com as datas atualizadas.</p>
-          )}
         </section>
       )}
 
-    </div>
+      {!timetableLoading && children?.(visibleData ? { key: requestKey, data: visibleData } : undefined)}
+    </PortalPullToRefresh>
   );
 }

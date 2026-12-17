@@ -29,26 +29,26 @@ test("partilhados: elementos compactos usam tokens, estado acessível e action a
 test("resumo não inventa média nem transforma mensalidades futuras em atraso", async () => {
   const dashboard = await source("components/aluno/dashboard/DashboardLoader.tsx");
   assert.match(dashboard, /data-testid="aluno-summary-cards"/);
-  assert.match(dashboard, /<PortalStatCard label="Avisos"/);
-  assert.match(dashboard, /<PortalStatCard label="Notas"/);
-  assert.match(dashboard, /<PortalStatCard label="Vencidas"/);
+  assert.match(dashboard, /<AcaoRapidaCard dashboardCompact mobileCompact label="Avisos"/);
+  assert.match(dashboard, /<AcaoRapidaCard dashboardCompact mobileCompact label="Notas"/);
+  assert.match(dashboard, /<AcaoRapidaCard dashboardCompact mobileCompact label="Propinas vencidas"/);
   assert.match(dashboard, /typeof screen.boletim\?\.is_liberado === "boolean"/);
   assert.match(dashboard, /screen.dashboard.status_financeiro && !screen.dashboard.status_financeiro.error/);
-  assert.match(dashboard, /href=\{go\("\/aluno\/academico"\)\}/);
-  assert.match(dashboard, /href=\{go\("\/aluno\/financeiro"\)\}/);
+  assert.match(dashboard, /onClick=\{\(\) => openDrawer\("academic"\)\}/);
+  assert.match(dashboard, /onClick=\{\(\) => openDrawer\("finance"\)\}/);
   assert.doesNotMatch(dashboard, /ultima_nota|notasRecentes|\bmediaFinal\b/);
 });
 
 test("documentos reutilizam ações/status/estados e preservam tenant, aluno e ano em navegação", async () => {
   const doc = await source("components/aluno/tabs/TabDocumentos.tsx");
-  for (const name of ["PortalSurface", "PortalEmptyState", "PortalLoadingState", "PortalStatus", "PortalAction"]) {
+  for (const name of ["PortalSheet", "PortalEmptyState", "PortalLoadingState", "PortalStatus", "PortalAction"]) {
     assert.match(doc, new RegExp(name));
   }
   assert.match(doc, /router\.push\(buildPortalHref\(escolaSlug/);
   assert.match(doc, /nav\.set\("aluno", studentId\)/);
   assert.match(doc, /nav\.set\("ano_letivo_id", academicYearId\)/);
   assert.doesNotMatch(doc, /window\.location\.assign\(/);
-  assert.match(doc, /onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(doc, /setProgressId\(null\);void handleAction\(doc\)/);
   assert.match(doc, /doc.pagamento_configurado === false/);
   assert.match(doc, /<ServicePaymentDrawer/);
   assert.doesNotMatch(doc, /p-10 text-center bg-white/);

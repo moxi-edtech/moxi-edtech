@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { readPasswordRotationStatus, passwordRotationBlocked } from "@moxi/auth-middleware";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { logAuthEvent } from "@/lib/auth-log";
 import { readEnv } from "@/lib/env";
@@ -362,48 +363,51 @@ export async function loginAction(_: unknown, formData: FormData) {
       })
     );
 
-    const tenants = await getUserTenants(signedInUserId);
-    let selectedTenant: (typeof tenants)[number] | null = null;
-    if (tenants.length === 1) {
-      const single = tenants[0];
-      selectedTenant = single;
-      await setTenantContextCookie({
-        uid: signedInUserId,
-        tenant_id: single.tenantId,
-        tenant_slug: single.tenantSlug,
-        tenant_type: single.tenantType,
-        role: single.role,
-      });
-    } else {
-      const preferredTenantId = await resolvePreferredTenantIdForUser(
-        supabase,
-        signedInUserId,
-        signedInUserAppMetadata
-      );
-      selectedTenant = preferredTenantId
-        ? tenants.find((tenant) => tenant.tenantId === preferredTenantId) ?? null
-        : null;
-
-      if (selectedTenant) {
+    const rotation = await readPasswordRotationStatus(supabase);
+    if (!passwordRotationBlocked(rotation)) {
+      const tenants = await getUserTenants(signedInUserId);
+      let selectedTenant: (typeof tenants)[number] | null = null;
+      if (tenants.length === 1) {
+        const single = tenants[0];
+        selectedTenant = single;
         await setTenantContextCookie({
           uid: signedInUserId,
-          tenant_id: selectedTenant.tenantId,
-          tenant_slug: selectedTenant.tenantSlug,
-          tenant_type: selectedTenant.tenantType,
-          role: selectedTenant.role,
+          tenant_id: single.tenantId,
+          tenant_slug: single.tenantSlug,
+          tenant_type: single.tenantType,
+          role: single.role,
         });
       } else {
-        await clearTenantContextCookie();
-      }
-    }
+        const preferredTenantId = await resolvePreferredTenantIdForUser(
+          supabase,
+          signedInUserId,
+          signedInUserAppMetadata
+        );
+        selectedTenant = preferredTenantId
+          ? tenants.find((tenant) => tenant.tenantId === preferredTenantId) ?? null
+          : null;
 
-    await recordUserAccess({
-      userId: signedInUserId,
-      tenantId: selectedTenant?.tenantId ?? null,
-      tenantType: selectedTenant?.tenantType ?? null,
-      role: selectedTenant?.role ?? null,
-      access,
-    });
+        if (selectedTenant) {
+          await setTenantContextCookie({
+            uid: signedInUserId,
+            tenant_id: selectedTenant.tenantId,
+            tenant_slug: selectedTenant.tenantSlug,
+            tenant_type: selectedTenant.tenantType,
+            role: selectedTenant.role,
+          });
+        } else {
+          await clearTenantContextCookie();
+        }
+      }
+
+      await recordUserAccess({
+        userId: signedInUserId,
+        tenantId: selectedTenant?.tenantId ?? null,
+        tenantType: selectedTenant?.tenantType ?? null,
+        role: selectedTenant?.role ?? null,
+        access,
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes("Supabase env")) {

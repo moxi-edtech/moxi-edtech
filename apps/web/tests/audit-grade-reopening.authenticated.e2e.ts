@@ -56,7 +56,7 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
 
   // O docente não pode decidir, nem mesmo se conhece o UUID do pedido.
   const teacherDecision = await teacher.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
   });
   expect(teacherDecision.status()).toBe(403);
 
@@ -68,7 +68,7 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
   await foreignPage.locator('button[type="submit"]').click();
   await foreignPage.waitForURL(/\/redirect|\/escola\/|\/professor|\/secretaria/, { timeout: 30_000 });
   const foreignDecision = await foreign.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
   });
   expect([403, 409]).toContain(foreignDecision.status());
   const foreignList = await foreign.request.get("/api/secretaria/notas/reabertura?status=PENDENTE");
@@ -81,8 +81,21 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
   await directorPage.locator("#senha").fill(config.TEST_AUDIT_DIRECTOR_PASSWORD);
   await directorPage.locator('button[type="submit"]').click();
   await directorPage.waitForURL(/\/redirect|\/escola\/|\/professor|\/secretaria/, { timeout: 30_000 });
+  const withoutReview = await director.request.patch("/api/secretaria/notas/reabertura", {
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética" },
+  });
+  expect(withoutReview.status()).toBe(409);
+  const review = await director.request.get("/api/secretaria/notas/reabertura?detail=1&requestId="+pedido.id);
+  expect(review.status(), await review.text()).toBe(200);
+  const evidence = (await review.json()).review;
+  expect(evidence.can_approve).toBe(true);
+  expect(evidence.revision).toMatch(/^[a-f0-9]{32}$/);
+  const stale = await director.request.patch("/api/secretaria/notas/reabertura", {
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Revisão sintética", review_revision: "0".repeat(32) },
+  });
+  expect(stale.status()).toBe(409);
   const decision = await director.request.patch("/api/secretaria/notas/reabertura", {
-    data: { id: pedido.id, status: "APROVADO" },
+    data: { id: pedido.id, status: "APROVADO", motivo_decisao: "Rectificação sintética revista", review_revision: evidence.revision },
   });
   expect(decision.status(), await decision.text()).toBe(200);
 
@@ -94,21 +107,25 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
   expect(status.status()).toBe(200);
   expect((await status.json()).can_edit).toBe(true);
 
-  const grade = await teacher.request.post("/api/professor/notas", {
-    headers: { "Idempotency-Key": randomUUID() },
-    data: {
-      ...scope, turma_disciplina_id: config.TEST_AUDIT_TURMA_DISCIPLINA_ID,
-      tipo_avaliacao: "MAC", notas: [{ aluno_id: config.TEST_AUDIT_ALUNO_ID, valor: 15 }],
-    },
-  });
-  expect(grade.status(), await grade.text()).toBe(200);
-  expect((await grade.json()).ok).toBe(true);
-
   const readParams = new URLSearchParams({
     turmaId: scope.turma_id, disciplinaId: scope.disciplina_id,
     turmaDisciplinaId: config.TEST_AUDIT_TURMA_DISCIPLINA_ID,
     ano_letivo_id: scope.ano_letivo_id, trimestre: String(trimestre), detalhado: "1",
   });
+  const baseline = await teacher.request.get(`/api/professor/pauta?${readParams}`);
+  expect(baseline.status(), await baseline.text()).toBe(200);
+  const baselineStudent = (await baseline.json()).find((row: { aluno_id: string }) => row.aluno_id === config.TEST_AUDIT_ALUNO_ID);
+  expect(baselineStudent?.versions?.MAC).not.toBeUndefined();
+  const grade = await teacher.request.post("/api/professor/notas", {
+    headers: { "Idempotency-Key": randomUUID() },
+    data: {
+      ...scope, turma_disciplina_id: config.TEST_AUDIT_TURMA_DISCIPLINA_ID,
+      tipo_avaliacao: "MAC", notas: [{ aluno_id: config.TEST_AUDIT_ALUNO_ID, matricula_id: baselineStudent.matricula_id, expected: baselineStudent.versions.MAC, valor: 15 }],
+    },
+  });
+  expect(grade.status(), await grade.text()).toBe(200);
+  expect((await grade.json()).ok).toBe(true);
+
   const read = await teacher.request.get(`/api/professor/pauta?${readParams}`);
   expect(read.status(), await read.text()).toBe(200);
   const rows = await read.json();
@@ -125,7 +142,7 @@ test("pedido → aprovação → gravação → leitura → revogação com isol
     headers: { "Idempotency-Key": randomUUID() },
     data: {
       ...scope, turma_disciplina_id: config.TEST_AUDIT_TURMA_DISCIPLINA_ID,
-      tipo_avaliacao: "MAC", notas: [{ aluno_id: config.TEST_AUDIT_ALUNO_ID, valor: 18 }],
+      tipo_avaliacao: "MAC", notas: [{ aluno_id: config.TEST_AUDIT_ALUNO_ID, matricula_id: pupil.matricula_id, expected: pupil.versions.MAC, valor: 18 }],
     },
   });
   expect([403, 409]).toContain(forbiddenGrade.status());

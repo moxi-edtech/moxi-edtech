@@ -26,7 +26,7 @@ export default async function ReclassificacaoFinalistasOperacoesPage({
         description="Resolva alunos que concluíram um ciclo antes de definir o próximo destino académico."
         breadcrumbs={[
           { label: "Início", href: buildPortalHref(id, "/") },
-          { label: "Operações", href: buildPortalHref(id, "/operacoes/dashboard") },
+          { label: "Direção", href: buildPortalHref(id, "/operacoes/dashboard") },
           { label: "Operações Académicas", href: buildPortalHref(id, "/operacoes/academico") },
           { label: "Finalistas" },
         ]}

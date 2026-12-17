@@ -1,9 +1,12 @@
+import { enforceScheduledAdmissionReadiness } from "@/lib/admissoes/public-cycle-server";
 // apps/web/src/app/api/public/admissoes/[escolaSlug]/candidatar/route.ts
+import { initialAdmissionState } from "@/lib/admissoes/admission-state";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
-import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
+import { resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
+import { normalizeAdmissionShift } from "@/lib/admissoes/public-academic-options";
 import type { Json } from "~types/supabase";
 
 const CandidaturaSchema = z.object({
@@ -24,9 +27,9 @@ const CandidaturaSchema = z.object({
   
   // Dados Acadêmicos Pretendidos
   curso_id: z.string().uuid("Nível de ensino obrigatório"),
-  classe_id: z.string().uuid().optional().nullable().transform(v => v === "" ? null : v),
+  classe_id: z.string().uuid().optional().nullable().or(z.literal("")).transform(v => v === "" ? null : v),
   ano_letivo: z.coerce.number().int().optional().nullable(),
-  turma_preferencial_id: z.string().uuid().optional().nullable().transform(v => v === "" ? null : v),
+  turma_preferencial_id: z.string().uuid().optional().nullable().or(z.literal("")).transform(v => v === "" ? null : v),
   turno: z.string().optional().nullable().transform(v => v === "" ? null : v),
 
   // Anti-spam (Honeypot)
@@ -242,9 +245,21 @@ export async function POST(
       );
     }
 
-    const modoPortalAdmissoes = getModoPortalAdmissoesFromConfig(escolaConfig?.config_portal_admissao);
-    const isPreCandidatura = modoPortalAdmissoes === "pre_candidatura_proximo_ano";
-    const configuredFormalYear = getAnoLetivoFormaisAbertasFromConfig(escolaConfig?.config_portal_admissao);
+    const { data: activeYearRow, error: activeYearError } = await supabase.from("anos_letivos")
+      .select("ano, ativo").eq("escola_id", escolaId)
+      .order("ativo", { ascending: false }).order("ano", { ascending: false }).limit(1).maybeSingle();
+    if (activeYearError) throw activeYearError;
+    const actualYear = activeYearRow?.ativo ? activeYearRow.ano : null;
+    const intake = await enforceScheduledAdmissionReadiness(supabase, escolaId, resolvePublicAdmissionCycle(escolaConfig.config_portal_admissao, actualYear, activeYearRow?.ano ?? null));
+    const isPreCandidatura = intake.pre;
+    const modoPortalAdmissoes = isPreCandidatura ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
+    const anoLetivo = isPreCandidatura ? null : intake.year;
+    if (!isPreCandidatura && !intake.open) {
+      return NextResponse.json({ ok: false, code: "ADMISSION_FORMAL_NOT_OPEN", error: "Os pedidos de matrícula ainda não estão abertos." }, { status: 409 });
+    }
+    if ((intake.cutover || data.ano_letivo != null) && (data.ano_letivo ?? null) !== anoLetivo) {
+      return NextResponse.json({ ok: false, code: "ADMISSION_YEAR_CHANGED", error: "O ano dos novos pedidos mudou. Reabra o formulário para ver a oferta do novo ano." }, { status: 409 });
+    }
     const requiredDocumentIds = isPreCandidatura ? [] : getRequiredDocumentIds(escolaConfig?.config_portal_admissao);
     if (requiredDocumentIds.length > 0) {
       if (!data.draftId) {
@@ -285,129 +300,56 @@ export async function POST(
       }
     }
 
-    // 3. Security & Integrity Checks (Verify if course/turma belong to this school)
-    const [activeAnoRes, courseCheck, turmaCheck] = await Promise.all([
-      supabase
-        .from("anos_letivos")
-        .select("ano, ativo")
-        .eq("escola_id", escolaId)
-        .order("ativo", { ascending: false })
-        .order("ano", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("cursos")
-        .select("id, nome")
-        .eq("id", data.curso_id)
-        .eq("escola_id", escolaId)
-        .maybeSingle(),
-      data.turma_preferencial_id
-        ? isPreCandidatura
-          ? Promise.resolve({ data: { id: "ok", curso_id: data.curso_id, ano_letivo: null, capacidade_maxima: null }, error: null })
-          : supabase
-            .from("turmas")
-            .select("id, curso_id, ano_letivo, capacidade_maxima")
-            .eq("id", data.turma_preferencial_id)
-            .eq("escola_id", escolaId)
-            .maybeSingle()
-        : Promise.resolve({ data: { id: "ok", curso_id: data.curso_id, ano_letivo: null, capacidade_maxima: null }, error: null }),
+    // Academic scope comes from the current school and its configured admission year.
+    const [courseCheck, classeRes] = await Promise.all([
+      supabase.from("cursos").select("id, nome").eq("id", data.curso_id).eq("escola_id", escolaId).maybeSingle(),
+      data.classe_id ? supabase.from("classes").select("id, nome, curso_id").eq("id", data.classe_id).eq("escola_id", escolaId).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
-
-    if (!courseCheck.data) {
-      return NextResponse.json({ ok: false, error: "Nível de ensino inválido para esta escola" }, { status: 400 });
+    if (courseCheck.error || classeRes.error) throw new Error("Falha ao validar a oferta académica.");
+    const classeCheck = classeRes.data;
+    if (!courseCheck.data) return NextResponse.json({ ok: false, error: "Curso inválido para esta escola." }, { status: 400 });
+    if (data.classe_id && (!classeCheck || classeCheck.curso_id !== data.curso_id)) return NextResponse.json({ ok: false, error: "Classe inválida para o curso." }, { status: 400 });
+    if ((isPreCandidatura || !data.turma_preferencial_id) && !data.classe_id) return NextResponse.json({ ok: false, error: "Seleccione a classe pretendida." }, { status: 400 });
+    const shift = normalizeAdmissionShift(data.turno);
+    if (data.turno && !shift) return NextResponse.json({ ok: false, error: "Turno inválido." }, { status: 400 });
+    data.turno = shift;
+    let disponibilidade: DisponibilidadePublica = "disponivel";
+    if (isPreCandidatura) {
+      data.turma_preferencial_id = null;
+    } else {
+      if (!data.turma_preferencial_id && !shift) return NextResponse.json({ ok: false, error: "Seleccione o turno pretendido." }, { status: 400 });
+      // The browser never needs official turma identifiers. Resolve an internal
+      // preference on submission only; the canonical approval/conversion still
+      // controls reservation and matriculation. Legacy submissions stay valid.
+      let query = supabase.from("turmas").select("id, curso_id, classe_id, ano_letivo, turno, capacidade_maxima")
+        .eq("escola_id", escolaId).eq("curso_id", data.curso_id).eq("ano_letivo", anoLetivo!)
+        .eq("status_validacao", "ativo").order("id", { ascending: true });
+      if (data.classe_id) query = query.eq("classe_id", data.classe_id);
+      if (data.turma_preferencial_id) query = query.eq("id", data.turma_preferencial_id);
+      const { data: rows, error: turmaError } = await query.limit(51);
+      if (turmaError) throw turmaError;
+      if ((rows?.length ?? 0) > 50) return NextResponse.json({ ok: false, error: "Oferta em actualização. Contacte a secretaria." }, { status: 409 });
+      const matches = (rows ?? []).filter(t => !shift || normalizeAdmissionShift(t.turno) === shift);
+      if (!matches.length) return NextResponse.json({ ok: false, error: "Classe ou turno indisponível para este ano lectivo." }, { status: 409 });
+      let chosen = matches[0];
+      disponibilidade = "lista_espera";
+      // Check only the requested class/shift and stop at the first eligible
+      // preference. No occupancy RPCs at page load. No reservation here.
+      for (const turma of matches) {
+        const { data: occupancy, error } = await supabase.rpc("admissao_turma_ocupacao_reservada", { p_escola_id: escolaId, p_turma_id: turma.id });
+        if (error) throw error;
+        const current = disponibilidadePublica(turma.capacidade_maxima, occupancy ?? 0);
+        if (current !== "lista_espera") { chosen = turma; disponibilidade = current; break; }
+      }
+      data.turma_preferencial_id = chosen.id;
+      data.classe_id = chosen.classe_id ?? data.classe_id;
+      data.turno = normalizeAdmissionShift(chosen.turno) ?? shift;
     }
-    const { data: classeCheck } = data.classe_id
-      ? await supabase
-        .from("classes")
-        .select("id, nome, curso_id")
-        .eq("id", data.classe_id)
-        .eq("escola_id", escolaId)
-        .maybeSingle()
-      : { data: null };
-    if (isPreCandidatura && !data.classe_id) {
-      return NextResponse.json({ ok: false, error: "Selecione a classe de interesse." }, { status: 400 });
-    }
-    if (data.classe_id && (!classeCheck || classeCheck.curso_id !== data.curso_id)) {
-      return NextResponse.json({ ok: false, error: "Classe inválida para o nível de ensino selecionado" }, { status: 400 });
-    }
-    if (!turmaCheck.data) {
-      return NextResponse.json({ ok: false, error: "Classe/turma inválida para esta escola" }, { status: 400 });
-    }
-    if (data.turma_preferencial_id && turmaCheck.data.curso_id !== data.curso_id) {
-      return NextResponse.json({ ok: false, error: "Classe/turma inválida para o nível de ensino selecionado" }, { status: 400 });
-    }
-
-    const turmaAnoLetivo = Number(turmaCheck.data.ano_letivo);
-    const activeAnoLetivo = getAnoLetivoAdmissoesFromConfig(
-      escolaConfig?.config_portal_admissao,
-      Number(activeAnoRes.data?.ano)
-    );
-    const activeAnoLetivoNumber = typeof activeAnoLetivo === "number" ? activeAnoLetivo : Number.NaN;
-    if (
-      !isPreCandidatura &&
-      data.turma_preferencial_id &&
-      Number.isFinite(turmaAnoLetivo) &&
-      Number.isFinite(activeAnoLetivoNumber) &&
-      turmaAnoLetivo !== activeAnoLetivoNumber
-    ) {
-      return NextResponse.json(
-        { ok: false, error: "Classe/turma não pertence ao ano letivo aberto para candidaturas." },
-        { status: 400 }
-      );
-    }
-
-    const anoLetivo: number | null = isPreCandidatura
-      ? null
-      : Number.isFinite(turmaAnoLetivo)
-      ? turmaAnoLetivo
-      : Number.isFinite(activeAnoLetivoNumber)
-      ? activeAnoLetivoNumber
-      : Number.isFinite(Number(data.ano_letivo))
-      ? Number(data.ano_letivo)
-      : null;
-
-    if (!isPreCandidatura && anoLetivo === null) {
-      return NextResponse.json(
-        { ok: false, error: "Ano letivo de admissões não configurado." },
-        { status: 400 }
-      );
-    }
-    const formalYearOpen = configuredFormalYear ?? Number(activeAnoRes.data?.ano);
-    if (!isPreCandidatura && formalYearOpen !== anoLetivo) {
-      return NextResponse.json(
-        { ok: false, code: "ADMISSION_FORMAL_NOT_OPEN", error: "As candidaturas formais ainda não estão abertas para este ano letivo." },
-        { status: 409 }
-      );
-    }
-
     const nomeNormalizado = normalizeName(data.nome_completo);
     const telefoneNormalizado = normalizePhone(data.telefone);
     const responsavelContatoNormalizado = normalizePhone(data.responsavel_contato);
     const documentoNormalizado = normalizeDocument(data.numero_documento);
-    let disponibilidade: DisponibilidadePublica = "disponivel";
-
-    if (!isPreCandidatura && data.turma_preferencial_id) {
-      const { data: ocupacaoReservada, error: ocupacaoError } = await supabase.rpc(
-        "admissao_turma_ocupacao_reservada",
-        {
-          p_escola_id: escolaId,
-          p_turma_id: data.turma_preferencial_id,
-        }
-      );
-
-      if (ocupacaoError) {
-        console.error("[Public Admission Occupancy Error]:", ocupacaoError);
-        return NextResponse.json({ ok: false, error: "Erro ao validar disponibilidade da classe/turma." }, { status: 500 });
-      }
-
-      disponibilidade = disponibilidadePublica(
-        turmaCheck.data.capacidade_maxima,
-        ocupacaoReservada ?? 0
-      );
-    }
-    const statusInicial = isPreCandidatura
-      ? "pre_candidatura"
-      : disponibilidade === "lista_espera" ? "lista_espera" : "pendente";
+    const statusInicial = initialAdmissionState(isPreCandidatura, disponibilidade === "lista_espera");
 
     const dedupeBase = () => {
       let query = supabase
@@ -542,7 +484,7 @@ export async function POST(
       ano_letivo: anoLetivo,
       status: statusInicial,
       turma_preferencial_id: isPreCandidatura ? null : data.turma_preferencial_id || null,
-      classe_id: isPreCandidatura ? data.classe_id : null,
+      classe_id: data.classe_id ?? null,
       dados_candidato: dadosCandidato as any,
       nome_candidato: data.nome_completo,
       nome_normalizado: nomeNormalizado,

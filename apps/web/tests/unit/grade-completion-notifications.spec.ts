@@ -11,14 +11,21 @@ const migration = readFileSync(
 
 test("Saving professor grades never directly dispatches student notifications", () => {
   const api = web("app/api/professor/notas/route.ts");
-  assert.match(api, /lancar_notas_batch/);
+  const atomicSave = readFileSync(
+    resolve(process.cwd(), "../../supabase/migrations/20280204064100_professor_grade_save_transaction.sql"),
+    "utf8",
+  );
+  assert.match(api, /rpc\(['"]klasse_professor_grade_save_v1['"]/);
+  assert.doesNotMatch(api, /rpc\(['"]lancar_notas_batch['"]/);
+  assert.match(atomicSave, /public\.lancar_notas_batch\(/);
+  assert.doesNotMatch(atomicSave, /dispatchAlunoNotificacao|NOTA_BAIXA|NOTA_LANCADA/);
   assert.doesNotMatch(api, /dispatchAlunoNotificacao/);
   assert.doesNotMatch(api, /NOTA_BAIXA/);
   assert.doesNotMatch(api, /NOTA_LANCADA/);
 });
 
 test("Completion is explicit and independent of partial writes", () => {
-  const page = web("app/professor/notas/page.tsx");
+  const page = web("components/professor/ProfessorGradesWorkspace.tsx");
   const api = web("app/api/professor/notas/concluir/route.ts");
   assert.match(page, /Concluir lançamento/);
   assert.match(page, /hasUnsavedGrades/);
@@ -55,9 +62,9 @@ test("Notifications are emitted once by the DB and scoped to authorized school s
 
 
 test("Save now sends draft grades and completion status is read through RLS", () => {
-  const page = web("app/professor/notas/page.tsx");
+  const page = web("components/professor/ProfessorGradesWorkspace.tsx");
   const api = web("app/api/professor/notas/concluir/route.ts");
-  assert.match(page, /handleSaveBatch\(gradeDraft\.length > 0 \? gradeDraft : pauta\)/);
+  assert.match(page, /await saveControl\.current\(\)/);
   assert.match(page, /Boolean\(row\.is_isento\) !== Boolean\(saved\.is_isento\)/);
   assert.match(page, /api\/professor\/notas\/concluir\?\$\{params\.toString\(\)\}/);
   assert.match(api, /export async function GET/);
@@ -76,6 +83,10 @@ test("Staff notification links to the real grade page and its academic context",
   assert.match(migration, /\/secretaria\/notas\?turmaId=/);
   assert.match(migration, /'disciplina_id',v_disciplina_id/);
   assert.match(migration, /'&trimestre='/);
-  assert.match(secretariaPage, /requestedTrimestre/);
-  assert.match(secretariaPage, /periodo\.numero === requestedTrimestre/);
+  assert.match(secretariaPage, /import GradeEntryWorkspace from "@\/components\/academico\/GradeEntryWorkspace"/);
+  assert.match(secretariaPage, /<GradeEntryWorkspace\s*\/>/);
+  const workspace = web("components/academico/GradeEntryWorkspace.tsx");
+  assert.match(workspace, /requestedTrimestre = Number\(searchParams\?\.get\("trimestre"\)\)/);
+  assert.match(workspace, /periodo\.numero === requestedTrimestre/);
+  assert.match(workspace, /setPeriodoNumero\(/);
 });

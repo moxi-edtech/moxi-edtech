@@ -317,6 +317,7 @@ export default function CurriculumBuilder({
             "tec_informatica_gestao",
             "tec_recursos_humanos",
             "tec_secretariado",
+            "tec_comunicacao_social",
             "tec_financas",
             "tec_comercio",
             "tec_saude_analises",

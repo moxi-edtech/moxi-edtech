@@ -1,5 +1,6 @@
 // @kf2 allow-scan
 // apps/web/src/app/api/secretaria/admissoes/radar/route.ts
+import { resolveAdmissionState } from '@/lib/admissoes/admission-state'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
@@ -21,18 +22,6 @@ const searchParamsSchema = z
   })
   .strict()
 
-type Status =
-  | 'rascunho'
-  | 'submetida'
-  | 'pre_candidatura'
-  | 'documentos_reenviados'
-  | 'lista_espera'
-  | 'em_analise'
-  | 'aprovada'
-  | 'aguardando_pagamento'
-  | 'aguardando_compensacao'
-  | 'matriculado'
-
 const SUBMETIDA_STATUSES = ['submetida', 'pendente', 'documentos_reenviados']
 const PRE_CANDIDATURA_STATUSES = ['pre_candidatura']
 const LISTA_ESPERA_STATUSES = ['lista_espera']
@@ -40,21 +29,10 @@ const EM_ANALISE_STATUSES = ['em_analise']
 const APROVADA_STATUSES = ['aprovada', 'aguardando_pagamento', 'aguardando_compensacao']
 const MATRICULADO_STATUSES = ['matriculado', 'convertida']
 const RASCUNHO_STATUSES = ['rascunho']
-const REJEITADA_STATUSES = ['rejeitada', 'arquivado']
-
-const STATUS_MAP: Record<string, Status> = {
-  submetida: 'submetida',
-  pre_candidatura: 'pre_candidatura',
-  pendente: 'submetida',
-  documentos_reenviados: 'documentos_reenviados',
-  lista_espera: 'lista_espera',
-  em_analise: 'em_analise',
-  aprovada: 'aprovada',
-  aguardando_pagamento: 'aguardando_pagamento',
-  aguardando_compensacao: 'aguardando_compensacao',
-  matriculado: 'matriculado',
-  convertida: 'matriculado',
-}
+const REJEITADA_STATUSES = ['rejeitada', 'arquivado', 'arquivada']
+const NO_DOCUMENT_REQUEST = 'or(dados_candidato->>pendencias.is.null,dados_candidato->>pendencias.eq.[])'
+const NEW_ADMISSIONS = `status.eq.submetida,and(status.eq.pendente,${NO_DOCUMENT_REQUEST})`
+const DOCUMENT_CORRECTIONS = 'and(status.eq.pendente,dados_candidato->>pendencias.not.is.null,dados_candidato->>pendencias.neq.[])'
 
 function statusOr(statuses: string[]) {
   return statuses.map((status) => `status.ilike.${status}`).join(',')
@@ -83,11 +61,6 @@ function statusesForFilter(filter: string | undefined) {
     ...MATRICULADO_STATUSES,
     ...REJEITADA_STATUSES,
   ]
-}
-
-function normalizeStatus(status: string | null | undefined): Status {
-  const normalized = (status ?? '').toLowerCase()
-  return STATUS_MAP[normalized] ?? (normalized as Status)
 }
 
 function sevenDaysAgoIso() {
@@ -126,7 +99,7 @@ export async function GET(request: Request) {
     // 1) Counts (canônico por status)
     const countsQuery = supabase
       .from('vw_admissoes_counts_por_status')
-      .select('submetida_total, em_analise_total, aprovada_total, matriculado_7d_total, expirando_24h_total, reenviados_48h_total')
+      .select('em_analise_total, aprovada_total, matriculado_7d_total, expirando_24h_total, reenviados_48h_total')
       .eq('escola_id', escolaId)
 
     if (turmaId) {
@@ -148,6 +121,17 @@ export async function GET(request: Request) {
 
     const { count: preCandidaturaTotal, error: preCandidaturaCountError } = await preCandidaturaCountQuery
     if (preCandidaturaCountError) throw preCandidaturaCountError
+
+    let newCountQuery = supabase.from('candidaturas').select('id', { count: 'exact', head: true })
+      .eq('escola_id', escolaId).or(NEW_ADMISSIONS)
+    let correctionCountQuery = supabase.from('candidaturas').select('id', { count: 'exact', head: true })
+      .eq('escola_id', escolaId).or(DOCUMENT_CORRECTIONS)
+    if (turmaId) {
+      newCountQuery = newCountQuery.eq('turma_preferencial_id', turmaId)
+      correctionCountQuery = correctionCountQuery.eq('turma_preferencial_id', turmaId)
+    }
+    const [newCount, correctionCount] = await Promise.all([newCountQuery, correctionCountQuery])
+    if (newCount.error || correctionCount.error) throw newCount.error || correctionCount.error
 
     // 1.1) Oportunidades de Lista de Espera
     const { data: opps, error: oppsError } = await supabase
@@ -185,7 +169,9 @@ export async function GET(request: Request) {
         .from('candidaturas')
         .select(baseSelect)
         .eq('escola_id', escolaId)
-        .or(statusOr(statuses))
+        .or(statusFilter === 'novas' ? NEW_ADMISSIONS
+          : statusFilter === 'pendentes' ? `${statusOr(statuses)},${DOCUMENT_CORRECTIONS}`
+          : statusOr(statuses))
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
 
@@ -225,7 +211,7 @@ export async function GET(request: Request) {
       const items = (filteredData ?? []).map((item) => ({
         ...item,
         status_raw: item.status,
-        status: normalizeStatus(item.status),
+        status: resolveAdmissionState(item.status, item.dados_candidato),
       }))
       const lastFiltered = filteredData?.[Math.max((filteredData?.length ?? 1) - 1, 0)]
 
@@ -233,7 +219,8 @@ export async function GET(request: Request) {
         {
           ok: true,
           counts: {
-            submetida: countsRow?.submetida_total ?? 0,
+            submetida: newCount.count ?? 0,
+            correcao_solicitada: correctionCount.count ?? 0,
             pre_candidatura: preCandidaturaTotal ?? 0,
             lista_espera: 0,
             em_analise: countsRow?.em_analise_total ?? 0,
@@ -310,13 +297,14 @@ export async function GET(request: Request) {
       .map((item) => ({
         ...item,
         status_raw: item.status,
-        status: normalizeStatus(item.status),
+        status: resolveAdmissionState(item.status, item.dados_candidato),
       }))
       .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
       .slice(0, limit * 2)
 
     const counts: Record<string, number> = {
-      submetida: countsRow?.submetida_total ?? 0,
+      submetida: newCount.count ?? 0,
+      correcao_solicitada: correctionCount.count ?? 0,
       pre_candidatura: preCandidaturaTotal ?? 0,
       lista_espera: 0,
       em_analise: countsRow?.em_analise_total ?? 0,

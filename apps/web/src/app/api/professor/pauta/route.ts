@@ -1,3 +1,6 @@
+import { resolveGradeAverageMode } from "@/lib/academico/grade-completeness"
+import { filterCurricularRoster } from '@/lib/academico/matricula-curricular'
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -7,6 +10,8 @@ import {
   buildComponentesAtivos,
   buildPesoPorTipo,
   resolveModeloAvaliacao,
+  resolvePeriodComponents,
+  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import type { Database } from '~types/supabase'
@@ -14,7 +19,7 @@ import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYear
 import { resolveProfessorAcademicContext } from '@/lib/professor/resolveProfessorAcademicContext'
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
 
-type TurmaRow = { id: string; curso_id: string | null; classe_id: string | null }
+type TurmaRow = { id: string; curso_id: string | null; classe_id: string | null; ano_letivo: number }
 type TurmaDisciplinaRow = { id: string; curso_matriz_id: string | null; professor_id: string | null }
 type CursoMatrizRow = {
   id: string
@@ -89,11 +94,11 @@ export async function GET(req: Request) {
 
     const { data: turma } = await admin
       .from('turmas')
-      .select('id, curso_id, classe_id')
+      .select('id, curso_id, classe_id, ano_letivo')
       .eq('id', turmaIdValue)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (!turma) return NextResponse.json({ error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Turma não encontrada' }, { status: 404 }))
     const turmaRow = turma as TurmaRow
     if (!turmaRow.curso_id || !turmaRow.classe_id) {
       return NextResponse.json({ error: 'Turma sem curso/classe associada' }, { status: 422 })
@@ -139,7 +144,7 @@ export async function GET(req: Request) {
     }
 
     if (!turmaDisciplina) {
-      return NextResponse.json({ error: 'Disciplina não atribuída à turma' }, { status: 404 })
+      return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Disciplina não atribuída à turma' }, { status: 404 }))
     }
 
     const professorContext = await resolveProfessorAcademicContext({
@@ -182,10 +187,18 @@ export async function GET(req: Request) {
       cursoId,
       classeId,
       matriz,
+      turmaDisciplinaId: turmaDisciplina.id,
     })
 
-    const componentesAtivos = buildComponentesAtivos(modelo.componentes)
-    const pesoPorTipo = buildPesoPorTipo(modelo.componentes)
+    const periodContract = modelo.formula.raa_106_26_periods !== undefined
+    // Annual aggregate has a different legal formula. Do not expose a misleading average.
+    if (periodContract && (!detalhado || !trimestreValue)) {
+      return NextResponse.json({ error: 'RAA_ANNUAL_READER_PENDING' }, { status: 409 })
+    }
+    const periodComponents = periodContract ? resolvePeriodComponents(modelo, trimestreValue!) : modelo.componentes
+    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, trimestreValue!)
+    const componentesAtivos = buildComponentesAtivos(periodComponents)
+    const pesoPorTipo = buildPesoPorTipo(periodComponents)
     const usarTrimestres = modelo.tipo === 'trimestral'
     const regime = await resolveRegimeAcademico(admin as any, turmaIdValue)
     const notaMaxima =
@@ -206,6 +219,7 @@ export async function GET(req: Request) {
       'x-klasse-grade-max': notaMaxima === null ? '' : String(notaMaxima),
       'x-klasse-grade-cutoff': notaCorte === null ? '' : String(notaCorte),
       'x-klasse-grade-components': componentesAtivos.join(','),
+      'x-klasse-grade-average-mode': averageMode,
       'x-klasse-grade-weights': encodeURIComponent(JSON.stringify(Object.fromEntries(pesoPorTipo))),
     }
 
@@ -248,7 +262,10 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: matriculasError.message }, { status: 400 })
     }
 
-    const matriculaRows = (matriculas || []).filter((row: MatriculaRow) => row?.alunos)
+    const candidates = (matriculas || []).filter((row: MatriculaRow) => row?.alunos)
+    // Exact offering and caller session, including historical enrollment IDs.
+    const eligible = await filterCurricularRoster(supabase, escolaId, turmaDisciplina.id, candidates.map(row => row.id))
+    const matriculaRows = candidates.filter(row => eligible.has(row.id))
     const matriculaIds = matriculaRows.map((row: MatriculaRow) => row.id)
 
     const notasPorMatricula = new Map<
@@ -263,12 +280,15 @@ export async function GET(req: Request) {
       }
     >()
 
+    type Revision = { id: string; updated_at: string | null; valor: number | null; is_isento: boolean | null }
+    const revisions = new Map<string, Record<string, Revision>>()
     if (matriculaIds.length > 0) {
       let notasQuery = admin
         .from('notas')
-        .select('valor, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
+        .select('id, updated_at, is_isento, valor, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
         .eq('escola_id', escolaId)
         .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
+        .eq('avaliacoes.ano_letivo', turmaRow.ano_letivo)
         .in('matricula_id', matriculaIds)
 
       if (detalhado && trimestreValue && usarTrimestres) {
@@ -282,6 +302,9 @@ export async function GET(req: Request) {
       }
 
       for (const row of (notasRows || []) as Array<{
+        id: string
+        updated_at: string | null
+        is_isento: boolean | null
         valor: number | null
         matricula_id: string
         avaliacoes:
@@ -290,6 +313,11 @@ export async function GET(req: Request) {
           | null
       }>) {
         const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
+        if (detalhado && trimestreValue && avaliacao?.trimestre === trimestreValue && ['MAC', 'NPP', 'NPT'].includes(avaliacao.tipo ?? '')) {
+          const prior = revisions.get(row.matricula_id) ?? {}
+          prior[avaliacao.tipo!] = { id: row.id, updated_at: row.updated_at, valor: row.valor, is_isento: row.is_isento }
+          revisions.set(row.matricula_id, prior)
+        }
         const trimestre = usarTrimestres
           ? (typeof avaliacao?.trimestre === 'number' ? avaliacao.trimestre : 0)
           : 0
@@ -338,6 +366,11 @@ export async function GET(req: Request) {
       }
 
       const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
+        if (periodContract) {
+          // T3 in exam class is a raw MAC component, not the final MT3.
+          if (averageMode === 'deferred') return null
+          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
+        }
         const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
           tipo: string
           valor: number
@@ -383,6 +416,7 @@ export async function GET(req: Request) {
           npt,
           mt,
           componentes,
+          ...(academicContext.mode === 'CURRENT' ? { versions: { MAC: null, NPP: null, NPT: null, ...revisions.get(row.id) } } : {}),
         }
       })
 

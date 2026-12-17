@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 
 export type AlunoAcesso = {
   id: string;
@@ -9,7 +9,8 @@ export type AlunoAcesso = {
   acesso_liberado: boolean;
   acesso_bloqueado: boolean;
   status: string;
-  codigo_ativacao: string | null;
+  conta_provisionada: boolean;
+  first_login_state: "unknown" | "signed_in" | "not_signed_in";
   created_at: string;
   data_ativacao: string | null;
   ultimo_reset_senha: string | null;
@@ -33,10 +34,13 @@ export function useGestaoAcessos({ escolaId, tab, search, turmaId }: UseGestaoAc
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const requestVersion = useRef(0);
   const fetchItems = useCallback(async () => {
+    const version = ++requestVersion.current;
     if (!escolaId) return;
     
     setLoading(true);
+    setItems([]);
     setError(null);
     
     try {
@@ -54,16 +58,17 @@ export function useGestaoAcessos({ escolaId, tab, search, turmaId }: UseGestaoAc
         throw new Error(json.error || "Falha ao carregar acessos");
       }
 
-      setItems(json.items || []);
+      if (version === requestVersion.current) setItems(json.items || []);
     } catch (err: any) {
-      setError(err.message);
+      if (version === requestVersion.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [escolaId, tab, search, turmaId]);
 
   useEffect(() => {
     fetchItems();
+    return () => { requestVersion.current++; };
   }, [fetchItems]);
 
   return { items, loading, error, refetch: fetchItems };

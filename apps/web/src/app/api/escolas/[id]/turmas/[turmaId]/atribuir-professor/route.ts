@@ -4,6 +4,6 @@ export async function POST(
   req: Request,
   ctx: { params: Promise<{ id: string; turmaId: string }> }
 ) {
-  const { turmaId } = await ctx.params
-  return legacyPost(req, { params: Promise.resolve({ id: turmaId }) })
+  const { id: escolaId, turmaId } = await ctx.params
+  return legacyPost(req, { params: Promise.resolve({ id: turmaId }), escolaId })
 }

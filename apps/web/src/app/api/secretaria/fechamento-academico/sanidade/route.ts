@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { executarValidacoesFechamento } from "../validacoes/engine";
@@ -25,9 +25,10 @@ export async function GET(req: Request) {
     const user = auth?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, new URL(req.url).searchParams.get("escola_id") ?? undefined);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
-    const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola"]);
+    const authz = await authorizePedagogicalOperation(supabase as any, escolaId, user.id, "academic.close",
+      ["admin","admin_escola","staff_admin","admin_financeiro","diretor"]);
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
@@ -72,7 +73,26 @@ export async function GET(req: Request) {
       });
     }
 
-    return NextResponse.json({ ok: true, relatorio });
+    // Nome legível da turma para a lista de pendências: o identificador
+    // interno nunca é apresentado ao director. Falha de leitura degrada
+    // para ausência de nome, sem inventar nem expor o id.
+    const turmaIdsPendentes = [...new Set(relatorio.pendencias.map((p) => p.turma_id).filter(Boolean))] as string[];
+    let turmaNomes = new Map<string, string>();
+    if (turmaIdsPendentes.length) {
+      const { data: turmas, error: turmasError } = await (supabase as any)
+        .from("turmas").select("id,nome").eq("escola_id", escolaId).in("id", turmaIdsPendentes);
+      if (!turmasError && Array.isArray(turmas)) {
+        turmaNomes = new Map(turmas.filter((t: any) => t?.id && t?.nome).map((t: any) => [t.id, t.nome]));
+      }
+    }
+    const relatorioLegivel = {
+      ...relatorio,
+      pendencias: relatorio.pendencias.map((p) => ({
+        ...p,
+        turma_nome: p.turma_id ? turmaNomes.get(p.turma_id) ?? null : null,
+      })),
+    };
+    return NextResponse.json({ ok: true, relatorio: relatorioLegivel });
   } catch (error) {
     if (error instanceof CanonicalPeriodReadError) {
       return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });

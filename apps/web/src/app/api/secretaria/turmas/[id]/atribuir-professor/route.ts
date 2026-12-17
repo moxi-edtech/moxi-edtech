@@ -1,3 +1,4 @@
+import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -5,7 +6,6 @@ import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { tryCanonicalFetch } from '@/lib/api/proxyCanonical'
 import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao'
-import { emitirEvento } from '@/lib/eventos/emitirEvento'
 
 const Body = z.object({
   // compat: disciplina_id (legado) agora mapeia para curso_matriz_id
@@ -15,20 +15,22 @@ const Body = z.object({
   professor_id: z.string().uuid().optional(),
   professor_user_id: z.string().uuid().optional(),
   replace_existing: z.boolean().optional(),
+  proposal_year_id: z.string().uuid().optional(),
   horarios: z.any().optional(),
   planejamento: z.any().optional(),
-}).refine((d) => !!(d.professor_id || d.professor_user_id), {
+}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
   message: 'Informe professor_id ou professor_user_id',
 }).refine((d) => !!(d.curso_matriz_id || d.disciplina_id), {
   message: 'Informe curso_matriz_id',
 })
 
 // POST /api/secretaria/turmas/:id/atribuir-professor
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }>; escolaId?: string }) {
+  const startedAt = Date.now()
+  const requestId = crypto.randomUUID()
+  const headers = new Headers({ 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' })
   try {
-    const startedAt = Date.now()
     const supabase = await supabaseServerTyped<any>()
-    const headers = new Headers()
     const { data: userRes } = await supabase.auth.getUser()
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
@@ -40,29 +42,30 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const body = parsed.data as z.infer<typeof Body>
     const cursoMatrizId = body.curso_matriz_id ?? body.disciplina_id ?? null
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
+    const requestedEscolaId = ctx.escolaId ?? new URL(req.url).searchParams.get('escola_id')
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem acesso à escola.' }, { status: 403, headers })
 
-    const emitObs = (status: 'success' | 'error', httpStatus: number, details: Record<string, unknown> = {}) =>
-      emitirEvento(supabase as any, {
-        escola_id: escolaId,
-        tipo: 'academico.atribuir_professor_turma',
-        payload: {
-          status,
-          http_status: httpStatus,
-          duration_ms: Date.now() - startedAt,
-          turma_id: turmaId,
-          curso_matriz_id: cursoMatrizId,
-          ...details,
-        },
-        actor_id: user.id,
-        actor_role: 'secretaria',
-        entidade_tipo: 'turma_disciplinas',
-        entidade_id: turmaId,
-      }).catch(() => null)
+    // Operational diagnostics belong in the runtime log, not the business
+    // event enum. Avoid raw SQL errors, personal names and other sensitive data.
+    const emitObs = (status: 'success' | 'error', httpStatus: number, details: Record<string, unknown> = {}) => {
+      const log = { event: 'academico.atribuir_professor_turma', request_id: requestId,
+        escola_id: escolaId, turma_id: turmaId, curso_matriz_id: cursoMatrizId,
+        status, http_status: httpStatus, duration_ms: Date.now() - startedAt, ...details }
+      if (status === 'error') console.error(log)
+      else console.info(log)
+    }
 
     const authz = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    // Both explicit manual assignment and proposal confirmation use the scoped writer.
+    // Replacement and timetable changes remain separate operations.
+    const pedagogicalAssignment = Boolean(ctx.escolaId === escolaId &&
+      !body.replace_existing && body.horarios == null && body.planejamento == null &&
+      await hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign",user.id));
+    if (!authz.allowed && !pedagogicalAssignment) {
+      emitObs('error', 403, { error_code: 'FORBIDDEN' })
+      return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403, headers })
+    }
 
     headers.set('Deprecation', 'true')
     headers.set('Link', `</api/escolas/${escolaId}/turmas>; rel="successor-version"`)
@@ -127,7 +130,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: 'Disciplina da turma não encontrada' }, { status: 404, headers })
     }
 
-    const [{ data: existingTdp }, { data: existingTurmaDisciplina }] = await Promise.all([
+    const [existingTdpResult, existingTurmaDisciplinaResult] = await Promise.all([
       supabase
         .from('turma_disciplinas_professores')
         .select('professor_id')
@@ -143,12 +146,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         .eq('curso_matriz_id', cursoMatrizId)
         .maybeSingle(),
     ])
-    const existingProfessorId =
-      (existingTdp as { professor_id?: string | null } | null)?.professor_id ??
-      (existingTurmaDisciplina as { professor_id?: string | null } | null)?.professor_id ??
-      null
-    if (existingProfessorId && !body.replace_existing) {
-      const { data: existingProfessor } = await supabase
+    if (existingTdpResult.error || existingTurmaDisciplinaResult.error) {
+      emitObs('error', 503, { error_code: 'ASSIGNMENT_READ_FAILED' })
+      return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED', error: 'Não foi possível confirmar a atribuição actual. Actualize a turma.', requestId }, { status: 503, headers })
+    }
+    const canonicalOwner = existingTurmaDisciplinaResult.data?.professor_id ?? null
+    const legacyOwner = existingTdpResult.data?.professor_id ?? null
+    if (canonicalOwner && legacyOwner && canonicalOwner !== legacyOwner) {
+      emitObs('error', 409, { error_code: 'ASSIGNMENT_CONFLICTING_LINKS' })
+      return NextResponse.json({ ok: false, code: 'ASSIGNMENT_CONFLICTING_LINKS', error: 'Os vínculos da disciplina estão divergentes. Actualize a turma.', requestId }, { status: 409, headers })
+    }
+    const existingProfessorId = canonicalOwner ?? legacyOwner
+    // Same owner is safe: the existing RPC validates year, school and offering
+    // under its lock and reconciles missing compatible links.
+    if (existingProfessorId && existingProfessorId !== professorId && !body.replace_existing) {
+      const { data: existingProfessor } = pedagogicalAssignment ? {data:null} : await supabase
         .from('professores')
         .select('profiles!professores_profile_id_fkey ( nome, email )')
         .eq('id', existingProfessorId)
@@ -157,22 +169,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const profile = Array.isArray((existingProfessor as any)?.profiles)
         ? (existingProfessor as any)?.profiles?.[0]
         : (existingProfessor as any)?.profiles
-      const assignedTo = profile?.nome || profile?.email || 'outro professor'
-      const message =
-        existingProfessorId === professorId
-          ? `Esta disciplina já foi atribuída a ${assignedTo}.`
-          : `Esta disciplina já foi atribuída a ${assignedTo}. Remova a atribuição antes de trocar o professor.`
+      const assignedTo = profile?.nome || (!pedagogicalAssignment ? profile?.email : null) || 'outro professor'
+      const message = `Esta disciplina já foi atribuída a ${assignedTo}. Utilize Trocar professor.`
       emitObs('error', 409, {
         error_code: 'DISCIPLINA_ALREADY_ASSIGNED',
         professor_id: professorId,
         existing_professor_id: existingProfessorId,
       })
-      return NextResponse.json({ ok: false, error: message }, { status: 409, headers })
+      return NextResponse.json({ ok: false, code: 'DISCIPLINA_ALREADY_ASSIGNED', error: message, requestId }, { status: 409, headers })
     }
 
     const { data: rpcRows, error: rpcErr } = await (supabase as any).rpc(
-      'assign_professor_turma_disciplina_atomic',
-      {
+      body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
+      body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
         p_escola_id: escolaId,
         p_turma_id: turmaId,
         p_curso_matriz_id: cursoMatrizId,
@@ -185,29 +194,36 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (rpcErr) {
       const msg = rpcErr.message || 'Falha ao atribuir professor'
       const status =
+        (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
           ? 404
-          : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('CARGA_EXCEEDED') || msg.includes('QUADRO_CONFLICT')
+          : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('QUADRO_CONFLICT') || msg.includes('ALREADY_ASSIGNED') || msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
             ? 409
             : msg.includes('INVALID_INPUT')
             ? 400
             : 400
       emitObs('error', status, {
         error_code: 'ASSIGN_RPC_ERROR',
-        rpc_error: msg,
+        rpc_code: rpcErr.code,
         professor_id: professorId,
       })
-      const errorMessage = msg.includes('QUADRO_CONFLICT')
+      const errorMessage = msg.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')
+        ? 'Esta disciplina já está no horário. Atribua pelo quadro de horários para manter os dados sincronizados.'
+        : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
-        : msg
-      return NextResponse.json({ ok: false, error: errorMessage }, { status, headers })
+        : msg.includes('ALREADY_ASSIGNED')
+          ? 'O professor actual mudou. Actualize a turma antes de continuar.'
+          : msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
+            ? 'A disciplina não pertence ao ano lectivo activo.'
+            : 'Não foi possível atribuir o professor.'
+      return NextResponse.json({ ok: false, error: errorMessage, requestId }, { status, headers })
     }
 
     const rpcRow = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as
       | { mode?: string; professor_profile_id?: string | null; carga_atual?: number | null; carga_maxima?: number | null }
       | null
     const professorProfileId = rpcRow?.professor_profile_id ?? null
-    if (professorProfileId) {
+    if (professorProfileId && rpcRow?.mode === 'created') {
       await dispatchProfessorNotificacao({
         escolaId,
         key: 'TURMA_ATRIBUIDA',
@@ -219,12 +235,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         actorId: user.id,
         actorRole: actorRole ?? 'secretaria',
         agrupamentoTTLHoras: 12,
-      })
+      }).catch(() => console.warn({ event: 'academico.atribuir_professor_turma', request_id: requestId, error_code: 'NOTIFICATION_FAILED' }))
     }
     emitObs('success', 200, {
       mode: rpcRow?.mode ?? 'updated',
       professor_id: professorId,
-      professor_profile_id: professorProfileId,
     })
     return NextResponse.json({
       ok: true,
@@ -233,7 +248,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       carga_maxima: rpcRow?.carga_maxima ?? null,
     }, { headers })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    console.error({ event: 'academico.atribuir_professor_turma', request_id: requestId, error_code: 'UNEXPECTED_ERROR', duration_ms: Date.now() - startedAt })
+    return NextResponse.json({ ok: false, error: 'Não foi possível atribuir o professor.', requestId }, { status: 500, headers })
   }
 }

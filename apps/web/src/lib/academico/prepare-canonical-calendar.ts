@@ -49,6 +49,21 @@ export async function prepareCanonicalMedCalendar(input: {
     }, { status: 409 });
   }
 
+  // The current year can be reconciled during onboarding. A different
+  // year requires the exact central release; the database trigger repeats
+  // this check for direct RPC callers.
+  if (activeYearResult.data?.ano !== anoBase) {
+    const { data: released, error: releaseError } = await db.rpc("academic_year_transition_is_released", {
+      p_escola_id: escolaId, p_ano_base: anoBase,
+      p_from_session_id: activeYearResult.data?.id ?? null,
+    });
+    if (releaseError) throw releaseError;
+    if (released !== true) return NextResponse.json({
+      ok: false, code: "ACADEMIC_YEAR_RELEASE_REQUIRED",
+      error: "Aguarde a liberação do ano lectivo pelo KLASSE.",
+    }, { status: 409 });
+  }
+
   const offerings = (offeringsResult.data ?? []) as MedCourseOffering[];
   const ids = offerings.map((item) => item.course_id).filter((value): value is string => Boolean(value));
   const courseTypeById = new Map<string, string | null>();

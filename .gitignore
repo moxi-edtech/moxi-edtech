@@ -151,3 +151,8 @@ validator-package.json
 # agents/exceptions/ continua versionado: o contrato exige excepções documentadas
 # ========================================
 /agents/outputs/
+
+# Generated Cloudflare and CI outputs
+apps/formacao/.cloudflare/
+apps/formacao/.vinext/
+scripts/ci/__pycache__/

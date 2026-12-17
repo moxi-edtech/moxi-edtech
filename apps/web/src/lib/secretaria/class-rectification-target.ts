@@ -1,5 +1,5 @@
 /**
- * Cross-course exception for a mistaken CURRENT-YEAR enrollment.
+ * Correction of a mistaken CURRENT-YEAR enrollment, including across cycles and courses.
  *
  * This only controls which options the UI presents. The RPC remains the
  * authority for tenant, permissions, session, vacancies and academic evidence.
@@ -33,6 +33,7 @@ export function isAllowedClassCorrectionTarget(
   if (!source || !source.classe_id || !source.curso_id ||
       !destination.classe_id || !destination.curso_id) return false;
   if (source.id === destination.id || source.classe_id === destination.classe_id) return false;
-  return source.curso_id === destination.curso_id ||
-    isPrimaryToFirstCycleCorrection(source, destination);
+  // A data-entry error is not academic progression: do not infer a valid
+  // destination from the student's current grade or educational cycle.
+  return true;
 }

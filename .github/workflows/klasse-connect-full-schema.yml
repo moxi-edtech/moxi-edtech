@@ -1,0 +1,343 @@
+name: KLASSE Connect — full schema and web contract
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'services/klasse-connect/**'
+      - 'supabase/migrations/**'
+      - 'supabase/ops/tests/balcao*replay*.py'
+      - 'apps/web/src/lib/rematricula/**'
+      - 'apps/web/src/lib/academico/raa-progression-server.ts'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+permissions:
+  contents: read
+jobs:
+  infrastructure-scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 592
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify no historical migration or unrelated contract changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_infrastructure_incremental_scope.py
+  school-setup-incremental:
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 612 || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))
+    uses: ./.github/workflows/school-setup-resolution-pg17.yml
+  student-access-incremental-scope:
+    # Owner-authorised #635: no historical replay; the dedicated authenticated HTTP
+    # workflow installs the exact incremental SQL and exercises all three channels.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 635 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/student-access-delivery-contract' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact incremental scope and migration hash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)" = "$(printf 'A\t%s' supabase/migrations/20280129063500_student_access_delivery_contract.sql)"
+          echo '8e7ee17e9ab871f7ac12ec98f432297f17bd4b2bd168cc961327c766158bdf19  supabase/migrations/20280129063500_student_access_delivery_contract.sql' | sha256sum -c -
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+  operational-governance-incremental-scope:
+    # Owner-authorised PR #633: exact forward-only scope, no replay.
+    # The dedicated operational-settings PG17, academic-support and signed HTTP
+    # workflows exercise the reviewed bodies on disposable databases.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 633 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/operational-school-settings' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact incremental scope and fiscal guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_operational_governance_incremental_scope.py
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+  student-invitation-incremental-scope:
+    # PR #645: one reviewed forward migration; actual signed JWT and PG17 in school-staff-authority-http.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 645 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/p0-student-print-in-process-20261210' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact migration and fiscal scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)" = "$(printf 'A\t%s' supabase/migrations/20280204064500_student_access_invitation_without_bi.sql)"
+          echo '656d0f01935c7be629e8a5943fc28e954366e55eb6a72dcd01050cc9f029450e  supabase/migrations/20280204064500_student_access_invitation_without_bi.sql' | sha256sum -c -
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+  academic-operations-incremental-scope:
+    # Consolidated #637 + #641 + #646: exact two additions, no historical replay.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/academic-operations' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify both exact incremental migrations and fiscal guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations)" = "$(printf 'A\t%s\nA\t%s' supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql supabase/migrations/20280204064100_professor_grade_save_transaction.sql)"
+          echo '40e4fa537488c7f0aef1b78e6ebc2ddca47f08e90f0e29165539bd77082e638d  supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql' | sha256sum -c -
+          echo '0356f3293e35b6dcd6b2581cd00740fa7ae8550272aac7da0c89d51ca6d15a35  supabase/migrations/20280204064100_professor_grade_save_transaction.sql' | sha256sum -c -
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+  paid-bulletin-incremental:
+    # PR #657: exact owner-authorised incremental validation, no ledger replay.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 657 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/paid-student-bulletin-live-grades-20261211' && github.event.pull_request.base.ref == 'main'
+    uses: ./.github/workflows/boletim-acompanhamento-incremental.yml
+  academic-autonomy-incremental-scope:
+    # Owner-authorised #676: no historical replay. Independent PG17, signed JWT,
+    # Connect provisioning and diagnostics incremental workflows remain required
+    # for the release decision; this job proves the exact SQL and service scope.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 676 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/academic-autonomy-consolidated' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact forward scope and fiscal guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_academic_autonomy_incremental_scope.py
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+          git update-ref refs/remotes/origin/academic-reviewed-base "$BASE_SHA"
+          node scripts/ci/guard-fiscal-scope.mjs origin/academic-reviewed-base
+  assist-incremental:
+    # #694 owner-authorised exact scope. Full installed schema smoke and lint
+    # were executed in rollback-only homologation; retain the actual Connect
+    # migration integrity, ACL, provisioning/concurrency and web checks here.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 694 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'refactor/canonical-operational-assistance' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: connect_provisioning_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: test-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed forward scope (no historical replay)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_assist_incremental_scope.py
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Verify actual published migration and forward provisioning ledger
+        run: |
+          set -euo pipefail
+          python3 services/klasse-connect/db/test_migration_ledger.py
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_central_policy_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-forward-migration
+          path: /tmp/klasse-connect-migration/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Real PostgreSQL ACL, isolation, pairing and worker START denial
+        run: psql -X -h localhost -U postgres -d connect_provisioning_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_school_provisioning.sql
+      - name: Concurrent activation, deactivation, pairing and START
+        run: python3 services/klasse-connect/db/test_school_provisioning_concurrency.py
+  school-operational-hotfixes-incremental:
+    # Owner-authorised #725: no historical replay; exact app-only scope.
+    # Preserve actual Connect provisioning, isolation, concurrency and web contracts.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 725 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/school-operational-hotfixes' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: connect_provisioning_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: test-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed forward scope (no historical replay)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- supabase services/klasse-connect)"
+          diff -u <(printf '%s\n' '.github/workflows/klasse-connect-full-schema.yml' 'apps/web/src/app/api/escolas/[id]/admin/turmas/route.ts' 'apps/web/src/app/api/secretaria/alunos/exportar/route.ts' 'apps/web/src/app/api/secretaria/alunos/route.ts' 'apps/web/src/app/api/secretaria/balcao/rematriculas/route.ts' 'apps/web/src/app/api/secretaria/planos-aula/route.ts' 'apps/web/src/app/api/secretaria/professores/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-grid/route.ts' 'apps/web/src/app/escola/[id]/(portal)/admin/alunos/page.tsx' 'apps/web/src/app/escola/[id]/(portal)/operacoes/professores/page.tsx' 'apps/web/src/app/escola/[id]/(portal)/professores/page.tsx' 'apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/alunos/page.tsx' 'apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/professores/page.tsx' 'apps/web/src/components/escola-admin/AlunosListClient.tsx' 'apps/web/src/components/secretaria/PautaRapidaModal.tsx' 'apps/web/src/components/secretaria/ProfessoresListClient.tsx' 'apps/web/src/lib/rematricula/process-payment.ts' 'apps/web/src/lib/services/alunos.service.ts' 'apps/web/src/lib/sidebarNav.ts' 'apps/web/tests/unit/alunos-export-filtered.spec.ts' 'apps/web/tests/unit/pedagogical-canonical-backend.spec.cjs' 'apps/web/tests/unit/rematricula-process-payment.spec.ts' 'apps/web/tests/unit/school-portal-operational-regressions.spec.ts' 'apps/web/tests/unit/sidebar-portal-organization.spec.ts' | LC_ALL=C sort) <(git diff --name-only "$BASE_SHA...$HEAD_SHA" | LC_ALL=C sort)
+          node --test scripts/ci/tests/guard-fiscal-scope.spec.mjs
+          git update-ref refs/remotes/origin/hotfix-reviewed-base "$BASE_SHA"
+          node scripts/ci/guard-fiscal-scope.mjs origin/hotfix-reviewed-base
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Verify actual published migration and forward provisioning ledger
+        run: |
+          set -euo pipefail
+          python3 services/klasse-connect/db/test_migration_ledger.py
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_central_policy_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-forward-migration
+          path: /tmp/klasse-connect-migration/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Real PostgreSQL ACL, isolation, pairing and worker START denial
+        run: psql -X -h localhost -U postgres -d connect_provisioning_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_school_provisioning.sql
+      - name: Concurrent activation, deactivation, pairing and START
+        run: python3 services/klasse-connect/db/test_school_provisioning_concurrency.py
+  secretaria-collections-incremental:
+    # PR #728: owner-approved forward-only validation, only for this PR/repository/branch/base.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 728 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/secretaria-collections-full-access' && github.event.pull_request.base.ref == 'main'
+    uses: ./.github/workflows/secretaria-collections-incremental.yml
+  full-schema:
+    # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
+    # #533 and #535 use the PostgreSQL 17 installed-contract gate with exact migration scope checks.
+    # Owner-authorised #608 uses dashboard-scoped-reads-pg17 with exact migration scope/hash.
+    # #592 owner-approved: two incremental migrations and installed PG17 contract.
+    # #604: owner-authorized no-replay scope; central-academic-year-pg17.yml
+    # validates the exact candidate, scope, RLS, initial activation, rollover and concurrency.
+    # #594: owner-authorized no-replay scope; school-branding-incremental.yml validates exact SQL and tenant contracts.
+    # #606: incremental validation in family-membership-incremental.yml with exact scope.
+    # #555: incremental validation in super-admin-incremental-contracts.yml with exact scope.
+    # #612: owner-authorized exact incremental setup migration. The replacement
+    # job checks the candidate hash and scope, then runs the PG17 contract.
+    # #618: same exact-scope PG17 replacement when retargeted to main.
+    # #627: owner-requested incremental-only checkout; admission-checkout-pg17.yml
+    # requires the exact candidate and exercises the installed transition bodies.
+    # Manual dispatch and other PRs retain the original replay gate.
+    if: (github.event_name == 'workflow_dispatch' || (!(github.event_name == 'pull_request' && github.event.pull_request.number == 676 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/academic-autonomy-consolidated' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 657 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/paid-student-bulletin-live-grades-20261211' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/academic-operations' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 645 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/p0-student-print-in-process-20261210' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 633 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/operational-school-settings' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 635 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/student-access-delivery-contract' && github.event.pull_request.base.ref == 'main') && !(github.event.pull_request.number == 627 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/unified-enrollment-receivings' && github.event.pull_request.base.ref == 'main') && github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592 && github.event.pull_request.number != 604 && github.event.pull_request.number != 594 && github.event.pull_request.number != 606 && github.event.pull_request.number != 555 && github.event.pull_request.number != 612 && !(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))) && !(github.event_name == 'pull_request' && github.event.pull_request.number == 694 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'refactor/canonical-operational-assistance' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 725 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/school-operational-hotfixes' && github.event.pull_request.base.ref == 'main') && !(github.event_name == 'pull_request' && github.event.pull_request.number == 728 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/secretaria-collections-full-access' && github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PGURL: postgresql://postgres@127.0.0.1:54322/postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          # CLI 2.79 misparses identifiers containing atomic (upstream #5064).
+          # Keep historical migration SQL unchanged; use a subsequent stable release.
+          version: 2.99.0
+      - name: Stage audited historical replay and compile forward migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("supabase/config.toml")
+          s = p.read_text()
+          start = s.index("[db.seed]")
+          end = s.index("\n[", start + 1)
+          section = s[start:end]
+          assert "enabled = true" in section
+          p.write_text(s[:start] + section.replace("enabled = true", "enabled = false", 1) + s[end:])
+          PY
+          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-forward-migration
+          path: /tmp/klasse-connect-migration/
+          retention-days: 14
+      - name: Replay full historical ledger plus Connect on disposable Supabase
+        run: |
+          set -euo pipefail
+          supabase start
+          supabase db reset --local --no-seed
+          python3 supabase/ops/tests/balcao_full_replay_assert.py
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_full_schema.sql
+          supabase migration list --local
+      - name: Generate local types and inspect Connect functions
+        run: |
+          set -euo pipefail
+          supabase gen types typescript --local > /tmp/klasse-connect-migration/database.types.ts
+          supabase db lint --local --schema klasse_connect_private --level error --fail-on error
+      - name: Stop local services
+        if: always()
+        run: supabase stop --no-backup
+  migration-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify committed Connect migration byte-for-byte without historical replay
+        run: |
+          set -euo pipefail
+          test -f supabase/migrations/20280101000000_klasse_connect_gateway.sql
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classe-connect-verified-migration
+          path: /tmp/klasse-connect-migration/
+          retention-days: 14
+  web-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck portal and shared resolver
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm -C apps/web typecheck

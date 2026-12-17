@@ -1,10 +1,14 @@
 // apps/web/src/middleware.ts
 import { NextResponse } from 'next/server';
+import { isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from '@/lib/auth/recovery-fragment';
+import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
 import { logAuthEvent } from '@/lib/auth/logAuthEvent';
+import { isProfessorPagePath, resolveLegacyProfessorPath } from '@/lib/professor/route-contract';
 import {
+  checkPasswordRotationRequest, passwordRotationBlocked, passwordRotationRecoveryPath, isPasswordRotationExemptPath,
   buildProductRedirectUrl,
   createMiddlewareSupabaseClient,
   getSupabaseAuthCookieConflicts,
@@ -18,6 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
+import { isDirectorRole, isDirectorSchoolPath, directorRouteAlias, rewriteDirectorQuery } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -92,7 +97,7 @@ function summarizeRequestCookies(request: NextRequest) {
     klasseCtxCount: counts.get(TENANT_CONTEXT_COOKIE) ?? 0,
     supabaseCookieCount: names.filter(
       (name) =>
-        name.startsWith('sb-') &&
+        name.startsWith('sb-') && !name.includes('code-verifier') &&
         (name.includes('auth-token') || name.includes('access-token') || name.includes('refresh-token'))
     ).length,
     supabaseConflicts: conflicts.map((conflict) => ({
@@ -155,7 +160,7 @@ function clearSupabaseCookieConflicts(request: NextRequest, response: NextRespon
   }
 }
 
-async function isRateLimited(ip: string, limitKey: keyof typeof LIMITS) {
+async function isRateLimited(ip: string, limitKey: keyof typeof LIMITS, scope: MiddlewareScope) {
   const now = Date.now();
   const limit = LIMITS[limitKey];
   const redisEnabled = Boolean(UPSTASH_REDIS_REST_URL && UPSTASH_REDIS_REST_TOKEN);
@@ -165,7 +170,7 @@ async function isRateLimited(ip: string, limitKey: keyof typeof LIMITS) {
     try {
       const redisKey = `rl:${key}`;
       const encodedKey = encodeURIComponent(redisKey);
-      const incrRes = await fetch(`${UPSTASH_REDIS_REST_URL}/incr/${encodedKey}`, {
+      const incrRes = await scope.fetch(`${UPSTASH_REDIS_REST_URL}/incr/${encodedKey}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${UPSTASH_REDIS_REST_TOKEN}`,
@@ -178,7 +183,7 @@ async function isRateLimited(ip: string, limitKey: keyof typeof LIMITS) {
 
         if (count === 1) {
           const ttlSeconds = Math.ceil(limit.windowMs / 1000);
-          await fetch(`${UPSTASH_REDIS_REST_URL}/expire/${encodedKey}/${ttlSeconds}`, {
+          await scope.fetch(`${UPSTASH_REDIS_REST_URL}/expire/${encodedKey}/${ttlSeconds}`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${UPSTASH_REDIS_REST_TOKEN}`,
@@ -189,6 +194,7 @@ async function isRateLimited(ip: string, limitKey: keyof typeof LIMITS) {
         return count > limit.count;
       }
     } catch {
+      scope.signal.throwIfAborted();
       // fallback para memória local caso Redis esteja indisponível
     }
   }
@@ -241,7 +247,13 @@ function applyCorsHeaders(response: NextResponse, allowedOrigin: string | null) 
 function applySecurityHeaders(request: NextRequest, response: NextResponse) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (isRecoveryResponsePath(request.nextUrl.pathname)) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  } else {
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   response.headers.set('X-DNS-Prefetch-Control', 'off');
   if (request.nextUrl.protocol === 'https:') {
@@ -499,9 +511,7 @@ function hasLikelySupabaseSessionCookie(request: NextRequest): boolean {
   return request.cookies
     .getAll()
     .some(
-      ({ name }) =>
-        name.startsWith('sb-') &&
-        (name.includes('auth-token') || name.includes('access-token') || name.includes('refresh-token'))
+      ({ name }) => isSupabaseSessionCookieName(name)
     );
 }
 
@@ -549,7 +559,7 @@ async function decodeTenantContextCookie(raw: string): Promise<TenantContextCook
   }
 }
 
-async function resolveAuthContextFromTenantCookie(request: NextRequest): Promise<AuthContext | null> {
+async function decodeAuthContextFromTenantCookie(request: NextRequest): Promise<AuthContext | null> {
   const rawCookies = getCookieValues(request, TENANT_CONTEXT_COOKIE);
   if (rawCookies.length === 0) return null;
 
@@ -572,6 +582,12 @@ async function resolveAuthContextFromTenantCookie(request: NextRequest): Promise
   return authContext;
 }
 
+function resolveAuthContextFromTenantCookie(request: NextRequest): Promise<AuthContext | null> {
+  const scope = middlewareScopes.get(request);
+  if (!scope) return decodeAuthContextFromTenantCookie(request);
+  return scope.cookieContext ??= scope.step('signed_tenant_context', () => decodeAuthContextFromTenantCookie(request));
+}
+
 function hasTenantContextCookie(request: NextRequest): boolean {
   return getCookieValues(request, TENANT_CONTEXT_COOKIE).length > 0;
 }
@@ -580,26 +596,16 @@ async function resolveAuthContext(request: NextRequest, response: NextResponse):
   const cookieContext = await resolveAuthContextFromTenantCookie(request);
   if (cookieContext) return cookieContext;
 
-  const supabase = createSupabaseClient(request, response);
-  if (!supabase) return null;
-
-  const resolved = await resolveDbAuthContext({
-    supabase,
-    preferredTenantType: null,
-  });
-  if (!resolved.hasSession) return null;
-
-  return {
-    userId: resolved.userId,
-    role: resolved.role,
-    tenantId: resolved.tenantId,
-    escolaId: resolved.tenantId,
-    tenantSlug: null,
-    tenantType: resolved.tenantType as TenantType | null,
-  };
+  return resolveFreshAuthContext(request, response);
 }
 
-async function resolveFreshAuthContext(request: NextRequest, response: NextResponse): Promise<AuthContext | null> {
+function resolveFreshAuthContext(request: NextRequest, response: NextResponse): Promise<AuthContext | null> {
+  const scope = middlewareScopes.get(request);
+  if (!scope) return loadFreshAuthContext(request, response);
+  return scope.freshContext ??= scope.step('live_identity_membership', () => loadFreshAuthContext(request, response));
+}
+
+async function loadFreshAuthContext(request: NextRequest, response: NextResponse): Promise<AuthContext | null> {
   const supabase = createSupabaseClient(request, response);
   if (!supabase) return null;
 
@@ -643,7 +649,22 @@ function redirectToProductHost(
   return NextResponse.redirect(redirectUrl);
 }
 
-function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean) {
+function createForbiddenResponse(baseResponse: NextResponse, isApi: boolean, pathname?: string) {
+  // Preserve the school boundary: only normalize the response of the guarded
+  // teacher reset route, never let a denied request reach the handler.
+  if (isApi && pathname && /^\/api\/escolas\/[^/]+\/professores\/[^/]+\/reset-password\/?$/.test(pathname)) {
+    const requestId = crypto.randomUUID();
+    const code = 'RESET_ACTOR_FORBIDDEN';
+    const status = 403;
+    console.warn('TEACHER_PASSWORD_RESET_FAILED', { requestId, code, status, phase: 'middleware' });
+    const denied = NextResponse.json({
+      ok: false, error: 'Sem permissão para redefinir a senha.', code, requestId,
+    }, {
+      status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Correlation-ID': requestId },
+    });
+    applyResponseCookies(baseResponse, denied);
+    return denied;
+  }
   const denied = isApi
     ? NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     : new NextResponse('Forbidden', { status: 403 });
@@ -681,6 +702,8 @@ function createSupabaseClient(request: NextRequest, response: NextResponse) {
     cookieDomain: process.env.KLASSE_COOKIE_DOMAIN?.trim() || process.env.KLASSE_AUTH_COOKIE_DOMAIN?.trim(),
     cookieSameSite: process.env.KLASSE_COOKIE_SAMESITE ?? process.env.KLASSE_AUTH_COOKIE_SAMESITE ?? 'lax',
     nodeEnv: process.env.NODE_ENV,
+    signal: middlewareScopes.get(request)?.signal,
+    observeFetch: middlewareScopes.get(request)?.observeFetch,
   });
 }
 
@@ -788,31 +811,198 @@ async function resolveEscolaSlugMapping(
   return entry;
 }
 
+const MIDDLEWARE_RESPONSE_BUDGET_MS = 10_000;
+
+type Stage = { name: string; ms: number; outcome: string };
+class MiddlewareScope {
+  readonly controller = new AbortController();
+  readonly signal = this.controller.signal;
+  readonly started = performance.now();
+  readonly stages: Stage[] = [];
+  readonly pending = new Map<number, { name: string; start: number }>();
+  private sequence = 0;
+  cookieContext?: Promise<AuthContext | null>;
+  freshContext?: Promise<AuthContext | null>;
+  async step<T>(name: string, work: () => Promise<T>): Promise<T> {
+    this.signal.throwIfAborted();
+    const id = ++this.sequence;
+    const start = performance.now();
+    this.pending.set(id, { name, start });
+    let outcome = 'ok';
+    try {
+      const result = await work();
+      this.signal.throwIfAborted();
+      if (result instanceof Response && !result.ok) outcome = 'http_' + result.status;
+      return result;
+    } catch (error) {
+      outcome = this.signal.aborted ? 'aborted' : 'error';
+      throw error;
+    } finally {
+      this.pending.delete(id);
+      if (this.stages.length < 32) this.stages.push({ name, ms: Math.round(performance.now() - start), outcome });
+    }
+  }
+  observeFetch = (base: typeof fetch): typeof fetch => (input, init) => {
+    const raw = input instanceof Request ? input.url : String(input);
+    const path = new URL(raw).pathname;
+    const name = path === '/auth/v1/token' ? 'auth.refresh' :
+      path === '/auth/v1/user' ? 'auth.user' :
+      path === '/rest/v1/rpc/klasse_password_rotation_status' ? 'db.password_rotation' :
+      path === '/rest/v1/profiles' ? 'db.profile' :
+      path === '/rest/v1/escola_users' ? 'db.memberships' :
+      path === '/rest/v1/escolas' ? 'db.school' :
+      path.startsWith('/incr/') || path.startsWith('/expire/') ? 'redis.rate_limit' : 'upstream.other';
+    return this.step(name, () => base(input, init));
+  };
+  fetch: typeof fetch = this.observeFetch((input, init) => {
+    const supplied = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = supplied ? AbortSignal.any([this.signal, supplied]) : this.signal;
+    return globalThis.fetch(input, { ...init, signal });
+  });
+  report(status: number, timedOut = false) {
+    const ms = Math.round(performance.now() - this.started);
+    if (!timedOut && ms < 1000 && status < 500) return;
+    const pending = Array.from(this.pending.values(), p => ({ name: p.name, ms: Math.round(performance.now() - p.start), outcome: 'pending' }));
+    console.warn(JSON.stringify({ event: 'middleware_request_timing', status, ms, timedOut, stages: this.stages, pending }));
+  }
+}
+const middlewareScopes = new WeakMap<NextRequest, MiddlewareScope>();
+
+function unavailableResponse(request: NextRequest, response: NextResponse) {
+  const headers = { 'Cache-Control': 'private, no-store', 'Retry-After': '30' };
+  // Do not replay POST or retain recovery tokens in query strings.
+  const safePath = request.method === 'GET' && !request.nextUrl.pathname.startsWith('//') && !request.nextUrl.pathname.includes('\\') ? request.nextUrl.pathname : '/';
+  const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const retry = safePath.replace(/[&<>"']/g, char => escapes[char] ?? '');
+  const html = '<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLASSE — Serviço temporariamente indisponível</title><style>body{font:16px system-ui,sans-serif;background:#f8fafc;color:#0f172a;margin:0;min-height:100vh;display:grid;place-items:center}main{box-sizing:border-box;max-width:480px;margin:24px;padding:32px;background:white;border:1px solid #e2e8f0;border-radius:12px}strong{color:#1F6B3B;letter-spacing:.08em}h1{font-size:24px;color:#1F6B3B}p{line-height:1.6}a{display:inline-block;padding:12px 20px;background:#E3B23C;color:#020617;border-radius:12px;font-weight:600;text-decoration:none}</style></head><body><main><strong>KLASSE</strong><h1>Serviço temporariamente indisponível</h1><p>Não foi possível confirmar o acesso neste momento. Aguarde alguns instantes e tente novamente.</p><p>Se estava a efectuar uma operação, confirme o seu estado antes de a repetir.</p><a href="' + (retry.startsWith('//') ? '/' : retry) + '">Tentar novamente</a></main></body></html>';
+  const unavailable = isApiPath(request.nextUrl.pathname)
+    ? NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers })
+    : new NextResponse(html, { status: 503, headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+  applyResponseCookies(response, unavailable);
+  const final = finalizeResponse(request, unavailable, resolveAllowedOrigin(request, request.headers.get('origin')));
+  final.headers.set('Referrer-Policy', 'no-referrer');
+  final.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  final.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  return final;
+}
+
 export async function middleware(request: NextRequest) {
+  const response = NextResponse.next();
+  const scope = new MiddlewareScope();
+  middlewareScopes.set(request, scope);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const abort = () => scope.controller.abort(request.signal.reason);
+  request.signal.addEventListener('abort', abort, { once: true });
+  if (request.signal.aborted) abort();
+  try {
+    const result = await Promise.race([
+      runMiddleware(request, response, scope),
+      new Promise<NextResponse>((resolve) => {
+        deadline = setTimeout(() => {
+          timedOut = true;
+          scope.report(503, true);
+          console.warn('[middleware] response budget exceeded');
+          resolve(unavailableResponse(request, response));
+          scope.controller.abort();
+        }, MIDDLEWARE_RESPONSE_BUDGET_MS);
+      }),
+    ]);
+    if (!timedOut) scope.report(result.status);
+    return result;
+  } catch (error) {
+    if (scope.signal.aborted) return unavailableResponse(request, response);
+    throw error;
+  } finally {
+    if (deadline !== undefined) clearTimeout(deadline);
+    request.signal.removeEventListener('abort', abort);
+    scope.controller.abort();
+    // Keep the weakly keyed scope until the request is collected.
+  }
+}
+
+async function runMiddleware(request: NextRequest, response: NextResponse, scope: MiddlewareScope) {
   const { pathname } = request.nextUrl;
+  // Public recovery shell/assets must not trigger refresh, cookie cleanup or tenant resolution.
+  // The POST endpoint still verifies the token/session and same-origin proof.
+  if (isPublicRecoveryResource(pathname, request.method)) {
+    applySecurityHeaders(request, response);
+    return response;
+  }
   const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const response = NextResponse.next();
+
+  // Public institutional pages never consume a browser session or resolve a private tenant.
+  if (isPublicSchoolPageRequest(pathname, request.method)) {
+    applySecurityHeaders(request, response);
+    return response;
+  }
+
+  // Before any signed tenant-cookie fast path or service-backed handler.
+  // Internal jobs use their own secret and do not represent a browser user.
+  if (request.method !== 'OPTIONS' && !isPublicAdmissionApiRequest(pathname, request.method) &&
+      !isPasswordRotationExemptPath(pathname) &&
+      !pathname.startsWith('/api/jobs/')) {
+    const hasCookie = hasLikelySupabaseSessionCookie(request);
+    const authorization = request.headers.get('authorization');
+    if (hasCookie || authorization) {
+      const cors = resolveAllowedOrigin(request, request.headers.get('origin'));
+      try {
+        const state = await scope.step('password_rotation', async () => {
+          return await checkPasswordRotationRequest({
+          hasAuthCookie: hasCookie,
+          cookieClient: hasCookie ? createSupabaseClient(request, response) : null,
+          authorization,
+          supabaseUrl: process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
+          supabaseAnonKey: process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          requestFetch: scope.fetch,
+          });
+        });
+        if (state && passwordRotationBlocked(state)) {
+          const dest = state.required
+            ? new URL(passwordRotationRecoveryPath(state), request.nextUrl.origin)
+            : new URL('/logout', resolveUniversalLoginUrl(host));
+          const denied = pathname.startsWith('/api/')
+            ? NextResponse.json(state.required ? { ok: false, error: 'Actualize a sua palavra-passe.', code: 'PASSWORD_ROTATION_REQUIRED' } : { ok: false, error: 'A sessão expirou. Entre novamente.', code: 'SESSION_REVOKED' }, { status: state.required ? 403 : 401 })
+            : NextResponse.redirect(dest, 303);
+          applyResponseCookies(response, denied);
+          denied.headers.set('Cache-Control', 'private, no-store');
+          return finalizeResponse(request, denied, cors);
+        }
+      } catch (error) {
+        // Invalid/expired cookie recovery must not create a login loop.
+        if (error instanceof Error && (error.message === 'PASSWORD_ROTATION_SESSION_UNAVAILABLE' || isRefreshTokenNotFoundError(error))) {
+          if (pathname.startsWith('/api/')) return finalizeResponse(request, NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 }), cors);
+          return finalizeResponse(request, redirectToCentralAuthAfterCookieReset(request, response), cors);
+        }
+        return unavailableResponse(request, response);
+      }
+    }
+  }
 
   // Força redirecionamento imediato para Central Auth se acessar /login local
   if (pathname === '/login' || pathname === '/login/') {
-    const fastAuthContext = await resolveAuthContextFromTenantCookie(request);
-    if (fastAuthContext) {
-      console.info(`[Middleware:Web] User already has session. Skipping login redirect.`);
-      const requestedReturnTo = resolveRequestedLoginReturnTo(request);
-      const requestedUrl = new URL(requestedReturnTo);
-      const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
-        ? `${requestedUrl.pathname}${requestedUrl.search}`
-        : getLandingPathByContext(fastAuthContext);
-      return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+    // A signed tenant cookie can outlive the account that created it.
+    // Only a live identity can skip login; never reuse the old return URL.
+    const fresh = await resolveFreshAuthContext(request, response).catch(() => null);
+    if (fresh?.role && fresh.tenantId) {
+      const dest = getLandingPathByContext(fresh);
+      if (isInternalPath(dest) && !isRedirectPath(dest)) {
+        const redirected = NextResponse.redirect(new URL(dest, request.nextUrl.origin), 303);
+        redirected.headers.set('Cache-Control', 'private, no-store');
+        applyResponseCookies(response, redirected);
+        return redirected;
+      }
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);
     const centralLogin = new URL(resolveUniversalLoginUrl(host));
     centralLogin.searchParams.set('redirect', resolveRequestedLoginReturnTo(request));
-    return NextResponse.redirect(centralLogin);
+    const redirectResponse = NextResponse.redirect(centralLogin);
+    applyResponseCookies(response, redirectResponse);
+    return redirectResponse;
   }
 
   if (isRedirectPath(pathname)) {
@@ -837,7 +1027,9 @@ export async function middleware(request: NextRequest) {
               timestamp: new Date().toISOString(),
             })
           );
-          return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+          const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
         }
       }
 
@@ -900,7 +1092,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api/auth/login') ||
     pathname.startsWith('/api/alunos/ativar-acesso')
   ) {
-    if (await isRateLimited(ip, 'STRICT')) {
+    if (await isRateLimited(ip, 'STRICT', scope)) {
       return finalizeResponse(
         request,
         new NextResponse(
@@ -920,7 +1112,7 @@ export async function middleware(request: NextRequest) {
     const isSubmission = pathname.endsWith('/candidatar');
     const limitTier = isSubmission ? 'STRICT' : 'PUBLIC';
 
-    if (await isRateLimited(ip, limitTier)) {
+    if (await isRateLimited(ip, limitTier, scope)) {
       return finalizeResponse(
         request,
         new NextResponse(
@@ -932,9 +1124,16 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // Bound traffic to missing teacher pages without limiting valid navigation.
+  const professorSuffix = pathname.match(/^\/escola\/[^/]+(\/professor(?:\/.*)?)$/)?.[1]
+    ?? (pathname === '/professor' || pathname.startsWith('/professor/') ? pathname : null);
+  if (professorSuffix && !isProfessorPagePath(professorSuffix) && await isRateLimited(ip, 'PUBLIC', scope)) {
+    return finalizeResponse(request, new NextResponse(null, { status: 429 }), allowedOrigin);
+  }
+
   // 3. Rate Limiting para APIs operacionais (OPERATIONAL)
   if (isOperationalApiPath(pathname)) {
-    if (await isRateLimited(ip, 'OPERATIONAL')) {
+    if (await isRateLimited(ip, 'OPERATIONAL', scope)) {
       return finalizeResponse(
         request,
         new NextResponse(
@@ -956,7 +1155,7 @@ export async function middleware(request: NextRequest) {
     const suffix = escolaMatch[3] ?? '';
 
     if (escolaParam !== 'suspensa') {
-      const resolved = await resolveEscolaSlugMapping(request, response, escolaParam, fastAuthContext);
+      const resolved = await scope.step('school_resolution', () => resolveEscolaSlugMapping(request, response, escolaParam, fastAuthContext));
       if (resolved) {
         let tenant: AuthContext | null = null;
         try {
@@ -979,12 +1178,52 @@ export async function middleware(request: NextRequest) {
             );
             return finalizeResponse(request, redirectToCentralAuth(request, response), allowedOrigin);
           }
-          return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+          return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
         }
 
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
-            return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+            return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
+          }
+        }
+
+        // The old Admin entry remains an alias for the operational composite
+        // roles, but not for the pedagogical legacy administrators.
+        if (!isApi && (suffix==="/admin/dashboard"||suffix==="/admin/dashboard/") &&
+            (tenant.role==="admin_financeiro"||tenant.role==="admin_secretaria")) {
+          const fresh=await resolveFreshAuthContext(request,response);
+          if (!fresh || fresh.escolaId!==resolved.id || fresh.role!==tenant.role)
+            return finalizeResponse(request,createForbiddenResponse(response,false),allowedOrigin);
+          const dest=request.nextUrl.clone();
+          dest.pathname=`/escola/${resolved.slug}/operacoes/dashboard`;
+          const redirected=NextResponse.redirect(dest,307);
+          applyResponseCookies(response,redirected);
+          return finalizeResponse(request,redirected,allowedOrigin);
+        }
+
+        // The cookie selects a route; the director layout still checks the
+        // live institutional RPC on every server render. Do not admit a
+        // director to generic admin, finance or operations pages.
+        if (!isApi && (isDirectorRole(tenant.role) || suffix === "/direccao" || suffix.startsWith("/direccao/"))) {
+          const fresh = await resolveFreshAuthContext(request, response);
+          if (!fresh || fresh.escolaId !== resolved.id ||
+              (isDirectorRole(tenant.role) && !isDirectorRole(fresh.role)) ||
+              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix,fresh.role)) ||
+              (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
+            return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
+          }
+          const directorArea = directorRouteAlias(suffix, fresh.role);
+          if (fresh.role==="diretor_pedagogico" && directorArea !== null) {
+            // Every alias enters the same live institutional guard. Never enter
+            // a legacy administrator layout or elevate its role.
+            const target=request.nextUrl.clone();
+            target.pathname=`/escola/${resolved.id}/direccao`;
+            rewriteDirectorQuery(target.searchParams, directorArea);
+            const classDetail=suffix.match(/^\/operacoes\/classes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i);
+            if(directorArea==="classes"&&classDetail)target.searchParams.set("classe",classDetail[1]);
+            const rewrite=NextResponse.rewrite(target);
+            applyResponseCookies(response,rewrite);
+            return finalizeResponse(request,rewrite,allowedOrigin);
           }
         }
 
@@ -1168,6 +1407,21 @@ export async function middleware(request: NextRequest) {
     return finalizeResponse(request, NextResponse.redirect(deniedUrl), allowedOrigin);
   }
 
+  // Canonicalize only known teacher pages, after session, product and role checks.
+  // Never redirect an unknown URL to a working page or derive a tenant from query input.
+  if ((request.method === 'GET' || request.method === 'HEAD') && isProfessorPagePath(pathname)) {
+    const destination = authContext.escolaId
+      ? resolveLegacyProfessorPath(pathname, authContext.tenantSlug || authContext.escolaId)
+      : null;
+    if (!destination) return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
+    const url = request.nextUrl.clone();
+    url.pathname = destination;
+    const redirected = NextResponse.redirect(url, 307);
+    applyResponseCookies(response, redirected);
+    redirected.headers.set('Cache-Control', 'private, no-store');
+    return finalizeResponse(request, redirected, allowedOrigin);
+  }
+
   return finalizeResponse(request, response, allowedOrigin);
 }
 
@@ -1176,7 +1430,7 @@ export const config = {
   matcher: [
     '/login',
     '/redirect',
-    '/mudar-senha',
+    '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',
     '/api/escolas/:path*',
@@ -1205,5 +1459,14 @@ export const config = {
     '/api/professor/:path*',
     '/api/aluno/:path*',
     '/api/jobs/auth-admin',
+    '/api/:path*',
+    '/conta/:path*',
+    '/crm/:path*',
+    '/app/:path*',
+    '/parceiros/:path*',
+    '/documentos/:path*',
+    '/migracao/:path*',
+    '/onboarding/:path*',
+    '/admin-seed/:path*',
   ],
 };

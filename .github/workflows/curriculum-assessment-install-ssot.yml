@@ -3,10 +3,44 @@ on:
   pull_request:
     paths:
       - "apps/web/src/lib/academico/curriculum-apply.ts"
+      - "apps/web/src/app/api/escolas/**/disciplinas/**"
+      - "apps/web/src/components/escola/settings/_components/CurriculumBatchEditor.tsx"
+      - "apps/web/src/app/escola/**/admin/configuracoes/turmas/page.tsx"
+      - "apps/web/src/lib/escola/disciplinas.ts"
+      - "apps/web/tests/unit/curriculo-operacao.spec.ts"
+      - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
+      - "supabase/migration_candidates/curriculum_director_*"
+      - "supabase/migration_candidates/curriculum_atomic_edit_v1.sql"
+      - "supabase/migration_candidates/curricular_language_transition_v1.sql"
+      - "supabase/ops/tests/curricular_language_transition_*.sql"
+      - "supabase/ops/tests/curriculum_atomic_edit_assertions.sql"
+      - "supabase/ops/candidates/curriculum_isolated_load_apply.sql"
+      - "supabase/ops/tests/curriculum_isolated_load_apply_assertions.sql"
+      - "supabase/ops/candidates/curriculum_load_offering_rebind.sql"
+      - "supabase/ops/tests/curriculum_load_offering_*.sql"
+      - "apps/web/tests/unit/curriculum-experience.spec.ts"
+      - "supabase/ops/tests/curriculum_director_*"
+      - "apps/web/src/app/escola/**/direccao/page.tsx"
+      - "apps/web/src/components/institutional-access/DirectorCurriculumWorkspace.tsx"
+      - "supabase/ops/tests/curriculum_self_service_batch_fixture.sql"
+      - "supabase/ops/tests/curriculum_self_service_batch_concurrency.sh"
+      - "apps/web/src/lib/curriculo/ensureEditableCurriculoForClass.ts"
+      - "apps/web/tests/unit/curriculum-template-first.spec.ts"
+      - "apps/web/tests/unit/academic-course-class-linkage.spec.ts"
+      - "supabase/migration_candidates/curriculum_template_first_atomic.sql"
+      - "supabase/migration_candidates/curricular_cohort_choice_writer_v1.sql"
+      - "apps/web/src/app/api/escolas/**/turmas/**/curriculo/classe/route.ts"
+      - "apps/web/src/components/secretaria/TurmaCurriculoModal.tsx"
+      - "apps/web/tests/unit/curriculum-class-option-groups.spec.ts"
+      - "supabase/ops/tests/curriculum_template_first_atomic_*"
+      - "apps/web/src/app/api/escola/**/admin/curriculo/**"
+      - "apps/web/src/app/api/escolas/**/onboarding/core/finalize/route.ts"
       - "apps/web/src/app/api/escolas/**/onboarding/curriculum/apply/route.ts"
       - "apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts"
       - "supabase/migrations/20271118120000_guard_turma_assessment_identity_install.sql"
       - "supabase/ops/tests/audit_curriculum_assessment_install.sql"
+      - "supabase/migration_candidates/curriculum_assessment_impact_v1.sql"
+      - "supabase/ops/tests/curriculum_reviewed_publication_concurrency.sh"
       - ".github/workflows/curriculum-assessment-install-ssot.yml"
 permissions:
   contents: read
@@ -51,4 +85,150 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node --test --import tsx apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts
+      - name: Template-first curriculum contracts
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts tests/unit/curriculo-operacao.spec.ts tests/unit/curriculum-experience.spec.ts
       - run: pnpm -C apps/web typecheck
+
+  template-first-postgres:
+    name: PostgreSQL 17 · template-first atomicity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute actual candidate with isolated schema and concurrent sessions
+        run: bash supabase/ops/tests/curriculum_template_first_atomic_concurrency.sh
+
+  self-service-postgres:
+    name: PostgreSQL 17 · multi-course curriculum transaction
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate batch candidate against disposable fixture
+        run: bash supabase/ops/tests/curriculum_self_service_batch_concurrency.sh
+
+  director-authority-postgres:
+    name: PostgreSQL 17 · director curriculum authority and evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install exact writer baseline, candidates and test both director roles
+        run: |
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_writer_baseline.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_writer_authority_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_atomic_edit_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/curriculum_isolated_load_apply.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_isolated_load_apply_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_load_offering_installed_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/curriculum_load_offering_rebind.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_load_offering_rebind_assertions.sql
+
+  language-transition-postgres:
+    name: PostgreSQL 17 · language transition and versioned timetable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise exact transition and timetable writers on disposable PG17
+        run: |
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_writer_baseline.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_writer_authority_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curricular_language_transition_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curricular_language_transition_assertions.sql
+
+  reviewed-publication-concurrency:
+    name: PostgreSQL 17 · reviewed publication concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify two independent sessions and stale review
+        run: bash supabase/ops/tests/curriculum_reviewed_publication_concurrency.sh

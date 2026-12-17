@@ -6,12 +6,18 @@ const source = (path: string) => readFile(new URL(`../../src/${path}`, import.me
 
 test("dashboard mostra o resumo antes de esperar pelas quatro APIs facultativas", async () => {
   const ui = await source("components/aluno/dashboard/DashboardLoader.tsx");
-  const primary = ui.indexOf("setScreen({ dashboard: dash");
-  const optional = ui.indexOf("void Promise.allSettled([");
-  assert.ok(primary >= 0 && optional > primary, "a resposta principal deve ser publicada primeiro");
+  const primary = ui.indexOf("lastLoadedScope.current = drawerScope;");
+  const published = ui.indexOf("setScreen(", primary);
+  const visible = ui.indexOf("setLoading(false);", published);
+  const optional = ui.indexOf("await Promise.allSettled([", primary);
+  assert.ok(primary >= 0 && published > primary && visible > published && optional > visible, "o resumo deve ser publicado e o skeleton removido antes das consultas facultativas");
+  assert.match(ui.slice(published, visible), /dashboard:\s*dash/);
+  assert.match(ui.slice(published, visible), /background && previous \? \{ \.\.\.previous, dashboard: dash \}/);
+  assert.match(ui.slice(optional), /finally\s*\{[^\n]*setRefreshing\(false\)/);
   assert.match(ui, /fetchJson<BoletimData>\("\/api\/aluno\/boletim"/);
   assert.match(ui, /fetchJson<CatalogoData>\("\/api\/aluno\/documentos\/catalogo"/);
   assert.match(ui, /fetchJson<RaaData>\("\/api\/aluno\/home\/raa-status"/);
+  assert.match(ui, /fetchJson<StudentRematricula & \{ ok: boolean \}>\("\/api\/aluno\/rematricula\/status"/);
   assert.match(ui, /controller\.signal\.aborted/);
   assert.doesNotMatch(ui, /const boletim = await fetchJson/);
 });

@@ -25,7 +25,7 @@ const excludedFragments = [
   "/FiscalOperationsClient", "/FiscalLedger",
 ];
 const darkPanelFiles = new Set([
-  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace.tsx",
   "apps/web/src/app/escola/[id]/(portal)/professores/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx",
   "apps/web/src/components/secretaria/QuickViewTimeline.tsx",
@@ -44,7 +44,7 @@ const sidebarExempt = new Map([
   ["apps/web/src/components/layout/shared/SidebarContainer.tsx", new Set(["bg-slate-900", "border-slate-800"])],
 ]);
 const whatsappPaths = new Set([
-  "apps/web/src/app/secretaria/(portal-secretaria)/fechamento-academico/cockpit/page.tsx",
+  "apps/web/src/components/academico/AcademicClosingReadinessWorkspace.tsx",
   "apps/web/src/components/secretaria/AdmissaoConversionSheet.tsx",
   "apps/web/src/components/secretaria/AdmissoesInboxClient.tsx",
 ]);

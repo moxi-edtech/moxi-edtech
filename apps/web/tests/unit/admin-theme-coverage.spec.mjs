@@ -8,7 +8,7 @@ const themedSurfaces = [
   "financeiro/RegistoPagamentoModal.tsx",
   "financeiro/GerarMensalidadesModal.tsx",
   "financeiro/PagamentosListClient.tsx",
-  "financeiro/TabelasMensalidadeClient.tsx",
+  "financeiro/PropinasPrecosClient.tsx",
   "financeiro/FilaValidacaoPagamentos.tsx",
   "layout/escola-admin/EscolaAdminDashboardContent.tsx",
   "layout/escola-admin/QuickActionsSection.tsx",
@@ -42,7 +42,6 @@ test("administrative surfaces use theme-aware neutral backgrounds and text", () 
 test("administrative payments and destructive dialogs remain usable on small viewports", () => {
   for (const path of [
     "financeiro/GerarMensalidadesModal.tsx",
-    "financeiro/TabelasMensalidadeClient.tsx",
     "super-admin/ConfirmActionModal.tsx",
     "super-admin/SchoolBillingModal.tsx",
   ]) {
@@ -51,7 +50,8 @@ test("administrative payments and destructive dialogs remain usable on small vie
     assert.match(component, /overflow-y-auto/, path);
   }
   for (const path of ["super-admin/ConfirmActionModal.tsx", "super-admin/SchoolBillingModal.tsx"]) {
-    assert.match(load(path), /aria-modal="true"/, path);
+    assert.match(load(path), /aria-modal=\{workspace \? undefined : true\}/, path);
+    assert.match(load(path), /role=\{workspace \? "region" : "dialog"\}/, path);
   }
 });
 

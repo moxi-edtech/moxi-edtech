@@ -7,7 +7,8 @@ export type PendenciaFechamento = {
     | "FREQUENCIAS_PENDENTES"
     | "PAUTA_NAO_EMITIDA"
     | "MATRICULA_INCONSISTENTE"
-    | "SNAPSHOT_LEGAL_CONFLITO";
+    | "SNAPSHOT_LEGAL_CONFLITO"
+    | "PRAZO_ACADEMICO_ABERTO";
   severidade: SeveridadeValidacao;
   turma_id?: string;
   matricula_id?: string;

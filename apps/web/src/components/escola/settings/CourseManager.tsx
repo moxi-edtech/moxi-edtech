@@ -12,6 +12,8 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 type ManagerTab = "turmas" | "disciplinas" | "avaliacao";
+type CourseModelType = "trimestral" | "estagio" | "pap";
+const courseModelLabels: Record<CourseModelType, string> = { trimestral: "Trimestral", estagio: "Estágio", pap: "PAP" };
 
 type ModeloAvaliacao = {
   id: string;
@@ -23,6 +25,7 @@ type CourseAvaliacao = {
   global_default: ModeloAvaliacao | null;
   course_default: ModeloAvaliacao | null;
   modelos: ModeloAvaliacao[];
+  defaults_by_type?: Partial<Record<CourseModelType, { global_default: ModeloAvaliacao | null; course_default: ModeloAvaliacao | null; modelos: ModeloAvaliacao[] }>>;
 };
 
 type CourseManagerProps = {
@@ -34,7 +37,7 @@ type CourseManagerProps = {
   curriculoAnoLetivo: { id: string; ano: number } | null;
   loadingAvaliacao: boolean;
   courseAvaliacao: CourseAvaliacao | null;
-  onUpdateAvaliacao: (payload: { override: boolean; modeloId?: string | null }) => void;
+  onUpdateAvaliacao: (payload: { override: boolean; modeloId?: string | null; tipo?: CourseModelType }) => void;
   onTabChange: (tab: ManagerTab) => void;
   onGenerateTurmas: (cursoId: string) => void;
   generatingTurmas?: boolean;
@@ -75,15 +78,17 @@ export default function CourseManager({
   onResolvePendencias,
   onBack,
 }: CourseManagerProps) {
+  const [tipo, setTipo] = useState<CourseModelType>('trimestral');
   const [overrideCurso, setOverrideCurso] = useState(false);
   const [modeloSelecionado, setModeloSelecionado] = useState<string>("");
 
+  const typedAvaliacao = courseAvaliacao?.defaults_by_type?.[tipo] ?? (tipo === 'trimestral' ? courseAvaliacao : null);
   useEffect(() => {
-    const courseDefault = courseAvaliacao?.course_default ?? null;
-    const fallback = courseAvaliacao?.global_default ?? null;
+    const courseDefault = typedAvaliacao?.course_default ?? null;
+    const fallback = typedAvaliacao?.global_default ?? null;
     setOverrideCurso(Boolean(courseDefault));
     setModeloSelecionado(courseDefault?.id ?? fallback?.id ?? "");
-  }, [courseAvaliacao]);
+  }, [typedAvaliacao]);
   const pendenciasCount = details
     ? details.disciplinas.filter((disc) => disc.status_completude !== "completo").length
     : 0;
@@ -212,6 +217,10 @@ export default function CourseManager({
                       </div>
                     ) : (
                       <div className="space-y-4">
+                        {courseAvaliacao?.defaults_by_type && <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de avaliação">
+                          {(['trimestral','estagio','pap'] as const).map(item => <button key={item} type="button" aria-pressed={tipo === item}
+                            onClick={() => setTipo(item)} className={cx("min-h-10 rounded-xl border px-3 py-2 text-sm font-medium", tipo === item ? "border-klasse-gold bg-klasse-gold/10" : "border-border bg-card")}>{courseModelLabels[item]}</button>)}
+                        </div>}
                         <label className="flex items-center gap-3 p-4 rounded-xl border border-border cursor-pointer hover:bg-muted transition-colors">
                           <input
                             type="checkbox"
@@ -234,7 +243,7 @@ export default function CourseManager({
                             className="w-full rounded-xl border border-border px-4 py-3 text-sm focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold outline-none appearance-none bg-card shadow-sm"
                           >
                             <option value="">Selecione um modelo</option>
-                            {(courseAvaliacao?.modelos ?? []).map((modelo) => (
+                            {(typedAvaliacao?.modelos ?? []).map((modelo) => (
                               <option key={modelo.id} value={modelo.id}>
                                 {modelo.nome}
                               </option>
@@ -258,11 +267,12 @@ export default function CourseManager({
                     <Button
                       onClick={() =>
                         onUpdateAvaliacao({
+                          tipo,
                           override: overrideCurso,
                           modeloId: overrideCurso ? modeloSelecionado : null,
                         })
                       }
-                      disabled={overrideCurso && !modeloSelecionado}
+                      disabled={loadingAvaliacao || !typedAvaliacao || (overrideCurso && !modeloSelecionado)}
                       tone="slate"
                       className="rounded-full px-8"
                     >

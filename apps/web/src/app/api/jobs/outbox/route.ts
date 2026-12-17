@@ -1,3 +1,5 @@
+import { deliverStudentAccessInvitation } from "@/lib/student-integrity/deliver-access-invitation";
+import { prepareStudentAccess } from "@/lib/student-integrity/provision-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createActivationToken } from "@/lib/activationLink";
@@ -13,7 +15,10 @@ import {
 } from "@/lib/server/whatsappUtility";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
-import { sendMail } from "@/lib/mailer";
+import { sendMail, buildLifecycleReminderEmail } from "@/lib/mailer";
+import { billingEmailCopy } from "@/lib/billing/subscription-email";
+import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
+import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
 
 export const dynamic = "force-dynamic";
@@ -607,6 +612,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const payload = (event.payload || {}) as Record<string, any>;
   const alunoId = payload.aluno_id as string | undefined;
   const canal = (payload.canal || "whatsapp") as string;
+  if (canal !== "whatsapp" && canal !== "email") throw new Error("STUDENT_ACCESS_CHANNEL_INVALID");
   const actorUserId = payload.actor_user_id as string | undefined;
   const idempotencyKey = event.idempotency_key || payload.idempotency_key;
 
@@ -617,7 +623,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const { data: aluno, error: alunoErr } = await admin
     .from("alunos")
     .select(
-      "id, nome, email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
+      "id, nome, email, encarregado_email, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
     )
     .eq("id", alunoId)
     .maybeSingle();
@@ -632,28 +638,38 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .eq("id", escolaId)
     .maybeSingle();
   const escolaNome = escola?.nome ?? "Escola";
-  let loginDisplay = "";
-  const existingProfileId = aluno.profile_id || aluno.usuario_auth_id || null;
-  if (existingProfileId) {
-    const { data: existingProfile } = await admin
-      .from("profiles")
-      .select("numero_processo_login")
-      .eq("user_id", existingProfileId)
-      .maybeSingle();
-    loginDisplay = String(existingProfile?.numero_processo_login || "").trim();
-  }
-  if (!loginDisplay) {
-    const numeroProcessoRaw = aluno.numero_processo ? String(aluno.numero_processo).trim() : "";
-    const { data: loginLabel, error: loginError } = await (admin as any).rpc("build_numero_login", {
-      p_escola_id: escolaId,
-      p_numero_processo: numeroProcessoRaw,
+  if (escolaId !== event.escola_id) throw new Error("STUDENT_ACCESS_EVENT_SCOPE_MISMATCH");
+  if (payload.delivery_contract === 2) {
+    const notificationId = payload.notification_id;
+    if (typeof notificationId !== "string" || event.idempotency_key !== `student-access-delivery:${notificationId}`)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    const { data: notification, error: lookupError } = await admin.from("outbox_notificacoes")
+      .select("id,status,payload,created_at")
+      .eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).maybeSingle();
+    if (lookupError || !notification || (notification.payload as any)?.delivery_contract !== 2)
+      throw new Error("STUDENT_ACCESS_NOTIFICATION_SCOPE_INVALID");
+    await deliverStudentAccessInvitation({
+      notificationId,notificationStatus:notification.status,createdAt:notification.created_at,
+      escolaId,escolaNome,canal,aluno,baseUrl:process.env.NEXT_PUBLIC_APP_URL || "https://app.klasse.ao",now:Date.now()
+    },{
+      prepare:()=>prepareStudentAccess(admin,escolaId,aluno.id),
+      createToken:createActivationToken,
+      sendEmail:sendMail,
+      normalizePhone:normalizeWhatsappChatId,
+      sendWhatsapp:async(chatId,text,id)=>{
+        const provider=await getConnectedWahaProvider(admin,escolaId);
+        return sendWahaText(provider.session_name,chatId,text,id);
+      },
+      persist:async({providerId,sentAt,payload,destination})=>{
+        const {data:updated,error:persistError}=await admin.from("outbox_notificacoes").update({
+          status:"sent",mensagem_id:providerId,sent_at:sentAt,processed_at:sentAt,error_message:null,payload,destino:destination
+        }).eq("id",notificationId).eq("escola_id",escolaId).eq("aluno_id",aluno.id).eq("canal",canal).eq("status","pending").select("id").maybeSingle();
+        if(persistError||!updated) throw new Error("STUDENT_ACCESS_NOTIFICATION_PERSIST_FAILED");
+      }
     });
-    if (loginError || !loginLabel) {
-      throw new Error(loginError?.message || "failed to generate student login");
-    }
-    loginDisplay = String(loginLabel).trim();
+    return;
   }
-  const login = `${loginDisplay}@klasse.ao`.toLowerCase();
+  const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
   const telefone = aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone || null;
   const token = createActivationToken({
     escola_id: escolaId,
@@ -673,86 +689,34 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   if (escolaSlug) activationQuery.set("escola", escolaSlug);
   const activationLink = `${baseUrl}/ativar-acesso?${activationQuery.toString()}`;
 
-  let userId = aluno.usuario_auth_id || aluno.profile_id || null;
-  if (!userId) {
-    const senha = Math.random().toString(36).slice(-12) + "A1!";
-    const createRes = await admin.auth.admin.createUser({
-      email: login,
-      password: senha,
-      email_confirm: true,
-      user_metadata: {
-        nome: aluno.nome,
-        role: "aluno",
-        escola_id: escolaId,
-        aluno_id: aluno.id,
-        primeiro_acesso: true,
-        must_change_password: true,
-      },
-      app_metadata: { role: "aluno", escola_id: escolaId },
-    });
-
-    if (createRes.error) {
-      if (createRes.error.message?.toLowerCase().includes("registered")) {
-        const { data: listUsers } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-        const existing = listUsers?.users?.find((u) => u.email === login);
-        userId = existing?.id ?? null;
-      } else {
-        throw createRes.error;
-      }
-    } else {
-      userId = createRes.data.user?.id ?? null;
-    }
-
-    if (!userId) throw new Error("failed to provision user");
-  }
-
-  await admin.from("profiles").upsert(
-    {
-      user_id: userId,
-      email: login,
-      nome: aluno.nome,
-      role: "aluno" as any,
-      escola_id: escolaId,
-      current_escola_id: escolaId,
-      numero_processo_login: loginDisplay || null,
-      email_auth: login,
-    },
-    { onConflict: "user_id" }
-  );
-
-  await admin
-    .from("escola_users")
-    .upsert({ escola_id: escolaId, user_id: userId, papel: "aluno" } as any, {
-      onConflict: "escola_id,user_id",
-    });
-
-  await admin
-    .from("alunos")
-    .update({ profile_id: userId, usuario_auth_id: userId })
-    .eq("id", aluno.id)
-    .eq("escola_id", escolaId);
-
-  const { data: outboxRows } = await admin
+  const { data: outboxRows,error: notificationError } = await admin
     .from("outbox_notificacoes")
-    .select("id, request_id")
+    .select("id, request_id,payload")
     .eq("aluno_id", aluno.id)
     .eq("escola_id", escolaId)
+    .eq("canal", canal)
     .eq("status", "pending")
     .order("created_at", { ascending: false })
     .limit(5);
 
+  if(notificationError)throw notificationError;
   const mensagem = `📚 KLASSE - ${escolaNome}\nAcesso liberado para ${aluno.nome}\nLogin: ${loginDisplay}\nCódigo: ${aluno.codigo_ativacao || ""}\nAtive em: ${activationLink}`;
 
   for (const row of outboxRows || []) {
-    await admin
+    if ((row.payload as any)?.delivery_contract === 2) continue;
+    const {error: updateError} = await admin
       .from("outbox_notificacoes")
       .update({
-        canal,
-        destino: telefone,
+        destino: canal === "whatsapp" ? telefone : aluno.email || aluno.encarregado_email || null,
         mensagem,
         payload: { login: loginDisplay, codigo: aluno.codigo_ativacao, aluno_nome: aluno.nome, canal },
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("escola_id", escolaId)
+      .eq("aluno_id", aluno.id)
+      .eq("canal", canal)
+      .eq("status", "pending");
+    if (updateError) throw updateError;
   }
 
   await admin.from("audit_logs").insert({
@@ -804,6 +768,69 @@ async function sendExpedienteSummary(admin: NonNullable<ReturnType<typeof getAdm
   if(!result.ok)throw new Error("expediente email delivery failed");
 }
 
+// Registration owns a durable DB reservation. A timed-out GoTrue request is
+// recovered using server-owned metadata, never by searching for a matching email.
+async function provisionRegisteredStudent(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const getContext = async () => {
+    const {data,error}=await (admin as any).rpc("student_integrity_auth_context",{p_event_id:event.id});
+    if(error||!data||data.escola_id!==event.escola_id||data.aluno_id!==event.payload?.aluno_id) throw new Error("AUTH_REQUEST_CONTEXT_INVALID");
+    return data as {email:string;aluno_id:string;escola_id:string;nome:string;user_id:string|null;bound:boolean};
+  };
+  let context=await getContext();
+  if(!context.user_id){
+    const creation=await admin.auth.admin.createUser({
+      email:context.email,email_confirm:true,
+      user_metadata:{nome:context.nome},
+      app_metadata:{student_integrity_event_id:event.id,student_integrity_aluno_id:context.aluno_id},
+    });
+    // Even a success response is insufficient without DB-side marker verification.
+    context=await getContext();
+    if(!context.user_id) throw new Error(creation.error?"AUTH_CREATE_PENDING_OR_CONFLICT":"AUTH_MARKER_NOT_VISIBLE");
+  }
+  const {data,error}=await (admin as any).rpc("student_integrity_auth_bind",{p_event_id:event.id,p_user_id:context.user_id});
+  if(error||data?.ok!==true)throw new Error("AUTH_BIND_FAILED");
+  const {error:metadataError}=await admin.auth.admin.updateUserById(context.user_id,{
+    app_metadata:{student_integrity_event_id:event.id,student_integrity_aluno_id:context.aluno_id,role:"aluno",escola_id:context.escola_id},
+  });
+  if(metadataError)throw new Error("AUTH_METADATA_SYNC_FAILED");
+}
+
+async function sendManualTuitionConfirmation(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const id=event.payload?.pagamento_id, student=event.payload?.aluno_id;
+  if(typeof id!=="string"||typeof student!=="string")throw new Error("MANUAL_PAYMENT_CONTEXT_INVALID");
+  const {data:payment,error}=await admin.from("pagamentos").select("id,aluno_id,mensalidade_id,status,meta,evidence_url")
+    .eq("escola_id",event.escola_id).eq("id",id).eq("aluno_id",student).maybeSingle();
+  if(error)throw new Error("MANUAL_PAYMENT_QUERY_FAILED");
+  if(!payment||!payment.mensalidade_id||!payment.evidence_url||payment.status!=="settled"||payment.meta?.validacao?.aprovado!==true)return;
+  const lot=typeof payment.meta?.lote_id==="string"?payment.meta.lote_id:null;
+  if(lot){
+    const {data:items,error:lotError}=await admin.from("pagamentos").select("status")
+      .eq("escola_id",event.escola_id).eq("aluno_id",student).eq("meta->>lote_id",lot);
+    if(lotError)throw new Error("MANUAL_PAYMENT_BATCH_QUERY_FAILED");
+    if(!items?.length||items.some(item=>item.status!=="settled"))return;
+  }
+  const {data:aluno,error:studentError}=await admin.from("alunos").select("email,encarregado_email").eq("id",student).eq("escola_id",event.escola_id).maybeSingle();
+  if(studentError)throw new Error("MANUAL_PAYMENT_STUDENT_QUERY_FAILED");
+  const to=registeredPaymentEmail(aluno?.email,aluno?.encarregado_email);
+  if(!to)return;
+  const text="A escola confirmou o pagamento da propina no KLASSE. Consulte o estado e o recibo no Portal do Aluno: https://app.klasse.ao";
+  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:'<p>A escola confirmou o pagamento da propina no KLASSE.</p><p>Consulte o estado e o recibo no <a href="https://app.klasse.ao">Portal do Aluno</a>.</p>',idempotencyKey:event.idempotency_key??event.id});
+  if(!result.ok)throw new Error("MANUAL_PAYMENT_EMAIL_FAILED");
+}
+
+async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const context = await admin.rpc("saas_billing_email_context", { p_event: event.id });
+  if (context.error) throw new Error("SAAS_BILLING_EMAIL_CONTEXT_FAILED");
+  if (context.data?.skip === true) return;
+  const c=context.data;
+  if(!c || c.school_id!==event.escola_id || c.idempotency_key!==event.idempotency_key || typeof c.to!=="string") throw new Error("SAAS_BILLING_EMAIL_CONTEXT_INVALID");
+  const copy=billingEmailCopy(c.kind,c.data);
+  const link="https://app.klasse.ao/escola/"+encodeURIComponent(c.school_id)+"/admin/configuracoes/assinatura";
+  const mail=await buildLifecycleReminderEmail({subject:"KLASSE · "+copy.title,title:copy.title,previewText:copy.preview,centroNome:c.school_name,organizationLabel:"Escola",message:copy.message,actionUrl:link,actionLabel:"Consultar assinatura"});
+  const result=await sendMail({to:c.to,subject:mail.subject,html:mail.html,text:mail.text,idempotencyKey:c.idempotency_key});
+  if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -831,12 +858,15 @@ async function runOutboxWorker(req: Request) {
     const results = [] as Array<{ id: string; status: string; error?: string }>;
 
     for (const event of items) {
+      let phase: "handler" | "persist" = "handler";
       try {
         await handler(event);
+        phase = "persist";
         await markEvent(admin, event, "sent");
         results.push({ id: event.id, status: "sent" });
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = "OUTBOX_ERROR:" + phase + ":" + outboxErrorCode(err);
+        console.error("[outbox] processing failed", { eventId: event.id, phase, code: outboxErrorCode(err) });
         await markEvent(admin, event, "failed", message);
         results.push({ id: event.id, status: "failed", error: message });
       }
@@ -845,9 +875,15 @@ async function runOutboxWorker(req: Request) {
     return results;
   };
 
+  // Reuse the registered daily worker; never introduce a second billing-email scheduler.
+  const queuedBillingReminders=await admin.rpc("saas_billing_queue_reminders");
+  if(queuedBillingReminders.error)console.error("SAAS_BILLING_REMINDERS_QUEUE_FAILED",{code:queuedBillingReminders.error.code});
+  const billingEmailResults=await processTopic("saas_billing_email",event=>sendSaasBillingEmail(admin,event));
+
   const authResults = await processTopic("auth_provision_student", (event) =>
     provisionStudent(admin, event)
   );
+  const registrationAuthResults=await processTopic("auth_provision_student_registration",event=>provisionRegisteredStudent(admin,event));
 
   // Receipt-topic events are exclusively consumed by Supabase pg_cron.
 
@@ -855,14 +891,16 @@ async function runOutboxWorker(req: Request) {
   const communicationWhatsappResults = await processCommunicationOutbox(admin);
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
-  const results = [...authResults,...expedienteEmailResults];
+  const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
+  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
   return NextResponse.json({
-    ok: true,
+    ok: !queuedBillingReminders.error,
+    billingReminders: { queued: Number(queuedBillingReminders.data??0), ok: !queuedBillingReminders.error },
     processed: results.length + whatsappResults.length + communicationWhatsappResults.length,
     results,
     whatsapp: whatsappResults,
     communicationWhatsapp: communicationWhatsappResults,
-  });
+  }, { status: queuedBillingReminders.error ? 503 : 200 });
 }
 
 export async function GET(req: Request) {

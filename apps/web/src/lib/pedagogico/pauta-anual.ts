@@ -1,3 +1,7 @@
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
+import { Readable } from "node:stream"
+import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
+import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
@@ -59,16 +63,19 @@ export async function buildPautaAnualPayload({
   supabase,
   escolaId,
   turmaId,
+  loadSelections,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
+  loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
 }): Promise<PautaAnualPayload> {
   const { metadata, disciplinas, cursoId, classeId, matrizSample } = await buildPautaAnualBase({
     supabase,
     escolaId,
     turmaId,
   })
+  await assertLegacyDocumentContract(supabase, escolaId, turmaId)
   const modelo = await resolveModeloAvaliacao({
     supabase,
     escolaId,
@@ -109,6 +116,7 @@ export async function buildPautaAnualPayload({
     if (offset >= 9950) throw new Error("Turma excede o limite de emissão síncrona. Solicite emissão em lote.")
   }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
+  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
 
   const alunoInfo = new Map<
     string,
@@ -128,6 +136,7 @@ export async function buildPautaAnualPayload({
 
   const regime = await resolveRegimeAcademico(supabase, turmaId)
   if (regime.nivel_ensino === "eja" && regime.escala === "qualitativa") {
+    if ([...curricularSelections.values()].some(s=>s.revision)) throw new Error("Selecção curricular EJA ainda indisponível para emissão oficial.")
     const alunos: PautaAnualAlunoRow[] = []
     // Bounded concurrency: this is an official class document, not a dashboard.
     for (let offset = 0; offset < matriculaRows.length; offset += 5) {
@@ -183,6 +192,10 @@ export async function buildPautaAnualPayload({
     const mfds: Array<number | "-"> = []
 
     disciplinas.forEach((disciplina) => {
+      if (!documentSubjectEligible(curricularSelections,row.id,disciplina.id)) {
+        disciplinasNotas[disciplina.id]={mt1:"NF",mt2:"NF",mt3:"NF",mfd:"NF"}
+        return
+      }
       const key = `${row.id}:${disciplina.id}`
       const notas = boletimByAlunoDisc.get(key) ?? { t1: null, t2: null, t3: null }
       const mt1 = typeof notas.t1 === "number" ? Number(notas.t1.toFixed(2)) : "-"
@@ -219,11 +232,13 @@ export async function buildPautaAnualPayload({
 }
 
 export async function renderPautaAnualStream(payload: PautaAnualPayload) {
+  if (useNativeProcessor()) return Readable.from([await renderNativePauta("pauta-anual", payload)])
   const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
   return renderToStream(element)
 }
 
 export async function renderPautaAnualBuffer(payload: PautaAnualPayload) {
+  if (useNativeProcessor()) return renderNativePauta("pauta-anual", payload)
   const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
   return renderToBuffer(element)
 }
@@ -314,15 +329,16 @@ async function buildPautaAnualBase({
   let diretorNome: string | null = null
   if (turma.diretor_turma_id) {
     const { data: diretor } = await supabase
-      .from("escola_users")
-      .select("user_id")
+      .from("professores")
+      .select("profile_id")
       .eq("id", turma.diretor_turma_id)
+        .eq("escola_id", escolaId)
       .maybeSingle()
-    if (diretor?.user_id) {
+    if (diretor?.profile_id) {
       const { data: profile } = await supabase
         .from("profiles")
         .select("nome")
-        .eq("user_id", diretor.user_id)
+        .eq("user_id", diretor.profile_id)
         .maybeSingle()
       diretorNome = (profile as any)?.nome ?? null
     }

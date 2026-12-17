@@ -3,7 +3,7 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
-import { currentGradePeriod, gradePeriodState } from "@/lib/academico/grade-period-context";
+import { currentGradePeriod, gradePeriodState, effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { CanonicalPeriodReadError, verifyCanonicalPeriodsRead } from "@/lib/academico/verify-canonical-periods-read";
 
 const Params = z.object({
@@ -89,6 +89,7 @@ export async function GET(req: Request) {
       data_inicio: row.data_inicio,
       data_fim: row.data_fim,
       estado: gradePeriodState(row, now, context.timezone),
+      prazo_efectivo_em: effectiveGradeDeadline(row),
       calendar_verified: Boolean(row.source_template_id && row.source_item_id),
       disciplina_ativa: activePeriods === null || activePeriods.includes(row.numero),
     }));

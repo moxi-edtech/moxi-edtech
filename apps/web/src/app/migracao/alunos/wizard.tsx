@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState, useRef } from "react";
-import * as XLSX from "xlsx";
+import { readStudentImportFile } from "@/lib/migracao/student-import-table";
 import { useSearchParams } from 'next/navigation';
 import { createClient } from "@/lib/supabaseClient";
 import {
@@ -17,7 +17,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 // Componentes internos (Importe os seus originais aqui se necessário)
 import BackfillStep from "@/components/escola/importacao/wizard/steps/BackfillStep";
 import ConfigurationStep from "@/components/escola/importacao/wizard/steps/ConfigurationStep";
-import { ColumnMapper } from "~/components/migracao/ColumnMapper";
+import { ColumnMapper, suggestStudentMigrationMapping } from "~/components/migracao/ColumnMapper";
 import { ErrorList } from "~/components/migracao/ErrorList";
 import { PreviewTable } from "~/components/migracao/PreviewTable";
 import { UploadField } from "~/components/migracao/UploadField";
@@ -35,6 +35,7 @@ const KlasseColors = {
 };
 
 type ImportFinancePendencia = {
+  codigo?: "turma_nao_encontrada" | "turma_inativa" | "matricula_pendente" | "pricing_ausente";
   motivo: string;
   mensagem: string;
   aluno_id: string | null;
@@ -46,6 +47,8 @@ type ImportFinancePendencia = {
 
 type ImportBlockingItem = {
   id: string;
+  row_number?: number | null;
+  column_name?: string | null;
   mensagem: string;
   raw_value: string | null;
 };
@@ -53,6 +56,7 @@ type ImportBlockingItem = {
 type ImportBlockingSummary = {
   total?: number;
   itens?: ImportBlockingItem[];
+  relatorio_url?: string;
 };
 
 type ImportFinanceSummary = {
@@ -149,6 +153,7 @@ function AlunoMigrationWizardContent() {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
+  const [stagingRevision, setStagingRevision] = useState<string | null>(null);
   const [mapping, setMapping] = useState<MappedColumns>({});
   const [preview, setPreview] = useState<AlunoStagingRecord[]>([]);
   const [apiErrors, setApiErrors] = useState<string[]>([]);
@@ -166,7 +171,6 @@ function AlunoMigrationWizardContent() {
     details?: { current: number; max: number | null };
   }>(null);
   const [skipMatricula, setSkipMatricula] = useState(false);
-  const [startMonth, setStartMonth] = useState<number>(new Date().getMonth() + 1);
   const [modo, setModo] = useState<'migracao' | 'onboarding'>('migracao');
   const [dataInicioFinanceiro, setDataInicioFinanceiro] = useState<string | null>(null);
   
@@ -241,27 +245,11 @@ function AlunoMigrationWizardContent() {
   // --- HANDLERS (Upload, Validate, Import) ---
   // (Mantive a lógica original, focando na refatoração visual)
 
-  const extractHeaders = async () => {
-    if (!file) return;
-    try {
-      const isXlsx = file.name.toLowerCase().endsWith(".xlsx") || file.type.includes("sheet");
-      if (isXlsx) {
-        const buffer = await file.arrayBuffer();
-        const wb = XLSX.read(buffer, { type: "array" });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }) as any[][];
-        setHeaders(rows[0]?.map(String).filter(Boolean) || []);
-      } else {
-        const text = await file.text();
-        const delimiter = text.split('\n')[0].includes(';') ? ';' : ',';
-        setHeaders(text.split('\n')[0].split(delimiter).map(h => h.trim()));
-      }
-    } catch (e) { console.error(e); }
-  };
-
   const resetWizard = () => {
     setStep(1);
     setFile(null);
     setHeaders([]);
+    setStagingRevision(null);
     setMapping({});
     setPreview([]);
     setApiErrors([]);
@@ -279,7 +267,6 @@ function AlunoMigrationWizardContent() {
     setProgressDone(0);
     setLoading(false);
     setSkipMatricula(false);
-    setStartMonth(new Date().getMonth() + 1);
     setDataInicioFinanceiro(null);
     setAnoLetivo(new Date().getFullYear());
     deepApplied.current = false;
@@ -296,6 +283,8 @@ function AlunoMigrationWizardContent() {
     if (!file || !escolaId) return setApiErrors(["Selecione um arquivo e verifique sua conexão."]);
     setLoading(true); setApiErrors([]);
     try {
+      const table = await readStudentImportFile(file, file.name);
+      if (!table.headers.length || !table.rows.length) throw new Error("Nenhuma linha encontrada no ficheiro.");
       const formData = new FormData();
       formData.append("file", file);
       formData.append("escolaId", escolaId);
@@ -306,8 +295,9 @@ function AlunoMigrationWizardContent() {
       if (!res.ok) throw new Error(data.error);
       
       setImportId(data.importId);
+      setHeaders(table.headers);
+      setMapping(suggestStudentMigrationMapping(table.headers));
       setStep(2);
-      await extractHeaders();
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
 
@@ -323,6 +313,7 @@ function AlunoMigrationWizardContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setPreview(data.preview);
+      setStagingRevision(data.stagingRevision ?? null);
       setStep(3);
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
@@ -334,7 +325,7 @@ function AlunoMigrationWizardContent() {
       const res = await fetch("/api/migracao/alunos/importar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ importId, escolaId, skipMatricula, startMonth, modo, dataInicioFinanceiro }),
+        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro, stagingRevision }),
       });
       const data = await res.json();
       const result = data.result || data;
@@ -368,6 +359,7 @@ function AlunoMigrationWizardContent() {
         data?.bloqueios_importacao
           ? {
               total: data.bloqueios_importacao.total ?? 0,
+              relatorio_url: data.bloqueios_importacao.relatorio_url,
               itens: Array.isArray(data.bloqueios_importacao.itens)
                 ? data.bloqueios_importacao.itens
                 : [],
@@ -511,20 +503,20 @@ function AlunoMigrationWizardContent() {
       
       case 4: // Estrutura (Backfill)
          return (
-            <WizardShell title="Estrutura Acadêmica" subtitle="O sistema irá criar as turmas e cursos necessários automaticamente." icon={School}>
-               <BackfillStep importId={importId!} escolaId={escolaId!} onBack={() => setStep(3)} onNext={() => setStep(5)} />
+            <WizardShell title="Estrutura Acadêmica" subtitle="Confirme a estrutura académica antes das matrículas." icon={School}>
+               <BackfillStep importId={importId!} escolaId={escolaId!} stagingRevision={stagingRevision} onBack={() => setStep(3)} onNext={(registrationOnly) => { if (registrationOnly) setSkipMatricula(true); setStep(5); }} />
             </WizardShell>
          );
 
       case 5: // Importação (Config final)
          return (
-            <WizardShell title="Configuração Final" subtitle="Defina os parâmetros financeiros e de matrícula antes de processar." icon={Settings}>
+            <WizardShell title="Configuração Final" subtitle="Confirme o cadastro e a matrícula. Pagamentos e bolsas são tratados separadamente." icon={Settings}>
                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
                   <div className="col-span-1 md:col-span-2 bg-emerald-50 border border-emerald-100 rounded-xl p-5 flex items-start gap-4">
                      <CheckCircle className="w-6 h-6 text-emerald-600 mt-1" />
                      <div>
                         <h4 className="font-bold text-emerald-900">Tudo pronto para importar</h4>
-                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados e a estrutura acadêmica preparada. Esta ação irá criar os perfis dos alunos no banco de dados.</p>
+                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados. Seleccione se deseja cadastrar ou também matricular os alunos.</p>
                      </div>
                   </div>
 
@@ -555,16 +547,13 @@ function AlunoMigrationWizardContent() {
                   <div className="space-y-4">
                      <div className="p-4 border border-slate-200 rounded-xl">
                         <span className="block text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                           <LayoutDashboard className="w-4 h-4 text-slate-400" /> Financeiro Inicial
+                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Início da gestão financeira
                         </span>
                         <div className="grid grid-cols-2 gap-4">
                            <label className="block">
-                              <span className="text-xs text-slate-500">Mês de Início</span>
-                              <input type="number" min="1" max="12" value={startMonth} onChange={(e) => setStartMonth(Number(e.target.value))} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
-                           </label>
-                           <label className="block">
-                              <span className="text-xs text-slate-500">Data Base</span>
-                              <input type="date" value={dataInicioFinanceiro || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value)} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
+                              <span className="text-xs text-muted-foreground">Mês de entrada no KLASSE</span>
+                              <input type="month" value={dataInicioFinanceiro?.slice(0,7) || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value ? `${e.target.value}-01` : null)} disabled={skipMatricula || modo === 'onboarding'} className="w-full mt-1 border-border bg-background text-foreground rounded-xl text-sm" />
+                              <p className="mt-2 text-xs text-muted-foreground">Os meses anteriores serão registos legados, sem cobrança automática.</p>
                            </label>
                         </div>
                      </div>
@@ -574,7 +563,7 @@ function AlunoMigrationWizardContent() {
                <div className="flex justify-end pt-8 mt-6 border-t border-slate-100">
                   <button
                      onClick={handleImport}
-                     disabled={loading}
+                     disabled={loading || (!skipMatricula && modo === 'migracao' && !dataInicioFinanceiro)}
                      className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-4 rounded-xl font-bold text-white transition-all shadow-lg hover:scale-[1.02] ${KlasseColors.primary} ${KlasseColors.primaryHover}`}
                   >
                      {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
@@ -604,20 +593,25 @@ function AlunoMigrationWizardContent() {
                            <div className="space-y-1">
                               <p className="text-sm font-bold text-slate-900">Bloqueios de importação</p>
                               <p className="text-sm text-slate-700">
-                                 Há {importBlockingSummary.total} linha(s) bloqueadas por critérios obrigatórios do TURMA_CODIGO.
+                                 Há {importBlockingSummary.total} linha(s) por corrigir. Os registos elegíveis foram processados.
                               </p>
                               {importBlockingSummary.itens && importBlockingSummary.itens.length > 0 && (
                                  <ul className="text-xs text-slate-600 list-disc pl-4">
                                     {importBlockingSummary.itens.slice(0, 8).map((item, index) => (
                                        <li key={`${item.id}-${index}`}>
-                                          {item.mensagem}
+                                          {item.row_number ? `Linha ${item.row_number}: ` : ''}{item.column_name ? `${item.column_name} — ` : ''}{item.mensagem}
                                        </li>
                                     ))}
                                  </ul>
                               )}
-                              {importBlockingSummary.itens && importBlockingSummary.itens.length > 8 && (
+                              {importBlockingSummary.relatorio_url && (
+                                  <a href={importBlockingSummary.relatorio_url} className="inline-flex items-center gap-2 text-sm font-medium text-klasse-green underline underline-offset-4">
+                                     <Download className="w-4 h-4" /> Exportar linhas rejeitadas
+                                  </a>
+                               )}
+                               {importBlockingSummary.itens && importBlockingSummary.itens.length > 8 && (
                                  <p className="text-xs text-slate-500">
-                                    + {importBlockingSummary.itens.length - 8} bloqueios no relatório completo.
+                                    + {Math.max(0, (importBlockingSummary.total ?? 0) - 8)} bloqueios no relatório completo.
                                  </p>
                               )}
                            </div>
@@ -670,7 +664,7 @@ function AlunoMigrationWizardContent() {
                            </span>
                         </div>
                         <p className="text-xs text-slate-600 mb-4">
-                           Os alunos foram importados, mas precisam de ajustes do admin financeiro antes de cobrar.
+                           Resultado no momento da importação. Confirme cada caso na turma, matrícula ou regra financeira correspondente; não repita a importação para corrigir estes registos.
                         </p>
                         <div className="divide-y divide-slate-100">
                            {importFinanceSummary.pendencias_financeiras.itens.slice(0, 10).map((item, index) => (
@@ -684,6 +678,7 @@ function AlunoMigrationWizardContent() {
                                     )}
                                  </div>
                                  <p className="text-xs text-slate-600">{item.motivo}. {item.mensagem}</p>
+                                 <p className="mt-1 text-xs text-muted-foreground">{item.codigo==="pricing_ausente"?"Financeiro · confirmar o preço efectivo da oferta":item.codigo==="turma_nao_encontrada"||item.codigo==="turma_inativa"?"Gestão de turmas · confirmar estrutura e validação":item.codigo==="matricula_pendente"?"Secretaria · verificar matrícula existente":"Confirme o estado actual no módulo responsável."}</p>
                               </div>
                            ))}
                         </div>

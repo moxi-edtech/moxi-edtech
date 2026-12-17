@@ -29,6 +29,35 @@ on:
       - "supabase/ops/tests/bootstrap_academic_carryovers_minimal.sql"
       - "supabase/ops/tests/regression_academic_carryovers_lifecycle.sql"
       - "docs/CONTRATO_ESTADOS_MATRICULA_REMATRICULA.md"
+      - "supabase/migration_candidates/raa_exam_target_isolation_v1.sql"
+      - "supabase/migration_candidates/raa_documentary_evidence_boundary_v1.sql"
+      - "supabase/ops/tests/raa_exam_target_isolation_v1.sql"
+      - "supabase/ops/tests/raa_documentary_evidence_boundary_v1.sql"
+      - "apps/web/src/lib/academico/raa-documentary-archive.ts"
+      - "apps/web/src/lib/rematricula/raa-documentary-*.ts"
+      - "apps/web/tests/unit/raa-documentary-archive.spec.ts"
+      - "supabase/migration_candidates/raa_technical_regime_v1.sql"
+      - "supabase/migration_candidates/raa_technical_catalog_semantics_v1.sql"
+      - "supabase/ops/tests/raa_technical_regime_v1.sql"
+      - "supabase/migration_candidates/raa_professional_assessment_v1.sql"
+      - "supabase/ops/tests/raa_professional_assessment_v1.sql"
+      - "supabase/migration_candidates/raa_assessment_model_defaults_v1.sql"
+      - "supabase/migration_candidates/raa_assessment_model_default_readers_v1.sql"
+      - "supabase/ops/tests/raa_assessment_model_defaults_v1.sql"
+      - "supabase/migration_candidates/raa_offering_model_inheritance_v1.sql"
+      - "supabase/ops/tests/raa_offering_model_inheritance_v1.sql"
+      - "supabase/migration_candidates/raa_professional_model_execution_v1.sql"
+      - "supabase/ops/tests/raa_professional_model_execution_v1.sql"
+      - "apps/web/tests/unit/raa-assessment-model-defaults.spec.ts"
+      - "apps/web/src/lib/academico/avaliacao-utils.ts"
+      - "apps/web/src/components/escola/settings/CourseManager.tsx"
+      - "apps/web/src/components/escola/settings/StructureMarketplace.tsx"
+      - "apps/web/src/app/api/escolas/**/avaliacao/route.ts"
+      - "apps/web/src/app/api/escolas/**/modelos-avaliacao/route.ts"
+      - "apps/web/src/app/api/escola/**/avaliacao-frequencia/route.ts"
+      - "apps/web/src/lib/academico/curriculum-presets.ts"
+      - "supabase/migration_candidates/raa_documentary_ratification_publication_v1.sql"
+      - "supabase/ops/tests/raa_documentary_ratification_publication_v1.sql"
       - ".github/workflows/gracefulness-academic-carryovers.yml"
 
 permissions:
@@ -53,6 +82,11 @@ jobs:
         run: |
           cd apps/web
           node --test --import tsx             tests/unit/dependencias-transicao.spec.ts             tests/unit/rematricula-result.spec.ts
+      - name: Documentary archive and certificate regression
+        run: |
+          cd apps/web
+          node --test --import tsx tests/unit/raa-documentary-archive.spec.ts tests/unit/raa-assessment-model-defaults.spec.ts
+          node --test tests/unit/documentos-historicos-transversal.spec.mjs
       - name: Typecheck
         # The full Next.js 15 monorepo type graph exceeds Node's default
         # ~2 GiB heap on the GitHub runner. This is still the complete tsc
@@ -115,3 +149,32 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_academic_carryovers_lifecycle.sql
+
+  external-candidate:
+    name: External carryover candidate — ${{ matrix.fixture }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1, raa_professional_assessment_v1, raa_assessment_model_defaults_v1, raa_offering_model_inheritance_v1, raa_professional_model_execution_v1]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate isolated candidate
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          FIXTURE: ${{ matrix.fixture }}
+        run: psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/$FIXTURE.sql"

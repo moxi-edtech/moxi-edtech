@@ -1,9 +1,12 @@
 // apps/web/next.config.ts
 import path from 'path';
+import { existsSync } from 'node:fs';
 import { withSentryConfig } from "@sentry/nextjs";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
-const LUCIDE_SOURCEMAP_STRIPPER = path.join(__dirname, "loaders", "strip-lucide-sourcemap.js");
+const appRoot = path.resolve(process.cwd(), "apps/web");
+const configDir = typeof __dirname === "string" ? __dirname : existsSync(path.join(appRoot, "next.config.ts")) ? appRoot : process.cwd();
+const LUCIDE_SOURCEMAP_STRIPPER = path.join(configDir, "loaders", "strip-lucide-sourcemap.cjs");
 const IS_VERCEL = process.env.VERCEL === "1";
 
 const REQUIRED_PUBLIC_ENV = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"];
@@ -57,14 +60,11 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // Compatibility for already distributed links; no legacy UI remains.
+      { source: "/mudar-senha", destination: "/reset-password", permanent: false },
       {
         source: "/escola/:id/admin",
-        destination: "/escola/:id/operacoes/dashboard",
-        permanent: false,
-      },
-      {
-        source: "/escola/:id/admin/dashboard",
-        destination: "/escola/:id/operacoes/dashboard",
+        destination: "/escola/:id/admin/dashboard",
         permanent: false,
       },
       {
@@ -72,13 +72,13 @@ const nextConfig = {
         destination: "/escola/:id/operacoes/academico/:path*",
         permanent: false,
       },
+      { source: "/escola/:id/admin/relatorios", destination: "/escola/:id/operacoes/relatorios", permanent: false },
       ...[
         "alunos",
         "professores",
         "turmas",
         "avisos",
         "comunicacao",
-        "relatorios",
         "documentos-oficiais",
         "configuracoes",
       ].map((segment) => ({
@@ -90,6 +90,30 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        source: "/reset-password",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: "/api/auth/password-rotation",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: '/onboarding/acompanhar/:token',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
       {
         source: '/.well-known/apple-app-site-association',
         headers: [
@@ -112,7 +136,11 @@ const nextConfig = {
   },
   
   // Suas configurações existentes
-  outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingRoot: path.join(configDir, "../.."),
+  outputFileTracingIncludes: {
+    "/api/escola/*/provas": ["./public/insignia_med.png"],
+    "/api/escola/*/provas/print": ["./public/insignia_med.png"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },

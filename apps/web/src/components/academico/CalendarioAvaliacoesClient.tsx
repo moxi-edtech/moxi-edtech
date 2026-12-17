@@ -1,15 +1,17 @@
 "use client";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, History, List, Pencil, Plus, RefreshCw, X, AlertTriangle, Search } from "lucide-react";
+import { CalendarCheck, CalendarDays, Printer, Check, ChevronLeft, ChevronRight, History, List, Pencil, Plus, RefreshCw, X, AlertTriangle } from "lucide-react";
+import AssessmentRealizationAction from "./AssessmentRealizationAction";
+import {realizationState,realizationLabels,type AssessmentRealizationRecord} from "@/lib/academico/assessment-realization";
 import { assessmentPlanOverlaps, type AssessmentScheduleSlot } from "@/lib/academico/assessment-plan-overlaps";
 
 type Period = { id: string; numero: number; data_inicio: string; data_fim: string; offering_id: string | null };
-type Class = { id: string; nome: string; curso_id: string };
+type Class = { id: string; nome: string; curso_id: string; classe_num?: number | string | null };
 type Subject = { id: string; turma_id: string; nome: string };
-type Entry = { id: string; turma_id: string; turma_disciplina_id: string; periodo_letivo_id: string; data: string; inicio: string; fim: string | null; descricao: string | null; tipo: string; estado: string };
+type Entry = AssessmentRealizationRecord & { id: string; turma_id: string; turma_disciplina_id: string; periodo_letivo_id: string; data: string; inicio: string; fim: string | null; descricao: string | null; tipo: string; estado: string };
 type ScheduledAssessment = { data: string; inicio: string; fim: string; descricao: string };
 const blankSchedule = (): ScheduledAssessment => ({ data: "", inicio: "", fim: "", descricao: "" });
 
@@ -27,9 +29,9 @@ const fmt = (v: string) => v ? v.slice(0, 10).split("-").reverse().join("/") : "
 const stepDay = (s:string,n:number) => { const d=new Date(s+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const startWeek = (s:string) => stepDay(s,-((new Date(s+"T12:00:00Z").getUTCDay()+6)%7));
 
-export default function CalendarioAvaliacoesClient() {
+export default function CalendarioAvaliacoesClient({escolaId,embedded=false,active=true,readOnly=false}:{escolaId?:string;embedded?:boolean;active?:boolean;readOnly?:boolean}={}) {
   const params = useParams<{ id: string }>();
-  const endpoint = "/api/escola/" + encodeURIComponent(params?.id ?? "") + "/calendario-avaliacoes";
+  const endpoint = "/api/escola/" + encodeURIComponent(escolaId ?? params?.id ?? "") + "/calendario-avaliacoes";
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -39,9 +41,7 @@ export default function CalendarioAvaliacoesClient() {
   const [classIds, setClassIds] = useState<string[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [schedule, setSchedule] = useState<Record<string, ScheduledAssessment>>({});
-  const [classSearch, setClassSearch] = useState("");
   const [sharedDate, setSharedDate] = useState("");
-  const [search, setSearch] = useState("");
   const [kind, setKind] = useState("Teste");
   const [date, setDate] = useState("");
   const [start, setStart] = useState("08:00");
@@ -55,6 +55,14 @@ export default function CalendarioAvaliacoesClient() {
   const [week,setWeek] = useState(() => startWeek(today()));
   const [classFilter,setClassFilter] = useState("");
   const [agendaSearch,setAgendaSearch] = useState("");
+  const [printOpen,setPrintOpen]=useState(false);
+  const [planningOpen,setPlanningOpen]=useState(!embedded&&!readOnly);
+  const [printScope,setPrintScope]=useState<"turma"|"classe"|"escola">("turma");
+  const [printClass,setPrintClass]=useState("");
+  const [printTurma,setPrintTurma]=useState("");
+  const [printDraft,setPrintDraft]=useState(false);
+  const printClasses=[...new Set((data?.turmas??[]).flatMap(t=>t.classe_num==null?[]:[String(t.classe_num)]))].sort((a,b)=>Number(a)-Number(b));
+  const printHref=endpoint+"?"+new URLSearchParams({modo:"imprimir",trimestre:String(num),escopo:printScope,...(printScope==="turma"?{turma:printTurma}:printScope==="classe"?{classe:printClass}:{}),...(printDraft?{conferencia:"1"}:{})}).toString();
 
   const reload = useCallback(async () => {
     const result = await fetch(endpoint, { cache: "no-store" });
@@ -72,27 +80,29 @@ export default function CalendarioAvaliacoesClient() {
       const p = body.periodos.find((v) => v.data_inicio <= today() && v.data_fim >= today())
         || body.periodos.find((v) => v.numero === 1) || body.periodos[0];
       if (p) { const d = today() >= p.data_inicio && today() <= p.data_fim ? today() : p.data_inicio; setNum(p.numero); setDate(d); setWeek(startWeek(d)); }
-      if (body.turmas[0]) setClassIds([body.turmas[0].id]);
+      if (body.turmas.length === 1) setClassIds([body.turmas[0].id]);
     }).catch((e) => { if (alive) setErr(e.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [reload]);
 
+  const wasActive=useRef(active);
+  useEffect(()=>{if(active&&!wasActive.current)void reload().catch(e=>setErr(e.message));wasActive.current=active;},[active,reload]);
+  const Container=embedded?"div":"main";
   const numbers = useMemo(() => [...new Set((data?.periodos || []).map((p) => p.numero))].sort(), [data]);
   const periods = (data?.periodos || []).filter((p) => p.numero === num);
   const classMap = new Map((data?.turmas || []).map((t) => [t.id, t]));
   const subjectMap = new Map((data?.disciplinas || []).map((s) => [s.id, s]));
   const periodMap = new Map((data?.periodos || []).map((p) => [p.id, p]));
   const items = (data?.items || []).filter((i) => periodMap.get(i.periodo_letivo_id)?.numero === num);
-  const draft = items.filter((i) => i.estado === "rascunho");
   const days = Array.from({length:7},(_,n)=>stepDay(week,n));
   const visible = items.filter(i => (!classFilter || i.turma_id === classFilter) &&
     (mode === "lista" || days.includes(i.data)) &&
     ((subjectMap.get(i.turma_disciplina_id)?.nome || "") + " " + (classMap.get(i.turma_id)?.nome || "") + " " + i.tipo).toLowerCase().includes(agendaSearch.toLowerCase().trim()));
   const visibleDrafts = visible.filter(i => i.estado === "rascunho");
   const selectedDrafts = visibleDrafts.filter((i) => selectedIds.includes(i.id));
-  const subjects = (data?.disciplinas || []).filter((s) => classIds.includes(s.turma_id)
-    && (s.nome + " " + (classMap.get(s.turma_id)?.nome || "")).toLocaleLowerCase("pt").includes(search.trim().toLocaleLowerCase("pt")));
+  const subjects = (data?.disciplinas || []).filter((s) => classIds.includes(s.turma_id));
+  const allSubjectsSelected = subjects.length > 0 && subjects.every((subject) => chosen.includes(subject.id));
   const selectedSubjects = (data?.disciplinas || []).filter((s) => chosen.includes(s.id) && classIds.includes(s.turma_id));
   const updateSchedule = (id: string, key: keyof ScheduledAssessment, value: string) =>
     setSchedule((current) => ({ ...current, [id]: { ...(current[id] ?? blankSchedule()), [key]: value } }));
@@ -130,9 +140,9 @@ export default function CalendarioAvaliacoesClient() {
     if (errors.length) issues[row.id] = errors;
   }
   const ready = rows.length > 0 && rows.every((r) => !issues[r.id]?.length);
-  const pendingCount = rows.filter((r) => issues[r.id]?.length).length;
 
   const mutate = async (body: unknown, msg: string) => {
+    if(readOnly)return false;
     setSaving(true); setErr(""); setNotice("");
     try {
       const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -149,6 +159,7 @@ export default function CalendarioAvaliacoesClient() {
   };
 
   const save = async () => {
+    if(readOnly)return;
     if (saving) return;
     if (editing) {
       if (!date || !start || (end && end <= start)) {
@@ -161,7 +172,7 @@ export default function CalendarioAvaliacoesClient() {
         setErr("O novo horário coincide com outra avaliação desta turma. Ajuste a data ou as horas."); return;
       }
       if (await mutate({ action: "edit", id: editing, tipo: kind, data: date, inicio: start, fim: end || null, descricao: details || null },
-        "Alteração guardada e auditada.")) { setEditing(null); setDetails(""); }
+        "Alteração guardada.")) { setEditing(null); setDetails(""); }
       return;
     }
     if (!rows.length) { setErr("Selecione pelo menos uma disciplina."); return; }
@@ -169,13 +180,13 @@ export default function CalendarioAvaliacoesClient() {
     if (await mutate({ action: "create", items: rows.map(({ id: _localId, ...row }) => row) },
       "Avaliações guardadas como rascunho.")) {
       setChosen([]); setSchedule({}); setSharedDate("");
-      setMode("lista"); setClassFilter(rows[0]?.turma_id ?? ""); setAgendaSearch(""); setSelectedIds([]);
+      setMode("lista"); setClassFilter(rows[0]?.turma_id ?? ""); setAgendaSearch(""); setSelectedIds([]); if(embedded)setPlanningOpen(false);
     }
   };
 
   const publish = () => {
-    if (!selectedDrafts.length || saving || !window.confirm("Publicar apenas as " + selectedDrafts.length + " avaliações selecionadas? Os alunos e professores poderão consultá-las.")) return;
-    void mutate({ action: "publish", ids: selectedDrafts.map((i) => i.id) }, "Avaliações selecionadas publicadas com sucesso.").then((ok) => { if (ok) setSelectedIds([]); });
+    if (readOnly || !selectedDrafts.length || saving || !window.confirm("Publicar apenas as " + selectedDrafts.length + " avaliações selecionadas? Os alunos e professores poderão consultá-las.")) return;
+    void mutate({ action: "publish", ids: selectedDrafts.map((i) => i.id) }, "Avaliações publicadas.").then((ok) => { if (ok) setSelectedIds([]); });
   };
 
   const showHistory = async (id: string) => {
@@ -189,7 +200,7 @@ export default function CalendarioAvaliacoesClient() {
   };
 
   if (loading) return (
-    <main role="status" aria-label="A carregar calendário de avaliações" className={`${PORTAL_PAGE_INSET} space-y-4` }>
+    <Container role="status" aria-label="A carregar calendário de avaliações" className={`${embedded?"":PORTAL_PAGE_INSET} space-y-4` }>
       <span className="sr-only">A carregar calendário de avaliações</span>
       <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
         <div className="space-y-2"><div className="h-5 w-40 rounded-lg bg-muted" /><div className="h-8 w-64 max-w-full rounded-lg bg-muted" /></div>
@@ -209,24 +220,36 @@ export default function CalendarioAvaliacoesClient() {
           <div className="h-32 rounded-xl border border-border bg-muted/50" />
         </div>
       </div>
-    </main>
+    </Container>
   );
-  return <main className={`${PORTAL_PAGE_INSET} space-y-5`}>
+  return <Container className={`${embedded?"":PORTAL_PAGE_INSET} min-w-0 space-y-5`}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase text-muted-foreground">Operações Académicas / Avaliações</p>
-        <h1 className="text-2xl font-bold text-primary">Calendário de avaliações</h1>
-        <p className="text-sm text-muted-foreground">Planear por turma e disciplina, publicar em lote e consultar alterações.</p>
+        {!embedded&&<p className="text-xs font-semibold uppercase text-muted-foreground">Operações Académicas / Avaliações</p>}
+        {embedded?<h2 className="text-lg font-semibold text-klasse-green">Calendário de Avaliações</h2>:<h1 className="text-2xl font-bold text-primary">Calendário de Avaliações</h1>}
+        
       </div>
+      <div className="flex flex-wrap gap-2">{embedded&&!readOnly&&<button type="button" className={action+" min-h-11 bg-klasse-gold text-klasse-gold-900"} disabled={!data?.ano||Boolean(editing)} aria-expanded={planningOpen} aria-controls="avaliacoes-planeamento" onClick={()=>{setPlanningOpen(v=>!v);setPrintOpen(false);}}>{planningOpen?<X size={16}/>:<Plus size={16}/>} {planningOpen?"Recolher planeamento":"Planear avaliações"}</button>}<button type="button" className={action+" min-h-11 border border-border"} disabled={!data?.ano} aria-expanded={printOpen} aria-controls="avaliacoes-impressao" onClick={()=>{setPrintTurma(classFilter||classIds[0]||"");setPrintClass(printClasses[0]??"");setPrintOpen(v=>!v);if(embedded&&!editing)setPlanningOpen(false);}}><Printer size={16}/> Imprimir calendário</button>
       <button type="button" className={action + " border border-border"} onClick={() => void reload().catch((e) => setErr(e.message))}>
         <RefreshCw size={16} /> Atualizar
-      </button>
+      </button></div>
     </header>
+    {printOpen&&data?.ano&&<section id="avaliacoes-impressao" aria-label="Imprimir calendário de avaliações" className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <h2 className="font-semibold text-klasse-green">Imprimir calendário de avaliações</h2>
+      <p className="text-sm text-muted-foreground">Ano letivo {data.ano.ano}/{data.ano.ano+1} · {num}.º trimestre</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">Modalidade<select className={control} value={printScope} onChange={e=>setPrintScope(e.target.value as typeof printScope)}><option value="turma">Por turma</option><option value="classe">Por classe</option><option value="escola">Toda a escola</option></select></label>
+        {printScope==="turma"&&<label className="grid gap-1 text-sm">Turma<select className={control} value={printTurma} onChange={e=>setPrintTurma(e.target.value)}><option value="">Seleccione a turma</option>{data.turmas.map(t=><option key={t.id} value={t.id}>{t.nome}</option>)}</select></label>}
+        {printScope==="classe"&&<label className="grid gap-1 text-sm">Classe<select className={control} value={printClass} onChange={e=>setPrintClass(e.target.value)}><option value="">Seleccione a classe</option>{printClasses.map(c=><option key={c} value={c}>{c==="0"?"Iniciação":c+".ª Classe"}</option>)}</select></label>}
+      </div>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={printDraft} onChange={e=>setPrintDraft(e.target.checked)}/> Incluir rascunhos (documento de conferência)</label>
+      {(printScope==="escola"||(printScope==="turma"&&printTurma)||(printScope==="classe"&&printClass))?<a className={action+" min-h-11 bg-klasse-gold text-klasse-gold-900"} href={printHref} target="_blank" rel="noopener noreferrer"><Printer size={16}/> Pré-visualizar calendário</a>:<p className="text-xs text-muted-foreground">Seleccione uma turma ou classe.</p>}
+    </section>}
     {err && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">{err}</p>}
     {notice && <p role="status" className="rounded-xl border border-border p-3 text-sm text-primary">{notice}</p>}
     {!data?.ano ? <p className="rounded-xl border p-6 text-sm">Configure um ano letivo ativo antes de planear avaliações.</p> : <>
 
-      <section className="grid gap-3 rounded-xl border border-border bg-card p-3 shadow-sm sm:grid-cols-[minmax(180px,1fr)_auto_auto] sm:items-end sm:p-4">
+      <section className="grid gap-3 rounded-xl border border-border bg-card p-3 shadow-sm sm:grid-cols-[minmax(180px,320px)_1fr] sm:items-end sm:p-4">
         <div className="min-w-0">
           <p className="text-xs font-medium text-muted-foreground">Ano letivo {data.ano.ano}/{data.ano.ano + 1}</p>
           <label htmlFor="ava-period" className="mt-1 block text-xs font-semibold text-foreground">Trimestre</label>
@@ -237,19 +260,15 @@ export default function CalendarioAvaliacoesClient() {
             if (p) { const d = today() >= p.data_inicio && today() <= p.data_fim ? today() : p.data_inicio; setDate(d); setWeek(startWeek(d)); }
           }}>{numbers.map((n) => <option key={n} value={n}>{n}.º Trimestre</option>)}</select>
         </div>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground sm:pb-2">
-          <span><strong className="text-lg font-semibold text-foreground">{draft.length}</strong> rascunhos</span>
-          <span><strong className="text-lg font-semibold text-foreground">{items.filter((i) => i.estado === "publicado").length}</strong> publicados</span>
-        </div>
-        <a href="#avaliacoes-agenda" className={action + " min-h-10 border border-border bg-card text-foreground hover:bg-muted"}>Ver agenda</a>
+        {(!embedded||planningOpen)&&<a href="#avaliacoes-agenda" className={action + " min-h-10 border border-border bg-card text-foreground hover:bg-muted sm:justify-self-end"}>Ver agenda</a>}
       </section>
 
-      {editing ? (
+      {!readOnly && editing ? (
         <section className="space-y-4 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="flex items-center gap-2 font-semibold text-primary"><Pencil size={17} /> Editar avaliação</h2>
-              <p className="mt-1 text-xs text-muted-foreground">A alteração fica auditada. A turma e disciplina permanecem vinculadas ao registo.</p>
+              
             </div>
             <button type="button" className={action + " border border-border"} onClick={() => setEditing(null)}><X size={16} /> Sair da edição</button>
           </div>
@@ -269,77 +288,53 @@ export default function CalendarioAvaliacoesClient() {
           </div>
         </section>
       ) : (
-        <section className="space-y-5 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
-          <div className="flex items-start gap-2">
-            <Plus size={20} className="mt-0.5 text-primary" aria-hidden="true" />
-            <div>
-              <h2 className="font-semibold text-primary">Planear avaliações</h2>
-              <p className="text-xs text-muted-foreground">Várias disciplinas numa operação, cada uma com a sua data e horário.</p>
-            </div>
+        <section id="avaliacoes-planeamento" hidden={readOnly||!planningOpen} className="space-y-4 rounded-xl border border-border bg-card p-3 sm:p-5">
+          <h2 className="font-semibold text-primary">Planear avaliações</h2>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-foreground">Turma
+              <select className={control + " mt-1"} value={classIds[0] ?? ""} disabled={saving} onChange={(e) => {
+                setClassIds(e.target.value ? [e.target.value] : []);
+                setChosen([]); setSchedule({}); setSharedDate("");
+              }}>
+                <option value="">Selecionar turma</option>
+                {data.turmas.map((turma) => <option key={turma.id} value={turma.id}>{turma.nome}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-foreground">Tipo de avaliação
+              <select className={control + " mt-1"} value={kind} disabled={saving} onChange={(e) => setKind(e.target.value)}>
+                {types.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
           </div>
 
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-foreground">1 · Selecionar turma</h3>
-            <div className="grid gap-2 sm:grid-cols-[minmax(180px,1fr)_minmax(220px,2fr)]">
-              <label className="relative block">
-                <span className="sr-only">Pesquisar turma por classe ou turno</span>
-                <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input className={control + " pl-9"} type="search" value={classSearch}
-                  placeholder="Pesquisar classe ou turno…" onChange={(e) => setClassSearch(e.target.value)} />
-              </label>
-              <label>
-                <span className="sr-only">Turma do ano letivo</span>
-                <select className={control} value={classIds[0] ?? ""} onChange={(e) => {
-                  setClassIds(e.target.value ? [e.target.value] : []);
-                  setChosen([]); setSchedule({}); setSearch(""); setSharedDate("");
-                }}>
-                  <option value="">Selecionar turma</option>
-                  {data.turmas.map((t) => ({ turma: t, match: t.nome.toLocaleLowerCase("pt").includes(classSearch.trim().toLocaleLowerCase("pt")) }))
-                    .filter(({ turma, match }) => match || turma.id === classIds[0])
-                    .map(({ turma }) => <option key={turma.id} value={turma.id}>{turma.nome}</option>)}
-                </select>
-              </label>
-            </div>
-            <p className="text-xs text-muted-foreground">Apenas turmas ativas do ano letivo {data.ano.ano}/{data.ano.ano + 1}, conforme os vínculos curriculares.</p>
-          </div>
-
-          <div className="space-y-2 border-t border-border pt-4">
+          {classIds.length > 0 && <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-foreground">2 · Escolher disciplinas</h3>
-              <div className="flex flex-wrap gap-3">
-                <button type="button" disabled={!subjects.length} className="text-xs font-semibold text-primary disabled:opacity-50"
-                  onClick={() => setChosen((current) => [...new Set([...current, ...subjects.map((subject) => subject.id)])])}>Selecionar visíveis</button>
-                <button type="button" disabled={!subjects.length} className="text-xs font-semibold text-muted-foreground disabled:opacity-50"
-                  onClick={() => setChosen((current) => current.filter((id) => !subjects.some((subject) => subject.id === id)))}>Limpar visíveis</button>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">Disciplinas</h3>
+              {subjects.length > 1 && <button type="button" disabled={saving} className="text-xs font-semibold text-primary disabled:opacity-50"
+                onClick={() => setChosen((current) => allSubjectsSelected
+                  ? current.filter((id) => !subjects.some((subject) => subject.id === id))
+                  : [...new Set([...current, ...subjects.map((subject) => subject.id)])])}>
+                {allSubjectsSelected ? "Limpar seleção" : "Selecionar todas"}
+              </button>}
             </div>
-            <label htmlFor="ava-search" className="sr-only">Filtrar disciplinas</label>
-            <input id="ava-search" className={control} placeholder="Pesquisar disciplinas…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <div className="grid max-h-48 gap-2 overflow-auto sm:grid-cols-2">
+            <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
               {subjects.map((subject) => (
-                <label key={subject.id} className="flex min-h-11 items-center gap-2 rounded-xl border border-border p-2 text-sm hover:bg-muted/30">
-                  <input type="checkbox" checked={chosen.includes(subject.id)}
-                    onChange={(e) => setChosen((current) => e.target.checked ? [...new Set([...current, subject.id])] : current.filter((id) => id !== subject.id))} className="h-4 w-4 accent-primary" />
-                  <span className="min-w-0"><span className="block font-medium text-foreground">{subject.nome}</span><small className="text-xs text-muted-foreground">{classMap.get(subject.turma_id)?.nome}</small></span>
+                <label key={subject.id} className="flex min-h-10 items-center gap-2 rounded-xl px-2 text-sm hover:bg-muted/30">
+                  <input type="checkbox" checked={chosen.includes(subject.id)} disabled={saving}
+                    onChange={(e) => setChosen((current) => e.target.checked ? [...new Set([...current, subject.id])] : current.filter((id) => id !== subject.id))} className="h-4 w-4 shrink-0 accent-primary" />
+                  <span className="min-w-0 font-medium text-foreground">{subject.nome}</span>
                 </label>
               ))}
-              {!classIds.length && <p className="text-sm text-muted-foreground">Selecione uma turma para ver as disciplinas.</p>}
-              {classIds.length > 0 && subjects.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina encontrada para esta turma ou pesquisa.</p>}
+              {subjects.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina disponível para esta turma.</p>}
             </div>
-            <p className="text-xs font-medium text-muted-foreground">{selectedSubjects.length} disciplina(s) selecionada(s).</p>
-          </div>
+          </div>}
 
-          <div className="space-y-3 border-t border-border pt-4">
+          {selectedSubjects.length > 0 && <fieldset disabled={saving} className="min-w-0 space-y-3 border-t border-border pt-4">
+            <legend className="sr-only">Horários das avaliações</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">3 · Agendar por disciplina</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">Sem hora de fim, considera-se uma duração de 60 minutos.</p>
-              </div>
-              <label className="text-xs font-semibold text-foreground">Tipo de avaliação
-                <select className={control + " mt-1"} value={kind} onChange={(e) => setKind(e.target.value)}>
-                  {types.map((t) => <option key={t}>{t}</option>)}
-                </select>
-              </label>
+              <h3 className="text-sm font-semibold text-foreground">Horários</h3>
+              <p className="text-xs text-muted-foreground">Fim em branco: 60 min.</p>
             </div>
             {selectedSubjects.length > 1 && (
               <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-muted/40 p-2.5">
@@ -354,9 +349,6 @@ export default function CalendarioAvaliacoesClient() {
                 </button>
               </div>
             )}
-            {selectedSubjects.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border px-3 py-5 text-sm text-muted-foreground">Selecione uma ou mais disciplinas acima para definir a agenda.</p>
-            ) : (
               <div className="space-y-2">
                 {selectedSubjects.map((subject) => {
                   const current = schedule[subject.id] ?? blankSchedule();
@@ -364,18 +356,11 @@ export default function CalendarioAvaliacoesClient() {
                   const warnings = issues[subject.id] ?? [];
                   const conflicts = warnings.filter((value) => value.startsWith("Conflito") || value.startsWith("A data deve") || value.startsWith("O fim deve") || value.startsWith("Período"));
                   const missing = warnings.filter((value) => value.startsWith("Defina"));
-                  const isScheduled = Boolean(current.data && current.inicio && !warnings.length);
                   return (
                     <div key={subject.id} className={"space-y-2 rounded-xl border p-3 " + (conflicts.length ? "border-destructive/50 bg-destructive/5" : "border-border bg-card")}>
                       <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(180px,1fr)_minmax(150px,190px)_minmax(105px,135px)_minmax(105px,135px)]">
                         <div className="col-span-2 flex min-w-0 items-center justify-between gap-2 sm:col-span-3 lg:col-span-1 lg:flex-wrap">
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-semibold leading-snug text-foreground">{subject.nome}</h4>
-                            <p className="text-xs text-muted-foreground">{classMap.get(subject.turma_id)?.nome}</p>
-                          </div>
-                          <span className={"shrink-0 rounded-full px-2 py-1 text-[11px] font-medium " + (conflicts.length ? "bg-destructive/10 text-destructive" : isScheduled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
-                            {conflicts.length ? "Conflito" : isScheduled ? "Pronta" : "Por agendar"}
-                          </span>
+                          <h4 className="text-sm font-semibold leading-snug text-foreground">{subject.nome}</h4>
                         </div>
                         <label className="col-span-2 text-xs font-semibold text-foreground sm:col-span-1">Data
                           <input type="date" className={control + " mt-1"} value={current.data}
@@ -413,28 +398,19 @@ export default function CalendarioAvaliacoesClient() {
                   );
                 })}
               </div>
-            )}
-          </div>
+          </fieldset>}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <div aria-live="polite">
-              <h3 className="text-sm font-semibold text-foreground">4 · Rever e guardar</h3>
-              <p className="text-xs text-muted-foreground">
-                {rows.length - pendingCount} pronta(s) · {pendingCount} por corrigir · {rows.length} selecionada(s)
-              </p>
-            </div>
-            <button type="button" disabled={saving || !ready} onClick={() => void save()}
-              className={action + " min-h-11 bg-klasse-gold px-4 text-klasse-gold-900"}>
-              <Check size={16} /> Guardar rascunhos ({rows.length})
+          <div className="flex justify-end border-t border-border pt-4">
+            <button type="button" disabled={readOnly || saving || !ready} onClick={() => void save()}
+              className={action + " min-h-11 w-full bg-klasse-gold px-4 text-klasse-gold-900 sm:w-auto"}>
+              <Check size={16} /> {saving ? "A guardar…" : rows.length === 1 ? "Guardar rascunho" : rows.length > 1 ? `Guardar rascunhos (${rows.length})` : "Guardar rascunhos"}
             </button>
           </div>
-          {rows.length > 0 && !ready && <p className="text-xs text-muted-foreground">Preencha as datas e horas de todas as disciplinas e resolva os conflitos antes de guardar.</p>}
         </section>
       )}
       <section id="avaliacoes-agenda" className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="flex justify-between gap-2 border-b border-border p-4">
-          <div><h2 className="font-semibold text-primary">Avaliações do trimestre</h2>
-          <p className="text-xs text-muted-foreground">Só avaliações publicadas aparecem nos portais.</p></div>
+          <h2 className="font-semibold text-primary">Avaliações do trimestre</h2>
           <span className="text-xs text-muted-foreground">{items.length} registo(s)</span>
         </div>
         <div className="space-y-3 border-b border-border p-4">
@@ -465,20 +441,20 @@ export default function CalendarioAvaliacoesClient() {
     <h4 className="text-xs font-semibold text-primary">{fmt(day).slice(0,5)}</h4>
     {visible.filter(i=>i.data===day).map(i=><div key={i.id} className="rounded-xl border border-border bg-card p-2 text-xs">
       <p className="break-words font-semibold">{subjectMap.get(i.turma_disciplina_id)?.nome || "Disciplina"}</p>
-      <p className="text-muted-foreground">{classMap.get(i.turma_id)?.nome} · {i.inicio.slice(0,5)} · {i.estado}</p>
-      {i.estado==="rascunho" && <label className="mt-2 flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={selectedIds.includes(i.id)} onChange={e=>setSelectedIds(p=>e.target.checked?[...new Set([...p,i.id])]:p.filter(id=>id!==i.id))}/> Selecionar</label>}
+      <p className="text-muted-foreground">{classMap.get(i.turma_id)?.nome} · {i.inicio.slice(0,5)} · {realizationLabels[realizationState(i)]}</p>
+      {!readOnly && i.estado==="rascunho" && <label className="mt-2 flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={selectedIds.includes(i.id)} onChange={e=>setSelectedIds(p=>e.target.checked?[...new Set([...p,i.id])]:p.filter(id=>id!==i.id))}/> Selecionar</label>}
     </div>)}
     {!visible.some(i=>i.data===day) && <p className="py-3 text-xs text-muted-foreground">Sem avaliações</p>}
   </div>)}
 </div>}
-<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
+<div hidden={readOnly} className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
            <button type="button" className={action + " border border-border"} disabled={!visibleDrafts.length} onClick={() =>
              setSelectedIds((prev) => visibleDrafts.every(i=>prev.includes(i.id)) ? prev.filter(id=>!visibleDrafts.some(i=>i.id===id)) : [...new Set([...prev,...visibleDrafts.map(i=>i.id)])])}>
              <Check size={16}/> {visibleDrafts.length && selectedDrafts.length === visibleDrafts.length ? "Desmarcar visíveis" : "Selecionar rascunhos visíveis"}
            </button>
            <div className="flex flex-wrap items-center gap-2">
              <span className="text-xs text-muted-foreground">{selectedDrafts.length} selecionada(s) para publicar</span>
-             <button type="button" disabled={saving || !selectedDrafts.length} onClick={publish}
+             <button type="button" disabled={readOnly || saving || !selectedDrafts.length} onClick={publish}
                className={action + " min-h-10 bg-klasse-gold px-4 text-klasse-gold-900"}>
                <Check size={16} /> Publicar selecionadas ({selectedDrafts.length})
              </button>
@@ -486,19 +462,20 @@ export default function CalendarioAvaliacoesClient() {
          </div>
          <div className={mode==="lista"?"divide-y divide-border":"hidden"}>{visible.map((item) => <div key={item.id}>
           <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex items-start gap-3">{item.estado === "rascunho" && <input type="checkbox" aria-label={"Selecionar " + (subjectMap.get(item.turma_disciplina_id)?.nome || "avaliação") + " para publicação"} className="mt-1 accent-primary" checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds((prev) => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter((id) => id !== item.id))}/>}
+            <div className="flex items-start gap-3">{!readOnly && item.estado === "rascunho" && <input type="checkbox" aria-label={"Selecionar " + (subjectMap.get(item.turma_disciplina_id)?.nome || "avaliação") + " para publicação"} className="mt-1 accent-primary" checked={selectedIds.includes(item.id)} onChange={(e) => setSelectedIds((prev) => e.target.checked ? [...new Set([...prev, item.id])] : prev.filter((id) => id !== item.id))}/>}
              <div><p className="font-semibold">{subjectMap.get(item.turma_disciplina_id)?.nome || "Disciplina"} · {item.tipo}</p>
               <p className="text-sm text-muted-foreground">{classMap.get(item.turma_id)?.nome} · {fmt(item.data)} às {item.inicio.slice(0,5)}</p>
               {item.descricao && <p className="text-xs text-muted-foreground">{item.descricao}</p>}</div></div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-muted px-2 py-1 text-xs">{item.estado}</span>
-              {item.estado !== "cancelado" && <button type="button" className={action + " border border-border"} onClick={() => {
+              <span className="rounded-full bg-muted px-2 py-1 text-xs">{realizationLabels[realizationState(item)]}</span>
+              {!readOnly&&<AssessmentRealizationAction row={item} endpoint={endpoint} onSaved={reload} disabled={saving}/>}
+              {!readOnly && item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
                 setEditing(item.id); setDate(item.data); setKind(item.tipo); setStart(item.inicio.slice(0,5)); setEnd(item.fim?.slice(0,5) || ""); setDetails(item.descricao || "");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}><Pencil size={16} /> Editar</button>}
               <button type="button" className={action + " border border-border"} onClick={() => void showHistory(item.id)}><History size={16} /> Histórico</button>
-              {item.estado !== "cancelado" && <button type="button" className={action + " border border-border"} onClick={() => {
-                if (window.confirm("Cancelar avaliação? O histórico será preservado.")) void mutate({ action: "cancel", id: item.id }, "Avaliação cancelada e auditada.");
+              {!readOnly && item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
+                if (window.confirm("Cancelar esta avaliação?")) void mutate({ action: "cancel", id: item.id }, "Avaliação cancelada.");
               }}><X size={16} /> Cancelar</button>}
             </div>
           </div>
@@ -507,7 +484,7 @@ export default function CalendarioAvaliacoesClient() {
             {audits.map((h) => <div key={h.id} className="rounded-xl border bg-card p-2 text-xs text-muted-foreground">
               <p><strong>{h.acao}</strong> · {new Date(h.ocorrido_em).toLocaleString("pt-PT", { timeZone: "Africa/Luanda" })} · {h.actor_nome || "Utilizador da escola"}</p>
               {h.antes && <p>Antes: {fmt(h.antes.data)} · {h.antes.inicio} · {h.antes.estado}</p>}
-              {h.depois && <p>Depois: {fmt(h.depois.data)} · {h.depois.inicio} · {h.depois.estado}</p>}
+              {h.depois && <p>Depois: {fmt(h.depois.data)} · {h.depois.inicio} · {h.depois.estado}{h.depois.realizacao_confirmada_em?" · Realizada":""}</p>}
             </div>)}
           </div>}
         </div>)}
@@ -517,5 +494,5 @@ export default function CalendarioAvaliacoesClient() {
         </div>}</div>
       </section>
     </>}
-  </main>;
+  </Container>;
 }

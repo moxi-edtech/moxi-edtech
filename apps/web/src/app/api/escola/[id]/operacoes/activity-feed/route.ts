@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
-import { ACTIVITY_FEED_ALLOWED_FAMILIES, parseActivityFeedFamilies, type ActivityFeedItem } from "@/lib/admin/activityFeed";
+import { ACTIVITY_FEED_ALLOWED_FAMILIES, DIRECTION_ACTIVITY_EXCLUDED_TYPES, parseActivityFeedFamilies, type ActivityFeedItem } from "@/lib/admin/activityFeed";
+import { getGradeActivityContextIds, withGradeActivityContext } from "@/lib/admin/operationalGradeActivityContext";
+import { getOperationalEnrollmentClassIds, withOperationalEnrollmentClassNames } from "@/lib/admin/operationalEnrollmentActivityContext";
 import { K12_OPERACOES_ROLE_GROUP } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
@@ -93,6 +95,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       )
       .eq("escola_id", resolvedEscolaId)
       .in("event_family", families)
+      .not("event_type", "in", `(${DIRECTION_ACTIVITY_EXCLUDED_TYPES.join(",")})`)
       .order("occurred_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(limit + 1);
@@ -113,10 +116,38 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const hasNextPage = rows.length > limit;
     const items = hasNextPage ? rows.slice(0, limit) : rows;
     const nextCursor = hasNextPage ? encodeCursor(items[items.length - 1]) : null;
+    const { eventIds, subjectIds } = getGradeActivityContextIds(items);
+    const classIds = getOperationalEnrollmentClassIds(items);
+
+    // Enrich only the already-authorized page, using the same tenant session.
+    const [grades, subjects, classes] = await Promise.all([
+      eventIds.length
+        ? supabase.from("admin_activity_events")
+            .select("id, entity_id")
+            .eq("escola_id", resolvedEscolaId)
+            .eq("event_type", "NOTA_LANCADA_BATCH")
+            .in("id", eventIds)
+        : { data: null },
+      subjectIds.length
+        ? supabase.from("disciplinas_catalogo")
+            .select("id, nome")
+            .eq("escola_id", resolvedEscolaId)
+            .in("id", subjectIds)
+        : { data: null },
+      classIds.length
+        ? supabase.from("turmas")
+            .select("id, nome")
+            .eq("escola_id", resolvedEscolaId)
+            .in("id", classIds)
+        : { data: null },
+    ]);
 
     return jsonNoStore({
       ok: true,
-      items,
+      items: withOperationalEnrollmentClassNames(
+        withGradeActivityContext(items, grades.data ?? [], subjects.data ?? []),
+        classes.data ?? [],
+      ),
       nextCursor,
       serverNow: new Date().toISOString(),
     });

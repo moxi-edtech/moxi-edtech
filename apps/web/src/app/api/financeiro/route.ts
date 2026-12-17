@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { findClassesSemPreco } from "@/lib/financeiro/missing-pricing";
 
 export async function GET(req: NextRequest) {
   const s = await supabaseServer();
   const { searchParams } = new URL(req.url);
-  const escolaId = searchParams.get("escolaId");
+  const { data: { user } } = await s.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const escolaId = await resolveEscolaIdForUser(s, user.id, searchParams.get("escola_id") ?? searchParams.get("escolaId"));
+  if (!escolaId) return NextResponse.json({ error: "Escola não identificada" }, { status: 403 });
   const anoLetivoParam = searchParams.get("anoLetivo");
 
   let kpiQuery = s
@@ -41,9 +45,10 @@ export async function GET(req: NextRequest) {
 
   // 4) Cursos sem tabela de preços por escola/ano
   const cursosPendentes = {
-    total: 0,
+    total: null as number | null,
     totalPorEscola: {} as Record<string, number>,
     porEscolaAno: {} as Record<string, Record<string, number>>,
+    available: false,
   };
 
   if (escolaId) {
@@ -52,6 +57,7 @@ export async function GET(req: NextRequest) {
       const total = items.length;
 
       cursosPendentes.total = total;
+      cursosPendentes.available = true;
       cursosPendentes.totalPorEscola[escolaId] = total;
       cursosPendentes.porEscolaAno[escolaId] = {
         [String(anoLetivo)]: total,

@@ -25,11 +25,11 @@ export function SchoolsPagination({ currentPage, totalPages, onPageChange }: Sch
       </button>
       
       <div className="flex items-center gap-2">
-        <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Página</span>
-        <span className="h-9 px-3 rounded-xl bg-muted border border-border flex items-center justify-center text-xs font-black text-foreground">
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-tight">Página</span>
+        <span className="h-9 px-3 rounded-xl bg-muted border border-border flex items-center justify-center text-xs font-semibold text-foreground">
           {currentPage}
         </span>
-        <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">de {Math.max(1, totalPages)}</span>
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-tight">de {Math.max(1, totalPages)}</span>
       </div>
 
       <button 

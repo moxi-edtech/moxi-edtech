@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
 const createSchema = z.object({
@@ -20,6 +22,7 @@ export async function GET(
   const { id: escolaId } = await context.params;
   try {
     const url = new URL(req.url);
+    const tipo = url.searchParams.get("tipo");
     const limitParam = url.searchParams.get("limit");
     const limit = limitParam ? Number(limitParam) : undefined;
     const supabase = await createRouteClient();
@@ -27,7 +30,14 @@ export async function GET(
     const user = auth?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const access = await assertEscolaAccessAndPermissions({
+    const school = await resolveEscolaIdForUser(supabase as any, user.id, escolaId);
+    const authority = school ? await readInstitutionalAuthority(supabase as any, school, user.id) : null;
+    const exactPedagogical = authority?.membershipRole === "diretor_pedagogico";
+    if (exactPedagogical && (!school || (tipo !== "trimestral") ||
+        !await hasPedagogicalCapability(supabase as any, school, "academic.settings.manage", user.id))) {
+      return NextResponse.json({ ok: false, error: "Sem permissão para consultar estes modelos." }, { status: 403 });
+    }
+    const access = exactPedagogical ? { ok: true as const, escolaId: school! } : await assertEscolaAccessAndPermissions({
       client: supabase as any,
       userId: user.id,
       requestedEscolaId: escolaId,
@@ -45,6 +55,10 @@ export async function GET(
       .select("id, nome, curso_id, componentes, tipo, regras, formula, is_default, created_at, updated_at")
       .eq("escola_id", access.escolaId);
 
+    if (tipo) {
+      if (!['trimestral','estagio','pap','isencao','final_unica'].includes(tipo)) return NextResponse.json({ ok: false, error: 'Tipo inválido.' }, { status: 400 });
+      query = query.eq('tipo', tipo);
+    }
     query = applyKf2ListInvariants(query, {
       limit,
       defaultLimit: limit ? undefined : 50,
@@ -56,7 +70,7 @@ export async function GET(
 
     const { data, error } = await query;
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    return NextResponse.json({ ok: true, data: data ?? [], next_cursor: null });
+    return NextResponse.json({ ok: true, data: data ?? [], next_cursor: null }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erro inesperado";
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
@@ -94,28 +108,12 @@ export async function POST(
       return NextResponse.json({ ok: false, error: msg }, { status: 400 });
     }
 
-    const { data, error } = await (supabase as any)
-      .from("modelos_avaliacao")
-      .insert({
-        escola_id: access.escolaId,
-        nome: parsed.data.nome,
-        componentes: parsed.data.componentes,
-        tipo: parsed.data.tipo ?? 'trimestral',
-        regras: parsed.data.regras,
-        formula: parsed.data.formula,
-        is_default: parsed.data.is_default,
-      })
-      .select("id, nome, curso_id, componentes, tipo, regras, formula, is_default, created_at, updated_at")
-      .single();
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-
-    if (parsed.data.is_default) {
-      await (supabase as any)
-        .from("modelos_avaliacao")
-        .update({ is_default: false })
-        .eq("escola_id", access.escolaId)
-        .neq("id", data.id);
-    }
+    const { data, error } = await (supabase as any).rpc("raa_create_model_v1", {
+      p_escola: access.escolaId, p_nome: parsed.data.nome, p_tipo: parsed.data.tipo ?? 'trimestral',
+      p_componentes: parsed.data.componentes, p_regras: parsed.data.regras,
+      p_formula: parsed.data.formula, p_default: parsed.data.is_default,
+    });
+    if (error) return NextResponse.json({ ok: false, error: "Não foi possível criar o modelo de avaliação." }, { status: error.code === '42501' ? 403 : 409 });
 
     return NextResponse.json({ ok: true, data });
   } catch (e) {

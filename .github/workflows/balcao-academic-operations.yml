@@ -1,6 +1,7 @@
 name: Balcao academic operations
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "apps/web/src/**"
       - "apps/web/tests/unit/*raa*"
@@ -23,7 +24,7 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   database:
     name: Academic operations — RLS, retries, exams and publications

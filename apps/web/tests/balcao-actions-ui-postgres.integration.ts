@@ -38,7 +38,7 @@ async function eligibility() {
 // This is an explicit API/auth/Storage fixture. The React component, schema,
 // canonical TS adapter, SQL functions, RLS and audit triggers are real code.
 // It does not claim an authenticated journey against the hosted Supabase API.
-test("real button events -> secretaria SQL writes -> actual canonical rematricula eligibility", async () => {
+test("real button events -> secretaria SQL writes -> actual canonical rematricula eligibility", { timeout: 60000 }, async () => {
   const seed = readFileSync(resolve(root, "supabase/ops/tests/balcao_academic_resolution/regression.sql"), "utf8").split("SET LOCAL ROLE authenticated;")[0];
   await sql.begin(async (tx) => { await tx.unsafe(seed.replace("BEGIN;", "")); });
   await sql`update public.turmas set regime=${sql.json({ nivel_ensino: "secundario", classe_num: 8, escala: "quantitativa_secundario", eh_classe_exame: false, exames_aplicaveis: ["extraordinario"] })}`;
@@ -76,7 +76,8 @@ test("real button events -> secretaria SQL writes -> actual canonical rematricul
         evidencias: await tx`select id,disciplina_id,suficiente from public.vw_raa_eja_avaliacoes_atuais where escola_id=${school} and matricula_id=${sourceId}` };
     });
   }
-  globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+  const pendingRequests = new Set<Promise<Response>>();
+  const fixtureFetch = (async (_url: any, init?: RequestInit) => {
     if (!String(_url).includes("/api/secretaria/balcao/raa/operacoes")) return savedFetch(_url, init);
     try {
       if (init?.method !== "POST") return Response.json(await getContext(new URL(String(_url), "https://fixture.invalid").searchParams.get("matricula_id") ?? source));
@@ -107,6 +108,12 @@ test("real button events -> secretaria SQL writes -> actual canonical rematricul
       return Response.json(data);
     } catch (error) { return Response.json({ ok: false, error: String((error as Error).message) }, { status: 409 }); }
   }) as typeof fetch;
+  globalThis.fetch = (...args) => {
+    const pending = fixtureFetch(...args);
+    pendingRequests.add(pending);
+    void pending.then(() => pendingRequests.delete(pending), () => pendingRequests.delete(pending));
+    return pending;
+  };
 
   let scope: Element = document.body;
   const button = (name: RegExp) => getByRole(scope, "button", { name });
@@ -115,7 +122,16 @@ test("real button events -> secretaria SQL writes -> actual canonical rematricul
   const change = async (element: Element, value: string) => React.act(async () => { fireEvent.change(element, { target: { value } }); });
   const click = async (element: Element) => React.act(async () => { fireEvent.click(element); });
   async function settle(predicate: () => boolean) {
-    for (let n = 0; n < 300; n++) { await React.act(async () => { await new Promise((r) => setTimeout(r, 10)); }); if (predicate()) return; }
+    // Drain the actual fixture I/O (including the real PDF renderer) inside act,
+    // rather than spending a fixed 3-second poll budget while the renderer loads.
+    // The test-level timeout still fails a genuinely hung request.
+    for (let n = 0; n < 300; n++) {
+      await React.act(async () => {
+        if (pendingRequests.size) await Promise.all([...pendingRequests]);
+        else await new Promise((r) => setTimeout(r, 10));
+      });
+      if (predicate()) return;
+    }
     throw new Error("UI did not finish: " + document.body.textContent);
   }
   async function commit() {
@@ -123,7 +139,7 @@ test("real button events -> secretaria SQL writes -> actual canonical rematricul
     await click(button(/^Rever e confirmar$/));
     const before = rechecks;
     await click(button(/^Confirmar e guardar$/));
-    await settle(() => rechecks > before && !document.body.textContent?.includes("A guardar…"));
+    await settle(() => rechecks > before && !queryByRole(scope, "button", { name: /^A guardar…$/ }));
   }
   try {
     await React.act(async () => rendered.render(React.createElement(BalcaoAcademicOperations, { matriculaId: source,

@@ -13,8 +13,14 @@ import { enqueueOfflineAction } from "@/lib/offline/queue";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { toast } from "sonner";
+import { readStudentRecord, studentRecordPatch, type StudentRecordForm, type StudentRecordPatch } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type AlunoDetails = {
+  student_record?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   id: string;
   escola_id: string | null;
   profile_id: string | null;
@@ -58,6 +64,8 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
   });
 
   const [form, setForm] = useState<AlunoDetails | null>(null);
+  const [studentRecord, setStudentRecord] = useState<StudentRecordForm>(readStudentRecord(null));
+  const [initialRecord, setInitialRecord] = useState<StudentRecordForm>(readStudentRecord(null));
 
   useEffect(() => {
     if (!alunoId) return;
@@ -70,11 +78,15 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
         const { data: json, fromCache, updatedAt } = await fetchJsonWithOffline<{ ok: boolean; item?: AlunoDetails; error?: string }>(
           `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           undefined,
-          cacheKey
+          cacheKey,
+          value => value?.item ? { ...value, item: { ...value.item, campos_extras: undefined, student_record: null, intake_context: null } } : value
         );
         if (!json?.ok) throw new Error(json?.error || "Falha ao carregar aluno");
         if (active) {
           setForm(json.item as AlunoDetails);
+          const record = readStudentRecord({ student_record_v1: json.item?.student_record });
+          setStudentRecord(record);
+          setInitialRecord(record);
           setOfflineMeta({ fromCache, updatedAt });
         }
       } catch (e) {
@@ -98,7 +110,9 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
     setQueued(false);
     
     try {
-      const payload: Partial<AlunoDetails> = {
+      const patch = !offlineMeta.fromCache && form.student_record != null ? studentRecordPatch(studentRecord, initialRecord) : {};
+      const payload: Partial<AlunoDetails> & { student_record_patch?: StudentRecordPatch } = {
+        ...(Object.keys(patch).length ? { student_record_patch: patch } : {}),
         nome: form.nome,
         email: form.email || null,
         telefone: form.telefone || null,
@@ -124,6 +138,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
       };
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (Object.keys(patch).length) throw new Error("Ligue-se à internet para actualizar os dados do documento e do encarregado.");
         await enqueueOfflineAction({
           url: `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           method: "PATCH",
@@ -145,6 +160,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao atualizar cadastro');
       
+      setInitialRecord(studentRecord);
       setSuccess(true);
       toast.success("Cadastro atualizado com sucesso!");
     } catch (err) {
@@ -345,6 +361,12 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('mae_nome', e.target.value)}
                   />
                 </div>
+                {form?.intake_context?.source && !offlineMeta.fromCache && (
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {form.intake_context.ano_letivo}</h3>
+                    {form.intake_context.conflict ? <p className="text-sm text-muted-foreground">Declarações divergentes: consulte as fontes de origem.</p> : <IntakeContextFields value={readIntakeContext(form.intake_context.declaration)} />}
+                  </section>
+                )}
               </TabsContent>
 
               {/* Tab 2: Documentação */}
@@ -385,6 +407,10 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('provincia', e.target.value)}
                   />
                 </div>
+                {!offlineMeta.fromCache && form?.student_record != null && (
+                  <StudentRecordFields value={studentRecord} disabled={saving}
+                    onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
+                )}
               </TabsContent>
 
               {/* Tab 3: Contactos */}

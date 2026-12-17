@@ -52,16 +52,15 @@ test("reabertura contextual exige direção, motivo e sessão ativa com prazo v�
   assert.match(route, /balcao_reopen: z\.literal\(true\)/);
   assert.match(route, /requireRoleInSchool\(/);
   assert.match(route, /"admin_escola", "staff_admin", "admin_secretaria", "diretor"/);
-  assert.match(route, /observacao\.trim\(\)\.length < 10/);
-  assert.match(route, /\.eq\("id", anoLetivoId\)/);
-  assert.match(route, /\.eq\("ativo", true\)/);
-  assert.match(route, /data_fim/);
   assert.match(route, /expected_updated_at/);
-  assert.match(route, /\.eq\("updated_at", parsed\.data\.expected_updated_at\)/);
-  assert.match(route, /WindowPermissionError/);
-  assert.match(route, /from\("escola_auditoria"\)/);
-  assert.match(route, /dados: \{ actor_id: access\.userId, motivo: reason, antes: before, depois: item \}/);
-  assert.match(route, /audit_warning/);
+  assert.match(route, /klasse_governance_write_v1/);
+  assert.match(route, /parsed\.data\.expected_updated_at \?\? existingWindow\.updated_at/);
+  const sql = readFileSync(new URL("../../../../supabase/ops/candidates/operational_governance_writer.sql", import.meta.url), "utf8");
+  assert.match(sql, /length\(coalesce\(v_reason,''\)\)<10/);
+  assert.match(sql, /v_year.id IS DISTINCT FROM v_active.id/);
+  assert.match(sql, /REMATRICULA_WINDOW_RECOVERED/);
+  assert.match(sql, /INSERT INTO public.audit_logs/);
+
 });
 
 test("Balcão permite rematrícula fora de época sem solicitar reabertura", () => {

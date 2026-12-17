@@ -16,7 +16,7 @@ test("separadores académicos são internos, com histórico e sem router.refresh
   assert.match(workspace, /visited\.includes\("documentos"\)/);
   assert.match(workspace, /visited\.includes\("disciplinas"\)/);
   assert.match(workspace, /<TabNotas embedded onOpenDocuments=/);
-  assert.match(workspace, /<TabDocumentos embedded focusServiceCode=/);
+  assert.match(workspace, /<TabDocumentos embedded active=\{activeTab === "documentos"\} focusServiceCode=/);
   assert.doesNotMatch(workspace, /router\.refresh|router\.push|router\.replace|window\.location\.assign/);
 });
 
@@ -61,13 +61,34 @@ test("pagamento do boletim só é oferecido quando existe taxa válida; nunca de
   assert.match(notes, /json\.is_liberado \? json\.disciplinas \?\? \[\] : \[\]/);
 });
 
-test("documentos usam descrição na largura total e ação no rodapé, sem comprimir cartões em ecrãs estreitos", async () => {
+test("documentos separam pedidos e serviços e mantêm a ação no detalhe", async () => {
   const catalog = await source("components/aluno/tabs/TabDocumentos.tsx");
-  assert.match(catalog, /min-w-0 space-y-2 rounded-xl/);
-  assert.match(catalog, /line-clamp-2 break-words text-sm leading-5/);
-  assert.match(catalog, /border-t border-border pt-2 sm:justify-end/);
-  assert.match(catalog, /<PortalAction onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(catalog, /Meus pedidos<\/button>/);
+  assert.match(catalog, /Serviços<\/button>/);
+  assert.match(catalog, /divide-y divide-border overflow-hidden rounded-xl/);
+  assert.match(catalog, /<PortalSheet open=\{Boolean\(progressDoc\)&&!showDrawer\}/);
+  assert.match(catalog, /progressDoc\.descricao&&<p className="text-sm text-muted-foreground"/);
+  assert.match(catalog, /setProgressId\(null\);void handleAction\(doc\)/);
   assert.match(catalog, /onOpenNotas/);
   assert.match(catalog, /pagamento_configurado === false/);
-  assert.doesNotMatch(catalog, /flex items-start justify-between gap-4 sm:gap-6/);
+  assert.match(catalog, /open=\{showDrawer && loadedScope===query\}/);
+});
+
+test("academic and teacher tabs share retained activity; actor and canonical year changes reset drawer scope", async () => {
+  const academic = await source("components/aluno/academico/AcademicoWorkspace.tsx");
+  const teacher = await source("components/professor/ProfessorTurmaWorkspace.tsx");
+  const nav = await source("components/portal/ui/PortalDrawerNavigator.tsx");
+  const shell = await source("components/layout/klasse/AppShell.tsx");
+  const dashboard = await source("app/professor/page.tsx");
+  for (const workspace of [academic, teacher]) {
+    assert.match(workspace, /PortalTabActivity/);
+
+  }
+  assert.match(academic, /visited\.includes/);
+  assert.doesNotMatch(teacher, /setVisited|visited\.includes/);
+  assert.doesNotMatch(academic, /preloadAcademicTabs/);
+  assert.match(academic, /guarded = Boolean\(embedded && navigation\?\.busy\)/);
+  assert.match(nav, /parentActive && active/);
+  assert.match(shell, /JSON\.stringify\(\[escolaIdFromPath \?\? escolaIdFromSession, userScope\]\)/);
+  assert.match(dashboard, /JSON\.stringify\(\[escolaParam \?\? "", requestedAcademicYearId, lessonYearId\]\)/);
 });

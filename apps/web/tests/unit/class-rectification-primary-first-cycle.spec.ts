@@ -18,11 +18,14 @@ test("6th primary -> 7th first-cycle is a valid SAME-YEAR correction option even
   assert.equal(isAllowedClassCorrectionTarget(primary6, secondary7), true);
 });
 
-test("cannot accidentally offer unrelated inter-course corrections or a same-class transfer", () => {
-  assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, classe_num: 8}), false);
-  assert.equal(isAllowedClassCorrectionTarget({...primary6, classe_num: 5}, secondary7), false);
-  assert.equal(isAllowedClassCorrectionTarget(secondary7, primary6), false);
-  assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, nivel_ensino: "primario"}), false);
+test("class correction allows non-adjacent and reverse cross-cycle moves, but rejects invalid or identical destinations", () => {
+  assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, classe_id: "C8", classe_num: 8}), true);
+  assert.equal(isAllowedClassCorrectionTarget({...primary6, classe_id: "C5", classe_num: 5}, secondary7), true);
+  assert.equal(isAllowedClassCorrectionTarget(secondary7, primary6), true);
+  assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, classe_id: "C10", classe_num: 10, curso_id: "TECH", nivel_ensino: "secundario"}), true);
+  assert.equal(isAllowedClassCorrectionTarget({...secondary7, classe_id: "C10", classe_num: 10, curso_id: "TECH"}, primary6), true);
+  assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, classe_id: null}), false);
+  assert.equal(isAllowedClassCorrectionTarget({...primary6, curso_id: null}, secondary7), false);
   assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, curso_id: null}), false);
   assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, classe_id: primary6.classe_id}), false);
   assert.equal(isAllowedClassCorrectionTarget(primary6, {...secondary7, id: primary6.id}), false);

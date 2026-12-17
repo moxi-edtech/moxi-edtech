@@ -75,3 +75,14 @@ test("normalizeSupabaseAuthCookies - apenas chunks (reconstructs from chunks)", 
   assert.ok(normalizedBase, "Deve criar o cookie base mesmo que não estivesse presente inicialmente");
   assert.equal(normalizedBase.value, "chunk0chunk1");
 });
+
+test("serialized null/undefined is not passed to auth session hydration", () => {
+  for (const value of ['undefined', '"undefined"', 'null', 'base64-dW5kZWZpbmVk']) {
+    assert.deepEqual(normalizeSupabaseAuthCookies([{name:"sb-project-auth-token",value}]), []);
+  }
+  assert.deepEqual(normalizeSupabaseAuthCookies([
+    {name:"sb-project-auth-token",value:'"undefined"'},
+    {name:"sb-project-auth-token.0",value:"valid"},
+    {name:"sb-project-auth-token.1",value:"chunks"},
+  ]), [{name:"sb-project-auth-token",value:"validchunks"}]);
+});

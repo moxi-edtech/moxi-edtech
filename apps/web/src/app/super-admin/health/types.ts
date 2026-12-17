@@ -1,7 +1,7 @@
 // apps/web/src/app/admin/health/types.ts
 
 export interface SystemHealth {
-  status: 'healthy' | 'degraded' | 'critical';
+  status: 'healthy' | 'degraded' | 'critical' | 'unknown';
   timestamp: string;
   escolas_ativas: number;
   alunos_totais: number;
@@ -40,20 +40,20 @@ export interface EscolaAlerta {
 export interface OutboxMetrics {
   pending: number;
   processing: number;
-  retry: number;
   failed: number;
-  oldest_pending_minutes: number;
+  dead: number;
+  oldest_pending_minutes: number | null;
 }
 
 export interface InfraMetrics {
   db_size_mb: number;
-  db_size_limit_mb: number;
+  db_size_limit_mb: number | null;
   storage_mb: number;
-  storage_limit_mb: number;
+  storage_limit_mb: number | null;
   api_calls_24h: number | null;
   api_calls_limit: number | null;
-  bandwidth_mb: number;
-  bandwidth_limit_mb: number;
+  bandwidth_mb: number | null;
+  bandwidth_limit_mb: number | null;
   top_tables: Array<{
     name: string;
     size_mb: number;

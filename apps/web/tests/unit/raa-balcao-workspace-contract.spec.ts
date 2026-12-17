@@ -95,11 +95,13 @@ test("Official 2026 calendar cannot be replaced via legacy or unaudited routes",
   assert.match(template, /source_template_id: template\.id/);
   assert.match(template, /ACADEMIC_YEAR_CALENDAR_MISMATCH/);
   assert.match(template, /ACADEMIC_PERIOD_LOCK_REVIEW_REQUIRED/);
-  assert.match(ajustes, /validateOfficialCalendarAdjustment/);
+  assert.match(ajustes, /rpc\("upsert_bulk_periodos_letivos"/);
+  assert.match(ajustes, /expected_updated_at:timestamp/);
+  assert.match(ajustes, /ACADEMIC_DEADLINE_CONFLICT/);
   const guard = source("lib/academico/official-calendar-write-guard.ts");
   assert.match(guard, /OFFICIAL_CALENDAR_CHANGE_REQUIRES_RECONCILIATION/);
   assert.match(guard, /CALENDAR_LOCK_CHANGE_REASON_REQUIRED/);
-  assert.match(ajustes, /roles: \["admin", "admin_escola", "diretor"\]/);
+  assert.match(ajustes, /roles:\s*\["admin",\s*"admin_escola",\s*"diretor"\]/);
   assert.match(legacy, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
   assert.doesNotMatch(legacy, /stack: e instanceof Error/);
 });
@@ -124,11 +126,13 @@ test("Legacy onboarding and calendar copy cannot override official 2026/27 timel
   const template = source("app/api/escola/[id]/admin/calendario/aplicar-template/route.ts");
   const legacy = source("app/api/escola/[id]/admin/periodos-letivos/upsert-bulk/route.ts");
   assert.match(onboarding, /ACADEMIC_CALENDAR_TEMPLATE_MISMATCH/);
-  assert.match(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
+  assert.match(onboarding, /prepareCanonicalMedCalendar\(\{/);
+  assert.doesNotMatch(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
   assert.match(onboarding, /source_item_id: i.id/);
   assert.match(onboarding, /source_version: officialVersion/);
-  assert.match(rotate, /requestedYear >= 2026/);
-  assert.match(rotate, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /status: 410/);
+  assert.doesNotMatch(rotate, /\.from\(|\.rpc\(/);
   assert.match(copy, /OFFICIAL_CALENDAR_COPY_NOT_ALLOWED/);
   assert.match(copy, /\.eq\('escola_id', userEscolaId\)/);
   assert.match(template, /OFFICIAL_CALENDAR_PERIODS_INCOMPLETE/);
@@ -162,7 +166,10 @@ test("The year-turn API rejects contradictory official templates before creating
 
 test("Administrative calendar UI avoids accidental edits to national events", () => {
   const page = source("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
-  assert.match(page, /anoNum >= 2026/);
+  assert.doesNotMatch(page, /handleCreateManualYear|handleSetActiveAno|handleApplyOfficialTemplate/);
+  assert.doesNotMatch(page, /type="number"|value=\{p\.data_inicio\}|value=\{p\.data_fim\}|value=\{anoLetivo\?\.data_inicio/);
+  assert.match(page, /format\(parseISO\(p\.data_inicio\)/);
+  assert.match(page, /p\.peso == null/);
   assert.ok(page.includes("selected?.source_template_id"));
   assert.match(page, /EVENTO_ESCOLA/);
   assert.match(page, /Provas, exames e pausas oficiais/);
@@ -195,5 +202,7 @@ test("The official-year migration preserves profiles and isolates events per cou
   assert.match(migration, /NULLS NOT DISTINCT/);
   assert.match(admin, /prepareCanonicalMedCalendar/);
   assert.match(onboarding, /source: "CALENDARIO_CANONICO_MED"|calendar_source: "CALENDARIO_CANONICO_MED"/);
-  assert.match(config, /anoBase: template\.ano_base/);
+  assert.doesNotMatch(config, /anoBase: template\.ano_base|calendario_templates/);
+  assert.match(admin, /check_super_admin_role/);
+  assert.match(admin, /OFFICIAL_CALENDAR_MANAGED_BY_KLASSE/);
 });

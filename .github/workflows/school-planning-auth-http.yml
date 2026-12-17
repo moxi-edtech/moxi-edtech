@@ -1,0 +1,60 @@
+name: School planning — signed HTTP
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql'
+      - 'supabase/ops/tests/*school_setup_resolution_pg17*'
+      - 'supabase/ops/tests/school_setup_resolution_planning_http.py'
+      - 'apps/web/src/app/api/escola/**/admin/setup/timetable-proposals/**'
+      - 'apps/web/src/lib/horarios/school-planning.ts'
+      - '.github/workflows/school-planning-auth-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+
+  planning-auth-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start disposable GoTrue/PostgREST on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/setup-planning-http"
+          cd "$RUNNER_TEMP/setup-planning-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Install only incremental fixture and actual candidate
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/setup-planning-http"
+          python3 - <<'PY'
+          import json, subprocess, os, shlex
+          from urllib.parse import urlparse,unquote
+          s=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
+          db=urlparse(s["DB_URL"])
+          assert db.hostname in {"127.0.0.1","localhost","::1"}
+          with open(os.environ["RUNNER_TEMP"]+"/planning-pg-env","w") as f:
+              for k,v in {"PGHOST":db.hostname,"PGPORT":str(db.port),"PGUSER":unquote(db.username),"PGPASSWORD":unquote(db.password),"PGDATABASE":db.path[1:]}.items():
+                  f.write("export "+k+"="+shlex.quote(v)+"\n")
+          PY
+          source "$RUNNER_TEMP/planning-pg-env"
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int/10000" | grep -qx 17
+          cd "$GITHUB_WORKSPACE"
+          SETUP_HTTP_FIXTURE=1 bash supabase/ops/tests/run_school_setup_resolution_pg17.sh
+      - name: Test real signed HTTP sessions
+        run: |
+          cd "$RUNNER_TEMP/setup-planning-http"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/school_setup_resolution_planning_http.py"
+      - name: Stop disposable services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/setup-planning-http"
+          supabase stop --no-backup

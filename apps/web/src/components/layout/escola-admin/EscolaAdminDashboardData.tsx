@@ -1,10 +1,20 @@
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx
 import "server-only";
+import { operationalFeeConfiguration, operationalTuitionPendingCount } from "@/lib/setupStateContract";
 
-import { cookies, headers } from "next/headers";
+import {academicDashboardLinks} from "./academic-dashboard-actions";
+import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
+
+import { requireRoleInSchool } from "@/lib/authz";
+import AcademicDashboardMetrics from "./AcademicDashboardMetrics";
+import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
+
+import { optionalDashboardRead, readEstadoHoje, type readInadimplenciaTop, type readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import PedagogicalDashboardPresentation from "./PedagogicalDashboardPresentation";
 import EscolaAdminDashboardContent from "./EscolaAdminDashboardContent";
 import type { DBWithRPC } from "@/types/supabase-augment";
 
@@ -15,8 +25,6 @@ import type {
   Aviso,
   CurriculoPendencias,
   DashboardCharts,
-  InadimplenciaTopRow,
-  PagamentoRecenteRow,
   EstadoVital,
 } from "./dashboard.types";
 
@@ -54,7 +62,6 @@ type FinanceiroPropinasMensalRow =
   };
 type DisciplinaIdRow = { disciplina_id: string | null };
 type TurmaHorarioRow = { id: string; ano_letivo: number | null; nome: string | null; turma_codigo: string | null };
-type EstadoVitalResponse = { ok: boolean; estado: unknown };
 
 function isEstadoVital(value: unknown): value is EstadoVital {
   if (!value || typeof value !== "object") return false;
@@ -92,15 +99,6 @@ function deriveAnoLetivo(anoAtivo?: number | null): string {
   return `${base}/${base + 1}`;
 }
 
-function getLocalDayKey(date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Luanda",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 type Props = {
   escolaId: string;
   escolaNome?: string;
@@ -115,12 +113,8 @@ export default async function EscolaAdminDashboardData({
   mode = "admin",
 }: Props) {
   const s            = await supabaseServerTyped<LocalDatabase>();
-  const { data: userRes } = await s.auth.getUser();
-  const user = userRes?.user ?? null;
-  const cookieHeader = (await cookies()).toString();
-  const host         = (await headers()).get("host");
-  const protocol     = process.env.NODE_ENV === "development" ? "http" : "https";
-  const baseUrl      = host ? `${protocol}://${host}` : "";
+  const { data: userRes, error: authError } = await s.auth.getUser();
+  const user = authError ? null : userRes?.user ?? null;
   const metaEscolaId = (user?.app_metadata as { escola_id?: string | null } | null)?.escola_id ?? null;
   const resolvedEscolaId = user
     ? await resolveEscolaIdForUser(
@@ -130,29 +124,8 @@ export default async function EscolaAdminDashboardData({
         metaEscolaId ? String(metaEscolaId) : null
       )
     : null;
-  const scopedEscolaId = resolvedEscolaId ?? (escolaId !== "null" ? (escolaId || null) : null);
+  const scopedEscolaId = resolvedEscolaId;
   const isValidId = Boolean(scopedEscolaId && scopedEscolaId !== "null");
-
-  const fetchJson = async <T,>(
-    path: string,
-    fallback: T,
-    options?: { cache?: RequestCache; revalidate?: number }
-  ): Promise<T> => {
-    if (!baseUrl || !isValidId) return fallback;
-    try {
-      const cacheMode = options?.cache ?? "no-store";
-      const res  = await fetch(`${baseUrl}${path}`, {
-        cache: cacheMode,
-        next: options?.revalidate != null ? { revalidate: options.revalidate } : undefined,
-        headers: cookieHeader ? { cookie: cookieHeader } : undefined,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) return fallback;
-      return json as T;
-    } catch {
-      return fallback;
-    }
-  };
 
   // ─── Empty setup status used in error fallback ───────────────────────────
   const emptySetupStatus: SetupStatus = {
@@ -174,21 +147,43 @@ export default async function EscolaAdminDashboardData({
     if (!isValidId) throw new Error("ID de escola inválido ou ausente.");
     const validId = scopedEscolaId as string;
 
-    const todayKey = getLocalDayKey();
+    // A pedagogical dashboard is a distinct read projection, not CSS hiding.
+    // The current director role retains its separately guarded workspace.
+    if (mode === "admin") {
+      const access=await requireRoleInSchool({supabase:s,escolaId:validId,roles:[...K12_ADMIN_ROLE_GROUP,"admin_financeiro"],productContext:"k12"});
+      if(access.error||!access.user) return <p role="alert" className="text-sm text-muted-foreground">Sem acesso ao painel pedagógico.</p>;
+      const session=await s.rpc("klasse_auth_session_live" as any);
+      if(session.error||session.data!==true) return <p role="alert" className="text-sm text-muted-foreground">Sessão indisponível. Volte a iniciar sessão.</p>;
+      const [counts,activeYear,estado,pending]=await Promise.all([
+        s.from("vw_admin_dashboard_counts").select("alunos_ativos,turmas_total,professores_total,avaliacoes_total").eq("escola_id",validId).maybeSingle(),
+        s.from("anos_letivos").select("id,ano").eq("escola_id",validId).eq("ativo",true).maybeSingle(),
+        optionalDashboardRead(()=>readEstadoHoje(s,validId)),
+        s.from("vw_admin_pending_turmas_count").select("pendentes_total").eq("escola_id",validId).maybeSingle(),
+      ]);
+      const raw=counts.data;
+      const available=!counts.error&&!activeYear.error&&!!activeYear.data&&!!raw&&[raw.alunos_ativos,raw.turmas_total,raw.professores_total,raw.avaliacoes_total].every(n=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0);
+      const stats:KpiStats=available&&raw?{alunos:raw.alunos_ativos!,turmas:raw.turmas_total!,professores:raw.professores_total!,avaliacoes:raw.avaliacoes_total!}:emptyKpis;
+      const pendingCount = pending.error || typeof pending.data?.pendentes_total !== "number" || !Number.isSafeInteger(pending.data.pendentes_total) || pending.data.pendentes_total<0
+        ? null : pending.data.pendentes_total;
+      const academicLinks = academicDashboardLinks(escolaId);
+      return <PedagogicalDashboardPresentation schoolId={validId}
+        description={[escolaNome, activeYear.data?.ano ? `Ano lectivo ${activeYear.data.ano}` : null].filter(Boolean).join(" · ") || "Acompanhamento académico"}
+        estado={isEstadoVital(estado)?estado:null}
+        calendarHref={`/escola/${escolaId}/admin/configuracoes/calendario`}
+        metrics={<AcademicDashboardMetrics counts={available?stats:null} scope={validId+":"+access.user.id+":"+(activeYear.data?.id??"")} links={{turmas:`/escola/${escolaId}/admin/turmas`,alunos:`/escola/${escolaId}/admin/alunos`,professores:`/escola/${escolaId}/admin/professores`,avaliacoes:`/escola/${escolaId}/admin/notas`}}/>}
+        links={academicLinks} gradeSchoolId={validId}
+        activity={<OperacoesPainelHub escolaId={validId} academicOnly dashboardLayout/>}
+        pending={[{key:"turmas",count:pendingCount,label:"Turmas pendentes",description:"Aguardam regularização",href:`/escola/${escolaId}/admin/turmas?status=pendente`}]}/>;
+    }
+
+
     const now = new Date();
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
     const currentMonthStart = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
 
-    let missingPricingQuery = s
-      .from("vw_financeiro_missing_pricing_count")
-      .select("ano_letivo, missing_count")
-      .eq("escola_id", validId);
-    missingPricingQuery = applyKf2ListInvariants(missingPricingQuery, {
-      defaultLimit: 1,
-      order: [{ column: "ano_letivo", ascending: false }],
-      tieBreakerColumn: "ano_letivo",
-    });
+    // One canonical summary, using the active academic year resolved by PostgreSQL.
+    const missingPricingQuery = (s as any).rpc("get_school_tuition_readiness", { p_escola_id: validId, p_ano_letivo: null });
 
     let financeiroKpiQuery = (s as any)
       .from("vw_financeiro_kpis_mes_ano")
@@ -203,7 +198,7 @@ export default async function EscolaAdminDashboardData({
     });
 
     const [
-      dashboardCounts,
+      coreResult,
       pendingTurmasResult,
       draftCurriculosResult,
       admissoesCountsResult,
@@ -220,19 +215,12 @@ export default async function EscolaAdminDashboardData({
       escolaNomeResult,
       matriculasMesResult,
       financeiroMensalSeriesResult,
-      mensalidadesStatusResult,
       inadimplenciaTopRes,
       pagamentosRecentesRes,
       estadoVitalRes,
       avisosRes,
-      whatsappProviderRes,
-      whatsappFailedCountRes,
-      metricasAcessoRes,
     ] = await Promise.all([
-      s.from("vw_admin_dashboard_counts")
-        .select("alunos_ativos, turmas_total, professores_total, avaliacoes_total")
-        .eq("escola_id", validId)
-        .maybeSingle(),
+      readDashboardCore(s, validId),
 
       s.from("vw_admin_pending_turmas_count")
         .select("pendentes_total")
@@ -288,6 +276,7 @@ export default async function EscolaAdminDashboardData({
 
       (s as any).from("vw_financeiro_caixa_mes")
         .select("mes_ref, recebido_total, mensalidades_total, dividas_anteriores_total, servicos_total")
+        .eq("escola_id", validId)
         .eq("mes_ref", currentMonthStart)
         .maybeSingle(),
 
@@ -309,25 +298,9 @@ export default async function EscolaAdminDashboardData({
         .eq("escola_id", validId)
         .order("competencia_mes", { ascending: true }),
 
-      s.from("vw_mensalidades_operacional_status_ano_ativo")
-        .select("status_operacional, total")
-        .eq("escola_id", validId),
-
-      fetchJson<{ ok: boolean; data: InadimplenciaTopRow[] }>(
-        `/api/escolas/${escolaId}/admin/financeiro/inadimplencia-top?limit=5`,
-        { ok: false, data: [] }
-      ),
-
-      fetchJson<{ ok: boolean; data: PagamentoRecenteRow[] }>(
-        `/api/escolas/${escolaId}/admin/financeiro/pagamentos-recentes?limit=10&day_key=${todayKey}`,
-        { ok: false, data: [] },
-        { cache: "no-store" }
-      ),
-
-      fetchJson<EstadoVitalResponse>(
-        `/api/escola/${escolaId}/admin/estado-hoje`,
-        { ok: false, estado: null }
-      ),
+      Promise.resolve(null as Awaited<ReturnType<typeof readInadimplenciaTop>> | null),
+      Promise.resolve(null as Awaited<ReturnType<typeof readPagamentosRecentes>> | null),
+      optionalDashboardRead(() => readEstadoHoje(s, validId)),
 
       s.from("avisos")
         .select("id, titulo, resumo, origem, created_at")
@@ -335,19 +308,17 @@ export default async function EscolaAdminDashboardData({
         .order("created_at", { ascending: false })
         .limit(5),
 
-      s.from("school_notification_providers")
-        .select("status, session_name")
-        .eq("school_id", validId)
-        .eq("provider_type", "whatsapp_waha")
-        .maybeSingle(),
-
-      s.from("communication_outbox")
-        .select("id", { count: "exact", head: true })
-        .eq("school_id", validId)
-        .eq("status", "failed"),
-
-      s.rpc("get_metricas_acesso_alunos", { p_escola_id: validId }),
     ]);
+
+    const criticalReadErrors = [coreResult.error, anoLetivoResult.error, financeiroKpiResult.error,
+      financeiroCaixaResult.error, financeiroDashboardResult.error, matriculasMesResult.error,
+      financeiroMensalSeriesResult.error].filter(Boolean);
+    if (criticalReadErrors.length || !coreResult.data?.counts || !Array.isArray(coreResult.data?.mensalidades_status)) {
+      console.error("Dashboard indicators unavailable", criticalReadErrors.map((err: {code?: string}) => err.code));
+      throw new Error("Não foi possível carregar os indicadores.");
+    }
+    const dashboardCounts = { data: coreResult.data.counts };
+    const mensalidadesStatusResult = { data: coreResult.data.mensalidades_status, error: null };
 
     // ─── Setup status ──────────────────────────────────────────────────────
     // Estado em tempo real do ano letivo ativo, com queries RLS e limites.
@@ -452,6 +423,13 @@ export default async function EscolaAdminDashboardData({
           ? 100
           : 0;
 
+    const academicCount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const academicCounts = {
+      alunos: academicCount(dashboardCounts.data?.alunos_ativos),
+      turmas: academicCount(dashboardCounts.data?.turmas_total),
+      professores: academicCount(dashboardCounts.data?.professores_total),
+      avaliacoes: academicCount(dashboardCounts.data?.avaliacoes_total),
+    };
     const stats: KpiStats = {
       alunos:      dashboardCounts.data?.alunos_ativos   ?? 0,
       turmas:      dashboardCounts.data?.turmas_total    ?? 0,
@@ -491,9 +469,10 @@ export default async function EscolaAdminDashboardData({
     const anoLetivo        = deriveAnoLetivo(anoLetivoResult.data?.ano ?? undefined);
     const anoAtivoNumero   = Number(anoLetivoResult.data?.ano ?? 0);
     const escolaParam = escolaNomeResult.data?.slug ? String(escolaNomeResult.data.slug) : escolaId;
-    financeiroHref = `/escola/${escolaParam}/financeiro`;
+    financeiroHref = `/escola/${escolaParam}/operacoes/financeiro`;
     const pendingTurmasCount = pendingTurmasResult.data?.pendentes_total ?? 0;
-    const missingPricingCount = Number(missingPricingResult.data?.[0]?.missing_count ?? 0);
+    const missingPricingCount = missingPricingResult.error || anoLetivoResult.error ? null : operationalTuitionPendingCount(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
+    const feeConfiguration = missingPricingResult.error || anoLetivoResult.error ? null : operationalFeeConfiguration(missingPricingResult.data, validId, anoLetivoResult.data?.ano ?? null);
     const meses = ["Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez", "Jan", "Fev", "Mar", "Abr", "Mai"];
     const matriculasMesRows = (matriculasMesResult.data ?? []) as MatriculasPorMesRow[];
     const nowRef = new Date();
@@ -525,38 +504,10 @@ export default async function EscolaAdminDashboardData({
       inadimplentesPorMes[idx] = qtdEmAtraso;
     });
 
-    const statusRows = (mensalidadesStatusResult.data ?? []) as MensalidadesStatusRow[];
-    const pagamentosResumo = { pago: 0, pendente: 0, inadimplente: 0, ajuste: 0 };
-    statusRows.forEach((row) => {
-      const status = String(row.status_operacional ?? "").toLowerCase();
-      const total = Number(row.total ?? 0);
-      if (status === "pago") pagamentosResumo.pago += total;
-      else if (status === "pendente") pagamentosResumo.pendente += total;
-      else if (status === "inadimplente") pagamentosResumo.inadimplente += total;
-      else if (status === "ajuste") pagamentosResumo.ajuste += total;
-    });
-
-    const activeAno = Number(anoLetivoResult.data?.ano ?? currentYear);
-    const currentMonthKey = currentMonthStart.slice(0, 7);
-    const monthlyRows = ((financeiroMensalSeriesResult.data ?? []) as FinanceiroPropinasMensalRow[])
-      .filter((row) => Number(row.ano_letivo ?? 0) === activeAno)
-      .sort((a, b) => String(a.competencia_mes ?? "").localeCompare(String(b.competencia_mes ?? "")));
-    const selectedMonthlyRow =
-      monthlyRows.find((row) => String(row.competencia_mes ?? "").slice(0, 7) >= currentMonthKey) ??
-      monthlyRows[monthlyRows.length - 1] ??
-      null;
-    const mensalidadesPendentesMes = selectedMonthlyRow
-      ? Math.max(
-          0,
-          Number(selectedMonthlyRow.qtd_mensalidades ?? 0) -
-            Number(selectedMonthlyRow.qtd_pagas_adiantadas ?? 0)
-        )
-      : 0;
-    const mensalidadesCompetencia = selectedMonthlyRow?.competencia_mes
-      ? new Intl.DateTimeFormat("pt-PT", { month: "2-digit", year: "numeric" }).format(
-          new Date(`${String(selectedMonthlyRow.competencia_mes).slice(0, 7)}-01T00:00:00Z`)
-        )
-      : null;
+    const pagamentosResumo = summarizeMensalidadesStatus(
+      mensalidadesStatusResult, anoLetivoResult.data?.ano != null && !anoLetivoResult.error,
+    );
+    const mensalidadesStatusDisponivel = pagamentosResumo !== null;
 
     const setupBlockers = [
       !setupStatus.anoLetivoOk,
@@ -564,7 +515,7 @@ export default async function EscolaAdminDashboardData({
       !setupStatus.avaliacaoFrequenciaOk,
       !setupStatus.curriculoOk,
       !setupStatus.turmasOk,
-      missingPricingCount > 0,
+      missingPricingCount === null || missingPricingCount > 0,
     ].filter(Boolean).length;
 
     const admissoesCounts = (admissoesCountsResult.data ?? null) as AdmissoesCountsRow | null;
@@ -593,9 +544,10 @@ export default async function EscolaAdminDashboardData({
     const turmasSemHorarioPublicado = Math.max(0, turmasDoAnoAtivo.length - turmasComHorarioPublicadoNoAno);
 
     const operationalSnapshot: OperationalSnapshot = {
-      mensalidadesPendentes: mensalidadesPendentesMes,
-      mensalidadesCompetencia,
-      mensalidadesInadimplentes: pagamentosResumo.inadimplente,
+      mensalidadesStatusDisponivel,
+      mensalidadesPendentes: pagamentosResumo?.pendente ?? 0,
+      mensalidadesCompetencia: null,
+      mensalidadesInadimplentes: pagamentosResumo?.inadimplente ?? 0,
       turmasPendentes: pendingTurmasCount,
       curriculoHorarioPendencias: curriculoPendencias.horario + curriculoPendencias.avaliacao,
       setupBlockers,
@@ -611,16 +563,16 @@ export default async function EscolaAdminDashboardData({
       alunosPorMes,
       pendentesPorMes,
       inadimplentesPorMes,
-      pagamentos: pagamentosResumo,
-      pagamentosValores: {
+      pagamentos: pagamentosResumo ?? undefined,
+      pagamentosValores: financeiroDashboardResult.error || !financeiroDashboardResult.data ? undefined : {
         pago: totalPagoValor,
         pendente: totalPendenteValor,
         inadimplente: totalInadimplenteValor,
       },
     };
-    const inadimplenciaTop = inadimplenciaTopRes.data ?? [];
-    const pagamentosRecentes = pagamentosRecentesRes.data ?? [];
-    const estadoVital = isEstadoVital(estadoVitalRes.estado) ? estadoVitalRes.estado : null;
+    const inadimplenciaTop = inadimplenciaTopRes?.data ?? [];
+    const pagamentosRecentes = pagamentosRecentesRes ?? [];
+    const estadoVital = isEstadoVital(estadoVitalRes) ? estadoVitalRes : null;
     const avisos = (avisosRes.data ?? []) as AvisoRow[];
     const notices: Aviso[] = avisos.map((aviso) => ({
       id: aviso.id,
@@ -630,42 +582,29 @@ export default async function EscolaAdminDashboardData({
       tipo: resolveAvisoTipo(aviso.origem),
     }));
 
-    const whatsappProvider = whatsappProviderRes?.data
-      ? {
-          status: whatsappProviderRes.data.status,
-          sessionNameMasked: whatsappProviderRes.data.session_name ? `${whatsappProviderRes.data.session_name.slice(0, 3)}***` : null,
-        }
-      : null;
-    const whatsappFailedCount = Number(whatsappFailedCountRes?.count ?? 0);
-    const rawMetricas = metricasAcessoRes?.data;
-    const metricasAcessoData = Array.isArray(rawMetricas) ? rawMetricas[0] : rawMetricas;
-    const metricasAcesso = metricasAcessoData
-      ? {
-          total_alunos: Number(metricasAcessoData.total_alunos ?? 0),
-          acesso_liberado: Number(metricasAcessoData.acesso_liberado ?? 0),
-          sem_acesso: Number(metricasAcessoData.sem_acesso ?? 0),
-          enviados_whatsapp: Number(metricasAcessoData.enviados_whatsapp ?? 0),
-        }
-      : null;
-
     return (
       <EscolaAdminDashboardContent
-        escolaId={escolaId}
+        escolaId={validId}
         mode={mode}
         escolaNome={escolaNome ?? escolaNomeResult.data?.nome ?? undefined}
         anoLetivo={anoLetivo}
+        academicYearId={activeYear?.id ?? null}
         loading={false}
         error={null}
         stats={stats}
+        academicCounts={academicCounts}
         pendingTurmasCount={pendingTurmasCount}
         operationalSnapshot={operationalSnapshot}
         notices={notices}
         charts={charts}
         setupStatus={setupStatus}
         missingPricingCount={missingPricingCount}
+        feeConfiguration={feeConfiguration}
         financeiroHref={financeiroHref}
         inadimplenciaTop={inadimplenciaTop}
         pagamentosRecentes={pagamentosRecentes}
+        pagamentosRecentesDisponivel={pagamentosRecentesRes !== null}
+        inadimplenciaDisponivel={inadimplenciaTopRes !== null}
         receitaResumo={{
           previsto,
           realizado: Number(caixaAtual?.recebido_total ?? realizado),
@@ -683,6 +622,7 @@ export default async function EscolaAdminDashboardData({
     );
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "Falha ao carregar dashboard";
+    if (mode === "admin") return <p role="alert" className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não foi possível carregar o painel pedagógico.</p>;
     return (
       <EscolaAdminDashboardContent
         escolaId={escolaId}
@@ -694,6 +634,7 @@ export default async function EscolaAdminDashboardData({
         stats={emptyKpis}
         pendingTurmasCount={0}
         operationalSnapshot={{
+          mensalidadesStatusDisponivel: false,
           mensalidadesPendentes: 0,
           mensalidadesCompetencia: null,
           mensalidadesInadimplentes: 0,
@@ -709,7 +650,7 @@ export default async function EscolaAdminDashboardData({
         notices={[]}
         charts={undefined}
         setupStatus={emptySetupStatus}
-        missingPricingCount={0}
+        missingPricingCount={null}
         financeiroHref={financeiroHref}
         inadimplenciaTop={[]}
         pagamentosRecentes={[]}

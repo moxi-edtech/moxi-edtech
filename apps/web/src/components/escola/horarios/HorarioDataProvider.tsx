@@ -10,10 +10,10 @@ type HorarioDataContextValue = ReturnType<typeof useHorarioBaseData> & {
 
 const HorarioDataContext = createContext<HorarioDataContextValue | null>(null);
 
-export function HorarioDataProvider({ children, escolaId: explicitEscolaId }: { children: ReactNode; escolaId?: string }) {
+export function HorarioDataProvider({ children, escolaId: explicitEscolaId, fresh=false }:  { children: ReactNode; escolaId?: string;fresh?:boolean }) {
   const params = useParams();
   const escolaId = explicitEscolaId ?? (params?.id as string | undefined);
-  const [baseRefreshToken, setBaseRefreshToken] = useState(0);
+  const [baseRefreshToken, setBaseRefreshToken] = useState(fresh?1:0);
   const baseData = useHorarioBaseData(escolaId, baseRefreshToken);
 
   const value = useMemo(

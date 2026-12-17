@@ -13,6 +13,9 @@ const eslintConfig = [// In API routes we accept dynamic shapes more often
   ignores: [
     "node_modules/**",
     ".next/**",
+    ".cloudflare/**",
+    ".vinext/**",
+    "dist/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, FileText, TrendingDown, Wallet, Printer } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { formatDate, formatKwanza, monthName } from "@/lib/formatters";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
 import { mensalidadeDueState } from "@/lib/aluno/mensalidade-due";
 import type { AlunoNormalizado, DossierMensalidade } from "@/lib/aluno/types";
 import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento";
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
+import type { AcademicDossierYear } from "@/lib/aluno/load-dossier-data";
+import { HistoricalDisciplineResultsPanel } from "@/components/aluno/HistoricalDisciplineResultsPanel";
 import { DossierHistoricoTimelineSection } from "@/components/aluno/DossierHistoricoTimelineSection";
 import { DossierHistoricoTransitadoSection as DossierHistoricoTransitadoSectionClient } from "@/components/aluno/DossierHistoricoTransitadoSection";
+import { CurricularSelectionDialog } from "@/components/aluno/CurricularSelectionDialog";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 import { QuickEditField } from "@/components/aluno/QuickEditField";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { PushSettings } from "@/components/aluno/PushSettings";
@@ -21,10 +28,11 @@ import {
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false, pedagogical = false, privateProjection = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean; pedagogical?: boolean; privateProjection?: boolean }) {
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
+  const complementary = showComplementary ? aluno.registo_complementar : undefined;
 
   const renderValue = (value?: string | null) =>
     value ? (
@@ -41,7 +49,26 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
 
   return (
     <div className="space-y-4">
-      <PushSettings escolaId={aluno.perfil.escola_id} />
+      {!pedagogical && <PushSettings escolaId={aluno.perfil.escola_id} />}
+      {showComplementary && aluno.curriculo_matricula && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
+            {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
+              <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
+                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
+            )}
+          </div>
+          <div className="divide-y divide-border">
+            {aluno.curriculo_matricula.items.map(item => (
+              <div key={item.offering_id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="text-foreground">{item.nome}</span>
+                <span className="text-xs text-muted-foreground">{item.obrigatoria ? "Obrigatória" : item.selected ? "Optativa · Seleccionada" : "Optativa · Não seleccionada"}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
@@ -61,46 +88,46 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
           ) : renderValue(p.nome)}
         </div>
         <div className="grid gap-3 md:grid-cols-3">
-          <div>
+          {!pedagogical && <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">BI</p>
             {renderValue(p.bi_numero)}
-          </div>
+          </div>}
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Processo</p>
             {renderValue(p.numero_processo)}
           </div>
-          <div>
+          {!privateProjection&&<div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Nascimento</p>
             {renderValue(nascimentoValue)}
-          </div>
+          </div>}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-4">
+      {!privateProjection&&<div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Contacto
         </p>
         <div className="grid gap-3 md:grid-cols-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Responsável</p>
-            <QuickEditField
+            {pedagogical ? renderValue(p.responsavel_nome) : <QuickEditField
               label="Nome do Responsável"
               value={p.responsavel_nome}
               fieldName="responsavel"
               alunoId={aluno.id}
-            />
+            />}
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Contacto</p>
-            <QuickEditField
+            {pedagogical ? renderValue(p.responsavel_tel) : <QuickEditField
               label="Telefone do Responsável"
               value={p.responsavel_tel}
               fieldName="telefone_responsavel"
               alunoId={aluno.id}
               type="tel"
-            />
+            />}
           </div>
-          <div>
+          {!pedagogical && <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Endereço</p>
             <QuickEditField
               label="Endereço"
@@ -108,10 +135,16 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
               fieldName="endereco"
               alunoId={aluno.id}
             />
-          </div>
+          </div>}
         </div>
-      </div>
+      </div>}
 
+      {complementary && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <h3 className="mb-3 text-sm font-semibold text-foreground">Dados complementares</h3>
+          <StudentRecordFields value={complementary.studentRecord} />
+        </section>
+      )}
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Académico
@@ -131,6 +164,19 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
           </div>
         </div>
       </div>
+      {complementary?.intake.source && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {complementary.intake.ano_letivo}</h3>
+          {complementary.intake.conflict ? (
+            <p className="text-sm text-muted-foreground">Declarações divergentes. Consulte as fontes de origem.</p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">{complementary.intake.source === "multiplas" ? "Admissão e importação" : complementary.intake.source === "importacao" ? "Importação" : "Admissão"}</p>
+              <IntakeContextFields value={complementary.intake.declaration} />
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -316,6 +362,15 @@ export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] 
           </div>
         )}
       </div>
+      {!!f.competencias_legadas?.length && (
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">Registos anteriores ao KLASSE ({f.competencias_legadas.length})</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Situação a confirmar pela escola. Não integra o saldo a cobrar.</p>
+          <div className="mt-2 divide-y divide-border">
+            {f.competencias_legadas.map(mes => <div key={mes} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{competenceLabel(mes)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">Registo legado</span></div>)}
+          </div>
+        </details>
+      )}
       {canReprint && (
         <StudentReceiptHistory key={escolaId + ":" + aluno.id} alunoId={aluno.id} escolaId={escolaId} />
       )}
@@ -323,27 +378,45 @@ export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] 
   );
 }
 
+function AcademicYearResults({alunoId,year,escolaId}:{alunoId:string;year:number;escolaId?:string|null}){
+  const [open,setOpen]=useState(false);
+  return <div className="mt-3"><button type="button" onClick={()=>setOpen(v=>!v)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground">{open?"Fechar resultados":"Consultar resultados por disciplina"}</button>{open&&<HistoricalDisciplineResultsPanel alunoId={alunoId} year={year} escolaId={escolaId}/>}</div>;
+}
+
 export function DossierHistoricoSection({
+  aluno,
+  privateProjection=false,
   alunoId,
   role,
   escolaId,
+  academicYears,
 }: {
   aluno: AlunoNormalizado;
   alunoId: string;
   role: DossierRole;
   escolaId?: string | null;
+  academicYears?: AcademicDossierYear[];
+  privateProjection?: boolean;
 }) {
+  if(privateProjection)return <div className="space-y-3">{aluno.historico.map((m,i)=><section key={m.matricula_id??i} className="rounded-xl border border-border bg-card p-4"><p className="text-sm font-semibold">{m.ano_letivo} · {m.turma}</p><p className="mt-1 text-sm text-muted-foreground">{m.classe??"—"} · {m.status}</p></section>)}</div>;
+  if(academicYears) return <div className="space-y-3">
+    {escolaId&&<Link href={`/escola/${escolaId}/admin/alunos/${alunoId}?tab=historico`} className="inline-flex text-sm font-medium text-klasse-green hover:underline">Consultar todos os anos</Link>}
+    {!academicYears.length&&<p className="text-sm text-muted-foreground">Sem percurso académico registado.</p>}
+    {academicYears.map(year=><details key={year.ano} className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold text-foreground">{year.ano}/{year.ano+1} · {year.resultado??"Resultado não documentado"}</summary><div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><p>Média oficial: {year.media??"—"}</p><p>Frequência registada: {year.frequencia==null?"—":year.frequencia+"%"}</p></div><AcademicYearResults alunoId={alunoId} year={year.ano} escolaId={escolaId}/></details>)}
+  </div>;
   return <DossierHistoricoTimelineSection alunoId={alunoId} role={role} escolaId={escolaId} />;
 }
 
 export function DossierHistoricoTransitadoSection({
   alunoId,
+  escolaId,
   canEdit = true,
 }: {
   alunoId: string;
+  escolaId?: string;
   canEdit?: boolean;
 }) {
-  return <DossierHistoricoTransitadoSectionClient alunoId={alunoId} canEdit={canEdit} />;
+  return <DossierHistoricoTransitadoSectionClient alunoId={alunoId} escolaId={escolaId} canEdit={canEdit} />;
 }
 
 export function DossierDocumentosSection({ alunoId }: { alunoId: string }) {

@@ -16,7 +16,11 @@ test("aba Faltas preserva contexto e fica separada dos documentos pagos", () => 
   assert.match(view, /params\.set\("studentId", studentId\)/);
   assert.match(view, /params\.set\("ano_letivo_id", yearId\)/);
   assert.match(view, /scope === query \? data : null/);
-  assert.match(view, /Aguardando análise da secretaria/);
+  assert.match(view, /setFeedback\(json\.message \|\| "Justificação enviada\. A aguardar análise\."\)/);
+  assert.match(view, /status === "pending" \? "Em análise"/);
+  assert.match(view, /selected\.justificacao\?\.status !== "pending" && selected\.justificacao\?\.status !== "approved"/);
+  assert.match(view, /frequencia_id: item\.id/);
+  assert.match(view, /usePortalDrawerGuard\(detailOpen && Boolean\(reason\.trim\(\)\), sending\)/);
 });
 
 test("GET preserva escola, matrícula, ano e visibilidade independente de pagamento", () => {
@@ -63,7 +67,7 @@ test("fila de decisão é ligada à secretaria e requer motivo para rejeição",
   const ws = read("components/secretaria/SecretariaDocumentosWorkspace.tsx");
   const q = read("components/secretaria/FaltasJustificacoesQueue.tsx");
   assert.match(ws, /<FaltasJustificacoesQueue key=\{escolaId\} \/>/);
-  assert.match(ws, /<DocumentosAprovacoesQueue key=\{escolaId\} onCountChange=\{setPendingCount\} \/>/);
+  assert.match(ws, /<DocumentosAprovacoesQueue[^>]*escolaId=\{escolaId\}[^>]*onCountChange=\{setPendingCount\} \/>/);
   assert.match(ws, /id: "solicitacoes"/);
   assert.match(ws, /id: "faltas"/);
   assert.match(q, /DialogContent/);

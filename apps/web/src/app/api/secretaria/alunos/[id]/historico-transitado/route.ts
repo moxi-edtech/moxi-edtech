@@ -12,11 +12,13 @@ const ParamsSchema = z.object({
 });
 
 const QuerySchema = z.object({
+  escola_id: z.string().uuid().optional(),
   classe_id: z.string().uuid().optional(),
   ano_letivo_id: z.string().uuid().optional(),
 });
 
 const BodySchema = z.object({
+  escola_id: z.string().uuid().optional(),
   classe_id: z.string().uuid(),
   ano_letivo_id: z.string().uuid(),
   notas: z
@@ -35,7 +37,7 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
-async function resolveRouteContext(alunoId: string) {
+async function resolveRouteContext(alunoId: string, requestedEscolaId?: string) {
   const supabase = await supabaseServerTyped<any>();
   const {
     data: { user },
@@ -48,7 +50,7 @@ async function resolveRouteContext(alunoId: string) {
     };
   }
 
-  const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+  const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId);
   if (!escolaId) {
     return {
       ok: false as const,
@@ -146,7 +148,7 @@ export async function GET(request: Request, context: RouteContext) {
       return NextResponse.json({ ok: false, error: parsedQuery.error.issues[0]?.message ?? "Query inválida" }, { status: 400 });
     }
 
-    const routeContext = await resolveRouteContext(params.data.id);
+    const routeContext = await resolveRouteContext(params.data.id,parsedQuery.data.escola_id);
     if (!routeContext.ok) return routeContext.response;
 
     const { supabase, escolaId } = routeContext;
@@ -367,7 +369,7 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const routeContext = await resolveRouteContext(params.data.id);
+    const routeContext = await resolveRouteContext(params.data.id,parsedBody.data.escola_id);
     if (!routeContext.ok) return routeContext.response;
 
     const { supabase, escolaId } = routeContext;

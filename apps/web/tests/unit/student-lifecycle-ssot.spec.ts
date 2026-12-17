@@ -98,13 +98,21 @@ test("route consumers import the canonical lifecycle without writing enrollment 
     "app/api/secretaria/alunos/[id]/timeline-360/route.ts",
     "app/api/secretaria/alunos/[id]/matricula-corrente/route.ts",
     "app/api/aluno/home/status/route.ts",
-    "app/api/aluno/rematricula/status/route.ts",
+    "lib/rematricula/resolve-eligibility-server.ts",
     "app/api/secretaria/balcao/rematriculas/status/route.ts",
   ];
   for (const file of files) {
     const source = readFileSync(new URL("../../src/" + file, import.meta.url), "utf8");
     assert.match(source, /carregarCicloVidaAluno/, file);
   }
+  const renewalRoute = readFileSync(new URL("../../src/app/api/aluno/rematricula/status/route.ts", import.meta.url), "utf8");
+  assert.match(renewalRoute, /resolveRematriculaEligibility\(supabase, escolaId, alunoId\)/);
+  assert.match(renewalRoute, /resolveEscolaIdForUser/);
+  const secretaryRenewal = readFileSync(new URL("../../src/app/api/secretaria/rematricula/elegibilidade/route.ts", import.meta.url), "utf8");
+  assert.match(secretaryRenewal, /requireRoleInSchool/);
+  assert.match(secretaryRenewal, /resolveEscolaIdForUser/);
+  assert.match(secretaryRenewal, /resolveRematriculaEligibility\(supabase, escolaId, alunoId\)/);
+  assert.doesNotMatch(secretaryRenewal, /service_role|supabaseServerRole|export async function POST/);
   const readOnlyRoute = readFileSync(new URL("../../src/app/api/secretaria/alunos/[id]/lifecycle/route.ts", import.meta.url), "utf8");
   assert.match(readOnlyRoute, /requireRoleInSchool/);
   assert.match(readOnlyRoute, /resolveEscolaIdForUser/);

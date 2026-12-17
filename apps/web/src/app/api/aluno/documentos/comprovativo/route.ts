@@ -1,4 +1,7 @@
+import { billingProofLocator } from "@/lib/financeiro/manual-proof";
 import { NextResponse } from "next/server";
+import { proofSizeLimit, proofImageDimensions, PROOF_IMAGE_MAX_SIDE } from "@/lib/financeiro/proof-policy";
+import { proofExtension } from "@/lib/financeiro/manual-proof";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -34,8 +37,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
     }
     if (file.size === 0) return NextResponse.json({ ok: false, error: "Comprovativo vazio." }, { status: 400 });
-    if (file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ ok: false, error: "O arquivo excede o limite de 5MB" }, { status: 413 });
+    if (file.size > proofSizeLimit(file.type)) {
+      return NextResponse.json({ ok: false, error: "O ficheiro excede o limite (1 MB por imagem ou 4 MB por PDF)." }, { status: 413 });
     }
 
     const routeClient = await createRouteClient();
@@ -90,9 +93,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "O pedido não permite novo envio. Contacte a secretaria." }, { status: 409 });
     }
     // Não incluir o nome original do ficheiro: pode conter dados de menores.
-    const extension = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-    const objectPath = `${ctx.escolaId}/${alunoId}/servicos/${intentId}/${crypto.randomUUID()}.${extension}`;
     const bytes = Buffer.from(await file.arrayBuffer());
+    const extension = proofExtension(file.type, bytes);
+    if (!extension) return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
+    if (extension !== "pdf") {
+      try {
+        const { width, height } = proofImageDimensions(file.type, bytes);
+        if (width < 1 || height < 1 || Math.max(width,height) > PROOF_IMAGE_MAX_SIDE) throw new Error("dimensões");
+      } catch {
+        return NextResponse.json({ ok: false, error: "A imagem precisa de ser optimizada. Selecciona novamente o ficheiro." }, { status: 415 });
+      }
+    }
+    const objectPath = `${ctx.escolaId}/${alunoId}/servicos/${intentId}/${crypto.randomUUID()}.${extension}`;
 
     const { error: uploadError } = await routeClient.storage
       .from(COMPROVATIVOS_BUCKET)
@@ -100,15 +112,7 @@ export async function POST(request: Request) {
 
     if (uploadError) return NextResponse.json({ ok: false, error: uploadError.message }, { status: 500 });
 
-    const { data: signedData } = await routeClient.storage
-      .from(COMPROVATIVOS_BUCKET)
-      .createSignedUrl(objectPath, 60 * 60 * 24 * 30);
-
-    const evidenceUrl = signedData?.signedUrl;
-    if (!evidenceUrl) {
-      await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
-      return NextResponse.json({ ok: false, error: "Falha ao gerar URL do comprovativo" }, { status: 500 });
-    }
+    const evidenceUrl = billingProofLocator(process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "", objectPath);
 
     // Chamar RPC para atualizar intenção
     const { data: rpcData, error: rpcError } = await (routeClient as any).rpc(
@@ -121,7 +125,7 @@ export async function POST(request: Request) {
     );
 
     if (rpcError || rpcData?.ok !== true) {
-      await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
+      if (!rpcError || rpcError.message?.startsWith("STATE:") || rpcError.message?.startsWith("DATA:") || rpcError.message?.startsWith("AUTH:")) await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
       return NextResponse.json(
         { ok: false, error: rpcError?.message || rpcData?.error || "Falha ao registrar comprovativo" },
         { status: 500 },

@@ -1,0 +1,290 @@
+-- Preserve the existing curricular generator, display names, locks, hydration and grants.
+-- New rows receive explicit canonical identity. No historical backfill or rename.
+BEGIN;
+DO $drift$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text)'::regprocedure)
+ IS DISTINCT FROM 'c6cc0b5d9dd6c1da23910e7aaeaebdf3' THEN RAISE EXCEPTION 'CURRICULAR_GENERATOR_SOURCE_DRIFT'; END IF;
+END $drift$;
+CREATE OR REPLACE FUNCTION public.gerar_turmas_from_curriculo(p_escola_id uuid, p_curso_id uuid, p_ano_letivo integer, p_generation_params jsonb, p_idempotency_key text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ano_letivo_id uuid;
+  v_published_curriculo_id uuid;
+  v_turma_data jsonb;
+  v_turma_id uuid;
+  v_new_turmas_count integer := 0;
+  v_new_turma_disciplinas_count integer := 0;
+  v_actor_id uuid := auth.uid();
+  v_turno text;
+  v_turma_letter text;
+  v_turma_nome_final text;
+  v_quantidade int;
+  v_capacidade_maxima int := (p_generation_params->>'capacidadeMaxima')::int;
+  v_existing_audit bigint;
+  v_existing_details jsonb;
+  v_missing_classes text[];
+  v_choices jsonb;
+  v_group_key text;
+  v_offsets jsonb := '{}'::jsonb;
+  v_offset integer;
+  v_generated jsonb := '[]'::jsonb;
+  v_after_offers integer;
+  v_course_code text;
+  v_class_name text;
+  v_class_number text;
+  v_identity_class_num integer;
+  v_identity_class_token text;
+  v_identity_code text;
+  letters text[] := ARRAY['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z'];
+BEGIN
+  IF v_actor_id IS NULL OR p_escola_id IS NULL OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';
+  END IF;
+
+  IF NOT coalesce(public.user_has_role_in_school(p_escola_id, ARRAY['admin_escola', 'secretaria', 'admin']),false) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';
+  END IF;
+
+  SELECT id
+    INTO v_ano_letivo_id
+    FROM public.anos_letivos
+   WHERE escola_id = p_escola_id
+     AND ano = p_ano_letivo
+   LIMIT 1;
+
+  IF v_ano_letivo_id IS NULL THEN
+    RAISE EXCEPTION 'Ano letivo % não encontrado para a escola %.', p_ano_letivo, p_escola_id;
+  END IF;
+
+  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_ano_letivo_id AND y.escola_id=p_escola_id AND y.ativo)
+  THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_curso_id::text||':'||v_ano_letivo_id::text,0));
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0))
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+  SELECT id, details
+    INTO v_existing_audit, v_existing_details
+    FROM public.audit_logs
+   WHERE escola_id = p_escola_id
+     AND action = 'TURMAS_GERADAS_FROM_CURRICULO'
+     AND details->>'idempotency_key' = p_idempotency_key
+   ORDER BY created_at DESC
+   LIMIT 1;
+
+  IF v_existing_audit IS NOT NULL THEN
+    IF v_existing_details->>'curso_id' IS DISTINCT FROM p_curso_id::text OR v_existing_details->>'ano_letivo' IS DISTINCT FROM p_ano_letivo::text OR v_existing_details->'generation_params' IS DISTINCT FROM p_generation_params THEN RAISE EXCEPTION 'TURMA_GENERATION_IDEMPOTENCY_CONFLICT' USING ERRCODE='23514'; END IF;
+    RETURN jsonb_build_object(
+      'ok', true,
+      'turmas_criadas', COALESCE((v_existing_details->>'turmas_count')::int, 0),
+      'turma_disciplinas_criadas', COALESCE((v_existing_details->>'turma_disciplinas_count')::int, 0),
+      'audit_log_id', v_existing_audit,
+      'turmas', coalesce(v_existing_details->'turmas','[]'::jsonb)
+    );
+  END IF;
+
+  SELECT
+      regexp_replace(upper(coalesce(course_code, codigo, left(nome, 3))), '[^A-Z0-9]', '', 'g')
+    INTO v_course_code
+    FROM public.cursos
+   WHERE escola_id = p_escola_id
+     AND id = p_curso_id
+   LIMIT 1;
+
+  IF v_course_code IS NULL OR length(trim(v_course_code)) = 0 THEN
+    v_course_code := 'CUR';
+  END IF;
+
+  WITH requested_classes AS (
+    SELECT DISTINCT (value->>'classeId')::uuid AS classe_id
+    FROM jsonb_array_elements(COALESCE(p_generation_params->'turmas', '[]'::jsonb))
+    UNION
+    SELECT DISTINCT (value->>'classeId')::uuid AS classe_id
+    FROM jsonb_array_elements(COALESCE(p_generation_params->'classes', '[]'::jsonb))
+  ),
+  missing AS (
+    SELECT rc.classe_id
+    FROM requested_classes rc
+    LEFT JOIN public.curso_curriculos cc
+      ON cc.escola_id = p_escola_id
+     AND cc.curso_id = p_curso_id
+     AND cc.ano_letivo_id = v_ano_letivo_id
+     AND cc.classe_id = rc.classe_id
+     AND cc.status = 'published'
+    WHERE rc.classe_id IS NOT NULL AND cc.id IS NULL
+  )
+  SELECT array_agg(coalesce(cl.nome,m.classe_id::text))
+    INTO v_missing_classes
+    FROM missing m
+    LEFT JOIN public.classes cl ON cl.id = m.classe_id AND cl.escola_id=p_escola_id AND cl.curso_id=p_curso_id;
+
+  IF v_missing_classes IS NOT NULL THEN
+    RAISE EXCEPTION 'Currículo publicado não encontrado para: %', array_to_string(v_missing_classes, ', ');
+  END IF;
+
+  -- Normalize the legacy class/turno input into the same explicit turma plan.
+  -- Both callers use the same published-curriculum check and hydration.
+  FOR v_turma_data IN
+    SELECT value FROM jsonb_array_elements(coalesce(p_generation_params->'turmas','[]'::jsonb))
+    UNION ALL
+    SELECT c.value||jsonb_build_object('turno',t.value)
+    FROM jsonb_array_elements(coalesce(p_generation_params->'classes','[]'::jsonb)) c
+    CROSS JOIN jsonb_array_elements_text(coalesce(p_generation_params->'turnos','[]'::jsonb)) t
+    WHERE jsonb_array_length(coalesce(p_generation_params->'turmas','[]'::jsonb))=0
+  LOOP
+      v_quantidade := COALESCE((v_turma_data->>'quantidade')::int, 1);
+      SELECT id
+        INTO v_published_curriculo_id
+        FROM public.curso_curriculos
+       WHERE escola_id = p_escola_id
+         AND curso_id = p_curso_id
+         AND ano_letivo_id = v_ano_letivo_id
+         AND status = 'published'
+         AND classe_id = (v_turma_data->>'classeId')::uuid
+       LIMIT 1;
+
+    IF v_published_curriculo_id IS NULL THEN
+      RAISE EXCEPTION 'Nenhum currículo publicado encontrado para a classe.';
+    END IF;
+
+      v_turno := v_turma_data->>'turno';
+      v_choices := coalesce(v_turma_data->'opcoes_curriculares_turma','{}'::jsonb);
+      v_group_key := (v_turma_data->>'classeId')||':'||v_turno;
+      v_offset := coalesce((v_offsets->>v_group_key)::integer,0);
+      IF v_turno IS NULL OR v_turno NOT IN ('M','T','N') OR v_quantidade NOT BETWEEN 1 AND 26 OR v_offset+v_quantidade>26 OR jsonb_typeof(v_choices)<>'object'
+      THEN RAISE EXCEPTION 'TURMA_GENERATION_PARAMS_INVALID'; END IF;
+      v_offsets:=jsonb_set(v_offsets,ARRAY[v_group_key],to_jsonb(v_offset+v_quantidade),true);
+      FOR i IN 1..v_quantidade LOOP
+        v_turma_letter := letters[v_offset+i];
+
+        SELECT nome, numero
+          INTO v_class_name, v_identity_class_num
+          FROM public.classes
+         WHERE escola_id = p_escola_id
+           AND id = (v_turma_data->>'classeId')::uuid
+           AND curso_id = p_curso_id
+         LIMIT 1;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Classe não pertence ao curso.' USING ERRCODE='23514'; END IF;
+
+        v_class_number := regexp_replace(coalesce(v_class_name, ''), '\\D', '', 'g');
+        IF v_class_number IS NULL OR length(trim(v_class_number)) = 0 THEN
+          v_class_number := regexp_replace(upper(coalesce(v_class_name, '')), '\\s+', '', 'g');
+        END IF;
+
+        v_turma_nome_final := v_course_code || '-' || v_class_number || '-' || upper(v_turno) || '-' || v_turma_letter;
+
+        -- Identity is independent of the display name. Use the canonical class
+        -- number where available and retain the named class token for preschool.
+        v_identity_class_token := CASE WHEN v_identity_class_num IS NOT NULL THEN v_identity_class_num::text
+          ELSE regexp_replace(regexp_replace(upper(coalesce(v_class_name,'')), '[[:space:]]+', '', 'g'), '[^[:alnum:]-]', '', 'g') END;
+        IF nullif(v_identity_class_token,'') IS NULL THEN
+          RAISE EXCEPTION 'TURMA_CLASS_IDENTITY_REQUIRED' USING ERRCODE='23514';
+        END IF;
+        v_identity_code := v_course_code || '-' || v_identity_class_token || '-' || upper(v_turno) || '-' || v_turma_letter;
+
+        INSERT INTO public.turmas (
+          escola_id,
+          curso_id,
+          classe_id,
+          ano_letivo,
+          ano_letivo_id,
+          session_id,
+          nome,
+          turno,
+          turma_codigo,
+          turma_code,
+          classe_num,
+          letra,
+          capacidade_maxima,
+          status_validacao, opcoes_curriculares_turma
+        )
+        VALUES (
+          p_escola_id,
+          p_curso_id,
+          (v_turma_data->>'classeId')::uuid,
+          p_ano_letivo,
+          v_ano_letivo_id,
+          v_ano_letivo_id,
+          v_turma_nome_final,
+          v_turno,
+          v_identity_code,
+          v_identity_code,
+          v_identity_class_num,
+          v_turma_letter,
+          COALESCE(v_capacidade_maxima, 70),
+          'ativo', v_choices
+        )
+        ON CONFLICT (escola_id, curso_id, classe_id, ano_letivo, nome, turno) DO NOTHING
+        RETURNING id INTO v_turma_id;
+
+        IF v_turma_id IS NOT NULL THEN
+          IF NOT EXISTS (SELECT 1 FROM public.turmas t WHERE t.id=v_turma_id AND t.escola_id=p_escola_id
+            AND t.turma_codigo=v_identity_code AND t.turma_code=v_identity_code AND t.letra=v_turma_letter
+            AND t.classe_num IS NOT DISTINCT FROM v_identity_class_num AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
+            AND t.nome=v_turma_nome_final) THEN
+            RAISE EXCEPTION 'TURMA_GENERATED_IDENTITY_MISMATCH' USING ERRCODE='23514';
+          END IF;
+          v_new_turmas_count := v_new_turmas_count + 1;
+          -- The canonical AFTER INSERT hydration owns the offering rows.
+          -- No independent writer, including for ungrouped courses.
+          SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
+          IF v_after_offers=0 OR
+            (SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[]) FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id)
+            IS DISTINCT FROM internal.curricular_cohort_matrix_ids_v1(p_escola_id,v_turma_id,NULL) THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+          v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
+          v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
+        ELSE
+          IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.ano_letivo_id=v_ano_letivo_id AND t.nome=v_turma_nome_final AND t.turno=v_turno AND t.opcoes_curriculares_turma=v_choices)
+          THEN RAISE EXCEPTION 'CURRICULAR_COHORT_EXISTING_TURMA_MISMATCH' USING ERRCODE='23514'; END IF;
+        END IF;
+      END LOOP;
+  END LOOP;
+
+  IF v_new_turmas_count = 0 THEN
+    RAISE EXCEPTION 'Nenhuma turma foi gerada. Verifique os parâmetros de entrada.';
+  END IF;
+
+  PERFORM public.curriculo_create_avaliacoes_for_turmas(
+    p_escola_id,
+    p_curso_id,
+    v_ano_letivo_id,
+    NULL
+  );
+
+  INSERT INTO public.audit_logs (
+    escola_id,
+    actor_id,
+    action,
+    entity,
+    portal,
+    details
+  ) VALUES (
+    p_escola_id,
+    v_actor_id,
+    'TURMAS_GERADAS_FROM_CURRICULO',
+    'turmas',
+    'admin',
+    jsonb_build_object(
+      'curso_id', p_curso_id,
+      'ano_letivo', p_ano_letivo,
+      'turmas_count', v_new_turmas_count,
+      'turma_disciplinas_count', v_new_turma_disciplinas_count,
+      'generation_params', p_generation_params,
+      'turmas', v_generated,
+      'idempotency_key', p_idempotency_key
+    )
+  ) RETURNING id INTO v_existing_audit;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'turmas_criadas', v_new_turmas_count,
+    'turma_disciplinas_criadas', v_new_turma_disciplinas_count,
+    'audit_log_id', v_existing_audit,
+    'turmas', v_generated
+  );
+END;
+$function$;
+COMMIT;

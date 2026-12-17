@@ -1,5 +1,6 @@
 "use client";
 
+import { TimetableLessonRow } from "@/components/shared/TimetableLessonRow";
 import React, { useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { AlertCircle, CalendarDays, ChevronDown, ChevronUp, Loader2, RefreshCw } from "lucide-react";
@@ -34,15 +35,15 @@ export function ExplorerHorarioSemanal({
     <div className="space-y-3">
       <div role="group" aria-label="Filtrar horário por dia" className="flex flex-wrap gap-1.5 border-b border-border pb-3">
         <button type="button" onClick={() => setDia(null)} aria-pressed={activeDay === null}
-          className={"rounded-lg border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 " +
-            (activeDay === null ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-card text-muted-foreground hover:bg-muted")}>
+          className={"rounded-xl border px-3 py-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring " +
+            (activeDay === null ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted")}>
           Semana
         </button>
         {weekdays.map((day) => (
           <button type="button" key={day} onClick={() => setDia(day)}
             aria-label={WEEKDAY_LABELS[day]} aria-pressed={activeDay === day}
-            className={"min-w-10 rounded-lg border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 " +
-              (activeDay === day ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-card text-muted-foreground hover:bg-muted")}>
+            className={"min-w-10 rounded-xl border px-3 py-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring " +
+              (activeDay === day ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted")}>
             {WEEKDAY_LABELS[day].slice(0, 3)}
           </button>
         ))}
@@ -56,28 +57,13 @@ export function ExplorerHorarioSemanal({
             </h4>
             <ol className="divide-y divide-border">
               {day.aulas.map((aula) => (
-                <li key={aula.id} className="flex min-w-0 items-start gap-3 px-3 py-3">
-                  <span className="w-[82px] shrink-0 pt-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-                    {aula.inicio.slice(0, 5)}–{aula.fim.slice(0, 5)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words font-semibold text-foreground">{aula.disciplinaNome}</p>
-                    {showTurma && aula.turmaNome && <p className="mt-0.5 text-xs text-foreground">{aula.turmaNome}</p>}
-                    {!showTurma && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {aula.professorNome ??
-                          (aula.professorVinculoRegistrado
-                            ? "Professor por identificar"
-                            : "Professor não indicado")}
-                      </p>
-                    )}
-                    {!showTurma && aula.salaNome && <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Sala {aula.salaNome}
-                    </p>}
-                    {showTurma && aula.salaNome && <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Sala {aula.salaNome}
-                    </p>}
-                  </div>
+                <li key={aula.id}>
+                  <TimetableLessonRow start={aula.inicio} end={aula.fim} title={aula.disciplinaNome}
+                    detail={<>
+                      {showTurma && aula.turmaNome && <p>{aula.turmaNome}</p>}
+                      {!showTurma && <p>{aula.professorNome ?? (aula.professorVinculoRegistrado ? "Professor por identificar" : "Professor não indicado")}</p>}
+                      {aula.salaNome && <p>Sala {aula.salaNome}</p>}
+                    </>} />
                 </li>
               ))}
             </ol>

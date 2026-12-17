@@ -43,29 +43,25 @@ export default function ManagementSection({
     {
       title: "Onboarding de Escolas",
       value: String(onboardingPending),
-      owner: "Owner: Onboarding Ops",
-      action: "Ação: Acionar playbook para pendências em até 24h.",
+
       icon: Check,
     },
     {
-      title: "Performance por Tenant",
+      title: "Activação das escolas",
       value: `${avgProgress}%`,
-      owner: "Owner: Customer Ops",
-      action: "Ação: Priorizar tenants com progresso abaixo de 60%.",
+
       icon: Users,
     },
     {
-      title: "Gargalos de Operação",
+      title: "Pendências",
       value: String(bottlenecks),
-      owner: "Owner: PMO Operacional",
-      action: "Ação: Abrir incidente para bloqueios de setup críticos.",
+
       icon: Settings,
     },
     {
       title: "Capacidade de Gestão",
       value: String(dashboard?.usuarios ?? 0),
-      owner: "Owner: Admin Global",
-      action: "Ação: Rebalancear carga de gestão por tenant.",
+
       icon: LayoutDashboard,
     },
   ];
@@ -73,8 +69,8 @@ export default function ManagementSection({
   return (
     <section className="space-y-4 rounded-xl border border-border bg-card p-6 shadow-sm">
       <div>
-        <h2 className="text-xl font-bold text-foreground">Zona 2 — Gestão</h2>
-        <p className="text-sm text-muted-foreground">Onboarding de escolas, performance por tenant e gargalos operacionais.</p>
+        <h2 className="text-xl font-bold text-foreground">Gestão</h2>
+
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -85,8 +81,8 @@ export default function ManagementSection({
               {card.title}
             </p>
             <p className="mt-2 text-2xl font-bold text-foreground">{card.value}</p>
-            <p className="mt-1 text-sm text-foreground/80">{card.owner}</p>
-            <p className="text-sm text-muted-foreground">{card.action}</p>
+
+
           </article>
         ))}
       </div>

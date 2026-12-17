@@ -130,7 +130,7 @@ export function auditDecreeSync(input: DecreeSyncSnapshot) {
     for (const period of found.filter((p) => p.source_template_id && p.source_item_id && p.source_version)) {
       const sourceProfile = profileById.get(period.source_template_id!);
       const sourceItem = sourceProfile?.items.find((i) => i.id === period.source_item_id);
-      if (!sourceProfile || !expectedProfiles.has(sourceProfile.id)
+      if (!sourceProfile || sourceProfile.ano_base !== year.ano || !sourceProfile.is_oficial || sourceProfile.estado !== "PUBLICADO" || sourceProfile.data_inicio !== year.data_inicio || sourceProfile.data_fim !== year.data_fim
         || sourceProfile.versao_documento !== period.source_version
         || sourceItem?.tipo !== "PERIODO_LETIVO"
         || sourceItem.numero !== item.numero || sourceItem.data_inicio !== period.data_inicio

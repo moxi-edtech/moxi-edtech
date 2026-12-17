@@ -67,7 +67,8 @@ test("pré-visualização recebe exclusivamente atribuições; notas protegidas 
     source("app/api/aluno/disciplinas/route.ts"),
     source("app/api/aluno/boletim/route.ts"),
   ]);
-  assert.match(ui,/fetch\(`\/api\/aluno\/disciplinas\$\{bulletinQuery\}`/);
+  assert.match(ui,/const url = `\/api\/aluno\/disciplinas\$\{bulletinQuery\}`;/);
+  assert.match(ui,/read \? read\(url, \{ signal: controller\.signal, fresh: curriculumRefresh > 0 \}\) : fetch\(url, \{ cache: "no-store", signal: controller\.signal \}\)/);
   assert.match(ui,/curriculumScope === bulletinQuery \? curriculum : \[\]/);
   assert.match(ui,/const gridSubjects = safeIsLiberado/);
   assert.match(ui,/periodosAtivos: disc\.periodosAtivos/);
@@ -77,12 +78,19 @@ test("pré-visualização recebe exclusivamente atribuições; notas protegidas 
   assert.match(grid,/const valuesVisible = !locked && showGrades/);
   assert.match(grid,/disabled=\{locked\}/);
   assert.match(grid,/disabled=\{locked \|\| downloading \|\| !canDownloadOfficial\}/);
-  assert.match(grid,/Por trimestre/);
-  assert.match(grid,/Por disciplina/);
+  assert.match(grid,/aria-label="Selecionar trimestre"/);
+  assert.match(grid,/aria-label="Trimestre da disciplina"/);
+  assert.match(grid,/Disciplina não lecionada neste período/);
+  assert.doesNotMatch(grid,/Por disciplina|Por trimestre/);
   assert.match(grid,/subjectsInTrimester\(safeSubjects, term\)/);
   assert.match(grid,/trimesterClassification\(subject, term\)/);
   assert.match(grid,/periodAssessments\(subject, selectedTerm\)/);
-  assert.match(curriculum,/\.select\("periodos_ativos, curso_matriz:curso_matriz_id\(periodos_ativos,/);
+  // The canonical offering id is required to apply the student's selections;
+  // the preview remains a projection of assignments, not grades.
+  assert.match(curriculum,/\.select\("id, periodos_ativos, curso_matriz:curso_matriz_id\(periodos_ativos, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey\(id, nome\)\)"\)/);
+  assert.match(curriculum,/loadCurricularSelection\(supabase, ctx\.escolaId, matricula\.id\)/);
+  assert.match(curriculum,/if \(selected && !selected\.has\(row\.id\)\) return;/);
+  assert.match(curriculum,/\.eq\("escola_id", ctx\.escolaId\)\s*\.eq\("turma_id", matricula\.turma_id\)/);
   assert.match(curriculum,/resolveBoletimMatricula\(/);
   assert.doesNotMatch(curriculum,/\.from\("notas"\)/);
   assert.match(grades,/checkBoletimAccess\(/);

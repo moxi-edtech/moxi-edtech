@@ -1,5 +1,6 @@
 import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from "@/lib/academico/authorize-balcao-academic-write";
 import { NextResponse } from 'next/server'
+import { hasPedagogicalCapability } from '@/lib/institutional-access/authority.server'
 import { z } from 'zod'
 import { gradePeriodState } from '@/lib/academico/grade-period-context'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -12,7 +13,9 @@ import {
   resolveAcademicYearContext,
 } from '@/lib/academic-year/context'
 
+const GradeRevision = z.object({id:z.string().uuid(),updated_at:z.string().datetime({offset:true}).nullable(),valor:z.number().finite().nullable(),is_isento:z.boolean().nullable()}).strict()
 const Body = z.object({
+  pedagogical_school_id: z.string().uuid().optional(),
   turma_id: z.string().uuid(),
   disciplina_id: z.string().uuid().optional(),
   turma_disciplina_id: z.string().uuid().optional(),
@@ -26,10 +29,51 @@ const Body = z.object({
   historical_motivo: z.string().trim().min(12).max(500).optional(),
   notas: z.array(z.object({
     aluno_id: z.string().uuid(),
+    matricula_id:z.string().uuid().optional(),
+    expected:GradeRevision.nullable().optional(),
     // Não aceitar notas em branco: public.notas.valor é NOT NULL.
     valor: z.number().finite().min(0).max(100),
   })).min(1).max(50),
 })
+
+const EntryRead = z.object({
+  mode:z.enum(['classes','subjects','roster']),school_id:z.string().uuid(),ano_letivo_id:z.string().uuid(),
+  turma_id:z.string().uuid().optional(),disciplina_id:z.string().uuid().optional(),turma_disciplina_id:z.string().uuid().optional(),
+  trimestre:z.coerce.number().int().min(1).max(3).optional(),offset:z.coerce.number().int().min(0).max(10000).default(0),
+  matricula_id:z.string().uuid().optional(),
+}).strict().refine(q=>!q.matricula_id||(q.mode==="roster"&&q.offset===0))
+const privateHeaders={'Cache-Control':'private, no-store'};
+
+export async function GET(req:Request) {
+  try {
+    const db=await supabaseServerTyped<Database>();
+    const {data:{user}}=await db.auth.getUser();
+    if(!user)return NextResponse.json({ok:false,error:'Não autenticado'},{status:401,headers:privateHeaders});
+    const parsed=EntryRead.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    if(!parsed.success)return NextResponse.json({ok:false,error:'Selecção académica inválida.'},{status:400,headers:privateHeaders});
+    const q=parsed.data, school=await resolveEscolaIdForUser(db,user.id);
+    if(!school||school!==q.school_id||!await hasPedagogicalCapability(db,school,'grades.write',user.id))
+      return NextResponse.json({ok:false,error:'Sem permissão para lançar notas.'},{status:403,headers:privateHeaders});
+    if((q.mode!=='classes'&&!q.turma_id)||(q.mode==='roster'&&(!q.disciplina_id||!q.turma_disciplina_id||q.trimestre===undefined)))
+      return NextResponse.json({ok:false,error:'Seleccione a turma, disciplina e trimestre.'},{status:400,headers:privateHeaders});
+    const context=await resolveAcademicYearContext(db,{userId:user.id,requestedAcademicYearId:q.ano_letivo_id,operation:'READ'});
+    if(context.escolaId!==school||context.anoLetivoId!==q.ano_letivo_id||context.mode!=='CURRENT')
+      return NextResponse.json({ok:false,error:'Seleccione o ano lectivo activo.'},{status:409,headers:privateHeaders});
+    const filters={year:context.anoLetivoId,offset:q.offset,...(q.turma_id?{turma:q.turma_id}:{}),...(q.disciplina_id?{subject:q.disciplina_id}:{}),...(q.turma_disciplina_id?{offering:q.turma_disciplina_id}:{}),...(q.trimestre?{term:q.trimestre}:{}),...(q.matricula_id?{matricula:q.matricula_id}:{})};
+    const {data,error}=await db.rpc('klasse_pedagogical_grade_read_v1' as any,{p_school:school,p_mode:'entry_'+q.mode,p_filters:filters} as any);
+    if(error){
+      const status=error.code==='42501'?403:['23514','22023','40001','P0002','P0003'].includes(error.code??'')?409:503;
+      const message=error.message?.includes('MODEL_NOT_SUPPORTED')?'Esta disciplina requer o seu modelo de avaliação específico.':status===403?'Sem acesso a esta pauta.':status===409?'Confirme a configuração curricular e o calendário desta pauta.':'Não foi possível carregar a pauta.';
+      return NextResponse.json({ok:false,error:message,code:error.code},{status,headers:privateHeaders});
+    }
+    if(!data||typeof data!=='object'||Array.isArray(data)||!Array.isArray((data as any).items))
+      return NextResponse.json({ok:false,error:'Contrato da pauta indisponível.'},{status:503,headers:privateHeaders});
+    return NextResponse.json({ok:true,...data as object},{headers:privateHeaders});
+  }catch(e){
+    if(e instanceof AcademicYearContextError)return NextResponse.json({ok:false,error:e.message,code:e.code},{status:e.status,headers:privateHeaders});
+    return NextResponse.json({ok:false,error:'Não foi possível carregar a pauta.'},{status:503,headers:privateHeaders});
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -60,6 +104,30 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
 
+    // Exact pedagogical authority; never inherit the unrelated class-management
+    // permission or impersonate a professor. The RPC also checks the live role.
+    if(body.pedagogical_school_id||body.notas.some(n=>n.expected!==undefined||n.matricula_id)){
+      const pedagogical=await hasPedagogicalCapability(supabase,escolaId,'grades.write',user.id);
+      if(pedagogical||body.pedagogical_school_id){
+        if(!pedagogical||body.pedagogical_school_id!==escolaId)return NextResponse.json({ok:false,error:'Sem permissão para lançar notas.'},{status:403,headers:privateHeaders});
+        if(historical||body.is_isento||!body.ano_letivo_id||idempotencyKey.length>256||body.notas.some(n=>!n.matricula_id||n.expected===undefined))
+          return NextResponse.json({ok:false,error:'GRADE_REVISION_REQUIRED: confirme a pauta do ano activo.'},{status:409,headers:privateHeaders});
+        const context=await resolveAcademicYearContext(supabase,{userId:user.id,requestedAcademicYearId:body.ano_letivo_id,operation:'WRITE'});
+        if(context.escolaId!==escolaId||context.anoLetivoId!==body.ano_letivo_id)
+          return NextResponse.json({ok:false,error:'Contexto académico inválido.'},{status:403,headers:privateHeaders});
+        const {data,error}=await supabase.rpc('klasse_professor_grade_save_v1',{
+          p_escola_id:escolaId,p_ano_letivo_id:context.anoLetivoId,p_turma_id:body.turma_id,
+          p_disciplina_id:body.disciplina_id,p_turma_disciplina_id:body.turma_disciplina_id,p_trimestre:body.trimestre,
+          p_tipo_avaliacao:body.tipo_avaliacao||'MAC',p_notas:body.notas,p_request_key:idempotencyKey,
+        });
+        if(error){
+          const status=error.code==='42501'?403:['PT409','40001','23514','55P03','P0002','P0003'].includes(error.code??'')||/fechad|travado|bloqueado/i.test(error.message)?409:/^DATA:/.test(error.message)?400:503;
+          return NextResponse.json({ok:false,error:error.message?.includes('MODEL_NOT_SUPPORTED')?'Esta disciplina requer o seu modelo de avaliação específico.':status===503?'Não foi possível confirmar a gravação.':error.message,code:error.code},{status,headers:privateHeaders});
+        }
+        if((data as any)?.ok!==true)return NextResponse.json({ok:false,error:'Gravação não confirmada.'},{status:503,headers:privateHeaders});
+        return NextResponse.json({ok:true,data},{headers:privateHeaders});
+      }
+    }
     const [canWriteAcademic, canWritePendingGrades] = await Promise.all([
       authorizeBalcaoAcademicWrite(supabase, escolaId, user.id),
       authorizeBalcaoPendingAcademicWrite(supabase, escolaId, user.id),

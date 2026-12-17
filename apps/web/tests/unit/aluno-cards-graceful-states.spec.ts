@@ -19,8 +19,8 @@ test("documentos com preço zero e pagamento obrigatório não são vendidos com
 test("cartões do aluno são curtos, exibem motivo só quando rejeitado e preservam ações", async () => {
   const docs = await read("components/aluno/tabs/TabDocumentos.tsx");
   const dashboard = await read("components/aluno/dashboard/DashboardLoader.tsx");
-  assert.match(docs, /line-clamp-2 break-words/);
-  assert.match(docs, /onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(docs, /progressDoc\.descricao&&<p className="text-sm text-muted-foreground"/);
+  assert.match(docs, /setProgressId\(null\);void handleAction\(doc\)/);
   assert.doesNotMatch(docs, /TrackAndTraceStepper|Autenticidade & Segurança|Próximo passo:/);
   assert.match(dashboard, /testId="attention"/);
   assert.match(dashboard, /divide-y divide-border/);

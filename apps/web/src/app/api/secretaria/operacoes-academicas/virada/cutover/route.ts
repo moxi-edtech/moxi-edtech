@@ -39,6 +39,18 @@ export async function POST(request: Request) {
     const parsed = Body.safeParse(body);
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Dados inválidos" }, { status: 400 });
 
+    const { data: target, error: targetError } = await supabase.from("anos_letivos")
+      .select("ano").eq("escola_id", escolaId).eq("id", parsed.data.to_session_id).maybeSingle();
+    if (targetError) throw targetError;
+    if (!target) return NextResponse.json({ ok: false, error: "Ano de destino inválido." }, { status: 404 });
+    const { data: released, error: releaseError } = await (supabase as any).rpc("academic_year_transition_is_released", {
+      p_escola_id: escolaId, p_ano_base: target.ano, p_from_session_id: parsed.data.from_session_id,
+    });
+    if (releaseError) throw releaseError;
+    if (released !== true) return NextResponse.json({
+      ok: false, code: "ACADEMIC_YEAR_RELEASE_REQUIRED", error: "Aguarde a liberação da virada pelo KLASSE.",
+    }, { status: 409 });
+
     // Verify the destination MED year before any cutover/RAA mutation.
     // The database activation trigger repeats this check transactionally.
     const rpcLoose = supabase.rpc.bind(supabase) as unknown as (

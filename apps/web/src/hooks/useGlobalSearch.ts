@@ -106,6 +106,7 @@ type PortalKey = "secretaria" | "financeiro" | "admin" | "operacoes" | "professo
 type GlobalSearchOptions = {
   transformQuery?: (query: string) => string;
   types?: string[];
+  academicOnly?: boolean;
   portal?: PortalKey;
 };
 
@@ -346,6 +347,9 @@ function isMissingGlobalSearchRpcError(error: {
   status?: number | null;
 } | null | undefined) {
   const message = String(error?.message ?? "").toLowerCase();
+  // A transient database failure is not a missing RPC. Do not amplify it with another query.
+  if (error?.code === "42501" || error?.code === "PGRST301" || error?.status === 401 || error?.status === 403) return false;
+  if (error?.code === "57014" || error?.code === "PGRST003" || (error?.status != null && (error.status >= 500 || error.status === 429))) return false;
   return (
     error?.status === 404 ||
     error?.code === "PGRST202" ||
@@ -400,8 +404,9 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
   const transformQuery = options?.transformQuery;
   const portal = options?.portal;
   const types = options?.types;
+  const academicOnly = options?.academicOnly === true;
 
-  const { intent, cleanedQuery } = useMemo(() => detectIntent(query), [query]);
+  const { intent, cleanedQuery } = useMemo(() => academicOnly ? {intent:null,cleanedQuery:query} : detectIntent(query), [query,academicOnly]);
 
   const normalizedQuery = useMemo(() => cleanedQuery.trim().replace(/\s+/g, " "), [cleanedQuery]);
   const effectiveQuery = useMemo(() => {
@@ -410,11 +415,13 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
   }, [normalizedQuery, transformQuery]);
   const debouncedQuery = useDebounce(effectiveQuery, 300);
   const resolvedTypes = useMemo(() => {
+    if (academicOnly) return ["aluno"];
     if (types && types.length > 0) return types;
     if (portal && PORTAL_TYPES[portal]) return PORTAL_TYPES[portal];
     return ["aluno"];
-  }, [types, portal]);
+  }, [types, portal, academicOnly]);
 
+  const mapAcademic = useCallback((rows: SearchResult[]) => rows.filter(row=>row.type==="aluno").map(row=>({id:row.id,label:row.label,type:"aluno",highlight:null,href:buildPortalHref(escolaId, "/direccao?area=alunos&aluno="+encodeURIComponent(row.id)),actions:[]} satisfies MinimalSearchResult)),[escolaId]);
   const supabase = useMemo(() => createClient(), []);
   const generationRef = useRef(0);
   const pagingAbortRef = useRef<AbortController | null>(null);
@@ -424,7 +431,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
     generationRef.current += 1;
     pagingAbortRef.current?.abort();
     return () => { generationRef.current += 1; pagingAbortRef.current?.abort(); };
-  }, [effectiveQuery, escolaId, portal, resolvedTypes]);
+  }, [effectiveQuery, escolaId, portal, resolvedTypes, academicOnly]);
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
@@ -444,7 +451,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
     searchCache.clear();
     recentSessionStore.clear();
     pagingAbortRef.current?.abort();
-  }, [escolaId, portal]);
+  }, [escolaId, portal, academicOnly]);
 
   const cacheKey = useMemo(
     () => `${escolaId || "none"}:${portal || "default"}:${resolvedTypes.join("|")}:${effectiveQuery.toLowerCase()}`,
@@ -456,15 +463,17 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
   );
 
   const refreshRecentResults = useCallback(() => {
+    if(academicOnly){setRecentResults([]);return;}
     setRecentResults(
       readRecentEntries(escolaId, portal).map((item) => mapRecentToMinimalResult(portal, escolaId, item)),
     );
-  }, [escolaId, portal]);
+  }, [escolaId, portal, academicOnly]);
 
   const rememberResult = useCallback((result: MinimalSearchResult) => {
+    if(academicOnly)return;
     writeRecentEntry(escolaId, portal, result);
     refreshRecentResults();
-  }, [escolaId, portal, refreshRecentResults]);
+  }, [escolaId, portal, refreshRecentResults, academicOnly]);
 
   useEffect(() => {
     refreshRecentResults();
@@ -472,7 +481,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
 
   useEffect(() => {
     const q = effectiveQuery.trim();
-    if (!escolaId || q.length < 2) return;
+    if (academicOnly || !escolaId || q.length < 2) return;
 
     const cached = searchCache.get(cacheKey);
     if (!cached) return;
@@ -480,7 +489,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
     setResults(visibleSearchResults(cached.data, portal).map((item) => mapToMinimalResult(portal, escolaId, item, intent)));
     setCursor(cached.cursor);
     setHasMore(cached.hasMore);
-  }, [cacheKey, effectiveQuery, escolaId, portal, intent]);
+  }, [cacheKey, effectiveQuery, escolaId, portal, intent, academicOnly]);
 
   useEffect(() => {
     const q = debouncedQuery.trim();
@@ -497,7 +506,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
     setHasMore(false);
     setError(null);
 
-    const cached = searchCache.get(debouncedCacheKey);
+    const cached = academicOnly ? undefined : searchCache.get(debouncedCacheKey);
     const now = Date.now();
     const hasUsableCache = Boolean(cached && now - cached.ts < SEARCH_CACHE_MAX_AGE_MS);
 
@@ -525,6 +534,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
 
     const fetchFallback = async () => {
       const params = new URLSearchParams({
+        escola_id: escolaId,
         q,
         status: "todos",
         pageSize: String(limit),
@@ -549,7 +559,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
         created_at: row.created_at || new Date().toISOString(),
       }));
 
-      const items = visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
+      const items = academicOnly ? mapAcademic(payload) : visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
 
       if (!isCurrent()) return;
       setResults(items);
@@ -557,7 +567,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
       setHasMore(false);
       setError(null);
 
-      if (!resolvedTypes.includes("candidatura")) {
+      if (!academicOnly && !resolvedTypes.includes("candidatura")) {
         storeCachedSearch(debouncedCacheKey, {
           ts: now,
           data: payload,
@@ -580,7 +590,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
       }).abortSignal(ac.signal);
 
       if (rpcError) {
-        if (!append && isMissingGlobalSearchRpcError(rpcError)) {
+        if (!academicOnly && !append && resolvedTypes.every(type => type === "aluno") && isMissingGlobalSearchRpcError(rpcError)) {
           await fetchFallback();
           return;
         }
@@ -590,7 +600,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
       if (!isCurrent()) return;
       const payload = ((data as SearchResult[]) ?? []);
       const nextCursor = payload.length === limit ? toCursor(payload[payload.length - 1]) : null;
-      const items = visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
+      const items = academicOnly ? mapAcademic(payload) : visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
 
       setResults((prev) => (append ? [...prev, ...items] : items));
       setCursor(nextCursor);
@@ -598,7 +608,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
       setError(null);
 
       // Índice de candidatos é volátil após confirmar matrícula.
-      if (!append && !resolvedTypes.includes("candidatura")) {
+      if (!academicOnly && !append && !resolvedTypes.includes("candidatura")) {
         storeCachedSearch(debouncedCacheKey, {
           ts: now,
           data: payload,
@@ -625,7 +635,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
     })();
 
     return () => ac.abort();
-  }, [debouncedCacheKey, debouncedQuery, escolaId, resolvedTypes, supabase, portal, intent]);
+  }, [debouncedCacheKey, debouncedQuery, escolaId, resolvedTypes, supabase, portal, intent, academicOnly, mapAcademic]);
 
   const loadMore = async () => {
     if (!cursor || loading || !escolaId || debouncedQuery.length < 2 || effectiveQuery !== debouncedQuery) return;
@@ -662,7 +672,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
           }
         : null;
 
-      const items = visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
+      const items = academicOnly ? mapAcademic(payload) : visibleSearchResults(payload, portal).map((a) => mapToMinimalResult(portal, escolaId, a, intent));
 
       setResults((prev) => [...prev, ...items]);
       setCursor(nextCursor);

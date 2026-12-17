@@ -6,7 +6,7 @@ import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const supabase = await supabaseServerTyped<Database>();
     const { data: userRes } = await supabase.auth.getUser();
@@ -19,7 +19,7 @@ export async function GET() {
     const escolaId = await resolveEscolaIdForUser(
       supabase,
       user.id,
-      null,
+      new URL(req.url).searchParams.get("escola_id") ?? new URL(req.url).searchParams.get("escolaId"),
       metaEscolaId ? String(metaEscolaId) : null
     );
     if (!escolaId) {

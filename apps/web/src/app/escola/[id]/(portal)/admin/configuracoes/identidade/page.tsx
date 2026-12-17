@@ -4,9 +4,11 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { WebsitePaletteSettings } from "@/components/escola/settings/WebsitePaletteSettings";
 import { IdentitySettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import BankingDataForm from "./BankingDataForm";
 import { Badge } from "@/components/ui/Badge";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
@@ -66,7 +68,6 @@ export default function IdentidadePage({ params }: Props) {
   const { error, success } = useToast();
 
   const [loading, setLoading] = useState(true);
-  const [savingBanking, setSavingBanking] = useState(false);
   const [formData, setFormData] = useState<IdentidadeForm>({
     nome: "",
     nif: null,
@@ -148,42 +149,6 @@ export default function IdentidadePage({ params }: Props) {
     }
   }
 
-  async function saveBankingData() {
-    setSavingBanking(true);
-    try {
-      const fd = new FormData();
-      fd.set("banco", formData.dados_pagamento.banco);
-      fd.set("titular_conta", formData.dados_pagamento.titular_conta);
-      fd.set("iban", formData.dados_pagamento.iban);
-      fd.set("numero_conta", formData.dados_pagamento.numero_conta);
-      fd.set("kwik_chave", formData.dados_pagamento.kwik_chave);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/identidade`, {
-        method: "PUT",
-        body: fd,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        error(json?.error || "Falha ao guardar dados bancários.");
-        return;
-      }
-      setFormData((prev) => ({
-        ...prev,
-        dados_pagamento: {
-          banco: json.data?.dados_pagamento?.banco ?? "",
-          titular_conta: json.data?.dados_pagamento?.titular_conta ?? "",
-          iban: json.data?.dados_pagamento?.iban ?? "",
-          numero_conta: json.data?.dados_pagamento?.numero_conta ?? "",
-          kwik_chave: json.data?.dados_pagamento?.kwik_chave ?? "",
-        },
-      }));
-      success("Dados bancários actualizados com sucesso.");
-    } catch {
-      error("Erro ao guardar dados bancários.");
-    } finally {
-      setSavingBanking(false);
-    }
-  }
-
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -252,6 +217,11 @@ export default function IdentidadePage({ params }: Props) {
               solicite ao suporte.
             </p>
           </div>
+          {!loading && escolaSlug && formData.status === "ativa" && (
+            <Link href={`/escolas/${encodeURIComponent(escolaSlug)}`} target="_blank" rel="noopener noreferrer" prefetch={false} className="inline-flex items-center gap-2 self-start rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">
+              <ExternalLink size={16} aria-hidden="true" /> Ver portal da escola
+            </Link>
+          )}
         </div>
 
       {loading ? (
@@ -259,6 +229,7 @@ export default function IdentidadePage({ params }: Props) {
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.2fr_0.8fr]">
             <div className="space-y-6">
+              <WebsitePaletteSettings key={escolaParam} escolaParam={escolaParam} />
               <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">
                 <div className="flex items-center justify-between border-b border-border pb-4 mb-2">
                   <h3 className="text-xs font-black text-foreground uppercase tracking-widest">Identidade Oficial</h3>
@@ -348,97 +319,7 @@ export default function IdentidadePage({ params }: Props) {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">
-                <div className="flex items-center justify-between border-b border-border pb-4 mb-2">
-                  <div>
-                    <h3 className="text-xs font-black text-foreground uppercase tracking-widest">Dados Bancários</h3>
-                    <p className="mt-1 text-xs text-muted-foreground">Usados em documentos e instruções de pagamento da escola.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="rounded-lg bg-emerald px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                    disabled={savingBanking}
-                    onClick={() => void saveBankingData()}
-                  >
-                    {savingBanking ? "A guardar..." : "Guardar"}
-                  </button>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Banco</label>
-                  <input
-                    className={inputClass.replace("bg-muted", "bg-card")}
-                    value={formData.dados_pagamento.banco}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        dados_pagamento: { ...prev.dados_pagamento, banco: e.target.value },
-                      }))
-                    }
-                    placeholder="Ex.: BAI"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Titular da conta</label>
-                  <input
-                    className={inputClass.replace("bg-muted", "bg-card")}
-                    value={formData.dados_pagamento.titular_conta}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        dados_pagamento: { ...prev.dados_pagamento, titular_conta: e.target.value },
-                      }))
-                    }
-                    placeholder="Nome do titular"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">IBAN</label>
-                  <input
-                    className={`${inputClass.replace("bg-muted", "bg-card")} font-mono uppercase`}
-                    value={formData.dados_pagamento.iban}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        dados_pagamento: { ...prev.dados_pagamento, iban: e.target.value.toUpperCase() },
-                      }))
-                    }
-                    placeholder="AO06..."
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Chave KWIK</label>
-                  <input
-                    className={inputClass.replace("bg-muted", "bg-card")}
-                    value={formData.dados_pagamento.kwik_chave}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        dados_pagamento: { ...prev.dados_pagamento, kwik_chave: e.target.value },
-                      }))
-                    }
-                    placeholder="Telefone ou chave KWIK"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Número da conta</label>
-                  <input
-                    className={inputClass.replace("bg-muted", "bg-card")}
-                    value={formData.dados_pagamento.numero_conta}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        dados_pagamento: { ...prev.dados_pagamento, numero_conta: e.target.value },
-                      }))
-                    }
-                    placeholder="Opcional"
-                  />
-                </div>
-              </div>
+              <BankingDataForm escolaParam={escolaParam} data={formData.dados_pagamento} onChange={dados_pagamento=>setFormData(prev=>({...prev,dados_pagamento}))} />
             </div>
 
             <aside className="space-y-4">

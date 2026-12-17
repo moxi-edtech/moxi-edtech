@@ -380,6 +380,13 @@ async function runReminderJob(req: Request) {
     return NextResponse.json({ ok: false, error: "Server misconfigured" }, { status: 500 });
   }
 
+  // Existing daily Vercel cron is the single scheduled issuer for K12 charges.
+  // Billing generation is not an optional reminder preference.
+  const issued = await admin.rpc("saas_billing_issue_due");
+  const billing = { ok: !issued.error, issued: issued.error ? 0 : Number(issued.data ?? 0) };
+  if (issued.error) console.error("SAAS_BILLING_ISSUE_FAILED", { code: issued.error.code });
+  const billingStatus = billing.ok ? 200 : 503;
+
   const { data: settingsRaw, error: settingsError } = await admin
     .from("super_admin_commercial_settings")
     .select("*")
@@ -390,7 +397,7 @@ async function runReminderJob(req: Request) {
   const settings = (settingsRaw ?? {}) as Settings;
 
   if (!settings.auto_reminders_enabled) {
-    return NextResponse.json({ ok: true, message: "Automação desativada nas configurações" });
+    return NextResponse.json({ ok: billing.ok, billing, message: "Lembretes desativados nas configurações" }, { status: billingStatus });
   }
 
   const { data: centrosRaw, error: centrosError } = await admin
@@ -572,7 +579,7 @@ async function runReminderJob(req: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true, processed: results.length, results });
+  return NextResponse.json({ ok: billing.ok, billing, processed: results.length, results }, { status: billingStatus });
 }
 
 export async function GET(req: Request) {

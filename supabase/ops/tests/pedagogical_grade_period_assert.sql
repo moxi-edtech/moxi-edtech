@@ -1,0 +1,47 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',fid(9),'escola_id',fid(1))::text,true),set_config('fixture.live','yes',true),set_config('fixture.cap','yes',true),set_config('fixture.eligible','yes',true);
+DO $test$
+DECLARE ctx jsonb; result jsonb; retry jsonb; notes jsonb:=jsonb_build_array(jsonb_build_object('aluno_id',fid(7),'matricula_id',fid(8),'valor',15,'expected',NULL));
+BEGIN
+ ctx:=klasse_private.pedagogical_grade_entry_context(fid(1),fid(2),fid(3),fid(5),fid(6),1,false);
+ IF ctx->'componentes_ativos' IS DISTINCT FROM '["MAC","NPT"]'::jsonb OR ctx->>'media_modo' IS DISTINCT FROM 'period' OR ctx->'peso_por_tipo' IS DISTINCT FROM '{"MAC":50,"NPT":50}'::jsonb THEN RAISE EXCEPTION 'term 1 metadata wrong: %',ctx; END IF;
+ ctx:=klasse_private.pedagogical_grade_entry_context(fid(1),fid(2),fid(3),fid(5),fid(6),3,false);
+ IF ctx->'componentes_ativos' IS DISTINCT FROM '["MAC"]'::jsonb OR ctx->>'media_modo' IS DISTINCT FROM 'deferred' OR ctx->'peso_por_tipo' IS DISTINCT FROM '{"MAC":100}'::jsonb THEN RAISE EXCEPTION 'term 3 metadata wrong: %',ctx; END IF;
+ ctx:=klasse_private.pedagogical_grade_entry_read(fid(1),'entry_roster',jsonb_build_object('year',fid(2),'turma',fid(3),'subject',fid(5),'offering',fid(6),'term',3,'offset',0));
+ IF ctx->'meta'->>'media_modo' IS DISTINCT FROM 'deferred' OR ctx->'items'->0->'versions' IS DISTINCT FROM '{"MAC":null}'::jsonb THEN RAISE EXCEPTION 'roster contract wrong: %',ctx; END IF;
+ result:=public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'fixture-request');
+ retry:=public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'fixture-request');
+ IF result IS DISTINCT FROM retry OR result->>'ok' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM public.notas)<>1 OR (SELECT count(*) FROM public.audit_logs)<>1 THEN RAISE EXCEPTION 'write or idempotency failed'; END IF;
+ ctx:=klasse_private.pedagogical_grade_entry_read(fid(1),'entry_roster',jsonb_build_object('year',fid(2),'turma',fid(3),'subject',fid(5),'offering',fid(6),'term',3,'offset',0));
+ IF ctx->'items'->0->'mac' IS DISTINCT FROM '15'::jsonb OR ctx->'items'->0->'versions' ? 'NPT' THEN RAISE EXCEPTION 'saved roster projection wrong'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE actor_id=fid(9) AND details->>'actor_role'='diretor_pedagogico') THEN RAISE EXCEPTION 'actor audit absent'; END IF;
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'NPT',notes,'forbidden'); RAISE EXCEPTION 'retired component accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.lancar_notas_batch(fid(1),fid(3),fid(5),fid(6),3,'NPP',notes,false); RAISE EXCEPTION 'direct retired component accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'stale'); RAISE EXCEPTION 'stale revision accepted'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ PERFORM set_config('fixture.eligible','no',true);
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'fixture-request'); RAISE EXCEPTION 'revoked enrolment replay accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.eligible','yes',true);
+ UPDATE public.periodos_letivos SET trava_notas_em=now() WHERE numero=3;
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'fixture-request'); RAISE EXCEPTION 'locked period replay accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ UPDATE public.periodos_letivos SET trava_notas_em=NULL WHERE numero=3;
+ PERFORM set_config('fixture.cap','no',true);
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'fixture-request'); RAISE EXCEPTION 'revoked capability replay accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.cap','yes',true);
+ PERFORM set_config('fixture.live','no',true);
+ BEGIN PERFORM public.lancar_notas_batch(fid(1),fid(3),fid(5),fid(6),3,'MAC',notes,false); RAISE EXCEPTION 'revoked direct session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.live','yes',true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fid(10),'escola_id',fid(1))::text,true);
+ BEGIN PERFORM public.klasse_professor_grade_save_v1(fid(1),fid(2),fid(3),fid(5),fid(6),3,'MAC',notes,'teacher'); RAISE EXCEPTION 'teacher identity fence removed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.lancar_notas_batch(fid(1),fid(3),fid(5),fid(6),3,'MAC',notes,false); RAISE EXCEPTION 'direct teacher identity fence removed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fid(9),'escola_id',fid(1))::text,true);
+ BEGIN PERFORM klasse_private.pedagogical_grade_entry_context(fid(100),fid(2),fid(3),fid(5),fid(6),3,false); RAISE EXCEPTION 'cross school read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE public.turma_disciplinas SET avaliacao_modelo_snapshot=jsonb_set(avaliacao_modelo_snapshot,'{regras,raa_profile}','"transition"');
+ BEGIN PERFORM klasse_private.pedagogical_grade_entry_context(fid(1),fid(2),fid(3),fid(5),fid(6),3,false); RAISE EXCEPTION 'malformed period contract accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ UPDATE public.turma_disciplinas SET avaliacao_modelo_snapshot=avaliacao_modelo_snapshot-'formula';
+ ctx:=klasse_private.pedagogical_grade_entry_context(fid(1),fid(2),fid(3),fid(5),fid(6),3,false);
+ IF ctx->>'media_modo' IS DISTINCT FROM 'legacy' OR ctx->'componentes_ativos' IS DISTINCT FROM '["MAC","NPT"]'::jsonb THEN RAISE EXCEPTION 'legacy contract changed'; END IF;
+ IF (SELECT count(*) FROM public.notas)<>1 OR (SELECT count(*) FROM public.audit_logs)<>1 THEN RAISE EXCEPTION 'denied operation changed data'; END IF;
+END $test$;
+ROLLBACK;
+SELECT 'PEDAGOGICAL_PERIOD_WRITER_FIXTURE_PASSED';

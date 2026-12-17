@@ -1,4 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
+import { createAuthRefreshFetch } from "./refresh-singleflight";
+export { createAuthRefreshFetch } from "./refresh-singleflight";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../../types/supabase";
 
@@ -175,6 +177,14 @@ export function getSupabaseAuthCookieConflicts(cookies: AuthCookieLike[]) {
     }));
 }
 
+// Serialized placeholder values are not session objects. Do not give them to GoTrue,
+ // which may try to attach a user to a primitive during session hydration.
+function isInvalidSessionLiteral(value: string): boolean {
+  const raw = value.trim();
+  const decoded = raw.startsWith("base64-") ? tryDecodeBase64Url(raw.slice(7))?.trim() : raw;
+  return decoded != null && /^(?:undefined|null|"undefined"|"null")$/i.test(decoded);
+}
+
 export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: T[]): T[] {
   const grouped = new Map<string, {
     baseCookies: T[];
@@ -208,7 +218,7 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
 
     const validBaseCookies = baseCookies.filter(c => {
       const val = (c.value ?? "").trim();
-      return val !== "" && val !== "base64-";
+      return val !== "" && val !== "base64-" && !isInvalidSessionLiteral(val);
     });
 
     const validChunks = chunks.filter(ch => {
@@ -263,6 +273,8 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
       );
     }
 
+    if (isInvalidSessionLiteral(reconstructedValue)) continue;
+
     if (selectedSource === "chunks") {
       normalized.push({
         name: baseName,
@@ -274,7 +286,7 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
         value: reconstructedValue,
       } as T);
     } else {
-      if (baseCookies.length > 0) {
+      if (baseCookies.length > 0 && !isInvalidSessionLiteral(baseCookies[0].value)) {
         normalized.push(baseCookies[0]);
       }
     }
@@ -468,6 +480,9 @@ export function resolveSharedCookieOptions(params: {
   };
 }
 
+// Reuse a client only for the same request and response; never cache authorization across requests.
+const middlewareClients = new WeakMap<MiddlewareRequestLike, { response: MiddlewareResponseLike; client: SupabaseClient<Database>; url: string; key: string }>();
+
 export function createMiddlewareSupabaseClient(params: {
   request: MiddlewareRequestLike;
   response: MiddlewareResponseLike;
@@ -476,10 +491,14 @@ export function createMiddlewareSupabaseClient(params: {
   cookieDomain?: string | null;
   cookieSameSite?: string | null;
   nodeEnv?: string;
+  signal?: AbortSignal;
+  observeFetch?: (base: typeof fetch) => typeof fetch;
 }): SupabaseClient<Database> | null {
   const url = String(params.supabaseUrl ?? "").trim();
   const key = String(params.supabaseAnonKey ?? "").trim();
   if (!url || !key) return null;
+  const existing = middlewareClients.get(params.request);
+  if (existing && existing.response === params.response && existing.url === url && existing.key === key) return existing.client;
 
   const cookieOptions = resolveSharedCookieOptions({
     nodeEnv: params.nodeEnv,
@@ -495,26 +514,28 @@ export function createMiddlewareSupabaseClient(params: {
     cookies: requestCookies,
   });
 
-  return createServerClient<Database>(url, key, {
+  const authFetch = createAuthRefreshFetch(url, createSupabaseDebugFetch({
+    label: "middleware_supabase_client",
+    requestPath: params.request.nextUrl.pathname,
+    cookies: requestCookies,
+  }), params.signal);
+  const client = createServerClient<Database>(url, key, {
     cookieOptions,
-    global: {
-      fetch: createSupabaseDebugFetch({
-        label: "middleware_supabase_client",
-        requestPath: params.request.nextUrl.pathname,
-        cookies: requestCookies,
-      }),
-    },
+    global: { fetch: params.observeFetch?.(authFetch) ?? authFetch },
     cookies: {
       getAll() {
         return normalizeSupabaseAuthCookies(params.request.cookies.getAll());
       },
       setAll(cookiesToSet) {
+        if (params.signal?.aborted) return;
         cookiesToSet.forEach(({ name, value, options }) => {
           params.response.cookies.set(name, value, options);
         });
       },
     },
   });
+  middlewareClients.set(params.request, { response: params.response, client, url, key });
+  return client;
 }
 
 function normalizeTenantType(value: unknown): TenantType | null {
@@ -547,19 +568,20 @@ export async function resolveDbAuthContext(params: {
     };
   }
 
-  const { data: profileRows } = await params.supabase
-    .from("profiles")
-    .select("current_escola_id,created_at")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const [profile, membership] = await Promise.all([
+    params.supabase.from("profiles")
+      .select("current_escola_id,created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    params.supabase.from("escola_users")
+      .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
+  const profileRows = profile.data;
+  const membershipRows = membership.data;
   const currentEscolaId = profileRows?.[0]?.current_escola_id ?? null;
-
-  const { data: membershipRows } = await params.supabase
-    .from("escola_users")
-    .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false });
   const memberships = (membershipRows ?? []) as unknown as EscolaMembershipRow[];
 
   const selectedMembership =
@@ -673,4 +695,87 @@ export function appendExpireResponseCookie(
     sameSite: "lax",
     ...(domain ? { domain } : {}),
   });
+}
+
+export type PasswordRotationStatus = {
+  required: boolean;
+  generation: string | null;
+  session_stale: boolean;
+  can_recover: boolean;
+  aal2: boolean;
+};
+
+export async function readPasswordRotationStatus(supabase: SupabaseClient<any>): Promise<PasswordRotationStatus> {
+  const { data, error } = await supabase.rpc("klasse_password_rotation_status");
+  if (error || !data || typeof data.required !== "boolean" ||
+      typeof data.session_stale !== "boolean" || typeof data.can_recover !== "boolean" || typeof data.aal2 !== "boolean" ||
+      (data.required && typeof data.generation !== "string")) {
+    throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+  }
+  return data as PasswordRotationStatus;
+}
+
+/** A PostgREST RPC validates the supplied JWT; no client claim is authoritative. */
+export async function readBearerPasswordRotationStatus(url: string, key: string, token: string, requestFetch?: typeof fetch) {
+  const { createClient } = await import("@supabase/supabase-js");
+  return readPasswordRotationStatus(createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${token}` }, ...(requestFetch ? { fetch: requestFetch } : {}) },
+  }));
+}
+
+export function isTransientAuthError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { status?: number; name?: string; code?: string };
+  return e.name === "AuthRetryableFetchError" || e.code === "conflict" || e.status === 409 || e.status === 429 || (typeof e.status === "number" && e.status >= 500);
+}
+
+export function passwordRotationBlocked(status: PasswordRotationStatus) {
+  return status.required || status.session_stale;
+}
+
+/** Check each supplied identity: a clean cookie must not mask a blocked bearer. */
+export async function checkPasswordRotationRequest(params: {
+  cookieClient: SupabaseClient<any> | null;
+  hasAuthCookie: boolean;
+  authorization: string | null;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  requestFetch?: typeof fetch;
+}): Promise<PasswordRotationStatus | null> {
+  let result: PasswordRotationStatus | null = null;
+  // Only an explicitly checked JWT may satisfy both identities.
+  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
+  if (params.hasAuthCookie) {
+    if (!params.cookieClient) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    const { data, error } = await params.cookieClient.auth.getSession();
+    if (error && isTransientAuthError(error)) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    if (error || !data?.session || typeof data.session !== "object" || typeof data.session.access_token !== "string" || !data.session.access_token) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
+    // getSession supplies a token only. PostgREST validates the exact JWT.
+    if (token && token === data.session.access_token) {
+      if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
+    }
+    if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, data.session.access_token, params.requestFetch);
+  }
+  // A different bearer must be checked independently of the cookie.
+  if (token) {
+    if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
+    if (!result || passwordRotationBlocked(bearer)) result = bearer;
+  }
+  return result;
+}
+
+export function passwordRotationRecoveryPath(_state: PasswordRotationStatus) {
+  return "/reset-password";
+}
+
+export function isPasswordRotationExemptPath(pathname: string) {
+  return [
+    "/reset-password", "/forgot-password", "/auth-recover",
+    "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff",
+    "/logout",
+  ].includes(pathname);
 }

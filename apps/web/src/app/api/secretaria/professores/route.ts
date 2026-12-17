@@ -1,3 +1,6 @@
+import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { readAcademicTeachers } from "@/lib/professores/academic-read";
+import { BackendContractUnavailableError } from "@/lib/institutional-access/backend-contract.server";
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { requireRoleInSchool } from '@/lib/authz'
@@ -35,11 +38,26 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
     }
 
+    const authority = await readInstitutionalAuthority(s, escolaId, user.id)
+    if (authority?.membershipRole === "diretor_pedagogico") {
+      if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || !authority.capabilities.includes("teachers.read")) {
+        return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+      }
+      if (cargo && cargo !== "professor") {
+        return NextResponse.json({ ok: false, error: "Filtro de cargo não disponível nesta consulta académica." }, { status: 400 })
+      }
+      const result = await readAcademicTeachers(s, escolaId, { q, page, pageSize, directory: true })
+      return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } })
+    }
+
     const { error: roleError } = await requireRoleInSchool({
       supabase: s,
       escolaId,
       roles: [
         'secretaria',
+        'admin_secretaria',
+        'admin_secretario',
+        'diretor',
         'secretaria_financeiro',
         'admin_financeiro',
         'admin',
@@ -81,7 +99,7 @@ export async function GET(req: Request) {
     vincQuery = applyKf2ListInvariants(vincQuery, {
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      order: [{ column: 'created_at', ascending: false }],
+      order: [{ column: 'created_at', ascending: false }, { column: 'id', ascending: false }],
     })
 
     const { data: vinc, error: vincErr } = await vincQuery
@@ -89,7 +107,8 @@ export async function GET(req: Request) {
 
     const vincList = (vinc || []) as Array<{ id: string; user_id: string; created_at: string; papel: string }>
     const user_ids = vincList.map(v => v.user_id)
-    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0 })
+    const pagination = { limit: pageSize, offset: (page - 1) * pageSize, hasMore: vincList.length === pageSize }
+    if (user_ids.length === 0) return NextResponse.json({ ok: true, items: [], total: 0, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
 
     const { data: rows, error: rowsErr } = await queryClient
       .rpc('tenant_profiles_by_ids', { p_user_ids: user_ids })
@@ -106,6 +125,17 @@ export async function GET(req: Request) {
       last_login: string | null
     }>
 
+    // One bounded lookup per page; never scan the global Auth directory.
+    const accountStates = new Map<string, { access_state: string; password_change_required: boolean | null }>()
+    if (cargo === 'professor') {
+      const { data: states, error: stateError } = await queryClient.rpc('school_teacher_access_directory_v1', {
+        p_school: escolaId, p_users: user_ids,
+      })
+      if (!stateError && Array.isArray(states)) {
+        for (const row of states) if (user_ids.includes(row.user_id)) accountStates.set(row.user_id, row)
+      }
+    }
+
     const profileIds = user_ids
     const teacherByProfile = new Map<string, string>()
     const legacyProfessorByProfile = new Map<string, string>()
@@ -121,15 +151,17 @@ export async function GET(req: Request) {
       }>
     >()
     const cargaRealByProfile = new Map<string, number>()
+    const workloadByProfile = new Map<string, { tempos_atribuidos: number | null; minutos_atribuidos: number | null }>()
     const profileByTeacherId = new Map<string, string>()
 
     if (profileIds.length > 0) {
-      const { data: teachersRows } = await rlsClient
+      const { data: teachersRows, error: teacherMetaError } = await (rlsClient as any)
         .from('teachers')
-        .select('id, profile_id, nome_completo, genero, data_nascimento, numero_bi, carga_horaria_maxima, turnos_disponiveis, telefone_principal, habilitacoes, area_formacao, vinculo_contratual, is_diretor_turma')
+        .select('id, profile_id, nome_completo, genero, data_nascimento, numero_bi, carga_horaria_maxima, carga_lectiva_limite_minutos, carga_contratual_minutos, turnos_disponiveis, telefone_principal, habilitacoes, area_formacao, vinculo_contratual, is_diretor_turma')
         .eq('escola_id', escolaId)
         .in('profile_id', profileIds)
 
+      if (teacherMetaError) throw teacherMetaError
       for (const row of teachersRows || []) {
         if (row?.profile_id && row?.id) {
           teacherByProfile.set(row.profile_id, row.id)
@@ -197,6 +229,12 @@ export async function GET(req: Request) {
         }
       }
 
+      const { data: workloads, error: workloadError } = await (rlsClient as any).rpc('get_teacher_workloads_by_profiles', {
+        p_escola_id: escolaId, p_profile_ids: profileIds,
+      })
+      if (!workloadError && Array.isArray(workloads)) {
+        for (const row of workloads) workloadByProfile.set(row.profile_id, row)
+      }
       for (const row of atribuicoesRows) {
         if (!row?.profile_id) continue
         const profileId = row.profile_id
@@ -219,9 +257,8 @@ export async function GET(req: Request) {
     }
 
     const complianceByProfileId = new Map<string, string>()
-    const teacherIdsForCompliance = Array.from(
-      new Set([...Array.from(teacherByProfile.values()), ...Array.from(legacyProfessorByProfile.values())])
-    ).filter(Boolean) as string[]
+    // The RPC validates public.professores.id, not teachers.id. Mixed IDs reject the entire batch.
+    const teacherIdsForCompliance = Array.from(new Set(legacyProfessorByProfile.values()))
     let activeTrimestre: number | null = null
     let periodoId: string | null = null
     if (teacherIdsForCompliance.length > 0 || profileIds.length > 0) {
@@ -251,20 +288,21 @@ export async function GET(req: Request) {
     }
 
     if (teacherIdsForCompliance.length > 0 && periodoId) {
-      const { data: complianceRows } = await queryClient
+      const { data: complianceRows, error: complianceError } = await queryClient
         .rpc('get_teacher_compliance_status', {
           p_teacher_ids: teacherIdsForCompliance,
           p_trimestre_id: periodoId,
         })
 
       const rank: Record<string, number> = { OK: 0, PENDING_MAC: 1, CRITICAL: 2 }
-      for (const row of (complianceRows || []) as any[]) {
+      if (complianceError) console.error('[teacher-compliance] scoped reader unavailable', complianceError.code)
+      for (const row of (complianceError ? [] : complianceRows || []) as any[]) {
         if (!row?.teacher_id || !row?.status) continue
         const profileId = profileByTeacherId.get(row.teacher_id)
-        if (!profileId) continue
-        const current = complianceByProfileId.get(profileId) ?? 'OK'
+        if (!profileId || legacyProfessorByProfile.get(profileId) !== row.teacher_id) continue
+        const current = complianceByProfileId.get(profileId)
         const next = row.status as string
-        if (rank[next] > rank[current]) complianceByProfileId.set(profileId, next)
+        if (Object.prototype.hasOwnProperty.call(rank,next) && (!current || rank[next] > rank[current])) complianceByProfileId.set(profileId, next)
       }
     }
 
@@ -394,7 +432,7 @@ export async function GET(req: Request) {
       const disciplinasEntry = teacherId ? disciplinasByTeacher.get(teacherId) : undefined
       const meta = teacherMetaByProfile.get(p.user_id)
       const atribuicoes = atribuicoesByProfile.get(p.user_id) || []
-      const complianceStatus = complianceByProfileId.get(p.user_id) ?? 'OK'
+      const complianceStatus = complianceByProfileId.get(p.user_id) ?? null
       const pendenciasTotal = pendenciasByProfileId.get(p.user_id) ?? 0
       return {
         id: vincData?.id,
@@ -407,6 +445,8 @@ export async function GET(req: Request) {
         cargo: mapPapelToCargo(vincData?.papel),
         created_at: vincData?.created_at || new Date().toISOString(),
         last_login: p.last_login ?? null,
+        access_state: accountStates.get(p.user_id)?.access_state ?? 'unavailable',
+        password_change_required: accountStates.get(p.user_id)?.password_change_required ?? null,
         disciplinas: disciplinasEntry?.nomes || [],
         disciplinas_ids: disciplinasEntry?.ids || [],
         teacher_id: meta?.id ?? null,
@@ -415,6 +455,9 @@ export async function GET(req: Request) {
         data_nascimento: meta?.data_nascimento ?? null,
         numero_bi: meta?.numero_bi ?? null,
         carga_horaria_maxima: meta?.carga_horaria_maxima ?? null,
+        carga_lectiva_limite_minutos: meta?.carga_lectiva_limite_minutos ?? null,
+        carga_contratual_minutos: meta?.carga_contratual_minutos ?? null,
+        carga_lectiva_minutos: workloadByProfile.get(p.user_id)?.minutos_atribuidos ?? null,
         turnos_disponiveis: meta?.turnos_disponiveis ?? [],
         telefone_principal: meta?.telefone_principal ?? null,
         habilitacoes: meta?.habilitacoes ?? null,
@@ -422,16 +465,16 @@ export async function GET(req: Request) {
         vinculo_contratual: meta?.vinculo_contratual ?? null,
         is_diretor_turma: meta?.is_diretor_turma ?? false,
         atribuicoes,
-        carga_horaria_real: cargaRealByProfile.get(p.user_id) ?? null,
+        carga_horaria_real: workloadByProfile.get(p.user_id)?.tempos_atribuidos ?? cargaRealByProfile.get(p.user_id) ?? null,
         compliance_status: complianceStatus,
         pendencias_total: pendenciasTotal,
         profiles: { numero_processo_login: p.numero_processo_login }
       }
     })
     const total = filtered.length
-    return NextResponse.json({ ok: true, items, total })
+    return NextResponse.json({ ok: true, items, total, page: pagination }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ ok: false, error: msg }, { status: 500 })
+    return NextResponse.json({ ok: false, error: msg }, { status: err instanceof BackendContractUnavailableError ? 503 : 500 })
   }
 }

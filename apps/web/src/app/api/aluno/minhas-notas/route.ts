@@ -3,8 +3,9 @@ import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import { AcademicYearContextError } from "@/lib/academic-year/context";
 import { resolveBoletimMatricula } from "@/lib/aluno/resolveBoletimMatricula";
+import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
 import { loadClassificacoesTrimestrais, loadNotasLancadas } from "@/lib/aluno/boletimNotas";
-import { publishedTrimestersFromOfficialSheets, selectPublishedStudentGrades } from "@/lib/aluno/published-notes";
+import { selectPublishedStudentGrades } from "@/lib/aluno/published-notes";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
     });
     const { matricula, context } = resolved;
     if (!matricula?.id || !matricula.turma_id) return NextResponse.json({
-      ok: true, is_liberado: true, matricula_encontrada: false,
+      ok: true, is_liberado: false, matricula_encontrada: false,
       disciplinas: [], publicado_trimestres: [], context,
     }, { headers: { "Cache-Control": "no-store" } });
 
@@ -48,27 +49,23 @@ export async function GET(request: Request) {
       ok: false, error: "A matrícula não pertence a uma turma válida deste ano letivo.",
     }, { status: 409 });
 
-    const [{ data: sheets, error: sheetsError }, { data: periods, error: periodsError }] = await Promise.all([
-      supabase.from("pautas_oficiais").select("periodo_letivo_id, pdf_path, tipo, status")
-        .eq("escola_id", ctx.escolaId)
-        .eq("turma_id", turma.id)
-        .eq("tipo", "trimestral").eq("status", "SUCCESS").limit(50),
-      supabase.from("periodos_letivos").select("id, numero")
-        .eq("escola_id", ctx.escolaId)
-        .eq("ano_letivo_id", context.anoLetivoId)
-        .eq("tipo", "TRIMESTRE").limit(12),
-    ]);
-    if (sheetsError || periodsError) return NextResponse.json({
-      ok: false, error: "Não foi possível validar a publicação das notas.",
-    }, { status: 503 });
+    // The same settled, granted payment authorizes consultation and PDF.
+    // Do not query published sheets or grades before checking access.
+    const access = await checkBoletimAccess(supabase, { escolaId: ctx.escolaId, alunoId, matriculaId: matricula.id });
+    if (access.error) return NextResponse.json({ ok: false, error: "Não foi possível verificar o pagamento do boletim." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    if (!access.granted) return NextResponse.json({
+      ok: true, is_liberado: false, matricula_encontrada: true, context,
+      disciplinas: [], publicado_trimestres: [],
+    }, { headers: { "Cache-Control": "private, no-store" } });
 
-    const periodById = new Map((periods ?? []).map((p) => [p.id, p.numero]));
-    const publishedTrimesters = publishedTrimestersFromOfficialSheets((sheets ?? []).map((sheet) => ({
-      tipo: sheet.tipo,
-      status: sheet.status,
-      pdf_path: sheet.pdf_path,
-      numero: sheet.periodo_letivo_id ? periodById.get(sheet.periodo_letivo_id) ?? null : null,
-    })));
+    const { data: terms, error: publicationError } = await (supabase as any).rpc("aluno_trimestres_publicados", {
+      p_escola_id: ctx.escolaId, p_matricula_id: matricula.id,
+    });
+    if (publicationError || !Array.isArray(terms)) return NextResponse.json({
+      ok: false, error: "Não foi possível validar a publicação das notas.",
+    }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    const publishedTrimesters = new Set<number>(terms.filter((term: unknown): term is number =>
+      typeof term === "number" && Number.isInteger(term) && term >= 1 && term <= 3));
     const scope = { escolaId: ctx.escolaId, matriculaId: matricula.id, turmaId: turma.id };
     const [grades, classifications] = publishedTrimesters.size
       ? await Promise.all([loadNotasLancadas(supabase, scope), loadClassificacoesTrimestrais(supabase, scope)])
@@ -78,7 +75,7 @@ export async function GET(request: Request) {
     // Dados da turma por ID; este contexto é apenas leitura e não cria publicação.
     return NextResponse.json({
       ok: true,
-      is_liberado: true, // consultar nunca depende de um pedido financeiro
+      is_liberado: true, // pagamento confirmado; só notas oficialmente publicadas
       matricula_encontrada: true,
       context,
       turma_nome: turma.nome,

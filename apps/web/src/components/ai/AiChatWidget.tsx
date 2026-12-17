@@ -897,11 +897,19 @@ export default function AiChatWidget({
     }).catch(() => null);
   }
 
+  // Resolve school-scoped navigation at click time, using the actual portal.
+  // Do not rewrite API exports, unrelated schools or external destinations.
+  function contextualAssistantHref(href: string) {
+    const match = href.match(/^\/escola\/([^/]+)(?:\/|$)/);
+    if (!match || (match[1] !== routeSchoolParam && match[1] !== effectiveSchoolId)) return href;
+    return buildContextualPortalHref(routeSchoolParam, href, pathname);
+  }
+
   function handleActionSuggestion(suggestionKey: string) {
     const act = ASSISTANT_ACTIONS.find((a) => a.key === suggestionKey);
     if (act) {
       if (act.href) {
-        router.push(act.href(routeSchoolParam));
+        router.push(contextualAssistantHref(act.href(routeSchoolParam)));
         setIsOpen(false);
         return;
       }
@@ -928,7 +936,7 @@ export default function AiChatWidget({
         window.open(action.href, "_blank", "noopener,noreferrer");
         return;
       }
-      router.push(action.href);
+      router.push(contextualAssistantHref(action.href));
       setIsOpen(false);
       return;
     }
@@ -1269,7 +1277,7 @@ export default function AiChatWidget({
                       <button
                         type="button"
                         onClick={() => {
-                          router.push(selectedTopic.href!(routeSchoolParam));
+                          router.push(contextualAssistantHref(selectedTopic.href!(routeSchoolParam)));
                           setIsOpen(false);
                         }}
                         className="rounded-lg bg-klasse-gold px-4 py-2.5 text-sm font-medium text-klasse-gold-900 hover:brightness-95"
@@ -1453,7 +1461,7 @@ export default function AiChatWidget({
                                     if (link.href.startsWith("/api/")) {
                                       window.open(link.href, "_blank");
                                     } else {
-                                      router.push(link.href);
+                                      router.push(contextualAssistantHref(link.href));
                                       setIsOpen(false);
                                     }
                                   }}

@@ -1,3 +1,5 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
+import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { z } from "zod";
@@ -7,7 +9,6 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { recordAuditServer } from "@/lib/audit";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import type { Database, Json } from "~types/supabase";
-import type { PostgrestError } from "@supabase/supabase-js";
 import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from "@/lib/financeiro/turma-billing-window";
 import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 
@@ -81,6 +82,8 @@ function normalizeReceiptType(meta: Record<string, unknown>): "pagamento" | "mat
 }
 
 export async function POST(request: Request) {
+  const diagnostic = operationDiagnostics("balcao.payment");
+  let phase: "authorization" | "validation" | "payment" | "receipt" = "authorization";
   try {
     const idempotencyKey =
       request.headers.get("Idempotency-Key") ?? request.headers.get("idempotency-key");
@@ -100,7 +103,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escola_id"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
@@ -110,6 +113,7 @@ export async function POST(request: Request) {
       roles: [
         "secretaria",
         "secretaria_financeiro",
+      "financeiro",
         "admin_financeiro",
         "admin",
         "admin_escola",
@@ -120,6 +124,8 @@ export async function POST(request: Request) {
       return authz.error;
     }
 
+    diagnostic.authorized(escolaId);
+    phase = "validation";
     const body = await request.json().catch(() => null);
     const parsed = payloadSchema.safeParse(body);
     if (!parsed.success) {
@@ -220,6 +226,7 @@ export async function POST(request: Request) {
     try {
       academicContext = await resolveAcademicYearContext(supabase as any, {
         userId: user.id,
+      requestedEscolaId: escolaId,
         requestedAcademicYearId: payload.ano_letivo_id,
         operation: isDocumentoIndividual ? "READ" : "WRITE",
       });
@@ -350,6 +357,7 @@ export async function POST(request: Request) {
     const metodo = payload.metodo === "kiwk" ? "kwik" : payload.metodo;
     
     // 1. Registro Financeiro
+    phase = "payment";
     const { data: pagamento, error: pgError } = existingPagamento
       ? { data: existingPagamento, error: null }
       : await supabase.rpc("financeiro_registrar_pagamento_secretaria", {
@@ -373,30 +381,11 @@ export async function POST(request: Request) {
     });
 
     if (pgError) {
-      const err = pgError as PostgrestError & {
-        details?: string | null;
-        hint?: string | null;
-        code?: string;
-      };
-      console.error("[BALCAO-PAGAMENTOS][RPC_ERROR]", {
-        message: err.message,
-        code: err.code,
-        details: err.details,
-        hint: err.hint,
-      });
-      return NextResponse.json(
-        {
-          ok: false,
-          error: err.message || "Falha ao registrar pagamento",
-          pg: {
-            code: err.code ?? null,
-            details: err.details ?? null,
-            hint: err.hint ?? null,
-          },
-        },
-        { status: 400 }
-      );
+      const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
+      if(conflict)return conflict;
+      return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");
     }
+    phase = "receipt";
 
     // 2. Emissão Fiscal Síncrona (O Papel na Mão)
     const pagamentoRow = pagamento as PagamentoRow | null;
@@ -516,26 +505,7 @@ export async function POST(request: Request) {
       fiscal: fiscalResult
     });
   } catch (e) {
-    const err = e as Partial<PostgrestError> & { details?: string; hint?: string; code?: string };
-    const message = e instanceof Error ? e.message : String(e);
-    console.error("[BALCAO-PAGAMENTOS] POST erro:", {
-      message,
-      code: err?.code ?? null,
-      details: err?.details ?? null,
-      hint: err?.hint ?? null,
-    });
-    return NextResponse.json(
-      {
-        ok: false,
-        error: message,
-        pg: {
-          code: err?.code ?? null,
-          details: err?.details ?? null,
-          hint: err?.hint ?? null,
-        },
-      },
-      { status: 500 }
-    );
+    return diagnostic.failure(e, phase, 500, "Não foi possível concluir o pagamento.");
   }
 }
 

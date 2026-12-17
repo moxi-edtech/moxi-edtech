@@ -14,3 +14,15 @@ export function visibleSearchResults<T extends { type: string; highlight: string
     return role !== "aluno" && role !== "professor";
   });
 }
+
+/** Presentation only: the server remains authoritative for every search.
+ * An academic opt-in cannot enable an unrelated portal or fall back to legacy.
+ */
+export function resolveTopbarSearchMode(
+  portal: string | undefined,
+  academicSearch: boolean,
+): "off" | "academic" | "legacy" {
+  if (!portal || portal === "professor") return "off";
+  if (academicSearch) return portal === "admin" ? "academic" : "off";
+  return portal === "admin" ? "off" : "legacy";
+}

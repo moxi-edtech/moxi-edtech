@@ -25,11 +25,15 @@ const PORTAL_DOCUMENT_CODES = [
   "DOC_CERTIFICADO_HABILITACOES",
 ] as const;
 
-async function authorize() {
+async function authorize(request: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return { supabase, error: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const params = new URL(request.url).searchParams;
+  const actor = params.get("actor");
+  const school = params.get("school");
+  if (actor !== null && (!school || actor !== auth.user.id)) return { supabase, error: NextResponse.json({ ok: false, error: "Contexto de acesso alterado." }, { status: 403 }) };
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, school);
   if (!escolaId) return { supabase, error: NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 }) };
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...K12_DOCUMENTOS_ROLE_GROUP] });
   if (authz.error) return { supabase, error: authz.error };
@@ -38,7 +42,7 @@ async function authorize() {
 
 export async function GET(request: Request) {
   try {
-    const authz = await authorize();
+    const authz = await authorize(request);
     if (authz.error || !authz.escolaId) return authz.error;
     const params = new URL(request.url).searchParams;
     const page = Number(params.get("page") ?? 1);
@@ -57,7 +61,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const authz = await authorize();
+    const authz = await authorize(request);
     if (authz.error || !authz.escolaId || !authz.user) return authz.error;
     const parsed = DecisionSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Pedido e decisão são obrigatórios" }, { status: 400 });

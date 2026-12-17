@@ -77,6 +77,7 @@ type PagamentoAlunoApiItem = {
 
 export interface ModalPagamentoRapidoProps {
   escolaId?:    string | null;
+  anoLetivoId?: string | null;
   aluno: {
     id:    string;
     nome:  string;
@@ -641,6 +642,7 @@ function EstadoConcluido({
 
 function usePagamentoSubmit({
   escolaId,
+  anoLetivoId,
   aluno,
   mensalidadesSelecionadas,
   metodo,
@@ -657,6 +659,7 @@ function usePagamentoSubmit({
   setReclassificacaoBlockOpen,
 }: {
   escolaId?: string | null;
+  anoLetivoId?: string | null;
   aluno:          ModalPagamentoRapidoProps["aluno"];
   mensalidadesSelecionadas: MensalidadeOption[];
   metodo:         MetodoPagamento;
@@ -706,13 +709,13 @@ function usePagamentoSubmit({
         origem_matricula_id: posViradaContext?.matriculaOrigemId ?? null,
       }));
       const fingerprint = JSON.stringify({
-        alunoId: aluno.id, metodo, detalhes, valorPagoNum,
+        escolaId, anoLetivoId, alunoId: aluno.id, metodo, detalhes, valorPagoNum,
         itens, origem: posViradaContext ?? null,
       });
       if (!pendingCheckout.current || pendingCheckout.current.fingerprint !== fingerprint) {
         pendingCheckout.current = { fingerprint, key: crypto.randomUUID() };
       }
-      const res = await fetch("/api/secretaria/pagamentos/processar", {
+      const res = await fetch("/api/secretaria/pagamentos/processar" + (escolaId ? "?" + new URLSearchParams({ escola_id: escolaId }) : ""), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -722,7 +725,7 @@ function usePagamentoSubmit({
         body: JSON.stringify({
           aluno_id: aluno.id,
           matricula_id: posViradaContext?.matriculaOrigemId ?? null,
-          ano_letivo_id: posViradaContext?.anoLetivoId ?? null,
+          ano_letivo_id: posViradaContext?.anoLetivoId ?? (anoLetivoId || null),
           origem: posViradaContext ? "pos_virada" : "pagamento_rapido",
           metodo_pagamento: metodo,
           detalhes: {
@@ -825,7 +828,7 @@ function usePagamentoSubmit({
     valorPagoNum, aluno.id,
     onConcluido, onRecibos, onReceiptStatus, onSuccess, error,
     onPagamentosConcluidos,
-    posViradaContext, escolaId,
+    posViradaContext, escolaId, anoLetivoId,
   ]);
 
   return { processando, submit };
@@ -837,6 +840,7 @@ function usePagamentoSubmit({
 
 export function ModalPagamentoRapido({
   escolaId,
+  anoLetivoId,
   aluno,
   mensalidade,
   mensalidades,
@@ -1080,7 +1084,7 @@ export function ModalPagamentoRapido({
 
   // ── Submissão ────────────────────────────────────────────────────────────
   const { processando, submit } = usePagamentoSubmit({
-    escolaId, aluno, mensalidadesSelecionadas, metodo, detalhes, valorPagoNum: valorNum,
+    escolaId, anoLetivoId, aluno, mensalidadesSelecionadas, metodo, detalhes, valorPagoNum: valorNum,
     trocoValido,
     onConcluido: () => setConcluido(true),
     onRecibos:   (payload) => setRecibos(payload),

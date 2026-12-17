@@ -190,10 +190,9 @@ export default function ComunicacaoConfigPage({ params }: Props) {
               Voltar ao painel
             </Link>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Comunicação</h1>
-            <p className="text-sm text-muted-foreground">
-              Configure o canal WAHA da escola e acompanhe o QR Code de pareamento da sessão.
-            </p>
+            <p className="text-sm text-muted-foreground">Configure a ligação do WhatsApp da escola.</p>
           </div>
+          <Button asChild variant="outline"><Link href={buildContextualPortalHref(escolaParam, "/admin/comunicacao", pathname)}>Central de Comunicações</Link></Button>
           <Badge className={`${statusBadgeClass} border text-[10px] font-bold uppercase tracking-widest`}>
             {qrStatus || formData.status}
           </Badge>

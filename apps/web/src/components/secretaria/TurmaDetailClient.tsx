@@ -1,4 +1,7 @@
 "use client";
+import { parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
+import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
+import AttendancePeriodClosure from "@/components/secretaria/AttendancePeriodClosure";
 import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
@@ -20,6 +23,8 @@ import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf"
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { gradePeriodState } from "@/lib/academico/grade-period-context";
 import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaTurmaButton";
+import DiretorForm from "@/components/secretaria/DiretorForm";
+import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
 import type { NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
 import { DesistenciaMatriculaAction } from "@/components/matriculas/DesistenciaMatriculaAction";
 
@@ -42,6 +47,7 @@ const EMPTY_ALUNOS: Aluno[] = [];
 type TurmaData = {
   canEmitLista?: boolean;
   canManageDesistencia?: boolean;
+  canManageClassDirection?: boolean;
   turma: {
     id:          string;
     escola_id:   string;
@@ -117,6 +123,7 @@ type PautaDetalhadaRow = {
   npp?: number | null;
   npt?: number | null;
   mt?: number | null;
+  is_isento?: boolean;
 };
 
 type ToastState = { message: string; type: "success" | "error" } | null;
@@ -169,45 +176,7 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
 
 // ─── Confirm dialog ───────────────────────────────────────────────────────────
 
-function ConfirmDialog({
-  open,
-  message,
-  loading,
-  confirmLabel = "Confirmar",
-  confirmLoadingLabel = "A fechar…",
-  onConfirm,
-  onCancel,
-}: {
-  open: boolean;
-  message: string;
-  loading: boolean;
-  confirmLabel?: string;
-  confirmLoadingLabel?: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4">
-      <div className="bg-card rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4 animate-in zoom-in-95 duration-150">
-        <div className="flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-klasse-gold-700 dark:text-klasse-gold-300 flex-shrink-0 mt-0.5" />
-          <p className="text-sm font-medium text-foreground">{message}</p>
-        </div>
-        <div className="flex justify-end gap-3">
-          <button onClick={onCancel} disabled={loading}
-            className="px-4 py-2 rounded-xl border border-border text-sm font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50">
-            Cancelar
-          </button>
-          <button onClick={onConfirm} disabled={loading}
-            className="px-4 py-2 rounded-xl bg-klasse-gold text-klasse-gold-900 text-sm font-bold hover:brightness-95 disabled:opacity-60 transition-colors">
-            {loading ? confirmLoadingLabel : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
+const ConfirmDialog = OperationConfirmDialog;
 
 // ─── Upgrade modal ────────────────────────────────────────────────────────────
 
@@ -506,7 +475,6 @@ export default function TurmaDetailClient({
   const [pautaGeralLoading, setPautaGeralLoading] = useState(false);
   const [pautaAnualLoading, setPautaAnualLoading] = useState(false);
   const [horarioPdfLoading, setHorarioPdfLoading] = useState(false);
-  const [closing,       setClosing]       = useState(false);
   const [turmaFechoStatus, setTurmaFechoStatus] = useState<"ABERTO" | "FECHADO" | null>(null);
   const [turmaFechoAllowed, setTurmaFechoAllowed] = useState(false);
   const [turmaFechoCanManage, setTurmaFechoCanManage] = useState(false);
@@ -514,7 +482,6 @@ export default function TurmaDetailClient({
   const [turmaFechoConfirmOpen, setTurmaFechoConfirmOpen] = useState(false);
   const [turmaFechoTarget, setTurmaFechoTarget] = useState<"ABERTO" | "FECHADO" | null>(null);
   const [toast,         setToast]         = useState<ToastState>(null);
-  const [confirmOpen,   setConfirmOpen]   = useState(false);
   const [upgradeOpen,   setUpgradeOpen]   = useState(false);
   const [actionModal,   setActionModal]   = useState<
     | null
@@ -538,13 +505,17 @@ export default function TurmaDetailClient({
   const [notasError, setNotasError] = useState<string | null>(null);
   const [notasSaving, setNotasSaving] = useState(false);
   const [notasPesoPorTipo, setNotasPesoPorTipo] = useState<Record<string, number> | null>(null);
+  const [notasAverageMode, setNotasAverageMode] = useState<GradeAverageMode>("legacy")
   const [notasComponentes, setNotasComponentes] = useState<string[]>([]);
+  const [notasScale,setNotasScale]=useState<{max:number;cutoff:number;mode:string;anoLetivoId:string;scope:string}|null>(null);
   const [professoresDisponiveis, setProfessoresDisponiveis] = useState<ProfessorOption[]>([]);
   const [professoresLoading, setProfessoresLoading] = useState(false);
   const [professorSearch, setProfessorSearch] = useState("");
   const [alunoSearch, setAlunoSearch] = useState("");
   const [estadoFilter, setEstadoFilter] = useState<"ativos" | "desistentes" | "todos">("ativos");
   const [rosterRevision, setRosterRevision] = useState(0);
+  const [directorOpen, setDirectorOpen] = useState(false);
+  const [teacherModal, setTeacherModal] = useState<{ matrizId: string | null } | null>(null);
   const [alunoFinanceiroFilter, setAlunoFinanceiroFilter] = useState<"todos" | "em_dia" | "atraso">("todos");
   const [selectedProfessorUserId, setSelectedProfessorUserId] = useState("");
   const [assigningProfessor, setAssigningProfessor] = useState(false);
@@ -561,6 +532,7 @@ export default function TurmaDetailClient({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM);
+  const notasScope = JSON.stringify([turmaId, academicYearId, actionModal?.disciplina?.turma_disciplina_id, notasPeriodoNumero]);
 
   const alunosScrollRef               = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -704,23 +676,28 @@ export default function TurmaDetailClient({
 
   useEffect(() => {
     if (actionModal?.type !== "notas") return;
-    if (!turmaId || !actionModal.disciplina?.id) return;
+    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id) {
+      setNotasInitial([]);setNotasScale(null);setNotasError("Não foi possível confirmar a oferta e ano lectivo.");return;
+    }
 
     let active = true;
     const load = async () => {
       setNotasLoading(true);
+      setNotasScale(null);
       setNotasError(null);
       try {
         const params = new URLSearchParams({
-          disciplinaId: actionModal.disciplina.id,
+          disciplinaId: actionModal.disciplina.disciplina_id ?? actionModal.disciplina.id,
           trimestre: String(notasPeriodoNumero),
+          ...(academicYearId ? { anoLetivoId: academicYearId } : {}),
+          turmaDisciplinaId:actionModal.disciplina.turma_disciplina_id!,
         });
         const res = await fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => ({}));
         if (!active) return;
-        if (res.ok && json.ok && Array.isArray(json.items)) {
+        if (res.ok && json.ok && Array.isArray(json.items) && json.meta?.turma_disciplina_id === actionModal.disciplina.turma_disciplina_id && typeof json.meta?.ano_letivo_id === "string" && (!academicYearId || json.meta.ano_letivo_id === academicYearId)) {
           const mapped = (json.items as PautaDetalhadaRow[]).map((row, index) => ({
             id: row.aluno_id,
             numero: row.numero_chamada ?? index + 1,
@@ -730,17 +707,21 @@ export default function TurmaDetailClient({
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            is_isento: Boolean(row.is_isento),
             _status: "synced" as const,
           }));
           setNotasInitial(mapped);
           setNotasPauta(mapped);
           setNotasPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? null);
+          setNotasAverageMode(parseGradeAverageMode(json.meta?.media_modo));
+          setNotasScale(Number.isFinite(json.meta?.nota_maxima)&&Number.isFinite(json.meta?.nota_corte)?{max:json.meta.nota_maxima,cutoff:json.meta.nota_corte,mode:json.meta.academic_mode,anoLetivoId:json.meta.ano_letivo_id,scope:notasScope}:null);
           setNotasComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
         } else {
           setNotasInitial([]);
           setNotasPauta([]);
           setNotasPesoPorTipo(null);
           setNotasComponentes([]);
+          setNotasError(json.error || "Não foi possível confirmar a oferta e ano lectivo.");
         }
       } catch (e: any) {
         if (active) setNotasError(e?.message || "Erro ao carregar pauta");
@@ -753,7 +734,7 @@ export default function TurmaDetailClient({
     return () => {
       active = false;
     };
-  }, [academicYearId, actionModal, turmaId, notasPeriodoNumero]);
+  }, [academicYearId, actionModal, turmaId, notasPeriodoNumero, notasScope]);
 
   useEffect(() => {
     if (actionModal?.type !== "professor" || !escolaId) return;
@@ -851,19 +832,6 @@ export default function TurmaDetailClient({
     };
   }, [activeTab, escolaId, professoresDisponiveis.length, loadProfessoresDisponiveis]);
 
-  useEffect(() => {
-    if (!escolaParam || !turmaId || !periodoId) { setPeriodoClosed(false); return; }
-    async function fetchStatus() {
-      const res  = await fetch(
-        `/api/escola/${escolaParam}/admin/frequencias/fechar-periodo?turma_id=${encodeURIComponent(turmaId)}&periodo_letivo_id=${encodeURIComponent(periodoId)}`,
-        { cache: "no-store" }
-      );
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) setPeriodoClosed(Boolean(json.closed));
-    }
-    fetchStatus();
-  }, [escolaParam, turmaId, periodoId]);
-
   const [includeAllStatus, setIncludeAllStatus] = useState(false);
   const canPrint = data?.canEmitLista === true;
   const [listaMode, setListaMode] = useState<"auto" | "ano_letivo" | "operacional">("auto");
@@ -906,27 +874,6 @@ export default function TurmaDetailClient({
     }
   };
 
-  const handleClosePeriodoConfirmed = useCallback(async () => {
-    if (!escolaParam || !turmaId || !periodoId) return;
-    setClosing(true);
-    try {
-      const res  = await fetch(`/api/escola/${escolaParam}/admin/frequencias/fechar-periodo`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ turma_id: turmaId, periodo_letivo_id: periodoId }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao fechar período");
-      setPeriodoClosed(true);
-      setConfirmOpen(false);
-      setToast({ message: "Período fechado com sucesso.", type: "success" });
-    } catch (e: any) {
-      setToast({ message: e.message || "Erro ao fechar período.", type: "error" });
-    } finally {
-      setClosing(false);
-    }
-  }, [escolaParam, turmaId, periodoId]);
-
   const handleTurmaFechoConfirmed = useCallback(async () => {
     if (!escolaParam || !turmaId || !turmaFechoTarget) return;
     setTurmaFechoLoading(true);
@@ -956,14 +903,12 @@ export default function TurmaDetailClient({
 
   const handleSaveNotas = useCallback(async (rows: StudentGradeRow[]) => {
     if (actionModal?.type !== "notas") return;
-    if (!turmaId || !actionModal.disciplina?.id) return;
+    if (!turmaId || !actionModal.disciplina?.id || !actionModal.disciplina.turma_disciplina_id || notasScale?.mode!=="CURRENT" || notasScale.scope !== notasScope) throw new Error("Pauta indisponível para lançamento.");
     setNotasSaving(true);
     try {
-      const payloads = [
-        { tipo: "MAC", campo: "mac1" as const },
-        { tipo: "NPP", campo: "npp1" as const },
-        { tipo: "NPT", campo: "npt1" as const },
-      ];
+      const configured = requiredGradeComponents(notasComponentes)
+    if (!configured) throw new Error("Componentes de avaliação indisponíveis. Actualize a pauta.")
+    const payloads = configured.map(tipo=>({tipo,campo:gradeComponentFields[tipo]}))
 
       for (const { tipo, campo } of payloads) {
         const notas = rows
@@ -984,8 +929,8 @@ export default function TurmaDetailClient({
           },
           body: JSON.stringify({
             turma_id: turmaId,
-            ano_letivo_id: academicYearId,
-            disciplina_id: actionModal.disciplina.id,
+            ano_letivo_id: notasScale.anoLetivoId,
+            disciplina_id: actionModal.disciplina.disciplina_id ?? actionModal.disciplina.id,
             turma_disciplina_id: actionModal.disciplina.turma_disciplina_id || undefined,
             trimestre: notasPeriodoNumero,
             tipo_avaliacao: tipo,
@@ -1005,7 +950,7 @@ export default function TurmaDetailClient({
     } finally {
       setNotasSaving(false);
     }
-  }, [actionModal, turmaId, notasPeriodoNumero]);
+  }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, notasScope, notasScale]);
 
   const handleDownloadPautaGeralOficial = useCallback(async () => {
     if (!periodoId) return
@@ -1210,7 +1155,7 @@ export default function TurmaDetailClient({
 
   const handleBulkAssignSelectedProfessor = useCallback(async (professorUserId: string, disciplinasPendentes: TurmaData["disciplinas"]) => {
     if (!professorUserId) {
-      setToast({ message: "Selecione um professor para aplicar nas compatíveis.", type: "error" });
+      setToast({ message: "Seleccione um professor.", type: "error" });
       return;
     }
 
@@ -1220,13 +1165,10 @@ export default function TurmaDetailClient({
       return;
     }
 
-    const compativeis = disciplinasPendentes.filter((disciplina) => {
-      const ranked = rankProfessoresForDisciplina(disciplina, "", [professor]);
-      return ranked[0]?._meta.rank <= 1;
-    });
+    const compativeis = disciplinasPendentes.filter(disciplina=>Boolean(disciplina.curso_matriz_id));
 
     if (compativeis.length === 0) {
-      setToast({ message: "Nenhuma disciplina compatível encontrada para este professor.", type: "error" });
+      setToast({ message: "Nenhuma disciplina disponível para atribuição.", type: "error" });
       return;
     }
 
@@ -1287,7 +1229,7 @@ export default function TurmaDetailClient({
     searchTerm = "",
     items = professoresDisponiveis
   ) {
-    if (!disciplina) return [] as Array<ProfessorOption & { _meta: { rank: number; disciplinaMatch: boolean; turnoMatch: boolean; cargaAtual: number; cargaMax: number; cargaProjetada: number; cargaExcedida: boolean } }>;
+    if (!disciplina) return [] as Array<ProfessorOption & { _meta: { rank: number; disciplinaMatch: boolean; turnoMatch: boolean; cargaAtual: number; cargaMax: number; cargaProjetada: number } }>;
     return items
       .filter((professor) => {
         if (!searchTerm.trim()) return true;
@@ -1311,17 +1253,12 @@ export default function TurmaDetailClient({
         const cargaMax = Number(professor.carga_horaria_maxima ?? 0);
         const cargaDisciplina = Number(disciplina.carga_horaria_semanal ?? 0);
         const cargaProjetada = cargaAtual + cargaDisciplina;
-        const cargaExcedida = cargaMax > 0 && cargaProjetada > cargaMax;
 
-        let rank = 4;
-        if (disciplinaMatch && turnoMatch && !cargaExcedida) rank = 0;
-        else if (disciplinaMatch && !cargaExcedida) rank = 1;
-        else if (disciplinaMatch) rank = 2;
-        else if (!cargaExcedida) rank = 3;
+        const rank = disciplinaMatch ? (turnoMatch ? 0 : 1) : (turnoMatch ? 2 : 3);
 
         return {
           ...professor,
-          _meta: { rank, disciplinaMatch, turnoMatch, cargaAtual, cargaMax, cargaProjetada, cargaExcedida },
+          _meta: { rank, disciplinaMatch, turnoMatch, cargaAtual, cargaMax, cargaProjetada },
         };
       })
       .sort((a, b) => {
@@ -1349,20 +1286,15 @@ export default function TurmaDetailClient({
   });
   const bulkProfessorOption = professoresDisponiveis.find((professor) => professor.user_id === bulkProfessorUserId) ?? null;
   const bulkProfessorDisciplinasCompativeis = bulkProfessorOption
-    ? disciplinasPendentes.filter((disciplina) => {
-        const ranked = rankProfessoresForDisciplina(disciplina, "", [bulkProfessorOption]);
-        return ranked[0]?._meta.rank <= 1;
-      })
+    ? disciplinasPendentes.filter(disciplina=>Boolean(disciplina.curso_matriz_id))
     : [];
   const selectedProfessorStatus = selectedProfessorOption
     ? selectedProfessorOption._meta.rank === 0
       ? "Melhor opção para esta disciplina."
-      : selectedProfessorOption._meta.cargaExcedida
-        ? "Esta escolha tende a exceder a carga horária do professor."
-        : !selectedProfessorOption._meta.disciplinaMatch
+      : !selectedProfessorOption._meta.disciplinaMatch
           ? "Esta disciplina não está marcada entre as recomendadas do professor."
           : !selectedProfessorOption._meta.turnoMatch
-            ? "O professor não atende ao turno desta turma."
+            ? "Turno diferente do registado como preferência."
             : "Atribuição possível com ressalvas."
     : null;
   const assignPreviewConflictSample = assignPreview?.conflicting_items.slice(0, 2) ?? [];
@@ -1504,11 +1436,11 @@ export default function TurmaDetailClient({
                     <p className="text-[10px] text-muted-foreground truncate">{turma.diretor.email}</p>
                   </div>
                 </div>
-              ) : (
-                <button className="text-xs font-bold text-klasse-gold-700 dark:text-klasse-gold-300 hover:underline flex items-center gap-1.5 mt-1">
-                  <UserPlus size={12} /> Atribuir professor
-                </button>
-              )}
+              ) : <p className="text-sm text-muted-foreground">Sem director atribuído</p>}
+              {data?.canManageClassDirection && escolaId && <div className="mt-3 space-y-3">
+                <button type="button" aria-expanded={directorOpen} onClick={()=>setDirectorOpen(v=>!v)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold"><UserCheck size={16}/>{turma.diretor ? "Alterar director" : "Atribuir director"}</button>
+                {directorOpen && <DiretorForm key={turmaId} escolaId={escolaId} turmaId={turmaId} currentName={turma.diretor?.nome} onCancel={()=>setDirectorOpen(false)} onSuccess={()=>{setDirectorOpen(false);setRosterRevision(v=>v+1);}}/>}
+              </div>}
             </div>
 
             {/* Ano letivo */}
@@ -1650,74 +1582,12 @@ export default function TurmaDetailClient({
           </div>
         )}
 
+        <div hidden={activeTab!=="pedagogico"}><AttendancePeriodClosure schoolId={escolaParam??""} turmaId={turmaId} periodos={periodos} periodoId={periodoId} onPeriodChange={setPeriodoId} onClosed={setPeriodoClosed}/></div>
         {/* Pedagógico */}
         {activeTab === "pedagogico" && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-1 duration-300">
 
-            {/* Fechamento de frequência */}
-            <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-                <div>
-                  <h4 className="font-bold text-foreground text-sm">Fechamento de Frequência</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">Selecione o período e confirme o fechamento.</p>
-                </div>
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${
-                  periodoClosed
-                    ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300 border-klasse-green/20"
-                    : "bg-klasse-gold/10 text-klasse-gold-700 dark:text-klasse-gold-300 border-klasse-gold/20"
-                }`}>
-                  {periodoClosed ? <><CheckCircle2 size={11} /> Fechado</> : "Aberto"}
-                </span>
-              </div>
 
-              <div className="flex flex-col md:flex-row gap-3">
-                <select
-                  value={periodoId}
-                  onChange={(e) => setPeriodoId(e.target.value)}
-                  disabled={periodos.length === 0}
-                  className="flex-1 px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/20 cursor-pointer disabled:opacity-60 transition-all"
-                >
-                  <option value="">Selecione o período</option>
-                  {periodos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.tipo} {p.numero} ({p.data_inicio} → {p.data_fim})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  onClick={() => setConfirmOpen(true)}
-                  disabled={closing || !periodoId || periodoClosed}
-                  className="px-5 py-2.5 bg-klasse-gold text-klasse-gold-900 rounded-xl text-sm font-bold disabled:opacity-40 hover:brightness-95 transition-colors"
-                >
-                  {closing ? "A fechar…" : "Fechar período"}
-                </button>
-              </div>
-
-              {periodos.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2" aria-label="Estado dos trimestres no calendário oficial">
-                  {periodos.map((periodo) => {
-                    const estado = gradePeriodState({ ...periodo, trava_notas_em: periodo.trava_notas_em ?? null });
-                    const label = {
-                      current: "Em curso",
-                      future: "Ainda não começou",
-                      past: "Concluído",
-                      locked: "Trancado",
-                      unconfigured: "Calendário incompleto",
-                    }[estado];
-                    return <span key={periodo.id}
-                      className="rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
-                      {periodo.numero}.º trimestre · {label}
-                    </span>;
-                  })}
-                </div>
-              )}
-              {periodos.length === 0 && (
-                <p className="mt-3 text-xs text-klasse-gold-700 dark:text-klasse-gold-300 flex items-center gap-1.5">
-                  <AlertCircle size={11} /> Nenhum período encontrado para este ano letivo.
-                </p>
-              )}
-            </div>
 
             {/* Disciplinas */}
             {disciplinasFiltradas.length === 0 ? (
@@ -1738,6 +1608,11 @@ export default function TurmaDetailClient({
                     >
                       Ver no quadro
                     </Link>
+                    <button type="button"
+                      onClick={() => setTeacherModal({ matrizId: null })}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-klasse-green transition-colors hover:bg-muted">
+                      <UserCheck size={16}/> Gerir professores
+                    </button>
                     <button
                       onClick={() => setShowOnlySemProfessor((prev) => !prev)}
                       className={`inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
@@ -1775,7 +1650,7 @@ export default function TurmaDetailClient({
                       >
                         {bulkAssigningProfessor
                           ? "Aplicando professor…"
-                          : `Aplicar nas compatíveis (${bulkProfessorDisciplinasCompativeis.length})`}
+                          : `Aplicar nas pendentes (${bulkProfessorDisciplinasCompativeis.length})`}
                       </button>
                     </div>
                   </div>
@@ -1811,7 +1686,7 @@ export default function TurmaDetailClient({
                       </span>
                       {d.carga_horaria_semanal ? (
                         <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {d.carga_horaria_semanal}h/semana
+                          {d.carga_horaria_semanal} tempos/semana
                         </span>
                       ) : null}
                     </div>
@@ -1844,18 +1719,7 @@ export default function TurmaDetailClient({
                       <button
                         className="w-full py-2 text-xs font-bold bg-klasse-gold/10 text-klasse-gold-700 dark:text-klasse-gold-300 rounded-lg border border-klasse-gold/20 hover:bg-klasse-gold/20 transition-colors"
                         onClick={() =>
-                          setActionModal({
-                            type: "professor",
-                            disciplina: {
-                              id: d.id,
-                              nome: d.nome,
-                              professor: d.professor ?? null,
-                              turma_disciplina_id: d.turma_disciplina_id ?? null,
-                              curso_matriz_id: d.curso_matriz_id ?? null,
-                              disciplina_id: d.disciplina_id ?? null,
-                              carga_horaria_semanal: d.carga_horaria_semanal ?? null,
-                            },
-                          })
+                          setTeacherModal({ matrizId: d.curso_matriz_id ?? null })
                         }
                       >
                         {d.professor ? "Trocar Professor" : "Atribuir Professor"}
@@ -2056,15 +1920,6 @@ export default function TurmaDetailClient({
 
       {/* ── Overlays ──────────────────────────────────────────────────────── */}
       <ConfirmDialog
-        open={confirmOpen}
-        message="Fechar o período selecionado? Esta ação não poderá ser desfeita."
-        loading={closing}
-        confirmLabel="Confirmar"
-        confirmLoadingLabel="A fechar…"
-        onConfirm={handleClosePeriodoConfirmed}
-        onCancel={() => setConfirmOpen(false)}
-      />
-      <ConfirmDialog
         open={turmaFechoConfirmOpen}
         message={
           turmaFechoTarget === "FECHADO"
@@ -2079,6 +1934,12 @@ export default function TurmaDetailClient({
       />
       <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+      {teacherModal && escolaId && <TurmaAtribuirProfessoresModal
+        key={`${turma.id}:${teacherModal.matrizId ?? "all"}`}
+        turma={turma} escolaId={escolaId} isOpen initialDisciplinaId={teacherModal.matrizId}
+        onClose={() => setTeacherModal(null)}
+        onUpdated={() => { setTeacherModal(null); setRosterRevision((n) => n + 1); }}
+      />}
       {actionModal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4">
           <div
@@ -2143,13 +2004,19 @@ export default function TurmaDetailClient({
                     </div>
                   ) : (
                     <GradeEntryGrid
-                      initialData={notasInitial}
+                      key={notasScope}
+                      initialData={notasScale?.scope === notasScope ? notasInitial : []}
                       title=""
                       subtitle={notasSaving ? "Salvando..." : "Atualize as notas do trimestre"}
                       onSave={handleSaveNotas}
                       onDataChange={(next) => setNotasPauta(next)}
                       pesoPorTipo={notasPesoPorTipo ?? undefined}
                       componentesAtivos={notasComponentes}
+                      averageMode={notasAverageMode}
+                      trimestre={notasPeriodoNumero}
+                      notaMaxima={notasScale?.max??20}
+                      notaCorte={notasScale?.cutoff??10}
+                      readOnly={notasScale?.mode!=="CURRENT" || notasScale.scope !== notasScope}
                     />
                   )}
                 </div>
@@ -2247,8 +2114,8 @@ export default function TurmaDetailClient({
                               <span className={`rounded-full px-2 py-1 ${professor._meta.turnoMatch ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300" : "bg-rose-50 text-rose-700"}`}>
                                 {professor._meta.turnoMatch ? `Turno ${turma.turno}` : "Turno incompatível"}
                               </span>
-                              <span className={`rounded-full px-2 py-1 ${professor._meta.cargaExcedida ? "bg-rose-50 text-rose-700" : "bg-muted text-muted-foreground"}`}>
-                                Carga {professor._meta.cargaAtual}h / {professor._meta.cargaMax || "—"}h
+                              <span className="rounded-full bg-muted px-2 py-1 text-muted-foreground">
+                                Carga {professor._meta.cargaAtual} tempos/sem
                               </span>
                             </div>
 
@@ -2269,7 +2136,7 @@ export default function TurmaDetailClient({
                         ? "border-rose-200 bg-rose-50"
                         : selectedProfessorOption._meta.rank === 0
                         ? "border-klasse-green/20 bg-klasse-green/5"
-                        : selectedProfessorOption._meta.cargaExcedida || !selectedProfessorOption._meta.disciplinaMatch
+                        : !selectedProfessorOption._meta.disciplinaMatch
                           ? "border-rose-200 bg-rose-50"
                           : "border-klasse-gold/20 bg-klasse-gold/10"
                     }`}>
@@ -2306,14 +2173,12 @@ export default function TurmaDetailClient({
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Carga atual</p>
-                          <p className="mt-1 text-sm font-semibold text-foreground">{selectedProfessorOption._meta.cargaAtual}h</p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">{selectedProfessorOption._meta.cargaAtual} tempos/sem</p>
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Carga após atribuição</p>
-                          <p className={`mt-1 text-sm font-semibold ${
-                            selectedProfessorOption._meta.cargaExcedida ? "text-rose-700" : "text-foreground"
-                          }`}>
-                            {selectedProfessorOption._meta.cargaProjetada}h / {selectedProfessorOption._meta.cargaMax || "—"}h
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selectedProfessorOption._meta.cargaProjetada} tempos/sem
                           </p>
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
@@ -2348,7 +2213,7 @@ export default function TurmaDetailClient({
                             ? "text-rose-700"
                             : selectedProfessorOption._meta.rank === 0
                             ? "text-klasse-green dark:text-klasse-green-300"
-                            : selectedProfessorOption._meta.cargaExcedida || !selectedProfessorOption._meta.disciplinaMatch
+                            : !selectedProfessorOption._meta.disciplinaMatch
                               ? "text-rose-700"
                               : "text-klasse-gold-700 dark:text-klasse-gold-300"
                         }`}>

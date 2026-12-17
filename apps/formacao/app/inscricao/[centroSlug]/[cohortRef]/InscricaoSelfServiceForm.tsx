@@ -34,6 +34,7 @@ type ApiState = {
 };
 
 const initialState: ApiState = { ok: true, message: "" };
+const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
 
 export default function InscricaoSelfServiceForm({
   centroSlug,
@@ -55,8 +56,10 @@ export default function InscricaoSelfServiceForm({
   const [state, setState] = useState<ApiState>(initialState);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const turnstileRef = useRef<HTMLDivElement>(null);
+  const turnstileWidget = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!turnstileSiteKey) return;
     // Carrega o script do Turnstile
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -66,8 +69,11 @@ export default function InscricaoSelfServiceForm({
 
     script.onload = () => {
       if (window.turnstile && turnstileRef.current) {
-        window.turnstile.render(turnstileRef.current, {
-          sitekey: "1x00000000000000000000AA", // Chave de teste (Sempre passa)
+        turnstileWidget.current = window.turnstile.render(turnstileRef.current, {
+          sitekey: turnstileSiteKey,
+          action: "formacao_inscricao",
+          "expired-callback": () => setTurnstileToken(null),
+          "error-callback": () => setTurnstileToken(null),
           callback: (token: string) => {
             setTurnstileToken(token);
           },
@@ -168,6 +174,8 @@ export default function InscricaoSelfServiceForm({
       });
       setState({ ok: false, message });
     } finally {
+      setTurnstileToken(null);
+      if (turnstileWidget.current !== null) window.turnstile?.reset(turnstileWidget.current);
       setPending(false);
     }
   }
@@ -272,13 +280,13 @@ export default function InscricaoSelfServiceForm({
 
       {/* Cloudflare Turnstile Widget */}
       <div className="flex justify-center py-2">
-        <div ref={turnstileRef} />
+        {turnstileSiteKey ? <div ref={turnstileRef} /> : <p className="text-sm text-slate-500">Inscrições temporariamente indisponíveis.</p>}
       </div>
 
       <div className="pt-2">
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || !turnstileSiteKey}
           className="w-full rounded-lg bg-[#E3B23C] px-4 py-2.5 text-sm font-semibold text-slate-900 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {pending ? "A processar..." : isSoldOut ? "Entrar na Lista de Espera" : "Confirmar Inscrição"}

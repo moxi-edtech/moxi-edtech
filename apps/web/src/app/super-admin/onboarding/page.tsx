@@ -1,5 +1,17 @@
 "use client";
 
+import { StudentIntakePreview } from "@/components/super-admin/StudentIntakePreview";
+import { OnboardingCommercialTermsCard } from "@/components/super-admin/OnboardingCommercialTermsCard";
+import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
+import { readSchoolContacts, initialAdministratorContact } from "@/lib/crm/school-contacts";
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
+import { useSearchParams } from "next/navigation";
+import { type ReactNode } from "react";
+import SchoolIntakeReview from "@/components/super-admin/SchoolIntakeReview";
+import SchoolPortalLinks from "@/components/super-admin/SchoolPortalLinks";
+import SchoolMessages from "@/components/super-admin/SchoolMessages";
+import {schoolTrackingUrl} from "@/lib/crm/school-links";
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { 
@@ -33,26 +45,34 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { intakeShifts, onboardingCoursesSchema, type OnboardingCourse } from "@/lib/crm/onboarding-courses";
+import { readMissingCourse } from "@/lib/crm/missing-course";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 interface OnboardingRequest {
   id: string;
   created_at: string;
+  updated_at: string | null;
   status: 'pendente' | 'em_configuracao' | 'activo' | 'cancelado';
   escola_nome: string;
+  tracking_token?: string | null;
   escola_nif: string | null;
   escola_provincia: string;
   escola_tel: string;
   escola_email: string;
   director_nome: string;
   ano_letivo: string;
+  curso_personalizado?: unknown;
+  cursos_curriculares?: unknown;
+  estrutura_revisao_obrigatoria?: boolean;
+  estrutura_conferida_em?: string | null;
+  condicoes_publicadas?: unknown;
+  crm_intake_only?: boolean;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -81,11 +101,14 @@ interface OnboardingUpload {
   onboarding_id: string;
   step_code: string;
   file_path: string;
+  original_name?: string | null;
+  intake_category?: string | null;
   status: "pendente" | "processando" | "aprovado" | "rejeitado";
   rejection_reason: string | null;
   created_by: "escola" | "parceiro";
   criado_por_membro_id?: string | null;
   created_at: string;
+  updated_at?: string | null;
   afiliado_membro?: {
     id: string;
     nome: string;
@@ -121,28 +144,28 @@ interface ExistingSchoolOption {
 
 // ─── Helpers Visuais ──────────────────────────────────────────────────────────
 const STATUS_META = {
-  pendente:       { label: "Pendente",      color: "bg-amber-100 text-amber-700 border-amber-200", dot: "bg-amber-500" },
-  em_configuracao: { label: "Configuração",  color: "bg-slate-100 text-slate-700 border-slate-200",    dot: "bg-slate-500" },
-  activo:         { label: "Activo",        color: "bg-emerald-100 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
-  cancelado:      { label: "Cancelado",     color: "bg-slate-100 text-slate-600 border-slate-200",  dot: "bg-slate-400" },
+  pendente:       { label: "Pendente",      color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/30" },
+  em_configuracao: { label: "Configuração",  color: "bg-muted text-foreground border-border",    dot: "bg-muted" },
+  activo:         { label: "Activo",        color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/30" },
+  cancelado:      { label: "Cancelado",     color: "bg-muted text-muted-foreground border-border",  dot: "bg-muted" },
 };
 
 const LEAD_STATUS_META = {
-  'NOVO': { label: "Novo", color: "bg-blue-100 text-blue-700 border-blue-200", dot: "bg-blue-500" },
-  'EM_CONTACTO': { label: "Em Contacto", color: "bg-amber-100 text-amber-700 border-amber-200", dot: "bg-amber-500" },
-  'CONVERTIDO': { label: "Convertido", color: "bg-emerald-100 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
-  'PERDIDO': { label: "Perdido", color: "bg-slate-100 text-slate-500 border-slate-200", dot: "bg-slate-400" },
+  'NOVO': { label: "Novo", color: "bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60", dot: "bg-blue-50 dark:bg-blue-950/30" },
+  'EM_CONTACTO': { label: "Em Contacto", color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/30" },
+  'CONVERTIDO': { label: "Adesão confirmada", color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/30" },
+  'PERDIDO': { label: "Não avançou", color: "bg-muted text-muted-foreground border-border", dot: "bg-muted" },
 };
 
 const PLAN_META: Record<string, { label: string; color: string }> = {
-  essencial: { label: "Essencial", color: "bg-slate-100 text-slate-700 border-slate-200" },
-  profissional: { label: "Profissional", color: "bg-amber-100 text-amber-700 border-amber-200" },
-  premium: { label: "Premium", color: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+  essencial: { label: "Essencial", color: "bg-muted text-foreground border-border" },
+  profissional: { label: "Profissional", color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60" },
+  premium: { label: "Premium", color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60" },
 };
 
 const getPlanMeta = (financeiro: any) => {
   const key = String(financeiro?.plano_interesse || "").toLowerCase();
-  return PLAN_META[key] || { label: financeiro?.plano_interesse_label || "Sem plano", color: "bg-slate-100 text-slate-500 border-slate-200" };
+  return PLAN_META[key] || { label: financeiro?.plano_interesse_label || "Sem plano", color: "bg-muted text-muted-foreground border-border" };
 };
 
 const getInfluencerCode = (financeiro: any) => {
@@ -168,13 +191,13 @@ const SCHOOL_STATUS_LABELS: Record<string, string> = {
   pendente: "Pendente",
   suspensa: "Suspensa",
   suspenso: "Suspenso",
-  trial: "Trial",
+  trial: "Período de teste",
 };
 
 const getSchoolStatusLabel = (status: string | null) => {
-  if (!status) return "Sem status";
+  if (!status) return "Sem estado";
   const normalized = status.trim().toLowerCase();
-  return SCHOOL_STATUS_LABELS[normalized] || status;
+  return SCHOOL_STATUS_LABELS[normalized] || "Por definir";
 };
 
 // ─── Lead Scoring Helper ──────────────────────────────────────────────────────
@@ -197,6 +220,10 @@ const fmtKz = (v: number) => {
 };
 
 export default function SuperAdminOnboardingPage() {
+  const workspace = useSuperAdminWorkspace();
+  const searchParams = useSearchParams();
+  const rawRequest = workspace?.route ? new URLSearchParams(workspace.route.href.split("?")[1] ?? "").get("request") : searchParams?.get("request");
+  const requestedId = rawRequest && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(rawRequest) ? rawRequest : null;
   const [requests, setRequests] = useState<OnboardingRequest[]>([]);
   const [mLeads, setMLeads] = useState<MarketingLead[]>([]);
   const [uploads, setUploads] = useState<OnboardingUpload[]>([]);
@@ -217,6 +244,11 @@ export default function SuperAdminOnboardingPage() {
   // Provision modal states
   const [provisionModalOpen, setProvisionModalOpen] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
+  const [commercialOnly, setCommercialOnly] = useState(false);
+  const [confirmedNif, setConfirmedNif] = useState("");
+  const [applyFirstPayment, setApplyFirstPayment] = useState(false);
+  const [reviewingStructure, setReviewingStructure] = useState(false);
+  useWorkspaceGuard("onboarding-provision", provisioning, provisionModalOpen);
   const [provisionTab, setProvisionTab] = useState<'existente' | 'nova'>('existente');
   const [existingSchools, setExistingSchools] = useState<ExistingSchoolOption[]>([]);
   const [loadingSchools, setLoadingSchools] = useState(false);
@@ -238,6 +270,7 @@ export default function SuperAdminOnboardingPage() {
         let query = supabase
           .from('onboarding_requests')
           .select('*')
+          .eq('crm_intake_only',false)
           .order('created_at', { ascending: false });
 
         if (filter !== 'todos') {
@@ -246,7 +279,13 @@ export default function SuperAdminOnboardingPage() {
 
         const { data, error } = await query;
         if (error) throw error;
-        setRequests(data as OnboardingRequest[] || []);
+        const rows = (data || []) as OnboardingRequest[];
+        if (requestedId && filter === "todos" && !rows.some(row => row.id === requestedId)) {
+          const { data: requested, error: requestedError } = await supabase.from("onboarding_requests").select("*").eq("id", requestedId).eq("crm_intake_only",false).maybeSingle();
+          if (requestedError) throw requestedError;
+          if (requested) rows.unshift(requested as OnboardingRequest);
+        }
+        setRequests(rows);
       } else if (activeTab === 'leads') {
         let query = (supabase as any)
           .from('marketing_leads')
@@ -260,13 +299,13 @@ export default function SuperAdminOnboardingPage() {
         const response = await fetch('/api/super-admin/onboarding/uploads', { cache: 'no-store' });
         const payload = await response.json();
         if (!response.ok || !payload.ok) {
-          throw new Error(payload.error || 'Erro ao carregar uploads.');
+          throw new Error(payload.error || 'Não foi possível carregar os documentos.');
         }
         setUploads((payload.uploads || []) as OnboardingUpload[]);
       } else if (activeTab === 'relatorios') {
         const { data: allReqs, error: reqsErr } = await supabase
           .from('onboarding_requests')
-          .select('*');
+          .select('*').eq('crm_intake_only',false);
         if (reqsErr) throw reqsErr;
         setRequests(allReqs as OnboardingRequest[] || []);
 
@@ -281,20 +320,23 @@ export default function SuperAdminOnboardingPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, activeTab, supabase]);
+  }, [filter, activeTab, supabase, requestedId]);
 
   useEffect(() => {
     loadData();
-    setSelectedId(null);
-  }, [loadData]);
+    setSelectedId(activeTab === "candidaturas" && filter === "todos" ? requestedId : null);
+  }, [loadData, activeTab, filter, requestedId]);
 
   useEffect(() => {
+    let cancelled = false;
     async function loadSelectedRequestSteps() {
       if (activeTab !== 'candidaturas' || !selectedId) {
         setSelectedRequestSteps([]);
+        setLoadingSelectedSteps(false);
         return;
       }
 
+      setSelectedRequestSteps([]);
       setLoadingSelectedSteps(true);
       try {
         const { data, error } = await (supabase
@@ -304,27 +346,29 @@ export default function SuperAdminOnboardingPage() {
           .order('created_at', { ascending: true }) as any);
 
         if (error) throw error;
-        setSelectedRequestSteps((data || []) as OnboardingStep[]);
+        if (!cancelled) setSelectedRequestSteps((data || []) as OnboardingStep[]);
       } catch (err: any) {
-        toast.error("Erro ao carregar etapas do onboarding: " + err.message);
-        setSelectedRequestSteps([]);
+        if (!cancelled) { toast.error("Não foi possível carregar as etapas de activação."); setSelectedRequestSteps([]); }
       } finally {
-        setLoadingSelectedSteps(false);
+        if (!cancelled) setLoadingSelectedSteps(false);
       }
     }
 
     loadSelectedRequestSteps();
+    return () => { cancelled = true; };
   }, [activeTab, selectedId, supabase]);
 
   const updateStatus = async (id: string, newStatus: string) => {
     try {
       const table = activeTab === 'candidaturas' ? 'onboarding_requests' : 'marketing_leads';
-      const { error } = await (supabase as any)
-        .from(table)
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', id);
-
-      if (error) throw error;
+      const current = activeTab === 'candidaturas' ? requests.find(r=>r.id===id) : null;
+      if (current && (current.status==="activo"||current.status==="cancelado")) throw Error("O pedido já foi encerrado.");
+      if(current && newStatus==="cancelado"&&!window.confirm("Cancelar o pedido? O link deixa de permitir mensagens e documentos."))return;
+      let query=(supabase as any).from(table).update({status:newStatus,updated_at:new Date().toISOString()}).eq("id",id);
+      if(current)query=current.updated_at?query.eq("updated_at",current.updated_at):query.is("updated_at",null);
+      const {data,error}=await query.select("id").maybeSingle();
+      if(error)throw error;
+      if(!data)throw Error("O pedido mudou. Actualize a lista.");
       toast.success(`Status actualizado para ${newStatus}`);
       loadData();
     } catch (err: any) {
@@ -347,20 +391,23 @@ export default function SuperAdminOnboardingPage() {
         },
         body: JSON.stringify({
           status,
+          onboarding_id: uploads.find(u=>u.id===uploadId)?.onboarding_id,
+          updated_at: uploads.find(u=>u.id===uploadId)?.updated_at ?? null,
           rejection_reason: status === 'rejeitado' ? rejectionReason.trim() : undefined,
         }),
       });
 
       const payload = await response.json();
       if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || 'Erro ao rever upload.');
+        throw new Error(payload.error || 'Não foi possível rever o documento.');
       }
 
-      toast.success(status === 'aprovado' ? 'Upload aprovado com sucesso!' : 'Upload rejeitado com sucesso!');
+      toast.success(status === 'aprovado' ? 'Documento aprovado.' : 'Correcção solicitada.');
       setRejectionReason('');
       await loadData();
     } catch (err: any) {
-      toast.error(err.message || 'Erro ao rever upload.');
+      console.error("Document review failed", err);
+      toast.error("Não foi possível rever o documento. Tente novamente.");
     } finally {
       setReviewingUpload(false);
     }
@@ -379,11 +426,7 @@ export default function SuperAdminOnboardingPage() {
 
       const schools = (payload.items || []) as ExistingSchoolOption[];
       setExistingSchools(schools);
-      if (schools.length > 0) {
-        setSelectedExistingEscolaId(schools[0].id);
-      } else {
-        setSelectedExistingEscolaId('');
-      }
+      setSelectedExistingEscolaId('');
     } catch (err: any) {
       toast.error("Erro ao carregar escolas: " + err.message);
     } finally {
@@ -391,9 +434,37 @@ export default function SuperAdminOnboardingPage() {
     }
   };
 
-  const handleOpenProvisionModal = () => {
+  async function confirmStructure(id: string, updatedAt: string | null) {
+    if (reviewingStructure) return;
+    setReviewingStructure(true);
+    try {
+      const res = await fetch(`/api/super-admin/onboarding/${id}/estrutura`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updated_at: updatedAt }),
+      });
+      const saved = await res.json().catch(() => null);
+      if (!res.ok || !saved?.estrutura_conferida_em) {
+        toast.error(saved?.error || "Não foi possível confirmar a estrutura.");
+        if (res.status === 409) await loadData();
+        return;
+      }
+      setRequests(rows => rows.map(row => row.id === id ? { ...row, estrutura_conferida_em: saved.estrutura_conferida_em, updated_at: saved.updated_at } : row));
+      toast.success("Estrutura conferida.");
+    } catch {
+      toast.error("Não foi possível confirmar a estrutura. Tenta novamente.");
+    } finally {
+      setReviewingStructure(false);
+    }
+  }
+
+  const handleOpenProvisionModal = (commercial = false) => {
     if (!selectedRequest) return;
     
+    setCommercialOnly(commercial);
+    setConfirmedNif("");
+    setApplyFirstPayment(false);
+    setProvisionTab(commercial ? 'existente' : selectedRequest.status === 'activo' ? 'nova' : 'existente');
     // Prefill form states
     setNewSchoolName(selectedRequest.escola_nome || '');
     setNewSchoolNif(selectedRequest.escola_nif || '');
@@ -405,9 +476,10 @@ export default function SuperAdminOnboardingPage() {
       : 'essencial';
     setNewSchoolPlano(validPlan);
     
-    setNewSchoolAdminEmail(selectedRequest.escola_email || '');
-    setNewSchoolAdminTelefone(selectedRequest.escola_tel || '');
-    setNewSchoolAdminNome(selectedRequest.director_nome || '');
+    const director = initialAdministratorContact(readSchoolContacts(selectedRequest.utilizadores));
+    setNewSchoolAdminEmail(director?.email || '');
+    setNewSchoolAdminTelefone(director?.telefone || '');
+    setNewSchoolAdminNome(director?.nome || '');
     
     // Fetch schools list for the linking tab
     fetchSchools();
@@ -429,16 +501,32 @@ export default function SuperAdminOnboardingPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ escola_id: selectedExistingEscolaId }),
+        body: JSON.stringify(commercialOnly ? {
+          escola_id: selectedExistingEscolaId,
+          commercial_only: true,
+          confirmed_nif: confirmedNif,
+          apply_first_payment: applyFirstPayment,
+        } : { escola_id: selectedExistingEscolaId }),
       });
 
       const resData = await response.json();
       if (!response.ok || !resData.ok) {
-        throw new Error(resData.error || "Erro no provisionamento.");
+        throw new Error(resData.error || "Não foi possível preparar a escola.");
       }
 
-      toast.success("Escola provisionada com sucesso!");
+      if (commercialOnly) {
+        toast.success("Assinatura e calendário de pagamentos inicializados.");
+        setProvisionModalOpen(false);
+        workspace?.markChanged();
+        await loadData();
+        return;
+      }
+      if (resData.curriculumProvisioning?.ok === false || resData.data?.academic_setup_pending) {
+        toast.warning("Escola registada. Configuração académica pendente.");
+      } else toast.success("Escola preparada com sucesso.");
+      if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
+      workspace?.markChanged();
       loadData();
     } catch (err: any) {
       toast.error(err.message);
@@ -481,11 +569,21 @@ export default function SuperAdminOnboardingPage() {
 
       const resData = await response.json();
       if (!response.ok || !resData.ok) {
-        throw new Error(resData.error || "Falha ao criar e provisionar escola.");
+        throw new Error(resData.error || "Não foi possível criar e preparar a escola.");
       }
 
-      toast.success("Escola criada e provisionada com sucesso!");
+      if (!resData.adminProvisioned) {
+        toast.warning("Escola registada. Retome o acesso do administrador.");
+        workspace?.markChanged();
+        return;
+      }
+      if (resData.welcomeEmailStatus === "queued") toast.success("Acesso preparado. E-mail registado para envio.");
+      else if (resData.credentialsRecoveryRequired) toast.info("Conta confirmada. Consulte o envio na ficha da escola.");
+      if (resData.curriculumProvisioning?.ok === false || resData.provision?.academic_setup_pending) toast.warning("Escola registada. Configuração académica pendente.");
+      else toast.success("Escola criada e preparada com sucesso.");
+      if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
+      workspace?.markChanged();
       loadData();
     } catch (err: any) {
       toast.error(err.message);
@@ -519,13 +617,19 @@ export default function SuperAdminOnboardingPage() {
   });
 
   const selectedRequest = requests.find(r => r.id === selectedId);
+  const missingCourse = readMissingCourse(selectedRequest?.curso_personalizado);
+  const parsedCourses = onboardingCoursesSchema.safeParse(selectedRequest?.cursos_curriculares ?? []);
+  const requestedCourses: OnboardingCourse[] = parsedCourses.success && parsedCourses.data.length
+    ? parsedCourses.data
+    : missingCourse ? [{ ...missingCourse, preset_id: null }] : [];
   const selectedLead = mLeads.find(l => l.id === selectedId);
   const selectedUpload = uploads.find(u => u.id === selectedId);
   const selectedExistingSchool = existingSchools.find((school) => school.id === selectedExistingEscolaId) || null;
   const pendingSelectedRequestSteps = selectedRequestSteps.filter(step => step.status !== 'concluido');
   const canProvisionSelectedRequest =
     !!selectedRequest &&
-    selectedRequest.status !== 'activo' &&
+    ['pendente', 'em_configuracao', 'activo'].includes(selectedRequest.status) &&
+    (!selectedRequest.estrutura_revisao_obrigatoria || !!selectedRequest.estrutura_conferida_em) &&
     selectedRequestSteps.length > 0 &&
     pendingSelectedRequestSteps.length === 0;
 
@@ -603,39 +707,30 @@ export default function SuperAdminOnboardingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-w-0">
+      <div hidden={Boolean(workspace && provisionModalOpen)} className="min-w-0 space-y-6">
         
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <nav className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">
-              <span>Super Admin</span>
-              <ChevronRight size={10} />
-              <span className="text-emerald">Gestão de Onboarding</span>
-            </nav>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Pipeline de Entrada</h1>
-            <p className="text-sm text-slate-500 font-medium">Controlo de leads, diagnósticos e novas escolas.</p>
-          </div>
-          
-          <div className="flex items-center gap-3">
+          {!workspace && <DashboardHeader title="Activação de escolas" />}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <input 
                 type="text"
-                placeholder="Buscar escola ou nome..."
+                placeholder="Procurar escola ou nome..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald/30 outline-none w-64 transition-all"
+                className="pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold outline-none w-full sm:w-64 transition-all"
               />
             </div>
             {activeTab === 'candidaturas' && (
               <select 
                 value={filter}
                 onChange={e => setFilter(e.target.value)}
-                className="bg-white border border-slate-200 rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
+                className="bg-card border border-border rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
               >
-                <option value="todos">Todos os Status</option>
+                <option value="todos">Todos os estados</option>
                 <option value="pendente">Pendentes</option>
                 <option value="em_configuracao">Em Configuração</option>
                 <option value="activo">Activos</option>
@@ -645,11 +740,11 @@ export default function SuperAdminOnboardingPage() {
               <select
                 value={uploadFilter}
                 onChange={e => setUploadFilter(e.target.value as typeof uploadFilter)}
-                className="bg-white border border-slate-200 rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
+                className="bg-card border border-border rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
               >
-                <option value="todos">Todos os Uploads</option>
+                <option value="todos">Todos os ficheiros</option>
                 <option value="pendente">Pendentes</option>
-                <option value="processando">Processando</option>
+                <option value="processando">Em análise</option>
                 <option value="aprovado">Aprovados</option>
                 <option value="rejeitado">Rejeitados</option>
               </select>
@@ -658,37 +753,37 @@ export default function SuperAdminOnboardingPage() {
         </div>
 
         <Tabs defaultValue="candidaturas" value={activeTab} onValueChange={(value) => setActiveTab(value as 'candidaturas' | 'leads' | 'uploads' | 'relatorios')} className="w-full">
-          <TabsList className="bg-slate-200/50 p-1 rounded-xl mb-6">
-            <TabsTrigger value="candidaturas" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-white data-[state=active]:text-emerald shadow-none">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted p-1 rounded-xl mb-4 lg:grid-cols-4">
+            <TabsTrigger value="candidaturas" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Candidaturas ({requests.length})
             </TabsTrigger>
-            <TabsTrigger value="leads" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-white data-[state=active]:text-emerald shadow-none">
-              Leads Diagnóstico ({mLeads.length})
+            <TabsTrigger value="leads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+              Pedidos de informação ({mLeads.length})
             </TabsTrigger>
-            <TabsTrigger value="uploads" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-white data-[state=active]:text-emerald shadow-none">
-              Uploads ({uploads.length})
+            <TabsTrigger value="uploads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+              Documentos ({uploads.length})
             </TabsTrigger>
-            <TabsTrigger value="relatorios" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-white data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="relatorios" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Relatórios
             </TabsTrigger>
           </TabsList>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-4">
             
             {/* Lista */}
             <div className={activeTab === 'relatorios' ? "lg:col-span-3 space-y-4" : "lg:col-span-2 space-y-4"}>
               {loading ? (
-                <div className="flex flex-col items-center justify-center p-20 bg-white border border-slate-200 rounded-3xl space-y-4">
+                <div className="flex flex-col items-center justify-center p-20 bg-card border border-border rounded-xl space-y-4">
                   <Loader2 className="w-8 h-8 animate-spin text-emerald" />
-                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Carregando dados...</p>
+                  <p className="text-sm font-bold text-muted-foreground uppercase tracking-tight">A carregar dados...</p>
                 </div>
               ) : (
                 <>
                 <TabsContent value="candidaturas" className="m-0 space-y-4">
                   {filteredRequests.length === 0 ? (
-                    <div className="p-20 text-center bg-white border border-slate-200 rounded-3xl">
-                      <School className="w-12 h-12 mx-auto text-slate-200 mb-4" />
-                      <p className="text-slate-500 font-medium">Nenhuma candidatura encontrada.</p>
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
+                      <School className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                      <p className="text-muted-foreground font-medium">Nenhuma candidatura encontrada.</p>
                     </div>
                   ) : (
                     filteredRequests.map(req => {
@@ -698,20 +793,20 @@ export default function SuperAdminOnboardingPage() {
                       return (
                         <Card 
                           key={req.id} 
-                          className={`cursor-pointer transition-all hover:shadow-md border-slate-200 rounded-2xl overflow-hidden ${selectedId === req.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-white'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === req.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => setSelectedId(req.id)}
                         >
                           <CardContent className="p-5">
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-400 uppercase">
+                                <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center text-xl font-bold text-muted-foreground uppercase">
                                   {req.escola_nome.charAt(0)}
                                 </div>
                                 <div>
-                                  <h3 className="font-bold text-slate-900">{req.escola_nome}</h3>
-                                  <div className="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                                  <h3 className="font-bold text-foreground">{req.escola_nome}</h3>
+                                  <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                                     <span className="flex items-center gap-1"><Clock size={12} /> {format(new Date(req.created_at), "dd MMM, HH:mm", { locale: pt })}</span>
-                                    <span className="text-slate-200">•</span>
+                                    <span className="text-muted-foreground">•</span>
                                     <span className="font-bold text-emerald">{fmtKz(calcEstimativa(req.faixa_propina, req.financeiro?.total_alunos))} /mês est.</span>
                                   </div>
                                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -719,7 +814,7 @@ export default function SuperAdminOnboardingPage() {
                                       Plano: {plan.label}
                                     </Badge>
                                     {influencerCode && (
-                                      <Badge className="bg-purple-100 text-purple-700 border-purple-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                                      <Badge className="bg-purple-100 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                                         Ref: {influencerCode}
                                       </Badge>
                                     )}
@@ -740,32 +835,32 @@ export default function SuperAdminOnboardingPage() {
 
                 <TabsContent value="leads" className="m-0 space-y-4">
                   {filteredLeads.length === 0 ? (
-                    <div className="p-20 text-center bg-white border border-slate-200 rounded-3xl">
-                      <BarChart3 className="w-12 h-12 mx-auto text-slate-200 mb-4" />
-                      <p className="text-slate-500 font-medium">Nenhum lead de diagnóstico encontrado.</p>
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
+                      <BarChart3 className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                      <p className="text-muted-foreground font-medium">Nenhum pedido de informação encontrado.</p>
                     </div>
                   ) : (
                     filteredLeads.map(lead => {
                       const meta = LEAD_STATUS_META[lead.status as keyof typeof LEAD_STATUS_META] || LEAD_STATUS_META.NOVO;
-                      const scoreColor = lead.score >= 15 ? 'text-emerald-600' : lead.score >= 10 ? 'text-amber-600' : 'text-rose-600';
+                      const scoreColor = lead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : lead.score >= 10 ? 'text-amber-600 dark:text-amber-300' : 'text-rose-600 dark:text-rose-300';
                       return (
                         <Card 
                           key={lead.id} 
-                          className={`cursor-pointer transition-all hover:shadow-md border-slate-200 rounded-2xl overflow-hidden ${selectedId === lead.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-white'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === lead.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => setSelectedId(lead.id)}
                         >
                           <CardContent className="p-5">
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-400 uppercase">
+                                <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center text-xl font-bold text-muted-foreground uppercase">
                                   {lead.escola.charAt(0)}
                                 </div>
                                 <div>
-                                  <h3 className="font-bold text-slate-900">{lead.escola}</h3>
-                                  <div className="flex items-center gap-3 mt-1 text-xs text-slate-500">
+                                  <h3 className="font-bold text-foreground">{lead.escola}</h3>
+                                  <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                                     <span className="flex items-center gap-1"><Clock size={12} /> {format(new Date(lead.created_at), "dd MMM, HH:mm", { locale: pt })}</span>
-                                    <span className="text-slate-200">•</span>
-                                    <span className={`font-black ${scoreColor}`}>Score: {lead.score}/20</span>
+                                    <span className="text-muted-foreground">•</span>
+                                    <span className={`font-semibold ${scoreColor}`}>Pontuação: {lead.score}/20</span>
                                   </div>
                                 </div>
                               </div>
@@ -783,25 +878,25 @@ export default function SuperAdminOnboardingPage() {
 
                 <TabsContent value="uploads" className="m-0 space-y-4">
                   {filteredUploads.length === 0 ? (
-                    <div className="p-20 text-center bg-white border border-slate-200 rounded-3xl">
-                      <UploadCloud className="w-12 h-12 mx-auto text-slate-200 mb-4" />
-                      <p className="text-slate-500 font-medium">Nenhum upload encontrado.</p>
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
+                      <UploadCloud className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                      <p className="text-muted-foreground font-medium">Nenhum documento encontrado.</p>
                     </div>
                   ) : (
                     filteredUploads.map(upload => {
                       const escolaNome = upload.onboarding_requests?.escola_nome || 'Escola não identificada';
-                      const token = upload.onboarding_requests?.tracking_token || 'Sem token';
+                      const token = upload.onboarding_requests?.tracking_token || 'Sem código';
                       const uploadMeta = {
-                        pendente: { label: 'Pendente', color: 'bg-amber-100 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-                        processando: { label: 'Processando', color: 'bg-blue-100 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
-                        aprovado: { label: 'Aprovado', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
-                        rejeitado: { label: 'Rejeitado', color: 'bg-rose-100 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
+                        pendente: { label: 'Pendente', color: 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60', dot: 'bg-amber-50 dark:bg-amber-950/30' },
+                        processando: { label: 'Em análise', color: 'bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60', dot: 'bg-blue-50 dark:bg-blue-950/30' },
+                        aprovado: { label: 'Aprovado', color: 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60', dot: 'bg-emerald-50 dark:bg-emerald-950/30' },
+                        rejeitado: { label: 'Rejeitado', color: 'bg-rose-100 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/60', dot: 'bg-rose-50 dark:bg-rose-950/30' },
                       }[upload.status];
 
                       return (
                         <Card
                           key={upload.id}
-                          className={`cursor-pointer transition-all hover:shadow-md border-slate-200 rounded-2xl overflow-hidden ${selectedId === upload.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-white'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === upload.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => {
                             setSelectedId(upload.id);
                             setRejectionReason(upload.rejection_reason || '');
@@ -810,21 +905,21 @@ export default function SuperAdminOnboardingPage() {
                           <CardContent className="p-5">
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex items-center gap-4 min-w-0">
-                                <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400">
+                                <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center text-muted-foreground">
                                   <FileText size={20} />
                                 </div>
                                 <div className="min-w-0">
-                                  <h3 className="font-bold text-slate-900 truncate">{escolaNome}</h3>
-                                  <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-500">
+                                  <h3 className="font-bold text-foreground truncate">{escolaNome}</h3>
+                                  <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-muted-foreground">
                                     <span className="flex items-center gap-1"><Clock size={12} /> {format(new Date(upload.created_at), "dd MMM, HH:mm", { locale: pt })}</span>
-                                    <span className="text-slate-200">•</span>
+                                    <span className="text-muted-foreground">•</span>
                                     <span className="font-bold uppercase">{upload.step_code}</span>
                                   </div>
                                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                                    <Badge className="bg-slate-100 text-slate-700 border-slate-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                                    <Badge className="bg-muted text-foreground border-border border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                                       {upload.author_display || (upload.created_by === 'escola' ? 'Enviado pela Escola' : 'Enviado pelo Parceiro')}
                                     </Badge>
-                                    <Badge className="bg-slate-100 text-slate-600 border-slate-200 border font-mono text-[9px] px-2.5 py-0.5 rounded-full">
+                                    <Badge className="bg-muted text-muted-foreground border-border border font-mono text-[9px] px-2.5 py-0.5 rounded-full">
                                       {token}
                                     </Badge>
                                   </div>
@@ -845,9 +940,9 @@ export default function SuperAdminOnboardingPage() {
                 <TabsContent value="relatorios" className="m-0 space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {/* Gargalos por Responsável */}
-                    <Card className="border-slate-200 bg-white rounded-3xl p-6 shadow-sm">
+                    <Card className="border-border bg-card rounded-xl p-6 shadow-sm">
                       <CardHeader className="p-0 pb-4">
-                        <CardTitle className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                        <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                           <BarChart3 className="text-emerald w-4 h-4" />
                           Gargalos por Responsável
                         </CardTitle>
@@ -856,18 +951,18 @@ export default function SuperAdminOnboardingPage() {
                       <CardContent className="p-0 space-y-4">
                         {calculateBottlenecks().map((b, idx) => (
                           <div key={idx} className="space-y-1">
-                            <div className="flex justify-between text-xs font-bold text-slate-600">
+                            <div className="flex justify-between text-xs font-bold text-muted-foreground">
                               <span>{b.owner}</span>
                               <span>{b.pending} pendentes</span>
                             </div>
-                            <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                               <div 
                                 className="h-full bg-emerald rounded-full"
                                 style={{ width: `${b.pending ? Math.min(100, (b.pending / (allOnboardingSteps.length || 1)) * 100) : 0}%` }}
                               />
                             </div>
                             {b.overdue > 0 && (
-                              <p className="text-[10px] text-rose-600 font-bold flex items-center gap-1">
+                              <p className="text-xs text-rose-600 dark:text-rose-300 font-bold flex items-center gap-1">
                                 ⚠️ {b.overdue} etapa{b.overdue > 1 ? 's' : ''} em atraso
                               </p>
                             )}
@@ -877,9 +972,9 @@ export default function SuperAdminOnboardingPage() {
                     </Card>
 
                     {/* Tempo Médio por Etapa */}
-                    <Card className="border-slate-200 bg-white rounded-3xl p-6 shadow-sm md:col-span-2">
+                    <Card className="border-border bg-card rounded-xl p-6 shadow-sm md:col-span-2">
                       <CardHeader className="p-0 pb-4">
-                        <CardTitle className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                        <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                           <Clock className="text-emerald w-4 h-4" />
                           Tempo Médio de Resolução (Fases Concluídas)
                         </CardTitle>
@@ -887,18 +982,18 @@ export default function SuperAdminOnboardingPage() {
                       </CardHeader>
                       <CardContent className="p-0">
                         {calculateAvgTimes().length === 0 ? (
-                          <p className="text-xs font-bold text-slate-400 text-center py-6">Sem dados de etapas concluídas ainda.</p>
+                          <p className="text-xs font-bold text-muted-foreground text-center py-6">Sem dados de etapas concluídas ainda.</p>
                         ) : (
                           <div className="space-y-3">
                             {calculateAvgTimes().map((t, idx) => (
-                              <div key={idx} className="flex items-center justify-between text-xs p-2 rounded-xl bg-slate-50 border border-slate-100">
+                              <div key={idx} className="flex items-center justify-between text-xs p-2 rounded-xl bg-muted border border-border">
                                 <div className="min-w-0">
-                                  <p className="font-bold text-slate-900 truncate">{t.title}</p>
-                                  <p className="text-[9px] text-slate-400 font-mono uppercase">{t.code}</p>
+                                  <p className="font-bold text-foreground truncate">{t.title}</p>
+                                  <p className="text-[9px] text-muted-foreground font-mono uppercase">{t.code}</p>
                                 </div>
                                 <div className="text-right">
-                                  <p className="font-black text-slate-800">{t.avg_hours} horas</p>
-                                  <p className="text-[9px] text-slate-400">baseado em {t.count} amostra{t.count > 1 ? 's' : ''}</p>
+                                  <p className="font-semibold text-foreground">{t.avg_hours} horas</p>
+                                  <p className="text-[9px] text-muted-foreground">baseado em {t.count} amostra{t.count > 1 ? 's' : ''}</p>
                                 </div>
                               </div>
                             ))}
@@ -909,9 +1004,9 @@ export default function SuperAdminOnboardingPage() {
                   </div>
 
                   {/* Conversão por Parceiro */}
-                  <Card className="border-slate-200 bg-white rounded-3xl p-6 shadow-sm">
+                  <Card className="border-border bg-card rounded-xl p-6 shadow-sm">
                     <CardHeader className="p-0 pb-4">
-                      <CardTitle className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                      <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                         <ShieldCheck className="text-emerald w-4 h-4" />
                         Desempenho de Conversão por Parceiro
                       </CardTitle>
@@ -921,24 +1016,24 @@ export default function SuperAdminOnboardingPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            <tr className="border-b border-border text-xs font-bold text-muted-foreground uppercase tracking-wider">
                               <th className="py-3 px-4">Parceiro</th>
                               <th className="py-3 px-4 text-center">Total Indicado</th>
                               <th className="py-3 px-4 text-center">Ativos (Live)</th>
                               <th className="py-3 px-4 text-right">Taxa de Conclusão</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-50 text-xs">
+                          <tbody className="divide-y divide-border text-xs">
                             {calculatePartnerRates().map((pr, idx) => (
-                              <tr key={idx} className="hover:bg-slate-50/50">
-                                <td className="py-3 px-4 font-bold text-slate-900">{pr.partner}</td>
-                                <td className="py-3 px-4 text-center text-slate-600 font-bold">{pr.total}</td>
-                                <td className="py-3 px-4 text-center text-slate-600 font-bold">{pr.active}</td>
+                              <tr key={idx} className="hover:bg-muted/50">
+                                <td className="py-3 px-4 font-bold text-foreground">{pr.partner}</td>
+                                <td className="py-3 px-4 text-center text-muted-foreground font-bold">{pr.total}</td>
+                                <td className="py-3 px-4 text-center text-muted-foreground font-bold">{pr.active}</td>
                                 <td className="py-3 px-4 text-right">
-                                  <span className={`inline-block px-2.5 py-0.5 rounded-full font-black text-[10px] ${
-                                    pr.rate >= 75 ? 'bg-emerald-100 text-emerald-800' :
-                                    pr.rate >= 40 ? 'bg-amber-100 text-amber-800' :
-                                    'bg-slate-100 text-slate-800'
+                                  <span className={`inline-block px-2.5 py-0.5 rounded-full font-semibold text-xs ${
+                                    pr.rate >= 75 ? 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200' :
+                                    pr.rate >= 40 ? 'bg-amber-100 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200' :
+                                    'bg-muted text-foreground'
                                   }`}>
                                     {pr.rate}%
                                   </span>
@@ -958,119 +1053,138 @@ export default function SuperAdminOnboardingPage() {
             {/* Detalhes do Item Seleccionado */}
             <div className="lg:col-span-1">
               {activeTab === 'candidaturas' && selectedRequest && (
-                <Card className="border-slate-200 rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-white animate-klasse-fade-in">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-6">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
+                  <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
-                      <CardTitle className="text-xl font-bold text-slate-900">{selectedRequest.escola_nome}</CardTitle>
-                      <button onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-600">×</button>
+                      <CardTitle className="text-xl font-bold text-foreground">{selectedRequest.escola_nome}</CardTitle>
+                      <button onClick={() => setSelectedId(null)} className="text-muted-foreground hover:text-muted-foreground">×</button>
                     </div>
-                    <CardDescription>Resumo dos dados de Onboarding</CardDescription>
+                    <CardDescription>Dados para a activação</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
                     {(() => {
                       const plan = getPlanMeta(selectedRequest.financeiro);
                       const influencerCode = getInfluencerCode(selectedRequest.financeiro);
                       return (
-                        <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
-                          <h4 className="mb-3 text-[10px] font-bold text-emerald-700 uppercase tracking-widest">Contexto Comercial</h4>
+                        <div className="rounded-xl border border-emerald-100 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 p-4">
+                          <h4 className="mb-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-tight">Contexto Comercial</h4>
                           <div className="grid grid-cols-2 gap-4">
                             <div>
-                              <p className="text-[9px] font-bold text-emerald-600 uppercase">Plano Escolhido</p>
-                              <p className="text-sm font-black text-slate-900">{plan.label}</p>
+                              <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-300 uppercase">Plano Escolhido</p>
+                              <p className="text-sm font-semibold text-foreground">{plan.label}</p>
                             </div>
                             <div>
-                              <p className="text-[9px] font-bold text-emerald-600 uppercase">Influencer</p>
-                              <p className="text-sm font-black text-slate-900">{influencerCode || "Direto"}</p>
+                              <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-300 uppercase">Influencer</p>
+                              <p className="text-sm font-semibold text-foreground">{influencerCode || "Direto"}</p>
                             </div>
                           </div>
                         </div>
                       );
                     })()}
                     
+                    {schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)&&<section className="space-y-3 rounded-xl border border-border p-4">
+                      <h4 className="text-sm font-semibold text-foreground">Acompanhamento da escola</h4>
+                      <SchoolPortalLinks url={schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)!}/>
+                    </section>}
+                    <SchoolMessages key={selectedRequest.id} id={selectedRequest.id}/>
+                    <SchoolIntakeReview key={selectedRequest.id} id={selectedRequest.id} onReviewed={()=>void loadData()}/>
+
+                    {!selectedRequest.crm_intake_only && <OnboardingCommercialTermsCard
+                      key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
+                      id={selectedRequest.id}
+                      updatedAt={selectedRequest.updated_at}
+                      financeiro={selectedRequest.financeiro}
+                      publication={selectedRequest.condicoes_publicadas}
+                      disabled={selectedRequest.status === "cancelado"}
+                      onSaved={saved => setRequests(rows => rows.map(row => row.id === selectedRequest.id ? { ...row, ...saved } : row))}
+                    />}
+
                     {/* Info Escola */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Informações Fiscais</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Informações Fiscais</h4>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">NIF</p>
-                          <p className="text-sm font-bold text-slate-700 font-mono">{selectedRequest.escola_nif || 'Não informado'}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">NIF</p>
+                          <p className="text-sm font-bold text-foreground font-mono">{selectedRequest.escola_nif || 'Não indicado'}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Província</p>
-                          <p className="text-sm font-bold text-slate-700">{selectedRequest.escola_provincia}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Província</p>
+                          <p className="text-sm font-bold text-foreground">{selectedRequest.escola_provincia}</p>
                         </div>
                       </div>
                     </div>
 
                     {/* Info Director */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Contacto do Director</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Contacto do Director</h4>
                       <div className="space-y-2">
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
                           <ShieldCheck size={14} className="text-emerald" />
                           <span className="font-bold">{selectedRequest.director_nome}</span>
                         </div>
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
-                          <Phone size={14} className="text-slate-400" />
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <Phone size={14} className="text-muted-foreground" />
                           <span>{selectedRequest.escola_tel}</span>
                         </div>
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
-                          <Mail size={14} className="text-slate-400" />
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <Mail size={14} className="text-muted-foreground" />
                           <span className="truncate">{selectedRequest.escola_email}</span>
                         </div>
                       </div>
                     </div>
 
+                    <SchoolContactsCard key={selectedRequest.id} id={selectedRequest.id} utilizadores={selectedRequest.utilizadores} updatedAt={selectedRequest.updated_at} disabled={selectedRequest.status === "cancelado"} onSaved={saved=>setRequests(old=>old.map(r=>r.id===selectedRequest.id?{...r,...saved}:r))}/>
                     {/* Resumo Académico */}
-                    <div className="bg-slate-50 rounded-2xl p-4 space-y-3 border border-slate-100">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Perfil Académico & Potencial</h4>
+                    <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Perfil Académico & Potencial</h4>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Estimativa Alunos</p>
-                          <p className="text-sm font-bold text-slate-700">{selectedRequest.financeiro?.total_alunos || 0}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Estimativa Alunos</p>
+                          <p className="text-sm font-bold text-foreground">{selectedRequest.financeiro?.total_alunos || 0}</p>
+                          <p className="text-xs text-muted-foreground">Ano lectivo: {selectedRequest.ano_letivo || "Por indicar"}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Faturação Est.</p>
-                          <p className="text-sm font-black text-[#1F6B3B]">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Faturação Est.</p>
+                          <p className="text-sm font-semibold text-klasse-green dark:text-emerald-300">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
                         </div>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-100 bg-white p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Prontidão para Provisionamento</h4>
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Preparação da escola</h4>
                         {loadingSelectedSteps ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
                             <Loader2 className="w-3 h-3 animate-spin" />
-                            Carregando
+                            A carregar
                           </span>
                         ) : canProvisionSelectedRequest ? (
-                          <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                          <Badge className="bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                             Pronto
                           </Badge>
                         ) : (
-                          <Badge className="bg-amber-100 text-amber-700 border-amber-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                          <Badge className="bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                             Pendente
                           </Badge>
                         )}
                       </div>
 
                       {selectedRequestSteps.length === 0 && !loadingSelectedSteps ? (
-                        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                          <p className="text-xs font-medium text-amber-700">
-                            Este pedido ainda não possui etapas carregadas. O provisionamento fica bloqueado até que o workflow esteja configurado.
+                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-4">
+                          <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                            As etapas de preparação ainda não estão disponíveis.
                           </p>
                         </div>
                       ) : pendingSelectedRequestSteps.length > 0 ? (
                         <div className="space-y-2">
-                          <p className="text-xs font-medium text-slate-500">
-                            O provisionamento só será liberado quando todas as etapas estiverem concluídas.
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Conclua as etapas pendentes para preparar a escola.
                           </p>
                           <div className="flex flex-wrap gap-2">
                             {pendingSelectedRequestSteps.map(step => (
                               <Badge
                                 key={step.id}
-                                className="bg-amber-50 text-amber-700 border-amber-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full"
+                                className="bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full"
                               >
                                 {step.title}
                               </Badge>
@@ -1078,46 +1192,94 @@ export default function SuperAdminOnboardingPage() {
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs font-medium text-emerald-700">
-                          Todas as etapas do onboarding estão concluídas. O pedido está elegível para provisionamento.
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          Todas as etapas estão concluídas. A escola está pronta para ser preparada no sistema.
                         </p>
                       )}
                     </div>
 
+                    {requestedCourses.length > 0 && (
+                      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                        <h4 className="text-sm font-bold text-foreground">Currículo enviado pela escola</h4>
+                        {requestedCourses.map((course, index) => (
+                          <details className="rounded-lg border border-border p-3" key={course.preset_id ?? `${course.nome}-${index}`}>
+                            <summary className="cursor-pointer text-sm font-semibold text-foreground">{course.nome} · {course.classes.some(row => row.turmas?.length) ? `${course.classes.reduce((total, row) => total + (row.turmas?.length ?? 0), 0)} turmas` : "Turmas por indicar"}</summary>
+                            <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
+                              {course.classes.map(row => (
+                                <li key={row.classe}>
+                                  <p><strong>{row.classe}:</strong> {row.disciplinas.join(", ")}</p>
+                                  {!!row.turmas?.length && (
+                                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                                      {row.turmas.map(group => (
+                                        <li key={`${group.turno}-${group.turma}`}>{group.turma} · {intakeShifts[group.turno]} · {group.sala}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        ))}
+                      </section>
+                    )}
+
+                    {selectedRequest.estrutura_revisao_obrigatoria && (
+                      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-4">
+                        <h4 className="text-sm font-semibold text-foreground">
+                          {selectedRequest.estrutura_conferida_em ? "Estrutura conferida" : "Estrutura por conferir"}
+                        </h4>
+                        {!selectedRequest.estrutura_conferida_em && ["pendente", "em_configuracao"].includes(selectedRequest.status) && (
+                          <Button type="button" disabled={reviewingStructure}
+                            onClick={() => confirmStructure(selectedRequest.id, selectedRequest.updated_at)}>
+                            {reviewingStructure ? "A confirmar…" : "Confirmar estrutura"}
+                          </Button>
+                        )}
+                      </section>
+                    )}
+
                     {/* Acções de Status */}
-                    <div className="pt-4 border-t border-slate-100 space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Acções Administrativas</h4>
+                    <div className="pt-4 border-t border-border space-y-3">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Acções Administrativas</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button 
                           variant="outline" 
                           size="sm" 
-                          className="rounded-xl text-xs font-bold border-slate-200"
+                          className="rounded-xl text-xs font-bold border-border"
                           onClick={() => updateStatus(selectedRequest.id, 'em_configuracao')}
-                          disabled={selectedRequest.status === 'em_configuracao'}
+                          disabled={selectedRequest.status !== 'pendente'}
                         >
-                          Mover p/ Config
+                          Iniciar preparação
                         </Button>
                         <Button 
                           variant="outline" 
                           size="sm" 
-                          className="rounded-xl text-xs font-bold border-slate-200 text-rose-600 hover:bg-rose-50"
+                          className="rounded-xl text-xs font-bold border-border text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                           onClick={() => updateStatus(selectedRequest.id, 'cancelado')}
+                          disabled={!['pendente','em_configuracao'].includes(selectedRequest.status)}
                         >
                           Cancelar Pedido
                         </Button>
                       </div>
                       
                       <Button 
-                        className="w-full bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-sm gap-2 shadow-lg shadow-emerald/10"
-                        onClick={handleOpenProvisionModal}
+                        className="w-full bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm gap-2 shadow-sm "
+                        onClick={() => handleOpenProvisionModal()}
                         disabled={!canProvisionSelectedRequest}
                       >
                         <Database size={16} />
-                        PROVISIONAR ESCOLA
+                        Preparar escola
                       </Button>
+                      {!selectedRequest.crm_intake_only && !!selectedRequest.condicoes_publicadas &&
+                        ['em_configuracao','activo'].includes(selectedRequest.status) && (
+                          <Button variant="outline" className="w-full rounded-xl" onClick={() => handleOpenProvisionModal(true)}>
+                            Vincular escola existente e iniciar assinatura
+                          </Button>
+                      )}
                       {!canProvisionSelectedRequest && (
-                        <p className="text-xs font-medium text-amber-700 leading-relaxed">
-                          Provisionamento bloqueado. Conclua todas as etapas pendentes antes de transformar este pedido em uma escola operacional.
+                        <p className="text-xs font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
+                          {selectedRequest.estrutura_revisao_obrigatoria && !selectedRequest.estrutura_conferida_em
+                            ? "Confirma a estrutura antes de preparar a escola."
+                            : "Conclui as etapas pendentes antes de preparar a escola."}
                         </p>
                       )}
                     </div>
@@ -1126,51 +1288,51 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {activeTab === 'leads' && selectedLead && (
-                <Card className="border-slate-200 rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-white animate-klasse-fade-in">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-6">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
+                  <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
-                      <CardTitle className="text-xl font-bold text-slate-900">{selectedLead.escola}</CardTitle>
-                      <button onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-600">×</button>
+                      <CardTitle className="text-xl font-bold text-foreground">{selectedLead.escola}</CardTitle>
+                      <button onClick={() => setSelectedId(null)} className="text-muted-foreground hover:text-muted-foreground">×</button>
                     </div>
-                    <CardDescription>Dados do Lead de Diagnóstico</CardDescription>
+                    <CardDescription>Dados do pedido de informação</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
                     
                     {/* Info Contacto */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Contacto Directo</h4>
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Contacto Directo</h4>
                         {selectedLead.afiliado_codigo && (
-                          <Badge className="bg-purple-100 text-purple-700 border-purple-200 font-bold uppercase text-[9px]">
+                          <Badge className="bg-purple-100 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-900/60 font-bold uppercase text-[9px]">
                             Ref: {selectedLead.afiliado_codigo}
                           </Badge>
                         )}
                       </div>
                       <div className="space-y-2">
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
-                          <CheckCircle2 size={14} className="text-blue-500" />
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <CheckCircle2 size={14} className="text-muted-foreground" />
                           <span className="font-bold">{selectedLead.nome}</span>
                         </div>
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
-                          <Phone size={14} className="text-slate-400" />
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <Phone size={14} className="text-muted-foreground" />
                           <span>{selectedLead.whatsapp}</span>
                         </div>
-                        <div className="flex items-center gap-3 text-sm text-slate-600">
-                          <Mail size={14} className="text-slate-400" />
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          <Mail size={14} className="text-muted-foreground" />
                           <span className="truncate">{selectedLead.email}</span>
                         </div>
                       </div>
                     </div>
 
                     {/* Resultado Diagnóstico */}
-                    <div className="bg-slate-50 rounded-2xl p-4 space-y-3 border border-slate-100">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Performance no Diagnóstico</h4>
+                    <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Performance no Diagnóstico</h4>
                       <div className="flex items-end justify-between">
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Score Obtido</p>
-                          <p className={`text-2xl font-black ${selectedLead.score >= 15 ? 'text-emerald-600' : 'text-amber-600'}`}>{selectedLead.score}/20</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Pontuação</p>
+                          <p className={`text-2xl font-semibold ${selectedLead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}`}>{selectedLead.score}/20</p>
                         </div>
-                        <Badge className={`${selectedLead.score >= 15 ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-amber-100 text-amber-700 border-amber-200'} font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full border`}>
+                        <Badge className={`${selectedLead.score >= 15 ? 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60' : 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60'} font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full border`}>
                           {selectedLead.score >= 15 ? 'Avançado' : selectedLead.score >= 10 ? 'Intermédio' : 'Crítico'}
                         </Badge>
                       </div>
@@ -1178,11 +1340,11 @@ export default function SuperAdminOnboardingPage() {
 
                     {/* Respostas Detalhadas */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Mapeamento de Dores</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Mapeamento de Dores</h4>
                       <div className="grid gap-2">
                         {selectedLead.respostas_json && Object.entries(selectedLead.respostas_json).map(([key, value]: [string, any]) => (
-                          <div key={key} className="flex justify-between items-center p-2 rounded-lg bg-slate-50 border border-slate-100">
-                            <span className="text-[10px] font-bold text-slate-500 uppercase">{key}</span>
+                          <div key={key} className="flex justify-between items-center p-2 rounded-xl bg-muted border border-border">
+                            <span className="text-xs font-bold text-muted-foreground uppercase">{key}</span>
                             <Badge variant="outline" className="text-[9px] font-bold uppercase">{value}/4</Badge>
                           </div>
                         ))}
@@ -1190,13 +1352,13 @@ export default function SuperAdminOnboardingPage() {
                     </div>
 
                     {/* Acções de Follow-up */}
-                    <div className="pt-4 border-t border-slate-100 space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Gestão de Lead</h4>
+                    <div className="pt-4 border-t border-border space-y-3">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Acompanhamento do pedido</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button 
                           variant="outline" 
                           size="sm" 
-                          className="rounded-xl text-xs font-bold border-slate-200"
+                          className="rounded-xl text-xs font-bold border-border"
                           onClick={() => updateStatus(selectedLead.id, 'EM_CONTACTO')}
                           disabled={selectedLead.status === 'EM_CONTACTO'}
                         >
@@ -1205,7 +1367,7 @@ export default function SuperAdminOnboardingPage() {
                         <Button 
                           variant="outline" 
                           size="sm" 
-                          className="rounded-xl text-xs font-bold border-slate-200"
+                          className="rounded-xl text-xs font-bold border-border"
                           onClick={() => updateStatus(selectedLead.id, 'PERDIDO')}
                         >
                           Arquivar
@@ -1216,7 +1378,7 @@ export default function SuperAdminOnboardingPage() {
                         href={`https://wa.me/${selectedLead.whatsapp.replace(/\D/g, '')}?text=Olá%20${selectedLead.nome},%20vi%20que%20fez%20o%20diagnóstico%20de%20gestão%20da%20escola%20${selectedLead.escola}.`}
                         target="_blank"
                         rel="noreferrer"
-                        className="w-full bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl font-black text-sm gap-2 shadow-lg shadow-green-500/10 h-10 flex items-center justify-center no-underline"
+                        className="w-full bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl font-semibold text-sm gap-2 shadow-sm shadow-green-500/10 h-10 flex items-center justify-center no-underline"
                       >
                         <Phone size={16} />
                         CONTACTAR VIA WHATSAPP
@@ -1227,71 +1389,75 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {activeTab === 'uploads' && selectedUpload && (
-                <Card className="border-slate-200 rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-white animate-klasse-fade-in">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-6">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
+                  <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
-                      <CardTitle className="text-xl font-bold text-slate-900">{selectedUpload.onboarding_requests?.escola_nome || 'Upload de onboarding'}</CardTitle>
-                      <button onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-600">×</button>
+                      <CardTitle className="text-xl font-bold text-foreground">{selectedUpload.onboarding_requests?.escola_nome || 'Documento de activação'}</CardTitle>
+                      <button onClick={() => setSelectedId(null)} className="text-muted-foreground hover:text-muted-foreground">×</button>
                     </div>
                     <CardDescription>Fila de revisão documental</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
-                    <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-muted p-4 space-y-3">
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Token</p>
-                          <p className="font-mono font-bold text-slate-700">{selectedUpload.onboarding_requests?.tracking_token || 'Sem token'}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Código de acompanhamento</p>
+                          <p className="font-mono font-bold text-foreground">{selectedUpload.onboarding_requests?.tracking_token || 'Sem código'}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Etapa</p>
-                          <p className="font-bold text-slate-700 uppercase">{selectedUpload.step_code}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Etapa</p>
+                          <p className="font-bold text-foreground uppercase">{selectedUpload.step_code}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Origem</p>
-                          <p className="font-bold text-slate-700">{selectedUpload.author_type_label || (selectedUpload.created_by === 'escola' ? 'Escola' : 'Parceiro')}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Origem</p>
+                          <p className="font-bold text-foreground">{selectedUpload.author_type_label || (selectedUpload.created_by === 'escola' ? 'Escola' : 'Parceiro')}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Quem enviou</p>
-                          <p className="font-bold text-slate-700">{selectedUpload.author_display || 'Não identificado'}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Quem enviou</p>
+                          <p className="font-bold text-foreground">{selectedUpload.author_display || 'Não identificado'}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">Recebido em</p>
-                          <p className="font-bold text-slate-700">{format(new Date(selectedUpload.created_at), "dd MMM yyyy, HH:mm", { locale: pt })}</p>
+                          <p className="text-[9px] font-bold text-muted-foreground uppercase">Recebido em</p>
+                          <p className="font-bold text-foreground">{format(new Date(selectedUpload.created_at), "dd MMM yyyy, HH:mm", { locale: pt })}</p>
                         </div>
                       </div>
                     </div>
 
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Arquivo</h4>
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                        <p className="text-sm font-mono break-all text-slate-700">{selectedUpload.file_path}</p>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Arquivo</h4>
+                      <div className="rounded-xl border border-border bg-card p-4">
+                        {selectedUpload.intake_category && <p className="text-xs text-muted-foreground">{({alunos:"Alunos e turmas",bolseiros:"Bolseiros",pagamentos:"Pagamentos e dívidas",horarios:"Horários",estrutura:"Estrutura académica",outros:"Outros"} as Record<string,string>)[selectedUpload.intake_category]}</p>}
+                        <p className="text-sm break-all text-foreground">{selectedUpload.original_name || selectedUpload.file_path.split("/").pop()}</p>
+                        <a className="mt-2 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium" href={`/api/super-admin/onboarding/uploads/${selectedUpload.id}/download`}><FileText size={16}/> Descarregar ficheiro</a>
                       </div>
                     </div>
 
+                    {["alunos","bolseiros"].includes(selectedUpload.intake_category ?? "") && <StudentIntakePreview key={selectedUpload.id} uploadId={selectedUpload.id}/>}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Motivo de rejeição</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Motivo de rejeição</h4>
                       <textarea
                         value={rejectionReason}
                         onChange={e => setRejectionReason(e.target.value)}
-                        placeholder="Descreva por que o documento foi rejeitado..."
-                        className="min-h-[110px] w-full rounded-2xl border border-slate-200 p-4 text-sm text-slate-700 outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
+                        maxLength={500}
+                        placeholder="Indique o que a escola deve corrigir..."
+                        className="min-h-[110px] w-full rounded-xl border border-border p-4 text-sm text-foreground outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
                       />
                     </div>
 
                     {selectedUpload.rejection_reason && (
-                      <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4">
-                        <p className="text-[10px] font-bold text-rose-500 uppercase tracking-widest mb-1">Última rejeição</p>
-                        <p className="text-sm font-medium text-rose-700">{selectedUpload.rejection_reason}</p>
+                      <div className="rounded-xl border border-rose-100 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4">
+                        <p className="text-xs font-bold text-destructive uppercase tracking-tight mb-1">Última rejeição</p>
+                        <p className="text-sm font-medium text-rose-700 dark:text-rose-300">{selectedUpload.rejection_reason}</p>
                       </div>
                     )}
 
-                    <div className="pt-4 border-t border-slate-100 space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ações de revisão</h4>
+                    <div className="pt-4 border-t border-border space-y-3">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Ações de revisão</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           onClick={() => reviewUpload(selectedUpload.id, 'aprovado')}
-                          disabled={reviewingUpload || selectedUpload.status === 'aprovado'}
-                          className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2"
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
+                          className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check size={14} />}
                           Aprovar
@@ -1299,8 +1465,8 @@ export default function SuperAdminOnboardingPage() {
                         <Button
                           variant="outline"
                           onClick={() => reviewUpload(selectedUpload.id, 'rejeitado')}
-                          disabled={reviewingUpload}
-                          className="rounded-xl text-xs font-bold border-rose-200 text-rose-600 hover:bg-rose-50 gap-2"
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
+                          className="rounded-xl text-xs font-bold border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <X size={14} />}
                           Rejeitar
@@ -1312,9 +1478,9 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {!selectedId && (
-                <div className="h-64 flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-3xl p-8 text-center bg-white/50">
-                  <Eye size={32} className="text-slate-200 mb-2" />
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Seleccione um item para ver detalhes</p>
+                <div className="h-64 flex flex-col items-center justify-center border-2 border-dashed border-border rounded-xl p-8 text-center bg-card/50">
+                  <Eye size={32} className="text-muted-foreground mb-2" />
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Seleccione um item para ver detalhes</p>
                 </div>
               )}
             </div>
@@ -1323,99 +1489,111 @@ export default function SuperAdminOnboardingPage() {
         </Tabs>
       </div>
 
-      <Dialog open={provisionModalOpen} onOpenChange={setProvisionModalOpen}>
-        <DialogContent className="sm:max-w-[550px] rounded-3xl border-slate-100 bg-white shadow-2xl p-6">
-          <DialogHeader className="space-y-1.5">
-            <DialogTitle className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+      <ProvisionSurface embedded={Boolean(workspace)} open={provisionModalOpen} onOpenChange={(open) => { if (!provisioning) setProvisionModalOpen(open); }}>
+        <ProvisionContent embedded={Boolean(workspace)}>
+          <div className="space-y-1.5">
+            <ProvisionTitle embedded={Boolean(workspace)}>
               <Database className="w-5 h-5 text-emerald" />
-              Provisionar Escola
-            </DialogTitle>
-            <DialogDescription className="text-xs font-medium text-slate-500">
-              Vincule esta candidatura de onboarding a uma escola existente ou crie uma nova escola.
-            </DialogDescription>
-          </DialogHeader>
+              {commercialOnly ? 'Vincular e iniciar assinatura' : 'Preparar escola'}
+            </ProvisionTitle>
+            <ProvisionDescription embedded={Boolean(workspace)}>
+              {commercialOnly ? 'Use as condições comerciais publicadas, sem alterar as etapas académicas ou de implantação.' : 'Associe este pedido a uma escola existente ou crie uma nova escola.'}
+            </ProvisionDescription>
+          </div>
 
           {/* Tab selectors */}
-          <div className="flex bg-slate-100 p-1 rounded-xl my-4">
+          {!commercialOnly && <div className="flex bg-muted p-1 rounded-xl my-4">
             <button
               onClick={() => setProvisionTab('existente')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'existente'
-                  ? 'bg-white text-emerald shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-card text-emerald shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Vincular Existente
+              Usar escola existente
             </button>
             <button
               onClick={() => setProvisionTab('nova')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'nova'
-                  ? 'bg-white text-emerald shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-card text-emerald shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Criar Nova Escola
+              Criar nova escola
             </button>
-          </div>
+          </div>}
 
           {provisionTab === 'existente' ? (
             <div className="space-y-4 py-2">
               {loadingSchools ? (
                 <div className="flex flex-col items-center justify-center p-8 space-y-2">
                   <Loader2 className="w-6 h-6 animate-spin text-emerald" />
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Buscando escolas...</p>
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">A procurar escolas…</p>
                 </div>
               ) : existingSchools.length === 0 ? (
                 <div className="text-center py-6">
-                  <p className="text-sm font-medium text-slate-500">Nenhuma escola disponível encontrada.</p>
+                  <p className="text-sm font-medium text-muted-foreground">Nenhuma escola disponível encontrada.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <Select
-                    label="Selecione a Escola Destino"
+                    label="Seleccione a escola"
                     id="existing-school-select"
                     value={selectedExistingEscolaId}
                     onChange={(e) => setSelectedExistingEscolaId(e.target.value)}
-                    options={existingSchools.map((school) => ({
+                    options={[{value:'',label:'Seleccione a escola'}, ...existingSchools.map((school) => ({
                       value: school.id,
                       label: `${school.nome || 'Escola sem nome'} • ${getSchoolStatusLabel(school.status)}`,
-                    }))}
+                    }))]}
                   />
                   {selectedExistingSchool && (
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-muted p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Escola destino</p>
-                          <p className="text-sm font-black text-slate-900">{selectedExistingSchool.nome || 'Escola sem nome'}</p>
+                          <p className="text-xs font-medium tracking-tight text-muted-foreground">Escola seleccionada</p>
+                          <p className="text-sm font-semibold text-foreground">{selectedExistingSchool.nome || 'Escola sem nome'}</p>
                         </div>
-                        <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                        <Badge className="bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                           Elegível
                         </Badge>
                       </div>
                       <div className="grid grid-cols-2 gap-3 text-xs">
                         <div>
-                          <p className="font-bold uppercase tracking-widest text-slate-400">Status</p>
-                          <p className="mt-1 font-semibold text-slate-700">{getSchoolStatusLabel(selectedExistingSchool.status)}</p>
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Estado</p>
+                          <p className="mt-1 font-semibold text-foreground">{getSchoolStatusLabel(selectedExistingSchool.status)}</p>
                         </div>
                         <div>
-                          <p className="font-bold uppercase tracking-widest text-slate-400">Plano</p>
-                          <p className="mt-1 font-semibold text-slate-700">
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Plano</p>
+                          <p className="mt-1 font-semibold text-foreground">
                             {selectedExistingSchool.plano ? PLAN_NAMES[selectedExistingSchool.plano] : 'Sem plano'}
                           </p>
                         </div>
                         <div className="col-span-2">
-                          <p className="font-bold uppercase tracking-widest text-slate-400">Localização</p>
-                          <p className="mt-1 font-semibold text-slate-700">
-                            {[selectedExistingSchool.cidade, selectedExistingSchool.estado].filter(Boolean).join(', ') || 'Não informado'}
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Localização</p>
+                          <p className="mt-1 font-semibold text-foreground">
+                            {[selectedExistingSchool.cidade, selectedExistingSchool.estado].filter(Boolean).join(', ') || 'Não indicado'}
                           </p>
                         </div>
                       </div>
                     </div>
                   )}
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 mt-4">
-                    <p className="text-xs font-medium text-amber-700 leading-relaxed">
-                      <strong>Atenção:</strong> A lista acima já exclui escolas suspensas, inactivas, canceladas e excluídas. O provisionamento irá configurar ano lectivo, classes e turmas diretamente no destino escolhido.
+                  {commercialOnly && (
+                    <div className="space-y-3 rounded-xl border border-border p-4">
+                      <p className="text-sm font-medium">NIF no pedido: {selectedRequest?.escola_nif || 'Não indicado'}</p>
+                      <Input label="Confirme o NIF completo do documento da escola" value={confirmedNif}
+                        onChange={e => setConfirmedNif(e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
+                      <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" checked={applyFirstPayment} onChange={e=>setApplyFirstPayment(e.target.checked)} />
+                        Confirmo que o pagamento comercial já registado, se existir, corresponde integralmente à primeira mensalidade.
+                      </label>
+                      <p className="text-xs text-muted-foreground">Não será criado um novo pagamento. O sistema apenas concilia o registo confirmado com o contrato publicado.</p>
+                    </div>
+                  )}
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 p-3 mt-4">
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
+                      <strong>Atenção:</strong> {commercialOnly ? 'A assinatura só será iniciada se a identidade da escola, o contrato e os pagamentos forem compatíveis. Nenhuma etapa académica será concluída.' : 'A lista acima já exclui escolas suspensas, inactivas, canceladas e excluídas. A preparação irá configurar ano lectivo, classes e turmas na escola seleccionada.'}
                     </p>
                   </div>
                 </div>
@@ -1458,8 +1636,8 @@ export default function SuperAdminOnboardingPage() {
                 />
               </div>
 
-              <div className="border-t border-slate-100 pt-3">
-                <h4 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-3">Administrador Principal</h4>
+              <div className="border-t border-border pt-3">
+                <h4 className="text-xs font-semibold text-foreground uppercase tracking-tight mb-3">Administrador Principal</h4>
                 <div className="space-y-4">
                   <Input
                     label="Nome do Administrador"
@@ -1488,7 +1666,7 @@ export default function SuperAdminOnboardingPage() {
             </div>
           )}
 
-          <DialogFooter className="border-t border-slate-100 pt-4 mt-6">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4 mt-6">
             <Button
               variant="outline"
               onClick={() => setProvisionModalOpen(false)}
@@ -1500,25 +1678,41 @@ export default function SuperAdminOnboardingPage() {
             {provisionTab === 'existente' ? (
               <Button
                 onClick={handleLinkAndProvision}
-                disabled={provisioning || loadingSchools || existingSchools.length === 0}
-                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2 animate-none"
+                disabled={provisioning || loadingSchools || !selectedExistingEscolaId || (commercialOnly && !/^[0-9]{9,10}$/.test(confirmedNif))}
+                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2 animate-none"
               >
                 {provisioning && <Loader2 className="w-3 h-3 animate-spin" />}
-                Vincular e Provisionar
+                {commercialOnly ? 'Vincular e iniciar assinatura' : 'Associar e preparar'}
               </Button>
             ) : (
               <Button
                 onClick={handleCreateAndProvision}
                 disabled={provisioning}
-                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2 animate-none"
+                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2 animate-none"
               >
                 {provisioning && <Loader2 className="w-3 h-3 animate-spin" />}
-                Criar e Provisionar
+                Criar e preparar
               </Button>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        </ProvisionContent>
+      </ProvisionSurface>
     </div>
   );
+}
+
+function ProvisionSurface({ embedded, open, onOpenChange, children }: { embedded: boolean; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+  return embedded ? (open ? <>{children}</> : null) : <Dialog open={open} onOpenChange={onOpenChange}>{children}</Dialog>;
+}
+function ProvisionContent({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  const className = "space-y-4 rounded-xl border border-border bg-card p-6";
+  return embedded ? <section className={className}>{children}</section> : <DialogContent className={"sm:max-w-[550px] " + className}>{children}</DialogContent>;
+}
+function ProvisionTitle({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  const className = "text-xl font-semibold text-foreground flex items-center gap-2";
+  return embedded ? <h2 className={className}>{children}</h2> : <DialogTitle className={className}>{children}</DialogTitle>;
+}
+function ProvisionDescription({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  const className = "text-xs text-muted-foreground";
+  return embedded ? <p className={className}>{children}</p> : <DialogDescription className={className}>{children}</DialogDescription>;
 }

@@ -58,26 +58,38 @@ test("principal operational pages use the same inset", () => {
     "components/secretaria/ClassesListClient.tsx",
     "components/secretaria/SecretariaDocumentosWorkspace.tsx",
     "components/academico/CalendarioAvaliacoesClient.tsx",
-    "app/escola/[id]/(portal)/financeiro/controle-caixa/page.tsx",
     "app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx",
     "app/escola/[id]/(portal)/financeiro/cobrancas/page.tsx",
     "app/escola/[id]/(portal)/financeiro/radar/page.tsx",
-    "app/escola/[id]/(portal)/admin/notas/page.tsx",
+    "components/academico/GradeOverview.tsx",
+    "components/academico/ActivityPautaPreview.tsx",
     "app/escola/[id]/(portal)/admin/relatorios/page.tsx",
     "app/secretaria/(portal-secretaria)/Dashboard.tsx",
     "app/secretaria/(portal-secretaria)/admissoes/page.tsx",
   ];
   for (const file of standardized) {
-    assert.match(source(file), /PORTAL_PAGE_INSET/, file);
+    const content=source(file);
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
+    const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
+    assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
   for (const file of [
     "app/escola/[id]/(portal)/professores/page.tsx",
     "app/secretaria/(portal-secretaria)/rematricula/page.tsx",
     "app/secretaria/(portal-secretaria)/rematricula/janelas/page.tsx",
-    "app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
+    "app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx",
     "app/escola/[id]/(portal)/financeiro/relatorios/detalhados/page.tsx",
     "app/escola/[id]/(portal)/admin/avisos/novo/page.tsx",
   ]) assert.match(source(file), /PORTAL_PAGE_INSET/, file);
+
+  // The routes delegate the actual page gutter to the two rendered branches.
+  for (const portal of ["admin", "operacoes"]) {
+    const entry = source(`app/escola/[id]/(portal)/${portal}/notas/page.tsx`);
+    assert.match(entry, /return <GradeOverview /);
+    assert.match(entry, /return <ActivityPautaPreview /);
+    assert.doesNotMatch(entry, /PORTAL_PAGE_INSET/, "do not apply a second inset at the route");
+  }
 
   const turma = source("components/secretaria/TurmaDetailClient.tsx");
   assert.equal((turma.match(/PORTAL_PAGE_HORIZONTAL_INSET/g) ?? []).length, 4);
@@ -85,6 +97,7 @@ test("principal operational pages use the same inset", () => {
 
   const configShell = source("components/escola/settings/ConfigSystemShell.tsx");
   assert.match(configShell, /embedded \? "h-full w-full min-w-0 space-y-6"/);
+  assert.match(configShell, /embedded \? "w-full min-w-0 space-y-3" : `\$\{PORTAL_PAGE_INSET\} space-y-3`/);
   assert.match(configShell, /\: `\$\{PORTAL_PAGE_INSET\} space-y-6`/);
 
   const auditReport = source("app/escola/[id]/(portal)/financeiro/relatorios/detalhados/page.tsx");
@@ -108,8 +121,7 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
     "app/secretaria/(portal-secretaria)/admissoes/nova/page.tsx",
     "app/secretaria/(portal-secretaria)/alertas/page.tsx",
     "app/secretaria/(portal-secretaria)/acesso-alunos/page.tsx",
-    "app/secretaria/(portal-secretaria)/calendario/page.tsx",
-    "app/secretaria/(portal-secretaria)/fecho/page.tsx",
+    "components/academico/SchoolCalendarAgenda.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/page.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/sanidade/page.tsx",
     "app/secretaria/(portal-secretaria)/fechamento-academico/cockpit/page.tsx",
@@ -133,7 +145,9 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
     "app/escola/[id]/(portal)/admin/ai/KlasseAiCockpitClient.tsx",
     "app/escola/[id]/(portal)/admin/ai/actions/AiActionsCenterClient.tsx",
     "app/escola/[id]/(portal)/admin/operacoes-academicas/wizard/page.tsx",
-    "app/escola/[id]/(portal)/admin/configuracoes/avaliacao-frequencia/page.tsx",
+    // avaliacao-frequencia is a legacy redirect stub to configuracoes/avaliacao
+    // (no rendered page, so no page inset); the redirect is guarded by
+    // configuration-coverage.spec.ts.
     "components/secretaria/DocumentosOficiaisBatchClient.tsx",
     "components/secretaria/OcupacaoClient.tsx",
     "components/secretaria/ProfessoresListClient.tsx",
@@ -142,7 +156,11 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
   ];
 
   for (const file of fullPageModules) {
-    assert.match(source(file), /PORTAL_PAGE_INSET/, file);
+    const content=source(file);
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
+    const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
+    assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
 
   const adminSettings = source("app/escola/[id]/(portal)/admin/configuracoes/page.tsx");
@@ -182,8 +200,9 @@ test("delegated Secretaria headers align without adding an extra page inset to t
 });
 
 test("production settings loading fix stays intact through the page-gutter rollout", () => {
-  const screen = source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx");
+  assert.match(source("app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx"),/<CurriculumConfigurationWorkspace/);
+  const screen = source("components/escola/settings/CurriculumConfigurationWorkspace.tsx");
   assert.match(screen, /rawToast\(\{\s*variant: "error"/);
-  assert.ok(screen.includes("}, [rawToast, escolaId, escolaParam]);"));
+  assert.ok(screen.includes("}, [academicOnly, rawToast, escolaId, escolaParam]);"));
   assert.doesNotMatch(screen, /\}, \[error, escolaId, escolaParam\]\);/);
 });

@@ -8,6 +8,12 @@ on:
       - "apps/web/src/app/api/professor/notas/reabertura/**"
       - "apps/web/src/app/api/secretaria/notas/reabertura/**"
       - "apps/web/tests/unit/audit-grade-reopening-contract.spec.ts"
+      - "apps/web/tests/unit/portal-action-banner.spec.ts"
+      - "apps/web/src/app/api/portal-actions/**"
+      - "apps/web/src/lib/portal-actions/**"
+      - "apps/web/src/components/layout/klasse/PortalActionBanner.tsx"
+      - "apps/web/src/components/layout/klasse/useAcademicActionSummary.ts"
+      - "apps/web/src/components/layout/klasse/AppShell.tsx"
       - ".github/workflows/audit-grade-reopening-security.yml"
 permissions:
   contents: read
@@ -52,4 +58,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node --test --import tsx apps/web/tests/unit/audit-grade-reopening-contract.spec.ts
+      - run: node --test --import tsx apps/web/tests/unit/portal-action-banner.spec.ts
       - run: pnpm -C apps/web typecheck

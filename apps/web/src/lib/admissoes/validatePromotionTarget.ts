@@ -1,3 +1,4 @@
+import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
@@ -48,34 +49,10 @@ export async function validatePromotionTarget(
     return { ok: false, code: "PROMOTION_NO_VACANCY", error: "A turma escolhida não tem vagas disponíveis." };
   }
 
-  if (turma.curso_id && turma.ano_letivo) {
-    let exactPriceQuery = supabase
-      .from("financeiro_tabelas")
-      .select("valor_matricula")
-      .eq("escola_id", escolaId)
-      .eq("ano_letivo", turma.ano_letivo)
-      .eq("curso_id", turma.curso_id);
-    exactPriceQuery = turma.classe_id
-      ? exactPriceQuery.eq("classe_id", turma.classe_id)
-      : exactPriceQuery.is("classe_id", null);
-    const { data: exactPrice } = await exactPriceQuery.maybeSingle();
-
-    const price = Number(exactPrice?.valor_matricula ?? 0);
-    if (!Number.isFinite(price) || price <= 0) {
-      const { data: coursePrice } = await supabase
-        .from("financeiro_tabelas")
-        .select("valor_matricula")
-        .eq("escola_id", escolaId)
-        .eq("ano_letivo", turma.ano_letivo)
-        .eq("curso_id", turma.curso_id)
-        .is("classe_id", null)
-        .maybeSingle();
-      const fallbackPrice = Number(coursePrice?.valor_matricula ?? 0);
-      if (!Number.isFinite(fallbackPrice) || fallbackPrice <= 0) {
-        return { ok: false, code: "PROMOTION_PRICE_MISSING", error: "Não existe preço de matrícula configurado para o ano e a turma escolhidos." };
-      }
-    }
-  }
+  if (!turma.ano_letivo) return {ok:false,code:"PROMOTION_PRICE_MISSING",error:"Ano lectivo da turma indisponível."};
+  const {tabela}=await resolveTabelaPreco(supabase,{escolaId,anoLetivo:turma.ano_letivo,cursoId:turma.curso_id,classeId:turma.classe_id});
+  const price=Number(tabela?.valor_matricula??0);
+  if(!Number.isFinite(price)||price<=0)return {ok:false,code:"PROMOTION_PRICE_MISSING",error:"Não existe preço de matrícula configurado para o ano e a turma escolhidos."};
 
   return {
     ok: true,

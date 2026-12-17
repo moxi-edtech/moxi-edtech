@@ -26,8 +26,8 @@ export const reopeningFeedback: Record<ReopeningDisplayState, {
     next: "A escola vai analisar o pedido. Não precisas de enviar outro.",
   },
   APROVADO: {
-    label: "Reabertura aprovada",
-    next: "Abre a pauta e guarda a nota dentro do prazo autorizado.",
+    label: "Aprovado pela escola",
+    next: "A aprovação está registada. Abre a pauta para confirmar se o lançamento está disponível para a tua atribuição actual e guarda a nota dentro do prazo.",
   },
   REJEITADO: {
     label: "Pedido rejeitado",

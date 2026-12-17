@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
-import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
-import { callAuthAdminJob } from "@/lib/auth-admin-job";
+import { provisionStudentAccessForOperator, studentAccessFailureReason } from "@/lib/student-integrity/operator-access";
 import { recordAuditServer } from "@/lib/audit";
 import { assertPortalAccess } from "@/lib/portalAccess";
 import { buildCredentialsEmail, sendMail } from "@/lib/mailer";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -28,38 +25,14 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       return NextResponse.json({ ok: false, error: portalCheck.error }, { status: portalCheck.status });
     }
 
-    const { data: prof, error: profErr } = await s
-      .from("profiles")
-      .select("role, escola_id, current_escola_id")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (profErr) {
-      return NextResponse.json({ ok: false, error: profErr.message }, { status: 400 });
-    }
-
-    const role = (prof as any)?.role as string | undefined;
-    let escolaFromProfile = await resolveEscolaIdForUser(s as any, user.id);
-    if (!escolaFromProfile) {
-      escolaFromProfile = (prof as any)?.current_escola_id || (prof as any)?.escola_id || null;
-    }
-
-    if (!escolaFromProfile) {
-      return NextResponse.json({ ok: false, error: "Perfil não está vinculado a uma escola" }, { status: 403 });
-    }
-    const authz = await requireRoleInSchool({
-      supabase: s as any,
-      escolaId: escolaFromProfile,
-      roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
-    });
-    if (authz.error) return authz.error;
+    const escolaFromProfile = portalCheck.escolaId;
 
     const { data: aluno, error: alunoErr } = await s
       .from("alunos")
       .select("id, escola_id, usuario_auth_id, profile_id, codigo_ativacao, bi_numero")
       .eq("id", alunoId)
+      .eq("escola_id",escolaFromProfile)
+      .is("deleted_at",null)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -82,36 +55,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
 
     const userId = (aluno as any).usuario_auth_id || (aluno as any).profile_id || null;
 
-    const { data: matriculaRow } = await s
-      .from("matriculas")
-      .select("numero_matricula")
-      .eq("escola_id", alunoEscolaId)
-      .eq("aluno_id", alunoId)
-      .not("numero_matricula", "is", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const numeroMatriculaRaw = matriculaRow?.numero_matricula
-      ? String(matriculaRow.numero_matricula).trim()
-      : "";
-    const numeroMatricula = numeroMatriculaRaw.replace(/[^a-zA-Z0-9]/g, "");
-    const login = (numeroMatricula ? `aluno_${numeroMatricula}@escola.ao` : `aluno_${alunoId}@escola.ao`).toLowerCase();
     if (!userId) {
-      const codigo = (aluno as any).codigo_ativacao as string | null;
-      const biNumero = (aluno as any).bi_numero as string | null;
-      if (!codigo || !biNumero) {
-        return NextResponse.json(
-          { ok: false, error: "Aluno ainda não ativou o acesso e não possui BI/código para ativação" },
-          { status: 400 }
-        );
-      }
-
-      const data = await callAuthAdminJob(req, "activateStudentAccess", { codigo, bi: biNumero });
-      return NextResponse.json({ ok: true, login: data?.login ?? login, senha: data?.senha, created: true });
+      const data = await provisionStudentAccessForOperator(s,user.id,alunoEscolaId,alunoId,true);
+      return NextResponse.json({ ok: true, login: data?.login, senha: data?.senha, created: Boolean(data?.created) }, {headers:{"Cache-Control":"private, no-store"}});
     }
 
-    const data = await callAuthAdminJob(req, "resetStudentPassword", { userId, login });
-    const response = { ok: true, login: data?.login ?? login, senha: data?.senha };
+    const data = await provisionStudentAccessForOperator(s,user.id,alunoEscolaId,alunoId,true,userId);
+    const response = { ok: true, login: data?.login, senha: data?.senha };
 
     try {
       const { data: prof } = await s
@@ -149,15 +99,16 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         entityId: String(alunoId),
         details: {
           performed_by: user.id,
-          role,
+          role: portalCheck.role,
           login: response.login,
         },
       });
     } catch {}
 
-    return NextResponse.json(response);
+    return NextResponse.json(response, {headers:{"Cache-Control":"private, no-store"}});
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const reason = studentAccessFailureReason(e);
+    console.error("[student-access] reset failed", {reason});
+    return NextResponse.json({ ok: false, error: "Não foi possível redefinir a senha.", reason }, { status: reason === "STUDENT_ACCESS_FORBIDDEN" || reason === "STUDENT_ACCESS_SESSION_INVALID" ? 403 : 500, headers:{"Cache-Control":"private, no-store"} });
   }
 }

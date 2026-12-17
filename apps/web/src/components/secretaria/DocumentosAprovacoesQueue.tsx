@@ -9,6 +9,7 @@ import {
   OperationalTableFilterBar,
   OperationalTablePagination,
 } from "@/components/ui/OperationalTableStates";
+import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { formatDateTime } from "@/lib/formatters";
 
 type Approval = {
@@ -24,7 +25,8 @@ type Approval = {
 type Decision = "approve" | "reject";
 const PAGE_SIZE = 10;
 
-export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountChange?: (count: number | null) => void } = {}) {
+export default function DocumentosAprovacoesQueue({ onCountChange, escolaId, userId, requestId, initialPage = 1 }: { onCountChange?: (count: number | null) => void; escolaId?: string; userId?: string; requestId?: string; initialPage?: number } = {}) {
+  const scopeQuery = academicDecisionQuery(escolaId, userId).toString();
   const [items, setItems] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -35,10 +37,10 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
   const [decision, setDecision] = useState<Decision>("approve");
   const [reason, setReason] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [query, setQuery] = useState("");
   const [total, setTotal] = useState(0);
-  useEffect(() => { const timer = setTimeout(() => { setPage(1); setQuery(search.trim()); }, 250); return () => clearTimeout(timer); }, [search]);
+  useEffect(() => { if (requestId) return; const timer = setTimeout(() => { setPage(1); setQuery(search.trim()); }, 250); return () => clearTimeout(timer); }, [search, requestId]);
   const requestRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -48,16 +50,18 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetch(`/api/secretaria/documentos/aprovacoes?${new URLSearchParams({ page: String(page), q: query })}`, {
+      const response = await fetch(`/api/secretaria/documentos/aprovacoes?${new URLSearchParams({ page: String(page), q: query })}${scopeQuery ? `&${scopeQuery}` : ""}`, {
         cache: "no-store", signal: controller.signal,
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar a fila.");
       if (controller.signal.aborted) return;
-      setItems(Array.isArray(json.items) ? json.items : []);
-      setTotal(Number(json.filteredTotal ?? 0));
+      const rows: Approval[] = Array.isArray(json.items) ? json.items : [];
+      const visible = requestId ? rows.filter(item => item.id === requestId) : rows;
+      setItems(visible);
+      setTotal(requestId ? visible.length : Number(json.filteredTotal ?? 0));
       onCountChange?.(typeof json.total === "number" ? json.total : null);
-      if (page > Math.max(1, Math.ceil(Number(json.filteredTotal ?? 0) / PAGE_SIZE))) setPage(Math.max(1, Math.ceil(Number(json.filteredTotal ?? 0) / PAGE_SIZE)));
+      if (!requestId && page > Math.max(1, Math.ceil(Number(json.filteredTotal ?? 0) / PAGE_SIZE))) setPage(Math.max(1, Math.ceil(Number(json.filteredTotal ?? 0) / PAGE_SIZE)));
     } catch (err) {
       if (controller.signal.aborted) return;
       onCountChange?.(null);
@@ -65,7 +69,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [onCountChange, page, query]);
+  }, [onCountChange, page, query, scopeQuery, requestId]);
 
   useEffect(() => {
     void load();
@@ -87,7 +91,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
     setActionError(null);
     const selectedId = selected.id;
     try {
-      const response = await fetch("/api/secretaria/documentos/aprovacoes", {
+      const response = await fetch(`/api/secretaria/documentos/aprovacoes${scopeQuery ? `?${scopeQuery}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pedidoId: selectedId, decision, ...(decision === "reject" ? { motivo: reason.trim() } : {}) }),
@@ -97,6 +101,7 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
       setItems((current) => current.filter((entry) => entry.id !== selectedId));
       setFeedback(json.message || "Decisão registada.");
       setSelected(null);
+      window.dispatchEvent(new Event("klasse:portal-decision-updated"));
       await load();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Não foi possível concluir a decisão.");
@@ -122,12 +127,12 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
       </div>
 
       {feedback && <p role="status" className="rounded-xl border border-border bg-muted px-3 py-2 text-sm">{feedback}</p>}
-      <OperationalTableFilterBar
+      {!requestId && <OperationalTableFilterBar
         label="Pesquisar pedidos de documentos"
         placeholder="Aluno, processo ou documento"
         query={search}
         onQueryChange={setSearch}
-      />
+      />}
 
       {loading ? (
         <div role="status" aria-label="A carregar aprovações de documentos" aria-busy="true" className="space-y-3">
@@ -142,8 +147,8 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
         <OperationalTableErrorState description={loadError} onRetry={() => void load()} />
       ) : total === 0 ? (
         <OperationalTableEmptyState
-          title={search ? "Nenhum pedido corresponde à pesquisa." : "Nenhum documento gratuito aguarda decisão."}
-          description={search ? "Limpe a pesquisa para consultar todos os pedidos." : "Novas solicitações aparecerão nesta fila."}
+          title={requestId ? "Este pedido já não está nesta página da fila." : search ? "Nenhum pedido corresponde à pesquisa." : "Nenhum documento gratuito aguarda decisão."}
+          description={requestId ? "Volte à Central de Aprovações para actualizar os pedidos." : search ? "Limpe a pesquisa para consultar todos os pedidos." : "Novas solicitações aparecerão nesta fila."}
         />
       ) : (
         <>
@@ -175,13 +180,13 @@ export default function DocumentosAprovacoesQueue({ onCountChange }: { onCountCh
               );
             })}
           </div>
-          <OperationalTablePagination
+          {!requestId && <OperationalTablePagination
             page={page}
             pageSize={PAGE_SIZE}
             total={total}
             onPageChange={setPage}
             disabled={submitting}
-          />
+          />}
         </>
       )}
 

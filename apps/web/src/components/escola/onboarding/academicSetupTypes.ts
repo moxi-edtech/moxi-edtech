@@ -1,8 +1,10 @@
 // academicSetupTypes.ts (ou lib/onboarding/types.ts)
 
 import type { Dispatch, SetStateAction } from "react";
+import {validPresetCohortPlan} from "@/lib/admission/curricular-cohort";
 import type { CurriculumKey, CurriculumDisciplineBlueprint } from "@/lib/onboarding";
 import type { CourseType } from "@/lib/courseTypes";
+import type { ExistingDueSnapshot, OnboardingDueMode } from "@/lib/financeiro/onboarding-due";
 import type {
   AcademicSession as BaseAcademicSession,
   AcademicPeriod as BaseAcademicPeriod,
@@ -22,6 +24,8 @@ export interface MatrixRow {
   cursoKey: CurriculumKey;
   cursoTipo?: CourseType; // NOVO: tipo do curso
   cursoNome?: string; // NOVO: nome do curso
+  subjectOptionsByPresetId?: Record<string,{classification:'core'|'complementar'|'optativa';group?:string|null}>;
+  turmaChoices?: Partial<Record<'manha'|'tarde'|'noite',Record<string,string>[]>>;
 }
 
 export interface TurnosState {
@@ -59,6 +63,7 @@ export interface AcademicStep1Props {
   sessaoAtiva: AcademicSession | null;
   periodos: Periodo[];
   creatingSession: boolean;
+  sessionLoading?: boolean;
   onCreateSession: () => void;
   // Dynamic Templates
   templates?: any[];
@@ -71,8 +76,16 @@ export interface AcademicStepFinancialProps {
   onValorMatriculaChange: (val: number) => void;
   valorMensalidade: number;
   onValorMensalidadeChange: (val: number) => void;
-  diaVencimento: number;
-  onDiaVencimentoChange: (val: number) => void;
+  dueMode: OnboardingDueMode | null;
+  onDueModeChange: (val: OnboardingDueMode) => void;
+  commonDueDay: number | null;
+  onCommonDueDayChange: (val: number | null) => void;
+  specificDueDays: Readonly<Record<string, number | null>>;
+  onSpecificDueDayChange: (scopeId: string, val: number | null) => void;
+  onApplyDueDayToAllScopes: (day: number) => void;
+  existingDue: ExistingDueSnapshot;
+  generalDueDay: number | null;
+  onGeneralDueDayChange: (day: number | null) => void;
   pricingRules: {
     id: string;
     cursoNome: string;
@@ -147,4 +160,11 @@ export interface AcademicStep2Props {
   anoLetivo: number;
   curriculumOverrides: Record<string, number>;
   onCurriculumOverridesChange: Dispatch<SetStateAction<Record<string, number>>>;
+}
+
+export function onboardingChoicesComplete(matrix:readonly MatrixRow[],turnos:TurnosState):boolean {
+ return matrix.every(row=>(["manha","tarde","noite"] as const).every(shift=>{
+  const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
+  return validPresetCohortPlan(row.subjectOptionsByPresetId??{},row.turmaChoices?.[shift],turnos[label]?row[shift]:0);
+ }));
 }

@@ -1,3 +1,4 @@
+import { hasPedagogicalCapabilities } from '@/lib/institutional-access/authority.server'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -31,10 +32,11 @@ async function context(escolaId: string) {
     return { error: NextResponse.json({ ok: false, error: 'Sem acesso a esta escola' }, { status: 403 }) }
   }
   const permission = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-  if (!permission.allowed) {
+  const pedagogical = !permission.allowed && await hasPedagogicalCapabilities(supabase, escolaId, ['classes.read','teachers.assign'], user.id)
+  if (!permission.allowed && !pedagogical) {
     return { error: NextResponse.json({ ok: false, error: 'Sem permissão para gerir professores' }, { status: 403 }) }
   }
-  return { supabase, user }
+  return { supabase, user, pedagogical }
 }
 
 // GET: opções elegíveis no ano letivo ativo para uma disciplina do catálogo.
@@ -59,10 +61,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (yearError) throw yearError
     if (!year) return NextResponse.json({ ok: true, items: [] })
 
+    let turmasScope = s.from('turmas').select('id,nome,turno,curso_id,classe_id')
+      .eq('escola_id', escolaId).eq('session_id', year.id)
+    if (gate.pedagogical) turmasScope = turmasScope.eq('ano_letivo_id',year.id).eq('status_fecho','ABERTO').eq('status_validacao','ativo')
     const [{ data: turmas, error: turmasError }, { data: curriculos, error: curriculoError }] = await Promise.all([
-      s.from('turmas').select('id,nome,turno,curso_id,classe_id')
-        .eq('escola_id', escolaId).eq('session_id', year.id)
-        .order('nome', { ascending: true }).limit(500),
+      turmasScope.order('nome', { ascending: true }).limit(500),
       s.from('curso_curriculos').select('id,curso_id,classe_id')
         .eq('escola_id', escolaId).eq('ano_letivo_id', year.id)
         .eq('status', 'published').limit(500),
@@ -145,10 +148,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       p_itens: parsed.data.itens,
     })
     if (error) {
-      const conflict = /ASSIGN_BATCH_JA_ATRIBUIDA|ASSIGN_PROF_ALREADY_ASSIGNED|ASSIGN_PROF_CARGA_EXCEEDED|ASSIGN_PROF_QUADRO_CONFLICT|ASSIGN_BATCH_DISCIPLINA_INCOMPATIVEL|ASSIGN_PROF_MATRIZ_ANO_INCOMPATIVEL|ASSIGN_PROF_ANO_INATIVO/.test(error.message)
+      if (error.code==='42501') return NextResponse.json({ok:false,error:'Sem acesso a uma das turmas seleccionadas.'},{status:403})
+      if (error.message.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED'))
+        return NextResponse.json({ok:false,error:'Uma das disciplinas já está num horário. Atribua pelo quadro de horários.'},{status:409})
+      const conflict = error.code==='40001' || error.code==='PT409' || /ASSIGN_BATCH_JA_ATRIBUIDA|ASSIGN_PROF_ALREADY_ASSIGNED|ASSIGN_PROF_QUADRO_CONFLICT|ASSIGN_BATCH_DISCIPLINA_INCOMPATIVEL|ASSIGN_PROF_MATRIZ_ANO_INCOMPATIVEL|ASSIGN_PROF_ANO_INATIVO/.test(error.message)
       return NextResponse.json({ ok: false, error: conflict
-        ? 'Uma das turmas já tem professor, não oferece esta disciplina ou tem conflito de horário/carga. Nenhuma atribuição foi alterada.'
-        : error.message }, { status: conflict ? 409 : 400 })
+        ? 'Uma das turmas já tem professor, não oferece esta disciplina ou tem conflito de horário.'
+        : 'Não foi possível atribuir o professor.' }, { status: conflict ? 409 : 400 })
     }
     if (Number(inserted) > 0) {
       const { data: actorLink } = await s.from('escola_users')

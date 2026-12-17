@@ -1,15 +1,20 @@
+import { retryRolledBackTransaction } from "@/lib/student-integrity/retry-transaction";
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireRoleInSchool } from '@/lib/authz'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
-import type { Database } from '~types/supabase'
 import { recordAuditServer } from '@/lib/audit'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { AcademicYearContextError, resolveAcademicYearContext, type AcademicWorkspaceMode } from '@/lib/academic-year/context'
 
+import { studentRecordPatchSchema } from '@/lib/student-records/contract'
+import { studentIntakeProjectionSchema } from '@/lib/student-records/intake-context'
+
 const UpdateSchema = z.object({
+  student_record_patch: studentRecordPatchSchema.optional(),
   nome: z.string().trim().min(2, 'Informe o nome completo').max(160, 'Nome demasiado longo').optional(),
   nome_anterior: z.string().nullable().optional(),
   email: z.string().email('Email inválido').nullable().or(z.string().length(0)).optional(),
@@ -85,7 +90,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     let alunoQuery = s
       .from('alunos')
-      .select('id, nome, numero_processo, email, telefone, data_nascimento, sexo, bi_numero, tipo_documento, numero_documento, naturalidade, provincia, pai_nome, mae_nome, nif, endereco, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, encarregado_email, encarregado_relacao, telefone_responsavel, responsavel_financeiro_nome, responsavel_financeiro_nif, mesmo_que_encarregado, documentos, campos_extras, status, created_at, profile_id, escola_id, profiles:profiles!alunos_profile_id_fkey(user_id, email_real, email_auth, nome, telefone, data_nascimento, sexo, bi_numero, naturalidade, provincia, nif, encarregado_relacao, numero_processo_login)')
+      .select('id, nome, numero_processo, email, telefone, data_nascimento, sexo, bi_numero, tipo_documento, numero_documento, naturalidade, provincia, pai_nome, mae_nome, nif, endereco, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, encarregado_email, encarregado_relacao, telefone_responsavel, responsavel_financeiro_nome, responsavel_financeiro_nif, mesmo_que_encarregado, documentos, status, created_at, profile_id, escola_id, profiles:profiles!alunos_profile_id_fkey(user_id, email_real, email_auth, nome, telefone, data_nascimento, sexo, bi_numero, naturalidade, provincia, nif, encarregado_relacao, numero_processo_login)')
       .eq('id', alunoId)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -156,6 +161,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       (aluno as any).encarregado_telefone ||
       null
 
+    // Source declarations are private, scoped to the chosen year (or the current
+    // active calendar). Never expose another school's registration context.
+    let projection: z.infer<typeof studentIntakeProjectionSchema> | null = null
+    if (String((aluno as any).escola_id) === String(escolaFromProfile)) {
+      // NULL delegates active-year resolution to the authorized RPC. It can also
+      // supply civil metadata when no active calendar exists.
+      const { data: intake, error: intakeError } = await (s as any).rpc('student_year_intake_get', {
+        p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_ano_letivo_id: requestedAcademicYearId ?? null,
+      })
+      if (!intakeError) {
+        const parsed = studentIntakeProjectionSchema.safeParse(intake)
+        if (parsed.success) projection = parsed.data
+      }
+    }
+    const intakeContext = projection ? {
+      ano_letivo: projection.ano_letivo,
+      source: projection.source,
+      conflict: projection.conflict,
+      declaration: projection.declaration,
+    } : null
+
     return NextResponse.json({
       ok: true,
       item: {
@@ -175,26 +201,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         bi_numero: (aluno as any).bi_numero ?? profObj?.bi_numero ?? dadosCandidato?.bi_numero ?? null,
         tipo_documento: (aluno as any).tipo_documento ?? dadosCandidato?.tipo_documento ?? null,
         numero_documento: (aluno as any).numero_documento ?? dadosCandidato?.numero_documento ?? dadosCandidato?.bi_numero ?? (aluno as any).bi_numero ?? null,
-        naturalidade: (aluno as any).naturalidade ?? profObj?.naturalidade ?? dadosCandidato?.naturalidade ?? null,
-        provincia: (aluno as any).provincia ?? profObj?.provincia ?? dadosCandidato?.provincia ?? null,
+        naturalidade: (aluno as any).naturalidade ?? null,
+        provincia: (aluno as any).provincia ?? null,
         pai_nome: (aluno as any).pai_nome ?? dadosCandidato?.pai_nome ?? null,
         mae_nome: (aluno as any).mae_nome ?? dadosCandidato?.mae_nome ?? null,
         nif: (aluno as any).nif ?? profObj?.nif ?? dadosCandidato?.nif ?? null,
         endereco: (aluno as any).endereco ?? dadosCandidato?.endereco ?? null,
         encarregado_email: (aluno as any).encarregado_email ?? dadosCandidato?.encarregado_email ?? null,
-        encarregado_relacao: (aluno as any).encarregado_relacao ?? profObj?.encarregado_relacao ?? dadosCandidato?.encarregado_relacao ?? null,
+        encarregado_relacao: (aluno as any).encarregado_relacao ?? null,
         responsavel_financeiro_nome: (aluno as any).responsavel_financeiro_nome ?? dadosCandidato?.responsavel_financeiro_nome ?? null,
         responsavel_financeiro_nif: (aluno as any).responsavel_financeiro_nif ?? dadosCandidato?.responsavel_financeiro_nif ?? null,
         mesmo_que_encarregado: (aluno as any).mesmo_que_encarregado ?? dadosCandidato?.mesmo_que_encarregado ?? null,
         documentos: (aluno as any).documentos ?? dadosCandidato?.documentos ?? {},
-        campos_extras: (aluno as any).campos_extras ?? dadosCandidato?.campos_extras ?? {},
+        student_record: projection?.student_record ?? null,
+        intake_context: intakeContext,
         turma_id: (matricula as any)?.turma_id ?? null,
         turma_nome: (turma as any)?.nome ?? null,
         turma_codigo: (turma as any)?.turma_codigo ?? null,
         classe_nome: (classe as any)?.nome ?? null,
         turma_curso: (curso as any)?.nome ?? null,
       }
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
@@ -245,111 +272,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     if (authz.error) return authz.error
 
-    // fetch aluno to get profile_id/escola_id
-    let alunoQuery = s
-      .from('alunos')
-      .select('id, escola_id, profile_id, nome')
-      .eq('id', alunoId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    alunoQuery = applyKf2ListInvariants(alunoQuery, { defaultLimit: 1 })
-
-    const { data: aluno, error: alunoErr } = await alunoQuery.maybeSingle()
-
-    if (alunoErr) return NextResponse.json({ ok: false, error: alunoErr.message }, { status: 400 })
-    if (!aluno) return NextResponse.json({ ok: false, error: 'Aluno não encontrado' }, { status: 404 })
-    if (String((aluno as any).escola_id) !== String(escolaFromProfile)) {
-      return NextResponse.json({ ok: false, error: 'Aluno não pertence à escola ativa do usuário' }, { status: 403 })
+    // One SQL transaction covers name, profile mirror and remaining student fields.
+    const { data: edited, error: editErr } = await retryRolledBackTransaction<{data:any;error:{code?:string;message?:string}|null}>(() => (s as any).rpc('student_integrity_edit', {
+      p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_patch: body,
+    }))
+    if (isIdentityConflict(editErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
+    if (editErr) {
+      const status = editErr.code === '40001' || editErr.code === '40P01' ? 409 : editErr.code === '42501' ? 403 : editErr.code === 'P0002' ? 404 : 400
+      return NextResponse.json({ok:false,error:status===409?'A ficha foi alterada. Actualize e tente novamente.':status===403?'Sem permissão.':status===404?'Aluno não encontrado.':'Não foi possível guardar os dados.'},{status})
     }
-
-    // A identidade é corrigida por uma única RPC: tenant, papel e auditoria na mesma transação.
-    if (body.nome !== undefined && body.nome !== (aluno as any).nome) {
-      const nomeAuthz = await requireRoleInSchool({
-        supabase: s as any,
-        escolaId: escolaFromProfile,
-        roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP, 'financeiro', 'admin_secretaria', 'admin_secretario', 'diretor'],
-      })
-      if (nomeAuthz.error) return nomeAuthz.error
-
-      const { error: nomeErr } = await s.rpc('corrigir_nome_aluno_balcao', {
-        p_aluno_id: alunoId,
-        p_escola_id: escolaFromProfile,
-        p_nome: body.nome,
-        p_nome_anterior: body.nome_anterior ?? (aluno as any).nome,
-      })
-      if (nomeErr) {
-        const status = nomeErr.code === '40001' ? 409 : nomeErr.code === '42501' ? 403 : 400
-        return NextResponse.json({ ok: false, error: nomeErr.message }, { status })
-      }
+    if (edited?.ok !== true) return NextResponse.json({ok:false,error:'Não foi possível confirmar a edição.'},{status:503})
+    if (!somenteNome) {
+      await recordAuditServer({escolaId:escolaFromProfile,portal:'secretaria',acao:'ALUNO_ATUALIZADO',entity:'aluno',entityId:alunoId,details:{performed_by:user.id,role}}).catch(()=>null)
     }
-
-    const profileId = (aluno as any).profile_id as string | null
-    // Update profiles
-    if (profileId) {
-      const toUpdateProfile: Database['public']['Tables']['profiles']['Update'] = {}
-      if (body.email !== undefined) toUpdateProfile.email = body.email
-      if (body.telefone !== undefined) toUpdateProfile.telefone = body.telefone
-      if (body.data_nascimento !== undefined) toUpdateProfile.data_nascimento = body.data_nascimento
-      if (body.sexo !== undefined) toUpdateProfile.sexo = body.sexo as any
-      if (body.bi_numero !== undefined) toUpdateProfile.bi_numero = body.bi_numero
-      if (body.naturalidade !== undefined) toUpdateProfile.naturalidade = body.naturalidade
-      if (body.provincia !== undefined) toUpdateProfile.provincia = body.provincia
-      if (body.nif !== undefined) (toUpdateProfile as any).nif = body.nif
-      if (body.encarregado_relacao !== undefined) toUpdateProfile.encarregado_relacao = body.encarregado_relacao
-
-      if (Object.keys(toUpdateProfile).length > 0) {
-        const { error: pErr } = await s.from('profiles').update(toUpdateProfile).eq('user_id', profileId)
-        if (pErr) return NextResponse.json({ ok: false, error: pErr.message }, { status: 400 })
-      }
-    }
-
-    // Update alunos
-    const toUpdateAluno: Record<string, unknown> = {}
-    if (body.email !== undefined) toUpdateAluno.email = body.email
-    if (body.telefone !== undefined) toUpdateAluno.telefone = body.telefone
-    if (body.data_nascimento !== undefined) toUpdateAluno.data_nascimento = body.data_nascimento
-    if (body.sexo !== undefined) toUpdateAluno.sexo = body.sexo
-    if (body.bi_numero !== undefined) toUpdateAluno.bi_numero = body.bi_numero
-    if (body.tipo_documento !== undefined) toUpdateAluno.tipo_documento = body.tipo_documento
-    if (body.numero_documento !== undefined) toUpdateAluno.numero_documento = body.numero_documento
-    if (body.naturalidade !== undefined) toUpdateAluno.naturalidade = body.naturalidade
-    if (body.provincia !== undefined) toUpdateAluno.provincia = body.provincia
-    if (body.pai_nome !== undefined) toUpdateAluno.pai_nome = body.pai_nome
-    if (body.mae_nome !== undefined) toUpdateAluno.mae_nome = body.mae_nome
-    if (body.nif !== undefined) toUpdateAluno.nif = body.nif
-    if (body.endereco !== undefined) toUpdateAluno.endereco = body.endereco
-    if (body.encarregado_email !== undefined) toUpdateAluno.encarregado_email = body.encarregado_email
-    if (body.encarregado_relacao !== undefined) toUpdateAluno.encarregado_relacao = body.encarregado_relacao
-    if (body.responsavel !== undefined) toUpdateAluno.responsavel = body.responsavel
-    if (body.responsavel !== undefined) toUpdateAluno.responsavel_nome = body.responsavel
-    if (body.responsavel !== undefined) toUpdateAluno.encarregado_nome = body.responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.telefone_responsavel = body.telefone_responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.responsavel_contato = body.telefone_responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.encarregado_telefone = body.telefone_responsavel
-    if (body.responsavel_financeiro_nome !== undefined) toUpdateAluno.responsavel_financeiro_nome = body.responsavel_financeiro_nome
-    if (body.responsavel_financeiro_nif !== undefined) toUpdateAluno.responsavel_financeiro_nif = body.responsavel_financeiro_nif
-    if (body.mesmo_que_encarregado !== undefined) toUpdateAluno.mesmo_que_encarregado = body.mesmo_que_encarregado
-    if (body.status !== undefined) toUpdateAluno.status = body.status
-    if (body.documentos !== undefined) toUpdateAluno.documentos = body.documentos ?? {}
-    if (body.campos_extras !== undefined) toUpdateAluno.campos_extras = body.campos_extras ?? {}
-
-    if (Object.keys(toUpdateAluno).length > 0) {
-      const { error: aErr } = await s.from('alunos').update(toUpdateAluno).eq('id', alunoId)
-      if (aErr) return NextResponse.json({ ok: false, error: aErr.message }, { status: 400 })
-    }
-
-    // Auditoria genérica para os restantes dados (a RPC audita alterações de nome).
-    if (!somenteNome) try {
-      await recordAuditServer({
-        escolaId: (aluno as any).escola_id,
-        portal: 'secretaria',
-        acao: 'ALUNO_ATUALIZADO',
-        entity: 'aluno',
-        entityId: String(alunoId),
-        details: { performed_by: user.id, role }
-      })
-    } catch {}
 
     return NextResponse.json({ ok: true })
   } catch (e) {

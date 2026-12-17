@@ -1,0 +1,78 @@
+name: RAA technical published curriculum
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/raa_technical*.sql'
+      - 'supabase/ops/tests/raa_technical*.sql'
+      - 'supabase/migration_candidates/raa_professional_plurianual_evidence_v1.sql'
+      - 'supabase/ops/tests/raa_professional*.sql'
+      - 'supabase/ops/tests/raa_professional*.py'
+      - 'supabase/ops/tests/raa_professional*.sh'
+      - 'supabase/migration_candidates/raa_professional*.sql'
+      - 'supabase/ops/raa_technical_published_regime_preflight.sql'
+      - '.github/workflows/raa-technical-published-regime.yml'
+permissions:
+  contents: read
+jobs:
+  pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify runtime and execute isolated contract fixture
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/raa_technical_published_regime_v2.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/raa_technical_pap_policy_integrity_v1.sql
+          createdb raa_professional_path_fixture
+          psql -X -v ON_ERROR_STOP=1 -d raa_professional_path_fixture -f supabase/ops/tests/raa_professional_plurianual_evidence_v1.sql
+  pg17-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        case: [stage, project-pap]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rehearse stage preparation, launch and legacy reconciliation
+        if: matrix.case == 'stage'
+        env:
+          PGURL: postgresql://postgres:fixture-only@127.0.0.1:5432/raa_stage_fixture
+        run: |
+          set -euo pipefail
+          createdb --maintenance-db="postgresql://postgres:fixture-only@127.0.0.1:5432/postgres" raa_stage_fixture
+          python3 supabase/ops/tests/raa_professional_concurrency.py
+          bash supabase/ops/tests/raa_professional_reconciliation_concurrency.sh
+      - name: Verify Projecto evidence and concurrent PAP retries
+        if: matrix.case == 'project-pap'
+        env:
+          PGURL: postgresql://postgres:fixture-only@127.0.0.1:5432/raa_pap_fixture
+        run: |
+          set -euo pipefail
+          createdb --maintenance-db="postgresql://postgres:fixture-only@127.0.0.1:5432/postgres" raa_pap_fixture
+          python3 supabase/ops/tests/raa_professional_project_pap_concurrency.py

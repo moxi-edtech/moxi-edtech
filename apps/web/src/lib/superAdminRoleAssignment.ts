@@ -11,6 +11,7 @@ type ProfileRole = Database["public"]["Enums"]["user_role"];
 
 const LEGACY_PAPEL_MAP: Record<string, EscolaUserPapel> = {
   diretor: "admin_escola",
+  // New institutional roles use the canonical staff writer.
   administrador: "admin",
   secretario: "secretaria",
   coordenador: "admin_escola",
@@ -45,7 +46,7 @@ export function deriveSuperAdminSchoolRoleAssignment(input: {
     return { papel: null, profileRole: null };
   }
 
-  if (!allowedPapeisSet.has(papel)) {
+  if (!allowedPapeisSet.has(papel) || papel === "diretor_pedagogico" || papel === "diretor") {
     return { papel: null, profileRole: null };
   }
 

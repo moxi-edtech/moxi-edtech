@@ -1,0 +1,27 @@
+/* Scope the generated Mermaid SVG to this documentation route only.
+   The renderer injects its own palette, so these overrides must win. */
+.klasse-super-admin-flow svg {
+  max-width: 100%;
+  height: auto;
+}
+.klasse-super-admin-flow svg .node :is(rect, circle, ellipse, polygon, path) {
+  fill: var(--card) !important;
+  stroke: var(--muted-foreground) !important;
+}
+.klasse-super-admin-flow svg :is(.nodeLabel, .edgeLabel, .label, .nodeLabel p, .edgeLabel p) {
+  color: var(--foreground) !important;
+  fill: var(--foreground) !important;
+}
+.klasse-super-admin-flow svg :is(.flowchart-link, .edgePath .path) {
+  stroke: var(--muted-foreground) !important;
+}
+.klasse-super-admin-flow svg marker path {
+  fill: var(--muted-foreground) !important;
+  stroke: var(--muted-foreground) !important;
+}
+.klasse-super-admin-flow svg :is(.edgeLabel rect, .labelBkg) {
+  fill: var(--background) !important;
+}
+.klasse-super-admin-flow svg :is(.edgeLabel, .edgeLabel p) {
+  background-color: var(--background) !important;
+}

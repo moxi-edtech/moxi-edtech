@@ -18,7 +18,8 @@ export type BillingCompetency = {
 };
 
 function monthStart(value: string): Date {
-  return new Date(`${value.slice(0, 10)}T00:00:00Z`);
+  const parsed = new Date(`${value.slice(0, 10)}T00:00:00Z`);
+  return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), 1));
 }
 
 export function billingCompetencyDate({ ano, mes }: BillingCompetency): Date {

@@ -1,6 +1,8 @@
 // apps/web/src/lib/authz.ts
 import { SupabaseClient, type User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { readK12SchoolAuthority } from "@/lib/auth/k12-school-authority";
+import type { Database } from "~types/supabase";
 import { isRoleAllowedForProduct, roleMatchesAllowedRoles, type ProductContext } from "@/lib/permissions";
 
 export type Role =
@@ -14,6 +16,7 @@ export type Role =
   | "secretaria_financeiro"
   | "admin_escola"
   | "staff_admin"
+  | "diretor_pedagogico"
   | "diretor"
   | "professor"
   | "formacao_admin"
@@ -31,27 +34,49 @@ interface RequireRoleInSchoolParams {
 
 /**
  * KLASSE AuthZ (SSOT = escola_users)
- * - NÃO depende de profiles
- * - Super admin bypass via RPC (check_super_admin_role) ou via escola_users.papel
+ * - K12: decisão viva no PostgreSQL, sem fallback por claims ou perfil.
+ * - Formação: contrato legado preservado.
  */
-export async function requireRoleInSchool({
+export async function requireRoleInSchool(params: RequireRoleInSchoolParams): Promise<{ user: User | null; error?: NextResponse }> {
+  const guard = await createSchoolRoleGuard(params.supabase);
+  return guard.requireRoleInSchool(params);
+}
+
+/** Request-local verified identity. No caller-supplied user or cross-request cache. */
+export async function createSchoolRoleGuard(supabase: SupabaseClient) {
+  const { data, error: authError } = await supabase.auth.getUser();
+  const user = authError ? null : data?.user ?? null;
+  return {
+    user,
+    requireRoleInSchool: (params: Omit<RequireRoleInSchoolParams, "supabase">) =>
+      authorizeVerifiedSchoolRole({ ...params, supabase }, user),
+  };
+}
+
+async function authorizeVerifiedSchoolRole({
   supabase,
   escolaId,
   roles,
   productContext,
-}: RequireRoleInSchoolParams): Promise<{ user: User | null; error?: NextResponse }> {
-  const { data, error: authError } = await supabase.auth.getUser();
-  const user = data?.user ?? null;
+}: RequireRoleInSchoolParams, user: User | null): Promise<{ user: User | null; error?: NextResponse }> {
 
-  if (authError || !user) {
+  if (!user) {
     return {
       user: null,
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
   }
 
-  // 1) Super Admin bypass (preferível: função no banco)
-  // Se você tem check_super_admin_role(), use-a. Se não tiver, remove esse bloco.
+  // Explicit K12 and legacy callers with K12-only role lists use the single live database decision. No TS
+  // fallback on denied, malformed or unavailable RPC responses.
+  const legacyFormation = roles.some(role => ["formacao_admin","formacao_secretaria","formacao_financeiro","formador","formando"].includes(role));
+  if (productContext === "k12" || (!productContext && !legacyFormation)) {
+    const authority = await readK12SchoolAuthority(supabase as SupabaseClient<Database>, user.id, escolaId, roles);
+    if (authority?.roleAllowed === true) return { user };
+    return { user: null, error: NextResponse.json({ error: "Forbidden", reason: "insufficient_role" }, { status: 403 }) };
+  }
+
+  // Existing non-K12 path. Do not change Formação authorization in this release.
   try {
     const { data: isSa, error: saErr } = await supabase.rpc("check_super_admin_role");
     if (!saErr && isSa === true) return { user };
@@ -63,7 +88,7 @@ export async function requireRoleInSchool({
   const { data: membership, error: mErr } = await supabase
     .from("escola_users")
     // Se sua coluna for "role" e não "papel", troque aqui:
-    .select("escola_id, papel, user_id")
+    .select("escola_id, papel, user_id, tenant_type")
     .eq("escola_id", escolaId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -83,6 +108,12 @@ export async function requireRoleInSchool({
         { status: 403 }
       ),
     };
+  }
+
+  if (!productContext && membership.tenant_type === "k12") {
+    const authority = await readK12SchoolAuthority(supabase as SupabaseClient<Database>, user.id, escolaId, roles);
+    if (authority?.roleAllowed === true) return { user };
+    return { user: null, error: NextResponse.json({ error: "Forbidden", reason: "insufficient_role" }, { status: 403 }) };
   }
 
   // Se você usa "papel" no DB, ele chega como string.

@@ -21,6 +21,7 @@ const moeda = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA
 
 type RadarFinanceiroCardProps = {
   items: InadimplenciaTopRow[];
+  available?: boolean;
   linkHref: string;
   isOperacoes?: boolean;
   /** ISO timestamp of when the data was last fetched */
@@ -104,7 +105,7 @@ const SEVERITY_CONFIG = {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function RadarFinanceiroCard({ items, linkHref, isOperacoes, lastUpdated }: RadarFinanceiroCardProps) {
+export default function RadarFinanceiroCard({ items, linkHref, isOperacoes, lastUpdated, available = true }: RadarFinanceiroCardProps) {
   const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const contextualLinkHref = isOperacoes
     ? linkHref.replace("/financeiro/radar", "/operacoes/turmas-alunos")
@@ -180,7 +181,9 @@ export default function RadarFinanceiroCard({ items, linkHref, isOperacoes, last
 
       {/* ── Body ────────────────────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col">
-        {totalAlunos === 0 ? (
+        {!available ? (
+          <div role="status" className="p-6 text-center text-sm text-muted-foreground">Não foi possível consultar a inadimplência. <Link href={contextualLinkHref} className="font-semibold text-emerald underline">Consultar radar</Link>.</div>
+        ) : totalAlunos === 0 ? (
           /* Celebratory empty state — §4 Graciosidade */
           <div className="flex flex-col items-center justify-center flex-1 min-h-[220px] p-6 text-center border-t border-emerald-100 bg-emerald-50/30">
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald border border-emerald-100 shadow-sm">

@@ -1,4 +1,5 @@
 // apps/web/src/app/api/secretaria/admissoes/lead/route.ts
+import { isAdmissionDocumentCorrectionEvent, resolveAdmissionState } from '@/lib/admissoes/admission-state'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { z } from 'zod'
@@ -69,9 +70,8 @@ export async function GET(request: Request) {
       : {}
     const tipo = typeof metadata.tipo === 'string' ? metadata.tipo : null
     return (
-      item.to_status === 'pendente' ||
+      isAdmissionDocumentCorrectionEvent(item) ||
       item.to_status === 'documentos_reenviados' ||
-      tipo === 'DOCUMENTOS_PENDENTES' ||
       tipo === 'DOCUMENTO_REENVIADO' ||
       tipo === 'DOCUMENTOS_REENVIADOS_ACEITES'
     )
@@ -111,6 +111,8 @@ export async function GET(request: Request) {
     ok: true,
     item: {
       ...candidatura,
+      status_raw: candidatura.status,
+      status: resolveAdmissionState(candidatura.status, candidatura.dados_candidato),
       pendencias_historico: enrichedStatusLog,
     },
   })

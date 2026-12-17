@@ -1,9 +1,9 @@
+import { retryRolledBackTransaction } from "@/lib/student-integrity/retry-transaction";
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServer } from '@/lib/supabaseServer'
 import { hasPermission } from '@/lib/permissions'
-import { recordAuditServer } from '@/lib/audit'
-import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { buildPlanLimitError, checkAlunoPlanLimit } from '@/lib/plan/limits'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 
@@ -75,137 +75,21 @@ export async function POST(
       return NextResponse.json({ ok: false, error: 'Perfil não vinculado à escola' }, { status: 403 })
     }
 
-    const limitCheck = await checkAlunoPlanLimit(s as any, resolvedEscolaId, 1)
-    if (!limitCheck.ok) {
-      await s.from('notifications').insert({
-        escola_id: resolvedEscolaId,
-        target_role: 'super_admin',
-        tipo: 'plan_limit_alunos',
-        titulo: 'Limite de alunos atingido',
-        mensagem: `A escola atingiu o limite de alunos (${limitCheck.current}/${limitCheck.max}).`,
-        link_acao: `/super-admin/escolas/${resolvedEscolaId}`,
-      })
-
-      recordAuditServer({
-        escolaId: resolvedEscolaId,
-        portal: 'secretaria',
-        acao: 'PLAN_LIMIT_ALUNOS',
-        entity: 'alunos',
-        details: limitCheck,
-      }).catch(() => null)
-
-      return NextResponse.json(buildPlanLimitError(resolvedEscolaId, limitCheck), { status: 403 })
+    // Student and durable Auth job commit together. No external account is
+    // created before the database has accepted this identity and plan quota.
+    if (!body.email) return NextResponse.json({ok:false,error:'E-mail obrigatório.'},{status:400})
+    const {data:registration,error:registrationErr}=await retryRolledBackTransaction<{data:any;error:{code?:string;message?:string}|null}>(() => (s as any).rpc('student_integrity_register',{
+      p_escola_id:resolvedEscolaId,p_payload:body,
+    }))
+    if (isIdentityConflict(registrationErr?.message)) return identityConflictResponse(s as any,resolvedEscolaId,'registration')
+    if (registrationErr?.message==='PLAN_LIMIT') {
+      const check=await checkAlunoPlanLimit(s as any,resolvedEscolaId,1)
+      return NextResponse.json(buildPlanLimitError(resolvedEscolaId,check),{status:403})
     }
-
-    const admin = await supabaseServer()
-
-    // 2. Preparação do Payload
-    const insertPayload: any = {
-      escola_id: resolvedEscolaId,
-      nome: body.nome,
-      deleted_at: null, // GARANTE REATIVAÇÃO se for soft-deleted
+    if (registrationErr || registration?.ok!==true || typeof registration.id!=='string') {
+      return NextResponse.json({ok:false,error:'Não foi possível concluir o cadastro.'},{status:registrationErr?.code==='42501'?403:registrationErr?.code==='22023'||registrationErr?.code==='22007'?400:503})
     }
-
-    // 3. Lógica de Auth Idempotente
-    let targetUserId: string | undefined
-
-    if (body.email) {
-      insertPayload.email = body.email
-
-      // Tenta criar usuário
-      let createdUser: any = null
-      try {
-        createdUser = await callAuthAdminJob(req, 'createUser', {
-          email: body.email,
-          email_confirm: true,
-          user_metadata: { nome: body.nome },
-          app_metadata: { role: 'aluno', escola_id: resolvedEscolaId },
-        })
-      } catch {
-        createdUser = null
-      }
-
-      if (!(createdUser as any)?.user?.id) {
-        // SE o erro for "usuário já existe", nós recuperamos ele em vez de falhar
-        // Isso permite recadastrar alunos antigos
-        const existing = await callAuthAdminJob(req, 'findUserByEmail', { email: body.email })
-        const existingId = (existing as any)?.user?.id as string | undefined
-        if (existingId) {
-          targetUserId = existingId
-        } else {
-          return NextResponse.json({ ok: false, error: 'Email já registrado mas usuário não encontrado.' }, { status: 400 })
-        }
-      } else {
-        targetUserId = (createdUser as any)?.user?.id
-      }
-
-      // Se temos um User ID (novo ou existente), vinculamos
-      if (targetUserId) {
-        insertPayload.profile_id = targetUserId
-
-        // Upsert Profile (Garante que dados estão atuais)
-        const profilePayload: any = {
-          user_id: targetUserId,
-          email: body.email,
-          nome: body.nome,
-          role: 'aluno',
-          escola_id: resolvedEscolaId,
-          current_escola_id: resolvedEscolaId,
-        }
-        await admin.from('profiles' as any).upsert(profilePayload, { onConflict: 'user_id' })
-
-        // Upsert Vínculo Escola
-        await admin
-          .from('escola_users' as any)
-          .upsert(
-            { escola_id: resolvedEscolaId, user_id: targetUserId, papel: 'aluno' } as any,
-            { onConflict: 'escola_id,user_id' }
-          )
-      }
-    } else {
-      return NextResponse.json({ ok: false, error: 'E-mail obrigatório.' }, { status: 400 })
-    }
-
-    // Preencher campos opcionais
-    for (const key of ['data_nascimento','sexo','bi_numero','naturalidade','provincia','responsavel_nome','responsavel_contato','encarregado_relacao'] as const) {
-      if (body[key] != null) insertPayload[key] = body[key]
-    }
-
-    // 4. A CORREÇÃO PRINCIPAL: UPSERT NO ALUNO
-    // Substituímos .insert() por .upsert()
-    const { data: alunoData, error: alunoErr } = await (admin as any)
-      .from('alunos')
-      .upsert(insertPayload, { 
-        onConflict: 'profile_id, escola_id', // A constraint que estava falhando
-        ignoreDuplicates: false // False = Faz UPDATE se existir
-      })
-      .select('id')
-      .single()
-
-    if (alunoErr) {
-      return NextResponse.json(
-        { ok: false, error: alunoErr.message || 'Falha ao criar/atualizar aluno' },
-        { status: 400 },
-      )
-    }
-
-    const created = alunoData
-
-    // 5. Auditoria
-    recordAuditServer({
-      escolaId: resolvedEscolaId,
-      portal: 'secretaria',
-      acao: 'ALUNO_CRIADO_OU_ATUALIZADO',
-      entity: 'aluno',
-      entityId: String(created.id),
-      details: { nome: body.nome, email: body.email },
-    }).catch(() => null)
-
-    return NextResponse.json({
-      ok: true,
-      id: created.id,
-      numero_processo_login: null, // Será gerado na matrícula
-    })
+    return NextResponse.json({ok:true,id:registration.id,reused:registration.reused===true,auth_pending:typeof registration.event_id==='string',numero_processo_login:null})
 
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

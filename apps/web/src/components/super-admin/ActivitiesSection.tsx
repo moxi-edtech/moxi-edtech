@@ -32,11 +32,11 @@ export default function ActivitiesSection({ activities, isLoading = false }: { a
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-foreground">Atividade Recente</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Eventos registados nas últimas horas.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Últimos eventos registados.</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">
           <Clock3 className="h-4 w-4" />
-          Tempo real
+          Última consulta
         </span>
       </div>
 
@@ -44,7 +44,7 @@ export default function ActivitiesSection({ activities, isLoading = false }: { a
         {activities.length === 0 ? (
           <WidgetEmpty
             title="Sem atividade recente"
-            message="Não há eventos relevantes registrados nas últimas horas."
+            message="Não há eventos relevantes registados."
             nextStep="Confirme ingestão de auditoria e execute uma ação de teste supervisionada."
           />
         ) : (

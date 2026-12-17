@@ -1,3 +1,4 @@
+import { loadCurricularSelection, selectedSubjectIds } from "@/lib/academico/matricula-curricular";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -34,13 +35,14 @@ type Slot = {
 type Assignment = {
   slot_id: string;
   disciplina: string;
+  disciplina_id: string | null;
   professor: string;
   sala: string;
 };
 
 type QuadroRow = {
   slot_id: string | null;
-  disciplina?: { nome: string | null } | null;
+  disciplina?: { id: string | null; nome: string | null } | null;
   professor?: { profile_id: string | null } | null;
   sala?: { nome: string | null } | null;
   slot?: Slot | null;
@@ -111,7 +113,7 @@ export async function GET(request: Request) {
       .select(`
         slot_id,
         slot:horario_slots!inner(id, dia_semana, ordem, inicio, fim, is_intervalo),
-        disciplina:disciplinas_catalogo(nome),
+        disciplina:disciplinas_catalogo(id,nome),
         professor:professores(profile_id),
         sala:salas(nome)
       `)
@@ -121,7 +123,10 @@ export async function GET(request: Request) {
 
     if (quadroError) throw quadroError;
 
-    const quadro = (quadroData || []) as QuadroRow[];
+    const selection = matricula?.id ? await loadCurricularSelection(supabase, ctx.escolaId, matricula.id) : null;
+    const selected = selection ? selectedSubjectIds(selection) : null;
+    const quadro = ((quadroData || []) as QuadroRow[]).filter(row =>
+      !selected || !row.disciplina?.id || selected.has(row.disciplina.id));
     const professorProfileIds = Array.from(
       new Set(
         quadro
@@ -157,6 +162,7 @@ export async function GET(request: Request) {
       acc.push({
         slot_id: q.slot_id,
         disciplina: q.disciplina?.nome ?? "—",
+        disciplina_id: q.disciplina?.id ?? null,
         professor: q.professor?.profile_id ? professorNames.get(q.professor.profile_id) ?? "—" : "—",
         sala: q.sala?.nome ?? "—",
       });

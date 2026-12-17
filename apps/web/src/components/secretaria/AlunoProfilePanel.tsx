@@ -17,7 +17,12 @@ import {
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 
-type ProfileForm = {
+import { readStudentRecord, studentRecordFields, studentRecordPatch, type StudentRecordForm } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
+
+type ProfileForm = StudentRecordForm & {
   bi_numero: string;
   data_nascimento: string;
   telefone: string;
@@ -32,6 +37,8 @@ type ProfileForm = {
 };
 
 type AlunoProfileItem = Partial<ProfileForm> & {
+  student_record?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
 };
@@ -43,6 +50,7 @@ type Props = {
 };
 
 const EMPTY_FORM: ProfileForm = {
+  ...readStudentRecord(null),
   bi_numero: "",
   data_nascimento: "",
   telefone: "",
@@ -58,6 +66,7 @@ const EMPTY_FORM: ProfileForm = {
 
 function toForm(item: AlunoProfileItem): ProfileForm {
   return {
+    ...readStudentRecord({ student_record_v1: item.student_record }),
     bi_numero: item.bi_numero || "",
     data_nascimento: item.data_nascimento || "",
     telefone: item.telefone || "",
@@ -78,12 +87,16 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [savedForm, setSavedForm] = useState<ProfileForm>(EMPTY_FORM);
+  const [recordAvailable, setRecordAvailable] = useState(false);
+  const [intake, setIntake] = useState<AlunoProfileItem["intake_context"]>(null);
   const { toast } = useToast();
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setIntake(null);
+    setRecordAvailable(false);
 
     void fetch(`/api/secretaria/alunos/${alunoId}`, {
       cache: "no-store",
@@ -99,6 +112,8 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         const next = toForm(payload.item as AlunoProfileItem);
         setForm(next);
         setSavedForm(next);
+        setIntake(payload.item.intake_context ?? null);
+        setRecordAvailable(payload.item.student_record != null);
       })
       .catch((fetchError) => {
         if (fetchError instanceof DOMException && fetchError.name === "AbortError") return;
@@ -130,12 +145,15 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
 
     setSaving(true);
     try {
-      const updatePayload = Object.fromEntries(
-        changedEntries.map(([key, value]) => [
+      const updatePayload: Record<string, unknown> = Object.fromEntries(
+        changedEntries.filter(([key]) => !studentRecordFields.some(field => field === key)).map(([key, value]) => [
           key,
           value.trim() === "" ? null : value.trim(),
         ]),
       );
+
+      const recordPatch = recordAvailable ? studentRecordPatch(form, savedForm) : {};
+      if (Object.keys(recordPatch).length) updatePayload.student_record_patch = recordPatch;
 
       const response = await fetch(`/api/secretaria/alunos/${alunoId}`, {
         method: "PATCH",
@@ -168,10 +186,10 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
       });
       onSuccess?.();
       onDone?.();
-    } catch {
+    } catch (err) {
       toast({
-        title: "Erro de conexão",
-        message: "Não foi possível comunicar com o servidor.",
+        title: "Não foi possível guardar",
+        message: err instanceof Error && err.name === "ZodError" ? "Confira as datas e os dados complementares." : "Não foi possível comunicar com o servidor.",
         variant: "error",
       });
     } finally {
@@ -357,6 +375,20 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         </div>
       </div>
 
+      {recordAvailable && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+          <h2 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h2>
+          <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
+        </div>
+      )}
+
+      {intake?.source && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+          <h2 className="text-sm font-bold text-foreground">Percurso declarado · {intake.ano_letivo}</h2>
+          <p className="text-xs text-muted-foreground">{intake.conflict ? "Declarações divergentes: consulte as fontes de origem." : intake.source === "importacao" ? "Origem: importação" : intake.source === "multiplas" ? "Origens concordantes: admissão e importação" : "Origem: admissão"}</p>
+          {!intake.conflict && <IntakeContextFields value={readIntakeContext(intake.declaration)} />}
+        </div>
+      )}
       <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-muted-foreground">
           {hasChanges ? `${changedEntries.length} alteração(ões) por guardar` : "Sem alterações pendentes"}

@@ -14,12 +14,14 @@ import {
   Clock3,
 } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
 import { formatTurmaDisplayName } from "@/utils/formatters";
 
 // --- Tipos vindos da API (view vw_radar_inadimplencia) ---
 type RadarRowFromApi = {
   mensalidade_id: string | null;
   aluno_id: string;
+  smsTarget?: { school: string; matricula: string } | null;
   nome_aluno: string;
   numero_matricula?: string | null;
   responsavel: string | null;
@@ -49,6 +51,7 @@ type RadarRowFromApi = {
 export type RadarEntry = {
   id: string;
   aluno_id: string;
+  smsTarget?: { school: string; matricula: string } | null;
   mensalidade_id?: string | null;
   nome_aluno: string;
   numero_matricula: string | null;
@@ -91,6 +94,7 @@ type Relatorio = {
 type RadarInadimplenciaActiveProps = {
   onSelectionChange?: (entries: RadarEntry[]) => void;
   disableActions?: boolean;
+  schoolId?: string;
 };
 
 type CaseEvent = {
@@ -146,9 +150,13 @@ function humanizeEventBody(ev: CaseEvent) {
 export default function RadarInadimplenciaActive({
   onSelectionChange,
   disableActions = false,
+  schoolId,
 }: RadarInadimplenciaActiveProps) {
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get("ano_letivo_id");
+  const [resolvedYear, setResolvedYear] = useState<string | null>(null);
+  const [kpisAvailable, setKpisAvailable] = useState(false);
+  const [reportAvailable, setReportAvailable] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -193,13 +201,17 @@ export default function RadarInadimplenciaActive({
   // Carregar dados reais da API
   useEffect(() => {
     setRascunhos([]);
+    setResolvedYear(null);
+    setKpisAvailable(false);
+    setReportAvailable(false);
     setSelectedIds(new Set());
     const fetchDados = async () => {
       try {
         setLoading(true);
-        const contextQuery = academicYearId
-          ? `?ano_letivo_id=${encodeURIComponent(academicYearId)}`
-          : "";
+        const params = new URLSearchParams();
+        if (academicYearId) params.set("ano_letivo_id", academicYearId);
+        if (schoolId) params.set("escola_id", schoolId);
+        const contextQuery = params.size ? `?${params}` : "";
         const [radarRes, dashRes, cobrancasRes] = await Promise.all([
           fetch(`/api/financeiro/radar${contextQuery}`, { cache: "no-store" }),
           fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
@@ -215,10 +227,12 @@ export default function RadarInadimplenciaActive({
           setDados([]);
         } else {
           const json = await radarRes.json();
+          setResolvedYear(json?.context?.mode === "CURRENT" ? json.context.anoLetivoId : null);
           const rows: RadarRowFromApi[] = json.items ?? json.data ?? [];
           const mapped: RadarEntry[] = rows.map((row) => ({
             id: row.aluno_id,
             aluno_id: row.aluno_id,
+            smsTarget: row.smsTarget,
             mensalidade_id: row.mensalidade_id ?? null,
             nome_aluno: row.nome_aluno,
             numero_matricula: row.numero_matricula ?? null,
@@ -240,8 +254,9 @@ export default function RadarInadimplenciaActive({
           setDados(mapped);
         }
 
-        if (dashRes.ok) {
+        if (dashRes?.ok) {
           const r = await dashRes.json();
+          setKpisAvailable(true);
           setResumo({
             matriculados: r?.matriculados ?? { total: 0 },
             inadimplencia: r?.inadimplencia ?? { total: 0, percentual: 0 },
@@ -251,9 +266,10 @@ export default function RadarInadimplenciaActive({
           });
         }
 
-        if (cobrancasRes.ok) {
+        if (cobrancasRes?.ok) {
           const cobrancasJson = await cobrancasRes.json();
           if (cobrancasJson?.ok && cobrancasJson?.resumo) {
+            setReportAvailable(true);
             setRelatorio({
               totalEnviadas: cobrancasJson.resumo.totalEnviadas ?? 0,
               totalRespondidas: cobrancasJson.resumo.totalRespondidas ?? 0,
@@ -274,7 +290,7 @@ export default function RadarInadimplenciaActive({
     };
 
     fetchDados();
-  }, [academicYearId]);
+  }, [academicYearId, schoolId]);
 
   useEffect(() => {
     if (!onSelectionChange) return;
@@ -341,11 +357,14 @@ export default function RadarInadimplenciaActive({
     action: "set_status" | "registrar_contato",
     status_operacional?: RadarEntry["case_status"]
   ) => {
+    if (disableActions) return;
     const res = await fetch("/api/financeiro/radar/actions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         aluno_id: item.aluno_id,
+        escola_id: schoolId,
+        ano_letivo_id: academicYearId ?? resolvedYear,
         action,
         status_operacional,
       }),
@@ -372,7 +391,9 @@ export default function RadarInadimplenciaActive({
     setTimelineOpen(true);
     setTimelineLoading(true);
     try {
-      const res = await fetch(`/api/financeiro/radar/case-history?aluno_id=${item.aluno_id}`, { cache: "no-store" });
+      const query = new URLSearchParams({ aluno_id: item.aluno_id });
+      if (schoolId) query.set("escola_id", schoolId);
+      const res = await fetch(`/api/financeiro/radar/case-history?${query}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar timeline.");
       setTimelineEvents((json.events ?? []) as CaseEvent[]);
@@ -398,9 +419,9 @@ export default function RadarInadimplenciaActive({
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {resumo.inadimplencia.total}
+            {kpisAvailable ? resumo.inadimplencia.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Alunos Pendentes</div>
+          <div className="text-sm text-muted-foreground">Alunos pendentes (escola)</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#7A5200]">
@@ -416,9 +437,9 @@ export default function RadarInadimplenciaActive({
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {resumo.matriculados.total}
+            {kpisAvailable ? resumo.matriculados.total : "—"}
           </div>
-          <div className="text-sm text-slate-500">Matriculados</div>
+          <div className="text-sm text-muted-foreground">Matriculados (escola)</div>
         </div>
       </div>
 
@@ -485,10 +506,11 @@ export default function RadarInadimplenciaActive({
       )}
 
       {/* --- RELATÓRIO EXPANDIDO --- */}
-      {mostrarRelatorio && (
+      {mostrarRelatorio && !reportAvailable && <p role="status" className="text-sm text-muted-foreground">Relatório indisponível. Actualize a página para tentar novamente.</p>}
+      {mostrarRelatorio && reportAvailable && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900 mb-4">
-            Eficácia das Cobranças
+            Eficácia das cobranças da escola · últimos 30 dias
           </h3>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -705,6 +727,7 @@ export default function RadarInadimplenciaActive({
                         <select
                           className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
                           value={item.case_status}
+                          disabled={disableActions}
                           onChange={async (e) => {
                             try {
                               await atualizarCase(item, "set_status", e.target.value as RadarEntry["case_status"]);
@@ -726,6 +749,7 @@ export default function RadarInadimplenciaActive({
                         <button
                           type="button"
                           className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold hover:bg-slate-50"
+                          disabled={disableActions}
                           onClick={async () => {
                             try {
                               await atualizarCase(item, "registrar_contato");
@@ -744,6 +768,7 @@ export default function RadarInadimplenciaActive({
                     </td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex justify-center gap-1">
+                        {item.smsTarget && item.valor_divida > 0 && <FinanceSmsButton school={item.smsTarget.school} matricula={item.smsTarget.matricula} phone={item.telefone} disabled={disableActions} />}
                         <button
                           onClick={() => handleCobrancaIndividual(item)}
                           disabled={disableActions}

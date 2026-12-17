@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fetchSetupState, invalidateSetupStateCache, setSetupStateAuthScope } from "../../src/lib/setupStateClient";
+
+test("deduplicates concurrent reads, invalidates canonical alias and drops old actor responses", async t=>{
+  const original = globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;invalidateSetupStateCache();});
+  setSetupStateAuthScope("actor-A");
+  const requests: Array<(response:Response)=>void> = [];
+  globalThis.fetch=(()=>new Promise<Response>(resolve=>requests.push(resolve))) as typeof fetch;
+  const response=(label:string)=>new Response(JSON.stringify({ok:true,data:{escola_id:"school-id",stage:label}}),{status:200});
+  const a=fetchSetupState("school-slug"), b=fetchSetupState("school-slug");
+  assert.equal(requests.length,1);
+  requests[0](response("A"));
+  await Promise.all([a,b]);
+  assert.equal((await fetchSetupState("school-id")).data?.stage,"A");
+  assert.equal(requests.length,1);
+  invalidateSetupStateCache("school-id");
+  const old=fetchSetupState("school-slug");
+  assert.equal(requests.length,2);
+  setSetupStateAuthScope("actor-B");
+  const fresh=fetchSetupState("school-slug");
+  assert.equal(requests.length,3);
+  requests[1](response("old"));
+  requests[2](response("B"));
+  const [oldResult] = await Promise.all([old,fresh]);
+  assert.equal(oldResult.ok,false);
+  assert.equal((await fetchSetupState("school-id")).data?.stage,"B");
+  assert.equal(requests.length,3);
+});
+
+test("separates explicit years, rejects stale invalidated reads and verifies actor identity",async t=>{
+ const original=globalThis.fetch; t.after(()=>{globalThis.fetch=original;invalidateSetupStateCache();});
+ setSetupStateAuthScope("scope-A",true,"actor-A");
+ const requests:{url:string;resolve:(r:Response)=>void}[]=[];
+ globalThis.fetch=((url:string)=>new Promise<Response>(resolve=>requests.push({url,resolve}))) as typeof fetch;
+ const response=(year:string,actor="actor-A")=>new Response(JSON.stringify({ok:true,data:{escola_id:"school",actor_id:actor,ano_letivo_id:year}}),{status:200});
+ const a=fetchSetupState("school","year-a"),b=fetchSetupState("school","year-b");
+ assert.equal(requests.length,2);assert.match(requests[0].url,/ano_letivo_id=year-a/);
+ requests[0].resolve(response("year-a"));requests[1].resolve(response("year-b"));
+ assert.equal((await a).data?.ano_letivo_id,"year-a");assert.equal((await b).data?.ano_letivo_id,"year-b");
+ invalidateSetupStateCache("school");
+ const old=fetchSetupState("school","year-a");
+ invalidateSetupStateCache("school");
+ const fresh=fetchSetupState("school","year-a");
+ requests[2].resolve(response("year-a"));requests[3].resolve(response("year-a"));
+ assert.equal((await old).ok,false);assert.equal((await fresh).ok,true);
+ const wrong=fetchSetupState("school","year-c");requests[4].resolve(response("year-c","actor-B"));assert.equal((await wrong).ok,false);
+ const wrongYear=fetchSetupState("school","year-d");requests[5].resolve(response("year-c"));assert.equal((await wrongYear).ok,false);
+});

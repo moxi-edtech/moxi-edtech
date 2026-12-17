@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -50,7 +51,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: 'Falha ao carregar professor' }, { status: 500 })
     }
     if (!teacherRow?.id) {
-      return NextResponse.json({ ok: false, error: 'Professor não encontrado' }, { status: 404 })
+      return reportProfessor404(escolaId, "/api/professor/profile", NextResponse.json({ ok: false, error: 'Professor não encontrado' }, { status: 404 }))
     }
 
     const { data: skillsRows } = await supabase

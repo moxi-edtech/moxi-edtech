@@ -1,15 +1,73 @@
 name: Portal Visual Fixture Screenshots
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'apps/web/src/components/aluno/PortalVisualFixtures.stories.tsx'
+      - 'apps/web/src/components/professor/GradeEntryGrid.tsx'
+      - 'apps/web/src/components/portal/ui/PortalDrawerNavigator.tsx'
+      - 'apps/web/scripts/visual/grade-concurrency.mjs'
+      - 'apps/web/scripts/visual/timetable-persistence.mjs'
+      - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
+      - 'apps/web/src/hooks/useTimetableActorBoundary.ts'
+      - 'apps/web/src/lib/horarios/timetable-draft-*.ts'
+      - 'apps/web/src/lib/offline/store.ts'
+      - 'apps/web/scripts/visual/drawer-history.mjs'
       - 'apps/web/scripts/visual/portais-screenshot.mjs'
+      - 'apps/web/scripts/visual/portal-motion-performance.mjs'
+      - 'apps/web/scripts/visual/portal-context-sheets.mjs'
+      - 'apps/web/scripts/visual/portal-multi-proof.mjs'
+      - 'apps/web/scripts/visual/portal-finance-summary.mjs'
+      - 'apps/web/scripts/visual/student-academic-redesign.mjs'
+      - 'apps/web/src/components/aluno/academico/**'
+      - 'apps/web/src/components/aluno/disciplinas/**'
+      - 'apps/web/src/components/aluno/tabs/TabFaltas.tsx'
+      - 'apps/web/src/components/aluno/tabs/TabFinanceiro.tsx'
+      - 'apps/web/src/components/aluno/tabs/TabHorario.tsx'
+      - 'apps/web/src/components/shared/TimetableLessonRow.tsx'
+      - 'apps/web/src/lib/financeiro/proof-*.ts'
+      - 'apps/web/src/components/portal/ui/PortalSheet.tsx'
+      - 'apps/web/src/components/aluno/financeiro-portal/PaymentDrawer.tsx'
+      - 'apps/web/src/components/aluno/layout/ServicePaymentDrawer.tsx'
+      - 'apps/web/src/components/portal/motion/**'
+      - 'apps/web/src/components/portal/ui/PortalTabs.tsx'
+      - 'apps/web/src/components/layout/klasse/PortalBottomNav.tsx'
       - 'apps/web/scripts/visual/theme-switcher-smoke.mjs'
       - 'apps/web/src/components/ThemePreferences.tsx'
       - 'apps/web/src/components/ThemeToggle.tsx'
       - 'apps/web/src/components/providers/ThemeProvider.tsx'
       - 'apps/web/src/app/globals.css'
       - 'apps/web/visual-harness/**'
+      - 'apps/web/src/lib/institutional-access/**'
+      - 'apps/web/src/components/institutional-access/**'
+      - 'apps/web/scripts/visual/institutional-access.mjs'
+      - 'apps/web/scripts/visual/crm-super-admin.mjs'
+      - 'apps/web/scripts/visual/crm-school-intake.mjs'
+      - 'apps/web/src/components/onboarding/SchoolIntakeForm.tsx'
+      - 'apps/web/src/components/super-admin/SchoolIntakeReview.tsx'
+      - 'apps/web/src/components/super-admin/CommercialPayments.tsx'
+      - 'apps/web/src/lib/crm/school-intake.ts'
+      - 'apps/web/src/lib/crm/school-contacts.ts'
+      - 'apps/web/src/components/super-admin/SchoolContacts*.tsx'
+      - 'apps/web/src/components/super-admin/CommercialImplementation.tsx'
+      - 'apps/web/src/components/super-admin/InternalCrm.tsx'
+      - 'apps/web/src/components/super-admin/CommercialLeadFiche.tsx'
+      - 'apps/web/src/components/super-admin/SchoolPortalLinks.tsx'
+      - 'apps/web/src/components/super-admin/SchoolMessages.tsx'
+      - 'apps/web/src/lib/crm/school-links.ts'
+      - 'apps/web/src/components/klasse-connect/**'
+      - 'apps/web/scripts/visual/klasse-connect-composer.mjs'
+      - 'apps/web/scripts/visual/klasse-connect-portals.mjs'
+      - 'apps/web/src/lib/sidebarPresentation.ts'
+      - 'apps/web/src/lib/sidebarNav.ts'
+      - 'apps/web/src/components/layout/klasse/Sidebar.tsx'
+      - 'apps/web/src/components/layout/shared/Sidebar*.tsx'
+      - 'apps/web/scripts/visual/sidebar-overflow.mjs'
+      - 'apps/web/tests/unit/sidebar-presentation.spec.ts'
       - 'apps/web/src/components/aluno/tabs/TabDocumentos.tsx'
       - 'apps/web/src/components/aluno/tabs/TabNotas.tsx'
       - 'apps/web/src/app/professor/page.tsx'
@@ -41,7 +99,14 @@ jobs:
         run: |
           mkdir -p /tmp/klasse-visual
           npm --prefix /tmp/klasse-visual install --no-save @playwright/test@1.57.0 vite@6.4.0
-          /tmp/klasse-visual/node_modules/.bin/playwright install --with-deps chromium
+          # Retry transient runner package/CDN failures; never skip dependency checks.
+          for attempt in 1 2 3; do
+            if /tmp/klasse-visual/node_modules/.bin/playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 10))"
+          done
       - name: Start Vite for actual React portal components using synthetic API fixtures
         run: |
           /tmp/klasse-visual/node_modules/.bin/vite --config apps/web/visual-harness/vite.config.mjs --host 127.0.0.1 --port 6006 > /tmp/klasse-visual.log 2>&1 &
@@ -54,6 +119,37 @@ jobs:
       - name: Validate Vite transformed React entry
         run: |
           curl --fail-with-body --silent --show-error http://127.0.0.1:6006/main.tsx -o /tmp/klasse-main-built.js || { tail -n 70 /tmp/klasse-visual.log; exit 1; }
+      - name: CRM Super Admin desktop and mobile workflow (synthetic API fixture)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/crm-super-admin.mjs
+      - name: School portal structured intake and admin review (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/crm-school-intake.mjs
+      - name: Institutional access profiles (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/institutional-access.mjs
+      - name: Compare Director-Geral and Director Pedagógico dashboard dialogs (synthetic)
+        timeout-minutes: 5
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          KLASSE_PEDAGOGICAL_VITE_CACHE_DIR: ${{ runner.temp }}/klasse-pedagogical-parity-vite
+        run: |
+          /tmp/klasse-visual/node_modules/.bin/vite --config apps/web/visual-harness/pedagogical-parity/vite.config.mjs --host 127.0.0.1 --port 4178 --strictPort > /tmp/klasse-pedagogical-dashboard.log 2>&1 &
+          fixture_pid=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -n 120 /tmp/klasse-pedagogical-dashboard.log; fi; kill "$fixture_pid" 2>/dev/null || true; exit "$status"' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4178/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4178/ >/dev/null || { tail -n 80 /tmp/klasse-pedagogical-dashboard.log; exit 1; }
+          curl --fail-with-body --silent --show-error http://127.0.0.1:4178/main.tsx -o /tmp/klasse-pedagogical-main-built.js
+          node apps/web/scripts/visual/pedagogical-dashboard-parity.mjs
       - name: Test editorial dashboard scenarios
         run: node --test --import tsx apps/web/tests/unit/aluno-dashboard-editorial.spec.ts
       - name: Test editorial grades and payment access
@@ -62,7 +158,54 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/theme-switcher-smoke.mjs
+      - name: Motion interaction and CPU baseline (1x and 4x)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-motion-performance.mjs
+      - name: Contextual sheets and explicit payment confirmation
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-context-sheets.mjs
+      - name: Compact student finance summary and proof notice
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-finance-summary.mjs
+      - name: Student academic redesign, mobile and dark mode
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/student-academic-redesign.mjs
+      - name: Multi-proof upload, compression and partial retry
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-multi-proof.mjs
+      - name: Timetable drafts — browser shutdown, network, concurrent tabs and account separation
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-persistence.mjs
+      - name: Grade autosave and manual retry in both numeric scales
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/grade-concurrency.mjs
+      - name: Drawer history, guards, school scope and multiple roots
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/drawer-history.mjs
+      - name: Sidebar geometry and label contract
+        run: node --test --import tsx apps/web/tests/unit/sidebar-presentation.spec.ts
+      - name: Sidebar overflow matrix (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/sidebar-overflow.mjs
+      - name: SMS composer desktop and mobile interactions (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/klasse-connect-composer.mjs
+      - name: Connect central and diagnostics responsive interactions
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/klasse-connect-portals.mjs
       - name: Capture synthetic responsive/zoom matrix
+        if: ${{ !cancelled() }}
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/portais-screenshot.mjs
