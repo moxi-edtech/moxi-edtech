@@ -41,21 +41,24 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
   // The Secretaria endpoint caps each page at 50. Never silently omit teachers after page 1.
   const byUserId = new Map<string, ProfessorOption>();
   for (let page = 1; page <= 20; page += 1) {
-    const res = await fetch(`/api/secretaria/professores?escola_id=${escolaId}&cargo=professor&days=0&pageSize=50&page=${page}`, { cache: "no-store" });
+    const res = await fetch(`/api/secretaria/professores?escola_id=${escolaId}&cargo=professor&view=atribuicao&days=0&pageSize=50&page=${page}`, { cache: "no-store" });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
       throw new Error(json?.error || "Não foi possível carregar professores.");
     }
+    if (json.page?.limit !== 50 || json.page?.offset !== (page-1)*50 || typeof json.page?.hasMore !== "boolean") {
+      throw new Error("Não foi possível confirmar a lista de professores.");
+    }
     for (const item of json.items) {
-      if (typeof item.user_id !== "string") continue;
+      if (typeof item.user_id !== "string" || typeof item.professor_id !== "string") continue;
       byUserId.set(item.user_id, {
         user_id: item.user_id,
-        professor_id: typeof item.professor_id === "string" ? item.professor_id : null,
+        professor_id: item.professor_id,
         nome: item.nome || item.email || "Professor",
         email: item.email ?? null,
       });
     }
-    if (json.items.length < 50) return [...byUserId.values()];
+    if (!json.page.hasMore) return [...byUserId.values()];
   }
   throw new Error("A lista de professores excede o limite de carregamento. Refine a gestão de docentes.");
 }
@@ -432,6 +435,7 @@ export default function TurmaAtribuirProfessoresModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+          {!loading && !loadError && permissions.assign && professores.length===0 && <p role="status" className="text-sm text-muted-foreground">Não há professores disponíveis para atribuir nesta escola.</p>}
           {permissions.regime && !loading && !loadError && published.length > 0 && (
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -554,7 +558,7 @@ export default function TurmaAtribuirProfessoresModal({
                   </div>
                   {permissions.assign && !expanded && !hasProf && isPublished && (
                     <select aria-label={`Selecionar professor para ${disc.disciplina?.nome || "disciplina"}`}
-                      value="" disabled={Boolean(savingId) || bulkSaving}
+                      value="" disabled={Boolean(savingId) || bulkSaving || professores.length===0}
                       onChange={(e) => {
                         const prof = professores.find((item) => item.user_id === e.target.value);
                         if (prof) void handleAssign(disc, prof);

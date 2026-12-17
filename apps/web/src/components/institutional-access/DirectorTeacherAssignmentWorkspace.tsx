@@ -2,6 +2,7 @@
 
 import {useRouter} from "next/navigation";
 import {useRef,useState} from "react";
+import {ModalShell} from "@/components/ui/ModalShell";
 import SecretaryCardView from "@/components/secretaria/TurmaDirectoryCards";
 import {HorariosWorkspace} from "@/components/escola/horarios/HorariosWorkspace";
 import {OperationalCursorPagination} from "@/components/ui/OperationalTableStates";
@@ -18,11 +19,14 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
  const [curriculumTurmaId,setCurriculumTurmaId]=useState<string|null>(null);
  const [assignmentsOpen,setAssignmentsOpen]=useState(false);
  const [assignmentClassId,setAssignmentClassId]=useState<string|null>(null);
+ const [timetableTurmaId,setTimetableTurmaId]=useState<string|null>(null);
+ const timetableTriggerRef=useRef<HTMLElement|null>(null);
  const [editingClass,setEditingClass]=useState<ClassMetadata|null>(null);
  const closeGuardRef=useRef<(()=>boolean)|null>(null);
  const turma=classes.find(t=>t.id===selected);
  const curriculumTurma=classes.find(t=>t.id===curriculumTurmaId);
  const assignmentTurma=classes.find(t=>t.id===assignmentClassId)??turma;
+ const timetableTurma=canReadTimetables&&canEditTimetable?classes.find(t=>t.id===timetableTurmaId):undefined;
  const base="/escola/"+schoolId+"/admin/dashboard";
  const teacherListHref=base+"?"+new URLSearchParams({area:"professores",q:teacherQuery,page:teacherPage,turma_q:classQuery}).toString();
  const rosterHref=(page:number,id?:string)=>base+"?"+new URLSearchParams({area,q:classQuery,turma_page:String(page),...(area==="turmas"?{status:classStatus}:{}),...(id?{turma:id}:{})}).toString();
@@ -57,7 +61,13 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     detailHrefBase={base} detailHrefFor={item=>rosterHref(rosterPage,item.id)} secretariaBase={base} canManagePedagogy canPrint={false} nominalOrder="nome_asc" pedagogicoStats={{}} selectedIds={new Set()} onToggleSelect={()=>{}}
     onEdit={classManagement?item=>{const c=classes.find(row=>row.id===item.id);if(c)setEditingClass({id:c.id,nome:c.nome,sala:c.sala,capacity:c.capacity,updatedAt:c.updatedAt??null});}:undefined}
     onAssignProfessors={item=>{setAssignmentClassId(item.id);setAssignmentsOpen(true);}}
-    onOpenHorario={canReadTimetables?item=>navigate(base+"?"+new URLSearchParams({area:"horarios",turma:item.id})):undefined}
+    onOpenHorario={canReadTimetables?item=>{
+      if(canEditTimetable){
+        if(closeGuardRef.current?.())return;
+        timetableTriggerRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+        setTimetableTurmaId(item.id);
+      }else navigate(base+"?"+new URLSearchParams({area:"horarios",turma:item.id}));
+    }:undefined}
     onManageCurriculum={canManageCurriculum?item=>setCurriculumTurmaId(item.id):undefined}
   />}
   {area==="professores"&&turma&&<button type="button" className="text-sm font-semibold text-klasse-green underline" onClick={()=>{if(!closeGuardRef.current?.())router.push(teacherListHref);}}>Voltar aos professores</button>}
@@ -72,6 +82,15 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
   {area==="frequencia"&&turma&&<AttendanceWorkspace schoolId={schoolId} turmaId={turma.id} canClose={canCloseAttendance}/>}
   {area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} closeGuardRef={closeGuardRef} onSaved={()=>router.refresh()} initialOpen canAssignTeachers={assignmentPermissions?.assign===true} canReplaceTeachers={assignmentPermissions?.replace===true} curriculumScope={canManageCurriculum&&turma.courseId&&turma.gradeId?{courseId:turma.courseId,classId:turma.gradeId}:undefined} onResolveCurriculum={canManageCurriculum&&turma.courseId&&turma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:turma.courseId!,editarClasse:turma.gradeId!})):undefined}/>}
   {area!=="horarios"&&area!=="frequencia"&&turma&&<><button type="button" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold text-klasse-green" onClick={()=>setAssignmentsOpen(true)}>Gerir atribuições docentes</button></>}
+ {area==="turmas"&&timetableTurma&&
+   <ModalShell open size="wide" mobileFullscreen title={"Quadro de horários · "+timetableTurma.nome}
+     onClose={()=>{if(!closeGuardRef.current?.())setTimetableTurmaId(null);}}
+     onRestoreFocus={()=>timetableTriggerRef.current?.focus({preventScroll:true})}>
+     <DirectorTimetableEditor key={yearId+":"+timetableTurma.id} schoolId={schoolId} yearId={yearId} turmaId={timetableTurma.id}
+       closeGuardRef={closeGuardRef} onSaved={()=>router.refresh()} initialOpen
+       canAssignTeachers={assignmentPermissions?.assign===true} canReplaceTeachers={assignmentPermissions?.replace===true}
+       curriculumScope={canManageCurriculum&&timetableTurma.courseId&&timetableTurma.gradeId?{courseId:timetableTurma.courseId,classId:timetableTurma.gradeId}:undefined}/>
+   </ModalShell>}
  {canManageCurriculum&&curriculumTurma&&<TurmaCurriculoModal key={yearId+":"+curriculumTurma.id} escolaId={schoolId} turma={{id:curriculumTurma.id,nome:curriculumTurma.nome,turma_codigo:curriculumTurma.turma_codigo??undefined,curso_nome:curriculumTurma.curso?.nome??undefined,classe_nome:curriculumTurma.classe?.nome??undefined}} isOpen turmaChoicesOnly onClose={()=>setCurriculumTurmaId(null)} onUpdated={()=>router.refresh()}/>}
  {area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal key={yearId+":"+assignmentTurma.id} escolaId={schoolId} turma={{...assignmentTurma,ano_letivo:year,curso_nome:assignmentTurma.curso?.nome,classe_nome:assignmentTurma.classe?.nome}} isOpen={assignmentsOpen} permissions={assignmentPermissions} onClose={()=>{setAssignmentsOpen(false);setAssignmentClassId(null);}} onUpdated={()=>router.refresh()}/>}
  </section>;

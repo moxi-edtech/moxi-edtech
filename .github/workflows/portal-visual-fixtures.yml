@@ -182,6 +182,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-persistence.mjs
+      - name: Teacher selector anchored to the timetable cell in light and dark
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-cell-assignment.mjs
       - name: Grade autosave and manual retry in both numeric scales
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

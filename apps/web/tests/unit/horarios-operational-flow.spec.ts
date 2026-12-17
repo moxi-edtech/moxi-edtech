@@ -376,7 +376,8 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   for(const consumer of [editor,director])assert.match(consumer,/onUndo=\{(?:undoGrid|undoEdit)\} onRedo=\{(?:redoGrid|redoEdit)\}/);
   // 2: progresso com denominador só quando há carga; completa esmaece sem nova cor
   assert.match(board,/sem carga definida/);
-  assert.match(board,/progress\.complete && !selected && !isDragging \? "opacity-60"/);
+  assert.match(board,/data-timetable-load=\{progress.complete\?"complete":"pending"\}/);
+  assert.doesNotMatch(board.slice(board.indexOf("const DraggableSource"),board.indexOf("const DraggableGridItem")),/opacity-60/);
   // 3: conflito em texto junto à célula com Trocar/Desfazer, nunca só em title
   assert.doesNotMatch(board,/title=\{conflictReason/);
   assert.match(board,/>Trocar</);

@@ -13,7 +13,6 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  const [rows,setRows]=useState<Proposal[]>([]);
  const [chosen,setChosen]=useState(matrixId??"");
  const [teacher,setTeacher]=useState("");
- const [search,setSearch]=useState("");
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
@@ -40,7 +39,6 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  },[schoolId,yearId,turmaId,matrixId,canAssign,canReplace,reload]);
  const row=rows.find(item=>item.matrixId===chosen);
  const candidates=row?.candidates.filter(c=>c.professorId!==row.currentProfessorId)??[];
- const visibleCandidates=candidates.filter(c=>c.name.toLocaleLowerCase("pt").includes(search.trim().toLocaleLowerCase("pt"))||c.profileId===teacher);
  const selected=candidates.find(c=>c.profileId===teacher);
  async function save(){
   if(writeLock.current||loading||!row||!selected||(row.currentProfessorId?!canReplace:!canAssign))return;
@@ -56,17 +54,17 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
   finally{writeLock.current=false;setSaving(false);}
   if(committed)onSaved();
  }
- return <section className="space-y-3 rounded-xl border border-border bg-card p-3" aria-label="Atribuição docente rápida">
+ return <section className="space-y-2 rounded-xl bg-card p-3" aria-label="Atribuição docente rápida"
+   onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();if(!writeLock.current)onClose();}}}>
    <h3 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold text-foreground"><UserCheck size={16}/> {row?.currentProfessorId?"Trocar professor":"Atribuir docente"}</h3>
    {loading?<p role="status" className="text-sm text-muted-foreground">A consultar professores…</p>:error?<p role="alert" className="text-sm text-destructive">{error}</p>:!rows.length?<p className="text-sm text-muted-foreground">Não há atribuições disponíveis para esta disciplina. Confirme o vínculo da turma e das disciplinas.</p>:<>
     {!matrixId&&rows.length>1&&<label className="block space-y-1 text-sm font-medium">Disciplina<select className={field} value={chosen} disabled={saving} onChange={e=>{setChosen(e.target.value);setTeacher("");}}><option value="">Seleccione a disciplina</option>{rows.map(item=><option key={item.matrixId} value={item.matrixId}>{item.subject}</option>)}</select></label>}
     {row&&<>
      <p className="text-sm font-medium">{row.subject}{row.weeklyPeriods!=null?" · "+row.weeklyPeriods+" tempos/semana":""}</p>
      {row.currentProfessorId&&<p className="text-sm text-muted-foreground">Actual: {row.currentProfessorName??"Docente atribuído"}</p>}
-     <label className="block space-y-1 text-sm font-medium">Pesquisar professor<input value={search} onChange={e=>setSearch(e.target.value)} className={field} placeholder="Nome do professor"/></label>
-     <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}</select></label>
+     <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{candidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}</select></label>
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível para esta atribuição.</p>}
-     {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">A atribuição actualizará os vínculos do horário oficial, mantendo os tempos e salas, se não houver conflitos.</p>}
+     {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">Mantém os tempos e as salas do horário oficial se não houver conflitos.</p>}
     </>}
    </>}
 
