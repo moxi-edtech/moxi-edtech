@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { ACADEMIC_WORKSPACE_ROUTES as academicRoutes } from "@/lib/academico/academic-workspace-routes";
 import { buildPortalHref } from "@/lib/navigation";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 
@@ -387,7 +388,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
               Verificar novamente
             </button>
             <Link
-              href={buildPortalHref(escolaParam, "/operacoes/academico/fechamento-academico/sanidade")}
+              href={buildPortalHref(escolaParam, academicRoutes.pendencias)}
               className="px-4 py-2 rounded-xl border border-border text-foreground text-sm font-semibold"
             >
               Abrir relatório completo
@@ -469,7 +470,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
         {validacaoMensagem ? <p className="text-sm text-amber-700">{validacaoMensagem}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={buildPortalHref(escolaParam, "/operacoes/academico/fechamento-academico/cockpit")}
+            href={buildPortalHref(escolaParam, academicRoutes.prontidao)}
             className="px-4 py-2 rounded-xl bg-klasse-green hover:bg-klasse-green/90 text-white text-sm font-semibold transition flex items-center gap-1.5 shadow-sm"
           >
             <Sliders className="w-4 h-4" /> Prontidão do fecho
@@ -481,7 +482,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
             Verificar se está tudo pronto
           </button>
           <Link
-            href={buildPortalHref(escolaParam, "/operacoes/academico/fechamento-academico/sanidade")}
+            href={buildPortalHref(escolaParam, academicRoutes.pendencias)}
             className="px-4 py-2 rounded-xl border border-border text-foreground text-sm font-semibold"
           >
             Ver pendências do fecho
