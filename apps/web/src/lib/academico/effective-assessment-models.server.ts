@@ -8,7 +8,7 @@ export async function readEffectiveAssessmentModels(db: SupabaseClient, escolaId
   const turmas: any[] = [];
   for (let offset=0;;offset+=50) {
     const {data,error}=await db.from("turmas").select("id,nome,curso_id,classe_id,cursos(nome),classes(nome)")
-      .eq("escola_id",escolaId).eq("ano_letivo_id",year.id).eq("status_validacao","ativo").order("id").range(offset,offset+49);
+      .eq("escola_id",escolaId).eq("session_id",year.id).eq("status_validacao","ativo").order("id").range(offset,offset+49);
     if(error) throw error;
     turmas.push(...(data??[]));
     if((data?.length??0)<50) break;
@@ -18,7 +18,7 @@ export async function readEffectiveAssessmentModels(db: SupabaseClient, escolaId
   for(let i=0;i<turmas.length;i+=50){
     const batch=turmas.slice(i,i+50), byId=new Map(batch.map(t=>[t.id,t]));
     for(let offset=0;;offset+=50){
-      const {data,error}=await db.from("turma_disciplinas").select("id,turma_id,avaliacao_modelo_snapshot,periodos_ativos,curso_matriz(id,escola_id,curso_id,classe_id,ativo,disciplinas_catalogo(nome),curso_curriculos(escola_id,ano_letivo_id,status)),avaliacoes(nota_max,ano_letivo,escola_id)")
+      const {data,error}=await db.from("turma_disciplinas").select("id,turma_id,avaliacao_modelo_snapshot,periodos_ativos,curso_matriz(id,escola_id,curso_id,classe_id,ativo,disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome),curso_curriculos(escola_id,ano_letivo_id,status)),avaliacoes(nota_max,ano_letivo,escola_id)")
         .eq("escola_id",escolaId).in("turma_id",batch.map(t=>t.id)).order("id").range(offset,offset+49);
       if(error) throw error;
       for(const row of (data??[]) as any[]){
