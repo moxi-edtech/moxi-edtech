@@ -240,8 +240,8 @@ AS $function$
         )
     END
   FROM public.turmas t
-  LEFT JOIN public.classes c ON c.id = t.classe_id
-  LEFT JOIN public.cursos curso ON curso.id = t.curso_id
+  LEFT JOIN public.classes c ON c.id = t.classe_id AND c.escola_id = t.escola_id
+  LEFT JOIN public.cursos curso ON curso.id = t.curso_id AND curso.escola_id = t.escola_id
   WHERE t.id = p_turma_id;
 $function$
 ;
