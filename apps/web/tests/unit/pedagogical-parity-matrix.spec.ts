@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
@@ -14,6 +14,10 @@ import {
   parityCapabilities,
   parityCounts,
 } from "../../src/lib/institutional-access/pedagogical-parity";
+
+const webRoot = [process.cwd(), join(process.cwd(), "apps/web")].find((candidate) =>
+  existsSync(join(candidate, "src/app/escola")),
+) ?? process.cwd();
 
 function sidebarOperacoesRoutes(): string[] {
   const routes = new Set<string>();
@@ -84,7 +88,7 @@ test("alias e capability decidem o acesso; a matriz não concede nada", () => {
 });
 
 test("detalhe de classe monta a tela canónica e a API revalida no servidor", () => {
-  const root = join(process.cwd(), "src");
+  const root = join(webRoot, "src");
   const page = readFileSync(join(root, "app/escola/[id]/direccao/page.tsx"), "utf8");
   assert.ok(page.includes("<ClasseDetailClient"), "detalhe canónico em falta");
   assert.ok(!page.includes("Sem currículo publicado disponível"), "tela mínima residual");
@@ -100,7 +104,7 @@ test("gestão de acessos do Pedagógico é leitura restrita a relações académ
   // identity_admin_read restringe o Pedagógico a relações académicas em
   // modo read_only. Sem excesso inequívoco a corrigir nesta fatia; se a
   // entrada deixar de ser condicionada, este guarda falha.
-  const root = join(process.cwd(), "src");
+  const root = join(webRoot, "src");
   const page = readFileSync(join(root, "app/escola/[id]/direccao/page.tsx"), "utf8");
   assert.ok(page.includes('KLASSE_IDENTITY_ADMIN_READ === "true"'));
   assert.ok(page.includes("klasse_identity_admin_portals"));
