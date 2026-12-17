@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     const user = auth?.user;
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, new URL(req.url).searchParams.get("escola_id") ?? undefined);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola inválida" }, { status: 403 });
     const authz = await authorizePedagogicalOperation(supabase as any, escolaId, user.id, "academic.close",
       ["admin","admin_escola","staff_admin","admin_financeiro","diretor"]);
