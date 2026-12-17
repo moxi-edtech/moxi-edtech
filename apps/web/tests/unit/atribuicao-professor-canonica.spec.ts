@@ -86,3 +86,26 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.match(picker, /Actual: /);
   assert.match(picker, /min-h-11 w-full/);
 });
+
+test("candidato SQL #752+#751: primeira atribuição e troca, remoção fora", () => {
+  const sql = readFileSync(
+    new URL("../../../../supabase/ops/candidates/pedagogical_first_assignment_timetable_sync_v1.sql", import.meta.url),
+    "utf8",
+  );
+  // Predecessor digests guarded, including the unchanged swap RPC.
+  assert.match(sql, /ac2a6a8b224f82ad99833466d4bf1cec/);
+  assert.match(sql, /trocar_professor_turma_disciplina_atomic\(uuid,uuid,uuid,uuid,uuid\)'\)\) IS DISTINCT FROM '2afaa74b77901dd506778dcb506068f5'/);
+  // Capture: swap no longer blocked by draft+published; removal still is.
+  assert.match(sql, /hv\.status='draft' AND v_new IS NULL AND EXISTS\(SELECT 1 FROM public\.horario_versoes official/);
+  assert.doesNotMatch(sql, /hv\.status='draft' AND \(v_old IS NOT NULL/);
+  // Flush: draft cells of the previous owner move to the new owner; a third
+  // teacher in the draft is a conflict, never silently overwritten.
+  assert.match(sql, /q\.professor_id=v_queued\.old_canonical/);
+  assert.match(sql, /o rascunho já tem outro docente/);
+  assert.match(sql, /professor ocupado no horário do rascunho/);
+  // Pedagogical scope stays narrow: assign capability for first assignment,
+  // replace asserted by the unchanged swap RPC and capture trigger.
+  assert.match(sql, /'teachers\.assign'/);
+  assert.match(sql, /'teachers\.replace'/);
+  assert.match(sql, /schedules\.sync_assignments/);
+});
