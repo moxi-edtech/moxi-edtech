@@ -66,7 +66,7 @@ test("teacher detail exposes recovery and reset without nested drawers", () => {
   assert.match(ui, /onRecovery=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => void handleResendInvite\(detailTarget\) : undefined\}/);
   assert.match(ui, /onResetPassword=\{!academicScope \|\| \(scopedSelectedUser\?\.id === detailTarget\.user_id && scopedSelectedUser\.credentials\) \? \(\) => handleResetPassword\(detailTarget\) : undefined\}/);
   assert.match(ui, /recoveryFlight\.current\.has\(prof\.user_id\)/);
-  assert.match(ui, /\{!academicScope && Boolean\(p\.email\) && \(/);
+  assert.match(ui, /\{\(\(!academicScope && Boolean\(p\.email\)\) \|\| p\.credentials_allowed === true\) && \(/);
 });
 
 test("teacher printing is isolated and uses only issued credentials", () => {

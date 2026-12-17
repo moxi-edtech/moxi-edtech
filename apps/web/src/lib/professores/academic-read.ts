@@ -9,6 +9,18 @@ const teacher = z.object({
   habilitacoes: z.string().nullable(), area_formacao: z.string().nullable(),
   turnos_disponiveis: z.array(z.string()),
   carga_horaria_maxima: z.number().nullable(), carga_lectiva_limite_minutos: z.number().nullable(),
+  atribuicoes: z.array(z.object({
+    turma_id: z.string(), turma_nome: z.string().nullable(), disciplina_nome: z.string().nullable(),
+    carga_horaria_semanal: z.number().nullable(),
+  }).strict()).nullable().optional(),
+  carga_horaria_real: z.number().nullable().optional(),
+  carga_lectiva_minutos: z.number().nullable().optional(),
+  has_logged_in: z.boolean().nullable().optional(),
+  access_state: z.enum(["blocked", "confirmed", "unconfirmed"]).nullable().optional(),
+  password_change_required: z.boolean().nullable().optional(),
+  credentials_allowed: z.boolean().optional(),
+  pendencias_total: z.number().int().nonnegative().nullable().optional(),
+  compliance_status: z.enum(["PENDING_MAC", "OK"]).nullable().optional(),
 }).strict();
 const resultSchema = z.object({
   items: z.array(teacher).max(50),
@@ -17,7 +29,7 @@ const resultSchema = z.object({
 
 /** Membership, eligibility, search and order are applied in PostgreSQL BEFORE
  * pagination. Never fill a page by fetching private fields or filtering raw rows. */
-export async function readAcademicTeachers(client: SupabaseClient, escolaId: string, options: { q?: string; page?: number; pageSize?: number }) {
+export async function readAcademicTeachers(client: SupabaseClient, escolaId: string, options: { q?: string; page?: number; pageSize?: number; directory?: boolean }) {
   const page = Number.isSafeInteger(options.page) && options.page! > 0 ? options.page! : 1;
   const limit = Math.min(50, Math.max(1, Number.isSafeInteger(options.pageSize) ? options.pageSize! : 20));
   const offset = (page - 1) * limit;
@@ -29,9 +41,15 @@ export async function readAcademicTeachers(client: SupabaseClient, escolaId: str
   if (auth.error || !auth.data.user) throw new BackendContractUnavailableError();
   const contract = await readPedagogicalBackendContract(client, escolaId, auth.data.user.id);
   if (!contract.teachers) throw new BackendContractUnavailableError();
-  const response = await client.rpc("klasse_pedagogical_teachers_page_v1", {
-    p_school: escolaId, p_query: q, p_page: page, p_limit: limit,
-  });
+  const args = { p_school: escolaId, p_query: q, p_page: page, p_limit: limit };
+  let response = options.directory
+    ? await client.rpc("klasse_pedagogical_teacher_directory_v1", args)
+    : await client.rpc("klasse_pedagogical_teachers_page_v1", args);
+  // During coordinated rollout only, keep the scoped old reader if the new
+  // function is not installed yet. A permission or data failure stays a failure.
+  if (options.directory && ["PGRST202", "42883"].includes(response.error?.code ?? "")) {
+    response = await client.rpc("klasse_pedagogical_teachers_page_v1", args);
+  }
   if (response.error) throw new BackendContractUnavailableError();
   const parsed = resultSchema.safeParse(response.data);
   if (!parsed.success || parsed.data.page.limit !== limit || parsed.data.page.offset !== offset) {

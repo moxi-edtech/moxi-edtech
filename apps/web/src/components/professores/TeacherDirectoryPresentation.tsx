@@ -46,6 +46,7 @@ function TeacherAuthAccess({ escolaId, profileId }: { escolaId: string; profileI
 }
 
 export type TeacherDirectoryAccess = "confirmed" | "blocked" | "unconfirmed" | "unavailable";
+export const teacherHasLoggedIn = (prof: Pick<Professor, "has_logged_in" | "last_login">) => prof.has_logged_in ?? Boolean(prof.last_login);
 export function teacherAccessLabel(state: TeacherDirectoryAccess | undefined) {
   return state === "confirmed" ? "Conta sem bloqueio" : state === "blocked" ? "Acesso bloqueado" : state === "unconfirmed" ? "E-mail por confirmar" : "Estado indisponível";
 }
@@ -58,6 +59,8 @@ export type Professor = {
   nome:                 string
   email:                string
   last_login:           string | null
+  has_logged_in?:       boolean | null
+  credentials_allowed?: boolean
   login_history_available?: boolean
   disciplinas?:         string[]
   disciplinas_ids?:     string[]
@@ -214,11 +217,11 @@ export function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, onRec
                 <p className="text-xs text-white/60 truncate mt-0.5">{academicOnly ? prof.area_formacao : prof.email}</p>
                 {!academicOnly && <div className="flex items-center gap-2 mt-2">
                   <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    prof.last_login
+                    teacherHasLoggedIn(prof)
                       ? "bg-current/20 text-white"
                       : "bg-amber-400/20 text-amber-200"
                   }`}>
-                    {prof.login_history_available === false ? "Último acesso indisponível" : prof.last_login
+                    {prof.login_history_available === false ? "Último acesso indisponível" : teacherHasLoggedIn(prof)
                       ? <><UserCheck size={9} /> Já entrou</>
                       : <><UserX size={9} /> Nunca entrou</>
                     }
@@ -424,7 +427,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
         <button onClick={onView} className="flex items-center gap-3 min-w-0 text-left hover:opacity-80 transition-opacity">
           <TeacherCardIdentity name={prof.nome} subtitle={academicOnly ? prof.area_formacao : prof.email} initialFallback={academicOnly ? undefined : prof.email}/>
         </button>
-        {!academicOnly && <ComplianceBadge status={prof.compliance_status ?? "UNAVAILABLE"} />}
+        {!academicOnly && prof.compliance_status && <ComplianceBadge status={prof.compliance_status} />}
       </div>
 
       {/* Carga horária */}
@@ -446,7 +449,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
       {/* Status + pendências */}
       <div className="flex items-center justify-between text-xs mb-3">
         <div className="flex items-center gap-1.5">
-          {prof.login_history_available === false ? <span className="text-muted-foreground">Último acesso indisponível</span> : prof.last_login
+          {prof.login_history_available === false ? <span className="text-muted-foreground">Último acesso indisponível</span> : teacherHasLoggedIn(prof)
             ? <><UserCheck size={12} className="text-klasse-green dark:text-klasse-green-300" /><span className="text-klasse-green dark:text-klasse-green-300 font-semibold">Já entrou</span></>
             : <><UserX size={12} className="text-amber-500" /><span className="text-amber-600 font-semibold">Nunca entrou</span></>
           }
@@ -455,7 +458,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
             {prof.atribuicoes === undefined ? "Consultar atribuições" : totalTurmas > 0 ? `${totalTurmas} turma(s)` : "Sem turmas neste ano"}
           </span>
         </div>
-        {prof.atribuicoes !== undefined && <PendenciasResumoBadge total={prof.pendencias_total ?? 0} />}
+        {prof.pendencias_total != null && <PendenciasResumoBadge total={prof.pendencias_total} />}
       </div>
 
       {/* Turmas */}
@@ -489,7 +492,7 @@ export function ProfCard({ prof, onView, onEdit, onResend, onReset, academicOnly
           className="p-1.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors">
           <Pencil size={14} />
         </button>}
-        {onResend && Boolean(prof.email) && (
+        {onResend && (Boolean(prof.email) || prof.credentials_allowed === true) && (
           <button onClick={onResend} title="Enviar link para alterar senha" aria-label="Enviar link para alterar senha"
             className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">
             <RefreshCw size={14} />
