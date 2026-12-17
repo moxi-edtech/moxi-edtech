@@ -24,6 +24,7 @@ type Inventory = {
   groups: EffectiveGroup[];
   turmasSemOfertas: { id: string; nome: string }[];
 };
+const types: Record<string, string> = { trimestral: 'Trimestral', estagio: 'Estágio', pap: 'PAP', isencao: 'Isenção', final_unica: 'Avaliação final' };
 const states = {
   em_utilizacao: "Em utilização",
   regra_anterior: "Regra anterior",
@@ -42,7 +43,8 @@ function ModelGroup({ group }: { group: EffectiveGroup }) {
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4 [&::-webkit-details-marker]:hidden">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-foreground">{group.curso} · {group.classe}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{uniform ? first.map(c => c.code + " " + c.peso + "%").join(" · ") : group.periods.length ? "Componentes por trimestre" : "Sem modelo fixado"}</p>
+          {types[group.tipo] && <p className="text-xs text-muted-foreground">{types[group.tipo]}</p>}
+          <p className="mt-1 text-sm text-muted-foreground">{uniform && first ? first.map(c => c.code + " " + c.peso + "%").join(" · ") : group.periods.length ? "Componentes por trimestre" : "Sem modelo fixado"}</p>
           <p className="mt-1 text-xs text-muted-foreground">{group.turmas.length} {group.turmas.length === 1 ? "turma" : "turmas"} · {group.ofertas} ofertas</p>
         </div>
         <span className={"rounded-full px-3 py-1 text-xs font-medium " + (group.estado === "em_utilizacao" ? "bg-klasse-green/10 text-klasse-green dark:text-emerald-300" : "bg-muted text-muted-foreground")}>{states[group.estado]}</span>
@@ -51,8 +53,8 @@ function ModelGroup({ group }: { group: EffectiveGroup }) {
       <div className="space-y-4 border-t border-border p-4">
         {group.periods.length > 0 && <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs text-muted-foreground"><tr><th scope="col" className="py-2 pr-4">Trimestre</th><th scope="col" className="py-2 pr-4">Componentes</th>{group.estado === "em_utilizacao" && <th scope="col" className="py-2">Fórmula dos componentes</th>}</tr></thead>
-            <tbody>{group.periods.map(p => <tr key={p.periodo} className="border-t border-border"><td className="py-3 pr-4">{p.periodo}.º</td><td className="py-3 pr-4">{p.componentes.map(c => c.code + " " + c.peso + "%").join(" · ")}</td>{group.estado === "em_utilizacao" && <td className="py-3 font-mono text-xs">{p.componentes.map(c => c.code + " × " + displayNumber(c.peso / 100)).join(" + ")}</td>}</tr>)}</tbody>
+            <thead className="text-xs text-muted-foreground"><tr><th scope="col" className="py-2 pr-4">{group.tipo === "trimestral" ? "Trimestre" : "Período"}</th><th scope="col" className="py-2 pr-4">Componentes</th>{group.estado === "em_utilizacao" && group.tipo === "trimestral" && <th scope="col" className="py-2">Fórmula dos componentes</th>}</tr></thead>
+            <tbody>{group.periods.map(p => <tr key={p.periodo} className="border-t border-border"><td className="py-3 pr-4">{p.periodo}.º</td><td className="py-3 pr-4">{p.componentes.map(c => c.code + " " + c.peso + "%").join(" · ")}</td>{group.estado === "em_utilizacao" && group.tipo === "trimestral" && <td className="py-3 font-mono text-xs">{p.componentes.map(c => c.code + " × " + displayNumber(c.peso / 100)).join(" + ")}</td>}</tr>)}</tbody>
           </table>
         </div>}
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
