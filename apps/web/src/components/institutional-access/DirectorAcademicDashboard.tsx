@@ -1,10 +1,11 @@
+import {FileEdit} from "lucide-react";
 import "server-only";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {academicDashboardLinks} from "@/components/layout/escola-admin/academic-dashboard-actions";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
 import PedagogicalDashboardPresentation from "@/components/layout/escola-admin/PedagogicalDashboardPresentation";
 import AcademicDashboardMetrics,{type AcademicCounts} from "@/components/layout/escola-admin/AcademicDashboardMetrics";
-import {canAccessDirectorArea} from "@/lib/institutional-access/director-routes";
+import {canAccessDirectorArea,pedagogicalActiveHref} from "@/lib/institutional-access/director-routes";
 import type {InstitutionalAuthority} from "@/lib/institutional-access/authority-contract";
 import type {AcademicFocusItem} from "@/components/layout/escola-admin/OperationalFocusSection";
 import type {EstadoVital} from "@/components/layout/escola-admin/dashboard.types";
@@ -31,6 +32,10 @@ export default async function DirectorAcademicDashboard({db,schoolId,authority,c
  const canGrades=authority.capabilities.includes("grades.read");
  const links=academicDashboardLinks(schoolId,area=>canAccessDirectorArea(authority,area)&&(area!=="curriculo"||canManage)&&(area!=="alunos"||canStudents));
  const quickLinks=links.filter(link=>link.area==="horarios"||link.area==="provas");
+ if(canAccessDirectorArea(authority,"lancamento-notas"))quickLinks.unshift({
+   area:"lancamento-notas",label:"Lançar nota",description:"Abrir pauta",
+   href:pedagogicalActiveHref(schoolId,"lancamento-notas"),icon:FileEdit,action:{kind:"nota",schoolId},
+ });
  const canCalendar=canAccessDirectorArea(authority,"calendario");
  const canExams=canAccessDirectorArea(authority,"provas");
  // Same RLS-backed queues and predicates as the existing approval summary.

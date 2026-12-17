@@ -133,6 +133,16 @@ with ThreadPoolExecutor(max_workers=2) as pool:
 assert sorted(claimed)==[False,True],claimed
 rows=ok(http(f"/rest/v1/fechamento_academico_jobs?run_id=eq.{run_id}&select=run_id,estado,executor_user_id",token,method="GET"))
 assert len(rows)==1 and rows[0]["executor_user_id"]==actor
+job_path=f"/rest/v1/fechamento_academico_jobs?run_id=eq.{run_id}&select=run_id"
+step_path=f"/rest/v1/fechamento_academico_job_steps?run_id=eq.{run_id}&select=etapa,status"
+write_queue={**claim_body,"p_operation":"state","p_payload":{"estado":"CLOSING_PERIOD"}}
+deny(rpc("klasse_trusted_closure_queue_write_v1",token,write_queue))
+ok(http("/rest/v1/rpc/klasse_trusted_closure_queue_write_v1",service,write_queue,key=service))
+ok(http("/rest/v1/rpc/klasse_trusted_closure_queue_write_v1",service,
+   {**claim_body,"p_operation":"step","p_payload":{"etapa":"CLOSING_PERIOD","status":"STARTED"}},key=service))
+assert ok(http(step_path,token,method="GET"))==[{"etapa":"CLOSING_PERIOD","status":"STARTED"}]
+assert ok(http(job_path,negative_token,method="GET"))==[]
+assert ok(http(step_path,negative_token,method="GET"))==[]
 # A live competing annual close must not start while the trimester is claimed.
 deny(rpc("klasse_pedagogical_closure_reserve_v1",token,{**closure,"p_kind":"fechar_ano","p_period":None}))
 print("PASS real signed JWT closure reservation, concurrent idempotence, worker-only CAS and competing annual exclusion (not annual execution)")

@@ -61,10 +61,16 @@ export const provaSchema=z.object({
  conteudo:z.array(blockSchema).min(1).max(80).refine(contextualParentsValid,"O enunciado contextual precisa de pelo menos uma alínea").refine(v=>v.reduce((n,b)=>n+(b.rich?.segments.filter(s=>s.kind==="math").length??0),0)<=80,"Até 80 fórmulas por prova").refine(contentFits,"A prova excede o limite de figuras ou de tamanho")
 }).strict();
 export const provaWriteSchema=provaSchema.extend({tipo_prova:z.enum(TIPOS_PROVA).default("trimestral"),apresentacao:z.enum(APRESENTACOES).optional(),ano_letivo_id:z.string().uuid(),curso_matriz_id:z.string().uuid()});
+const revisaoRefSchema=z.object({revisao_id:z.string().uuid(),revisao_versao:z.number().int().positive()}).strict();
+export const revisaoWriteSchema=provaWriteSchema.extend({revisao_id:z.string().uuid(),revisao_versao:z.number().int().positive()});
+export const REVISAO_ACOES=["iniciar_revisao","guardar_revisao","submeter_revisao","devolver_revisao","publicar_revisao","descartar_revisao"] as const;
 export const mutationSchema=z.discriminatedUnion("acao",[
  z.object({acao:z.literal("criar"),dados:provaWriteSchema.refine(v=>!v.hora_inicio||Boolean(v.data_realizacao),"Seleccione a data")}).strict(),
  z.object({acao:z.literal("guardar"),id:z.string().uuid(),versao:z.number().int().positive(),dados:provaWriteSchema.refine(v=>!v.hora_inicio||Boolean(v.data_realizacao),"Seleccione a data")}).strict(),
- z.object({acao:z.enum(["submeter","aprovar","devolver","arquivar","duplicar"]),id:z.string().uuid(),versao:z.number().int().positive()}).strict()
+ z.object({acao:z.enum(["submeter","aprovar","devolver","arquivar","duplicar"]),id:z.string().uuid(),versao:z.number().int().positive()}).strict(),
+ z.object({acao:z.literal("iniciar_revisao"),id:z.string().uuid(),versao:z.number().int().positive()}).strict(),
+ z.object({acao:z.literal("guardar_revisao"),id:z.string().uuid(),versao:z.number().int().positive(),dados:revisaoWriteSchema.refine(v=>!v.hora_inicio||Boolean(v.data_realizacao),"Seleccione a data")}).strict(),
+ z.object({acao:z.enum(["submeter_revisao","devolver_revisao","publicar_revisao","descartar_revisao"]),id:z.string().uuid(),versao:z.number().int().positive(),dados:revisaoRefSchema}).strict()
 ]);
 export type ProvaPrintInput=z.infer<typeof provaSchema>;
 export type ProvaInput=z.infer<typeof provaWriteSchema>;
@@ -72,7 +78,9 @@ export type AnoProva={id:string;label:string;ativo:boolean};
 export type ContextoProva={ano_letivo_id:string;curso_matriz_id:string;ano_lectivo:string;classe:string;disciplina:string;curso:string;trimestre:number;cotacao_max_cent:number|null};
 export type Bloco=z.infer<typeof blockSchema>;
 export type ProvaEstado="rascunho"|"em_revisao"|"aprovada"|"arquivada";
-export type ProvaResumo=Omit<ProvaInput,"conteudo">&{id:string;autor_id:string|null;estado:ProvaEstado;aprovado_em?:string|null;versao:number;atualizado_em:string};
-export type Prova=ProvaResumo&{conteudo:Bloco[]};
+export type ProvaRevisaoEstado="revisao_rascunho"|"revisao_em_revisao";
+export type ProvaRevisao={id:string;prova_id:string;estado:ProvaRevisaoEstado;base_versao:number;revisao_versao:number;autor_id:string|null;tipo_prova:TipoProva;apresentacao:string;titulo:string;duracao:number;serie:string;conteudo:Bloco[];data_realizacao:string|null;hora_inicio:string|null;atualizado_em:string;submetida_em?:string|null};
+export type ProvaResumo=Omit<ProvaInput,"conteudo">&{id:string;autor_id:string|null;estado:ProvaEstado;aprovado_em?:string|null;versao:number;atualizado_em:string;revisao_estado?:ProvaRevisaoEstado|null};
+export type Prova=ProvaResumo&{conteudo:Bloco[];revisao?:ProvaRevisao|null;revisao_disponivel?:boolean};
 export const estados:Record<ProvaEstado,string>={rascunho:"Rascunho",em_revisao:"Em revisão",aprovada:"Publicada",arquivada:"Arquivada"};
 export const tipos:Record<Bloco["tipo"],string>={grupo:"Grupo",texto:"Texto de apoio",discursiva:"Pergunta discursiva",verdadeiro_falso:"Verdadeiro ou falso",lacunas:"Preencher lacunas",escolha:"Escolha múltipla",calculo:"Cálculo",desenho:"Desenho",alinea:"Alínea"};
