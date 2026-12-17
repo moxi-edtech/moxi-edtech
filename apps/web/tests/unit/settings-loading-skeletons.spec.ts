@@ -55,7 +55,10 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
   ]) {
     const code = source(path === "turmas/page.tsx" ? "components/escola/settings/CurriculumConfigurationWorkspace.tsx" : base + path);
     assert.ok(code.includes(`<${name}`), path);
-    assert.ok(code.includes("loading ? ("), path);
+    if (name === "EvaluationSettingsSkeleton") {
+      assert.match(code, /!inventory \? <EvaluationSettingsSkeleton/);
+      assert.match(code, /!shown \? <EvaluationSettingsSkeleton/);
+    } else assert.ok(code.includes("loading ? ("), path);
   }
   const calendar = source(base + "calendario/page.tsx");
   assert.match(calendar, /disabled=\{loading \|\| saving \|\| conflicted \|\| !anoLetivo\?\.ativo \|\| !hasDeadlineChanges\}/);
@@ -63,5 +66,6 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
   assert.match(calendar, /periodos\.length === 0 \? \(/);
   assert.doesNotMatch(calendar, /handleCloneStructure|handleCreateManualYear|handleApplyOfficialTemplate/);
   const evaluation = source(base + "avaliacao/AvaliacaoUnificadaClient.tsx");
-  assert.match(evaluation, /disabled=\{loading\}/);
+  assert.match(evaluation, /!draft \|\| saving/);
+  assert.match(evaluation, /shown && !editing && <button/);
 });
