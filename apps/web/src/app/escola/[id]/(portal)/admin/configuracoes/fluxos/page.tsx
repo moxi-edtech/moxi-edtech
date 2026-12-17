@@ -33,11 +33,14 @@ type PortalConfig = {
 const inputClass = "mt-2 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 const linkClass = "inline-flex min-h-10 items-center gap-2 font-semibold text-foreground hover:underline underline-offset-4";
 
-export default function FluxosConfiguracaoPage() {
-  const escolaParam = useParams<{ id: string }>()?.id ?? "";
+type AcademicFlowLinks = Partial<Record<"notas"|"fechos"|"calendario"|"avaliacao"|"reaberturas"|"virada",string>>;
+export default function FluxosConfiguracaoPage({ schoolId, academicLinks }: {schoolId?:string; academicLinks?:AcademicFlowLinks} = {}) {
+  const params = useParams<{ id: string }>();
+  const escolaParam = schoolId ?? params?.id ?? "";
+  const academicOnly = academicLinks !== undefined;
   const pathname = usePathname();
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
-  const base = href("/admin/configuracoes");
+  const base = academicOnly ? buildPortalHref(escolaParam, "/operacoes/configuracoes") : href("/admin/configuracoes");
   const { success } = useToast();
   const [loaded, setLoaded] = useState<{ param: string; config: PortalConfig } | null>(null);
   const [draft, setDraft] = useState<Rules | null>(null);
@@ -154,8 +157,8 @@ export default function FluxosConfiguracaoPage() {
   }
 
   return (
-    <ConfigSystemShell escolaId={escolaParam} title="Matrículas e notas"
-      subtitle="Regras para novos pedidos e atalhos para as operações da escola."
+    <ConfigSystemShell escolaId={escolaParam} title="Fluxos académicos"
+      subtitle=""
       menuItems={buildConfigMenuItems(base)} showInternalMenu={false} compact embedded backHref={base}>
       <section aria-labelledby="fluxos-matriculas" className="mb-6 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -163,9 +166,9 @@ export default function FluxosConfiguracaoPage() {
             <h2 id="fluxos-matriculas" className="text-lg font-bold text-foreground">Matrículas</h2>
             <p className="text-sm text-muted-foreground">Regras aplicadas a novos pedidos, reservas e correcções.</p>
           </div>
-          <Link prefetch={false} href={href("/secretaria/admissoes")} className={linkClass}>
+          {!academicOnly && <Link prefetch={false} href={href("/secretaria/admissoes")} className={linkClass}>
             <ClipboardList size={16} /> Abrir pedidos de matrícula <ArrowRight size={16} />
-          </Link>
+          </Link>}
         </div>
         {failed ? (
           <p role="alert" className="text-sm text-foreground">{failed}{" "}
@@ -203,12 +206,12 @@ export default function FluxosConfiguracaoPage() {
             )}
             <p className="text-xs text-muted-foreground">A mudança do ano dos pedidos não altera o ano operacional nem abre as rematrículas. As pendências são resolvidas nas áreas próprias.</p>
             <div className="flex flex-wrap gap-x-5 gap-y-1">
-              <Link prefetch={false} href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
+              {(!academicOnly || academicLinks?.virada) && <Link prefetch={false} href={academicLinks?.virada ?? buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
                 Preparar próximo ano <ArrowRight size={16} />
-              </Link>
-              <Link prefetch={false} href={href("/secretaria/rematricula/janelas")} className={linkClass}>
+              </Link>}
+              {!academicOnly && <Link prefetch={false} href={href("/secretaria/rematricula/janelas")} className={linkClass}>
                 <CalendarClock size={16} /> Gerir janelas de rematrícula <ArrowRight size={16} />
-              </Link>
+              </Link>}
             </div>
             <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); void applyRules("save"); }}>
               <fieldset disabled={!!busy} className="space-y-4">
@@ -257,11 +260,11 @@ export default function FluxosConfiguracaoPage() {
       <section aria-labelledby="fluxos-notas" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
         <h2 id="fluxos-notas" className="text-lg font-bold text-foreground">Notas e fecho académico</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Link prefetch={false} href={href("/admin/notas")} className={linkClass}><BookOpen size={16} /> Consultar notas lançadas <ArrowRight size={16} /></Link>
-          <Link prefetch={false} href={href("/admin/operacoes-academicas/fechamento-academico")} className={linkClass}><CalendarClock size={16} /> Fechar trimestre ou ano <ArrowRight size={16} /></Link>
-          <Link prefetch={false} href={href("/admin/configuracoes/calendario")} className={linkClass}><CalendarClock size={16} /> Calendário e prazos de notas <ArrowRight size={16} /></Link>
-          <Link prefetch={false} href={href("/admin/configuracoes/avaliacao")} className={linkClass}><BookOpen size={16} /> Modelos de avaliação <ArrowRight size={16} /></Link>
-          <Link prefetch={false} href={href("/admin/configuracoes/excecoes")} className={linkClass}><ClipboardList size={16} /> Gerir reaberturas <ArrowRight size={16} /></Link>
+          {(!academicOnly || academicLinks?.notas) && <Link prefetch={false} href={academicLinks?.notas ?? href("/admin/notas")} className={linkClass}><BookOpen size={16} /> Consultar notas lançadas <ArrowRight size={16} /></Link>}
+          {(!academicOnly || academicLinks?.fechos) && <Link prefetch={false} href={academicLinks?.fechos ?? href("/admin/operacoes-academicas/fechamento-academico")} className={linkClass}><CalendarClock size={16} /> {academicOnly ? "Fechar trimestre" : "Fechar trimestre ou ano"} <ArrowRight size={16} /></Link>}
+          {(!academicOnly || academicLinks?.calendario) && <Link prefetch={false} href={academicLinks?.calendario ?? href("/admin/configuracoes/calendario")} className={linkClass}><CalendarClock size={16} /> Calendário e prazos de notas <ArrowRight size={16} /></Link>}
+          {(!academicOnly || academicLinks?.avaliacao) && <Link prefetch={false} href={academicLinks?.avaliacao ?? href("/admin/configuracoes/avaliacao")} className={linkClass}><BookOpen size={16} /> Modelos de avaliação <ArrowRight size={16} /></Link>}
+          {(!academicOnly || academicLinks?.reaberturas) && <Link prefetch={false} href={academicLinks?.reaberturas ?? href("/admin/configuracoes/excecoes")} className={linkClass}><ClipboardList size={16} /> Gerir reaberturas <ArrowRight size={16} /></Link>}
         </div>
       </section>
     </ConfigSystemShell>
