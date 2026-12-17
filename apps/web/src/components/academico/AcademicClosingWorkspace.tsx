@@ -129,16 +129,18 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
   }, [annualOnly, academicOnly, searchParams, anoLetivoId, periodoLetivoId, turmaIds, prefillDone]);
 
   useEffect(() => {
-    if (autoPrefillDone || !escolaParam) return;
+    if (autoPrefillDone || !escolaParam || !prefillDone) return;
+    const abort = new AbortController();
 
     const carregar = async () => {
       try {
         const requestedYear = !annualOnly ? searchParams.get("ano_letivo_id") : null;
         const periodQuery = requestedYear ? "?ano_letivo_id=" + encodeURIComponent(requestedYear) : "";
-        const res = await fetch(`/api/escola/${escolaParam}/admin/periodos-letivos${periodQuery}`, { cache: "no-store" });
+        const res = await fetch(`/api/escola/${escolaParam}/admin/periodos-letivos${periodQuery}`, { cache: "no-store", signal: abort.signal });
         const json = (await res.json().catch(() => null)) as PeriodosResponse | null;
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar períodos");
 
+        if (abort.signal.aborted) return;
         const anoAtivo = json.ano_letivo ?? null;
         if (!anoAtivo?.id || anoAtivo.ativo === false) throw new Error("O ano seleccionado não permite fecho.");
         const periodos = Array.isArray(json.periodos) ? json.periodos : [];
@@ -174,14 +176,17 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
         }
 
       } catch (err) {
+        if (abort.signal.aborted) return;
         setErroFatal(err instanceof Error ? err.message : "Falha ao resolver calendário.");
+        setCurrentState("falha");
       } finally {
-        setAutoPrefillDone(true);
+        if (!abort.signal.aborted) setAutoPrefillDone(true);
       }
     };
 
     void carregar();
-  }, [autoPrefillDone, escolaId, anoLetivoId, periodoLetivoId, acao]);
+    return () => abort.abort();
+  }, [autoPrefillDone, escolaParam, prefillDone, annualOnly]);
 
   useEffect(() => {
     if (autoSanidadeDone || !autoPrefillDone || erroFatal) return;
@@ -488,7 +493,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
         <div className="mb-6 p-4 bg-red-50 text-red-700 rounded-xl border border-red-100 flex items-center gap-3 font-medium text-sm">
           <AlertTriangle className="w-5 h-5" />
           {erroFatal}
-          <button onClick={() => setCurrentState("pronto")} className="ml-auto text-red-900 underline">
+          <button onClick={() => { setErroFatal(null); setCurrentState("pronto"); setAutoPrefillDone(false); setAutoSanidadeDone(false); }} className="ml-auto text-red-900 underline">
             Tentar novamente
           </button>
         </div>
