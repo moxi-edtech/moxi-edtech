@@ -439,13 +439,30 @@ test('existing teacher API enters the academic projection before any identity qu
   const c=client('diretor_pedagogico',['classes.read','teachers.read','teachers.assign']);
   const nativeRpc=c.rpc;
   c.rpc=async(name,args)=>name==='klasse_pedagogical_backend_contract_v1'?{data:readyContract(),error:null}:
-    name==='klasse_pedagogical_teachers_page_v1'?{data:{items:[academicTeacher],page:{limit:20,offset:0,hasMore:false}},error:null}:nativeRpc(name,args);
+    name==='klasse_pedagogical_teacher_directory_v1'?{data:{items:[{...academicTeacher,has_logged_in:true,atribuicoes:[],carga_horaria_real:4}],page:{limit:20,offset:0,hasMore:false}},error:null}:nativeRpc(name,args);
   const route=api(c,'app/api/secretaria/professores/route.ts',{
     '@/lib/authz':{requireRoleInSchool:async()=>{throw Error('legacy path')}},
   });
   const response=await route.GET(new Request('https://example.invalid/api/secretaria/professores'));
   assert.equal(response.status,200);assert.equal(response.body.items[0].nome,'Docente');
+  assert.equal(response.body.items[0].has_logged_in,true);
+  assert.equal(response.body.items[0].carga_horaria_real,4);
   assert.doesNotMatch(JSON.stringify(response.body),/numero_bi|last_login|email|telefone|contratual/);
+  for (const code of ['PGRST202','42501']) {
+    let oldCalls=0;
+    c.rpc=async(name,args)=>{
+      if(name==='klasse_pedagogical_backend_contract_v1') return {data:readyContract(),error:null};
+      if(name==='klasse_pedagogical_teacher_directory_v1') return {data:null,error:{code}};
+      if(name==='klasse_pedagogical_teachers_page_v1') {
+        oldCalls++;
+        return {data:{items:[academicTeacher],page:{limit:20,offset:0,hasMore:false}},error:null};
+      }
+      return nativeRpc(name,args);
+    };
+    const result=await route.GET(new Request('https://example.invalid/api/secretaria/professores'));
+    assert.equal(result.status,code==='PGRST202'?200:503);
+    assert.equal(oldCalls,code==='PGRST202'?1:0);
+  }
   c.rpc=async(name,args)=>name==='klasse_pedagogical_backend_contract_v1'?{data:null,error:{code:'PGRST202'}}:nativeRpc(name,args);
   assert.equal((await route.GET(new Request('https://example.invalid/api/secretaria/professores'))).status,503);
 }));
