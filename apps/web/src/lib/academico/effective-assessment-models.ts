@@ -6,11 +6,12 @@ export type EffectiveOffer = {
   id: string; turmaId: string; turma: string; cursoId: string; curso: string;
   classeId: string; classe: string; disciplina: string; published: boolean;
   snapshot: unknown; periodos: number[] | null; escalas: number[];
+  instrumentos?: string[];
 };
 export type EffectiveGroup = {
   key: string; curso: string; classe: string; tipo: string;
   estado: "em_utilizacao" | "regra_anterior" | "por_configurar";
-  periods: EffectivePeriod[]; escalas: number[];
+  periods: EffectivePeriod[]; escalas: number[]; instrumentos: string[];
   turmas: { id: string; nome: string }[]; ofertas: number;
   disciplinas: string[];
 };
@@ -53,8 +54,9 @@ export function groupEffectiveOffers(offers: EffectiveOffer[]): EffectiveGroup[]
     seen.add(offer.id);
     const model = describeEffectiveOffer(offer);
     const escalas = [...new Set(offer.escalas.filter(n => Number.isFinite(n) && n > 0))].sort((a,b)=>a-b);
-    const key = JSON.stringify([offer.cursoId,offer.classeId,model,escalas]);
-    const group = groups.get(key) ?? { key, curso:offer.curso, classe:offer.classe,...model,escalas,turmas:[],ofertas:0,disciplinas:[] };
+    const instrumentos = [...new Set(offer.instrumentos ?? [])].sort();
+    const key = JSON.stringify([offer.cursoId,offer.classeId,model,escalas,instrumentos]);
+    const group = groups.get(key) ?? { key, curso:offer.curso, classe:offer.classe,...model,escalas,instrumentos,turmas:[],ofertas:0,disciplinas:[] };
     group.ofertas++;
     if (!group.turmas.some(t=>t.id===offer.turmaId)) group.turmas.push({id:offer.turmaId,nome:offer.turma});
     if (!group.disciplinas.includes(offer.disciplina)) group.disciplinas.push(offer.disciplina);
