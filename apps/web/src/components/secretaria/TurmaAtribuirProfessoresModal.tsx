@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -15,7 +15,8 @@ interface TurmaAtribuirProfessoresModalProps {
   permissions?: {assign:boolean;replace:boolean;remove:boolean;regime:boolean};
   escolaId: string;
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
+  onBusyChange?: (busy: boolean) => void;
   onUpdated?: () => void;
 }
 
@@ -61,7 +62,7 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
 }
 
 export default function TurmaAtribuirProfessoresModal({
-  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
+  turma, escolaId, isOpen, onClose, onUpdated, onBusyChange, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
 }: TurmaAtribuirProfessoresModalProps) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
@@ -99,6 +100,10 @@ export default function TurmaAtribuirProfessoresModal({
   const classTargets = classScope === "all" ? published : published.filter((d) => classSelected.includes(d.curso_matriz_id));
   const classConflicts = classTargets.filter((d) => d.professor?.id && d.professor.id !== classTeacher?.professor_id).length;
   const classBusy = savingId === "class";
+  const titleId = useId();
+  const busy = Boolean(savingId) || bulkSaving;
+  useEffect(() => { onBusyChange?.(busy); }, [onBusyChange, busy]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   const refreshDisciplinas = useCallback(async () => {
     const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}&view=atribuicoes`, { cache: "no-store" }).catch(() => {
@@ -400,22 +405,22 @@ export default function TurmaAtribuirProfessoresModal({
   return (<>
     <OperationConfirmDialog open={Boolean(removal)} error={removeError} message="Remover apenas o vínculo docente? A disciplina e os registos académicos são preservados." loading={savingId==="remove"} confirmLabel="Remover vínculo" confirmLoadingLabel="A remover…" onConfirm={()=>void handleRemove()} onCancel={()=>{if(!removeLock.current)setRemoval(null);}}/>
     <div className={embedded?"min-w-0":"fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4"}>
-      <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby="turma-assign-title"
+      <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby={titleId}
         className={embedded?"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card":"flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl"}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-muted px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{turma.turno ? formatTurnoDisplay(turma.turno) : "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>
-            <h2 id="turma-assign-title" className="mt-1 text-base font-bold text-klasse-green">
+            <h2 id={titleId} className="mt-1 text-base font-bold text-klasse-green">
               Atribuir professores · {turma.nome || turma.turma_codigo}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
               {turma.curso_nome || "Curso por confirmar"}{turma.classe_nome ? ` · ${turma.classe_nome}` : ""}
             </p>
           </div>
-          <button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
+          {onClose&&<button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
             className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">
             <X size={18} />
-          </button>
+          </button>}
         </header>
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-3 text-xs sm:px-6">
@@ -431,7 +436,7 @@ export default function TurmaAtribuirProfessoresModal({
             className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs outline-none focus:border-klasse-gold sm:w-44" />}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+        <div className={embedded&&!onClose?"min-w-0 space-y-3 p-4 sm:p-6":"min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6"}>
           {permissions.regime && !loading && !loadError && published.length > 0 && (
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -719,10 +724,10 @@ export default function TurmaAtribuirProfessoresModal({
 
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">Uma turma: guarda ao selecionar. Várias turmas: confirmar seleção.</p>
-          <button type="button" onClick={onClose} disabled={Boolean(savingId) || bulkSaving}
+          {onClose&&<button type="button" onClick={onClose} disabled={Boolean(savingId) || bulkSaving}
             className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50">
             Concluir
-          </button>
+          </button>}
         </footer>
       </div>
     </div>
