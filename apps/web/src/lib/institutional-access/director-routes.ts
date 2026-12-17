@@ -9,7 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor" | "diretor_peda
 // Exact aliases point only to an already-authorized academic workspace.
 // Neither the route registry nor the requested area grants capabilities.
 export const DIRECTOR_LANDING = "/direccao";
-export type DirectorArea = "lancamento-notas" | "configuracoes" | "historicos" | "finalistas" | "pos-virada" | "virada" | "declaracoes" | "exportacoes" | "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "oferta" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
+export type DirectorArea = "fluxos" | "lancamento-notas" | "configuracoes" | "historicos" | "finalistas" | "pos-virada" | "virada" | "declaracoes" | "exportacoes" | "preparar-turmas" | "visao-academica" | "ocupacao" | "dashboard" | "notas" | "provas" | "docencia" | "turmas" | "classes" | "oferta" | "professores" | "horarios" | "curriculo" | "reaberturas" | "alunos" | "calendario" | "planos" | "frequencia" | "fechos" | "fechos-cockpit" | "fechos-sanidade" | "relatorios" | "documentos" | "avaliacao" | "calendario-avaliacoes" | "configuracao-calendario" | "arquivo";
 const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/operacoes/academico/reconciliacao-historica", "historicos"],
   ["/operacoes/academico/reclassificacao-finalistas", "finalistas"],
@@ -19,6 +19,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
   ["/operacoes/exportacoes", "exportacoes"],
   ["/admin/dashboard", "dashboard"],
   ["/operacoes/configuracoes", "configuracoes"], ["/admin/configuracoes", "configuracoes"],
+  ["/operacoes/configuracoes/fluxos","fluxos"], ["/admin/configuracoes/fluxos","fluxos"],
   ["/operacoes/configuracoes/estrutura", "oferta"], ["/admin/configuracoes/estrutura", "oferta"],
   ["/operacoes/classes", "classes"],
   ["/admin/alunos", "alunos"], ["/operacoes/alunos", "alunos"],
@@ -53,6 +54,7 @@ const pedagogicalAliases: ReadonlyMap<string, DirectorArea> = new Map([
 ]);
 export const DIRECTOR_AREA_CAPABILITIES = {
   configuracoes: ["dashboard.read"],
+  fluxos: ["academic.settings.manage"],
   "historicos": ["students.read","grades.read","classes.read"],
   "finalistas": ["students.read","grades.read","classes.read"],
   "pos-virada": ["students.read","grades.read","classes.read"],
@@ -105,7 +107,7 @@ export function canAccessDirectorArea(authority: InstitutionalAuthority | null, 
   const selected = area === undefined ? "dashboard" : area;
   if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(DIRECTOR_AREA_CAPABILITIES, selected)) return false;
   if (selected === "configuracoes") return authority.capabilities.includes("dashboard.read") &&
-    (["oferta","curriculo","avaliacao","configuracao-calendario"] as const).some(area=>canAccessDirectorArea(authority,area));
+    (["oferta","curriculo","avaliacao","configuracao-calendario","fluxos"] as const).some(area=>canAccessDirectorArea(authority,area));
   return DIRECTOR_AREA_CAPABILITIES[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
 }
 
@@ -120,9 +122,9 @@ export function directorNavigation(authority: InstitutionalAuthority | null, sch
 export function pedagogicalSettingsLinks(authority: InstitutionalAuthority, schoolId: string, userId: string,
   curriculumEnabled: boolean, availableAreas: ReadonlySet<DirectorArea> = new Set()): Record<string,string> {
   if (authority.schoolId!==schoolId || authority.userId!==userId || !canAccessDirectorArea(authority,"configuracoes")) return {};
-  const modules = [["estrutura","oferta"],["calendario","configuracao-calendario"],["avaliacao","avaliacao"],["turmas","curriculo"]] as const;
+  const modules = [["estrutura","oferta"],["calendario","configuracao-calendario"],["avaliacao","avaliacao"],["turmas","curriculo"],["fluxos","fluxos"]] as const;
   return Object.fromEntries(modules.filter(([,area])=>canAccessDirectorArea(authority,area) &&
-    (area==="curriculo"?curriculumEnabled:area==="oferta"||area==="configuracao-calendario"?availableAreas.has(area):true))
+    (area==="curriculo"?curriculumEnabled:area==="oferta"||area==="configuracao-calendario"||area==="fluxos"?availableAreas.has(area):true))
     .map(([id,area])=>[id,pedagogicalActiveHref(schoolId,area)]));
 }
 
@@ -146,8 +148,8 @@ export function pedagogicalNavigation(
     if(area==="configuracoes"&&!settingsReady)return null;
     if (area && ["historicos","finalistas","pos-virada","virada","declaracoes","exportacoes"].includes(area) && !availableAreas.has(area)) return null;
     if (!area || !canAccessDirectorArea(authority, area) || (area === "curriculo" && !curriculumEnabled) ||
-      ((area === "configuracao-calendario" || area === "arquivo" || area === "oferta") && !availableAreas.has(area))) return null;
-    return href.replace("[escolaId]", schoolId);
+      ((area === "configuracao-calendario" || area === "arquivo" || area === "oferta" || area === "fluxos") && !availableAreas.has(area))) return null;
+    return area === "fluxos" || area === "configuracao-calendario" || area === "fechos" || area === "fechos-cockpit" || area === "fechos-sanidade" ? pedagogicalActiveHref(schoolId, area) : href.replace("[escolaId]", schoolId);
   };
   const result = [...home];
   for (const item of sidebarConfig.operacoes ?? []) {
@@ -176,6 +178,7 @@ export function pedagogicalNavigation(
 export function pedagogicalActiveHref(schoolId: string, area: unknown): string {
   const base = "/escola/" + schoolId;
   switch (area) {
+    case "fluxos": return base+"/operacoes/configuracoes/fluxos";
     case "configuracoes": return base+"/operacoes/configuracoes";
     case "historicos": return base+"/operacoes/academico/reconciliacao-historica";
     case "finalistas": return base+"/operacoes/academico/reclassificacao-finalistas";
