@@ -29,6 +29,8 @@ export type PedagogicalParitySurface = {
   rota: string;
   /** Área em director-routes; null quando ainda não há alias. */
   area: DirectorArea | null;
+  /** Áreas irmãs cobertas pela mesma superfície agrupada. */
+  areasExtra?: readonly DirectorArea[];
   escrita: "sim" | "parcial" | "não";
   estado: ParityState;
   gap: GapClass | null;
@@ -39,7 +41,8 @@ const s = (
   id: string, superficie: string, menu: boolean, rota: string,
   area: DirectorArea | null, escrita: PedagogicalParitySurface["escrita"],
   estado: ParityState, gap: GapClass | null, nota: string,
-): PedagogicalParitySurface => ({ id, superficie, menu, rota, area, escrita, estado, gap, nota });
+  areasExtra?: readonly DirectorArea[],
+): PedagogicalParitySurface => ({ id, superficie, menu, rota, area, areasExtra, escrita, estado, gap, nota });
 
 export const PEDAGOGICAL_PARITY: ReadonlyArray<PedagogicalParitySurface> = [
   s("dashboard", "Dashboard direcção", true, "/operacoes/dashboard", "dashboard", "não", "P", null, "DirectorAcademicDashboard partilhado pelos dois directores."),
@@ -69,10 +72,10 @@ export const PEDAGOGICAL_PARITY: ReadonlyArray<PedagogicalParitySurface> = [
   s("provas-autoria", "Provas: autoria, distribuição e impressão", false, "/operacoes/provas", "provas", "não", "L", "b", "Capabilities existem no contrato; guard de backend devolve author/distribute false."),
   s("planos", "Planos de aula (revisão)", true, "/operacoes/academico/planos-aula", "planos", "sim", "P", null, ""),
   s("frequencia", "Frequência/assiduidade e fecho de período", true, "/operacoes/academico/frequencia", "frequencia", "sim", "P", null, "Fecho de período partilhado."),
-  s("fechos", "Fechamento trimestral, cockpit e sanidade", true, "/operacoes/academico/fechamento-academico", "fechos", "sim", "P", "c", "Workspaces partilhados; homologação dos ciclos pendente."),
+  s("fechos", "Fechamento trimestral, cockpit e sanidade", true, "/operacoes/academico/fechamento-academico", "fechos", "sim", "P", "c", "Workspaces partilhados; homologação dos ciclos pendente.", ["fechos-cockpit", "fechos-sanidade"]),
   s("virada", "Virada do ano / fecho anual", true, "/admin/operacoes-academicas/wizard", "virada", "sim", "P", null, "Condicionado a ano expirado."),
-  s("historicos", "Históricos, reconciliação, pós-virada e finalistas", true, "/operacoes/academico/reconciliacao-historica", "historicos", "parcial", "P", "c", "Finalistas atrás de flag de ambiente por homologar."),
-  s("documentos", "Documentos oficiais, declarações e exportações", true, "/operacoes/documentos-oficiais", "documentos", "parcial", "L", "d", "Tipos académicos; sem certificados — fronteira por decidir."),
+  s("historicos", "Históricos, reconciliação, pós-virada e finalistas", true, "/operacoes/academico/reconciliacao-historica", "historicos", "parcial", "P", "c", "Finalistas atrás de flag de ambiente por homologar.", ["finalistas", "pos-virada"]),
+  s("documentos", "Documentos oficiais, declarações e exportações", true, "/operacoes/documentos-oficiais", "documentos", "parcial", "L", "d", "Tipos académicos; sem certificados — fronteira por decidir.", ["declaracoes", "exportacoes"]),
   s("relatorios", "Relatórios académicos (mapa de aproveitamento)", true, "/operacoes/relatorios/mapa-aproveitamento", "relatorios", "não", "P", "d", "Auditoria e mensal escolar sem acesso; mensal mistura financeiro."),
   s("arquivo", "Arquivo académico", true, "/operacoes/academico/arquivo", "arquivo", "não", "P", "c", "Condicionado a sonda de backend."),
   s("configuracoes", "Configurações académicas (hub)", true, "/operacoes/configuracoes", "configuracoes", "parcial", "L", "d", "Só estrutura, calendário, avaliação e turmas/currículo; fluxos e excepções por decidir."),

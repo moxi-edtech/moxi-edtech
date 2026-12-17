@@ -50,7 +50,7 @@ test("matriz enumera as 36 superfícies com estado real, sem declarar paridade f
 });
 
 test("toda a área de director-routes está classificada na matriz", () => {
-  const classified = new Set(PEDAGOGICAL_PARITY.map((x) => x.area).filter(Boolean));
+  const classified = new Set(PEDAGOGICAL_PARITY.flatMap((x) => [x.area, ...(x.areasExtra ?? [])]).filter(Boolean));
   for (const area of Object.keys(DIRECTOR_AREA_CAPABILITIES)) {
     assert.ok(classified.has(area as never), `área sem classificação: ${area}`);
   }
