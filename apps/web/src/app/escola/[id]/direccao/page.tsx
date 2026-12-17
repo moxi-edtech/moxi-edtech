@@ -58,7 +58,7 @@ import SettingsHub from "@/components/escola/settings/SettingsHub";
 
 export const dynamic = "force-dynamic";
 
-export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; classe?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; turma_q?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
+export default async function DirectorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<GradeOverviewSearch & OfficialPautaSearch & { area?: string | string[]; classe?: string | string[]; periodo?: string; tipo?: string; turma?: string | string[]; q?: string | string[]; turma_page?: string | string[]; curriculo_year?: string | string[]; curriculo_page?: string | string[]; aluno?: string | string[]; order_by?: string | string[]; classe_id?: string | string[]; turno?: string | string[]; status_matricula?: string | string[]; status?: string | string[]; ano_letivo_id?: string | string[] }> }) {
   // Portal preview is independent from staff creation; both remain closed
   // until the effective academic policies are homologated.
   if (process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") notFound();
@@ -175,16 +175,30 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const rosterPaged=showClasses||showTimetables;
   const rosterSize=rosterPaged?20:200;
   const requestedClass=typeof query.turma==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.turma);
-  const assignmentClasses=assignmentYear?.data ? await (()=>{
-    let rows=db.from("turmas").select("id,nome,sala,capacidade_maxima,updated_at,turno,turma_codigo,curso_id,classe_id").eq("escola_id",escolaId).eq("session_id",assignmentYear.data.id).eq("ano_letivo_id",assignmentYear.data.id).eq("status_validacao",classStatus).eq("status_fecho","ABERTO").order("nome").order("id");
-    if(typeof query.turma==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.turma))rows=rows.eq("id",query.turma);
-    else if(!showTeachers&&typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
-    else if(showTeachers&&typeof query.turma_q==="string"&&query.turma_q.trim())rows=rows.ilike("nome",gradeNamePattern(query.turma_q.trim().slice(0,80)));
+  const activeAssignmentYearId=assignmentYear?.data?.id;
+  const assignmentClasses=activeAssignmentYearId ? await (async()=>{
+    const scopedClasses=()=>db.from("turmas").select("id,nome,sala,capacidade_maxima,updated_at,turno,turma_codigo,curso_id,classe_id").eq("escola_id",escolaId).eq("session_id",activeAssignmentYearId).eq("ano_letivo_id",activeAssignmentYearId).eq("status_validacao",classStatus).eq("status_fecho","ABERTO").order("nome").order("id");
+    // The Atribuir dropdown remains the only turma selector. Read every
+    // session-scoped page so removing search cannot hide classes after row 200.
+    if(showTeachers){
+      const first=await scopedClasses().range(0,rosterSize-1);
+      if(first.error||first.data.length<rosterSize)return first;
+      const classes=[...first.data];
+      for(let offset=rosterSize;;offset+=rosterSize){
+        const next=await scopedClasses().range(offset,offset+rosterSize-1);
+        if(next.error)return next;
+        classes.push(...next.data);
+        if(next.data.length<rosterSize)return {...first,data:classes};
+      }
+    }
+    let rows=scopedClasses();
+    if(typeof query.turma==="string"&&requestedClass)rows=rows.eq("id",query.turma);
+    else if(typeof query.q==="string"&&query.q.trim())rows=rows.ilike("nome",gradeNamePattern(query.q.trim().slice(0,80)));
     const offset=rosterPaged&&!requestedClass?(rosterPage-1)*rosterSize:0;
     return rows.range(offset,offset+rosterSize);
   })():null;
-  const selectedClass=typeof query.turma==="string"&&assignmentClasses?.data?.some(t=>t.id===query.turma)?query.turma:null;
-  const rosterRows=(assignmentClasses?.data??[]).slice(0,rosterSize);
+  const selectedClass=requestedClass&&typeof query.turma==="string"&&assignmentClasses?.data?.some(t=>t.id===query.turma)?query.turma:null;
+  const rosterRows=showTeachers?(assignmentClasses?.data??[]):(assignmentClasses?.data??[]).slice(0,rosterSize);
   const rosterNames=rosterRows.length&&rosterPaged?await Promise.all([
     db.from("classes").select("id,nome").eq("escola_id",escolaId).in("id",[...new Set(rosterRows.flatMap(t=>t.classe_id?[t.classe_id]:[]))]),
     db.from("cursos").select("id,nome").eq("escola_id",escolaId).in("id",[...new Set(rosterRows.flatMap(t=>t.curso_id?[t.curso_id]:[]))]),
@@ -254,7 +268,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
   const settingsLinks=exactPedagogical&&query.area==="configuracoes"?pedagogicalSettingsLinks(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):{};
   if(query.area==="configuracoes"&&!Object.keys(settingsLinks).length)notFound();
-  const assignmentWorkspace=showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={rosterRows.map(t=>({id:t.id,nome:t.nome??"Turma",sala:t.sala??null,capacity:t.capacidade_maxima??null,updatedAt:t.updated_at??null,courseId:t.curso_id,gradeId:t.classe_id,turno:t.turno,turma_codigo:t.turma_codigo,classe:rosterNames?.[0].data?.find(c=>c.id===t.classe_id)??null,curso:rosterNames?.[1].data?.find(c=>c.id===t.curso_id)??null,horario_status:showTimetables?rosterStatus(t.id):undefined}))} classStatus={classStatus} rosterPage={rosterPage} rosterHasMore={(assignmentClasses.data?.length??0)>rosterSize&&rosterPage<500} selected={selectedClass??""} teacherQuery={typeof query.q==="string"?query.q:""} teacherPage={typeof query.page==="string"?query.page:""} classQuery={showTeachers?(typeof query.turma_q==="string"?query.turma_q:""):(typeof query.q==="string"?query.q:"")} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showAttendance?"frequencia":showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canReadTimetables={canReadTimetables} canManageCurriculum={canManage} canCloseAttendance={authority.capabilities.includes("academic.close")} assignmentPermissions={{assign:authority.capabilities.includes("teachers.assign"),replace:authority.capabilities.includes("teachers.replace"),remove:authority.capabilities.includes("teachers.remove"),regime:authority.capabilities.includes("teachers.regime.manage")}} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={!rosterPaged&&(assignmentClasses.data?.length??0)>rosterSize} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata,canCreate:canManage}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : null;
+  const assignmentWorkspace=showAssignments ? (assignmentYear?.data && !assignmentYear.error && assignmentClasses && !assignmentClasses.error && typeof assignmentYear.data.ano==="number" ? <DirectorTeacherAssignmentWorkspace schoolId={escolaId} yearId={assignmentYear.data.id} year={assignmentYear.data.ano} classes={rosterRows.map(t=>({id:t.id,nome:t.nome??"Turma",sala:t.sala??null,capacity:t.capacidade_maxima??null,updatedAt:t.updated_at??null,courseId:t.curso_id,gradeId:t.classe_id,turno:t.turno,turma_codigo:t.turma_codigo,classe:rosterNames?.[0].data?.find(c=>c.id===t.classe_id)??null,curso:rosterNames?.[1].data?.find(c=>c.id===t.curso_id)??null,horario_status:showTimetables?rosterStatus(t.id):undefined}))} classStatus={classStatus} rosterPage={rosterPage} rosterHasMore={(assignmentClasses.data?.length??0)>rosterSize&&rosterPage<500} selected={selectedClass??""} teacherQuery={typeof query.q==="string"?query.q:""} teacherPage={typeof query.page==="string"?query.page:""} classQuery={!showTeachers&&typeof query.q==="string"?query.q:""} timetable={canReadTimetables&&selectedClass?{state:published.length>1?null:timetableState,lessonCount}:undefined} area={showAttendance?"frequencia":showTimetables?"horarios":showClasses?"turmas":showTeachers?"professores":"docencia"} canReadTimetables={canReadTimetables} canManageCurriculum={canManage} canCloseAttendance={authority.capabilities.includes("academic.close")} assignmentPermissions={{assign:authority.capabilities.includes("teachers.assign"),replace:authority.capabilities.includes("teachers.replace"),remove:authority.capabilities.includes("teachers.remove"),regime:authority.capabilities.includes("teachers.regime.manage")}} canEditTimetable={canReadTimetables&&authority.capabilities.includes("schedules.manage")} truncated={!showTeachers&&!rosterPaged&&(assignmentClasses.data?.length??0)>rosterSize} classManagement={canManageClasses?{choices:classChoices,polos:classPolos,selected:classMetadata,canCreate:canManage}:undefined}/> : <p role="alert" className="text-sm text-muted-foreground">Ano lectivo ou turmas indisponíveis.</p>) : null;
   return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{items:orderedItems,activeHref,title,schoolId:escolaId,userId:authority.userId,schoolName:school.error?null:school.data?.nome??null,approvals:exactPedagogical&&(canReopen||canReview||authority.capabilities.includes("lessons.review")),approvalKinds:[...(canReopen?["reabertura" as const]:[]),...(canReview?["provas" as const]:[]),...(authority.capabilities.includes("lessons.review")?["planos" as const]:[])],academicSearch}}>
     <div className={PORTAL_PAGE_INSET}>
         {reviewArea && years?.previous ? <TransitionReview db={db} school={escolaId} previous={years.previous} current={years.current.id} area={reviewArea} page={query.page} finalists={availableAreas.has("finalistas")}/>
