@@ -35,6 +35,11 @@ export async function saveTimetableRevision(scope:TimetableScope,revision:string
 }
 export const timetableSource=(snapshot:TimetableRevision)=>snapshot.source_id===undefined?(snapshot.draft_id??snapshot.official_id):snapshot.source_id;
 
+/** Quick assignment belongs to the published grid, never to an unpublished edit. */
+export function canAssignInPublishedTimetable(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !dirty&&!!snapshot?.official_id&&timetableSource(snapshot)===snapshot.official_id;
+}
+
 /**
  * Read one exact version's lessons through the existing quadro reader.
  * Used to compare the editing grid with the published version before
