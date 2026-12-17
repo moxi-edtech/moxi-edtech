@@ -73,6 +73,17 @@ def fixture_copy(name, directory):
     return dest
 
 
+def inline_psql_includes(source):
+    """Resolve prepared fixture includes before piping into the DB container."""
+    content = []
+    for line in source.read_text().splitlines():
+        if line.startswith(r"\i '") and line.endswith("'"):
+            content.append(inline_psql_includes(Path(line[4:-1])))
+        else:
+            content.append(line)
+    return "\n".join(content) + "\n"
+
+
 class Harness:
     def __init__(self):
         assert os.environ.get("RAA_SYNTHETIC_LOCAL_FIXTURE") == "1"
@@ -96,13 +107,30 @@ class Harness:
     def load(self, contract):
         source = {"stage": "raa_professional_model_execution_v1.sql",
                   "pap-project": "raa_professional_assessment_v1.sql"}[contract]
-        with tempfile.TemporaryDirectory(prefix="raa-professional-fixture-") as d:
-            subprocess.run(self.psql + ["-f", str(fixture_copy(source, Path(d)))], check=True)
         # Reduced fixture tenant selector: only signed app_metadata sets tenant;
         # roles remain exact school memberships read from the DB on every call.
-        self.sql("""CREATE OR REPLACE FUNCTION public.current_tenant_escola_id() RETURNS uuid
+        tenant = """CREATE OR REPLACE FUNCTION public.current_tenant_escola_id() RETURNS uuid
                   LANGUAGE sql STABLE AS $$ SELECT nullif(auth.jwt()->'app_metadata'->>'escola_id','')::uuid $$;
-                  NOTIFY pgrst,'reload schema';""")
+                  NOTIFY pgrst,'reload schema';"""
+        with tempfile.TemporaryDirectory(prefix="raa-professional-fixture-") as d:
+            prepared = fixture_copy(source, Path(d))
+            if contract == "pap-project":
+                # Existing hosted-test pattern: local postgres is not the owner
+                # of storage.objects. Only fixture installation uses the local
+                # maintenance owner; application requests never use this role.
+                container = "supabase_db_raa-professional-http"
+                assert Path.cwd().name == "raa-professional-http"
+                name = subprocess.check_output(
+                    ["docker", "inspect", "--format", "{{.Name}}", container], text=True
+                ).strip()
+                assert name == "/" + container
+                subprocess.run(["docker", "exec", "-i", container, "sh", "-ec",
+                                'export PGPASSWORD="${POSTGRES_PASSWORD:?disposable password missing}"; '
+                                'exec psql -w -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1'],
+                               input=inline_psql_includes(prepared) + tenant, text=True, check=True)
+            else:
+                subprocess.run(self.psql + ["-f", str(prepared)], check=True)
+                self.sql(tenant)
 
     def http(self, path, token, body=None, *, method="POST", key=None):
         req = request.Request(self.base + path, data=None if body is None else json.dumps(body).encode(),
