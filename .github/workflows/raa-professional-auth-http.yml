@@ -1,0 +1,48 @@
+name: RAA professional signed HTTP
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/raa-professional-auth-http.yml'
+      - 'supabase/migration_candidates/raa_professional*.sql'
+      - 'supabase/migration_candidates/raa_technical*.sql'
+      - 'supabase/migration_candidates/raa_documentary*.sql'
+      - 'supabase/ops/tests/raa_professional*.py'
+      - 'supabase/ops/tests/raa_professional*.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  signed-http:
+    name: Real GoTrue JWT / ${{ matrix.contract }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        contract: [stage, pap-project]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start a disposable Supabase project
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/raa-professional-http"
+          cd "$RUNNER_TEMP/raa-professional-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start --exclude edge-runtime
+      - name: Run synthetic signed HTTP cases
+        working-directory: ${{ runner.temp }}/raa-professional-http
+        env:
+          RAA_SYNTHETIC_LOCAL_FIXTURE: '1'
+        run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/raa_professional_http.py" "${{ matrix.contract }}"
+      - name: Destroy local fixture
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/raa-professional-http"
+          supabase stop --no-backup
