@@ -134,7 +134,17 @@ test("pedagogical lists share visual identity without importing administrative d
  const route=src("app/escola/[id]/direccao/page.tsx");
  const teachers=src("components/institutional-access/DirectorAcademicTeacherList.tsx");
  const classes=src("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
- assert.match(route,/showTeachers&&!selectedClass&&<DirectorAcademicTeacherList/);
+ assert.match(route,/showTeachers \? <TeacherDirectoryScope[\s\S]*?<TeacherDirectoryPage/);
+ assert.match(route,/import TeacherDirectoryPage from "@\/app\/escola\/\[id\]\/\(portal\)\/professores\/page"/);
+ assert.match(route,/teacherProfileRelease=showTeachers\?await readPedagogicalTeacherProfile/);
+ const shared=src("app/escola/[id]/(portal)/professores/page.tsx");
+ assert.match(shared,/usePedagogicalDirectoryScope\(\)/);
+ assert.match(shared,/api\/secretaria\/professores\?\$\{params\}/);
+ assert.match(shared,/academicScope \? pedagogical\?\.assignment/);
+ assert.match(shared,/credentials: data.credentials_allowed === true/);
+ assert.match(shared,/onRequirePasswordChange=\{academicScope \? undefined/);
+ const api=src("app/api/secretaria/professores/route.ts");
+ assert.match(api,/membershipRole === "diretor_pedagogico"[\s\S]*?capabilities.includes\("teachers.read"\)[\s\S]*?readAcademicTeachers\(s, escolaId/);
  assert.match(teachers,/readAcademicTeachers\(db,schoolId,\{q,page,pageSize:PAGE_SIZE\}\)/);
  assert.match(teachers,/result.page.hasMore/);
  assert.doesNotMatch(teachers,/fetch\(|\.from\(|email|telefone|numero_bi|last_login/);
