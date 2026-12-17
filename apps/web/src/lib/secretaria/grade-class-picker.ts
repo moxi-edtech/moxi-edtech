@@ -7,6 +7,7 @@ export type GradeTurma = {
   id: string;
   nome: string | null;
   turno: string | null;
+  curso_nome?: string | null;
 };
 
 type GradeClassQuery = {
