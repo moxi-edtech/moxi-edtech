@@ -12,6 +12,8 @@ const proposals = read("src/app/api/escola/[id]/admin/setup/teacher-proposals/ro
 const picker = read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
 const modal = read("src/components/secretaria/TurmaAtribuirProfessoresModal.tsx");
 const professoresPage = read("src/app/escola/[id]/(portal)/professores/page.tsx");
+const horarioEditor = read("src/components/escola/horarios/HorarioEditor.tsx");
+const directorEditor = read("src/components/institutional-access/DirectorTimetableEditor.tsx");
 
 test("atribuição: uma só implementação, passagem única, sem auto-proxy", () => {
   // Both routes are thin and call the same handler directly.
@@ -68,4 +70,19 @@ test("página Professores: uma leitura de disciplinas e bulk sem bootstrap compl
   assert.match(bulk, /await loadBootstrapData\(true\)/);
   assert.doesNotMatch(bulk, /await loadBootstrapData\(\)/);
   assert.match(professoresPage, /onlyProfessores \|\| academicScope/);
+});
+
+test("quadro: selector na célula, sem botão duplicado no topo", () => {
+  for (const editor of [horarioEditor, directorEditor]) {
+    // The picker is anchored to the cell that requested it.
+    assert.match(editor, /teacherPicker=\{teacherResolution\?\.slotKey\?\{slotKey:teacherResolution\.slotKey,content:teacherPicker\}:null\}/);
+    assert.match(editor, /onRequestProfessor=.*requestTeacherAssignment\(aula\.id,slotKey\)/);
+    // No top entry point opens the picker outside a cell.
+    assert.doesNotMatch(editor, /onTeachers=/);
+  }
+  assert.doesNotMatch(directorEditor, /Atribuir docentes pendentes/);
+  // Explicit swap when a teacher already exists; 44px picker targets.
+  assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
+  assert.match(picker, /Actual: /);
+  assert.match(picker, /min-h-11 w-full/);
 });

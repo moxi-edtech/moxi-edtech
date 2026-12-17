@@ -244,8 +244,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      {snapshot&&<>
        {!snapshot.slots.length&&<p role="alert" className="text-sm text-muted-foreground">A Direcção-Geral precisa de configurar os tempos deste turno. Depois, actualize o quadro.</p>}
        {!snapshot.subjects.length&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>Não existem disciplinas publicadas para o horário.</span>{onResolveCurriculum&&<button type="button" className={secondary} disabled={busy} onClick={()=>void resolveLoad("")}>Rever currículo</button>}</div>}
-       <TimetablePendingActions pending={pending} issue={issue} busy={busy||quickOpen} onTeachers={canResolveTeachers?requestTeacherAssignment:undefined} onCurriculum={onResolveCurriculum?id=>void resolveLoad(id):undefined} onRefresh={()=>void load(true)} onRegenerate={()=>void generate()} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
-       {canResolveTeachers&&snapshot.subjects.some(s=>!s.professor_id)&&<button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>requestTeacherAssignment("")}>Atribuir docentes pendentes</button>}
+       {/* Teacher assignment opens in the timetable cell itself; the pending
+           panel only points at the grid, with no duplicate top entry. */}
+       <TimetablePendingActions pending={pending} issue={issue} busy={busy||quickOpen} onCurriculum={onResolveCurriculum?id=>void resolveLoad(id):undefined} onRefresh={()=>void load(true)} onRegenerate={()=>void generate()} onReview={()=>document.getElementById("pedagogical-timetable-grid")?.scrollIntoView({block:"nearest"})}/>
         {!teacherResolution?.slotKey&&teacherPicker}
        {loadResolution&&curriculumScope&&snapshot.actor_id&&snapshot.school_id&&<TeachingLoadQuickEditor key={loadResolution} schoolId={snapshot.school_id} actorId={snapshot.actor_id} yearId={yearId} courseId={curriculumScope.courseId} classId={curriculumScope.classId} matrixId={loadResolution} onBusyChange={setLoadBusy} onClose={()=>setLoadResolution(null)} onSaved={()=>{setLoadResolution(null);void load(true);onSaved();}}/>}
        <TimetableMoreOptions>

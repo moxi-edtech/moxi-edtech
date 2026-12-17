@@ -6,7 +6,7 @@ import {Button} from "@/components/ui/Button";
 
 import {selectQuickAssignmentProposals,quickAssignmentRequest,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
 type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void;onResolveEligibility?:(matrixId:string)=>void};
-const field="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const field="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
 /** Contextual, single-subject assignment. All choices and writes use existing institutional contracts. */
 export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,canAssign,canReplace,onClose,onSaved}:Props){
