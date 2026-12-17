@@ -40,6 +40,7 @@ type FechamentoJob = {
 type AnoLetivo = {
   id: string;
   ano?: number | null;
+  ativo?: boolean;
 };
 
 type PeriodoLetivo = {
@@ -129,18 +130,17 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
 
   useEffect(() => {
     if (autoPrefillDone || !escolaParam) return;
-    if (anoLetivoId && (acao !== "fechar_trimestre" || periodoLetivoId)) {
-      setAutoPrefillDone(true);
-      return;
-    }
 
     const carregar = async () => {
       try {
-        const res = await fetch(`/api/escola/${escolaParam}/admin/periodos-letivos`, { cache: "no-store" });
+        const requestedYear = !annualOnly ? searchParams.get("ano_letivo_id") : null;
+        const periodQuery = requestedYear ? "?ano_letivo_id=" + encodeURIComponent(requestedYear) : "";
+        const res = await fetch(`/api/escola/${escolaParam}/admin/periodos-letivos${periodQuery}`, { cache: "no-store" });
         const json = (await res.json().catch(() => null)) as PeriodosResponse | null;
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar períodos");
 
         const anoAtivo = json.ano_letivo ?? null;
+        if (!anoAtivo?.id || anoAtivo.ativo === false) throw new Error("O ano seleccionado não permite fecho.");
         const periodos = Array.isArray(json.periodos) ? json.periodos : [];
 
         if (anoAtivo?.id) {
@@ -184,7 +184,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
   }, [autoPrefillDone, escolaId, anoLetivoId, periodoLetivoId, acao]);
 
   useEffect(() => {
-    if (autoSanidadeDone || !autoPrefillDone) return;
+    if (autoSanidadeDone || !autoPrefillDone || erroFatal) return;
     if (!anoLetivoId || currentState === "rodando") return;
     if (acao === "fechar_trimestre" && !periodoLetivoId) return;
     setAutoSanidadeDone(true);
@@ -197,7 +197,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
     setPendencias([]);
     setErroFatal(null);
     setValidacaoMensagem(null);
-  }, [acao, anoLetivoId, periodoLetivoId, turmaIds, currentState]);
+  }, [acao, anoLetivoId, periodoLetivoId, turmaIds]);
 
   const validarSanidade = async () => {
     setErroFatal(null);
@@ -220,6 +220,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
         acao,
         ano_letivo_id: anoLetivoId,
       });
+      if (escolaId) params.set("escola_id", escolaId);
       if (acao === "fechar_trimestre" && periodoLetivoId) params.set("periodo_letivo_id", periodoLetivoId);
       if (turmaIds) params.set("turma_ids", turmaIds);
 
@@ -251,7 +252,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
   const [starting, setStarting] = useState(false);
   const [reason, setReason] = useState("");
   const iniciarFecho = async () => {
-    if (closingLock.current || (annualOnly && !reason.trim())) return;
+    if (closingLock.current || !sanidadeOk || (annualOnly && !reason.trim())) return;
     closingLock.current = true;
     setStarting(true);
     setErroFatal(null);
@@ -292,7 +293,9 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
 
     const poll = async () => {
       try {
-        const res = await fetch(`/api/secretaria/fechamento-academico?run_id=${runId}`, { cache: "no-store" });
+        const query = new URLSearchParams({run_id:runId});
+        if (escolaId) query.set("escola_id",escolaId);
+        const res = await fetch(`/api/secretaria/fechamento-academico?${query}`, { cache: "no-store" });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atualizar execução.");
 
@@ -326,7 +329,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
     };
-  }, [currentState, runId]);
+  }, [currentState, runId, escolaId]);
 
   const titulo = acao === "fechar_ano" ? "Fecho do Ano Letivo" : "Fecho do Trimestre";
 
@@ -407,7 +410,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
         <div>
           <DashboardHeader
             title={titulo}
-            description="O sistema faz tudo automaticamente. Evite fechar esta janela durante a execução."
+            description=""
             breadcrumbs={[
               { label: "Início", href: "/" },
               { label: academicOnly?"Direcção Pedagógica":"Secretaria", href: academicOnly?buildPortalHref(escolaParam,"/admin/dashboard"):"/secretaria" },
@@ -464,7 +467,7 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
             href={buildPortalHref(escolaParam, "/operacoes/academico/fechamento-academico/cockpit")}
             className="px-4 py-2 rounded-xl bg-klasse-green hover:bg-klasse-green/90 text-white text-sm font-semibold transition flex items-center gap-1.5 shadow-sm"
           >
-            <Sliders className="w-4 h-4" /> Cockpit de Prontidão
+            <Sliders className="w-4 h-4" /> Prontidão do fecho
           </Link>
           <button
             onClick={validarSanidade}
@@ -476,16 +479,8 @@ function FechamentoAcademicoContent({schoolId,embedded=false,academicOnly=false,
             href={buildPortalHref(escolaParam, "/operacoes/academico/fechamento-academico/sanidade")}
             className="px-4 py-2 rounded-xl border border-border text-foreground text-sm font-semibold"
           >
-            Abrir sanidade detalhada
+            Ver pendências do fecho
           </Link>
-          <a
-            href="/docs/academico/runbook-fechamento-academico"
-            className="px-4 py-2 rounded-xl border border-border text-foreground text-sm font-semibold"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Ver runbook
-          </a>
         </div>
       </div>
 
