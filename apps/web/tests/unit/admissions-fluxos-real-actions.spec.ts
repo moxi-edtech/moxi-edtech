@@ -5,7 +5,7 @@ import { isFormalAdmissionYearOpen } from '../../src/lib/admissoes/reserva';
 import { toContextualPortalPath } from '../../src/lib/navigation';
 
 const read = (path: string) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8');
-const fluxos = 'app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx';
+const fluxos = 'app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace.tsx';
 const page = read(fluxos);
 const config = read('app/api/secretaria/admissoes/config/route.ts');
 
@@ -57,4 +57,11 @@ test('opening is one action with saved rules and keeps the real prerequisites', 
   assert.match(config, /!badges\.turmas_ok/);
   assert.match(config, /!badges\.precos_ok/);
   assert.match(config, /ano_letivo_formais_aberto: confirmedOpenYear/);
+});
+
+test('legacy settings route and pedagogical projection reuse exactly the same workflow',()=>{
+ assert.match(read('app/escola/[id]/(portal)/admin/configuracoes/fluxos/page.tsx'), /<AcademicFlowSettingsWorkspace/);
+ assert.match(read('app/escola/[id]/direccao/page.tsx'), /configuracoes\/fluxos\/AcademicFlowSettingsWorkspace/);
+ assert.match(page,/!academicOnly && <Link prefetch=\{false\} href=\{href\("\/secretaria\/admissoes"\)\}/);
+ assert.match(config,/contexto !== 'regras' \|\| !await canUseAcademicFlowScope/);
 });
