@@ -17,6 +17,9 @@ const retired = new Set([
   // Dead price clients: no live consumer; the canonical pricing workspace
   // below replaces them. The configuracoes/precos route stays as a redirect.
   "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient.tsx",
+  // Dead teacher-assignment form: no mount or import consumer; assignment
+  // lives in the canonical modal/picker surfaces already theme-checked.
+  "apps/web/src/components/secretaria/AtribuirProfessorForm.tsx",
 ]);
 const replacements = [
   "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx",

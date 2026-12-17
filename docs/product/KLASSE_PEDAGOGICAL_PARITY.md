@@ -15,7 +15,7 @@ Decisão do David (2026-12-17): acesso completo a todo o domínio pedagógico/ac
 | Classes lista e detalhe | sim | `/operacoes/classes` | classes | parcial | P | — | Detalhe monta o mesmo ClasseDetailClient do Director Geral, com ou sem currículo publicado; edição estrutural vive no currículo. |
 | Professores grelha e detalhe | sim | `/operacoes/professores` | professores | parcial | P | d | Mesmo workspace e dados reais (#732/#733); sem BI, contactos nem contrato — dados sensíveis por decidir. |
 | Cadastro docente, acesso, reenvio e senha | sim | `/operacoes/professores` | professores | parcial | L | c | Código da #729 merged; gate SQL por activar. |
-| Atribuições, substituição, remoção, regime e carga | sim | `/operacoes/turmas` | docencia | sim | P | — | Mesmo modal, capabilities separadas por acção. |
+| Atribuições, substituição, remoção, regime e carga | sim | `/operacoes/turmas` | docencia | sim | P | c | Mesmo modal, capabilities separadas por acção. Primeira atribuição e troca com rascunho+publicado dependem do candidato SQL pedagogical_first_assignment_timetable_sync_v1 (#752+#751), ainda não aplicado. |
 | Funcionários não docentes | não | `/operacoes/funcionarios` | — | não | S | d | Administrativo; fronteira por decidir. |
 | Acessos ao portal (alunos) | não | `/operacoes/acesso-alunos` | — | não | S | d | Sem alias; fronteira por decidir. |
 | Currículo, classes, cursos, disciplinas e publicar | sim | `/operacoes/configuracoes/turmas` | curriculo | parcial | P | b | Mesmo workspace; sem excluir classes persistidas nem commit global. |
