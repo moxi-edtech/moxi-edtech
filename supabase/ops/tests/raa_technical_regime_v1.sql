@@ -8,7 +8,7 @@ GRANT USAGE ON SCHEMA internal TO anon,authenticated,service_role;
 CREATE TABLE public.curriculum_presets(id text PRIMARY KEY,category text,class_min integer,class_max integer);
 CREATE TABLE public.curriculum_preset_calendar_contract(preset_id text PRIMARY KEY,education_subsystem text,education_level text);
 CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid,curriculum_key text,tipo text,nivel text);
-CREATE TABLE public.classes(id uuid PRIMARY KEY,numero integer,nivel text);
+CREATE TABLE public.classes(id uuid PRIMARY KEY,numero integer,nivel text,escola_id uuid);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,classe_id uuid,nivel_ensino text,classe_num integer,ano_numero integer,modulo_numero integer,nome text);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,turma_id uuid);
 INSERT INTO public.curriculum_presets VALUES
@@ -188,7 +188,7 @@ END $$;
 INSERT INTO public.cursos VALUES
  ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000010','tec_construcao_civil','geral',NULL),
  ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000010',NULL,'tecnico',NULL);
-INSERT INTO public.classes VALUES ('00000000-0000-4000-8000-000000000020',12,NULL);
+INSERT INTO public.classes VALUES ('00000000-0000-4000-8000-000000000020',12,NULL,'00000000-0000-4000-8000-000000000010');
 INSERT INTO public.turmas VALUES
  ('00000000-0000-4000-8000-000000000030','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000020','secundario',12,NULL,NULL,'12ª Classe A'),
  ('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000020','secundario',12,NULL,NULL,'12ª Classe B');

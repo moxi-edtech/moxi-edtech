@@ -198,6 +198,9 @@ CREATE OR REPLACE FUNCTION public.resolve_regime_academico(p_turma_id uuid)
 AS $function$
   SELECT
     CASE
+      WHEN (t.classe_id IS NOT NULL AND c.id IS NULL)
+        OR (t.curso_id IS NOT NULL AND curso.id IS NULL)
+      THEN NULL::jsonb
       WHEN left(lower(btrim(coalesce(curso.curriculum_key,''))),4)='tec_'
         OR lower(btrim(coalesce(curso.tipo,''))) IN ('tecnico','tecnico_ind','tecnico_saude')
       THEN public.resolve_regime_academico_atributos(
@@ -240,8 +243,8 @@ AS $function$
         )
     END
   FROM public.turmas t
-  LEFT JOIN public.classes c ON c.id = t.classe_id
-  LEFT JOIN public.cursos curso ON curso.id = t.curso_id
+  LEFT JOIN public.classes c ON c.id = t.classe_id AND c.escola_id = t.escola_id
+  LEFT JOIN public.cursos curso ON curso.id = t.curso_id AND curso.escola_id = t.escola_id
   WHERE t.id = p_turma_id;
 $function$
 ;
