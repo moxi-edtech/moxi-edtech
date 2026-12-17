@@ -7,6 +7,7 @@ import { ArrowRight, BookOpen, CalendarClock, ClipboardList } from "lucide-react
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { ACADEMIC_WORKSPACE_ROUTES as academicRoutes } from "@/lib/academico/academic-workspace-routes";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
 import { admissionLocalDay, type PublicAdmissionCutover, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
 
@@ -206,7 +207,7 @@ export default function AcademicFlowSettingsWorkspace({ schoolId, academicLinks 
             )}
             <p className="text-xs text-muted-foreground">A mudança do ano dos pedidos não altera o ano operacional nem abre as rematrículas. As pendências são resolvidas nas áreas próprias.</p>
             <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {(!academicOnly || academicLinks?.virada) && <Link prefetch={false} href={academicLinks?.virada ?? buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
+              {(!academicOnly || academicLinks?.virada) && <Link prefetch={false} href={academicLinks?.virada ?? buildPortalHref(escolaParam, academicRoutes.anual)} className={linkClass}>
                 Preparar próximo ano <ArrowRight size={16} />
               </Link>}
               {!academicOnly && <Link prefetch={false} href={href("/secretaria/rematricula/janelas")} className={linkClass}>
