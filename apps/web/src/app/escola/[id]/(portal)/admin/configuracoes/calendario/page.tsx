@@ -3,7 +3,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, Save, RefreshCw, Calendar, Lock, AlertTriangle, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { CalendarSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { format, parseISO } from "date-fns";
@@ -49,10 +49,13 @@ type Props = {
 
 export default function CalendarioConfigPage({ params, academicOnly = false }: Props & { academicOnly?: boolean }) {
   const { id: escolaIdFromParams } = use(params);
-  const { escolaId: escolaUuid, escolaSlug } = useEscolaId();
-  const escolaParam = escolaSlug || escolaIdFromParams;
+  const { escolaId: resolvedSchoolId, escolaSlug } = useEscolaId();
+  const escolaUuid = academicOnly ? escolaIdFromParams : resolvedSchoolId;
+  const escolaParam = academicOnly ? escolaIdFromParams : escolaSlug || escolaIdFromParams;
   const pathname = usePathname();
-  const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
+  const requestedYear = useSearchParams().get("ano_letivo_id");
+  const base = buildContextualPortalHref(escolaParam, academicOnly ? "/operacoes/configuracoes" : "/admin/configuracoes", pathname);
+  const agenda = buildContextualPortalHref(escolaParam, "/operacoes/calendario", pathname);
   const { toast, dismiss, success, error } = useToast();
   const confirm = useConfirm();
   const supabase = useMemo(() => createClient(), []);
@@ -92,9 +95,8 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
     setEventos([]);
     setIsModalOpen(false);
     try {
-      const { data: activeYear, error: yearError } = await supabase
-        .from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim")
-        .eq("escola_id", escolaUuid).eq("ativo", true).maybeSingle();
+      const years = supabase.from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim").eq("escola_id", escolaUuid);
+      const { data: activeYear, error: yearError } = await (requestedYear ? years.eq("id", requestedYear) : years.eq("ativo", true)).maybeSingle();
       if (yearError) throw yearError;
       if (!activeYear) throw new Error("Não existe um ano lectivo activo.");
       const [json, events] = await Promise.all([
@@ -121,7 +123,7 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
   useEffect(() => {
     if (escolaUuid) void loadData();
     return () => { requestId.current++; };
-  }, [escolaUuid, escolaParam]);
+  }, [escolaUuid, escolaParam, requestedYear]);
 
   // The academic lifecycle owns creation, official calendar application and activation.
   const handleSave = async () => {
@@ -256,8 +258,8 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
               <ArrowLeft className="h-3 w-3 transition-transform group-hover:-translate-x-1" />
               Voltar às configurações
             </Link>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Configuração de Calendário</h1>
-            <p className="text-sm text-muted-foreground">Consulta dos períodos lectivos e gestão de eventos da escola.</p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Calendário e prazos</h1>
+            <Link href={agenda + (requestedYear ? "?ano_letivo_id=" + encodeURIComponent(requestedYear) : "")} className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:underline"><Calendar className="h-4 w-4" /> Abrir agenda escolar</Link>
           </div>
 
           {activeTab === "trimestres" && <div className="flex items-center gap-3">
@@ -292,14 +294,14 @@ export default function CalendarioConfigPage({ params, academicOnly = false }: P
 
           <div className="pb-2 sm:pb-0 sm:pr-2 text-sm">
             {anoLetivo && <span className="font-semibold text-foreground">
-              Ano lectivo {anoLetivo.ano}/{anoLetivo.ano + 1} · Activo
+              Ano lectivo {anoLetivo.ano}/{anoLetivo.ano + 1} · {anoLetivo.ativo ? "Activo" : "Consulta"}
             </span>}
           </div>
         </div>
 
         <section className="rounded-xl border border-border bg-card p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Lock className="h-4 w-4" /> Calendário oficial</p>
-          <p className="mt-1 text-xs text-muted-foreground">Datas e pesos oficiais definidos pelo KLASSE. Apenas os prazos de lançamento de notas e os eventos próprios da escola podem ser geridos aqui.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Datas oficiais fixas. Prazos de notas e eventos da escola editáveis no ano activo.</p>
         </section>
 
         {conflicted && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"><p className="text-sm">O calendário foi alterado. Actualize para consultar os prazos actuais.</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>void loadData()}>Actualizar calendário</button></div>}
