@@ -8,6 +8,8 @@ VALUES(fid(108),fid(1),fid(107),fid(3),fid(2),2026,'ativo',true,2);
 -- Test-only wider class visibility proves the projection is narrowed by matrícula.
 CREATE OR REPLACE FUNCTION cc_security.allowed_aluno(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE
 AS $$SELECT $1=public.current_tenant_escola_id() AND $2=ANY(ARRAY[public.fid(7),public.fid(107)])$$;
+CREATE OR REPLACE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE
+AS $SELECT $1=public.current_tenant_escola_id() AND $2=ANY(ARRAY[public.fid(8),public.fid(108)]) AND $3=public.fid(6) AND current_setting('fixture.eligible',true)='yes'$;
 DO $test$
 DECLARE row jsonb; scope jsonb:=jsonb_build_object('year',fid(2),'turma',fid(3),'subject',fid(5),'offering',fid(6),'term',3,'offset',0);
  notes jsonb:=jsonb_build_array(jsonb_build_object('aluno_id',fid(107),'matricula_id',fid(108),'valor',14,'expected',NULL));
