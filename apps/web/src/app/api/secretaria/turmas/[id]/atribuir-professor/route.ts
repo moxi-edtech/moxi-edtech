@@ -57,12 +57,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     }
 
     const authz = await authorizeTeacherManage(supabase as any, escolaId, user.id)
-    // Only explicit proposal confirmation is delegated. The RPC independently
-    // revalidates the live DP membership, active year, polo and candidate.
-    const pedagogicalProposal = Boolean(ctx.escolaId === escolaId && body.proposal_year_id &&
+    // Both explicit manual assignment and proposal confirmation use the scoped writer.
+    // Replacement and timetable changes remain separate operations.
+    const pedagogicalAssignment = Boolean(ctx.escolaId === escolaId &&
       !body.replace_existing && body.horarios == null && body.planejamento == null &&
-      await hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign"));
-    if (!authz.allowed && !pedagogicalProposal) {
+      await hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign",user.id));
+    if (!authz.allowed && !pedagogicalAssignment) {
       emitObs('error', 403, { error_code: 'FORBIDDEN' })
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403, headers })
     }
@@ -160,7 +160,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     // Same owner is safe: the existing RPC validates year, school and offering
     // under its lock and reconciles missing compatible links.
     if (existingProfessorId && existingProfessorId !== professorId && !body.replace_existing) {
-      const { data: existingProfessor } = pedagogicalProposal ? {data:null} : await supabase
+      const { data: existingProfessor } = pedagogicalAssignment ? {data:null} : await supabase
         .from('professores')
         .select('profiles!professores_profile_id_fkey ( nome, email )')
         .eq('id', existingProfessorId)
@@ -169,7 +169,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
       const profile = Array.isArray((existingProfessor as any)?.profiles)
         ? (existingProfessor as any)?.profiles?.[0]
         : (existingProfessor as any)?.profiles
-      const assignedTo = profile?.nome || (!pedagogicalProposal ? profile?.email : null) || 'outro professor'
+      const assignedTo = profile?.nome || (!pedagogicalAssignment ? profile?.email : null) || 'outro professor'
       const message = `Esta disciplina já foi atribuída a ${assignedTo}. Utilize Trocar professor.`
       emitObs('error', 409, {
         error_code: 'DISCIPLINA_ALREADY_ASSIGNED',
@@ -207,7 +207,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
         rpc_code: rpcErr.code,
         professor_id: professorId,
       })
-      const errorMessage = /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
+      const errorMessage = msg.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')
+        ? 'Esta disciplina já está no horário. Atribua pelo quadro de horários para manter os dados sincronizados.'
+        : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'
