@@ -40,7 +40,8 @@ test("calendar settings display the requested or active year within the school a
   assert.match(calendar, /fetchPeriodosLetivos\(escolaParam, activeYear.id\)/);
   assert.doesNotMatch(calendar, /selectedAnoId|anosDisponiveis|handleAnoChange/);
   assert.match(calendar, /!hasDeadlineChanges/);
-  assert.match(calendar, /Guardar prazos de lançamento de notas/);
+  assert.match(calendar, /Guardar prazos/);
+  assert.doesNotMatch(calendar, /activeTab|Calendário oficial/);
 });
 
 test("retired year upsert cannot invoke the generic setup writer", () => {
