@@ -6,6 +6,8 @@ import { authorizePedagogicalOperation } from '@/lib/escola/disciplinas';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import type { Database } from '~types/supabase';
+import { readEffectiveAssessmentModels } from '@/lib/academico/effective-assessment-models.server';
+import { AcademicYearContextError } from '@/lib/academic-year/context';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +36,7 @@ const avaliacaoConfigSchema = z.object({
 }).passthrough();
 
 const payloadSchema = z.object({
+  scope: z.literal('operacional').optional(),
   frequencia_modelo: z.enum(['POR_AULA', 'POR_PERIODO']),
   frequencia_min_percent: z.number().int().min(0).max(100),
   modelo_avaliacao: z.string().trim().optional(),
@@ -122,7 +125,7 @@ const normalizeModeloAvaliacaoCode = (value?: string | null) => {
   return 'SIMPLIFICADO';
 };
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const start = Date.now();
   try {
     const { id: requestedEscolaId } = await params;
@@ -148,6 +151,11 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     }
     const effectiveEscolaId = access.escolaId;
 
+    const query = new URL(req.url).searchParams;
+    if (query.get('vista') === 'modelos') {
+      const data = await readEffectiveAssessmentModels(supabase, effectiveEscolaId, query.get('ano_letivo_id'));
+      return withNoStore(NextResponse.json({ ok: true, data }), start);
+    }
     const { data: config, error } = await supabase
       .from('configuracoes_escola')
       .select('frequencia_modelo, frequencia_min_percent, modelo_avaliacao, avaliacao_config')
@@ -176,7 +184,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       );
     }
 
-    const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
+    const defaultModel = query.get('vista') === 'operacional' ? null : await resolveDefaultModel(supabase, effectiveEscolaId);
     const modeloAvaliacao = (config?.modelo_avaliacao as string | null) ?? 'PADRAO_ESCOLA';
     const avaliacaoConfig = defaultModel?.schoolModel
       ? defaultModel.config ?? { componentes: [] }
@@ -199,6 +207,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     }), start);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    if (e instanceof AcademicYearContextError) return withNoStore(NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status }), start);
     console.error('Error in avaliacao-frequencia GET API:', message);
     return withNoStore(NextResponse.json({ ok: false, error: message }, { status: 500 }), start);
   }
@@ -241,6 +250,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const payload = parseResult.data;
+    if (payload.scope === 'operacional') {
+      if (payload.modelo_avaliacao !== undefined || payload.avaliacao_config !== undefined) {
+        return withNoStore(NextResponse.json({ ok: false, error: 'O pedido de frequência não aceita um modelo de avaliação.' }, { status: 400 }), start);
+      }
+      const { data, error } = await (supabase as any).rpc('klasse_save_academic_preferences_v1', {
+        p_escola_id: effectiveEscolaId,
+        p_frequencia_modelo: payload.frequencia_modelo,
+        p_frequencia_min_percent: payload.frequencia_min_percent,
+        p_modelo_avaliacao: null,
+        p_avaliacao_config: null,
+        p_modelo_id: null,
+        p_permitir_inscricao_condicional: payload.permitir_inscricao_condicional ?? null,
+        p_permitir_progressao_com_recurso: payload.permitir_progressao_com_recurso ?? null,
+      });
+      if (error || data?.ok !== true) {
+        console.error('Error saving operational preferences:', error);
+        return withNoStore(NextResponse.json({
+          ok: false, error: error?.code === '42501' ? 'Sem permissão para guardar as regras desta escola.' : 'Não foi possível guardar a frequência e progressão.',
+        }, { status: error?.code === '42501' ? 403 : 500 }), start);
+      }
+      return withNoStore(NextResponse.json({ ok: true, data }), start);
+    }
     const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
     const requestedModelRef = payload.modelo_avaliacao?.trim() ?? '';
     let selectedModelConfig: AvaliacaoConfig | null = null;
