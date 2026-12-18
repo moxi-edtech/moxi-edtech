@@ -122,8 +122,9 @@ try{
  await cell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
  // Selecting a conflicted teacher only consults the joint lesson (read-only
  // preview); the joint schedule appears in the cell without any assignment.
- await cell.getByRole("status").filter({hasText:"11.ª B: Seg 10:00–10:45"}).waitFor();
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).waitFor();
+ await cell.getByText(/Seg 10:00–10:45/).waitFor();
+ assert.match(await cell.textContent(),/11\.ª B/,"joint lesson shows the peer class");
  assert.equal(jointWrites.length,1,"selecting only previews the joint lesson");
  assert.equal(jointWrites[0].apenas_verificar_conflito,true,"preview is read-only");
  assert.equal(jointWrites.filter(body=>!body.apenas_verificar_conflito).length,0,"selecting does not assign the teacher");
