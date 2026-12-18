@@ -230,6 +230,36 @@ BEGIN
      v_pending:=v_pending||jsonb_build_object(v.turma_id::text,v_target);
    END IF;
  END LOOP;
+ -- The canonical publisher validates outgoing links on each new version.
+ -- Also fence valid incoming links from an unchanged peer. If this class
+ -- moves out from under that peer, an overlap check alone cannot detect it.
+ IF EXISTS(
+  WITH old_links AS (
+   SELECT src.id AS src_id,src.turma_id AS src_turma,peer.turma_id AS peer_turma,src.disciplina_id,
+     src.professor_id,src.sala_id,ss.dia_semana
+   FROM public.quadro_horarios src
+   JOIN public.horario_versoes sv ON (sv.id,sv.escola_id,sv.turma_id)=(src.versao_id,src.escola_id,src.turma_id) AND sv.status='publicada'
+   JOIN public.horario_slots ss ON ss.id=src.slot_id AND ss.escola_id=src.escola_id
+   JOIN public.quadro_horarios peer ON peer.escola_id=src.escola_id AND peer.turma_id=src.aula_conjunta_turma_id
+    AND peer.disciplina_id=src.disciplina_id AND peer.professor_id=src.professor_id AND peer.sala_id IS NOT DISTINCT FROM src.sala_id
+   JOIN public.horario_versoes pv ON (pv.id,pv.escola_id,pv.turma_id)=(peer.versao_id,peer.escola_id,peer.turma_id) AND pv.status='publicada'
+   JOIN public.horario_slots ps ON ps.id=peer.slot_id AND ps.escola_id=peer.escola_id AND (ps.dia_semana,ps.inicio,ps.fim)=(ss.dia_semana,ss.inicio,ss.fim)
+   WHERE src.escola_id=p_school AND NOT (v_pending ? src.turma_id::text) AND v_pending ? peer.turma_id::text
+     AND peer.slot_id=ANY(v_changed)
+  )
+  SELECT 1 FROM old_links link
+  WHERE EXISTS(SELECT 1 FROM public.quadro_horarios a
+   JOIN public.horario_versoes av ON (av.id,av.escola_id,av.turma_id)=(a.versao_id,a.escola_id,a.turma_id) AND av.status='publicada'
+   JOIN public.horario_slots sa ON sa.id=a.slot_id AND sa.escola_id=a.escola_id
+   WHERE a.id=link.src_id AND a.escola_id=p_school AND a.turma_id=link.src_turma AND a.aula_conjunta_turma_id=link.peer_turma
+     AND a.disciplina_id=link.disciplina_id AND a.professor_id=link.professor_id AND a.sala_id IS NOT DISTINCT FROM link.sala_id
+     AND sa.dia_semana=link.dia_semana
+     AND NOT EXISTS(SELECT 1 FROM public.quadro_horarios b
+       JOIN public.horario_slots sb ON sb.id=b.slot_id AND sb.escola_id=b.escola_id
+       WHERE b.escola_id=p_school AND b.turma_id=link.peer_turma AND b.versao_id=(v_pending->>link.peer_turma::text)::uuid
+         AND b.disciplina_id=a.disciplina_id AND b.professor_id=a.professor_id AND b.sala_id IS NOT DISTINCT FROM a.sala_id
+         AND (sb.dia_semana,sb.inicio,sb.fim)=(sa.dia_semana,sa.inicio,sa.fim)))
+ ) THEN RAISE EXCEPTION 'HORARIO_REVISION_CONFLICT' USING ERRCODE='23514'; END IF;
  -- A prospective cohort must be checked against itself, not against old
  -- times from another class in the same transaction. All changes roll back
  -- if any canonical publication rejects the proposed result.
