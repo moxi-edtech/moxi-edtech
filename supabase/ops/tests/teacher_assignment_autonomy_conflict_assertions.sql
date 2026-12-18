@@ -10,14 +10,14 @@ INSERT INTO klasse_presence_private.school_staff_suspensions VALUES('a7000000-00
 -- A legitimate published time outside the DP's polo must still be detected.
 SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000022',true),set_config('fixture.role','admin_escola',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000022',true);
 SET LOCAL ROLE authenticated;
-DO $
+DO $$
 DECLARE s uuid:='a7000000-0000-4000-8000-000000000001'; t uuid:='a7000000-0000-4000-8000-000000000005'; v uuid; p uuid:='a7000000-0000-4000-8000-000000000103';
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,t,'a7000000-0000-4000-8000-000000000014',p,NULL,NULL);
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  v:=public.ensure_horario_versao(s,t,NULL,'draft');
  PERFORM public.upsert_quadro_horarios_versao_atomic(s,t,v,jsonb_build_array(jsonb_build_object('disciplina_id','a7000000-0000-4000-8000-000000000013','slot_id','a7000000-0000-4000-8000-000000000030','professor_id',p)),true);
-END $;
+END $$;
 RESET ROLE;
 SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('fixture.role','diretor_pedagogico',true);
 SELECT set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
