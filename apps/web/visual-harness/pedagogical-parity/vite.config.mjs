@@ -12,6 +12,7 @@ export default {
  root:dir,publicDir:path.resolve(dir,"../../public"),
  server:{fs:{allow:[path.resolve(dir,"../../../..")]}},
  resolve:{dedupe:["react","react-dom"],alias:[
+ {find:"@/lib/supabaseClient",replacement:path.resolve(dir,"timetable-auth.ts")},
  {find:"@/features/turmas/actions",replacement:path.resolve(dir,"turma-server-action.ts")},
  {find:"@/hooks/useEscolaId",replacement:path.resolve(dir,"school.ts")},
  {find:"next/navigation",replacement:path.resolve(dir,"navigation.ts")},

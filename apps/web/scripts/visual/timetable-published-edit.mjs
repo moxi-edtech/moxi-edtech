@@ -214,17 +214,18 @@ try{
  daySlots=[["first",1,"08:00","08:45",false],["break",2,"08:45","09:00",true],["second",3,"09:00","09:45",false]].map(([id,ordem,inicio,fim,is_intervalo])=>({id,ordem,inicio,fim,is_intervalo,turno_id:"matinal",dia_semana:1}));
  const directWrites=[];
  let rejectNext=false;
- await context.route("**/api/escolas/school-fixture/horarios/slots",async route=>{
+ const direct=await context.newPage();
+ const protectedTimes="Há tempos usados num horário oficial ou arquivado. Nenhum tempo foi alterado.";
+ await direct.route("**/api/escolas/school-fixture/horarios/slots",async route=>{
    if(route.request().method()==="GET")return route.fulfill({json:{ok:true,items:daySlots}});
    const {board_edit,previous_slots}=route.request().postDataJSON();
    directWrites.push(board_edit);
    assert.equal(previous_slots.length,3);
-   if(rejectNext)return route.fulfill({status:409,json:{ok:false,error:"Tempo de horário oficial protegido."}});
+   if(rejectNext)return route.fulfill({status:409,json:{ok:false,error:protectedTimes}});
    assert.deepEqual(board_edit,{kind:"start",id:"first",start:"08:10"});
    daySlots=daySlots.map((row,i)=>({...row,inicio:["08:10","08:55","09:10"][i],fim:["08:55","09:10","09:55"][i]}));
    return route.fulfill({json:{ok:true,items:daySlots}});
  });
- const direct=await context.newPage();
  await direct.goto(url+"?direct=1");
  await direct.getByRole("button",{name:"Por dia"}).click();
  await direct.getByRole("button",{name:"Início de Segunda"}).click();
@@ -245,8 +246,16 @@ try{
  assert.equal(await direct.getByLabel("Nova posição do intervalo de Segunda").inputValue(),"second");
  assert.equal(directWrites.length,1,"drag previews and never writes");
  rejectNext=true;
- await direct.getByRole("button",{name:"Mover",exact:true}).click();
- await direct.getByText("Tempo de horário oficial protegido.").waitFor();
+ // Dnd Kit removes its click-capture listener 50 ms after the pointer drop.
+ // Confirm with a fresh pointer action, not an accidental click from the drag.
+ await new Promise(resolve=>setTimeout(resolve,100));
+ const [blockedTimeMove]=await Promise.all([
+   direct.waitForResponse(response=>response.url().endsWith("/horarios/slots")&&response.request().method()==="POST"),
+   direct.getByRole("button",{name:"Mover",exact:true}).click(),
+ ]);
+ assert.equal(blockedTimeMove.status(),409);
+ assert.deepEqual(directWrites.at(-1),{kind:"break",id:"break",afterId:"second"});
+ await direct.getByRole("alert").filter({hasText:protectedTimes}).waitFor();
  assert.equal(directWrites.length,2);
  await direct.getByText("08:55–09:10 · Intervalo").waitFor();
  console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
