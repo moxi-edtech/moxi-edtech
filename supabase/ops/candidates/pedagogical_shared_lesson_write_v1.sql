@@ -124,8 +124,10 @@ BEGIN
  OR jsonb_typeof(p_slots) IS DISTINCT FROM 'array' THEN
    RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023';
  END IF;
+ -- Empty separation input requests server-selected destinations. Resolve only
+ -- after authorization, revision checks and acquisition of both writer locks.
  v_pairs:=jsonb_array_length(p_slots);
- IF v_pairs NOT BETWEEN 1 AND 30 OR EXISTS(
+ IF (v_pairs NOT BETWEEN 1 AND 30 AND NOT (p_action='separate' AND v_pairs=0)) OR EXISTS(
   SELECT 1 FROM jsonb_to_recordset(p_slots) x(primary_slot_id uuid,secondary_slot_id uuid,secondary_from_slot_id uuid)
   WHERE x.primary_slot_id IS NULL OR x.secondary_slot_id IS NULL OR (p_action='separate' AND x.secondary_from_slot_id IS NOT NULL)
  ) OR (SELECT count(DISTINCT primary_slot_id)=v_pairs AND count(DISTINCT secondary_slot_id)=v_pairs
@@ -166,9 +168,48 @@ BEGIN
      AND g.valid_until IS NULL FOR UPDATE;
    IF NOT FOUND OR v_group.professor_id<>v_teacher OR v_group.primary_matrix_id<>(v_primary_offer->>'curso_matriz_id')::uuid
       OR v_group.secondary_matrix_id<>(v_secondary_offer->>'curso_matriz_id')::uuid
-      OR (SELECT count(*) FROM internal.shared_lesson_group_slots WHERE group_id=p_group)<>v_pairs
+      OR (v_pairs<>0 AND (SELECT count(*) FROM internal.shared_lesson_group_slots WHERE group_id=p_group)<>v_pairs)
    THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
    v_room:=v_group.room_id;
+   IF v_pairs=0 THEN
+     -- Deterministic, conservative allocation. Never move unrelated lessons.
+     -- Reserve selected destinations by physical overlap, not only slot UUID.
+     FOR item IN SELECT gs.primary_slot_id,gs.secondary_slot_id,sl.turno_id,sl.dia_semana,sl.inicio,sl.fim
+       FROM internal.shared_lesson_group_slots gs
+       JOIN public.horario_slots sl ON sl.id=gs.secondary_slot_id AND sl.escola_id=p_school
+       WHERE gs.group_id=p_group ORDER BY sl.dia_semana,sl.inicio,gs.primary_slot_id
+     LOOP
+       SELECT candidate.* INTO v_secondary_slot
+       FROM public.horario_slots candidate
+       WHERE candidate.escola_id=p_school AND candidate.retired_at IS NULL
+         AND NOT coalesce(candidate.is_intervalo,false)
+         AND candidate.turno_id=item.turno_id AND candidate.id<>item.secondary_slot_id
+         AND candidate.fim-candidate.inicio=item.fim-item.inicio
+         AND NOT EXISTS (
+           SELECT 1 FROM public.quadro_horarios q
+           JOIN public.horario_versoes v ON (v.id,v.escola_id,v.turma_id)=(q.versao_id,q.escola_id,q.turma_id)
+           JOIN public.horario_slots occupied ON (occupied.id,occupied.escola_id)=(q.slot_id,q.escola_id)
+           WHERE q.escola_id=p_school AND v.status IN ('publicada','rascunho')
+             AND (q.turma_id=p_secondary_turma OR q.professor_id=v_teacher OR q.sala_id=v_room)
+             AND occupied.dia_semana=candidate.dia_semana
+             AND occupied.inicio<candidate.fim AND candidate.inicio<occupied.fim
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM jsonb_to_recordset(p_slots) chosen(secondary_slot_id uuid)
+           JOIN public.horario_slots occupied ON occupied.id=chosen.secondary_slot_id AND occupied.escola_id=p_school
+           WHERE occupied.dia_semana=candidate.dia_semana
+             AND occupied.inicio<candidate.fim AND candidate.inicio<occupied.fim
+         )
+       ORDER BY (candidate.dia_semana<>item.dia_semana),
+         abs(candidate.dia_semana-item.dia_semana),
+         abs(extract(epoch FROM (candidate.inicio-item.inicio))),candidate.id
+       LIMIT 1;
+       IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_NO_FREE_SLOT' USING ERRCODE='PT409'; END IF;
+       p_slots:=p_slots||jsonb_build_array(jsonb_build_object('primary_slot_id',item.primary_slot_id,'secondary_slot_id',v_secondary_slot.id));
+     END LOOP;
+     v_pairs:=jsonb_array_length(p_slots);
+     IF v_pairs NOT BETWEEN 1 AND 30 THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
+   END IF;
  ELSE
    IF EXISTS(SELECT 1 FROM internal.shared_lesson_groups g WHERE g.school_id=p_school AND g.year_id=p_year
        AND g.subject_id=p_subject AND g.valid_until IS NULL
