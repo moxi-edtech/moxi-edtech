@@ -1,6 +1,6 @@
 import {assignmentTurmaLabel,type JointAssignmentItem} from "./joint-assignment";
 
-export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string;timetableConflict?:boolean;timetableConflictDetail?:{turma:string;inicio:string;dia:number}|null};
+export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string;timetableConflict?:boolean;timetableConflictDetail?:{turma:string;inicio:string;dia:number;disciplina?:string|null}|null};
 export type QuickAssignmentProposal={matrixId:string;subject:string;weeklyPeriods:number|null;candidates:QuickAssignmentCandidate[];currentProfessorId?:string;currentProfessorName?:string|null;synchronizesOfficial?:boolean};
 type Scope={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean};
 function isProposal(value:unknown):value is QuickAssignmentProposal{
@@ -31,5 +31,11 @@ export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,p
 export function teacherConflictLabel(candidate:QuickAssignmentCandidate|undefined):string{
  const detail=candidate?.timetableConflictDetail;
  if(!detail||typeof detail.turma!=="string"||typeof detail.inicio!=="string"||!/^[0-9]{2}:[0-9]{2}/.test(detail.inicio))return "Professor ocupado noutra turma.";
+ const subject=typeof detail.disciplina==="string"?detail.disciplina.trim():"";
+ if(subject){
+  const days=["","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado","domingo"];
+  const day=days[detail.dia];
+  return `Já lecciona ${subject} à ${assignmentTurmaLabel(detail.turma)}${day?", "+day:""}, às ${detail.inicio.slice(0,5)}.`;
+ }
  return `Professor ocupado — já tem aula na turma ${assignmentTurmaLabel(detail.turma)} às ${detail.inicio.slice(0,5)}.`;
 }

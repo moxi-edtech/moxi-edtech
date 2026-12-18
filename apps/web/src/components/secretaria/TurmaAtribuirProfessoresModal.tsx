@@ -7,7 +7,7 @@ import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
 import {formatTurmaNomeHumano} from "@/utils/formatters";
-import {selectQuickAssignmentProposals} from "@/lib/professores/quick-assignment";
+import {selectQuickAssignmentProposals,teacherConflictLabel,type QuickAssignmentCandidate} from "@/lib/professores/quick-assignment";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
 interface TurmaAtribuirProfessoresModalProps {
@@ -85,7 +85,7 @@ export default function TurmaAtribuirProfessoresModal({
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [disciplinas, setDisciplinas] = useState<DisciplinaItem[]>([]);
   const [professores, setProfessores] = useState<ProfessorOption[]>([]);
-  const [busyTeachers,setBusyTeachers]=useState<Record<string,string[]>>({});
+  const [busyTeachers,setBusyTeachers]=useState<Record<string,QuickAssignmentCandidate[]>>({});
   useEffect(()=>{
     setBusyTeachers({});
     if(!isOpen||!yearId||(!permissions.assign&&!permissions.replace)||!disciplinas.length)return;
@@ -94,11 +94,12 @@ export default function TurmaAtribuirProfessoresModal({
     void fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/setup/teacher-proposals?${query}`,{cache:"no-store",signal:controller.signal}).then(async res=>{
       if(!res.ok)return;
       const rows=selectQuickAssignmentProposals(await res.json(),{schoolId:escolaId,yearId,turmaId:turma.id,canAssign:permissions.assign,canReplace:permissions.replace});
-      if(!controller.signal.aborted)setBusyTeachers(Object.fromEntries(rows.map(row=>[row.matrixId,row.candidates.filter(c=>c.timetableConflict).map(c=>c.profileId)])));
+      if(!controller.signal.aborted)setBusyTeachers(Object.fromEntries(rows.map(row=>[row.matrixId,row.candidates.filter(c=>c.timetableConflict)])));
     }).catch(()=>{/* The scoped transactional writer remains authoritative if the preview is unavailable. */});
     return ()=>controller.abort();
   },[isOpen,yearId,escolaId,turma.id,permissions.assign,permissions.replace,disciplinas]);
-  const isTeacherBusy=(matrix:string,user:string)=>busyTeachers[matrix]?.includes(user)===true;
+  const busyCandidate=(matrix:string,user:string)=>busyTeachers[matrix]?.find(candidate=>candidate.profileId===user);
+  const isTeacherBusy=(matrix:string,user:string)=>Boolean(busyCandidate(matrix,user));
   const [search, setSearch] = useState("");
   const [bulkDisciplinaId, setBulkDisciplinaId] = useState<string | null>(null);
   const [bulkProfessorUserId, setBulkProfessorUserId] = useState("");
@@ -361,7 +362,8 @@ export default function TurmaAtribuirProfessoresModal({
       const json = await res.json().catch(() => null);
       if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
         setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
-          error: json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), labels: json.aula_conjunta_rotulos });
+          error: busyCandidate(disc.curso_matriz_id,professor.user_id)?.timetableConflictDetail
+            ? teacherConflictLabel(busyCandidate(disc.curso_matriz_id,professor.user_id)) : json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), labels: json.aula_conjunta_rotulos });
         return;
       }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");

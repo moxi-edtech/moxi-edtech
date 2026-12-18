@@ -97,6 +97,7 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
 test("conflict message uses the scoped peer and time, otherwise stays generic",()=>{
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}),"Professor ocupado — já tem aula na turma 11.ª B às 10:00.");
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true}),"Professor ocupado noutra turma.");
+ assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"ESG-8-M-A",inicio:"08:15:00",dia:2,disciplina:"Matemática"}}),"Já lecciona Matemática à 8ª Classe — Turma A (Manhã), terça-feira, às 08:15.");
 });
 
  test("replacement on first draft follows installed writer scope; coexistence is not bypassed",()=>{
