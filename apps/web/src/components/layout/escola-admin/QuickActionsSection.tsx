@@ -229,7 +229,7 @@ export default function QuickActionsSection({
 
       <ModalShell open={Boolean(operationalModal)} size="wide"
         title={academicActions || activeAction?.key === "horarios" ? "Quadro de horários" : "Recebimentos"}
-        description={academicActions || activeAction?.key === "horarios" ? "Seleccione uma turma para gerir, validar e publicar o horário." : "Conferência e validação de propinas, taxas e serviços."}
+        description={academicActions || activeAction?.key === "horarios" ? undefined : "Conferência e validação de propinas, taxas e serviços."}
         onClose={closeOperationalModal}
         footer={closeWarning ? <div role="status" className="flex items-center justify-between gap-3 text-sm"><p>Conclua ou cancele a operação aberta antes de fechar.</p><Button type="button" variant="outline" onClick={() => setCloseWarning(false)}>Continuar</Button></div> : undefined}>
         {!academicActions && activeAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}

@@ -5,6 +5,7 @@ import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTurmasManage, authorizeTimetableManage } from '@/lib/escola/disciplinas'
 import { hasPedagogicalCapability } from '@/lib/institutional-access/authority.server'
 import { applyKf2ListInvariants } from '@/lib/kf2'
+import { planBoardTimeEdit, sameBoardDay } from '@/lib/horarios/board-time-plan'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -25,7 +26,19 @@ const SlotSchema = z.object({
 const PayloadSchema = z.object({
   slots: z.array(SlotSchema),
   append_empty_days: z.literal(true).optional(),
-  previous_slots: z.array(SlotSchema.extend({id:z.string().uuid()})).min(2).max(224).optional(),
+  previous_slots: z.array(SlotSchema.extend({id:z.string().uuid()})).min(1).max(224).optional(),
+})
+
+const BoardSlotSchema = SlotSchema.extend({id:z.string().uuid()})
+const BoardEditSchema = z.object({
+  previous_slots:z.array(BoardSlotSchema).min(1).max(224),
+  board_edit:z.discriminatedUnion('kind',[
+    z.object({kind:z.literal('start'),id:z.string().uuid(),start:TimeSchema}),
+    z.object({kind:z.literal('duration'),id:z.string().uuid(),end:TimeSchema}),
+    z.object({kind:z.literal('break'),id:z.string().uuid(),afterId:z.string().uuid().nullable()}),
+    z.object({kind:z.literal('restore')}),
+  ]),
+  restore_slots:z.array(BoardSlotSchema).min(1).max(224).optional(),
 })
 
 type SlotPayload = z.infer<typeof SlotSchema>
@@ -156,7 +169,25 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!authz.allowed && !pedagogical)
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
-    const parsed = PayloadSchema.safeParse(await req.json().catch(() => ({})))
+    const input = await req.json().catch(() => ({}))
+    let plannedInput = input
+    if (input && typeof input === 'object' && 'board_edit' in input) {
+      const board = BoardEditSchema.safeParse(input)
+      if (!board.success) return NextResponse.json({ok:false,error:"Alteração de tempos inválida."},{status:400})
+      const {previous_slots,board_edit,restore_slots}=board.data
+      const first=previous_slots[0]
+      const next=planBoardTimeEdit(previous_slots,board_edit,restore_slots)
+      if(!next||first.dia_semana>6) return NextResponse.json({ok:false,error:"As horas propostas não cabem neste dia."},{status:422})
+      const {data:server,error:readError}=await supabase.from('horario_slots')
+        .select('id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo')
+        .eq('escola_id',escolaIdResolved).eq('turno_id',first.turno_id).eq('dia_semana',first.dia_semana)
+      if (readError || !Array.isArray(server) || !sameBoardDay(previous_slots,server)) {
+        return NextResponse.json({ok:false,error:"Os tempos mudaram. Actualize o quadro antes de tentar de novo."},{status:409})
+      }
+      if(sameBoardDay(next,previous_slots)) return NextResponse.json({ok:true,items:server})
+      plannedInput={slots:next,previous_slots}
+    }
+    const parsed = PayloadSchema.safeParse(plannedInput)
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
@@ -260,7 +291,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (/SLOT_REORDER_STALE|could not obtain lock/.test(error.message||'')) {
         return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
       }
-      if (error.code === '40001' || /HORARIO_SLOT_REFERENCED|HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
+      if (/HORARIO_SLOT_REFERENCED/.test(error.message || '')) {
+        return NextResponse.json({ok:false,error:'Há tempos usados num horário oficial ou arquivado. Nenhum tempo foi alterado.'},{status:409})
+      }
+      if (error.code === '40001' || /HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
         return NextResponse.json({ ok: false, error: 'Este tempo pertence a uma versão oficial ou está em edição. Recarregue antes de alterar.' }, { status: 409 })
       }
       if (/excl_horario_slots_temporal|SLOT_TEMPORAL_CONFLICT/.test(error.message||'')) {
