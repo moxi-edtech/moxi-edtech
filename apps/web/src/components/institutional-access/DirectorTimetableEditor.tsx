@@ -6,7 +6,7 @@ import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHis
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions,type SchedulerAula} from "@/components/escola/horarios/SchedulerBoard";
-import {readTimetableEditor,readTimetableVersionItems,saveTimetableRevision,TimetableEditorError,timetableSource,canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
+import {readTimetableEditor,readTimetableVersionItems,saveTimetableRevision,TimetableEditorError,timetableSource,canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
 import {diffTimetablePublication,timetablePublicationImpactLines,timetablePublicationLine,type TimetablePublicationDiff} from "@/lib/horarios/timetable-publication-state";
 import {ProfessorTurmaHorario} from "@/components/professor/ProfessorTurmaHorario";
 import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
@@ -68,7 +68,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [windowBusy,setWindowBusy]=useState(false);
  const [slotsBusy,setSlotsBusy]=useState(false);
  const quickOpen=!!(teacherResolution||loadResolution||loadBusy||roomOpen||roomBusy||slotsTarget||slotsBusy||windowSubject||windowBusy);
- const canReplaceHere=canReplaceTeachers&&canAssignInPublishedTimetable(snapshot,dirty);
+ const canReplaceHere=canReplaceTeachers&&(canAssignInPublishedTimetable(snapshot,dirty)||canReplaceInFirstDraft(snapshot,dirty));
  const canFirstAssignHere=canAssignTeachers&&!!snapshot&&(dirty||canAssignInPublishedTimetable(snapshot,dirty)||canFirstAssignWithSavedDraft(snapshot,dirty));
  const canResolveTeachers=(canFirstAssignHere||canReplaceHere)&&!stale&&!actorChanged;
  useEffect(()=>{if(!canResolveTeachers)setTeacherResolution(null);},[canResolveTeachers]);

@@ -46,6 +46,13 @@ export function canFirstAssignWithSavedDraft(snapshot:TimetableRevision|null,dir
  return !dirty&&!!snapshot?.draft_id&&timetableSource(snapshot)===snapshot.draft_id;
 }
 
+/** A first draft can replace an owner via the existing canonical writer; do not
+ * enable replacement when a published version and a draft coexist.
+ * Dirty slots are flushed before the picker is opened. */
+export function canReplaceInFirstDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !!snapshot&&!snapshot.official_id&&(dirty||canFirstAssignWithSavedDraft(snapshot,dirty));
+}
+
 /**
  * Read one exact version's lessons through the existing quadro reader.
  * Used to compare the editing grid with the published version before

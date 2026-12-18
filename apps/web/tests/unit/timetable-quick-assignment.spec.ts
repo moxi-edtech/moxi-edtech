@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel} from "../../src/lib/professores/quick-assignment";
-import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft} from "../../src/lib/horarios/timetable-editor-contract";
+import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft} from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
 const candidate={professorId:"p",profileId:"u",name:"Professor"};
@@ -98,3 +98,14 @@ test("conflict message uses the scoped peer and time, otherwise stays generic",(
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}),"Professor ocupado — já tem aula na turma 11.ª B às 10:00.");
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true}),"Professor ocupado noutra turma.");
 });
+
+ test("replacement on first draft follows installed writer scope; coexistence is not bypassed",()=>{
+ const first={revision:"r",official_id:null,draft_id:"draft",source_id:"draft",items:[]};
+ assert.equal(canReplaceInFirstDraft(first,false),true);
+ assert.equal(canReplaceInFirstDraft(first,true),true);
+ assert.equal(canReplaceInFirstDraft({...first,draft_id:null,source_id:null},true),true);
+ assert.equal(canReplaceInFirstDraft({...first,draft_id:null,source_id:null},false),false);
+ assert.equal(canReplaceInFirstDraft({...first,official_id:"official"},true),false);
+ assert.equal(canReplaceInFirstDraft({...first,official_id:"official"},false),false);
+ assert.equal(canReplaceInFirstDraft(null,true),false);
+ });
