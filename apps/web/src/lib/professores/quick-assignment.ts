@@ -1,3 +1,5 @@
+import type {JointAssignmentItem} from "./joint-assignment";
+
 export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string;timetableConflict?:boolean};
 export type QuickAssignmentProposal={matrixId:string;subject:string;weeklyPeriods:number|null;candidates:QuickAssignmentCandidate[];currentProfessorId?:string;currentProfessorName?:string|null;synchronizesOfficial?:boolean};
 type Scope={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean};
@@ -16,12 +18,12 @@ export function selectQuickAssignmentProposals(body:unknown,scope:Scope):QuickAs
  if(new Set(visible.map(row=>row.matrixId)).size!==visible.length)throw new Error("Não foi possível confirmar a disciplina.");
  return visible;
 }
-export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,profileId:string){
+export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,profileId:string,joint?:JointAssignmentItem[]){
  const selected=row.candidates.find(c=>c.profileId===profileId&&c.professorId!==row.currentProfessorId);
  if(!selected||(scope.matrixId&&row.matrixId!==scope.matrixId)||(row.currentProfessorId?!scope.canReplace:!scope.canAssign))throw new Error("A atribuição já não está disponível. Actualize os docentes.");
- if(selected.timetableConflict)throw new Error("Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma.");
+ if(row.currentProfessorId&&(selected.timetableConflict||joint))throw new Error("Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma.");
  const school=encodeURIComponent(scope.schoolId);
  const url=row.currentProfessorId?`/api/escolas/${school}/professores/trocar-atribuicao`:`/api/escolas/${school}/turmas/${encodeURIComponent(scope.turmaId)}/atribuir-professor`;
- const body=row.currentProfessorId?{turma_id:scope.turmaId,curso_matriz_id:row.matrixId,professor_anterior_id:row.currentProfessorId,professor_novo_user_id:selected.profileId}:{curso_matriz_id:row.matrixId,professor_user_id:selected.profileId,replace_existing:false,proposal_year_id:scope.yearId};
+ const body=row.currentProfessorId?{turma_id:scope.turmaId,curso_matriz_id:row.matrixId,professor_anterior_id:row.currentProfessorId,professor_novo_user_id:selected.profileId}:{curso_matriz_id:row.matrixId,professor_user_id:selected.profileId,replace_existing:false,proposal_year_id:scope.yearId,...(joint ? { aula_conjunta: joint } : selected.timetableConflict ? { apenas_verificar_conflito: true } : {})};
  return {url,body};
 }
