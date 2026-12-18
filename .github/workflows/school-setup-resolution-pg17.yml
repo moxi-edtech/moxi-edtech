@@ -25,6 +25,7 @@ on:
       - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -105,6 +106,7 @@ jobs:
 
           # Persisted per-offering timetable window shared by editor and writers.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql
