@@ -53,7 +53,7 @@ type TurmaDataState = {
   error: string | null;
 };
 
-const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
+const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const BASE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const getBaseCacheKey = (escolaId: string) => `horarios:base:v2:${escolaId}`;
@@ -63,7 +63,7 @@ export const mapSlots = (slots: SlotApi[]): { slots: SchedulerSlot[]; slotLookup
   const lookup: Record<string, string> = {};
 
   for (const slot of slots) {
-    if (slot.dia_semana < 1 || slot.dia_semana > 5) continue;
+    if (slot.dia_semana < 1 || slot.dia_semana > 6) continue;
     const list = grouped.get(slot.ordem) || [];
     list.push(slot);
     grouped.set(slot.ordem, list);

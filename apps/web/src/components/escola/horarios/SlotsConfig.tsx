@@ -6,6 +6,7 @@ import {
   Save, Wand2, ArrowRight, Settings2
 } from "lucide-react";
 import { buildTurnoTemplate } from "@/lib/horarios/turno-template";
+import { cascadeSlots, type CascadeResult, type CascadeScope } from "@/lib/horarios/slot-cascade";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { Button } from "@/components/ui/Button";
 
@@ -53,6 +54,8 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   const [activeDia, setActiveDia] = useState(1);
   const [showGenerator, setShowGenerator] = useState(false); // Esconde o gerador por padrão
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [cascade, setCascade] = useState<{ slotId: string; change: { inicio?: string; fim?: string }; scope: CascadeScope; result: CascadeResult } | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<HorarioSlot[] | null>(null);
 
   const timeToMinutes = (time: string) => {
     const [hour, minute] = time.split(":").map(Number);
@@ -110,6 +113,32 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
 
   const updateSlot = (id: string, changes: Partial<HorarioSlot>) => {
     onChange(value.map((slot: HorarioSlot) => slot.id === id ? { ...slot, ...changes } : slot));
+  };
+
+  // Mudar início/fim propõe recálculo em cascata com preview; nada muda
+  // até aplicar, e aplicar continua por guardar (confirmação ao guardar).
+  const proposeCascade = (id: string, change: { inicio?: string; fim?: string }) => {
+    if (!change.inicio && !change.fim) { setCascade(null); return; }
+    const scope = cascade?.slotId === id ? cascade.scope : "semana";
+    setCascade({ slotId: id, change, scope, result: cascadeSlots(value, id, change, scope) });
+  };
+  const changeCascadeScope = (scope: CascadeScope) => {
+    if (!cascade) return;
+    setCascade({ ...cascade, scope, result: cascadeSlots(value, cascade.slotId, cascade.change, scope) });
+  };
+  const applyCascade = () => {
+    if (!cascade || cascade.result.error || !cascade.result.changes.length) return;
+    setUndoSnapshot(value);
+    const byId = new Map(cascade.result.slots.map((s) => [s.id, s]));
+    onChange(value.map((slot) => { const next = byId.get(slot.id); return next ? { ...slot, inicio: next.inicio, fim: next.fim } : slot; }));
+    setCascade(null);
+    success("Tempos recalculados. Guarde para aplicar.");
+  };
+  const applySingle = () => {
+    if (!cascade) return;
+    setUndoSnapshot(value);
+    updateSlot(cascade.slotId, cascade.change);
+    setCascade(null);
   };
 
   const handleApplyGenerator = (newSlots: HorarioSlot[]) => {
@@ -300,6 +329,37 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                      </div>
                   </div>
 
+                  {cascade && (
+                    <div className="border-b border-border p-3 space-y-3" role="region" aria-label="Recálculo dos tempos">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold">Recalcular os tempos seguintes</span>
+                        {([["dia", "Só este dia"], ["semana", "Segunda a sexta"], ["todos", "Todos os dias"]] as Array<[CascadeScope, string]>).map(([scope, label]) => (
+                          <button key={scope} type="button" aria-pressed={cascade.scope === scope} onClick={() => changeCascadeScope(scope)} className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold ${cascade.scope === scope ? "bg-amber border-amber text-foreground" : "bg-card border-border text-muted-foreground"}`}>{label}</button>
+                        ))}
+                      </div>
+                      {cascade.result.error
+                        ? <p role="alert" className="text-sm text-destructive">{cascade.result.error}</p>
+                        : <div className="max-h-48 overflow-y-auto rounded-xl bg-muted p-3 text-sm">
+                            {cascade.result.changes.map((c) => (
+                              <div key={c.id} className="flex flex-wrap justify-between gap-2 py-0.5">
+                                <span>{DIAS.find((d) => d.id === c.dia_semana)?.label} · {c.is_intervalo ? "Intervalo" : `${c.ordem}º tempo`}</span>
+                                <span className="tabular-nums">{c.antes.inicio}–{c.antes.fim} → <strong>{c.depois.inicio}–{c.depois.fim}</strong></span>
+                              </div>
+                            ))}
+                          </div>}
+                      {cascade.result.warnings.map((w) => <p key={w} role="status" className="text-sm text-muted-foreground">{w}</p>)}
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={Boolean(cascade.result.error) || !cascade.result.changes.length} onClick={applyCascade} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-bold text-klasse-gold-900 disabled:opacity-40">Aplicar recálculo</button>
+                        <button type="button" onClick={applySingle} className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold">Só este tempo</button>
+                        <button type="button" onClick={() => setCascade(null)} className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-muted-foreground">Cancelar</button>
+                      </div>
+                    </div>
+                  )}
+                  {undoSnapshot && !cascade && (
+                    <div className="border-b border-border p-3">
+                      <button type="button" onClick={() => { onChange(undoSnapshot); setUndoSnapshot(null); }} className="min-h-11 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">Desfazer recálculo</button>
+                    </div>
+                  )}
                   {/* Lista de Slots */}
                   <div className="flex-1 p-3 space-y-0 relative">
                      {currentSlots.length === 0 ? (
@@ -331,10 +391,10 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                           <select value={slot.is_intervalo ? "intervalo" : "aula"} onChange={event=>updateSlot(slot.id,{is_intervalo:event.target.value==="intervalo"})} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select>
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Início
-                                          <input type="time" value={slot.inicio.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={(cascade?.slotId === slot.id && cascade.change.inicio) || slot.inicio.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Fim
-                                          <input type="time" value={slot.fim.slice(0, 5)} onChange={(event) => updateSlot(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={(cascade?.slotId === slot.id && cascade.change.fim) || slot.fim.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
                                         <button type="button" onClick={() => setEditingId(null)} className="min-h-11 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95">Concluir</button>
                                       </div>
@@ -452,7 +512,7 @@ export function TurnoTemplateForm({ turno, config, onConfigChange, dias, onDiasC
       {TEMPLATE_FIELDS.map((field) => <label key={field.key} className="text-sm">{field.label}<input type="number" required min={field.min} max={field.max} value={config[field.key]} onChange={(e) => onConfigChange({ ...config, [field.key]: Number(e.target.value) })} className="mt-1 block min-h-11 w-full rounded-xl border border-border bg-card p-2" /></label>)}
     </div>
     {diasMode === "dias"
-      ? <div className="flex flex-wrap gap-3">{DIAS.slice(0, 5).map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dias.includes(d.id)} onChange={(e) => onDiasChange(e.target.checked ? [...dias, d.id].sort() : dias.filter((x) => x !== d.id))} />{d.label}</label>)}</div>
+      ? <div className="flex flex-wrap gap-3">{DIAS.map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dias.includes(d.id)} onChange={(e) => onDiasChange(e.target.checked ? [...dias, d.id].sort() : dias.filter((x) => x !== d.id))} />{d.label}</label>)}</div>
       : <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dias.length === 5} onChange={(e) => onDiasChange(e.target.checked ? [1, 2, 3, 4, 5] : [semanaSingleDay ?? dias[0] ?? 1])} /> Segunda a sexta (somente dias vazios)</label>}
     {failure
       ? <p role="alert" className="text-sm text-destructive">{failure}</p>

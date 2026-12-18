@@ -347,7 +347,7 @@ test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agru
   assert.doesNotMatch(board,/Arraste para o quadro\./);
   assert.match(board,/data-timetable-slot/);
   assert.match(board,/klasse:timetable-jump-to-conflict/);
-  assert.match(editor,/firstTimetableConflict\(conflictSlots,DIAS_SEMANA\)/);
+  assert.match(editor,/firstTimetableConflict\(conflictSlots,diasSemana\)/);
   assert.match(tools,/export function firstTimetableConflict/);
   // 5: single pending list, renamed curriculum action, no repeated allocation numbers
   assert.match(editor,/Aplicar cargas a todas as turmas/);

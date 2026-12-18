@@ -213,6 +213,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     () => mapSlots(turnoId ? rawSlots.filter((slot) => slot.turno_id === turnoId) : []),
     [rawSlots, turnoId]
   );
+  const diasSemana = useMemo(
+    () => (turnoId && rawSlots.some((slot) => slot.turno_id === turnoId && slot.dia_semana === 6 && !slot.is_intervalo)
+      ? [...DIAS_SEMANA, "Sábado"]
+      : DIAS_SEMANA),
+    [rawSlots, turnoId]
+  );
 
   const {
     aulas,
@@ -1584,7 +1590,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
       <TimetableSummary filled={filledSlots} total={totalSlots} version={publicationLine} status={saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":revisionMode?persistence.status:autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"} offline={showOfflineStatus}>
-        {conflitosCount?<button type="button" className="font-medium text-destructive underline" onClick={()=>{const first=firstTimetableConflict(conflictSlots,DIAS_SEMANA);if(first)window.dispatchEvent(new CustomEvent("klasse:timetable-jump-to-conflict",{detail:{slotKey:first}}));}}>{conflitosCount+" conflito(s)"}</button>:<span className="text-muted-foreground">{validated?"Sem conflitos":"Por validar"}</span>}
+        {conflitosCount?<button type="button" className="font-medium text-destructive underline" onClick={()=>{const first=firstTimetableConflict(conflictSlots,diasSemana);if(first)window.dispatchEvent(new CustomEvent("klasse:timetable-jump-to-conflict",{detail:{slotKey:first}}));}}>{conflitosCount+" conflito(s)"}</button>:<span className="text-muted-foreground">{validated?"Sem conflitos":"Por validar"}</span>}
         {isLoading&&<span role="status" className="text-muted-foreground">A carregar…</span>}
       </TimetableSummary>
       {acceptedProposal?.scope===versionScope&&<div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="min-w-0 flex-1"><span className="font-semibold">Proposta aceite em tratamento:</span> <span className="whitespace-pre-wrap break-words">{acceptedProposal.message}</span><span className="mt-1 block text-xs text-muted-foreground">Faça as alterações neste quadro e publique. Publicar não fecha a proposta automaticamente.</span></p><Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>setProposalScope(JSON.stringify([versionScope,yearId]))}>Ver propostas</Button><Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>setAcceptedProposal(null)}>Fechar aviso</Button></div>}
@@ -1636,7 +1642,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           <div id="montador-timetable-grid"><SchedulerBoard
             externalActions
             key={turmaId}
-            diasSemana={DIAS_SEMANA}
+            diasSemana={diasSemana}
             tempos={horariosDisponiveis}
             aulas={aulasWithAllocations}
             disciplinasLoading={disciplinasLoading}
