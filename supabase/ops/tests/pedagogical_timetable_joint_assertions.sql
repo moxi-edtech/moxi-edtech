@@ -2,6 +2,8 @@
 BEGIN;
 SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000022',true),set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),set_config('fixture.live','true',true),set_config('fixture.role','admin_escola',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000022',true);
 UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_assignments_enabled=true,pedagogical_assignment_changes_enabled=true,pedagogical_timetables_enabled=true,pedagogical_timetable_sync_enabled=true,pedagogical_timetable_editor_enabled=true WHERE school_id='a7000000-0000-4000-8000-000000000001';
+-- Earlier shared-concurrency scenarios re-role this synthetic actor to admin_financeiro; restore the declared admin_escola baseline for this rolled-back scenario.
+UPDATE public.escola_users SET papel='admin_escola' WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND user_id='a7000000-0000-4000-8000-000000000022';
 -- Give the fixture actor explicit scope over both classes; this rolls back below.
 INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000022'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id IN ('a7000000-0000-4000-8000-000000000005','a7000000-0000-4000-8000-000000000006') ON CONFLICT DO NOTHING;
 -- Both fixture classes must be eligible for the production editor (active, open and same session).
@@ -38,7 +40,7 @@ BEGIN
 
 END $$;
 RESET ROLE;
-DO $ BEGIN IF (SELECT tempos FROM public.teacher_weekly_load_internal('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000003','a7000000-0000-4000-8000-000000000100')) IS DISTINCT FROM current_setting('fixture.joint_planned')::int-1 THEN RAISE EXCEPTION 'JOINT_LOAD_DUPLICATED'; END IF; END $;
+DO $$ BEGIN IF (SELECT tempos FROM public.teacher_weekly_load_internal('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000003','a7000000-0000-4000-8000-000000000100')) IS DISTINCT FROM current_setting('fixture.joint_planned')::int-1 THEN RAISE EXCEPTION 'JOINT_LOAD_DUPLICATED'; END IF; END $$;
 SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('fixture.role','diretor_pedagogico',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE r jsonb; BEGIN
