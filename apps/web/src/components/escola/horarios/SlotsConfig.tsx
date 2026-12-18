@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { moveTimetableBreak } from "@/lib/horarios/move-break";
 import {
-  Clock, Plus, Trash2, Coffee, Sun, Moon, Sunset,
-  Save, Wand2, ArrowRight, Settings2
+  Clock, Plus, Trash2, Coffee, Sun, Moon, Sunset, GripVertical,
+  Save, Wand2
 } from "lucide-react";
 import { buildTurnoTemplate } from "@/lib/horarios/turno-template";
 import { cascadeSlots, type CascadeResult, type CascadeScope, type CascadeSlot } from "@/lib/horarios/slot-cascade";
@@ -45,13 +46,18 @@ type SlotsConfigProps = {
   onChange: (slots: HorarioSlot[]) => void;
   onSave: () => void | Promise<void>;
   initialTurno?: string;
+  initialDay?: number;
   persistedIds?: ReadonlySet<string>;
 };
 
-export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal", persistedIds }: SlotsConfigProps) {
+export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal", initialDay = 1, persistedIds }: SlotsConfigProps) {
   const { success, warning } = useToast();
   const [activeTurno, setActiveTurno] = useState(initialTurno);
-  const [activeDia, setActiveDia] = useState(1);
+  const [activeDia, setActiveDia] = useState(DIAS.some(d=>d.id===initialDay)?initialDay:1);
+  const [movingBreak,setMovingBreak]=useState<string|null>(null);
+  const [draggedBreak,setDraggedBreak]=useState<string|null>(null);
+  const [dropTarget,setDropTarget]=useState<string|null>(null);
+  const [breakNotice,setBreakNotice]=useState("");
   const [showGenerator, setShowGenerator] = useState(false); // Esconde o gerador por padrão
   const [editingId, setEditingId] = useState<string | null>(null);
   const [cascade, setCascade] = useState<{ slotId: string; change: { inicio?: string; fim?: string }; scope: CascadeScope; result: CascadeResult } | null>(null);
@@ -119,7 +125,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   // até aplicar, e aplicar continua por guardar (confirmação ao guardar).
   const proposeCascade = (id: string, change: { inicio?: string; fim?: string }) => {
     if (!change.inicio && !change.fim) { setCascade(null); return; }
-    const scope = cascade?.slotId === id ? cascade.scope : "semana";
+    const scope = cascade?.slotId === id ? cascade.scope : "dia";
     setCascade({ slotId: id, change, scope, result: cascadeSlots(value, id, change, scope) });
   };
   const changeCascadeScope = (scope: CascadeScope) => {
@@ -141,6 +147,14 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
     setCascade(null);
   };
 
+  const moveBreak = (breakId:string,afterId:string|null) => {
+    const next=moveTimetableBreak(value,breakId,afterId);
+    setDraggedBreak(null);setDropTarget(null);
+    if(!next){setBreakNotice("Reveja as horas deste dia antes de mover o intervalo.");return;}
+    setMovingBreak(null);
+    if(next.every((slot,i)=>slot===value[i]))return;
+    setUndoSnapshot(value);setBreakNotice("Intervalo movido. Guarde para aplicar.");onChange(next);
+  };
   const handleApplyGenerator = (newSlots: HorarioSlot[]) => {
       // A generator must never replace an existing day or append duplicate positions.
       const occupied = new Set(value.map(s => s.turno_id + ":" + s.dia_semana));
@@ -214,87 +228,32 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   return (
     <div className="max-w-5xl mx-auto space-y-4 font-sora text-foreground">
 
-      {/* HEADER & CONTROLS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card p-4 rounded-xl border border-border">
-        <div>
-           <h1 className="text-base font-semibold text-foreground">Tempos por dia</h1>
-           <p className="text-muted-foreground text-sm mt-1">Edite os tempos existentes ou acrescente novos tempos.</p>
-        </div>
-
-        <div className="flex items-center gap-3">
-             <button
-                onClick={() => setShowGenerator(!showGenerator)}
-                className={`flex min-h-11 items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all
-                   ${showGenerator
-                      ? "bg-muted text-foreground"
-                      : "bg-card border border-border text-foreground hover:border-amber"
-                   }
-                `}
-             >
-                <Wand2 className="w-4 h-4 text-klasse-gold-900 dark:text-klasse-gold-300" />
-                {showGenerator ? "Fechar Gerador" : "Gerar dias vazios"}
-             </button>
-
-             <button
-                onClick={onSave}
-                className="flex min-h-11 items-center gap-2 px-6 py-2.5 rounded-xl bg-amber text-foreground font-bold text-sm shadow-sm hover:brightness-110 active:scale-95 transition-all"
-             >
-                <Save className="w-4 h-4" />
-                Guardar alterações
-             </button>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex min-w-28 flex-col gap-1 text-xs font-medium text-muted-foreground">Turno
+          <select value={activeTurno} onChange={e=>{setActiveTurno(e.target.value);setEditingId(null);setCascade(null);setMovingBreak(null);setShowGenerator(false);setBreakNotice("");}}
+            className="min-h-11 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
+            {TURNOS.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </label>
+        <label className="flex min-w-28 flex-col gap-1 text-xs font-medium text-muted-foreground">Dia
+          <select value={activeDia} onChange={e=>{setActiveDia(Number(e.target.value));setEditingId(null);setCascade(null);setMovingBreak(null);setShowGenerator(false);setBreakNotice("");}}
+            className="min-h-11 rounded-lg border border-border bg-card px-2 text-sm text-foreground">
+            {DIAS.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}
+          </select>
+        </label>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button type="button" onClick={()=>setShowGenerator(!showGenerator)} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted">
+            <Wand2 className="h-4 w-4"/>{showGenerator?"Fechar gerador":"Gerar dias vazios"}
+          </button>
+          <button type="button" onClick={onSave} disabled={!!cascade} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
+            <Save className="h-4 w-4"/>Guardar
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-
-         {/* SIDEBAR: SELETORES */}
-         <div className="md:col-span-3 space-y-3">
-            {/* Turnos */}
-            <div className="bg-card rounded-xl border border-border p-2 shadow-sm space-y-1">
-               <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest px-3 py-2 block">Turno</span>
-               {TURNOS.map(t => (
-                  <button
-                    key={t.id}
-                    aria-pressed={activeTurno === t.id}
-                    onClick={() => {setActiveTurno(t.id);setEditingId(null);setShowGenerator(false)}}
-                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold transition-all
-                       ${activeTurno === t.id
-                          ? "bg-klasse-gold text-klasse-gold-900 shadow-sm"
-                          : "text-muted-foreground hover:bg-muted"
-                       }
-                    `}
-                  >
-                     <t.icon className={`w-4 h-4 ${activeTurno === t.id ? "text-klasse-gold-900 dark:text-klasse-gold-300" : "text-muted-foreground"}`} />
-                     {t.label}
-                  </button>
-               ))}
-            </div>
-
-            {/* Dias */}
-            <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-3">Dia da Semana</span>
-                <div className="grid grid-cols-3 gap-2">
-                   {DIAS.map(d => (
-                      <button
-                         key={d.id}
-                         aria-pressed={activeDia === d.id}
-                         onClick={() => {setActiveDia(d.id);setEditingId(null);setShowGenerator(false)}}
-                         className={`min-h-11 py-2 rounded-xl text-sm font-bold transition-all border
-                            ${activeDia === d.id
-                               ? "bg-amber border-amber text-foreground"
-                               : "bg-card border-border text-muted-foreground hover:border-border"
-                            }
-                         `}
-                      >
-                         {d.short}
-                      </button>
-                   ))}
-                </div>
-            </div>
-         </div>
-
+      <div>
          {/* MAIN: TIMELINE */}
-         <div className="md:col-span-9">
+         <div>
             {showGenerator ? (
                <GeradorPanel
                   turno={activeTurno}
@@ -315,7 +274,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                               {currentTurnoData?.label} • {DIAS.find(d => d.id === activeDia)?.label}
                            </h2>
                            <p className="text-xs text-muted-foreground">
-                              {currentSlots.length} tempos configurados
+                              {currentSlots.filter(s=>!s.is_intervalo).length} aulas · {currentSlots.filter(s=>s.is_intervalo).length} intervalos
                            </p>
                         </div>
                      </div>
@@ -323,9 +282,9 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                        <button type="button" onClick={handleAddSlot} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">
                           <Plus className="w-4 h-4" /> Adicionar tempo
                        </button>
-                       <button type="button" onClick={handleAddWeekdays} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">
-                          <Plus className="w-4 h-4" /> Adicionar a segunda–sexta
-                       </button>
+                       <details className="relative"><summary className="inline-flex min-h-11 cursor-pointer items-center rounded-lg px-2 text-sm hover:bg-muted">Mais</summary>
+                         <button type="button" onClick={handleAddWeekdays} className="min-h-11 px-2 text-sm text-klasse-green">Adicionar tempo de segunda a sexta</button>
+                       </details>
                      </div>
                   </div>
 
@@ -339,14 +298,14 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                       </div>
                       {cascade.result.error
                         ? <p role="alert" className="text-sm text-destructive">{cascade.result.error}</p>
-                        : <div className="max-h-48 overflow-y-auto rounded-xl bg-muted p-3 text-sm">
+                        : <details className="rounded-lg bg-muted p-2 text-sm"><summary className="cursor-pointer font-medium">{cascade.result.changes.length} {cascade.result.changes.length===1?"tempo vai mudar":"tempos vão mudar"}</summary><div className="max-h-40 overflow-y-auto p-2">
                             {cascade.result.changes.map((c) => (
                               <div key={c.id} className="flex flex-wrap justify-between gap-2 py-0.5">
                                 <span>{DIAS.find((d) => d.id === c.dia_semana)?.label} · {c.is_intervalo ? "Intervalo" : `${c.ordem}º tempo`}</span>
                                 <span className="tabular-nums">{c.antes.inicio}–{c.antes.fim} → <strong>{c.depois.inicio}–{c.depois.fim}</strong></span>
                               </div>
                             ))}
-                          </div>}
+                          </div></details>}
                       {cascade.result.warnings.map((w) => <p key={w} role="status" className="text-sm text-muted-foreground">{w}</p>)}
                       <div className="flex flex-wrap gap-2">
                         <button type="button" disabled={Boolean(cascade.result.error) || !cascade.result.changes.length} onClick={applyCascade} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-bold text-klasse-gold-900 disabled:opacity-40">Aplicar recálculo</button>
@@ -357,7 +316,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                   )}
                   {undoSnapshot && !cascade && (
                     <div className="border-b border-border p-3">
-                      <button type="button" onClick={() => { onChange(undoSnapshot); setUndoSnapshot(null); }} className="min-h-11 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">Desfazer recálculo</button>
+                      <button type="button" onClick={() => { onChange(undoSnapshot); setUndoSnapshot(null); }} className="min-h-11 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">Desfazer</button>
                     </div>
                   )}
                   {/* Lista de Slots */}
@@ -371,88 +330,49 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                            </button>
                         </div>
                      ) : (
-                        <div className="space-y-2">
-                           {currentSlots.map((slot: any, index: number) => (
-                           <div key={slot.id} className="relative group">
-                                 <div className={`
-                                    flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border
-                                    ${slot.is_intervalo
-                                       ? "bg-muted/40 border-border"
-                                       : "bg-card border-border"
-                                    }
-                                    ${slotIssues.invalid.has(slot.id) || slotIssues.overlap.has(slot.id)
-                                       ? "border-rose-300 bg-rose-50/40"
-                                       : ""
-                                    }
-                                 `}>
-                                    {editingId === slot.id ? (
-                                      <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_120px_120px_auto] sm:items-end">
-                                        <label className="text-xs font-medium text-muted-foreground">Tipo
-                                          <select value={slot.is_intervalo ? "intervalo" : "aula"} onChange={event=>updateSlot(slot.id,{is_intervalo:event.target.value==="intervalo"})} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select>
-                                        </label>
-                                        <label className="text-xs font-bold text-muted-foreground">Início
-                                          <input type="time" value={(cascade && cascade.slotId === slot.id ? cascade.change.inicio : undefined) || slot.inicio.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
-                                        </label>
-                                        <label className="text-xs font-bold text-muted-foreground">Fim
-                                          <input type="time" value={(cascade && cascade.slotId === slot.id ? cascade.change.fim : undefined) || slot.fim.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
-                                        </label>
-                                        <button type="button" onClick={() => setEditingId(null)} className="min-h-11 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95">Concluir</button>
-                                      </div>
-                                    ) : <div className="flex min-w-0 flex-1 items-center gap-3">
-                                       <div className={`
-                                          flex flex-col items-center justify-center w-12 h-12 rounded-xl border
-                                          ${slot.is_intervalo ? "bg-card border-amber-200 text-klasse-gold-900 dark:text-klasse-gold-300-600" : "bg-muted border-border text-foreground"}
-                                       `}>
-                                          {slot.is_intervalo ? (
-                                             <Coffee className="w-5 h-5" />
-                                          ) : (
-                                             <span className="font-bold text-lg">{index + 1}º</span>
-                                          )}
-                                       </div>
-
-                                       <div>
-                                          <div className="text-sm font-bold text-foreground">
-                                             {slot.nome || (slot.is_intervalo ? "Intervalo" : `${index + 1}º Aula`)}
-                                          </div>
-                                          <div className="flex items-center gap-2 mt-1">
-                                             <div className="px-2 py-0.5 bg-muted rounded text-xs font-mono font-medium text-muted-foreground">
-                                                {slot.inicio}
-                                             </div>
-                                             <ArrowRight className="w-3 h-3 text-muted-foreground" />
-                                             <div className="px-2 py-0.5 bg-muted rounded text-xs font-mono font-medium text-muted-foreground">
-                                                {slot.fim}
-                                             </div>
-                                             {slotIssues.invalid.has(slot.id) && (
-                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
-                                                   Horário inválido
-                                                </span>
-                                             )}
-                                             {!slotIssues.invalid.has(slot.id) && slotIssues.overlap.has(slot.id) && (
-                                                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
-                                                   Sobreposição
-                                                </span>
-                                             )}
-                                          </div>
-                                      </div>
-                                    </div>}
-
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <button type="button" onClick={() => setEditingId(editingId === slot.id ? null : slot.id)} className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm text-muted-foreground hover:bg-muted rounded-xl" aria-label="Editar tempo">
-                                            <Settings2 className="w-4 h-4" /> Editar
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={persistedIds?.has(slot.id)}
-                                          onClick={() => handleRemove(slot.id)}
-                                          title={persistedIds?.has(slot.id) ? "Não é possível remover um tempo guardado." : "Remover novo tempo"}
-                                          className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm text-destructive rounded-xl disabled:opacity-40"
-                                        >
-                                            <Trash2 className="w-4 h-4" /> Remover
-                                        </button>
-                                    </div>
-                                 </div>
-                              </div>
-                           ))}
+                        <div className="divide-y divide-border">
+                           {breakNotice&&<p role="status" className="py-2 text-sm text-muted-foreground">{breakNotice}</p>}
+                           {draggedBreak&&<div className={`rounded-md py-2 text-center text-xs ${dropTarget==="start"?"bg-muted font-semibold":"text-muted-foreground"}`}
+                             onDragOver={e=>{e.preventDefault();setDropTarget("start");}}
+                             onDrop={e=>{e.preventDefault();moveBreak(draggedBreak,null);}}>Mover para antes da primeira aula</div>}
+                           {currentSlots.map((slot,index) => {
+                             const number=currentSlots.slice(0,index+1).filter(s=>!s.is_intervalo).length;
+                             const title=slot.is_intervalo?"Intervalo":`${number}.ª aula`;
+                             const invalid=slotIssues.invalid.has(slot.id)||slotIssues.overlap.has(slot.id);
+                             return <div key={slot.id} className={`py-1 ${dropTarget===slot.id?"bg-muted":""}`}
+                               onDragOver={e=>{if(draggedBreak&&!slot.is_intervalo){e.preventDefault();setDropTarget(slot.id);}}}
+                               onDrop={e=>{if(draggedBreak&&!slot.is_intervalo){e.preventDefault();moveBreak(draggedBreak,slot.id);}}}>
+                               <div className="flex min-h-11 flex-wrap items-center gap-x-3 px-2">
+                                 {slot.is_intervalo&&<button type="button" className="inline-flex min-h-11 min-w-11 cursor-grab items-center justify-center rounded-lg hover:bg-muted"
+                                   aria-label="Mover intervalo" aria-expanded={movingBreak===slot.id}
+                                   draggable={!cascade} onDragStart={e=>{e.dataTransfer.setData("text/plain",slot.id);e.dataTransfer.effectAllowed="move";setDraggedBreak(slot.id);}}
+                                   onDragEnd={()=>{setDraggedBreak(null);setDropTarget(null);}}
+                                   onClick={()=>{setCascade(null);setEditingId(null);setMovingBreak(movingBreak===slot.id?null:slot.id);}}><GripVertical className="h-4 w-4"/></button>}
+                                 <span className="flex flex-1 items-center gap-2 text-sm font-medium">{slot.is_intervalo&&<Coffee className="h-4 w-4"/>}{title}</span>
+                                 {invalid&&<span className="text-xs text-destructive">{slotIssues.invalid.has(slot.id)?"Horário inválido":"Sobreposição"}</span>}
+                                 <button type="button" className="min-h-11 rounded-lg px-2 text-sm tabular-nums hover:bg-muted"
+                                   aria-label={`Editar horas: ${title}`} aria-expanded={editingId===slot.id}
+                                   onClick={()=>{setMovingBreak(null);setCascade(null);setEditingId(editingId===slot.id?null:slot.id);}}>{slot.inicio.slice(0,5)}–{slot.fim.slice(0,5)}</button>
+                               </div>
+                               {movingBreak===slot.id&&<label className="flex flex-wrap items-center gap-2 px-2 pb-2 text-sm">Mover para
+                                 <select className="min-h-11 rounded-lg border border-border bg-card px-2" value=""
+                                   onChange={e=>{if(e.target.value)moveBreak(slot.id,e.target.value==="start"?null:e.target.value);}}>
+                                   <option value="">Escolher posição</option><option value="start">Antes da primeira aula</option>
+                                   {currentSlots.filter(s=>!s.is_intervalo).map((s,i)=><option key={s.id} value={s.id}>Depois da {i+1}.ª aula</option>)}
+                                 </select></label>}
+                               {editingId===slot.id&&<div className="flex flex-wrap items-end gap-3 px-2 pb-2 text-sm">
+                                 <label>Início<input type="time" value={(cascade?.slotId===slot.id&&cascade.change.inicio)||slot.inicio.slice(0,5)}
+                                   onChange={e=>proposeCascade(slot.id,{...((cascade?.slotId===slot.id)?cascade.change:{}),inicio:e.target.value})}
+                                   className="block min-h-11 rounded-lg border border-border px-2"/></label>
+                                 <label>Fim<input type="time" value={(cascade?.slotId===slot.id&&cascade.change.fim)||slot.fim.slice(0,5)}
+                                   onChange={e=>proposeCascade(slot.id,{...((cascade?.slotId===slot.id)?cascade.change:{}),fim:e.target.value})}
+                                   className="block min-h-11 rounded-lg border border-border px-2"/></label>
+                                 <label>Tipo<select value={slot.is_intervalo?"intervalo":"aula"} onChange={e=>updateSlot(slot.id,{is_intervalo:e.target.value==="intervalo"})}
+                                   className="block min-h-11 rounded-lg border border-border bg-card px-2"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select></label>
+                                 {!persistedIds?.has(slot.id)&&<button type="button" onClick={()=>handleRemove(slot.id)} className="inline-flex min-h-11 items-center gap-1 text-destructive"><Trash2 className="h-4 w-4"/>Remover</button>}
+                               </div>}
+                             </div>;
+                           })}
                         </div>
                      )}
                   </div>

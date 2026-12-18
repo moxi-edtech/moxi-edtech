@@ -10,12 +10,13 @@ interface HorarioWizardProps {
   onFinish?: () => void;
   initialStep?: number;
   initialTurno?: string | null;
+  initialDay?: number;
   embedded?: boolean;
   onBusyChange?: (busy:boolean)=>void;
 }
 
 // Configuration is a workspace, not a mandatory sequence. Rooms are optional.
-export function HorarioWizard({escolaId,onFinish,initialStep=1,initialTurno,embedded=false,onBusyChange}:HorarioWizardProps){
+export function HorarioWizard({escolaId,onFinish,initialStep=1,initialTurno,initialDay,embedded=false,onBusyChange}:HorarioWizardProps){
   const [tab,setTab]=useState(initialStep===0?"salas":"tempos");
   const [busy,setBusy]=useState(false);
   const notifyBusy=(value:boolean)=>{setBusy(value);onBusyChange?.(value)};
@@ -28,6 +29,6 @@ export function HorarioWizard({escolaId,onFinish,initialStep=1,initialTurno,embe
       <button type="button" role="tab" aria-selected={tab==="tempos"} disabled={busy} onClick={()=>setTab("tempos")} className={"inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold "+(tab==="tempos"?"bg-klasse-gold/15 text-foreground":"text-muted-foreground")}><Clock size={16}/> Tempos dos turnos</button>
       <button type="button" role="tab" aria-selected={tab==="salas"} disabled={busy} onClick={()=>setTab("salas")} className={"inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold "+(tab==="salas"?"bg-klasse-gold/15 text-foreground":"text-muted-foreground")}><School size={16}/> Salas (opcional)</button>
     </div>
-    <div role="tabpanel">{tab==="tempos"?<StepSlots escolaId={escolaId} initialTurno={initialTurno} onBusyChange={notifyBusy} onComplete={()=>onFinish?.()}/>:<StepSalas escolaId={escolaId} onBusyChange={notifyBusy} onComplete={()=>setTab("tempos")}/>}</div>
+    <div role="tabpanel">{tab==="tempos"?<StepSlots escolaId={escolaId} initialTurno={initialTurno} initialDay={initialDay} onBusyChange={notifyBusy} onComplete={()=>onFinish?.()}/>:<StepSalas escolaId={escolaId} onBusyChange={notifyBusy} onComplete={()=>setTab("tempos")}/>}</div>
   </section>;
 }

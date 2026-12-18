@@ -28,6 +28,7 @@ interface StepSlotsProps {
   escolaId: string;
   onComplete: () => void;
   initialTurno?: string | null;
+  initialDay?: number;
   onBusyChange?: (busy:boolean)=>void;
 }
 
@@ -55,7 +56,7 @@ function formatSlotSaveError(json: SlotApiError) {
   return json?.error || "Não foi possível guardar os tempos.";
 }
 
-export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: StepSlotsProps) {
+export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, onBusyChange }: StepSlotsProps) {
   const { online } = useOfflineStatus();
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -106,10 +107,16 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     }
   };
 
-  const openAdvanced=()=>{
+  const openedTarget=useRef(false);
+  const openAdvanced=useCallback(()=>{
     if(loading||loadError||savingSlot||!online)return;
     setAdvancedSlots(slots.map(slot=>({...slot})));setAdvancedError(null);setAdvancedOpen(true);
-  };
+    return true;
+  },[loading,loadError,savingSlot,online,slots]);
+  useEffect(()=>{
+    if(initialDay==null||openedTarget.current)return;
+    if(openAdvanced())openedTarget.current=true;
+  },[initialDay,openAdvanced]);
   const advancedDirty=JSON.stringify(advancedSlots)!==JSON.stringify(slots);
   const closeAdvanced=async()=>{
     if(savingSlot)return;
@@ -135,17 +142,20 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     }).map(slot => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
     if(!changed.length){setAdvancedOpen(false);return;}
     mutation.current=true;setSavingSlot(true);onBusyChange?.(true);setAdvancedError(null);
+    let saved=false;
     try{
       if(changed.some(slot=>originalIds.has(slot.id))){
         const accepted=await confirm({title:"Alterar tempos existentes?",message:"Esta alteração afecta os horários das turmas deste turno.",confirmLabel:"Guardar tempos"});
         if(!accepted)return;
       }
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed})});
+      const reordered=changed.some(slot=>originalById.has(slot.id)&&originalById.get(slot.id)?.ordem!==slot.ordem);
+      const previous=changed.flatMap(slot=>{const prev=originalById.get(slot.id);return prev?[prev]:[]});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed,...(reordered?{previous_slots:previous}:{})})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
-      await verifySaved(changed);success("Estrutura de tempos guardada.");setAdvancedOpen(false);
+      await verifySaved(changed);saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
     }catch(e){setAdvancedError(e instanceof Error?e.message:"Falha ao guardar os tempos.");}
-    finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);}
+    finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);if(saved&&initialDay!==undefined)onComplete();}
   };
 
   const handleAutoGenerate = async (items: SlotPayload[]) => {
@@ -261,7 +271,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
           <DialogHeader className="shrink-0 border-b border-border p-4 text-left"><div className="flex justify-between items-center gap-3"><div><DialogTitle>Editar tempos por dia</DialogTitle><DialogDescription>Altere os tempos e intervalos da estrutura semanal. As alterações só são enviadas ao guardar.</DialogDescription></div><Button variant="outline" className="min-h-11" disabled={savingSlot} onClick={()=>void closeAdvanced()}>Fechar</Button></div></DialogHeader>
           <div className="min-h-0 overflow-y-auto p-4">
             {advancedError&&<p role="alert" className="mb-3 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{advancedError}</p>}
-            <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>
+            <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} initialDay={initialDay} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>
           </div>
         </DialogContent>
       </Dialog>}

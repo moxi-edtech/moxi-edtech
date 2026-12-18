@@ -24,6 +24,7 @@ const SlotSchema = z.object({
 const PayloadSchema = z.object({
   slots: z.array(SlotSchema),
   append_empty_days: z.literal(true).optional(),
+  previous_slots: z.array(SlotSchema.extend({id:z.string().uuid()})).min(2).max(224).optional(),
 })
 
 type SlotPayload = z.infer<typeof SlotSchema>
@@ -150,6 +151,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
 
+    if(parsed.data.append_empty_days && parsed.data.previous_slots)
+      return NextResponse.json({ok:false,error:"Não é possível gerar e reordenar na mesma operação."},{status:400});
     if(parsed.data.append_empty_days){
       const slots=parsed.data.slots;
       if(!slots.length||slots.length>224||slots.some(s=>s.id!==undefined||!["matinal","tarde","noite"].includes(s.turno_id))||new Set(slots.map(s=>s.turno_id)).size!==1||new Set(slots.map(s=>s.dia_semana+":"+s.ordem)).size!==slots.length)
@@ -230,16 +233,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     const writer=supabase.from('horario_slots')
-    const { data, error } = await (parsed.data.append_empty_days?writer.insert(payload):writer.upsert(payload,{onConflict:'id'})).select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
+    const { data, error } = parsed.data.previous_slots
+      ? await supabase.rpc('horario_slots_save_reorder_v1', {p_school:escolaIdResolved,p_slots:payload,p_previous:parsed.data.previous_slots})
+      : await (parsed.data.append_empty_days?writer.insert(payload):writer.upsert(payload,{onConflict:'id'})).select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
 
     if (error) {
       if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
         return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
       }
+      if (/SLOT_REORDER_STALE|could not obtain lock/.test(error.message||'')) {
+        return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
+      }
       if (error.code === '40001' || /HORARIO_SLOT_REFERENCED|HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
         return NextResponse.json({ ok: false, error: 'Este tempo pertence a uma versão oficial ou está em edição. Recarregue antes de alterar.' }, { status: 409 })
       }
-      if (error.message?.includes('excl_horario_slots_temporal')) {
+      if (/excl_horario_slots_temporal|SLOT_TEMPORAL_CONFLICT/.test(error.message||'')) {
         return NextResponse.json({ ok: false, error: 'SLOT_TEMPORAL_CONFLICT', detail: error.message }, { status: 409 })
       }
       if (error.message?.includes('horario_slots_inicio_fim_check')) {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
-import { SchedulerBoard, TimetableEditorActions } from "@/components/escola/horarios/SchedulerBoard";
+import { SchedulerBoard, TimetableEditorActions, type SchedulerAula } from "@/components/escola/horarios/SchedulerBoard";
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
 import { TimetablePendingActions } from "@/components/escola/horarios/TimetablePendingActions";
@@ -12,7 +12,7 @@ import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssi
 import {TeacherEligibilityQuickEditor} from "@/components/professores/TeacherEligibilityQuickEditor";
 import {RoomQuickEditor} from "./RoomQuickEditor";
 import {SubjectWindowQuickEditor} from "./SubjectWindowQuickEditor";
-import { normalizarJanela, slotPermitidoParaDisciplina, TURNO_OPOSTO } from "@/lib/horarios/janela-disciplina";
+import { normalizarJanela, slotPermitidoParaDisciplina, TURNO_OPOSTO, type TurnoId } from "@/lib/horarios/janela-disciplina";
 import {ShiftSlotsQuickEditor} from "./ShiftSlotsQuickEditor";
 import {TeachingLoadQuickEditor} from "./TeachingLoadQuickEditor";
 import { generateTimetableDraft, regenerateConfirmation, TimetableGenerationError, type TimetablePending } from "@/lib/horarios/generate-timetable-draft";
@@ -107,6 +107,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [isMounted, setIsMounted] = useState(false);
 
   const [showWizard, setShowWizard] = useState(initialSetup);
+  const [timeSetupTarget,setTimeSetupTarget]=useState<{turno:TurnoId;day:number}|null>(null);
   const [setupBusy, setSetupBusy] = useState(false);
   const setupBusyRef = useRef(false);
   const modalClosingRef = useRef(false);
@@ -268,14 +269,24 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setShowWizard(true);
   }, [baseLoading, baseError, searchParams, autoDraftDirty, saving, publishing, validating, autoScheduling, embedded, dashboardModal]);
 
-  const openSetup = () => {
+  const openSetupAt = (target:{turno:TurnoId;day:number}|null) => {
     if (saving || publishing || validating || autoScheduling || baseLoading || baseError) return;
     if (autoDraftDirty) {
       warning("Guarde o rascunho primeiro", "A alteração dos tempos ou salas recarrega o quadro. Guarde a edição antes de configurar.");
       return;
     }
     setupTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setTimeSetupTarget(target);
     setShowWizard(true);
+  };
+  const openSetup = () => openSetupAt(null);
+  const prepareSubjectTime=(aula:SchedulerAula,dayName:string)=>{
+    const janela=normalizarJanela(aula.janelaHorario);
+    if(!turnoId||janela==="turno_da_turma")return null;
+    if(janela==="sabado")return {label:"Preparar tempos de sábado",onClick:()=>openSetupAt({turno:turnoId,day:6})};
+    if(!janelaTurno)return null;
+    const targetDay=DIAS_SEMANA.indexOf(dayName)+1;
+    return {label:janelaTurno==="tarde"?"Preparar tempos da tarde":"Preparar tempos da manhã",onClick:()=>openSetupAt({turno:janelaTurno,day:targetDay||1})};
   };
   const onSetupBusy = useCallback((busy: boolean) => {
     setupBusyRef.current = busy; setSetupBusy(busy);
@@ -283,6 +294,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const closeSetup = () => {
     if (setupBusyRef.current) return;
     setShowWizard(false);
+    setTimeSetupTarget(null);
     if (!embedded && !dashboardModal && searchParams?.get("configurar") === "1" && pathname) {
       const query = new URLSearchParams(searchParams.toString()); query.delete("configurar");
       router.replace(pathname + (query.size ? `?${query.toString()}` : ""), { scroll:false });
@@ -1705,6 +1717,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             onUndo={undoGrid} onRedo={redoGrid} canUndo={undoStack.length>0} canRedo={redoStack.length>0}
             slotLookup={slotLookup}
             slotAllowsAula={slotAllowsAula}
+            prepareSubjectTime={prepareSubjectTime}
             existingAssignments={existingAssignments}
             conflictSlots={conflictSlots}
             conflictReasons={conflictReasons}
@@ -1934,7 +1947,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       </TimetableActionBar>
   </>:null;
   if(actorChanged)return <div role="alert" className="rounded-xl border border-border p-4 text-sm">A sessão mudou. Reabra o quadro com a sua conta. <Button variant="outline" onClick={()=>window.location.reload()}>Reabrir quadro</Button></div>;
-  const setupBody=<HorarioWizard escolaId={escolaId} initialTurno={turnoId} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>;
+  const setupBody=<HorarioWizard escolaId={escolaId} initialTurno={timeSetupTarget?.turno??turnoId} initialDay={timeSetupTarget?.day} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>;
   return (
     <>
       {!embedded && (!inlineContext||(!turmaId&&!showWizard)) && <div className={dashboardModal ? "min-w-0 text-foreground font-sans" : "min-h-screen bg-muted text-foreground font-sans"}>

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/Button";
+import { normalizarJanela } from "@/lib/horarios/janela-disciplina";
 import {
   DndContext,
   DragOverlay,
@@ -19,6 +20,7 @@ export type SchedulerSlot = {
   labelDefault: string;
   tipo: "aula" | "intervalo";
   horariosPorDia?: Record<string, string>;
+  intervalosPorDia?: Record<string, boolean>;
 };
 
 export type SchedulerAula = {
@@ -48,6 +50,7 @@ type SchedulerBoardProps = {
   autoCompleting?: boolean;
   slotLookup?: Record<string, string>;
   slotAllowsAula?: (slotKey: string, aulaId: string) => boolean;
+  prepareSubjectTime?: (aula: SchedulerAula, dayName: string) => {label:string;onClick:()=>void}|null;
   existingAssignments?: Array<{
     slot_id: string;
     professor_id: string | null;
@@ -209,6 +212,7 @@ export function SchedulerBoard({
   autoCompleting,
   slotLookup,
   slotAllowsAula,
+  prepareSubjectTime,
   existingAssignments = [],
   conflictSlots: externalConflictSlots,
   conflictReasons,
@@ -336,13 +340,20 @@ export function SchedulerBoard({
       if (!source) return;
       next[source] = null;
     } else {
-      if (source) next[source] = currentGrid[target] ?? null;
+      const displaced = currentGrid[target];
+      if (source && displaced && !canUseSlot(source, displaced)) { setAnnouncement(windowBlocked); return; }
+      if (source) next[source] = displaced ?? null;
       next[target] = baseId;
     }
     updateGrid(next);
   }, [aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, updateGrid]);
 
   const selectedAula = selectedAulaId ? aulaById.get(selectedAulaId) : undefined;
+  const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
+  const windowTargets = useMemo(() => {
+    if (!slotAllowsAula || !focusedWindowAula || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
+    return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
+  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot]);
   useEffect(() => { if (selectedAulaId && !aulaById.has(selectedAulaId)) setSelectedAulaId(null); }, [aulaById, selectedAulaId]);
 
   const toggleSelectedAula = useCallback((aula: SchedulerAula) => {
@@ -498,7 +509,8 @@ export function SchedulerBoard({
       {showRoomControl&&(onAssignTurmaSala||onRequestTurmaSala?<button type="button" disabled={busy} onClick={requestTurmaSala} className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline">{effectiveTurmaSala?`Sala · ${effectiveTurmaSala} · Alterar`:"Definir sala"}</button>:effectiveTurmaSala?<p className="text-xs text-muted-foreground">{"Sala · "+effectiveTurmaSala}</p>:null)}
     </div>
     {selectedAula && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
-      <p className="min-w-0"><strong>{selectedAula.disciplina}</strong> na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga.</p>
+      <p className="min-w-0"><strong>{selectedAula.disciplina}</strong>{windowTargets ? windowTargets.size ? ": escolha um dos tempos assinalados." : ": ainda não há tempos nesta janela." : " na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga."}</p>
+      {windowTargets?.size===0&&(()=>{const setup=prepareSubjectTime?.(selectedAula,activeDay);return setup&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={setup.onClick}>{setup.label}</Button>;})()}
       <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => toggleSelectedAula(selectedAula)}>Largar</Button>
     </div>}
     {!quadroUnavailable && !quadroLoading && !disciplinasLoading && tempoIds.length > 0 && estoque.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -523,8 +535,8 @@ export function SchedulerBoard({
               const key=activeDay+"-"+tempo.id;
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
               const range=tempo.horariosPorDia?.[activeDay]||tempo.labelDefault;
-              if(tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
-              return <div key={tempo.id} data-timetable-slot={key} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(selectedAula&&!(event.target as HTMLElement).closest("button, select, input, textarea, a"))placeAt(key);}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
+              if(tempo.intervalosPorDia ? tempo.intervalosPorDia[activeDay] : tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
+              return <div key={tempo.id} data-timetable-slot={key} data-window-target={windowTargets?.has(key)||undefined} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula&&(!windowTargets||windowTargets.has(key))?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(selectedAula&&!(event.target as HTMLElement).closest("button, select, input, textarea, a"))placeAt(key);}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":windowTargets?.has(key)?" ring-2 ring-klasse-green":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
                 {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
@@ -573,6 +585,7 @@ export function SchedulerBoard({
                 aulas={estoque}
                 slotLookup={slotLookup}
                 slotAllowsAula={slotAllowsAula}
+                windowTargets={windowTargets}
                 onSelectSlot={handleSelectSlot}
                 editingSlot={editingSlot}
                 setEditingSlot={setEditingSlot}
@@ -678,6 +691,7 @@ const GridRow = React.memo(({
   aulas,
   slotLookup,
   slotAllowsAula,
+  windowTargets,
   onSelectSlot,
   editingSlot,
   setEditingSlot,
@@ -714,14 +728,18 @@ const GridRow = React.memo(({
         )}
       </div>
 
-      {tempo.tipo === "intervalo" ? (
+      {tempo.tipo === "intervalo" && !tempo.intervalosPorDia ? (
         <div className="bg-muted/40 flex items-center justify-center" style={{gridColumn:`span ${diasSemana.length}`}}>
           <span className="text-xs font-medium text-muted-foreground">
             Recreio
           </span>
         </div>
       ) : (
-        diasSemana.map((dia: string) => (
+        diasSemana.map((dia: string) => tempo.intervalosPorDia?.[dia] ? (
+          <div key={`${dia}-${tempo.id}`} className="border-r border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+            Intervalo{horarios[dia] ? " · "+horarios[dia] : ""}
+          </div>
+        ) : (
           <GridCell
             key={`${dia}-${tempo.id}`}
             dia={dia}
@@ -737,6 +755,8 @@ const GridRow = React.memo(({
             aulas={aulas}
             slotAllowsAula={slotAllowsAula}
             slotAvailable={Boolean(slotLookup?.[`${dia}-${tempo.id}`])}
+            windowTarget={windowTargets?.has(`${dia}-${tempo.id}`)}
+            windowRestricted={Boolean(windowTargets)}
             onSelectSlot={onSelectSlot}
             editingSlot={editingSlot}
             setEditingSlot={setEditingSlot}
@@ -774,6 +794,8 @@ const GridCell = React.memo(({
   aulas,
   slotAllowsAula,
   slotAvailable,
+  windowTarget,
+  windowRestricted,
   onSelectSlot,
   editingSlot,
   setEditingSlot,
@@ -796,8 +818,8 @@ const GridCell = React.memo(({
 
   const progress = aula ? timetableProgress(aula) : null;
   return (
-    <DroppableSlot id={slotId} hasConflict={hasConflict} isFilled={!!aula}
-      label={`${dia}, ${horarioDia}: ${aula ? aula.disciplina : "tempo livre"}${selectedAula ? `. Enter coloca ${selectedAula.disciplina}` : ""}`}
+    <DroppableSlot id={slotId} hasConflict={hasConflict} isFilled={!!aula} windowTarget={windowTarget}
+      label={`${dia}, ${horarioDia}: ${aula ? aula.disciplina : "tempo livre"}${selectedAula && (!windowRestricted || windowTarget) ? `. Enter coloca ${selectedAula.disciplina}` : ""}`}
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => onCellKeyDown?.(event, slotId)}
       onClick={(event: React.MouseEvent<HTMLElement>) => { if (selectedAula && !(event.target as HTMLElement).closest("button, select, input, textarea, a")) onPlaceAt?.(slotId); }}>
       {!aula && showTime && <p className="px-1 text-xs text-muted-foreground">{horarioDia}</p>}
@@ -935,13 +957,14 @@ const DraggableGridItem = ({ slotId, aula, children }: any) => {
   );
 };
 
-const DroppableSlot = ({ id, children, hasConflict, isFilled, label, onClick, onKeyDown }: any) => {
+const DroppableSlot = ({ id, children, hasConflict, isFilled, windowTarget, label, onClick, onKeyDown }: any) => {
   const { setNodeRef, isOver } = useDroppable({ id });
 
   return (
     <div
       ref={setNodeRef}
       data-timetable-slot={id}
+      data-window-target={windowTarget||undefined}
       tabIndex={0}
       role="group"
       aria-label={label}
@@ -950,7 +973,7 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled, label, onClick, on
       className={`
         p-1 border-r border-border transition-all h-full min-h-[72px] flex flex-col focus:ring-4 focus:ring-inset focus:ring-klasse-gold/20
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}
-        ${hasConflict ? "bg-rose-50 ring-2 ring-inset ring-rose-200" : ""}
+        ${hasConflict ? "bg-rose-50 ring-2 ring-inset ring-rose-200" : windowTarget ? "ring-2 ring-inset ring-klasse-green" : ""}
         ${!children && !isOver ? "hover:bg-muted" : ""}
       `}
     >
