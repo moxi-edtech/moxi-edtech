@@ -28,6 +28,7 @@ BEGIN
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  SELECT x INTO subj FROM jsonb_array_elements(snap->'subjects') x WHERE x->>'id'=d::text;
  IF subj IS NULL OR subj->>'janela_horario' IS DISTINCT FROM 'turno_da_turma' THEN RAISE EXCEPTION 'WINDOW_PROJECTION %',snap->'subjects'; END IF;
+ IF snap->>'turno_turma' IS DISTINCT FROM 'matinal' OR EXISTS (SELECT 1 FROM jsonb_array_elements(snap->'slots') x WHERE x->>'id'=opp_slot::text) THEN RAISE EXCEPTION 'DEFAULT_WINDOW_EXPOSED_OPPOSITE_SLOT %',snap->'slots'; END IF;
  -- Default window rejects an opposite-shift slot at the item validator.
  BEGIN
   PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id',opp_slot,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL)),false);
@@ -44,6 +45,7 @@ BEGIN
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  SELECT x INTO subj FROM jsonb_array_elements(snap->'subjects') x WHERE x->>'id'=d::text;
  IF subj->>'janela_horario' IS DISTINCT FROM 'turno_oposto' THEN RAISE EXCEPTION 'WINDOW_NOT_PROJECTED %',subj; END IF;
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(snap->'slots') x WHERE x->>'id'=opp_slot::text AND x->>'turno_id'='tarde') THEN RAISE EXCEPTION 'EXPLICIT_WINDOW_SLOT_MISSING %',snap->'slots'; END IF;
  -- Opposite-shift lesson is accepted for the configured offering and retains teacher/room validation.
  saved:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id',opp_slot,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL)),false);
  IF saved->>'draft_id' IS NULL OR saved->>'official_id' IS NOT NULL THEN RAISE EXCEPTION 'WINDOW_DRAFT_FAILED %',saved; END IF;
@@ -59,6 +61,8 @@ BEGIN
  -- Publish the opposite-shift lesson through the real publication guard.
  pub:=public.upsert_quadro_horarios_versao_atomic(s,b,y,saved->>'revision',jsonb_build_array(jsonb_build_object('slot_id',opp_slot,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL)),true);
  IF pub->>'official_id' IS NULL OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.turma_id=b AND q.versao_id=(pub->>'official_id')::uuid AND q.slot_id=opp_slot AND q.disciplina_id=d) THEN RAISE EXCEPTION 'WINDOW_PUBLISH_FAILED %',pub; END IF;
+ snap:=public.pedagogical_timetable_editor_v1(s,b,y);
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(snap->'slots') x WHERE x->>'id'=opp_slot::text) OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(snap->'items') x WHERE x->>'slot_id'=opp_slot::text AND x->>'disciplina_id'=d::text) THEN RAISE EXCEPTION 'PUBLISHED_OPPOSITE_NOT_READABLE_IN_EDITOR'; END IF;
  -- Second opposite-shift slot can be drafted after publication; own overlap validation stays active.
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  saved:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id',opp_slot,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL),jsonb_build_object('slot_id',opp_slot2,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL)),false);
@@ -73,6 +77,8 @@ BEGIN
  snap:=public.pedagogical_timetable_editor_v1(s,c,y);
  saved:=public.upsert_quadro_horarios_versao_atomic(s,c,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id',sat_slot,'disciplina_id',d,'professor_id',NULL,'sala_id',NULL)),false);
  IF saved->>'draft_id' IS NULL THEN RAISE EXCEPTION 'SATURDAY_DRAFT_FAILED %',saved; END IF;
+ snap:=public.pedagogical_timetable_editor_v1(s,c,y);
+ IF snap->>'turno_turma' IS DISTINCT FROM 'noite' OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(snap->'slots') x WHERE x->>'id'=sat_slot::text AND (x->>'dia_semana')::int=6) THEN RAISE EXCEPTION 'SATURDAY_SLOT_MISSING_FROM_EDITOR'; END IF;
  -- Invalid enum is rejected at the database boundary.
  BEGIN
   PERFORM public.set_turma_disciplina_janela_horario_v1(s,c,y,m,'invalida');

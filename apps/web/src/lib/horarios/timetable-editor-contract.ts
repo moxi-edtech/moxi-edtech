@@ -2,8 +2,8 @@ import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedag
 
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
-export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string};
-export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
+export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string;joint_with_current?:boolean};
+export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];turno_turma?:"matinal"|"tarde"|"noite";subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
@@ -39,6 +39,11 @@ export const timetableSource=(snapshot:TimetableRevision)=>snapshot.source_id===
 /** Quick assignment belongs to the published grid, never to an unpublished edit. */
 export function canAssignInPublishedTimetable(snapshot:TimetableRevision|null,dirty:boolean):boolean{
  return !dirty&&!!snapshot?.official_id&&timetableSource(snapshot)===snapshot.official_id;
+}
+
+/** The scoped DP writer can sync a first assignment into a saved revision. */
+export function canFirstAssignWithSavedDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !dirty&&!!snapshot?.draft_id&&timetableSource(snapshot)===snapshot.draft_id;
 }
 
 /**

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTurmasManage, authorizeTimetableManage } from '@/lib/escola/disciplinas'
+import { hasPedagogicalCapability } from '@/lib/institutional-access/authority.server'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 
 export const dynamic = 'force-dynamic'
@@ -87,6 +88,12 @@ function detectTemporalOverlap(slots: Array<{ id?: string; turno_id: string; dia
   return null
 }
 
+async function canManagePedagogicalSlots(supabase: Awaited<ReturnType<typeof supabaseServerTyped<any>>>, schoolId: string, actorId: string) {
+  if (!await hasPedagogicalCapability(supabase, schoolId, 'schedules.manage', actorId)) return false
+  const result = await supabase.rpc('pedagogical_timetable_slots_can_manage_v1', { p_school: schoolId })
+  return !result.error && result.data === true
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const start = Date.now()
@@ -100,7 +107,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
     const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    if (!authz.allowed && !await canManagePedagogicalSlots(supabase, escolaIdResolved, user.id))
+      return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     let slotsQuery = supabase
       .from('horario_slots')
@@ -144,7 +152,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
     const authz = await authorizeTimetableManage(supabase as any, escolaIdResolved, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    const pedagogical = !authz.allowed && await canManagePedagogicalSlots(supabase, escolaIdResolved, user.id)
+    if (!authz.allowed && !pedagogical)
+      return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const parsed = PayloadSchema.safeParse(await req.json().catch(() => ({})))
     if (!parsed.success) {
@@ -233,11 +243,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     const writer=supabase.from('horario_slots')
-    const { data, error } = parsed.data.previous_slots
+    const { data, error } = pedagogical
+      ? await supabase.rpc('pedagogical_timetable_slots_save_v1', {
+          p_school: escolaIdResolved, p_slots: payload,
+          p_append: parsed.data.append_empty_days === true, p_previous: parsed.data.previous_slots ?? null,
+        })
+      : parsed.data.previous_slots
       ? await supabase.rpc('horario_slots_save_reorder_v1', {p_school:escolaIdResolved,p_slots:payload,p_previous:parsed.data.previous_slots})
       : await (parsed.data.append_empty_days?writer.insert(payload):writer.upsert(payload,{onConflict:'id'})).select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
 
     if (error) {
+      if (error.code === '42501') return NextResponse.json({ ok: false, error: 'Sem permissão para editar estes tempos.' }, { status: 403 })
       if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
         return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
       }

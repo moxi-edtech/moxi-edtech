@@ -50,6 +50,7 @@ type SchedulerBoardProps = {
   autoCompleting?: boolean;
   slotLookup?: Record<string, string>;
   slotAllowsAula?: (slotKey: string, aulaId: string) => boolean;
+  configureSubjectWindow?: (aula: SchedulerAula) => (()=>void)|null;
   prepareSubjectTime?: (aula: SchedulerAula, dayName: string) => {label:string;onClick:()=>void}|null;
   existingAssignments?: Array<{
     slot_id: string;
@@ -64,6 +65,7 @@ type SchedulerBoardProps = {
   professores?: Array<{ id: string; nome: string }>;
   onAssignProfessor?: (aula: SchedulerAula, professorUserId: string) => Promise<boolean | void> | boolean | void;
   onRequestProfessor?: (aula: SchedulerAula, slotKey: string) => void;
+  canReplaceProfessor?: boolean;
   teacherPicker?: {slotKey:string; content:React.ReactNode} | null;
   turmaSala?: string | null;
   showRoomControl?: boolean;
@@ -212,6 +214,7 @@ export function SchedulerBoard({
   autoCompleting,
   slotLookup,
   slotAllowsAula,
+  configureSubjectWindow,
   prepareSubjectTime,
   existingAssignments = [],
   conflictSlots: externalConflictSlots,
@@ -222,6 +225,7 @@ export function SchedulerBoard({
   professores,
   onAssignProfessor,
   onRequestProfessor,
+  canReplaceProfessor = false,
   teacherPicker,
   turmaSala,
   showRoomControl = true,
@@ -349,11 +353,13 @@ export function SchedulerBoard({
   }, [aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, updateGrid]);
 
   const selectedAula = selectedAulaId ? aulaById.get(selectedAulaId) : undefined;
+  const changeSubjectWindow=selectedAula ? configureSubjectWindow?.(selectedAula) : null;
   const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
   const windowTargets = useMemo(() => {
-    if (!slotAllowsAula || !focusedWindowAula || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
+    if (!slotAllowsAula || !focusedWindowAula) return null;
+    if (normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma"&&!configureSubjectWindow?.(focusedWindowAula)) return null;
     return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
-  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot]);
+  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,configureSubjectWindow]);
   useEffect(() => { if (selectedAulaId && !aulaById.has(selectedAulaId)) setSelectedAulaId(null); }, [aulaById, selectedAulaId]);
 
   const toggleSelectedAula = useCallback((aula: SchedulerAula) => {
@@ -510,6 +516,7 @@ export function SchedulerBoard({
     </div>
     {selectedAula && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
       <p className="min-w-0"><strong>{selectedAula.disciplina}</strong>{windowTargets ? windowTargets.size ? ": escolha um dos tempos assinalados." : ": ainda não há tempos nesta janela." : " na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga."}</p>
+      {changeSubjectWindow&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={changeSubjectWindow}>Onde leccionar</Button>}
       {windowTargets?.size===0&&(()=>{const setup=prepareSubjectTime?.(selectedAula,activeDay);return setup&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={setup.onClick}>{setup.label}</Button>;})()}
       <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => toggleSelectedAula(selectedAula)}>Largar</Button>
     </div>}
@@ -539,10 +546,10 @@ export function SchedulerBoard({
               return <div key={tempo.id} data-timetable-slot={key} data-window-target={windowTargets?.has(key)||undefined} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula&&(!windowTargets||windowTargets.has(key))?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(selectedAula&&!(event.target as HTMLElement).closest("button, select, input, textarea, a"))placeAt(key);}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":windowTargets?.has(key)?" ring-2 ring-klasse-green":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
-                {aula&&(aula.professorId||onRequestProfessor||onAssignProfessor)&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">{aula.professorId&&<span className="min-w-0 break-words">{aula.professor}</span>}{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {aula&&(aula.professorId||onRequestProfessor||onAssignProfessor)&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">{aula.professorId&&<span className="min-w-0 break-words">{aula.professor}</span>}{(!aula.professorId||canReplaceProfessor)&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">{aula.professorId?"Trocar professor":"Atribuir professor"}</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
                 {teacherPicker?.slotKey===key&&teacherPicker.content}
-                {jointActions?.[key]&&onJointAction&&<Button type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>}
-                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
+                {jointActions?.[key]&&!conflictReasons?.[key]?.length&&onJointAction&&<Button type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>}
+                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>{jointActions?.[key]&&onJointAction?<Button type="button" variant="outline" disabled={busy||assignmentOpen} onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>:<><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</>}</div>:null}
                 {aula&&lastPlaced?.slotKey===key&&timetableProgress(aula).excess?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">Acima da carga prevista ({timetableProgress(aula).label}).</p>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
               </div>;
             })}
@@ -589,7 +596,7 @@ export function SchedulerBoard({
                 onSelectSlot={handleSelectSlot}
                 editingSlot={editingSlot}
                 setEditingSlot={setEditingSlot}
-                onAssignProfessor={busy||assignmentOpen ? undefined : (onRequestProfessor??onAssignProfessor)}
+                onAssignProfessor={busy||assignmentOpen ? undefined : (onRequestProfessor??onAssignProfessor)} canReplaceProfessor={canReplaceProfessor}
                 teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
                 setAssigningProfessor={requestProfessor}
                 effectiveTurmaSala={effectiveTurmaSala}
@@ -696,6 +703,7 @@ const GridRow = React.memo(({
   editingSlot,
   setEditingSlot,
   onAssignProfessor,
+  canReplaceProfessor,
   setAssigningProfessor,
   teacherPicker, assignmentOpen,
   effectiveTurmaSala,
@@ -760,7 +768,7 @@ const GridRow = React.memo(({
             onSelectSlot={onSelectSlot}
             editingSlot={editingSlot}
             setEditingSlot={setEditingSlot}
-            onAssignProfessor={onAssignProfessor}
+            onAssignProfessor={onAssignProfessor} canReplaceProfessor={canReplaceProfessor}
             setAssigningProfessor={setAssigningProfessor}
             teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
             effectiveTurmaSala={effectiveTurmaSala}
@@ -800,6 +808,7 @@ const GridCell = React.memo(({
   editingSlot,
   setEditingSlot,
   onAssignProfessor,
+  canReplaceProfessor,
   setAssigningProfessor,
   teacherPicker, assignmentOpen,
   effectiveTurmaSala,
@@ -830,13 +839,13 @@ const GridCell = React.memo(({
             hasConflict={hasConflict}
             conflictReason={conflictReason}
             horarioDia={showTime ? horarioDia : undefined}
-            onAssignProfessor={onAssignProfessor}
+            onAssignProfessor={onAssignProfessor} canReplaceProfessor={canReplaceProfessor}
             setAssigningProfessor={(subject:SchedulerAula)=>setAssigningProfessor(subject,slotId)}
           />
         </DraggableGridItem>
       ) : null}
-      {jointAction&&onJointAction&&<button type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" onClick={()=>onJointAction(slotId)}>{jointAction}</button>}
-      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1"><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div></div> : null}
+      {jointAction&&!conflictReason?.length&&onJointAction&&<button type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" onClick={()=>onJointAction(slotId)}>{jointAction}</button>}
+      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{jointAction&&onJointAction?<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" onClick={()=>onJointAction(slotId)}>{jointAction}</button>:<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
       {aula && lastPlaced?.slotKey === slotId && progress?.excess ? <div className="px-1"><p className="text-sm text-destructive break-words">Acima da carga prevista ({progress.label}).</p>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div> : null}
       {teacherPicker?.slotKey===slotId&&teacherPicker.content}
       {editingSlot === slotId && !assignmentOpen ? <select
@@ -862,6 +871,7 @@ const AulaCard = React.memo(({
   conflictReason,
   horarioDia,
   onAssignProfessor,
+  canReplaceProfessor,
   setAssigningProfessor,
 }: any) => {
   return (
@@ -883,7 +893,7 @@ const AulaCard = React.memo(({
             {aula.professor}
           </div>
         ) : null}
-        {!aula.professorId && onAssignProfessor ? (
+        {(!aula.professorId || canReplaceProfessor) && onAssignProfessor ? (
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
@@ -893,7 +903,7 @@ const AulaCard = React.memo(({
             }}
             className="inline-flex min-h-11 items-center text-sm font-semibold underline text-foreground"
           >
-            Atribuir professor
+            {aula.professorId?"Trocar professor":"Atribuir professor"}
           </button>
         ) : null}
 

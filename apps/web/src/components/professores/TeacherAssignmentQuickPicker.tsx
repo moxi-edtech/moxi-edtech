@@ -5,7 +5,7 @@ import {UserCheck} from "lucide-react";
 import {jointAssignmentItems,jointAssignmentSchedule,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
 import {Button} from "@/components/ui/Button";
 
-import {selectQuickAssignmentProposals,quickAssignmentRequest,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
+import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
 type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void;onResolveEligibility?:(matrixId:string)=>void};
 const field="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
@@ -70,8 +70,8 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
      <p className="text-sm font-medium">{row.subject}{row.weeklyPeriods!=null?" · "+row.weeklyPeriods+" tempos/semana":""}</p>
      {row.currentProfessorId&&<p className="text-sm text-muted-foreground">Actual: {row.currentProfessorName??"Docente atribuído"}</p>}
      <label className="block space-y-1 text-sm font-medium">Pesquisar professor<input value={search} onChange={e=>setSearch(e.target.value)} className={field} placeholder="Nome do professor"/></label>
-     <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>{setTeacher(e.target.value);setJoint(null);setConflict(false);}}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId} disabled={Boolean(row.currentProfessorId&&c.timetableConflict)}>{c.name}{c.timetableConflict?" — ocupado neste horário":""}</option>)}</select></label>
-     {conflict&&<p role="status" className="text-sm text-destructive">Professor ocupado neste horário.</p>}
+     <label className="block space-y-1 text-sm font-medium">Professor<select aria-label="Professor" className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>{setTeacher(e.target.value);setJoint(null);setConflict(false);}}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId} disabled={Boolean(row.currentProfessorId&&c.timetableConflict)}>{c.name}{c.timetableConflict?" — ocupado neste horário":""}</option>)}</select></label>
+     {conflict&&<p role="status" className="text-sm text-destructive">{teacherConflictLabel(selected)}</p>}
      {joint&&<p className="text-sm text-muted-foreground">{jointAssignmentSchedule(joint)}</p>}
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível para esta atribuição.</p>}
      {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">Actualiza o horário oficial, mantendo os tempos e salas.</p>}

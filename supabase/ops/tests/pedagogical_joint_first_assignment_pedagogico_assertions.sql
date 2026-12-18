@@ -78,7 +78,7 @@ INSERT INTO public.professores(id,escola_id,profile_id) VALUES('a7000000-0000-40
 INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,inicio,fim,is_intervalo,ordem) VALUES('a7000000-0000-4000-8000-000000000044','a7000000-0000-4000-8000-000000000001','matinal',1,'08:15','09:00',false,7);
 SET LOCAL ROLE authenticated;
 DO $b$
-DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid:='a7000000-0000-4000-8000-000000000003'; a CONSTANT uuid:='a7000000-0000-4000-8000-000000000005'; b CONSTANT uuid:='a7000000-0000-4000-8000-000000000006'; m CONSTANT uuid:='a7000000-0000-4000-8000-000000000014'; d CONSTANT uuid:='a7000000-0000-4000-8000-000000000013'; p CONSTANT uuid:='a7000000-0000-4000-8000-000000000100'; old uuid; snap jsonb; res jsonb; plan jsonb;
+DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid:='a7000000-0000-4000-8000-000000000003'; a CONSTANT uuid:='a7000000-0000-4000-8000-000000000005'; b CONSTANT uuid:='a7000000-0000-4000-8000-000000000006'; m CONSTANT uuid:='a7000000-0000-4000-8000-000000000014'; d CONSTANT uuid:='a7000000-0000-4000-8000-000000000013'; p CONSTANT uuid:='a7000000-0000-4000-8000-000000000100'; old uuid; snap jsonb; res jsonb; plan jsonb; proposals jsonb;
 BEGIN
  FOR old IN SELECT professor_id FROM public.turma_disciplinas WHERE escola_id=s AND turma_id IN (a,b) AND professor_id IS NOT NULL LOOP
    PERFORM public.remove_teacher_assignment_atomic(s,(SELECT turma_id FROM public.turma_disciplinas WHERE escola_id=s AND professor_id=old AND turma_id IN (a,b) LIMIT 1),d,old);
@@ -90,8 +90,25 @@ BEGIN
  res:=public.upsert_quadro_horarios_versao_atomic(s,a,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000044','disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),true);
  IF res->>'official_id' IS NULL THEN RAISE EXCEPTION 'INCOMPATIBLE_PEER_PUBLISH_FAILED'; END IF;
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
+ res:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000030','disciplina_id',d,'professor_id',NULL,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),true);
+ IF res->>'official_id' IS NULL THEN RAISE EXCEPTION 'DP_BOARD_OFFICIAL_MISSING'; END IF;
+ snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  res:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',jsonb_build_array(jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000030','disciplina_id',d,'professor_id',NULL,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),false);
- IF res->>'draft_id' IS NULL THEN RAISE EXCEPTION 'INCOMPATIBLE_TARGET_DRAFT_FAILED'; END IF;
+ IF res->>'draft_id' IS NULL OR res->>'official_id' IS NULL THEN RAISE EXCEPTION 'DP_BOARD_BOTH_VERSIONS_MISSING'; END IF;
+ proposals:=public.school_teacher_proposals_v1(s,y,b);
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(proposals->'items') item
+   CROSS JOIN LATERAL jsonb_array_elements(item->'candidates') c
+   WHERE item->>'matrixId'=m::text AND c->>'professorId'=p::text) THEN
+   RAISE EXCEPTION 'DP_BOARD_FIRST_ASSIGNMENT_HIDDEN %',proposals;
+ END IF;
+ -- The workflow runs this fixture before and after installing the new reader.
+ IF strpos(pg_get_functiondef('public.school_teacher_proposals_v1(uuid,uuid,uuid)'::regprocedure),'timetable_conflict_detail')>0 AND NOT EXISTS (
+   SELECT 1 FROM jsonb_array_elements(proposals->'items') item
+   CROSS JOIN LATERAL jsonb_array_elements(item->'candidates') c
+   WHERE item->>'matrixId'=m::text AND c->>'professorId'=p::text AND (c->>'timetableConflict')::boolean
+     AND c->'timetableConflictDetail'->>'turma'=(SELECT nome FROM public.turmas WHERE id=a AND escola_id=s)
+     AND (c->'timetableConflictDetail'->>'inicio')::time=(SELECT inicio FROM public.horario_slots WHERE id='a7000000-0000-4000-8000-000000000044' AND escola_id=s)
+ ) THEN RAISE EXCEPTION 'DP_CONFLICT_DETAIL_MISSING %',proposals; END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NOT NULL THEN RAISE EXCEPTION 'INCOMPATIBLE_JOINT_OFFERED %',plan; END IF;
  BEGIN

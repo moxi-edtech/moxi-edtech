@@ -1,5 +1,9 @@
 import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
+import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
+import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
+import {pedagogicalSchedulerAdapter} from "@/lib/horarios/pedagogical-scheduler-adapter";
+import {slotPermitidoParaDisciplina} from "@/lib/horarios/janela-disciplina";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,type TimetableEditorSnapshot} from "@/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school-fixture",yearId:"year-fixture",turmaId:"class-fixture"};
@@ -34,4 +38,25 @@ function Fixture(){
   <button disabled={!ready||busy} onClick={()=>void save("publish")}>Publicar nova versão</button>
  </section>;
 }
-createRoot(document.getElementById("root")!).render(<Fixture/>);
+function JanelaEmQuadro({hasOpposite}:{hasOpposite:boolean}){
+ const slots=[{id:"own",dia_semana:1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},...(hasOpposite?[{id:"opposite",dia_semana:1,inicio:"14:00",fim:"14:45",turno_id:"tarde"}]:[])];
+ const board=pedagogicalSchedulerAdapter(slots,[],"matinal");
+ const [grid,setGrid]=useState(board.grid);
+ const [screen,setScreen]=useState("");
+ return <section><p data-testid="setup-screen">{screen}</p><p data-testid="placed">{Object.entries(grid).filter(([,id])=>id).map(([key])=>board.slotLookup[key]).join(",")}</p><SchedulerBoard
+  {...board} grid={grid} onGridChange={setGrid}
+  aulas={[{id:"ef",cursoMatrizId:"ef-offering",disciplina:"Educação Física",sigla:"EF",professor:"Docente",cor:"",temposTotal:1,temposAlocados:0,janelaHorario:"turno_oposto"}]}
+  slotAllowsAula={(key)=>{const slot=slots.find(s=>s.id===board.slotLookup[key]);return !!slot&&slotPermitidoParaDisciplina(slot,"matinal","turno_oposto");}}
+  prepareSubjectTime={(_aula,dia)=>({label:"Preparar tempos da tarde",onClick:()=>setScreen("Tarde · "+dia)})}
+  configureSubjectWindow={()=>()=>setScreen("Oferta EF")}
+ /></section>;
+}
+function JointInCell(){
+ const [picker,setPicker]=useState<string|null>(null);
+ const [assigned,setAssigned]=useState(false);
+ const board=pedagogicalSchedulerAdapter([{id:"joint-slot",dia_semana:1,inicio:"10:00",fim:"10:45",turno_id:"matinal"}],[{slot_id:"joint-slot",disciplina_id:"entrepreneurship",professor_id:null,sala_id:null}],"matinal");
+ return <SchedulerBoard {...board} aulas={[{id:"entrepreneurship",cursoMatrizId:"offering",disciplina:"Empreendedorismo",sigla:"EMP",professor:assigned?"Professor A":"Docente por atribuir",professorId:assigned?"teacher":null,cor:"",temposTotal:1,temposAlocados:0}]}
+ onRequestProfessor={(_aula,key)=>setPicker(key)} teacherPicker={picker?{slotKey:picker,content:<TeacherAssignmentQuickPicker schoolId={scope.schoolId} yearId={scope.yearId} turmaId={scope.turmaId} matrixId="offering" canAssign={!assigned} canReplace={false} onClose={()=>setPicker(null)} onSaved={()=>{setAssigned(true);setPicker(null);}}/>}:null}/>;
+}
+const args=new URLSearchParams(window.location.search);
+createRoot(document.getElementById("root")!).render(args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);

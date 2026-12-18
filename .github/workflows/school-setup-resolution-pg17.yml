@@ -19,12 +19,15 @@ on:
       - 'supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
+      - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_teacher_sync_scoped_publication_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql'
       - 'supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
       - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -105,9 +108,17 @@ jobs:
 
           # Persisted per-offering timetable window shared by editor and writers.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
+
+          # Reproduce the installed guard's 409, then verify the scoped change on the same fixture.
+          psql -X -v ON_ERROR_STOP=1 -v expect_legacy_failure=true -f supabase/ops/tests/pedagogical_timetable_scoped_teacher_sync_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_teacher_sync_scoped_publication_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_scoped_teacher_sync_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
