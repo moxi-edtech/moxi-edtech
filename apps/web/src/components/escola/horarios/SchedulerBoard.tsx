@@ -527,7 +527,7 @@ export function SchedulerBoard({
               return <div key={tempo.id} data-timetable-slot={key} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(selectedAula&&!(event.target as HTMLElement).closest("button, select, input, textarea, a"))placeAt(key);}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
-                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {aula&&(aula.professorId||onRequestProfessor||onAssignProfessor)&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">{aula.professorId&&<span className="min-w-0 break-words">{aula.professor}</span>}{!aula.professorId&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
                 {teacherPicker?.slotKey===key&&teacherPicker.content}
                 {jointActions?.[key]&&onJointAction&&<Button type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>}
                 {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
@@ -860,11 +860,7 @@ const AulaCard = React.memo(({
           <div className="text-xs font-medium opacity-80 truncate leading-tight" title={aula.professor}>
             {aula.professor}
           </div>
-        ) : (
-          <div className="text-xs font-medium opacity-70 leading-tight">
-            Professor não indicado
-          </div>
-        )}
+        ) : null}
         {!aula.professorId && onAssignProfessor ? (
           <button
             type="button"
