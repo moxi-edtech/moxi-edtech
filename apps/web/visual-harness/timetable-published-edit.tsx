@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
+import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {pedagogicalSchedulerAdapter} from "@/lib/horarios/pedagogical-scheduler-adapter";
 import {slotPermitidoParaDisciplina} from "@/lib/horarios/janela-disciplina";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,type TimetableEditorSnapshot} from "@/lib/horarios/timetable-editor-contract";
@@ -50,5 +51,12 @@ function JanelaEmQuadro({hasOpposite}:{hasOpposite:boolean}){
   configureSubjectWindow={()=>()=>setScreen("Oferta EF")}
  /></section>;
 }
+function JointInCell(){
+ const [picker,setPicker]=useState<string|null>(null);
+ const [assigned,setAssigned]=useState(false);
+ const board=pedagogicalSchedulerAdapter([{id:"joint-slot",dia_semana:1,inicio:"10:00",fim:"10:45",turno_id:"matinal"}],[{slot_id:"joint-slot",disciplina_id:"entrepreneurship",professor_id:null,sala_id:null}],"matinal");
+ return <SchedulerBoard {...board} aulas={[{id:"entrepreneurship",cursoMatrizId:"offering",disciplina:"Empreendedorismo",sigla:"EMP",professor:assigned?"Professor A":"Docente por atribuir",professorId:assigned?"teacher":null,cor:"",temposTotal:1,temposAlocados:0}]}
+ onRequestProfessor={(_aula,key)=>setPicker(key)} teacherPicker={picker?{slotKey:picker,content:<TeacherAssignmentQuickPicker schoolId={scope.schoolId} yearId={scope.yearId} turmaId={scope.turmaId} matrixId="offering" canAssign={!assigned} canReplace={false} onClose={()=>setPicker(null)} onSaved={()=>{setAssigned(true);setPicker(null);}}/>}:null}/>;
+}
 const args=new URLSearchParams(window.location.search);
-createRoot(document.getElementById("root")!).render(args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+createRoot(document.getElementById("root")!).render(args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
