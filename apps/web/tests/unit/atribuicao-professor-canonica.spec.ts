@@ -91,8 +91,11 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.doesNotMatch(directorEditor, /Atribuir docentes pendentes/);
   // Explicit swap when a teacher already exists; 44px picker targets.
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir docente"/);
-  assert.match(picker, /joint\?"Confirmar aula conjunta":row\?\.currentProfessorId\?"Trocar professor":selected\?\.timetableConflict\?"Ver opções":"Atribuir professor"/);
-  assert.match(picker, /Actual: /);
+  assert.doesNotMatch(picker, /Pesquisar professor|Ver opções|Actual: /);
+  assert.match(picker, /A verificar aula conjunta/);
+  assert.match(picker, /joint\?"Confirmar aula conjunta":row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
+  assert.match(picker, /body\.apenas_verificar_conflito!==true/);
+  assert.match(picker, /signal:controller\.signal/);
   assert.match(picker, /min-h-11 w-full/);
 });
 
