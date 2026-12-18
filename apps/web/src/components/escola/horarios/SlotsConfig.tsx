@@ -60,7 +60,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   const [breakNotice,setBreakNotice]=useState("");
   const [showGenerator, setShowGenerator] = useState(false); // Esconde o gerador por padrão
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [cascade, setCascade] = useState<{ slotId: string; change: { inicio?: string; fim?: string }; scope: CascadeScope; result: CascadeResult } | null>(null);
+  const [cascade, setCascade] = useState<{ slotId: string; change: { inicio?: string; fim?: string }; scope: CascadeScope; result: CascadeResult; previewOpen: boolean } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<HorarioSlot[] | null>(null);
 
   const timeToMinutes = (time: string) => {
@@ -126,7 +126,13 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   const proposeCascade = (id: string, change: { inicio?: string; fim?: string }) => {
     if (!change.inicio && !change.fim) { setCascade(null); return; }
     const scope = cascade?.slotId === id ? cascade.scope : "dia";
-    setCascade({ slotId: id, change, scope, result: cascadeSlots(value, id, change, scope) });
+    setCascade({
+      slotId: id,
+      change,
+      scope,
+      result: cascadeSlots(value, id, change, scope),
+      previewOpen: cascade?.slotId === id && cascade.previewOpen,
+    });
   };
   const changeCascadeScope = (scope: CascadeScope) => {
     if (!cascade) return;
@@ -245,6 +251,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
           <button type="button" onClick={()=>setShowGenerator(!showGenerator)} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted">
             <Wand2 className="h-4 w-4"/>{showGenerator?"Fechar gerador":"Gerar dias vazios"}
           </button>
+          {undoSnapshot && !cascade && <button type="button" onClick={() => { onChange(undoSnapshot); setUndoSnapshot(null); }} className="min-h-11 rounded-lg px-2 text-sm hover:bg-muted">Desfazer</button>}
           <button type="button" onClick={onSave} disabled={!!cascade} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
             <Save className="h-4 w-4"/>Guardar
           </button>
@@ -288,37 +295,6 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                      </div>
                   </div>
 
-                  {cascade && (
-                    <div className="border-b border-border p-3 space-y-3" role="region" aria-label="Recálculo dos tempos">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold">Recalcular os tempos seguintes</span>
-                        {([["dia", "Só este dia"], ["semana", "Segunda a sexta"], ["todos", "Todos os dias"]] as Array<[CascadeScope, string]>).map(([scope, label]) => (
-                          <button key={scope} type="button" aria-pressed={cascade.scope === scope} onClick={() => changeCascadeScope(scope)} className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold ${cascade.scope === scope ? "bg-amber border-amber text-foreground" : "bg-card border-border text-muted-foreground"}`}>{label}</button>
-                        ))}
-                      </div>
-                      {cascade.result.error
-                        ? <p role="alert" className="text-sm text-destructive">{cascade.result.error}</p>
-                        : <details className="rounded-lg bg-muted p-2 text-sm"><summary className="cursor-pointer font-medium">{cascade.result.changes.length} {cascade.result.changes.length===1?"tempo vai mudar":"tempos vão mudar"}</summary><div className="max-h-40 overflow-y-auto p-2">
-                            {cascade.result.changes.map((c) => (
-                              <div key={c.id} className="flex flex-wrap justify-between gap-2 py-0.5">
-                                <span>{DIAS.find((d) => d.id === c.dia_semana)?.label} · {c.is_intervalo ? "Intervalo" : `${c.ordem}º tempo`}</span>
-                                <span className="tabular-nums">{c.antes.inicio}–{c.antes.fim} → <strong>{c.depois.inicio}–{c.depois.fim}</strong></span>
-                              </div>
-                            ))}
-                          </div></details>}
-                      {cascade.result.warnings.map((w) => <p key={w} role="status" className="text-sm text-muted-foreground">{w}</p>)}
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" disabled={Boolean(cascade.result.error) || !cascade.result.changes.length} onClick={applyCascade} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-bold text-klasse-gold-900 disabled:opacity-40">Aplicar recálculo</button>
-                        <button type="button" onClick={applySingle} className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold">Só este tempo</button>
-                        <button type="button" onClick={() => setCascade(null)} className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-muted-foreground">Cancelar</button>
-                      </div>
-                    </div>
-                  )}
-                  {undoSnapshot && !cascade && (
-                    <div className="border-b border-border p-3">
-                      <button type="button" onClick={() => { onChange(undoSnapshot); setUndoSnapshot(null); }} className="min-h-11 text-sm font-bold text-klasse-gold-900 dark:text-klasse-gold-300 hover:underline">Desfazer</button>
-                    </div>
-                  )}
                   {/* Lista de Slots */}
                   <div className="flex-1 p-3 space-y-0 relative">
                      {currentSlots.length === 0 ? (
@@ -370,6 +346,33 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                  <label>Tipo<select value={slot.is_intervalo?"intervalo":"aula"} onChange={e=>updateSlot(slot.id,{is_intervalo:e.target.value==="intervalo"})}
                                    className="block min-h-11 rounded-lg border border-border bg-card px-2"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select></label>
                                  {!persistedIds?.has(slot.id)&&<button type="button" onClick={()=>handleRemove(slot.id)} className="inline-flex min-h-11 items-center gap-1 text-destructive"><Trash2 className="h-4 w-4"/>Remover</button>}
+                               </div>}
+                               {cascade?.slotId === slot.id && <div className="space-y-2 px-2 pb-3" role="group" aria-label={`Ajuste de horas: ${title}`}>
+                                 <div className="flex flex-wrap items-center gap-2">
+                                   <button type="button" onClick={applySingle} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold">Só este tempo</button>
+                                   <button type="button" aria-expanded={cascade.previewOpen} onClick={() => setCascade({ ...cascade, previewOpen: !cascade.previewOpen })} className="min-h-11 rounded-lg px-3 text-sm hover:bg-muted">Ajustar os seguintes</button>
+                                   <button type="button" onClick={() => setCascade(null)} className="min-h-11 rounded-lg px-3 text-sm text-muted-foreground">Cancelar</button>
+                                 </div>
+                                 {cascade.previewOpen && <div className="space-y-2 rounded-lg border border-border p-3" role="region" aria-label="Recálculo dos tempos">
+                                   <div className="flex flex-wrap items-center gap-2">
+                                     <span className="text-sm font-semibold">Âmbito do ajuste</span>
+                                     {([["dia", "Só este dia"], ["semana", "Segunda a sexta"], ["todos", "Todos os dias"]] as Array<[CascadeScope, string]>).map(([scope, label]) => (
+                                       <button key={scope} type="button" aria-pressed={cascade.scope === scope} onClick={() => changeCascadeScope(scope)} className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold ${cascade.scope === scope ? "border-klasse-gold bg-muted text-foreground" : "bg-card border-border text-muted-foreground"}`}>{label}</button>
+                                     ))}
+                                   </div>
+                                   {cascade.result.error
+                                     ? <p role="alert" className="text-sm text-destructive">{cascade.result.error}</p>
+                                     : <details className="rounded-lg bg-muted p-2 text-sm"><summary className="cursor-pointer font-medium">{cascade.result.changes.length} {cascade.result.changes.length===1?"tempo vai mudar":"tempos vão mudar"}</summary><div className="max-h-40 overflow-y-auto p-2">
+                                         {cascade.result.changes.map((c) => (
+                                           <div key={c.id} className="flex flex-wrap justify-between gap-2 py-0.5">
+                                             <span>{DIAS.find((d) => d.id === c.dia_semana)?.label} · {c.is_intervalo ? "Intervalo" : `${c.ordem}º tempo`}</span>
+                                             <span className="tabular-nums">{c.antes.inicio}–{c.antes.fim} → <strong>{c.depois.inicio}–{c.depois.fim}</strong></span>
+                                           </div>
+                                         ))}
+                                       </div></details>}
+                                   {cascade.result.warnings.map((w) => <p key={w} role="status" className="text-sm text-muted-foreground">{w}</p>)}
+                                   <button type="button" disabled={Boolean(cascade.result.error) || !cascade.result.changes.length} onClick={applyCascade} className="min-h-11 rounded-lg bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 disabled:opacity-40">Aplicar recálculo</button>
+                                 </div>}
                                </div>}
                              </div>;
                            })}
