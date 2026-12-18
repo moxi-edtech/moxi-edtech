@@ -22,6 +22,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_working_version_p0.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
@@ -157,3 +159,11 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Rebind retired slots without changing clocks (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -v expect_active_fix=false -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
