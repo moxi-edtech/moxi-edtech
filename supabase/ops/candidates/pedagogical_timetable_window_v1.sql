@@ -1,7 +1,8 @@
 -- Forward-only candidate: persisted timetable window per class subject offering.
--- Adds an explicit, canonical per-offering window (own shift, opposite shift, Saturday)
--- shared by the editor projection and the publication/item writers. No assignment or
--- sync duplication; existing default preserves current behaviour.
+-- A narrow timetable-owned configuration keyed by the canonical offering
+-- (turma_disciplinas.id); it stores no subjects or teachers and avoids touching
+-- curriculum/assignment tables. Shared by editor projection, item validation and
+-- publication guard. Default preserves current behaviour.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $preflight$
@@ -10,16 +11,15 @@ BEGIN
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='klasse_private.assert_pedagogical_timetable_items(uuid,uuid,jsonb)'::regprocedure) IS DISTINCT FROM '7b941442f2ea46e4dfa0d56e1af80e80' THEN RAISE EXCEPTION 'Subject window predecessor drift: assert_pedagogical_timetable_items'; END IF;
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.pedagogical_timetable_editor_v1(uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM '1c8ebd8618763a227676693e5ad57726' THEN RAISE EXCEPTION 'Subject window predecessor drift: pedagogical_timetable_editor_v1'; END IF;
 END $preflight$;
-ALTER TABLE public.turma_disciplinas
- ADD COLUMN IF NOT EXISTS janela_horario text NOT NULL DEFAULT 'turno_da_turma';
-DO $constraint$
-BEGIN
- IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='turma_disciplinas_janela_horario_check') THEN
-  ALTER TABLE public.turma_disciplinas ADD CONSTRAINT turma_disciplinas_janela_horario_check
-   CHECK (janela_horario IN ('turno_da_turma','turno_oposto','sabado'));
- END IF;
-END $constraint$;
-COMMENT ON COLUMN public.turma_disciplinas.janela_horario IS 'Window for this class subject offering: own shift (default), opposite shift or Saturday. Shared by editor and publication guards.';
+CREATE TABLE IF NOT EXISTS public.turma_disciplina_janelas (
+ turma_disciplina_id uuid PRIMARY KEY REFERENCES public.turma_disciplinas(id) ON DELETE CASCADE,
+ janela_horario text NOT NULL DEFAULT 'turno_da_turma',
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ CONSTRAINT turma_disciplina_janelas_check CHECK (janela_horario IN ('turno_da_turma','turno_oposto','sabado'))
+);
+COMMENT ON TABLE public.turma_disciplina_janelas IS 'Timetable window per canonical class subject offering: own shift (default), opposite shift or Saturday. Stores no curriculum or teacher authority.';
+ALTER TABLE public.turma_disciplina_janelas ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.turma_disciplina_janelas FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION klasse_private.timetable_slot_matches_window(p_turno text,p_janela text,p_slot_turno text,p_dia integer)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $window$
  SELECT CASE coalesce(p_janela,'turno_da_turma')
@@ -63,8 +63,9 @@ BEGIN
     SELECT 1 FROM public.quadro_horarios q
     LEFT JOIN public.horario_slots s ON s.id=q.slot_id AND s.escola_id=q.escola_id
     LEFT JOIN LATERAL (
-      SELECT td.janela_horario
+      SELECT coalesce(w.janela_horario,'turno_da_turma') AS janela_horario
       FROM public.turma_disciplinas td
+      LEFT JOIN public.turma_disciplina_janelas w ON w.turma_disciplina_id=td.id
       JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
       JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
       WHERE td.escola_id=q.escola_id AND td.turma_id=q.turma_id
@@ -121,8 +122,9 @@ BEGIN
    JOIN public.turma_disciplinas td ON td.escola_id=t.escola_id AND td.turma_id=t.id
    JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=t.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=t.escola_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
+   LEFT JOIN public.turma_disciplina_janelas w ON w.turma_disciplina_id=td.id
    JOIN public.horario_slots h ON h.escola_id=t.escola_id AND h.id=(i->>'slot_id')::uuid AND NOT coalesce(h.is_intervalo,false)
-   AND klasse_private.timetable_slot_matches_window(CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END,coalesce(td.janela_horario,'turno_da_turma'),h.turno_id,h.dia_semana)
+   AND klasse_private.timetable_slot_matches_window(CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END,coalesce(w.janela_horario,'turno_da_turma'),h.turno_id,h.dia_semana)
    WHERE t.id=p_turma AND t.escola_id=p_school AND cm.disciplina_id=(i->>'disciplina_id')::uuid
    AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
    AND (nullif(i->>'sala_id','') IS NULL OR EXISTS(SELECT 1 FROM public.salas s WHERE s.escola_id=p_school AND s.id=(i->>'sala_id')::uuid))
@@ -177,8 +179,9 @@ BEGIN
  (SELECT id,dia_semana,inicio,fim,ordem,turno_id FROM public.horario_slots WHERE escola_id=p_escola_id AND turno_id=v_turn AND NOT coalesce(is_intervalo,false) ORDER BY dia_semana,inicio,id LIMIT 501) s;
  SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.nome,d.id),'[]'::jsonb) INTO v_subjects FROM (
  SELECT cm.disciplina_id id,dc.nome,td.curso_matriz_id,td.professor_id,te.nome_completo professor,
- coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal) carga,td.janela_horario
- FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+ coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal) carga,coalesce(w.janela_horario,'turno_da_turma') janela_horario
+ FROM public.turma_disciplinas td LEFT JOIN public.turma_disciplina_janelas w ON w.turma_disciplina_id=td.id
+ JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
  JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status='published'
  JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=td.escola_id
@@ -241,16 +244,16 @@ BEGIN
     AND y.ativo AND y.arquivado_em IS NULL AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
     AND cc_security.allowed_turma(p_escola_id,p_turma_id,t.ano_letivo))
  THEN RAISE EXCEPTION 'HORARIO_UPSERT_FORBIDDEN' USING ERRCODE='42501'; END IF;
- SELECT CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END,td.janela_horario,td.id,cm.disciplina_id
+ SELECT CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END,coalesce(w.janela_horario,'turno_da_turma'),td.id,cm.disciplina_id
    INTO v_turn,v_old,v_td_id,v_disciplina_id
  FROM public.turma_disciplinas td
+ LEFT JOIN public.turma_disciplina_janelas w ON w.turma_disciplina_id=td.id
  JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
  JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
  WHERE td.escola_id=p_escola_id AND td.turma_id=p_turma_id AND td.curso_matriz_id=p_curso_matriz_id
    AND t.ano_letivo_id=p_ano_letivo_id AND t.session_id=p_ano_letivo_id
-   AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
- FOR UPDATE OF td;
+   AND coalesce(td.entra_no_horario,cm.entra_no_horario,true);
  IF NOT FOUND THEN RAISE EXCEPTION 'HORARIO_JANELA_DISCIPLINA_NAO_ENCONTRADA' USING ERRCODE='PT409'; END IF;
  IF p_janela_horario='turno_oposto' AND v_turn NOT IN ('matinal','tarde') THEN
    RAISE EXCEPTION 'HORARIO_JANELA_INVALIDA' USING ERRCODE='23514'; END IF;
@@ -261,7 +264,9 @@ BEGIN
    WHERE q.escola_id=p_escola_id AND q.turma_id=p_turma_id AND q.disciplina_id=v_disciplina_id
      AND NOT klasse_private.timetable_slot_matches_window(v_turn,p_janela_horario,s.turno_id,s.dia_semana)
  ) THEN RAISE EXCEPTION 'HORARIO_JANELA_COM_AULAS' USING ERRCODE='PT409'; END IF;
- UPDATE public.turma_disciplinas SET janela_horario=p_janela_horario WHERE id=v_td_id;
+ INSERT INTO public.turma_disciplina_janelas(turma_disciplina_id,janela_horario)
+ VALUES(v_td_id,p_janela_horario)
+ ON CONFLICT (turma_disciplina_id) DO UPDATE SET janela_horario=EXCLUDED.janela_horario,updated_at=now();
  RETURN jsonb_build_object('ok',true,'curso_matriz_id',p_curso_matriz_id,'janela_horario',p_janela_horario,'previous',coalesce(v_old,'turno_da_turma'));
 END $setter$;
 REVOKE ALL ON FUNCTION public.set_turma_disciplina_janela_horario_v1(uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,service_role;

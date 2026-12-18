@@ -27,7 +27,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
     const authz = await authorizeTimetableManage(supabase as any, escolaIdResolved, user.id)
-    const pedagogical = !authz.allowed && escolaIdResolved === escolaId &&
+    const pedagogical = !authz.allowed &&
       await hasPedagogicalCapability(supabase, escolaIdResolved, 'schedules.manage', user.id)
     if (!authz.allowed && !pedagogical) {
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
