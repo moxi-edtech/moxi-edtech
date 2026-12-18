@@ -521,13 +521,13 @@ export function SchedulerBoard({
           <details className="rounded-xl border border-border bg-card p-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=>{const progress=timetableProgress(aula);return <li key={aula.id} className={"flex flex-wrap items-center justify-between gap-3 py-2 text-sm "+(progress.complete&&selectedAulaId!==aula.id?"opacity-60":"")}><span className="flex min-w-0 items-center gap-2 break-words"><span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-2 ${aula.cor}`}/>{aula.disciplina}</span><span className="flex shrink-0 items-center gap-2"><span className="tabular-nums text-muted-foreground">{progress.label}</span><Button type="button" variant="outline" className="min-h-11" aria-pressed={selectedAulaId===aula.id} disabled={assignmentOpen} onClick={()=>toggleSelectedAula(aula)}>{selectedAulaId===aula.id?"Largar":"Colocar"}</Button></span></li>;})}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
-        <div className="w-full xl:w-48 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
+        <div className="w-full min-w-0 xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
           <div className="mb-3 space-y-2">
             <h2 title="Clique numa disciplina para a colocar nos tempos, ou arraste para o quadro" className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
             <input aria-label="Pesquisar disciplinas" placeholder="Pesquisar..." value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 max-h-64 lg:max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
+          <div data-discipline-list className="grid grid-cols-2 lg:grid-cols-1 auto-rows-max content-start items-start gap-2 max-h-64 lg:max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
             {visibleDisciplines.map((aula) => (
               <DraggableSource key={aula.id} aula={aula} selected={selectedAulaId===aula.id} onToggle={()=>toggleSelectedAula(aula)} />
             ))}
@@ -875,9 +875,9 @@ const DraggableSource = React.memo(({ aula, selected = false, onToggle }: { aula
         if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); onToggle?.(); }
         else listeners?.onKeyDown?.(event);
       }}
-      className={`min-h-11 rounded-xl border border-l-4 px-3 py-2 select-none cursor-pointer hover:brightness-95 focus:ring-4 focus:ring-klasse-gold/20 ${aula.cor} ${isDragging ? "opacity-30" : ""} ${progress.complete && !selected && !isDragging ? "opacity-60" : ""} ${selected ? "ring-4 ring-klasse-gold/20" : ""}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-foreground">{aula.disciplina}</span>
+      data-discipline-card className={`w-full min-w-0 min-h-11 rounded-xl border border-l-4 px-3 py-2 select-none cursor-pointer hover:brightness-95 focus:ring-4 focus:ring-klasse-gold/20 ${aula.cor} ${isDragging ? "opacity-30" : ""} ${progress.complete && !selected && !isDragging ? "opacity-60" : ""} ${selected ? "ring-4 ring-klasse-gold/20" : ""}`}>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground">{aula.disciplina}</span>
         <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </div>
       <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{progress.label}{selected ? " · na mão" : ""}</p>

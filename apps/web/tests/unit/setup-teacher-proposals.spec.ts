@@ -128,3 +128,10 @@ test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw 
  assert.match(ui,/setStale\(true\)/);
  assert.match(ui,/Republicar horário/);
 });
+
+
+test("candidate preview retains tenant and year boundaries and mirrors the transactional overlap guard",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql",import.meta.url),"utf8");
+ for(const fragment of ["auth.uid() IS NULL","p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()","pedagogical_assignment_allowed(p_escola_id,p_turma,p_year)","other.escola_id=q.escola_id","ot.session_id=p_year AND ot.ano_letivo_id=p_year","qs.dia_semana=os.dia_semana AND qs.inicio<os.fim AND os.inicio<qs.fim","'timetableConflict',r.timetable_conflict"])assert.ok(sql.includes(fragment),fragment);
+ assert.doesNotMatch(sql,/GRANT\s|ALTER FUNCTION|service_role/i);
+});

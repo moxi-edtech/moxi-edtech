@@ -49,6 +49,16 @@ test("manual selection accepts a fourth teacher even without matching subject or
  assert.equal(quickAssignmentRequest(scope,selected,"u4").body.professor_user_id,"u4");
 });
 
+test("busy teacher stays visible but cannot be submitted; free teacher remains selectable",()=>{
+ const busy={...candidate,timetableConflict:true};
+ const free={professorId:"free",profileId:"free-user",name:"Livre",timetableConflict:false};
+ const [row]=selectQuickAssignmentProposals({...data,items:[{...unassigned,candidates:[busy,free]}]},scope);
+ assert.equal(row.candidates.length,2);
+ assert.throws(()=>quickAssignmentRequest(scope,row,"u"),/ocupado neste horário/);
+ assert.equal(quickAssignmentRequest(scope,row,"free-user").body.professor_user_id,"free-user");
+ assert.throws(()=>quickAssignmentRequest({...scope,canReplace:true},{...assigned,candidates:[busy]},"u"),/ocupado neste horário/);
+});
+
 test("quick assignment is available only on the saved published timetable",()=>{
  const published={revision:"r",draft_id:null,official_id:"official",source_id:"official",items:[]};
  assert.equal(canAssignInPublishedTimetable(published,false),true);

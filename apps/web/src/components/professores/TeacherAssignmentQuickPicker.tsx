@@ -43,7 +43,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  const visibleCandidates=candidates.filter(c=>c.name.toLocaleLowerCase("pt").includes(search.trim().toLocaleLowerCase("pt"))||c.profileId===teacher);
  const selected=candidates.find(c=>c.profileId===teacher);
  async function save(){
-  if(writeLock.current||loading||!row||!selected||(row.currentProfessorId?!canReplace:!canAssign))return;
+  if(writeLock.current||loading||!row||!selected||selected.timetableConflict||(row.currentProfessorId?!canReplace:!canAssign))return;
   writeLock.current=true;setSaving(true);setError("");
   let committed=false;
   try{
@@ -64,12 +64,13 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
      <p className="text-sm font-medium">{row.subject}{row.weeklyPeriods!=null?" · "+row.weeklyPeriods+" tempos/semana":""}</p>
      {row.currentProfessorId&&<p className="text-sm text-muted-foreground">Actual: {row.currentProfessorName??"Docente atribuído"}</p>}
      <label className="block space-y-1 text-sm font-medium">Pesquisar professor<input value={search} onChange={e=>setSearch(e.target.value)} className={field} placeholder="Nome do professor"/></label>
-     <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}</select></label>
+     <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId} disabled={c.timetableConflict}>{c.name}{c.timetableConflict?" — ocupado neste horário":""}</option>)}</select></label>
+     {candidates.some(c=>c.timetableConflict)&&<p className="text-sm text-muted-foreground">Professores ocupados neste horário não podem ser atribuídos. Escolha outro professor ou ajuste o horário da turma.</p>}
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível para esta atribuição.</p>}
      {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">Actualiza o horário oficial, mantendo os tempos e salas.</p>}
     </>}
    </>}
 
-   <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>{error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}<Button tone="gold" loading={saving} disabled={loading||saving||!selected} onClick={()=>void save()}>{row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button></div>
+   <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>{error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}<Button tone="gold" loading={saving} disabled={loading||saving||!selected||selected.timetableConflict} onClick={()=>void save()}>{row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button></div>
  </section>;
 }

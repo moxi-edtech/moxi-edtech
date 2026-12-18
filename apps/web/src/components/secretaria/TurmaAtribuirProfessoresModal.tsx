@@ -6,6 +6,7 @@ import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
 import {formatTurnoDisplay} from "@/utils/formatters";
+import {selectQuickAssignmentProposals} from "@/lib/professores/quick-assignment";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
 interface TurmaAtribuirProfessoresModalProps {
@@ -14,6 +15,7 @@ interface TurmaAtribuirProfessoresModalProps {
   embedded?:boolean;
   permissions?: {assign:boolean;replace:boolean;remove:boolean;regime:boolean};
   escolaId: string;
+  yearId?: string;
   isOpen: boolean;
   onClose?: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -62,7 +64,7 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
 }
 
 export default function TurmaAtribuirProfessoresModal({
-  turma, escolaId, isOpen, onClose, onUpdated, onBusyChange, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
+  turma, escolaId, yearId, isOpen, onClose, onUpdated, onBusyChange, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
 }: TurmaAtribuirProfessoresModalProps) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
@@ -81,6 +83,20 @@ export default function TurmaAtribuirProfessoresModal({
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [disciplinas, setDisciplinas] = useState<DisciplinaItem[]>([]);
   const [professores, setProfessores] = useState<ProfessorOption[]>([]);
+  const [busyTeachers,setBusyTeachers]=useState<Record<string,string[]>>({});
+  useEffect(()=>{
+    setBusyTeachers({});
+    if(!isOpen||!yearId||(!permissions.assign&&!permissions.replace)||!disciplinas.length)return;
+    const controller=new AbortController();
+    const query=new URLSearchParams({year:yearId,turma:turma.id});
+    void fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/setup/teacher-proposals?${query}`,{cache:"no-store",signal:controller.signal}).then(async res=>{
+      if(!res.ok)return;
+      const rows=selectQuickAssignmentProposals(await res.json(),{schoolId:escolaId,yearId,turmaId:turma.id,canAssign:permissions.assign,canReplace:permissions.replace});
+      if(!controller.signal.aborted)setBusyTeachers(Object.fromEntries(rows.map(row=>[row.matrixId,row.candidates.filter(c=>c.timetableConflict).map(c=>c.profileId)])));
+    }).catch(()=>{/* The scoped transactional writer remains authoritative if the preview is unavailable. */});
+    return ()=>controller.abort();
+  },[isOpen,yearId,escolaId,turma.id,permissions.assign,permissions.replace,disciplinas]);
+  const isTeacherBusy=(matrix:string,user:string)=>busyTeachers[matrix]?.includes(user)===true;
   const [search, setSearch] = useState("");
   const [bulkDisciplinaId, setBulkDisciplinaId] = useState<string | null>(null);
   const [bulkProfessorUserId, setBulkProfessorUserId] = useState("");
@@ -291,7 +307,7 @@ export default function TurmaAtribuirProfessoresModal({
     if (!permissions.replace) return;
     const previousId = disc.professor?.id;
     const next = professores.find((p) => p.user_id === replaceProfessorUserId);
-    if (!previousId || !next?.professor_id || previousId === next.professor_id
+    if (!previousId || !next?.professor_id || isTeacherBusy(disc.curso_matriz_id,next.user_id) || previousId === next.professor_id
         || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
     setReplaceError(null);
@@ -324,7 +340,7 @@ export default function TurmaAtribuirProfessoresModal({
   const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption) => {
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
-    if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
+    if (!professor.user_id || disc.professor?.id || savingId || bulkSaving || isTeacherBusy(disc.curso_matriz_id,professor.user_id)) return;
     setSavingId(disc.curso_matriz_id);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/atribuir-professor`, {
@@ -579,16 +595,17 @@ export default function TurmaAtribuirProfessoresModal({
                       }}
                       className="min-w-[180px] max-w-full rounded-xl border border-border bg-card px-3 py-2 text-xs focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
                       <option value="">Selecionar professor…</option>
-                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
+                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id} disabled={isTeacherBusy(disc.curso_matriz_id,prof.user_id)}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
                     </select>
                   )}
                   {isSaving && <Loader2 aria-label="A guardar" size={17} className="animate-spin text-klasse-gold"/>}
                 </div>
+                {busyTeachers[disc.curso_matriz_id]?.length>0 && <p className="mt-2 text-sm text-muted-foreground">Escolha um professor livre ou ajuste o horário da turma.</p>}
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
                     <p role="alert" className="text-sm text-red-600">{singleRetry.error}</p>
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={Boolean(savingId) || bulkSaving}
+                      <button type="button" disabled={Boolean(savingId) || bulkSaving || isTeacherBusy(disc.curso_matriz_id,singleRetry.userId)}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>
                       <button type="button" onClick={() => setSingleRetry(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-sm">Cancelar</button>
@@ -622,7 +639,7 @@ export default function TurmaAtribuirProfessoresModal({
                         className={inputClass}>
                         <option value="">Selecione o professor</option>
                         {professores.filter((prof) => prof.professor_id && prof.professor_id !== disc.professor?.id)
-                          .map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
+                          .map((prof) => <option key={prof.user_id} value={prof.user_id} disabled={isTeacherBusy(disc.curso_matriz_id,prof.user_id)}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
                       </select>
                     </label>
                     {replaceError && <p role="alert" className="text-xs text-red-600">{replaceError}</p>}
@@ -637,7 +654,7 @@ export default function TurmaAtribuirProfessoresModal({
                       <button type="button" onClick={() => toggleReplace(disc)} disabled={Boolean(savingId)}
                         className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">Cancelar</button>
                       <button type="button"
-                        disabled={!replaceProfessorUserId || Boolean(savingId)}
+                        disabled={!replaceProfessorUserId || isTeacherBusy(disc.curso_matriz_id,replaceProfessorUserId) || Boolean(savingId)}
                         onClick={() => void handleReplace(disc)}
                         className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
                         {savingId ? "A guardar…" : "Trocar professor"}

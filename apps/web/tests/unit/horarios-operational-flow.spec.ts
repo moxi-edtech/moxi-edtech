@@ -501,3 +501,11 @@ test("horários N3: todos os caminhos de publicar passam pela folha e prova só 
   // despublicar declarado honestamente no histórico partilhado
   assert.match(tools,/Não é possível retirar um horário publicado pela interface; para corrigir, publique uma nova versão/);
 });
+
+
+test("discipline inventory keeps rows intrinsically sized and long subject names wrap",()=>{
+ const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
+ assert.match(board,/data-discipline-list className="[^"]*auto-rows-max content-start items-start[^"]*overflow-y-auto/);
+ assert.match(board,/data-discipline-card className=\{\x60w-full min-w-0 min-h-11/);
+ assert.match(board,/min-w-0 flex-1 break-words \[overflow-wrap:anywhere\][^"]*">\{aula.disciplina\}/);
+});
