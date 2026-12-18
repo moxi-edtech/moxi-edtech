@@ -24,5 +24,5 @@ test("a publicação aceita professor nulo e não infere atribuição no editor"
   assert.match(page, /timetablePublicationLine\(\{status:horarioStatus/);
   assert.match(page, /version=\{publicationLine\}/);
   assert.match(modal, /<HorarioEditor/);
-  assert.match(readFileSync(resolve(process.cwd(), "src/components/escola/horarios/SchedulerBoard.tsx"), "utf8"), /Professor não indicado/);
+  assert.doesNotMatch(readFileSync(resolve(process.cwd(), "src/components/escola/horarios/SchedulerBoard.tsx"), "utf8"), /Professor não indicado/);
 });

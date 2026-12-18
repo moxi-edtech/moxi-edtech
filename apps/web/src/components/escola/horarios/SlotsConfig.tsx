@@ -332,14 +332,14 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                      ) : (
                         <div className="divide-y divide-border">
                            {breakNotice&&<p role="status" className="py-2 text-sm text-muted-foreground">{breakNotice}</p>}
-                           {draggedBreak&&<div className={`rounded-md py-2 text-center text-xs ${dropTarget==="start"?"bg-muted font-semibold":"text-muted-foreground"}`}
+                           {draggedBreak&&<div data-drop-start className={`rounded-md py-2 text-center text-xs ${dropTarget==="start"?"bg-muted font-semibold":"text-muted-foreground"}`}
                              onDragOver={e=>{e.preventDefault();setDropTarget("start");}}
                              onDrop={e=>{e.preventDefault();moveBreak(draggedBreak,null);}}>Mover para antes da primeira aula</div>}
                            {currentSlots.map((slot,index) => {
                              const number=currentSlots.slice(0,index+1).filter(s=>!s.is_intervalo).length;
                              const title=slot.is_intervalo?"Intervalo":`${number}.ª aula`;
                              const invalid=slotIssues.invalid.has(slot.id)||slotIssues.overlap.has(slot.id);
-                             return <div key={slot.id} className={`py-1 ${dropTarget===slot.id?"bg-muted":""}`}
+                             return <div key={slot.id} data-slot-id={slot.id} className={`py-1 ${dropTarget===slot.id?"bg-muted":""}`}
                                onDragOver={e=>{if(draggedBreak&&!slot.is_intervalo){e.preventDefault();setDropTarget(slot.id);}}}
                                onDrop={e=>{if(draggedBreak&&!slot.is_intervalo){e.preventDefault();moveBreak(draggedBreak,slot.id);}}}>
                                <div className="flex min-h-11 flex-wrap items-center gap-x-3 px-2">
