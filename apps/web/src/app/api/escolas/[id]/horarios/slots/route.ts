@@ -290,7 +290,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (/SLOT_REORDER_STALE|HORARIO_REVISION_STALE|could not obtain lock/.test(error.message||'')) {
         return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
       }
-      if (/HORARIO_REVISION_REMAP_REQUIRED|HORARIO_REVISION_CONFLICT/.test(error.message || '')) {
+      if (error.message?.includes('HORARIO_REVISION_REMAP_REQUIRED')) {
+        let reason: unknown
+        try { reason = JSON.parse(error.details ?? '{}')?.reason } catch { /* older contract */ }
+        if (reason === 'no_free_teaching_slot') {
+          return NextResponse.json({ ok: false, error: 'Há uma aula ligada ao intervalo e não há um tempo livre neste dia. Adicione um tempo lectivo livre e volte a guardar.' }, { status: 409 })
+        }
+        if (reason === 'resource_assigned') {
+          return NextResponse.json({ ok: false, error: 'Há uma aula ligada ao intervalo com professor, sala ou outra turma. Mova essa aula para um tempo lectivo antes de alterar o intervalo.' }, { status: 409 })
+        }
+      }
+      if (/HORARIO_CONFLICT|HORARIO_REVISION_REMAP_REQUIRED|HORARIO_REVISION_CONFLICT/.test(error.message || '')) {
         return NextResponse.json({ok:false,error:'A alteração entra em conflito com aulas ou substituições existentes. Nenhum tempo foi alterado.'},{status:409})
       }
       if (/HORARIO_SLOT_REFERENCED/.test(error.message || '')) {

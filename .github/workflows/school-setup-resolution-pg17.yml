@@ -35,6 +35,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
+      - 'supabase/ops/candidates/horario_temporal_cascade_save_v1.sql'
+      - 'supabase/ops/tests/horario_temporal_cascade_assert.sql'
       - 'supabase/ops/tests/*horario_temporal_revision*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -137,6 +139,14 @@ jobs:
 
       - name: Timetable temporal revision P0 (disposable PG17)
         run: bash supabase/ops/tests/run_horario_temporal_revision_p0.sh
+
+      - name: One save cascades through official and draft schedules (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/horario_temporal_cascade_save_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horario_temporal_cascade_assert.sql
+
 
       - name: Joint assignment publishes the effective working timetable (disposable PG17)
         run: |
