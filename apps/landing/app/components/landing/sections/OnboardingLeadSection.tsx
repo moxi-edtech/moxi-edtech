@@ -71,6 +71,8 @@ const PROVINCIAS = Object.keys(MUNICIPIOS_POR_PROVINCIA)
 
 export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProps) {
   const [form, setForm] = useState(initialState)
+  const [submitting, setSubmitting] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
 
   const whatsappLink = useMemo(() => {
     const message = [
@@ -117,8 +119,11 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
             className="onboarding-lead__form"
             onSubmit={async (event) => {
               event.preventDefault()
+              if (submitting) return
+              setSubmitting(true)
+              setSaveFailed(false)
               try {
-                await fetch('/api/onboarding-lead', {
+                const response = await fetch('/api/onboarding-lead', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -130,8 +135,11 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
                     website: form.website,
                   }),
                 })
+                setSaveFailed(!response.ok)
               } catch {
-                // fallback to WhatsApp even if API fails
+                setSaveFailed(true)
+              } finally {
+                setSubmitting(false)
               }
               window.open(whatsappLink, '_blank', 'noopener,noreferrer')
             }}
@@ -222,13 +230,14 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
             </div>
 
             <div className="onboarding-lead__actions">
-              <button className="btn-p" type="submit">
-                Pedir demo
+              <button className="btn-p" type="submit" disabled={submitting}>
+                {submitting ? 'A enviar…' : 'Pedir demo'}
               </button>
               <a className="btn-s" href="https://app.klasse.ao/login" rel="noopener noreferrer">
                 Aceder ao sistema
               </a>
             </div>
+            {saveFailed && <p role="alert">Não foi possível guardar o pedido. <a href={whatsappLink} target="_blank" rel="noopener noreferrer">Enviar pelo WhatsApp</a>.</p>}
           </form>
         </FadeIn>
       </div>
