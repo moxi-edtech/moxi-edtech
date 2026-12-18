@@ -27,7 +27,7 @@ export function pedagogicalSchedulerAdapter(slots:readonly PedagogicalSlot[],ite
 }
 
 /** Preserve unchanged lessons and destination room; never accept identity from UI. */
-export function applyPedagogicalGrid(grid:Record<string,string|null>,slotLookup:Record<string,string>,subjects:readonly PedagogicalSubject[],previous:readonly PedagogicalLesson[]):PedagogicalLesson[]{
+export function applyPedagogicalGrid(grid:Record<string,string|null>,slotLookup:Record<string,string>,subjects:readonly PedagogicalSubject[],previous:readonly PedagogicalLesson[],defaultRoomId:string|null=null):PedagogicalLesson[]{
  const subjectMap=new Map(subjects.map(s=>[s.id,s]));
  const previousMap=new Map(previous.map(i=>[i.slot_id,i]));
  return Object.entries(slotLookup).flatMap(([key,slot_id])=>{
@@ -35,6 +35,6 @@ export function applyPedagogicalGrid(grid:Record<string,string|null>,slotLookup:
    const id=grid[key];const subject=id?subjectMap.get(id):undefined;
    if(!Object.prototype.hasOwnProperty.call(grid,key)||id&&!subject)return old?[old]:[];
    if(!subject)return [];
-   return old?.disciplina_id===subject.id?[old]:[{slot_id,disciplina_id:subject.id,professor_id:subject.professor_id,sala_id:old?.sala_id??null}];
+   return old?.disciplina_id===subject.id?[old]:[{slot_id,disciplina_id:subject.id,professor_id:subject.professor_id,sala_id:old?.sala_id??defaultRoomId}];
  });
 }

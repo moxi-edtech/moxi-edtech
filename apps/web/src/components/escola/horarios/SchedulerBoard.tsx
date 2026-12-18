@@ -59,6 +59,7 @@ type SchedulerBoardProps = {
   onRequestProfessor?: (aula: SchedulerAula, slotKey: string) => void;
   teacherPicker?: {slotKey:string; content:React.ReactNode} | null;
   turmaSala?: string | null;
+  showRoomControl?: boolean;
   onRequestTurmaSala?: () => void;
   onAssignTurmaSala?: (salaId: string) => Promise<boolean | void> | boolean | void;
   onAutoConfigurarCargas?: () => void;
@@ -210,6 +211,7 @@ export function SchedulerBoard({
   onRequestProfessor,
   teacherPicker,
   turmaSala,
+  showRoomControl = true,
   onAssignTurmaSala,
   onRequestTurmaSala,
   onPublicar,
@@ -479,7 +481,7 @@ export function SchedulerBoard({
         <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
         <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
       </div>
-      {effectiveTurmaSala ? <p className="text-xs text-muted-foreground">{"Sala · " + effectiveTurmaSala}</p> : (onAssignTurmaSala || onRequestTurmaSala) ? <button type="button" disabled={busy} onClick={requestTurmaSala} className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline">Sala opcional · Definir sala</button> : <p className="text-xs text-muted-foreground">Sala opcional</p>}
+      {showRoomControl&&(onAssignTurmaSala||onRequestTurmaSala?<button type="button" disabled={busy} onClick={requestTurmaSala} className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline">{effectiveTurmaSala?`Sala · ${effectiveTurmaSala} · Alterar`:"Definir sala"}</button>:effectiveTurmaSala?<p className="text-xs text-muted-foreground">{"Sala · "+effectiveTurmaSala}</p>:null)}
     </div>
     {selectedAula && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
       <p className="min-w-0"><strong>{selectedAula.disciplina}</strong> na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga.</p>

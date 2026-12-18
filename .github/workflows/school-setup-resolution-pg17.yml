@@ -85,3 +85,8 @@ jobs:
           python3 supabase/ops/tests/teacher_timetable_conflict_catalog_fixture.py | psql -X -v ON_ERROR_STOP=1
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_conflict_assertions.sql
+
+          # Scoped room creation: exact production columns in the disposable fixture only.
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.salas ADD COLUMN IF NOT EXISTS tipo text, ADD COLUMN IF NOT EXISTS capacidade integer'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_create_room_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_room_assertions.sql

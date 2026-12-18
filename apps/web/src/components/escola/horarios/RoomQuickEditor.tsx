@@ -4,7 +4,7 @@ import {Button} from "@/components/ui/Button";
 import {useOfflineStatus} from "@/hooks/useOfflineStatus";
 import {QuickEditorFrame,quickField,quickRequest,quickJSON} from "./QuickEditorFrame";
 type Room={id:string;nome:string;capacidade?:number|null};
-export function RoomQuickEditor({schoolId,rooms,initialRoom,canCreate,onAssign,onCreated,onClose,onBusyChange}:{schoolId:string;rooms:readonly Room[];initialRoom?:string|null;canCreate:boolean;onAssign:(room:Room)=>Promise<boolean>;onCreated:(room:Room)=>void;onClose:()=>void;onBusyChange?:(busy:boolean)=>void}){
+export function RoomQuickEditor({schoolId,rooms,initialRoom,canCreate,onAssign,onCreated,onClose,onBusyChange,creationScope}:{schoolId:string;rooms:readonly Room[];initialRoom?:string|null;canCreate:boolean;creationScope?:{turmaId:string;yearId:string};onAssign:(room:Room)=>Promise<boolean>;onCreated:(room:Room)=>void;onClose:()=>void;onBusyChange?:(busy:boolean)=>void}){
  const [selected,setSelected]=useState(initialRoom??"");const [created,setCreated]=useState<Room[]>([]);const [creating,setCreating]=useState(!rooms.length&&canCreate);
  const [name,setName]=useState("");const [capacity,setCapacity]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);const lock=useRef(false);const {online}=useOfflineStatus();
  const options=[...rooms,...created.filter(r=>!rooms.some(x=>x.id===r.id))];
@@ -16,7 +16,7 @@ export function RoomQuickEditor({schoolId,rooms,initialRoom,canCreate,onAssign,o
     if(!canCreate||name.trim().length<2||(n!==null&&(!Number.isInteger(n)||n<1)))throw new Error("Informe nome e capacidade válidos.");
     const existing=options.find(r=>r.nome.trim().toLocaleLowerCase()===name.trim().toLocaleLowerCase());
     if(existing){setSelected(existing.id);setCreating(false);if(!await onAssign(existing))throw new Error("Sala existente não atribuída. Tente novamente.");return;}
-    const result=await quickRequest(`/api/escolas/${encodeURIComponent(schoolId)}/salas`,quickJSON({nome:name.trim(),capacidade:n,tipo:"sala"}));
+    const result=await quickRequest(`/api/escolas/${encodeURIComponent(schoolId)}/salas`,quickJSON({nome:name.trim(),capacidade:n,tipo:"sala",...(creationScope?{turma_id:creationScope.turmaId,ano_letivo_id:creationScope.yearId}:{})}));
     if(!result.item?.id||typeof result.item.nome!=="string")throw new Error("Sala não confirmada. Actualize antes de repetir.");
     const room:Room=result.item;setCreated(old=>[...old,room]);setSelected(room.id);setCreating(false);onCreated(room);
     if(!await onAssign(room))throw new Error("Sala criada. Falta atribuí-la à turma; tente novamente sem criar outra.");
