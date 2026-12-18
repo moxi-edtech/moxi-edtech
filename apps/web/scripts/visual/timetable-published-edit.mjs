@@ -81,5 +81,28 @@ try{
  assert.equal(await r.getByTestId("draft").textContent(),"none");
  assert.equal(versions.find(v=>v.id===publishedId)?.status,"arquivada");
  assert.equal(versions.find(v=>v.id===newOfficial)?.items[0]?.disciplina_id,"bio");
+ const ef=await context.newPage();
+ await ef.goto(url+"?janela=com-tempos");
+ await ef.getByRole("button",{name:"Por dia"}).click();
+ await ef.getByText("Disciplinas e tempos programados").click();
+ await ef.getByRole("button",{name:"Colocar",exact:true}).click();
+ const highlighted=ef.locator('[data-window-target="true"]');
+ await highlighted.waitFor();
+ assert.equal(await highlighted.count(),1,"only the opposite-turn cell may be highlighted");
+ assert.match(await highlighted.getAttribute("aria-label"),/14:00/);
+ await ef.locator('[data-timetable-slot="Segunda-tempo-1"]').press("Enter");
+ assert.equal(await ef.getByTestId("placed").textContent(),"");
+ await highlighted.press("Enter");
+ assert.equal(await ef.getByTestId("placed").textContent(),"opposite");
+ const empty=await context.newPage();
+ await empty.goto(url+"?janela=sem-tempos");
+ await empty.getByRole("button",{name:"Por dia"}).click();
+ await empty.getByText("Disciplinas e tempos programados").click();
+ await empty.getByRole("button",{name:"Colocar",exact:true}).click();
+ await empty.getByRole("button",{name:"Preparar tempos da tarde"}).click();
+ await wait(empty,"setup-screen","Tarde · Segunda");
+ await empty.getByRole("button",{name:"Onde leccionar"}).click();
+ await wait(empty,"setup-screen","Oferta EF");
+ console.log("PASS janela pedagógica: real board highlights, side restriction, contextual action");
  console.log("PASS published timetable edit: draft preserves official, explicit republication archives previous, stale concurrent editor rejected with edits preserved");
 }finally{await context?.close().catch(()=>{});await rm(dir,{recursive:true,force:true});}
