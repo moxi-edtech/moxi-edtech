@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
+import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions,TimetableBreakDragHandle,type SchedulerAula} from "@/components/escola/horarios/SchedulerBoard";
@@ -72,6 +73,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [windowSubject,setWindowSubject]=useState<{id:string;cursoMatrizId:string;disciplina:string;janelaHorario?:string|null}|null>(null);
  const [windowBusy,setWindowBusy]=useState(false);
  const [slotsBusy,setSlotsBusy]=useState(false);
+ const [sharedLessonOpen,setSharedLessonOpen]=useState(false);
+ const sharedLessonTrigger=useRef<HTMLButtonElement>(null);
  const [boardTimeSlots,setBoardTimeSlots]=useState<BreakSlot[]>([]);
  const breakLock=useRef(false);
  const [inlineTime,setInlineTime]=useState<{key:string;mode:"start"|"duration"|"break";afterId?:string|null}|null>(null);
@@ -413,11 +416,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          <TimetableEditingTools busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canClear={items.length>0}
           onClear={()=>void clearEdit()} onImport={()=>setImportOpen(true)} onCopy={()=>void openCopy()} onHistory={()=>void openHistory()}
           onDownload={snapshot.official_id?()=>void downloadPdf():undefined} onPrint={snapshot.official_id?()=>window.open(`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/horario/pdf?inline=1`,"_blank","noopener,noreferrer"):undefined}
-          editExtra={<button type="button" disabled={busy||quickOpen||!online||!persistence.ready} className={secondary} onClick={async()=>{
+          editExtra={<><button ref={sharedLessonTrigger} type="button" disabled={!canEdit||busy||quickOpen||!online} className={secondary} aria-expanded={sharedLessonOpen} onClick={()=>setSharedLessonOpen(open=>!open)}>Planear aula conjunta</button><button type="button" disabled={busy||quickOpen||!online||!persistence.ready} className={secondary} onClick={async()=>{
             if(await readyForSetup())setSlotsTarget({});
-          }}>Gerir modelos de turno</button>}
+          }}>Gerir modelos de turno</button></>}
           consultExtra={<button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>}/>
        </TimetableMoreOptions>
+       {sharedLessonOpen&&<SharedLessonPreviewPanel key={yearId+":"+turmaId} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId} onClose={()=>{setSharedLessonOpen(false);sharedLessonTrigger.current?.focus();}}/>}
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={key=>void toggleJoint(key)} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
