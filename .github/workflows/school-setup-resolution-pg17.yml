@@ -75,3 +75,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_assignment_autonomy.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_assertions.sql
+
+          # Exact production baseline and conflict reader, disposable only.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_first_assignment_timetable_sync_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_conflict_assertions.sql

@@ -3,8 +3,8 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $guard$
 BEGIN
- IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.school_teacher_proposals_v1(uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM '78bec3da92f1afe9155355aa05096b1a'
- OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='internal.flush_teacher_timetable_sync()'::regprocedure) IS DISTINCT FROM '5eeaf6a8e853033a8eb468a827957ec2'
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.school_teacher_proposals_v1(uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM '3d32869efad91899126ca43643cf7a02'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='internal.flush_teacher_timetable_sync()'::regprocedure) IS DISTINCT FROM '980ffa62128dec4dd3f8bc78b6a9e38e'
  THEN RAISE EXCEPTION 'Teacher proposal/writer drift: review candidate before installation'; END IF;
 END;
 $guard$;
