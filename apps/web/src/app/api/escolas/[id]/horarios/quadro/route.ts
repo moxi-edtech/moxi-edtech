@@ -24,6 +24,7 @@ const BodySchema = z.object({
       disciplina_id: z.string().uuid(),
       professor_id: z.string().uuid().nullable().optional(),
       sala_id: z.string().uuid().nullable().optional(),
+      aula_conjunta_turma_id: z.string().uuid().nullable().optional(),
     })
   ).max(500),
   mode: z.enum(['draft', 'publish', 'validate']).optional(),
@@ -118,7 +119,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     let quadroQuery = supabase
       .from('quadro_horarios')
-      .select('id, turma_id, disciplina_id, professor_id, sala_id, slot_id, versao_id', { count: 'exact' })
+      .select('id, turma_id, disciplina_id, professor_id, sala_id, slot_id, versao_id, aula_conjunta_turma_id', { count: 'exact' })
       .eq('escola_id', escolaIdResolved)
       .eq('versao_id', effectiveVersionId)
       .eq('turma_id', turmaId)
@@ -283,7 +284,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
     const { data: previousRows, count: previousRowsCount, error: previousRowsError } = sourceVersionId ? await supabase
       .from('quadro_horarios')
-      .select('slot_id, disciplina_id, professor_id, sala_id, versao_id', { count: 'exact' })
+      .select('slot_id, disciplina_id, professor_id, sala_id, versao_id, aula_conjunta_turma_id', { count: 'exact' })
       .eq('escola_id', escolaIdResolved)
       .eq('turma_id', parsed.data.turma_id)
       .eq('versao_id', sourceVersionId)
@@ -352,6 +353,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       // apagar uma sala já persistida; null explícito continua a removê-la.
       sala_id: item.sala_id === undefined ? (previousBySlot.get(item.slot_id)?.sala_id ?? null) : item.sala_id,
       slot_id: item.slot_id,
+      ...('aula_conjunta_turma_id' in item ? {aula_conjunta_turma_id:item.aula_conjunta_turma_id as string|null|undefined} : {}),
     }))
 
     const professorIds = Array.from(new Set(payload.map((item) => item.professor_id).filter(Boolean)))
@@ -410,7 +412,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (!ids.length || !overlappingIds.length) continue
         for (let index = 0; index < overlappingIds.length; index += 50) {
           const { data: existing, count: existingCount, error: existingError } = await supabase.from('quadro_horarios')
-            .select('slot_id, professor_id, sala_id', { count: 'exact' }).eq('escola_id', escolaIdResolved)
+            .select('slot_id, turma_id, disciplina_id, professor_id, sala_id, aula_conjunta_turma_id', { count: 'exact' }).eq('escola_id', escolaIdResolved)
             .in('versao_id', ids).in('slot_id', overlappingIds.slice(index, index + 50)).limit(1000)
           if (existingError || existingCount !== (existing || []).length) {
             return NextResponse.json({ ok: false, error: 'Não foi possível validar todos os conflitos.' }, { status: 503 })
@@ -533,7 +535,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     versaoId = String((upsertResult as { versao_id?: string } | null)?.versao_id ?? versaoId)
     const { data, error: selectError } = await supabase
       .from('quadro_horarios')
-      .select('id, turma_id, disciplina_id, professor_id, sala_id, slot_id, versao_id')
+      .select('id, turma_id, disciplina_id, professor_id, sala_id, slot_id, versao_id, aula_conjunta_turma_id')
       .eq('escola_id', escolaIdResolved)
       .eq('turma_id', parsed.data.turma_id)
       .eq('versao_id', versaoId)

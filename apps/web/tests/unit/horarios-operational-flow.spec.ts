@@ -520,3 +520,19 @@ test("Director timetable has one room control at the top and no per-lesson foote
  assert.match(editor,/items\.map\(i=>\(\{\.\.\.i,sala_id:room\.id\}\)\)/);
  assert.match(workspace,/title=\{turma\.nome\} onBack=/);
 });
+
+test("aula conjunta requires explicit peer, same subject, teacher, room and exact time",()=>{
+ const peer={slot_id:"a",turma_id:"B",disciplina_id:"D",professor_id:"P",sala_id:"R"};
+ const current={...peer,turma_id:"A",aula_conjunta_turma_id:"B"};
+ assert.deepEqual(resourceConflicts([current],[peer],byId),[]);
+ for(const bad of [
+   {...current,aula_conjunta_turma_id:null},
+   {...current,aula_conjunta_turma_id:"C"},
+   {...current,disciplina_id:"OTHER"},
+   {...current,sala_id:"OTHER"},
+   {...current,slot_id:"b"},
+   {...current,turma_id:"B"},
+ ]) assert.ok(resourceConflicts([bad],[peer],byId).length>0);
+ assert.ok(resourceConflicts([current],[{...peer,turma_id:"C"}],byId).length>0);
+ assert.deepEqual(resourceConflicts([peer],[current],byId),[]);
+});

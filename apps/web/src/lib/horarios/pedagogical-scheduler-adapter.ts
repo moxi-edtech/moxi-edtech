@@ -2,7 +2,7 @@ import type {SchedulerSlot} from "@/components/escola/horarios/SchedulerBoard";
 
 export type PedagogicalSlot={id:string;dia_semana:number;inicio:string;fim:string;ordem?:number;turno_id?:string};
 export type PedagogicalSubject={id:string;nome:string;professor_id:string|null;professor:string|null;carga:number|null;curso_matriz_id?:string|null};
-export type PedagogicalLesson={slot_id:string;disciplina_id:string;professor_id:string|null;sala_id:string|null};
+export type PedagogicalLesson={slot_id:string;disciplina_id:string;professor_id:string|null;sala_id:string|null;aula_conjunta_turma_id?:string|null};
 const days=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 
 /** The board addresses day/row; the writer addresses immutable slot UUIDs. */

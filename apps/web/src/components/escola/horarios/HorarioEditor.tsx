@@ -155,7 +155,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [validated, setValidated] = useState(false);
   const [importOpen,setImportOpen]=useState(false);
   const [copyOpen,setCopyOpen]=useState(false);
-  type GeneratedResources = {scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null}>};
+  type GeneratedResources = {scope:string; rows:Map<string,{professor_id:string|null;sala_id:string|null;aula_conjunta_turma_id?:string|null}>};
   type GridSnapshot = {grid:Record<string,string|null>;resources:GeneratedResources};
   const [undoStack, setUndoStack] = useState<GridSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<GridSnapshot[]>([]);
@@ -791,7 +791,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const editGrid = (next: Record<string,string|null>, resources = generatedResources.current) => {
     if(writeLock.current||confirmationLock.current||(revisionMode&&!persistence.ready))return;
     if (JSON.stringify(next) === JSON.stringify(grid) && resources===generatedResources.current) return;
-    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))}};
+    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))}};
     setUndoStack(prev=>[...prev.slice(-49), snapshot]); setRedoStack([]);
     generatedResources.current=resources;
     setGrid(next); setConflictSlots({}); setConflictReasons({}); setValidated(false);
@@ -834,7 +834,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const undoGrid = () => {
     if(writeLock.current||confirmationLock.current||(revisionMode&&!persistence.ready))return;
     const previous = undoStack[undoStack.length - 1]; if (!previous) return;
-    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))}};
+    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))}};
     setUndoStack(prev=>prev.slice(0,-1)); setRedoStack(prev=>[...prev.slice(-49), snapshot]);
     generatedResources.current=previous.resources;
     setGrid(previous.grid); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
@@ -842,7 +842,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const redoGrid = () => {
     if(writeLock.current||confirmationLock.current||(revisionMode&&!persistence.ready))return;
     const next = redoStack[redoStack.length - 1]; if (!next) return;
-    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))}};
+    const snapshot={grid:{...grid},resources:{scope:versionScope,rows:new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))}};
     setRedoStack(prev=>prev.slice(0,-1)); setUndoStack(prev=>[...prev.slice(-49), snapshot]);
     generatedResources.current=next.resources;
     setGrid(next.grid); setConflictSlots({}); setConflictReasons({}); setValidated(false); setAutoDraftDirty(true); setAutoProposalSummary(null);
@@ -898,6 +898,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           disciplina_id: disciplinaId as string,
           professor_id: proposed ? proposed.professor_id : previous?.professor_id ?? null,
           sala_id: proposed ? proposed.sala_id : previous ? previous.sala_id ?? null : salaId,
+           aula_conjunta_turma_id: proposed && 'aula_conjunta_turma_id' in proposed ? proposed.aula_conjunta_turma_id ?? null : previous?.aula_conjunta_turma_id ?? null,
         };
       });
 
@@ -914,7 +915,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       if(recovered.conflicts.length&&!(await confirm({title:"Rever alterações concorrentes?",message:recovered.conflicts.length+" tempo(s) também foram alterados por outro responsável. Manter as suas alterações nesses tempos? As restantes alterações serão preservadas.",confirmLabel:"Manter as minhas alterações"})))return;
       if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) têm tempos, disciplinas ou salas que já não existem. Retirar apenas essas aulas da edição? O horário oficial não será alterado.",confirmLabel:"Recuperar quadro"})))return;
       const next=projectRecoveredGrid(recovered.items,slotLookup);
-      generatedResources.current={scope:versionScope,rows:new Map(recovered.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
+      generatedResources.current={scope:versionScope,rows:new Map(recovered.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))};
       setRevisionState({scope:revisionReadScope,snapshot:latest});
       setVersion({scope:versionScope,id:timetableSource(latest)});
       setRecoveredGrid({scope:revisionReadScope,revision:latest.revision,nonce:++recoveryNonce.current,grid:next});
@@ -1301,7 +1302,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const proposal=await generateTimetableDraft({schoolId:escolaId,turmaId,turno:selectedTurma?mapTurnoId(selectedTurma.turno??"M"):undefined,slotLookup,subjectIds:aulas.map(aula=>aula.id)});
       if (!proposal.items.length) { setPending(proposal.unmet); setGenerationIssue(null); warning("Nenhum tempo gerado", "Não foi encontrada uma distribuição. O quadro anterior foi mantido."); return; }
       if(!await confirm({title:"Rever proposta de horário",message:timetableProposalMessage(filledSlots,proposal.items.length,proposal.unmet,proposal.detail),confirmLabel:"Aplicar ao rascunho"}))return;
-      const resources:GeneratedResources={scope:versionScope,rows:new Map(proposal.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
+      const resources:GeneratedResources={scope:versionScope,rows:new Map(proposal.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))};
       editGrid(proposal.grid,resources);
       setPending(proposal.unmet);setGenerationIssue(null);
       setAutoProposalSummary({filled:proposal.items.length,total:totalSlots,unmet:proposal.unmet.length});
@@ -1555,13 +1556,39 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       if(recovered.conflicts.length&&!(await confirm({title:"Rever alterações concorrentes?",message:recovered.conflicts.length+" tempo(s) foram alterados também no servidor. Manter as suas alterações?",confirmLabel:"Manter as minhas alterações"})))return;
       if(recovered.removed.length&&!(await confirm({title:"Actualizar configuração?",message:recovered.removed.length+" aula(s) estão fora da configuração actual. Retirar apenas essas aulas?",confirmLabel:"Recuperar quadro"})))return;
       const next=projectRecoveredGrid(recovered.items,slotLookup);
-      generatedResources.current={scope:versionScope,rows:new Map(recovered.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id}]))};
+      generatedResources.current={scope:versionScope,rows:new Map(recovered.items.map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]))};
       setRecoveredGrid({scope:revisionReadScope,revision:revisionSnapshot.revision,nonce:++recoveryNonce.current,grid:next});
       setAutoDraftDirty(recovered.dirty);setUndoStack([]);setRedoStack([]);persistence.acceptRecovery(!recovered.dirty);
     }catch(err){setSaveError(err instanceof Error?err.message:"Não foi possível recuperar o rascunho.");}
     finally{setRecovering(false);}
   };
 
+  const jointActions:Record<string,{label:string;peer:string;room:string|null;professor:string}>={};
+  if(revisionMode&&revisionSnapshot?.joint_candidates&&persistence.ready&&!saving&&!publishing&&!validating&&!recovering){
+    for(const [key,subject] of Object.entries(grid)){
+      if(!subject)continue;
+      const lesson=buildLocalLessons({[key]:subject})[0];
+      if(!lesson)continue;
+      const peers=revisionSnapshot.joint_candidates.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject);
+      if(lesson.aula_conjunta_turma_id){
+        jointActions[key]={label:"Desvincular aula conjunta",peer:lesson.aula_conjunta_turma_id,room:lesson.sala_id,professor:lesson.professor_id??""};
+      }else if(peers.length===1&&(!lesson.professor_id||lesson.professor_id===peers[0].professor_id)){
+        const p=peers[0]; jointActions[key]={label:"Aula conjunta · "+p.turma_nome,peer:p.turma_id,room:p.sala_id,professor:p.professor_id};
+      }
+    }
+  }
+  const toggleJoint=async(key:string)=>{
+    const action=jointActions[key], subject=grid[key]; if(!action||!subject||writeLock.current||confirmationLock.current)return;
+    const lesson=buildLocalLessons({[key]:subject})[0]; if(!lesson)return;
+    const unlink=!!lesson.aula_conjunta_turma_id;
+    confirmationLock.current=true;
+    let accepted=false;
+    try{accepted=await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"Este tempo volta a ser validado como aula separada.":action.label.replace("Aula conjunta · ","")+" partilha o mesmo docente, disciplina, tempo e sala.",confirmLabel:unlink?"Desvincular":"Confirmar"});}finally{confirmationLock.current=false;}
+    if(!accepted||writeLock.current)return;
+    const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
+    rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:unlink?lesson.professor_id:action.professor,sala_id:unlink?lesson.sala_id:action.room,aula_conjunta_turma_id:unlink?null:action.peer});
+    editGrid({...grid},{scope:versionScope,rows});
+  };
   const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||quickBusy);
   const canOpenQuick=async()=>{if(quickOpen||writeLock.current||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;
     if(autoDraftDirty&&!await submitQuadro(grid,"draft",{automatic:true})){warning("Não foi possível sincronizar o rascunho","As alterações permanecem no editor. Resolva o erro de gravação antes de alterar a configuração.");return false;}
@@ -1657,6 +1684,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             existingAssignments={existingAssignments}
             conflictSlots={conflictSlots}
             conflictReasons={conflictReasons}
+            jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[key,action.label]))}
+            onJointAction={key=>void toggleJoint(key)}
             salas={salas}
             onRequestProfessor={!canResolveTeachers||!persistence.ready||quickOpen?undefined:(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey)}
              teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null}

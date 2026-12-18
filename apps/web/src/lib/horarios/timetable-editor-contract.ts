@@ -2,7 +2,8 @@ import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedag
 
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
-export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
+export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string};
+export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
@@ -51,7 +52,7 @@ export async function readTimetableVersionItems(scope:TimetableScope,versaoId:st
  const body=await response.json().catch(()=>null);
  if(!response.ok||body?.ok!==true||body.versao_id!==versaoId||!Array.isArray(body.items))
   throw new TimetableEditorError(body?.error||"Não foi possível consultar a versão publicada.",body?.code,response.status);
- return body.items as Array<{slot_id:string;disciplina_id:string;professor_id?:string|null;sala_id?:string|null}>;
+ return body.items as Array<{slot_id:string;disciplina_id:string;professor_id?:string|null;sala_id?:string|null;aula_conjunta_turma_id?:string|null}>;
 }
 
 /** Copy only a compatible official distribution, never staff/room identities. */
