@@ -6,7 +6,7 @@ import {
   Save, Wand2, ArrowRight, Settings2
 } from "lucide-react";
 import { buildTurnoTemplate } from "@/lib/horarios/turno-template";
-import { cascadeSlots, type CascadeResult, type CascadeScope } from "@/lib/horarios/slot-cascade";
+import { cascadeSlots, type CascadeResult, type CascadeScope, type CascadeSlot } from "@/lib/horarios/slot-cascade";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { Button } from "@/components/ui/Button";
 
@@ -129,7 +129,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   const applyCascade = () => {
     if (!cascade || cascade.result.error || !cascade.result.changes.length) return;
     setUndoSnapshot(value);
-    const byId = new Map(cascade.result.slots.map((s) => [s.id, s]));
+    const byId = new Map<string, CascadeSlot>(cascade.result.slots.map((s) => [s.id, s]));
     onChange(value.map((slot) => { const next = byId.get(slot.id); return next ? { ...slot, inicio: next.inicio, fim: next.fim } : slot; }));
     setCascade(null);
     success("Tempos recalculados. Guarde para aplicar.");
