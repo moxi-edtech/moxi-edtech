@@ -398,7 +398,8 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   assert.match(slotsConfig,/Adicionar tempo de segunda a sexta/);
   // confirmação de impacto e verificação pós-gravação continuam no StepSlots
   assert.match(stepSlots,/Alterar tempos existentes\?/);
-  assert.match(stepSlots,/await verifySaved\(changed\)/);
+  assert.match(stepSlots,/await verifySaved\(changed,json\.slot_id_map\?\?\{\}\)/);
+  assert.match(stepSlots,/row\.id === \(idMap\[wanted\.id\] \?\? wanted\.id\)/);
   assert.match(stepSlots,/await verifySaved\(items\)/);
 });
 
