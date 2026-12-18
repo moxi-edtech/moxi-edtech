@@ -61,7 +61,7 @@ try{
  assert.equal(versions.find(v=>v.id===publishedId)?.items[0]?.disciplina_id,"math");
  await p.getByLabel("Tempo a").fill("bio");
  await p.getByRole("button",{name:"Guardar rascunho"}).click();
- await p.getByTestId("error").waitFor();
+ await p.getByText(/Revisão desactualizada/).waitFor();
  assert.match(await p.getByTestId("error").textContent(),/Revisão desactualizada/);
  assert.equal(await p.getByLabel("Tempo a").inputValue(),"bio","Stale editor must preserve local edits");
  assert.equal(await p.getByTestId("official").textContent(),"official-1","Stale tab still displays its read snapshot");
