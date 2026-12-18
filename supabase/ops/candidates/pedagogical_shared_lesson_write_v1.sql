@@ -111,7 +111,7 @@ DECLARE
  v_primary_item public.quadro_horarios%ROWTYPE; v_secondary_item public.quadro_horarios%ROWTYPE;
  v_primary_slot public.horario_slots%ROWTYPE; v_secondary_slot public.horario_slots%ROWTYPE;
  v_actor uuid:=auth.uid(); v_teacher uuid; v_room uuid; v_source uuid; v_result jsonb;
- item record; v_now timestamptz; v_pairs int; v_slots_remove uuid[]:='{}'; v_items jsonb:='[]';
+ item record; v_now timestamptz; v_pairs int; v_locked_turmas int; v_slots_remove uuid[]:='{}'; v_items jsonb:='[]';
 BEGIN
  IF current_setting('role',true) IS DISTINCT FROM 'authenticated' OR v_actor IS NULL
  OR NOT coalesce(public.klasse_auth_session_live(),false) OR p_school IS NULL
@@ -141,7 +141,8 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
  PERFORM 1 FROM public.turmas WHERE escola_id=p_school AND id IN(p_primary_turma,p_secondary_turma)
    AND ano_letivo_id=p_year AND session_id=p_year AND status_validacao='ativo' AND status_fecho='ABERTO' ORDER BY id FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+ GET DIAGNOSTICS v_locked_turmas = ROW_COUNT;
+ IF v_locked_turmas <> 2 THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
  -- Both snapshots re-check session, school and class scope under the same lock.
  v_primary:=public.pedagogical_timetable_editor_v1(p_school,p_primary_turma,p_year);
  v_secondary:=public.pedagogical_timetable_editor_v1(p_school,p_secondary_turma,p_year);
