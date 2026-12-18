@@ -3,6 +3,8 @@ import {createRoot} from "react-dom/client";
 import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
+import {BoardBreakControl,readBoardTimeSlots,saveBoardBreak} from "@/components/escola/horarios/BoardBreakControl";
+import {type BreakSlot} from "@/lib/horarios/move-break";
 import {slotPermitidoParaDisciplina} from "@/lib/horarios/janela-disciplina";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,type TimetableEditorSnapshot} from "@/lib/horarios/timetable-editor-contract";
 
@@ -76,6 +78,20 @@ function WeekInBoard(){
  <p data-testid="week-notice">{notice}</p><pre data-testid="week-items">{JSON.stringify(items)}</pre>
  </section>;
 }
+function BreakInBoard(){
+ const [slots,setSlots]=useState<BreakSlot[]>([]);
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState("");
+ useEffect(()=>{void readBoardTimeSlots(scope.schoolId).then(setSlots);},[]);
+ const board=pedagogicalSchedulerAdapter(slots,[],"matinal");
+ return <><SchedulerBoard {...board} busy={busy} renderBreak={(key,day,range)=><BoardBreakControl
+ id={board.breakLookup[key]} day={day} range={range} slots={slots} disabled={busy}
+ onMove={async(id,after)=>{setBusy(true);try{
+   const success=await saveBoardBreak(scope.schoolId,slots,id,after,async()=>window.confirm("Mover intervalo?"));
+   if(success){setSlots(await readBoardTimeSlots(scope.schoolId));setNotice("Movido");}
+   return success;
+ }catch(err){setNotice(String(err));return false;}finally{setBusy(false);}}}/>}/><p role="status">{notice}</p></>;
+}
 const args=new URLSearchParams(window.location.search);
-createRoot(document.getElementById("root")!).render(args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+createRoot(document.getElementById("root")!).render(args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
 

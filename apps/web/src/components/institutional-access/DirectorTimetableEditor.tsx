@@ -21,6 +21,8 @@ import { StepSlots } from "@/components/escola/horarios/wizard/StepSlots";
 import {TimetablePendingActions} from "@/components/escola/horarios/TimetablePendingActions";
 import {recoverTimetableEdits,rebindConfirmedTeachers} from "@/lib/horarios/recover-timetable-edits";
 import {generateTimetableDraft,regenerateConfirmation,TimetableGenerationError,type TimetablePending} from "@/lib/horarios/generate-timetable-draft";
+import {BoardBreakControl, readBoardTimeSlots, saveBoardBreak} from "@/components/escola/horarios/BoardBreakControl";
+import {type BreakSlot} from "@/lib/horarios/move-break";
 import {useConfirm} from "@/components/feedback/FeedbackSystem";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson as Lesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 
@@ -67,6 +69,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [windowSubject,setWindowSubject]=useState<{id:string;cursoMatrizId:string;disciplina:string;janelaHorario?:string|null}|null>(null);
  const [windowBusy,setWindowBusy]=useState(false);
  const [slotsBusy,setSlotsBusy]=useState(false);
+ const [boardTimeSlots,setBoardTimeSlots]=useState<BreakSlot[]>([]);
+ const breakLock=useRef(false);
  const quickOpen=!!(teacherResolution||loadResolution||loadBusy||roomOpen||roomBusy||slotsTarget||slotsBusy||windowSubject||windowBusy);
  const canReplaceHere=canReplaceTeachers&&(canAssignInPublishedTimetable(snapshot,dirty)||canReplaceInFirstDraft(snapshot,dirty));
  const canFirstAssignHere=canAssignTeachers&&!!snapshot&&(dirty||canAssignInPublishedTimetable(snapshot,dirty)||canFirstAssignWithSavedDraft(snapshot,dirty));
@@ -86,7 +90,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(lock.current)return;
    lock.current=true;setBusy(true);setMessage("");setFailed(false);setPublishedProof(false);setPreviewProfessor(false);
    try{
-     const data=await readTimetableEditor(scope);
+     const [data,configuredTimes]=await Promise.all([readTimetableEditor(scope),readBoardTimeSlots(schoolId)]);
      let next=data.items,changed=false;
      if(preserve&&snapshot){
        const recovered=recoverTimetableEdits(snapshot.items,items,data);
@@ -99,7 +103,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      // slot/room and never overwrite another curricular draft.
      const rebound=rebindConfirmedTeachers(next,data.subjects);
      changed=changed||rebound.changed;
-     setSnapshot(data);setItems(rebound.items);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
+     setSnapshot(data);setBoardTimeSlots(configuredTimes);setItems(rebound.items);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
      if(preserve)setMessage("Quadro actualizado. Reveja e publique quando estiver pronto.");
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
    finally{lock.current=false;setBusy(false);}
@@ -107,7 +111,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  useEffect(()=>{if(initialOpen&&!openedInitially.current){openedInitially.current=true;void load();}},[initialOpen]);
  const subjects=new Map(snapshot?.subjects.map(s=>[s.id,s])??[]);
  const unavailable=!!snapshot&&items.some(i=>!snapshot.slots.some(s=>s.id===i.slot_id)||!subjects.has(i.disciplina_id)||!!i.sala_id&&!snapshot.rooms.some(r=>r.id===i.sala_id));
- const board=snapshot?pedagogicalSchedulerAdapter(snapshot.slots,items,snapshot.turno_turma):null;
+ const board=snapshot?pedagogicalSchedulerAdapter([
+   ...snapshot.slots,
+   ...boardTimeSlots.filter(slot=>slot.is_intervalo&&slot.turno_id===snapshot.turno_turma&&!snapshot.slots.some(entry=>entry.id===slot.id)),
+ ],items,snapshot.turno_turma):null;
  const canEdit=!!snapshot&&!!board&&snapshot.slots.length>0&&snapshot.subjects.length>0&&!stale&&!unavailable;
  // The installed editor supplies the selected class's home turn, not a guess
  // derived from whichever off-turn slot is first in the data.
@@ -148,6 +155,18 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!online||busy||stale||quickOpen||!persistence.ready)return false;
    if(dirty&&!await save(false,true))return false;
    return true;
+ };
+ const moveBoardBreak=async(breakId:string,afterId:string|null)=>{
+   if(breakLock.current)return false;
+   breakLock.current=true;
+   try{
+     if(!await readyForSetup())return false;
+     setSlotsBusy(true);
+     const moved=await saveBoardBreak(snapshot?.school_id??schoolId,boardTimeSlots,breakId,afterId,confirm);
+     if(moved){await load(true);onSaved();}
+     return moved;
+   }catch(e){setMessage(e instanceof Error?e.message:"Não foi possível mover o intervalo.");return false;}
+   finally{setSlotsBusy(false);breakLock.current=false;}
  };
  const prepareSubjectTime=(aula:SchedulerAula,day:string)=>{
    if(!homeTurno)return null;
@@ -360,6 +379,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
+         renderBreak={(key,day,range)=>{const id=board.breakLookup[key];return id?<BoardBreakControl id={id} day={day} range={range} slots={boardTimeSlots} disabled={busy||quickOpen||!online||!persistence.ready||stale} onMove={moveBoardBreak}/>:null;}}
          onEditTime={key=>void (async()=>{const slot=slotsById.get(board.slotLookup[key]);if(slot&&await readyForSetup())setSlotsTarget({turno:slot.turno_id as TurnoId|undefined,day:slot.dia_semana,slotId:slot.id});})()}
          onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items,defaultRoomId));}}/></div>}
        {importOpen&&<ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} slots={importSlots} disciplines={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome}))}
