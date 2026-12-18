@@ -172,7 +172,8 @@ test("horários: resource and advanced time operations use guarded dialogs",()=>
   assert.match(board,/<Dialog open onOpenChange=\{open=>\{if\(!open&&!saving\)onClose\(\)\}\}/);
   assert.match(board,/await onAssignProfessor\(assigningProfessor, professorId\) !== false/);
   assert.match(slots,/<Dialog open=\{advancedOpen\|\|standaloneEditor\} onOpenChange=\{open=>\{if\(!open\)void closeAdvanced\(\)\}\}/);
-  assert.match(slots,/if\(savingAdvanced\)return/);
+  assert.match(slots,/const closeAdvanced=async\(\)=>\{\s*if\(savingSlot\)return/);
+  assert.match(slots,/if\(\(advancedOpen\|\|standaloneEditor\)&&advancedDirty&&/);
   assert.match(slots,/setAdvancedSlots\(slots\.map/);
   assert.match(slots,/slots\.some\(s=>!updatedIds\.has\(s\.id\)\)/);
   assert.match(slots,/onBusyChange\?\.\(true\)/);
