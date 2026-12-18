@@ -22,6 +22,7 @@ import { buildPortalHref, buildContextualPortalHref } from "@/lib/navigation";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { gradePeriodState } from "@/lib/academico/grade-period-context";
+import { ReorderRollButton } from "@/components/secretaria/ReorderRollButton";
 import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaTurmaButton";
 import DiretorForm from "@/components/secretaria/DiretorForm";
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
@@ -48,6 +49,7 @@ const EMPTY_ALUNOS: Aluno[] = [];
 type TurmaData = {
   canEmitLista?: boolean;
   canManageDesistencia?: boolean;
+  canReorderRoll?: boolean;
   canManageClassDirection?: boolean;
   turma: {
     id:          string;
@@ -1489,6 +1491,7 @@ export default function TurmaDetailClient({
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {data?.canReorderRoll===true&&<ReorderRollButton key={turmaId} turmaId={turmaId} onSaved={()=>setRosterRevision(value=>value+1)}/>}
               <label htmlFor="aluno-estado-filter" className="text-xs font-bold text-muted-foreground">Estado</label>
               <select id="aluno-estado-filter" value={estadoFilter}
                 onChange={(event) => setEstadoFilter(event.target.value as typeof estadoFilter)}
