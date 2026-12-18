@@ -1,3 +1,4 @@
+import { MAX_CLASS_GRADE_ROSTER, orderRosterByStudentName } from "@/lib/academico/roster-name-order"
 import { resolveGradeAverageMode } from "@/lib/academico/grade-completeness"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -227,8 +228,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       matriculasQuery = matriculasQuery.eq('aluno_id', parsed.data.alunoId)
     }
 
+    // Grades are scoped to one turma. Read a complete roster up to the
+    // supported class size and detect an unexpected overflow explicitly.
+    const rosterReadLimit = parsed.data.alunoId ? 1 : MAX_CLASS_GRADE_ROSTER + 1
     matriculasQuery = applyKf2ListInvariants(matriculasQuery, {
-      defaultLimit: parsed.data.alunoId ? 1 : 50,
+      limit: rosterReadLimit,
+      maxLimit: rosterReadLimit,
+      order: [{ column: 'id', ascending: true }],
     })
 
     const { data: matriculas, error: matriculasError } = await matriculasQuery
@@ -236,7 +242,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: matriculasError.message }, { status: 400 })
     }
 
-    const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+    if ((matriculas?.length ?? 0) > MAX_CLASS_GRADE_ROSTER) {
+      return NextResponse.json({ ok: false, error: 'Esta pauta excede o tamanho de turma suportado. Nenhuma lista parcial foi apresentada.' }, { status: 413 })
+    }
+    const matriculaRows = orderRosterByStudentName(
+      (matriculas || []).filter((row: any) => row?.alunos),
+      (row: any) => row.alunos?.nome,
+      (row: any) => row.id,
+    )
     const matriculaIds = matriculaRows.map((row: any) => row.id)
 
     const notasPorMatricula = new Map<
@@ -261,13 +274,19 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         notasQuery = notasQuery.eq('avaliacoes.trimestre', parsed.data.trimestre)
       }
 
-      const { data: notasRows, error: notasError } = await notasQuery
-
-      if (notasError) {
-        return NextResponse.json({ ok: false, error: notasError.message }, { status: 400 })
+      const notasRows: any[] = []
+      const pageSize = 500
+      const orderedNotasQuery = notasQuery.order('id', { ascending: true })
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: rows, error: notasError } = await orderedNotasQuery.range(offset, offset + pageSize - 1)
+        if (notasError || !rows || (offset >= 10000 && rows.length > 0)) {
+          return NextResponse.json({ ok: false, error: 'Não foi possível consultar todas as notas desta pauta.' }, { status: 503 })
+        }
+        notasRows.push(...rows)
+        if (rows.length < pageSize) break
       }
 
-      for (const row of (notasRows || []) as Array<{
+      for (const row of notasRows as Array<{
         valor: number | null
         is_isento?: boolean | null
         matricula_id: string
