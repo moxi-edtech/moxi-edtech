@@ -3,7 +3,7 @@ import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedag
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
 export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string};
-export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
+export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];turno_turma?:"matinal"|"tarde"|"noite";subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
