@@ -50,6 +50,7 @@ type SchedulerBoardProps = {
   autoCompleting?: boolean;
   slotLookup?: Record<string, string>;
   slotAllowsAula?: (slotKey: string, aulaId: string) => boolean;
+  configureSubjectWindow?: (aula: SchedulerAula) => (()=>void)|null;
   prepareSubjectTime?: (aula: SchedulerAula, dayName: string) => {label:string;onClick:()=>void}|null;
   existingAssignments?: Array<{
     slot_id: string;
@@ -212,6 +213,7 @@ export function SchedulerBoard({
   autoCompleting,
   slotLookup,
   slotAllowsAula,
+  configureSubjectWindow,
   prepareSubjectTime,
   existingAssignments = [],
   conflictSlots: externalConflictSlots,
@@ -349,6 +351,7 @@ export function SchedulerBoard({
   }, [aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, updateGrid]);
 
   const selectedAula = selectedAulaId ? aulaById.get(selectedAulaId) : undefined;
+  const changeSubjectWindow=selectedAula ? configureSubjectWindow?.(selectedAula) : null;
   const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
   const windowTargets = useMemo(() => {
     if (!slotAllowsAula || !focusedWindowAula || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
@@ -510,6 +513,7 @@ export function SchedulerBoard({
     </div>
     {selectedAula && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
       <p className="min-w-0"><strong>{selectedAula.disciplina}</strong>{windowTargets ? windowTargets.size ? ": escolha um dos tempos assinalados." : ": ainda não há tempos nesta janela." : " na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga."}</p>
+      {changeSubjectWindow&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={changeSubjectWindow}>Onde leccionar</Button>}
       {windowTargets?.size===0&&(()=>{const setup=prepareSubjectTime?.(selectedAula,activeDay);return setup&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={setup.onClick}>{setup.label}</Button>;})()}
       <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => toggleSelectedAula(selectedAula)}>Largar</Button>
     </div>}
