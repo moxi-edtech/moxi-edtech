@@ -1,12 +1,13 @@
 import { formatTurmaNomeHumano } from "../../utils/formatters";
 
 export type JointAssignmentItem = { item_id: string; slot_id: string; peer_item_id: string; peer_turma_id: string; turma: string;
-  dia: number; inicio: string; fim: string; versao: "draft" | "publicada"; sala_id: string | null };
+  dia: number; inicio: string; fim: string; versao: "draft" | "publicada"; sala_id: string | null; publish_revision?: string };
 
 export function jointAssignmentItems(value: unknown): JointAssignmentItem[] | null {
   if (!Array.isArray(value) || !value.length || value.length > 30) return null;
   return value.every(item => item && typeof item === "object" &&
     ["item_id", "slot_id", "peer_item_id", "peer_turma_id", "turma", "inicio", "fim"].every(key => typeof item[key] === "string") &&
+    (item.publish_revision === undefined || (typeof item.publish_revision === "string" && /^[a-f0-9]{32}$/.test(item.publish_revision))) &&
     (item.sala_id === null || typeof item.sala_id === "string") && Number.isInteger(item.dia) && (item.versao === "draft" || item.versao === "publicada")) ? value : null;
 }
 

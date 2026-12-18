@@ -109,7 +109,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
     <Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>
     {error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}
     {previewError&&selected?.timetableConflict&&!row?.currentProfessorId&&<Button variant="outline" disabled={saving||checking} onClick={()=>setPreviewRetry(n=>n+1)}>Tentar novamente</Button>}
-    {(!blocked||joint)&&!previewError&&<Button tone="gold" loading={saving} disabled={loading||checking||saving||!selected} onClick={()=>void save(joint??undefined)}>{joint?"Confirmar aula conjunta":row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button>}
+    {(!blocked||joint)&&!previewError&&<Button tone="gold" loading={saving} disabled={loading||checking||saving||!selected} onClick={()=>void save(joint??undefined)}>{joint?(joint.some(item=>item.publish_revision)?"Juntar aula e publicar horário":"Confirmar aula conjunta"):row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button>}
    </div>
  </section>;
 }
