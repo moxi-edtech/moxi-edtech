@@ -14,7 +14,14 @@ INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4
 INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis) VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','Joint fixture',20,ARRAY['Manhã']);
 INSERT INTO public.professores(id,escola_id,profile_id) VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080');
 
-INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000020'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id IN ('a7000000-0000-4000-8000-000000000005','a7000000-0000-4000-8000-000000000006') ON CONFLICT DO NOTHING;
+-- The shared fixture intentionally leaves the peer (Turma 5) unscoped.
+-- For this positive case only, bind it to the same polo as the target.
+-- The separate joint-lesson fixture still verifies no peer leaks across scope.
+INSERT INTO public.escola_turma_polos(escola_id,turma_id,ano_letivo,polo_id)
+SELECT escola_id,'a7000000-0000-4000-8000-000000000005'::uuid,ano_letivo,polo_id
+FROM public.escola_turma_polos
+WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-0000-4000-8000-000000000006';
+
 SET LOCAL ROLE authenticated;
 DO $test$
 DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid:='a7000000-0000-4000-8000-000000000003'; a CONSTANT uuid:='a7000000-0000-4000-8000-000000000005'; b CONSTANT uuid:='a7000000-0000-4000-8000-000000000006'; m CONSTANT uuid:='a7000000-0000-4000-8000-000000000014'; d CONSTANT uuid:='a7000000-0000-4000-8000-000000000013'; p CONSTANT uuid:='a7000000-0000-4000-8000-000000000100'; old uuid; snap jsonb; normal jsonb; res jsonb; plan jsonb;
