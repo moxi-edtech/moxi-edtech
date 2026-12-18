@@ -291,6 +291,32 @@ BEGIN
 END $fn$;
 REVOKE ALL ON FUNCTION internal.shared_lesson_publish(uuid,uuid,uuid,text,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- The group writer already held the school's serialization lock, checked
+-- every caller revision and locked the authorized member turmas. Archive only
+-- those exact outgoing versions in the transaction, before republishing any.
+-- Other sessions can never see a partial group. All replacement boards still
+-- pass the canonical publication guard, including overlaps with outsider boards.
+CREATE FUNCTION internal.stage_shared_lesson_republication(
+ p_group uuid,p_school uuid,p_state jsonb
+) RETURNS void LANGUAGE plpgsql SET search_path='' AS $fn$
+DECLARE v_count integer; v_expected integer;
+BEGIN
+  SET CONSTRAINTS public.trg_guard_shared_lesson_official_versions,
+                  public.trg_guard_shared_lesson_official_items DEFERRED;
+  SELECT count(*) INTO v_expected
+    FROM internal.shared_lesson_members m WHERE m.group_id=p_group AND m.school_id=p_school AND m.left_applied_at IS NULL;
+  IF v_expected < 2 THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
+  UPDATE public.horario_versoes hv SET status='arquivada',updated_at=clock_timestamp()
+  FROM internal.shared_lesson_members m
+  WHERE m.group_id=p_group AND m.school_id=p_school AND m.left_applied_at IS NULL
+    AND (hv.escola_id,hv.turma_id,hv.id)=(m.school_id,m.turma_id,(p_state->m.turma_id::text->>'official_id')::uuid)
+    AND hv.status='publicada';
+  GET DIAGNOSTICS v_count=ROW_COUNT;
+  IF v_count<>v_expected THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
+END $fn$;
+REVOKE ALL ON FUNCTION internal.stage_shared_lesson_republication(uuid,uuid,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 -- The member's published board must still show exactly the grouped lesson.
 CREATE FUNCTION internal.assert_shared_lesson_member_board(
  p_group uuid,p_school uuid,p_subject uuid,p_professor uuid,p_room uuid,p_anchor uuid,
@@ -556,11 +582,16 @@ BEGIN
    -- Remaining boards first when the anchor leaves (promote the designated
    -- member, or clear the link of a sole survivor), then the leaving board.
    IF g.anchor_turma_id=due.turma_id THEN
+     PERFORM internal.stage_shared_lesson_republication(g.id,g.school_id,v_state);
+     IF v_remaining>1 THEN
+       UPDATE internal.shared_lesson_members SET is_anchor=false WHERE group_id=g.id AND is_anchor AND left_applied_at IS NULL;
+       UPDATE internal.shared_lesson_members SET is_anchor=true WHERE group_id=g.id AND turma_id=v_new_anchor AND left_applied_at IS NULL;
+       UPDATE internal.shared_lesson_groups SET anchor_turma_id=v_new_anchor WHERE id=g.id;
+     END IF;
      FOR m IN SELECT * FROM internal.shared_lesson_members
        WHERE group_id=g.id AND left_applied_at IS NULL AND turma_id<>due.turma_id
-       ORDER BY turma_id
+       ORDER BY (turma_id=v_new_anchor) DESC,turma_id
      LOOP
-       IF v_remaining=1 AND m.is_anchor THEN CONTINUE; END IF;
        SELECT coalesce(jsonb_agg(
          CASE WHEN q.slot_id IN (SELECT slot_id FROM internal.shared_lesson_group_slots
                                   WHERE group_id=g.id AND turma_id=m.turma_id)
@@ -576,8 +607,11 @@ BEGIN
        FROM public.quadro_horarios q
        WHERE q.escola_id=g.school_id AND q.turma_id=m.turma_id
          AND q.versao_id=(v_state->m.turma_id::text->>'official_id')::uuid;
+       v_snapshot:=internal.shared_lesson_snapshot(g.school_id,g.year_id,m.turma_id,g.subject_id,false);
+       IF v_snapshot->>'official_id' IS NOT NULL OR v_snapshot->>'draft_id' IS NOT NULL
+       THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
        v_result:=internal.shared_lesson_publish(g.school_id,m.turma_id,g.year_id,
-         v_state->m.turma_id::text->>'revision',v_items,
+         v_snapshot->>'revision',v_items,
          (v_state->m.turma_id::text->>'official_id')::uuid);
        v_results:=v_results||jsonb_build_object(m.turma_id::text,
          jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
@@ -599,8 +633,9 @@ BEGIN
                                WHERE group_id=g.id AND turma_id=due.turma_id))
           x(occurrence_no integer,primary_slot_id uuid,secondary_slot_id uuid)
    ) entries;
+   v_snapshot:=internal.shared_lesson_snapshot(g.school_id,g.year_id,due.turma_id,g.subject_id,false);
    v_result:=internal.shared_lesson_publish(g.school_id,due.turma_id,g.year_id,
-     v_state->due.turma_id::text->>'revision',v_items,
+     v_snapshot->>'revision',v_items,
      (v_state->due.turma_id::text->>'official_id')::uuid);
    v_results:=v_results||jsonb_build_object(due.turma_id::text,
      jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
@@ -620,10 +655,7 @@ BEGIN
                         WHERE group_id=g.id AND turma_id=due.turma_id)
       WHERE id=g.id RETURNING * INTO g;
    ELSIF g.anchor_turma_id=due.turma_id THEN
-     UPDATE internal.shared_lesson_members SET is_anchor=(turma_id=v_new_anchor)
-      WHERE group_id=g.id AND left_applied_at IS NULL;
-     UPDATE internal.shared_lesson_groups SET anchor_turma_id=v_new_anchor
-      WHERE id=g.id RETURNING * INTO g;
+     SELECT * INTO g FROM internal.shared_lesson_groups WHERE id=due.group_id;
    END IF;
    v_applied:=v_applied+1;
    v_groups:=v_groups||jsonb_build_array(jsonb_build_object('group_id',g.id,
@@ -685,7 +717,7 @@ DECLARE
  v_group_id uuid; v_anchor uuid; v_teacher uuid; v_room uuid;
  v_new_teacher uuid; v_new_room uuid; v_effective timestamptz; v_pending boolean:=false;
  v_state jsonb:='{}'::jsonb; v_results jsonb:='{}'::jsonb; v_snapshot jsonb; v_result jsonb;
- v_member_turmas uuid[]; v_receipt_turmas uuid[]; v_items jsonb; v_destinations jsonb;
+ v_member_turmas uuid[]; v_receipt_turmas uuid[]; v_items jsonb; v_destinations jsonb; v_payloads jsonb:='{}';
  v_pairs int; v_occurrences int; v_locked int; item record; m record;
  v_primary_item public.quadro_horarios%ROWTYPE; v_secondary_item public.quadro_horarios%ROWTYPE;
  v_primary_slot public.horario_slots%ROWTYPE; v_secondary_slot public.horario_slots%ROWTYPE;
@@ -1115,45 +1147,19 @@ BEGIN
    END LOOP;
    v_receipt_turmas:=v_member_turmas;
    IF v_new_teacher<>g.professor_id OR v_new_room<>g.room_id OR v_pairs>0 THEN
+     PERFORM internal.stage_shared_lesson_republication(g.id,p_school,v_state);
      IF v_new_teacher<>g.professor_id THEN
-       -- Canonical assignment first, under the same advisory lock the
-       -- assignment writer uses, so board publication below already sees
-       -- the new offering teacher. The assignment may itself sync the
-       -- published boards; snapshots are re-read afterwards and the CAS
-       -- above was already judged against the pre-edit revisions, so the
-       -- whole edit stays all-or-nothing either way. If the assignment
-       -- leaves a draft instead of a published board, this raises
-       -- NEEDS_PUBLISHED_BOARDS and rolls everything back -- homologation
-       -- must confirm the predecessor assignment sync behaviour.
-       IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc pr
-         JOIN pg_catalog.pg_namespace ns ON ns.oid=pr.pronamespace
-         WHERE ns.nspname='public' AND pr.proname='assign_professor_turma_disciplina_atomic')
-       THEN RAISE EXCEPTION 'SHARED_LESSON_TEACHER_ASSIGN_UNAVAILABLE' USING ERRCODE='PT409'; END IF;
+       -- Canonical assignment sees no transient, superseded official board.
+       -- Flush just the assignment queue before republishing replacements.
+       SET CONSTRAINTS internal.trg_teacher_timetable_sync_flush DEFERRED;
        FOR m IN SELECT * FROM internal.shared_lesson_members
          WHERE group_id=g.id AND left_applied_at IS NULL ORDER BY turma_id
        LOOP
-         PERFORM public.assign_professor_turma_disciplina_atomic(
-           p_school,m.turma_id,m.matrix_id,v_new_teacher,NULL,NULL);
+         PERFORM public.trocar_professor_turma_disciplina_atomic(
+           p_school,m.turma_id,m.matrix_id,g.professor_id,v_new_teacher);
        END LOOP;
-       FOR m IN SELECT * FROM internal.shared_lesson_members
-         WHERE group_id=g.id AND left_applied_at IS NULL ORDER BY turma_id
-       LOOP
-         v_snapshot:=internal.shared_lesson_snapshot(p_school,p_year,m.turma_id,p_subject,true);
-         IF v_snapshot->>'professor_id' IS DISTINCT FROM v_new_teacher::text
-            OR v_snapshot->>'matrix_id' IS DISTINCT FROM m.matrix_id::text
-         THEN RAISE EXCEPTION 'SHARED_LESSON_OFFERING_OR_TEACHER_CHANGED' USING ERRCODE='PT409'; END IF;
-         IF EXISTS (SELECT 1 FROM internal.shared_lesson_group_slots s
-           WHERE s.group_id=g.id AND s.turma_id=m.turma_id
-           AND NOT EXISTS (SELECT 1 FROM public.quadro_horarios q
-             WHERE q.escola_id=p_school AND q.turma_id=m.turma_id
-               AND q.versao_id=(v_snapshot->>'official_id')::uuid AND q.slot_id=s.slot_id
-               AND q.disciplina_id=p_subject AND q.sala_id=g.room_id
-               AND q.professor_id IN (g.professor_id,v_new_teacher)
-               AND q.aula_conjunta_turma_id IS NOT DISTINCT FROM
-                   (CASE WHEN m.is_anchor THEN NULL ELSE g.anchor_turma_id END)))
-         THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
-         v_state:=v_state||jsonb_build_object(m.turma_id::text,v_snapshot);
-       END LOOP;
+       SET CONSTRAINTS internal.trg_teacher_timetable_sync_flush IMMEDIATE;
+       SET CONSTRAINTS internal.trg_teacher_timetable_sync_flush DEFERRED;
      END IF;
      FOR m IN SELECT * FROM internal.shared_lesson_members
        WHERE group_id=g.id AND left_applied_at IS NULL ORDER BY turma_id
@@ -1164,7 +1170,8 @@ BEGIN
                 'professor_id',v_new_teacher,'sala_id',v_new_room,
                 'aula_conjunta_turma_id',CASE WHEN m.is_anchor THEN NULL ELSE g.anchor_turma_id END)
               ELSE jsonb_build_object('slot_id',q.slot_id,'disciplina_id',q.disciplina_id,
-                'professor_id',q.professor_id,'sala_id',q.sala_id,
+                'professor_id',CASE WHEN q.disciplina_id=p_subject AND q.professor_id=g.professor_id
+                                   THEN v_new_teacher ELSE q.professor_id END,'sala_id',q.sala_id,
                 'aula_conjunta_turma_id',q.aula_conjunta_turma_id) END
          ORDER BY coalesce(mv.new_slot_id,q.slot_id)),'[]'::jsonb)
        INTO v_items
@@ -1194,11 +1201,7 @@ BEGIN
        ) mv ON gs.occurrence_no IS NOT NULL
        WHERE q.escola_id=p_school AND q.turma_id=m.turma_id
          AND q.versao_id=(v_state->m.turma_id::text->>'official_id')::uuid;
-       v_result:=internal.shared_lesson_publish(p_school,m.turma_id,p_year,
-         v_state->m.turma_id::text->>'revision',v_items,
-         (v_state->m.turma_id::text->>'official_id')::uuid);
-       v_results:=v_results||jsonb_build_object(m.turma_id::text,
-         jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
+       v_payloads:=v_payloads||jsonb_build_object(m.turma_id::text,v_items);
      END LOOP;
      -- Persist moved occurrence slots per member (same mapping as above).
      UPDATE internal.shared_lesson_group_slots s SET slot_id=mapped.new_slot_id
@@ -1233,6 +1236,23 @@ BEGIN
      UPDATE internal.shared_lesson_groups
         SET professor_id=v_new_teacher,room_id=v_new_room
       WHERE id=g.id RETURNING * INTO g;
+     -- Publish the anchor first. Siblings validate the exact new group
+     -- occurrences. Every final replacement is checked against those already
+     -- published and unrelated boards. Any exception rolls all changes back.
+     FOR m IN SELECT * FROM internal.shared_lesson_members
+       WHERE group_id=g.id AND left_applied_at IS NULL ORDER BY is_anchor DESC,turma_id
+     LOOP
+       v_snapshot:=internal.shared_lesson_snapshot(p_school,p_year,m.turma_id,p_subject,false);
+       IF v_snapshot->>'official_id' IS NOT NULL OR v_snapshot->>'draft_id' IS NOT NULL
+         OR v_snapshot->>'professor_id' IS DISTINCT FROM v_new_teacher::text
+         OR v_snapshot->>'matrix_id' IS DISTINCT FROM m.matrix_id::text
+       THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
+       v_result:=internal.shared_lesson_publish(p_school,m.turma_id,p_year,
+          v_snapshot->>'revision',v_payloads->m.turma_id::text,(v_state->m.turma_id::text->>'official_id')::uuid);
+       v_results:=v_results||jsonb_build_object(m.turma_id::text,
+         jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
+     END LOOP;
+
    END IF;
  END IF;
 
