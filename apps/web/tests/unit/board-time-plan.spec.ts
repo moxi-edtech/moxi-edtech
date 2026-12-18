@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planBoardTimeEdit,sameBoardDay } from "../../src/lib/horarios/board-time-plan";
+import { confirmBoardDaySave,planBoardTimeEdit,sameBoardDay } from "../../src/lib/horarios/board-time-plan";
 import type { BreakSlot } from "../../src/lib/horarios/move-break";
 
 const day:BreakSlot[]=[
@@ -33,4 +33,25 @@ test("stale snapshot comparison includes day, shift, time, order and break kind"
  assert.equal(sameBoardDay(day,[day[2],day[0],day[1]]),true);
  assert.equal(sameBoardDay(day,[{...day[0],fim:"08:50"},day[1],day[2]]),false);
  assert.equal(sameBoardDay(day,[day[0],{...day[1],is_intervalo:false},day[2]]),false);
+});
+
+test("a temporal revision confirms replacement IDs and restores times with the active lineage",()=>{
+ const proposal=planBoardTimeEdit(day,{kind:"start",id:"a",start:"08:10"})!;
+ const map={a:"a2",p:"p2",b:"b2"};
+ const saved=proposal.map(slot=>({...slot,id:map[slot.id as keyof typeof map]})).reverse();
+ const result=confirmBoardDaySave(day,proposal,saved,map)!;
+ assert.deepEqual(result.after.map(x=>x.id),["a2","p2","b2"]);
+ assert.deepEqual(times(planBoardTimeEdit(result.after,{kind:"restore"},result.before)),[
+  ["a2","08:00:00","08:45:00"],["p2","08:45","09:00"],["b2","09:05","09:50"]]);
+});
+
+test("confirmation fails safely on unproven replacements, collisions, deletion or mismatched times",()=>{
+ const proposal=planBoardTimeEdit(day,{kind:"start",id:"a",start:"08:10"})!;
+ const saved=[{...proposal[0],id:"a2"},...proposal.slice(1)];
+ assert.equal(confirmBoardDaySave(day,proposal,saved,{}),null);
+ assert.equal(confirmBoardDaySave(day,proposal,saved,{a:null}),null);
+ assert.equal(confirmBoardDaySave(day,proposal,saved,{a:"a2",p:"a2"}),null);
+ assert.equal(confirmBoardDaySave(day,proposal,saved,{a:"p",p:"a"}),null);
+ assert.equal(confirmBoardDaySave(day,proposal,[{...saved[0],fim:"09:00"},...saved.slice(1)],{a:"a2"}),null);
+ assert.ok(confirmBoardDaySave(day,proposal,saved,{a:"a2"}));
 });

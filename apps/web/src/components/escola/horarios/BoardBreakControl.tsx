@@ -27,7 +27,7 @@ export async function saveBoardBreak(schoolId:string,slots:BreakSlot[],breakId:s
  });
  const data=await response.json().catch(()=>({}));
  if(!response.ok||!data.ok)throw new Error(data.error==="SLOT_TEMPORAL_CONFLICT"?"Os tempos mudaram ou sobrepõem-se. Actualize o quadro.":data.error||"Não foi possível mover o intervalo.");
- if(!changed.every(({slot})=>data.items?.some((row:BreakSlot)=>row.id===slot.id&&row.ordem===slot.ordem&&row.turno_id===slot.turno_id&&row.dia_semana===slot.dia_semana&&row.inicio.slice(0,5)===slot.inicio.slice(0,5)&&row.fim.slice(0,5)===slot.fim.slice(0,5))))
+ if(!changed.every(({slot})=>data.items?.some((row:BreakSlot)=>row.id===(data.slot_id_map?.[slot.id]??slot.id)&&row.ordem===slot.ordem&&row.turno_id===slot.turno_id&&row.dia_semana===slot.dia_semana&&row.inicio.slice(0,5)===slot.inicio.slice(0,5)&&row.fim.slice(0,5)===slot.fim.slice(0,5))))
   throw new Error("Não foi possível confirmar a alteração. Actualize o quadro antes de repetir.");
  return true;
 }

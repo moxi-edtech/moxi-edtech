@@ -223,8 +223,9 @@ try{
    assert.equal(previous_slots.length,3);
    if(rejectNext)return route.fulfill({status:409,json:{ok:false,error:protectedTimes}});
    assert.deepEqual(board_edit,{kind:"start",id:"first",start:"08:10"});
-   daySlots=daySlots.map((row,i)=>({...row,inicio:["08:10","08:55","09:10"][i],fim:["08:55","09:10","09:55"][i]}));
-   return route.fulfill({json:{ok:true,items:daySlots}});
+   const slot_id_map=Object.fromEntries(daySlots.map(row=>[row.id,row.id+"-revision"]));
+   daySlots=daySlots.map((row,i)=>({...row,id:slot_id_map[row.id],inicio:["08:10","08:55","09:10"][i],fim:["08:55","09:10","09:55"][i]}));
+   return route.fulfill({json:{ok:true,items:daySlots,slot_id_map}});
  });
  await direct.goto(url+"?direct=1");
  await direct.getByRole("button",{name:"Por dia"}).click();
@@ -243,7 +244,7 @@ try{
  await direct.mouse.move(dropCell.x+dropCell.width/2,dropCell.y+dropCell.height/2,{steps:12});
  await direct.mouse.up();
  await direct.getByLabel("Nova posição do intervalo de Segunda").waitFor();
- assert.equal(await direct.getByLabel("Nova posição do intervalo de Segunda").inputValue(),"second");
+ assert.equal(await direct.getByLabel("Nova posição do intervalo de Segunda").inputValue(),"second-revision");
  assert.equal(directWrites.length,1,"drag previews and never writes");
  rejectNext=true;
  // Dnd Kit removes its click-capture listener 50 ms after the pointer drop.
@@ -254,7 +255,7 @@ try{
    direct.getByRole("button",{name:"Mover",exact:true}).click(),
  ]);
  assert.equal(blockedTimeMove.status(),409);
- assert.deepEqual(directWrites.at(-1),{kind:"break",id:"break",afterId:"second"});
+ assert.deepEqual(directWrites.at(-1),{kind:"break",id:"break-revision",afterId:"second-revision"});
  await direct.getByRole("alert").filter({hasText:protectedTimes}).waitFor();
  assert.equal(directWrites.length,2);
  await direct.getByText("08:55–09:10 · Intervalo").waitFor();

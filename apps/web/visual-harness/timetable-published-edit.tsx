@@ -100,7 +100,7 @@ function DirectTimesInBoard(){
  useEffect(()=>{void readBoardTimeSlots(scope.schoolId).then(setSlots);},[]);
  const board=pedagogicalSchedulerAdapter(slots,[],"matinal");
  const save=async(previous:BreakSlot[],edit:BoardTimeEdit)=>{
-   setSlots(await saveBoardDayTime(scope.schoolId,previous,edit));return true;
+   setSlots((await saveBoardDayTime(scope.schoolId,previous,edit)).after);return true;
  };
  const render=(key:string,day:string,id:string)=>{
    const anchor=slots.find(s=>s.id===id);
