@@ -15,9 +15,13 @@ on:
       - 'supabase/ops/tests/*pedagogical_dashboard*'
       - 'supabase/ops/tests/*pedagogical_classes*'
       - 'supabase/ops/tests/*pedagogical_timetable*'
+      - 'supabase/ops/tests/pedagogical_teaching_path_assertions.sql'
+      - 'supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
       - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -75,3 +79,29 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_assignment_autonomy.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_assertions.sql
+
+          # Exact production baseline and conflict reader, disposable only.
+          # The disposable fixture does not contain every historical production predecessor.
+          # Seed only the installed writer definitions from #752, without replaying its preflight.
+          # The NEW candidate below still runs its full exact-production digest guard.
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.horario_versoes ADD COLUMN IF NOT EXISTS updated_by uuid'
+          python3 supabase/ops/tests/teacher_timetable_conflict_catalog_fixture.py | psql -X -v ON_ERROR_STOP=1
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_conflict_assertions.sql
+
+          # Scoped room creation: exact production columns in the disposable fixture only.
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.salas ADD COLUMN IF NOT EXISTS tipo text, ADD COLUMN IF NOT EXISTS capacidade integer'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_create_room_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_room_assertions.sql
+
+          # Explicit joint lessons reuse the actual production writer and guard.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_catalog_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_assertions.sql
+
+          # Persisted per-offering timetable window shared by editor and writers.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql

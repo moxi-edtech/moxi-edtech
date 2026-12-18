@@ -1,10 +1,10 @@
-export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string};
+export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string;timetableConflict?:boolean};
 export type QuickAssignmentProposal={matrixId:string;subject:string;weeklyPeriods:number|null;candidates:QuickAssignmentCandidate[];currentProfessorId?:string;currentProfessorName?:string|null;synchronizesOfficial?:boolean};
 type Scope={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean};
 function isProposal(value:unknown):value is QuickAssignmentProposal{
  if(!value||typeof value!=="object")return false;
  const row=value as Partial<QuickAssignmentProposal>;
- return typeof row.matrixId==="string"&&typeof row.subject==="string"&&Array.isArray(row.candidates)&&row.candidates.every(c=>c&&typeof c.professorId==="string"&&typeof c.profileId==="string"&&typeof c.name==="string");
+ return typeof row.matrixId==="string"&&typeof row.subject==="string"&&Array.isArray(row.candidates)&&row.candidates.every(c=>c&&typeof c.professorId==="string"&&typeof c.profileId==="string"&&typeof c.name==="string"&&(c.timetableConflict===undefined||typeof c.timetableConflict==="boolean"));
 }
 export function selectQuickAssignmentProposals(body:unknown,scope:Scope):QuickAssignmentProposal[]{
  const data=body as {ok?:boolean;turmaId?:string;yearId?:string;items?:unknown[];assignedItems?:unknown[];error?:string}|null;
@@ -19,6 +19,7 @@ export function selectQuickAssignmentProposals(body:unknown,scope:Scope):QuickAs
 export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,profileId:string){
  const selected=row.candidates.find(c=>c.profileId===profileId&&c.professorId!==row.currentProfessorId);
  if(!selected||(scope.matrixId&&row.matrixId!==scope.matrixId)||(row.currentProfessorId?!scope.canReplace:!scope.canAssign))throw new Error("A atribuição já não está disponível. Actualize os docentes.");
+ if(selected.timetableConflict)throw new Error("Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma.");
  const school=encodeURIComponent(scope.schoolId);
  const url=row.currentProfessorId?`/api/escolas/${school}/professores/trocar-atribuicao`:`/api/escolas/${school}/turmas/${encodeURIComponent(scope.turmaId)}/atribuir-professor`;
  const body=row.currentProfessorId?{turma_id:scope.turmaId,curso_matriz_id:row.matrixId,professor_anterior_id:row.currentProfessorId,professor_novo_user_id:selected.profileId}:{curso_matriz_id:row.matrixId,professor_user_id:selected.profileId,replace_existing:false,proposal_year_id:scope.yearId};

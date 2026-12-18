@@ -24,6 +24,7 @@ export type PublicationLesson = {
   disciplina_id: string;
   professor_id?: string | null;
   sala_id?: string | null;
+  aula_conjunta_turma_id?:string|null;
 };
 
 export type TimetablePublicationDiff = {
@@ -83,7 +84,7 @@ export function diffTimetablePublication(
         previous.professor_id !== lesson.professor_id) ||
       (previous.sala_id !== undefined &&
         lesson.sala_id !== undefined &&
-        previous.sala_id !== lesson.sala_id);
+        previous.sala_id !== lesson.sala_id) || (previous.aula_conjunta_turma_id??null)!==(lesson.aula_conjunta_turma_id??null);
     if (differs) {
       changed += 1;
       note(previous);

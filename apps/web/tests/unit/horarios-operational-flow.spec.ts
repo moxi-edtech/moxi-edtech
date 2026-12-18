@@ -343,11 +343,11 @@ test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agru
   for(const group of ["Editar","Trazer de fora","Consultar"])assert.ok(tools.includes('label:"'+group+'"'),group);
   // 2+3+7: no duplicated sala/conflict alerts in the board; sala action beside sala
   assert.doesNotMatch(board,/StatusAlerts/);
-  assert.match(board,/Sala opcional · Definir sala/);
+  assert.match(board,/Definir sala/);
   assert.doesNotMatch(board,/Arraste para o quadro\./);
   assert.match(board,/data-timetable-slot/);
   assert.match(board,/klasse:timetable-jump-to-conflict/);
-  assert.match(editor,/firstTimetableConflict\(conflictSlots,DIAS_SEMANA\)/);
+  assert.match(editor,/firstTimetableConflict\(conflictSlots,diasSemana\)/);
   assert.match(tools,/export function firstTimetableConflict/);
   // 5: single pending list, renamed curriculum action, no repeated allocation numbers
   assert.match(editor,/Aplicar cargas a todas as turmas/);
@@ -500,4 +500,39 @@ test("horários N3: todos os caminhos de publicar passam pela folha e prova só 
   assert.match(editor,/Publicar não fecha a proposta automaticamente/);
   // despublicar declarado honestamente no histórico partilhado
   assert.match(tools,/Não é possível retirar um horário publicado pela interface; para corrigir, publique uma nova versão/);
+});
+
+
+test("discipline inventory keeps rows intrinsically sized and long subject names wrap",()=>{
+ const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
+ assert.match(board,/data-discipline-list className="[^"]*auto-rows-max content-start items-start[^"]*overflow-y-auto/);
+ assert.match(board,/data-discipline-card className=\{\x60w-full min-w-0 min-h-11/);
+ assert.match(board,/min-w-0 flex-1 break-words \[overflow-wrap:anywhere\][^"]*">\{aula.disciplina\}/);
+});
+
+
+test("Director timetable has one room control at the top and no per-lesson footer",()=>{
+ const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+ const workspace=readFileSync("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx","utf8");
+ assert.doesNotMatch(editor,/Salas por tempo lectivo|Distribuição da carga lectiva/);
+ assert.ok(editor.indexOf("<RoomQuickEditor")<editor.indexOf("<SchedulerBoard"));
+ assert.match(editor,/showRoomControl=\{false\}/);
+ assert.match(editor,/items\.map\(i=>\(\{\.\.\.i,sala_id:room\.id\}\)\)/);
+ assert.match(workspace,/title=\{turma\.nome\} onBack=/);
+});
+
+test("aula conjunta requires explicit peer, same subject, teacher, room and exact time",()=>{
+ const peer={slot_id:"a",turma_id:"B",disciplina_id:"D",professor_id:"P",sala_id:"R"};
+ const current={...peer,turma_id:"A",aula_conjunta_turma_id:"B"};
+ assert.deepEqual(resourceConflicts([current],[peer],byId),[]);
+ for(const bad of [
+   {...current,aula_conjunta_turma_id:null},
+   {...current,aula_conjunta_turma_id:"C"},
+   {...current,disciplina_id:"OTHER"},
+   {...current,sala_id:"OTHER"},
+   {...current,slot_id:"b"},
+   {...current,turma_id:"B"},
+ ]) assert.ok(resourceConflicts([bad],[peer],byId).length>0);
+ assert.ok(resourceConflicts([current],[{...peer,turma_id:"C"}],byId).length>0);
+ assert.deepEqual(resourceConflicts([peer],[current],byId),[]);
 });

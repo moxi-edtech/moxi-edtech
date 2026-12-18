@@ -56,9 +56,9 @@ export async function PATCH(
     .eq("escola_id", userEscolaId)
     .eq("id", turmaId);
   if (pedagogical) mutation=parsed.data.expected_updated_at===null?mutation.is("updated_at",null):mutation.eq("updated_at",parsed.data.expected_updated_at);
-  const {data,error}=await mutation.select("id").maybeSingle();
+  const {data,error}=await mutation.select("id,sala,updated_at").maybeSingle();
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: error.code==="42501"?403:["PT409","40001","23514"].includes(error.code)?409:400 });
   if (!data) return NextResponse.json({ok:false,error:"Turma indisponível ou alterada. Actualize e tente novamente."},{status:409});
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, item:data });
 }

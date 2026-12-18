@@ -48,27 +48,28 @@ type BaseDataState = {
 type TurmaDataState = {
   aulas: SchedulerAula[];
   grid: Record<string, string | null>;
-  existingAssignments: Array<{ slot_id: string; disciplina_id: string; professor_id: string | null; sala_id?: string | null }>;
+  existingAssignments: Array<{ slot_id: string; disciplina_id: string; professor_id: string | null; sala_id?: string | null; aula_conjunta_turma_id?:string|null }>;
   loading: boolean;
   error: string | null;
 };
 
-const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
+const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const BASE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const getBaseCacheKey = (escolaId: string) => `horarios:base:v2:${escolaId}`;
 
-export const mapSlots = (slots: SlotApi[]): { slots: SchedulerSlot[]; slotLookup: Record<string, string> } => {
+export const mapSlots = (slots: SlotApi[], prefix = ""): { slots: SchedulerSlot[]; slotLookup: Record<string, string> } => {
   const grouped = new Map<number, SlotApi[]>();
   const lookup: Record<string, string> = {};
+  const tempoId = (ordem: number) => prefix ? `${prefix}-${ordem}` : String(ordem);
 
   for (const slot of slots) {
-    if (slot.dia_semana < 1 || slot.dia_semana > 5) continue;
+    if (slot.dia_semana < 1 || slot.dia_semana > 6) continue;
     const list = grouped.get(slot.ordem) || [];
     list.push(slot);
     grouped.set(slot.ordem, list);
     const dia = DIAS_SEMANA[slot.dia_semana - 1];
-    if (!slot.is_intervalo) lookup[`${dia}-${slot.ordem}`] = slot.id;
+    if (!slot.is_intervalo) lookup[`${dia}-${tempoId(slot.ordem)}`] = slot.id;
   }
 
   const formatted: SchedulerSlot[] = Array.from(grouped.entries())
@@ -86,7 +87,7 @@ export const mapSlots = (slots: SlotApi[]): { slots: SchedulerSlot[]; slotLookup
       const labelDefault = first ? `${first.inicio} - ${first.fim}` : "";
       const tipo = (items.every((item) => item.is_intervalo) ? "intervalo" : "aula") as "aula" | "intervalo";
       return {
-        id: String(ordem),
+        id: tempoId(ordem),
         labelDefault,
         tipo,
         horariosPorDia: horarioPorDia,
@@ -109,6 +110,7 @@ const mapAulas = (items: any[]): SchedulerAula[] =>
       professor: item.professor?.nome ?? "—",
       professorId: item.professor?.id ?? null,
       salaId: null,
+      janelaHorario: item.janela_horario ?? item.janelaHorario ?? null,
       cor: "bg-white border-slate-200 text-slate-700 hover:border-amber",
       temposTotal: calculateTotalSlots(rulesInput),
       temposAlocados: 0,
@@ -348,7 +350,7 @@ export function useHorarioTurmaData({
         }
         const items = quadroRes.json.items.map((item: any) => ({
           slot_id: item.slot_id, disciplina_id: item.disciplina_id,
-          professor_id: item.professor_id ?? null, sala_id: item.sala_id ?? null,
+          professor_id: item.professor_id ?? null, sala_id: item.sala_id ?? null, aula_conjunta_turma_id:item.aula_conjunta_turma_id??null,
         }));
         setQuadro({ key: quadroKey, items, error: null });
       }).catch(error => {
@@ -360,7 +362,7 @@ export function useHorarioTurmaData({
 
   const canonicalSubjects=useMemo(()=>revisionSnapshot?{key:subjectKey,aulas:revisionSnapshot.subjects.map((s):SchedulerAula=>({
     id:s.id,cursoMatrizId:s.curso_matriz_id??null,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),
-    professor:s.professor??"—",professorId:s.professor_id,salaId:null,cor:"bg-muted border-border",
+    professor:s.professor??"—",professorId:s.professor_id,salaId:null,janelaHorario:s.janela_horario??null,cor:"bg-muted border-border",
     temposTotal:Math.max(0,s.carga??0),temposAlocados:0,missingLoad:(s.carga??0)<=0,
   })),error:null}:null,[revisionSnapshot,subjectKey]);
   const canonicalQuadro=useMemo(()=>revisionSnapshot?{key:quadroKey,items:revisionSnapshot.items,error:null}:null,[revisionSnapshot,quadroKey]);

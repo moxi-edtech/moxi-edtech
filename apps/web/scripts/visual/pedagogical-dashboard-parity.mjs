@@ -78,6 +78,19 @@ try{
      assert.equal(await page.getByRole("button",{name:"Gerir atribuições docentes",exact:true}).count(),0);
      assert.equal(await assignment.getByRole("button",{name:"Fechar",exact:true}).count(),0);
     }
+    if(role==="academic"&&width===1440){
+     await page.goto(base+"/?module=discipline-inventory&role=academic",{waitUntil:"domcontentloaded"});
+     const list=page.locator("[data-discipline-list]");
+     await list.waitFor({timeout:15000});
+     assert.equal(await list.locator("[data-discipline-card]").count(),24);
+     const geometry=await list.evaluate(el=>{
+      const cards=Array.from(el.querySelectorAll("[data-discipline-card]"));
+      const rects=cards.map(c=>c.getBoundingClientRect());
+      return {scrollable:el.scrollHeight>el.clientHeight,overlap:rects.some((a,i)=>rects.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom-1&&a.bottom>b.top+1)),clipped:cards.some(c=>{const name=c.querySelector("span");return !name||name.scrollWidth>name.clientWidth+1||name.getBoundingClientRect().bottom>c.getBoundingClientRect().bottom;})};
+     });
+     assert.deepEqual(geometry,{scrollable:true,overlap:false,clipped:false});
+     await page.screenshot({path:dir+"/discipline-inventory-1440.png",animations:"disabled"});
+    }
     assert.deepEqual(errors,[],"browser runtime errors");
    } catch(e){
     row.error=String(e);
