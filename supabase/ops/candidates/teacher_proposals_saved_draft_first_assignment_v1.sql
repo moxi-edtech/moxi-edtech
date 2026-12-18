@@ -37,14 +37,8 @@ BEGIN
   FROM targets d$text$;
   IF strpos(d,before_sql)=0 THEN RAISE EXCEPTION 'Teacher proposal conflict detail drift'; END IF;
   d:=replace(d,before_sql,after_sql);
-  before_sql:=$text
-END $patch$;
-COMMIT;
-timetableConflict',r.timetable_conflict)$text$;
-  after_sql:=$text
-END $patch$;
-COMMIT;
-timetableConflict',r.timetable_conflict,'timetableConflictDetail',r.timetable_conflict_detail)$text$;
+  before_sql:=$text$'timetableConflict',r.timetable_conflict)$text$;
+  after_sql:=$text$'timetableConflict',r.timetable_conflict,'timetableConflictDetail',r.timetable_conflict_detail)$text$;
   IF strpos(d,before_sql)=0 THEN RAISE EXCEPTION 'Teacher proposal conflict JSON drift'; END IF;
   EXECUTE replace(d,before_sql,after_sql);
 END $patch$;
