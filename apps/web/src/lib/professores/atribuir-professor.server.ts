@@ -11,6 +11,7 @@ const JointItem = z.object({
   item_id: z.string().uuid(), slot_id: z.string().uuid(), peer_item_id: z.string().uuid(), peer_turma_id: z.string().uuid(),
   turma: z.string().max(300), dia: z.number().int(), inicio: z.string().max(20), fim: z.string().max(20),
   versao: z.enum(['draft', 'publicada']), sala_id: z.string().uuid().nullable(),
+  publish_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 })
 const Body = z.object({
   // compat: disciplina_id (legado) agora mapeia para curso_matriz_id
