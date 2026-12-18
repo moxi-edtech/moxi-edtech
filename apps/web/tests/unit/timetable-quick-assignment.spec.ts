@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
-import {selectQuickAssignmentProposals,quickAssignmentRequest} from "../../src/lib/professores/quick-assignment";
+import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel} from "../../src/lib/professores/quick-assignment";
 import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft} from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
@@ -93,3 +93,8 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
  assert.match(editor,/Confirmar aula conjunta/);
  assert.match(editor,/canReplaceProfessor=\{canReplaceHere\}/);
  });
+
+test("conflict message uses the scoped peer and time, otherwise stays generic",()=>{
+ assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}),"Professor ocupado — já tem aula na turma 11.ª B às 10:00.");
+ assert.equal(teacherConflictLabel({...candidate,timetableConflict:true}),"Professor ocupado noutra turma.");
+});

@@ -105,7 +105,7 @@ try{
  await wait(empty,"setup-screen","Oferta EF");
  const jointWrites=[];
  const jointPlan=[{item_id:"lesson",slot_id:"joint-slot",peer_item_id:"peer-lesson",peer_turma_id:"peer",turma:"11.ª B",dia:1,inicio:"10:00",fim:"10:45",versao:"publicada",sala_id:null}];
- await context.route("**/api/escola/school-fixture/admin/setup/teacher-proposals?**",route=>route.fulfill({json:{ok:true,turmaId:"class-fixture",yearId:"year-fixture",items:[{matrixId:"offering",subject:"Empreendedorismo",candidates:[{professorId:"teacher",profileId:"teacher-user",name:"Professor A",timetableConflict:true}]}],assignedItems:[]}}));
+ await context.route("**/api/escola/school-fixture/admin/setup/teacher-proposals?**",route=>route.fulfill({json:{ok:true,turmaId:"class-fixture",yearId:"year-fixture",items:[{matrixId:"offering",subject:"Empreendedorismo",candidates:[{professorId:"teacher",profileId:"teacher-user",name:"Professor A",timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}]}],assignedItems:[]}}));
  await context.route("**/api/escolas/school-fixture/turmas/class-fixture/atribuir-professor",async route=>{
    const body=route.request().postDataJSON();jointWrites.push(body);
    if(body.apenas_verificar_conflito)return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:jointPlan}});
@@ -119,7 +119,7 @@ try{
  await cell.getByRole("button",{name:"Atribuir professor"}).click();
  await cell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
  await cell.getByRole("button",{name:"Ver opções"}).click();
- await cell.getByText("Professor ocupado noutra turma.").waitFor();
+ await cell.getByText("Professor ocupado — já tem aula na turma 11.ª B às 10:00.").waitFor();
  await cell.getByText(/11.ª B: Seg 10:00/).waitFor();
  await cell.getByRole("button",{name:"Trocar professor"}).waitFor();
  assert.equal(jointWrites.length,1,"preview does not confirm assignment");

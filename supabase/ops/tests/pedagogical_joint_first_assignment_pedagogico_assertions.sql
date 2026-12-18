@@ -101,6 +101,14 @@ BEGIN
    WHERE item->>'matrixId'=m::text AND c->>'professorId'=p::text) THEN
    RAISE EXCEPTION 'DP_BOARD_FIRST_ASSIGNMENT_HIDDEN %',proposals;
  END IF;
+ -- The workflow runs this fixture before and after installing the new reader.
+ IF strpos(pg_get_functiondef('public.school_teacher_proposals_v1(uuid,uuid,uuid)'::regprocedure),'timetable_conflict_detail')>0 AND NOT EXISTS (
+   SELECT 1 FROM jsonb_array_elements(proposals->'items') item
+   CROSS JOIN LATERAL jsonb_array_elements(item->'candidates') c
+   WHERE item->>'matrixId'=m::text AND c->>'professorId'=p::text AND (c->>'timetableConflict')::boolean
+     AND c->'timetableConflictDetail'->>'turma'=(SELECT nome FROM public.turmas WHERE id=a AND escola_id=s)
+     AND (c->'timetableConflictDetail'->>'inicio')::time=(SELECT inicio FROM public.horario_slots WHERE id='a7000000-0000-4000-8000-000000000044' AND escola_id=s)
+ ) THEN RAISE EXCEPTION 'DP_CONFLICT_DETAIL_MISSING %',proposals; END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NOT NULL THEN RAISE EXCEPTION 'INCOMPATIBLE_JOINT_OFFERED %',plan; END IF;
  BEGIN
