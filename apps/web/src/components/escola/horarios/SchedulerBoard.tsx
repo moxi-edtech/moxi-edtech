@@ -45,6 +45,7 @@ type SchedulerBoardProps = {
   aulas?: SchedulerAula[];
   grid?: Record<string, string | null>;
   onGridChange?: (grid: Record<string, string | null>) => void;
+  renderBreak?: (slotKey:string, day:string, range:string) => React.ReactNode;
   onEditTime?: (slotKey: string) => void;
   onSalvar?: (grid: Record<string, string | null>) => void;
   onAutoCompletar?: () => void;
@@ -210,7 +211,7 @@ export function SchedulerBoard({
   aulas,
   grid: controlledGrid,
   onGridChange,
-  onEditTime,
+  onEditTime, renderBreak,
   onSalvar,
   onAutoCompletar,
   autoCompleting,
@@ -569,7 +570,7 @@ export function SchedulerBoard({
               const key=activeDay+"-"+tempo.id;
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
               const range=tempo.horariosPorDia?.[activeDay]||tempo.labelDefault;
-              if(tempo.intervalosPorDia ? tempo.intervalosPorDia[activeDay] : tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{range} · Intervalo</div>;
+              if(tempo.intervalosPorDia ? tempo.intervalosPorDia[activeDay] : tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{renderBreak?.(key,activeDay,range)??`${range} · Intervalo`}</div>;
               return <div key={tempo.id} data-timetable-slot={key} data-window-target={windowTargets?.has(key)||undefined} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula&&(!windowTargets||windowTargets.has(key))?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(!(event.target as HTMLElement).closest("button, select, input, textarea, a")){if(movingSlot)finishMove(key);else if(selectedAula)placeAt(key);}}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":windowTargets?.has(key)?" ring-2 ring-klasse-green":"")}>
                 <div className="flex flex-wrap items-center justify-between gap-2">{onEditTime&&slotLookup?.[key]?<button type="button" disabled={assignmentOpen} className="min-h-11 font-mono text-sm font-semibold underline" onClick={()=>onEditTime(key)} aria-label={`Editar tempo: ${activeDay}, ${range}`}>{range}</button>:<p className="font-mono text-sm font-semibold">{range}</p>}{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
@@ -631,7 +632,7 @@ export function SchedulerBoard({
                 salas={salas}
                 selectedAula={selectedAula}
                 onPlaceAt={placeAt}
-                movingSlot={movingSlot} onStartMove={startMove} onFinishMove={finishMove} onEditTime={onEditTime}
+                movingSlot={movingSlot} onStartMove={startMove} onFinishMove={finishMove} onEditTime={onEditTime} renderBreak={renderBreak}
                 onCellKeyDown={handleCellKeyDown}
                 lastPlaced={lastPlaced}
                 onUndo={onUndo}
@@ -739,7 +740,7 @@ const GridRow = React.memo(({
   salas,
   selectedAula,
   onPlaceAt,
-  movingSlot,onStartMove,onFinishMove,onEditTime,
+  movingSlot,onStartMove,onFinishMove,onEditTime,renderBreak,
   onCellKeyDown,
   lastPlaced,
   onUndo,
@@ -775,7 +776,7 @@ const GridRow = React.memo(({
       ) : (
         diasSemana.map((dia: string) => tempo.intervalosPorDia?.[dia] ? (
           <div key={`${dia}-${tempo.id}`} className="border-r border-border bg-muted/40 p-2 text-xs text-muted-foreground">
-            Intervalo{horarios[dia] ? " · "+horarios[dia] : ""}
+            {renderBreak?.(`${dia}-${tempo.id}`,dia,horarios[dia]??tempo.labelDefault)??`Intervalo${horarios[dia]?" · "+horarios[dia]:""}`}
           </div>
         ) : (
           <GridCell

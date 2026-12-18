@@ -46,11 +46,16 @@ export function canFirstAssignWithSavedDraft(snapshot:TimetableRevision|null,dir
  return !dirty&&!!snapshot?.draft_id&&timetableSource(snapshot)===snapshot.draft_id;
 }
 
-/** A first draft can replace an owner via the existing canonical writer; do not
- * enable replacement when a published version and a draft coexist.
- * Dirty slots are flushed before the picker is opened. */
+/** A first draft can replace an owner via the existing canonical writer. */
 export function canReplaceInFirstDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
  return !!snapshot&&!snapshot.official_id&&(dirty||canFirstAssignWithSavedDraft(snapshot,dirty));
+}
+
+/** The scoped writer updates the published projection without consuming the working draft. */
+export function canReplaceWithSyncedDraft(snapshot:TimetableRevision|null,dirty:boolean,canSyncAssignments:boolean):boolean{
+ if(!canSyncAssignments||!snapshot?.official_id)return false;
+ const source=timetableSource(snapshot);
+ return (!!snapshot.draft_id&&source===snapshot.draft_id)||(dirty&&source===snapshot.official_id);
 }
 
 /**
