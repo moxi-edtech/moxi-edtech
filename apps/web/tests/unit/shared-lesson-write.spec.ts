@@ -41,3 +41,68 @@ test("write and readback accept actual timestamptz receipts, not pretend schedul
   assert.equal(sharedLessonReadReceiptSchema.safeParse({group}).success,true);
   assert.equal(sharedLessonReadReceiptSchema.safeParse({group:null}).success,true);
 });
+
+test("separate defaults to automatic destinations and carries an optional effective moment", () => {
+  const separate = { ...join, acao: "separate", grupo_id: id(11), tempos: undefined,
+    data_efectiva: "2026-12-21T08:00:00+01:00" };
+  const parsed = sharedLessonWriteSchema.parse(separate);
+  assert.deepEqual(parsed.tempos, []);
+  const payload = sharedLessonRpcArgs(id(1), parsed);
+  assert.equal(payload.p_effective_from, "2026-12-21T08:00:00+01:00");
+  assert.equal(payload.p_group, id(11));
+  assert.equal(payload.p_teacher, null);
+  assert.equal(payload.p_revisions, null);
+  assert.equal(sharedLessonWriteSchema.safeParse({ ...separate, data_efectiva: "2026-12-21" }).success, false);
+});
+
+test("edit carries room, new anchor times and every member revision, and must change something", () => {
+  const edit = { ...join, acao: "edit", grupo_id: id(11), sala_id: id(12),
+    tempos: [{ primary_slot_id: id(7), secondary_slot_id: id(13) }],
+    revisoes: { [join.turma_origem_id]: join.revisao_origem, [join.turma_par_id]: join.revisao_par, [id(14)]: "c".repeat(32) } };
+  const payload = sharedLessonRpcArgs(id(1), sharedLessonWriteSchema.parse(edit));
+  assert.equal(payload.p_room, id(12));
+  assert.deepEqual(payload.p_revisions, edit.revisoes);
+  assert.deepEqual(payload.p_slots, edit.tempos);
+  const { sala_id, tempos, ...noChange } = edit;
+  assert.equal(sharedLessonWriteSchema.safeParse(noChange).success, false);
+  assert.equal(sharedLessonWriteSchema.safeParse({ ...edit, revisoes: { [join.turma_origem_id]: join.revisao_origem } }).success, false);
+  const teacher = sharedLessonRpcArgs(id(1), sharedLessonWriteSchema.parse(
+    { ...noChange, professor_id: id(15), sala_id: null }));
+  assert.equal(teacher.p_teacher, id(15));
+  assert.equal(teacher.p_room, null);
+});
+
+test("receipts and readback carry members, pending separation and occurrence slots", () => {
+  const member = (turma: number, anchor: boolean, left_at: string | null = null) => ({
+    turma_id: id(turma), revision: "d".repeat(32), official_id: id(20 + turma), anchor, left_at });
+  const receipt = { group_id: id(11), action: "separate", valid_from: "2026-12-18T20:20:01+00:00",
+    valid_until: null, effective_from: "2026-12-21T07:00:00+00:00", separation_pending: true,
+    members: [member(4, true), member(5, false, "2026-12-21T07:00:00+00:00"), member(14, false)],
+    primary_revision: join.revisao_origem, secondary_revision: join.revisao_par,
+    primary_official_id: id(12), secondary_official_id: id(13) };
+  assert.equal(sharedLessonReceiptSchema.safeParse(receipt).success, true);
+  const group = { ...receipt, primary_turma_id: join.turma_origem_id, secondary_turma_id: join.turma_par_id,
+    subject_id: join.disciplina_id, professor_id: id(16), room_id: null,
+    slots: [{ occurrence_no: 1, turma_id: id(4), slot_id: id(7) },
+            { occurrence_no: 1, turma_id: id(5), slot_id: id(8) },
+            { occurrence_no: 1, turma_id: id(14), slot_id: id(17) }] };
+  delete (group as Record<string, unknown>).action;
+  assert.equal(sharedLessonReadReceiptSchema.safeParse({ group }).success, true);
+});
+
+test("every writer reason maps to its own plain message, never a generic conflict", () => {
+  const reasons = ["NEEDS_PUBLISHED_BOARDS", "OFFERING_OR_TEACHER_CHANGED", "GROUP_EXISTS",
+    "ANCHOR_ALREADY_SHARED", "NO_FREE_SLOT", "EFFECTIVE_IN_PAST", "DESTINATION_BUSY",
+    "TIME_MISMATCH", "GROUP_STALE", "SECONDARY_CHANGED", "ANCHOR_CHANGED", "SLOT_STALE",
+    "OFFICIAL_DETACHED", "INVALID_SLOTS"];
+  const messages = new Set<string>();
+  for (const reason of reasons) {
+    const failure = sharedLessonWriteFailure("23514", `SHARED_LESSON_${reason} private detail`);
+    assert.equal(failure.code, `SHARED_LESSON_${reason}`, reason);
+    assert.doesNotMatch(failure.error, /SHARED_LESSON|private/, reason);
+    messages.add(failure.error);
+  }
+  assert.equal(messages.size, reasons.length);
+  assert.match(sharedLessonWriteFailure("23514", "SHARED_LESSON_OFFICIAL_DETACHED").error, /Separar/);
+  assert.match(sharedLessonWriteFailure("23514", "SHARED_LESSON_GROUP_EXISTS").error, /já faz parte/);
+});

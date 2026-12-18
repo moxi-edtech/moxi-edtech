@@ -37,8 +37,13 @@ export async function GET(request: Request, context: {params: Promise<{id:string
     if (!receipt.success) return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o estado da aula conjunta.");
     const group=receipt.data.group;
     const pair=[body.turma_origem_id,body.turma_par_id];
+    // A joint lesson can hold more than these two classes; the anchor may be
+    // a third class, so membership of both requested classes is the check.
+    const memberIds=group?.members.map(member=>member.turma_id) ?? [];
     if (group && (group.subject_id !== body.disciplina_id || group.primary_turma_id === group.secondary_turma_id ||
-      !pair.includes(group.primary_turma_id) || !pair.includes(group.secondary_turma_id)))
+      (memberIds.length
+        ? !pair.every(turmaId=>memberIds.includes(turmaId))
+        : !pair.includes(group.primary_turma_id) || !pair.includes(group.secondary_turma_id))))
       return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o estado da aula conjunta.");
     return NextResponse.json({ok:true,data:receipt.data},{headers});
   } catch {
@@ -57,7 +62,7 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
     if (!school) return fail(403,"SHARED_LESSON_FORBIDDEN","Sem permissão para aceder a esta escola.");
     const parsed = sharedLessonWriteSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success)
-      return fail(400,"SHARED_LESSON_INVALID","Verifique as duas turmas, a disciplina e os tempos seleccionados.");
+      return fail(400,"SHARED_LESSON_INVALID","Verifique as turmas, a disciplina e os tempos seleccionados.");
     const body = parsed.data;
     if (body.expected_school_id !== school || body.expected_actor_id !== auth.data.user.id)
       return fail(409,"SHARED_LESSON_CONTEXT_CHANGED","A escola ou a sessão mudou. Reabra o quadro.");
@@ -71,7 +76,7 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
     }
     const receipt = sharedLessonReceiptSchema.safeParse(data);
     if (!receipt.success || receipt.data.action !== body.acao ||
-       (body.acao === "separate" && receipt.data.group_id !== body.grupo_id))
+       (body.acao !== "join" && receipt.data.group_id !== body.grupo_id))
       return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível verificar o resultado. Reabra os quadros antes de repetir.");
     return NextResponse.json({ok:true,data:receipt.data},{headers});
   } catch {

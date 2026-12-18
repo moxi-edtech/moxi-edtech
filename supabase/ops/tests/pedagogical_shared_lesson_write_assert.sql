@@ -1,4 +1,11 @@
--- Real scoped publisher and immutable historical lessons; disposable PG17.
+-- N-member shared lessons: join a third turma, edit room/time/teacher for
+-- every member, scheduled separation of one member applied lazily, anchor
+-- separation dissolving the group, immutable history. Disposable PG17.
+-- True two-session concurrency is not exercised here (the workflow's python
+-- harness covers the timetable revision contract, not this writer); this
+-- assert covers the CAS/advisory-lock contract surface: stale revisions are
+-- rejected and a contended writer gets SHARED_LESSON_RETRY/40001 to retry
+-- with fresh revisions.
 BEGIN;
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000022') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after) VALUES('a7000000-0000-4000-8000-000000000099','a7000000-0000-4000-8000-000000000022',now()+interval '1 hour');
@@ -11,100 +18,369 @@ UPDATE public.escola_users SET papel='admin_escola' WHERE escola_id='a7000000-00
 INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000022'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id IN ('a7000000-0000-4000-8000-000000000005','a7000000-0000-4000-8000-000000000096') ON CONFLICT DO NOTHING;
 UPDATE public.turmas SET ano_letivo_id='a7000000-0000-4000-8000-000000000003',session_id='a7000000-0000-4000-8000-000000000003',ano_letivo=(SELECT ano FROM public.anos_letivos WHERE id='a7000000-0000-4000-8000-000000000003'),status_validacao='ativo',status_fecho='ABERTO'
 WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND id IN ('a7000000-0000-4000-8000-000000000005','a7000000-0000-4000-8000-000000000096');
-INSERT INTO public.profiles(user_id,role) VALUES('a7000000-0000-4000-8000-000000000080','professor');
-INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','professor');
-INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis) VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','Shared fixture',20,ARRAY['Manhã']);
-INSERT INTO public.professores(id,escola_id,profile_id) VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080');
+INSERT INTO public.profiles(user_id,role) VALUES('a7000000-0000-4000-8000-000000000080','professor'),('a7000000-0000-4000-8000-000000000116','professor');
+INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','professor'),('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000116','professor');
+INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis) VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','Shared fixture',20,ARRAY['Manhã']),('a7000000-0000-4000-8000-000000000117','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000116','Shared fixture 2',20,ARRAY['Manhã']);
+INSERT INTO public.professores(id,escola_id,profile_id) VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080'),('a7000000-0000-4000-8000-000000000118','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000116');
 INSERT INTO public.salas(id,escola_id,nome,tipo,capacidade)
- VALUES('a7000000-0000-4000-8000-000000000091','a7000000-0000-4000-8000-000000000001','Shared room','normal',80);
+ VALUES('a7000000-0000-4000-8000-000000000091','a7000000-0000-4000-8000-000000000001','Shared room','normal',80),
+       ('a7000000-0000-4000-8000-000000000114','a7000000-0000-4000-8000-000000000001','Shared room 2','normal',80);
 INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,inicio,fim,is_intervalo,ordem)
  VALUES('a7000000-0000-4000-8000-000000000092','a7000000-0000-4000-8000-000000000001','matinal',4,'08:00','08:45',false,1);
--- Independent published offering in a second synthetic course; the subject is still canonical.
+-- Move/busy destinations: same shift and clock time as the anchor slot on
+-- two other weekdays, reusing the template slot when one already exists.
+DO $slots$
+DECLARE
+ s uuid:='a7000000-0000-4000-8000-000000000001';
+ anchor public.horario_slots%ROWTYPE; chosen uuid; spec record;
+BEGIN
+ SELECT * INTO STRICT anchor FROM public.horario_slots
+  WHERE id='a7000000-0000-4000-8000-000000000030' AND escola_id=s;
+ FOR spec IN SELECT * FROM (VALUES
+   ('fixture.move_slot','a7000000-0000-4000-8000-000000000115'::uuid,1+(anchor.dia_semana%5),98),
+   ('fixture.busy_slot','a7000000-0000-4000-8000-000000000119'::uuid,1+((anchor.dia_semana+1)%5),99)
+ ) AS t(setting,new_id,dia,ordem)
+ LOOP
+   SELECT id INTO chosen FROM public.horario_slots
+    WHERE escola_id=s AND turno_id=anchor.turno_id AND dia_semana=spec.dia
+      AND inicio=anchor.inicio AND fim=anchor.fim
+      AND retired_at IS NULL AND NOT coalesce(is_intervalo,false)
+    ORDER BY id LIMIT 1;
+   IF chosen IS NULL THEN
+     INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,inicio,fim,is_intervalo,ordem)
+     VALUES(spec.new_id,s,anchor.turno_id,spec.dia,anchor.inicio,anchor.fim,false,spec.ordem);
+     chosen:=spec.new_id;
+   END IF;
+   PERFORM set_config(spec.setting,chosen::text,true);
+ END LOOP;
+END $slots$;
+-- Independent published offerings in second and third synthetic courses;
+-- the subject is still canonical.
 DO $cross$
 DECLARE
- s uuid:='a7000000-0000-4000-8000-000000000001'; b uuid:='a7000000-0000-4000-8000-000000000096';
+ s uuid:='a7000000-0000-4000-8000-000000000001';
  original_matrix uuid:='a7000000-0000-4000-8000-000000000014';
- alt_course uuid:='a7000000-0000-4000-8000-000000000093'; alt_curriculum uuid:='a7000000-0000-4000-8000-000000000094';
- alt_matrix uuid:='a7000000-0000-4000-8000-000000000095';
- src public.curso_matriz%ROWTYPE;
+ src public.curso_matriz%ROWTYPE; spec record;
 BEGIN
  SELECT * INTO STRICT src FROM public.curso_matriz WHERE id=original_matrix AND escola_id=s;
- INSERT INTO public.cursos SELECT (jsonb_populate_record(NULL::public.cursos,to_jsonb(c)||jsonb_build_object('id',alt_course,'nome','Synthetic Humanities','codigo','SYNH','course_code','SYNH'))).* FROM public.cursos c WHERE c.id=src.curso_id AND c.escola_id=s;
- INSERT INTO public.curso_curriculos SELECT (jsonb_populate_record(NULL::public.curso_curriculos,to_jsonb(c)||jsonb_build_object('id',alt_curriculum,'curso_id',alt_course))).*
- FROM public.curso_curriculos c WHERE c.id=src.curso_curriculo_id AND c.escola_id=s;
- INSERT INTO public.curso_matriz SELECT (jsonb_populate_record(NULL::public.curso_matriz,to_jsonb(src)||jsonb_build_object('id',alt_matrix,'curso_id',alt_course,'curso_curriculo_id',alt_curriculum))).*;
- INSERT INTO public.turmas SELECT (jsonb_populate_record(NULL::public.turmas,to_jsonb(t)||jsonb_build_object('id',b,'curso_id',alt_course,'nome','Synthetic Humanities A','turma_codigo','SYNH-A'))).* FROM public.turmas t WHERE t.escola_id=s AND t.id='a7000000-0000-4000-8000-000000000005';
+ FOR spec IN SELECT * FROM (VALUES
+   ('a7000000-0000-4000-8000-000000000093'::uuid,'a7000000-0000-4000-8000-000000000094'::uuid,
+    'a7000000-0000-4000-8000-000000000095'::uuid,'a7000000-0000-4000-8000-000000000096'::uuid,
+    'Synthetic Humanities','SYNH','Synthetic Humanities A','SYNH-A'),
+   ('a7000000-0000-4000-8000-000000000110'::uuid,'a7000000-0000-4000-8000-000000000111'::uuid,
+    'a7000000-0000-4000-8000-000000000112'::uuid,'a7000000-0000-4000-8000-000000000113'::uuid,
+    'Synthetic Sciences','SYNS','Synthetic Sciences A','SYNS-A')
+ ) AS t(course,curriculum,matrix,turma,nome,codigo,turma_nome,turma_codigo)
+ LOOP
+   INSERT INTO public.cursos SELECT (jsonb_populate_record(NULL::public.cursos,to_jsonb(c)||jsonb_build_object('id',spec.course,'nome',spec.nome,'codigo',spec.codigo,'course_code',spec.codigo))).* FROM public.cursos c WHERE c.id=src.curso_id AND c.escola_id=s;
+   INSERT INTO public.curso_curriculos SELECT (jsonb_populate_record(NULL::public.curso_curriculos,to_jsonb(c)||jsonb_build_object('id',spec.curriculum,'curso_id',spec.course))).*
+   FROM public.curso_curriculos c WHERE c.id=src.curso_curriculo_id AND c.escola_id=s;
+   INSERT INTO public.curso_matriz SELECT (jsonb_populate_record(NULL::public.curso_matriz,to_jsonb(src)||jsonb_build_object('id',spec.matrix,'curso_id',spec.course,'curso_curriculo_id',spec.curriculum))).*;
+   INSERT INTO public.turmas SELECT (jsonb_populate_record(NULL::public.turmas,to_jsonb(t)||jsonb_build_object('id',spec.turma,'curso_id',spec.course,'nome',spec.turma_nome,'turma_codigo',spec.turma_codigo))).* FROM public.turmas t WHERE t.escola_id=s AND t.id='a7000000-0000-4000-8000-000000000005';
+ END LOOP;
 END $cross$;
+INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000022'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-0000-4000-8000-000000000005' ON CONFLICT DO NOTHING;
 SET LOCAL ROLE authenticated;
 DO $assert$
 DECLARE
  s uuid:='a7000000-0000-4000-8000-000000000001'; y uuid:='a7000000-0000-4000-8000-000000000003';
  a uuid:='a7000000-0000-4000-8000-000000000005'; b uuid:='a7000000-0000-4000-8000-000000000096';
+ c uuid:='a7000000-0000-4000-8000-000000000113';
  m uuid:='a7000000-0000-4000-8000-000000000014'; d uuid:='a7000000-0000-4000-8000-000000000013';
- alt_matrix uuid:='a7000000-0000-4000-8000-000000000095'; p uuid:='a7000000-0000-4000-8000-000000000100'; room uuid:='a7000000-0000-4000-8000-000000000091';
- anchor_slot uuid:='a7000000-0000-4000-8000-000000000030'; separate_slot uuid:='a7000000-0000-4000-8000-000000000092';
- old uuid; a_snapshot jsonb; b_snapshot jsonb; original_secondary uuid; alternative jsonb; plan jsonb; joined jsonb; separated jsonb;
+ alt_matrix uuid:='a7000000-0000-4000-8000-000000000095';
+ alt2_matrix uuid:='a7000000-0000-4000-8000-000000000112';
+ p uuid:='a7000000-0000-4000-8000-000000000100'; p2 uuid:='a7000000-0000-4000-8000-000000000118';
+ room uuid:='a7000000-0000-4000-8000-000000000091'; room2 uuid:='a7000000-0000-4000-8000-000000000114';
+ anchor_slot uuid:='a7000000-0000-4000-8000-000000000030';
+ separate_slot uuid:='a7000000-0000-4000-8000-000000000092';
+ move_slot uuid:=current_setting('fixture.move_slot')::uuid;
+ busy_slot uuid:=current_setting('fixture.busy_slot')::uuid;
+ old uuid; snapshot jsonb; original_secondary uuid; plan jsonb; receipt jsonb; readback jsonb;
+ group_id uuid; ra text; rb text; rc text; oa uuid; ob uuid; oc uuid;
 BEGIN
  SELECT professor_id INTO old FROM public.turma_disciplinas WHERE escola_id=s AND turma_id=b AND curso_matriz_id=alt_matrix;
  IF old IS NOT NULL THEN PERFORM public.remove_teacher_assignment_atomic(s,b,d,old); SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; END IF;
+ SELECT professor_id INTO old FROM public.turma_disciplinas WHERE escola_id=s AND turma_id=c AND curso_matriz_id=alt2_matrix;
+ IF old IS NOT NULL THEN PERFORM public.remove_teacher_assignment_atomic(s,c,d,old); SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; END IF;
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p,NULL,NULL);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,alt_matrix,p,NULL,NULL);
+ PERFORM public.assign_professor_turma_disciplina_atomic(s,c,alt2_matrix,p,NULL,NULL);
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
- a_snapshot:=public.pedagogical_timetable_editor_v1(s,a,y);
- b_snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
- a_snapshot:=public.upsert_quadro_horarios_versao_atomic(s,a,y,a_snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
- alternative:=jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL));
- b_snapshot:=public.upsert_quadro_horarios_versao_atomic(s,b,y,b_snapshot->>'revision',alternative,true);
- original_secondary:=(b_snapshot->>'official_id')::uuid;
+ snapshot:=public.pedagogical_timetable_editor_v1(s,a,y);
+ snapshot:=public.upsert_quadro_horarios_versao_atomic(s,a,y,snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
+ ra:=snapshot->>'revision'; oa:=(snapshot->>'official_id')::uuid;
+ snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
+ snapshot:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
+ rb:=snapshot->>'revision'; original_secondary:=(snapshot->>'official_id')::uuid;
  plan:=jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',anchor_slot,'secondary_from_slot_id',separate_slot));
  BEGIN
-   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,repeat('0',32),b_snapshot->>'revision',d,plan,'join');
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,repeat('0',32),rb,d,plan,'join');
    RAISE EXCEPTION 'STALE_EDITOR_ACCEPTED';
  EXCEPTION WHEN serialization_failure THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
  BEGIN
-   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,a_snapshot->>'revision',b_snapshot->>'revision',d,plan||plan,'join');
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,plan||plan,'join');
    RAISE EXCEPTION 'DUPLICATE_PAIRS_ACCEPTED';
  EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'SHARED_LESSON_INVALID_SLOTS' THEN RAISE; END IF; END;
  BEGIN
-   PERFORM public.pedagogical_shared_lesson_write_v1('a7000000-0000-4000-8000-000000000002',y,a,b,a_snapshot->>'revision',b_snapshot->>'revision',d,plan,'join');
+   PERFORM public.pedagogical_shared_lesson_write_v1('a7000000-0000-4000-8000-000000000002',y,a,b,ra,rb,d,plan,'join');
    RAISE EXCEPTION 'WRONG_SCHOOL_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- joined:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,a_snapshot->>'revision',b_snapshot->>'revision',d,plan,'join');
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,plan,'join');
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
- IF joined->>'group_id' IS NULL OR joined->>'valid_from' IS NULL OR joined->>'valid_until' IS NOT NULL
- OR joined->>'primary_official_id' IS DISTINCT FROM a_snapshot->>'official_id'
- OR joined->>'secondary_official_id'=original_secondary::text
- OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=(joined->>'secondary_official_id')::uuid AND q.slot_id=anchor_slot AND q.aula_conjunta_turma_id=a)
+ group_id:=(receipt->>'group_id')::uuid; ra:=receipt->>'primary_revision'; rb:=receipt->>'secondary_revision';
+ ob:=(receipt->>'secondary_official_id')::uuid;
+ IF group_id IS NULL OR receipt->>'valid_from' IS NULL OR receipt->>'valid_until' IS NOT NULL
+ OR jsonb_array_length(receipt->'members')<>2
+ OR receipt->>'primary_official_id' IS DISTINCT FROM oa::text OR ob=original_secondary
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=ob AND q.slot_id=anchor_slot AND q.aula_conjunta_turma_id=a)
  OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=original_secondary AND q.slot_id=separate_slot AND q.aula_conjunta_turma_id IS NULL)
- THEN RAISE EXCEPTION 'SHARED_LESSON_JOIN_NOT_PERSISTED %',joined; END IF;
+ THEN RAISE EXCEPTION 'SHARED_LESSON_JOIN_NOT_PERSISTED %',receipt; END IF;
+ -- Direct republish detaching a member is blocked by the deferred guard.
  BEGIN
-   PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,joined->>'secondary_revision',alternative,true);
+   PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,rb,jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
    SET CONSTRAINTS ALL IMMEDIATE;
    RAISE EXCEPTION 'DIRECT_REPUBLISH_DETACHED_GROUP';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_OFFICIAL_DETACHED' THEN RAISE; END IF; END;
- -- An actual historic slot cannot be re-used while the primary is at that time.
- BEGIN
-   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,joined->>'primary_revision',joined->>'secondary_revision',d,
-     jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',anchor_slot)),'separate',(joined->>'group_id')::uuid);
-   RAISE EXCEPTION 'OVERLAPPING_SEPARATION_ACCEPTED';
- EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
- separated:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,joined->>'primary_revision',joined->>'secondary_revision',d,
-     jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',separate_slot)),'separate',(joined->>'group_id')::uuid);
+ SET CONSTRAINTS ALL DEFERRED;
+ -- Third turma joins the existing group.
+ snapshot:=public.pedagogical_timetable_editor_v1(s,c,y);
+ snapshot:=public.upsert_quadro_horarios_versao_atomic(s,c,y,snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
+ rc:=snapshot->>'revision';
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,c,ra,rc,d,plan,'join',group_id);
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
- IF separated->>'group_id' IS DISTINCT FROM joined->>'group_id' OR separated->>'valid_until' IS NULL
- OR separated->>'primary_official_id' IS DISTINCT FROM joined->>'primary_official_id'
- OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=(separated->>'secondary_official_id')::uuid AND q.slot_id=separate_slot AND q.aula_conjunta_turma_id IS NULL)
- OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=(joined->>'secondary_official_id')::uuid AND q.slot_id=anchor_slot AND q.aula_conjunta_turma_id=a)
- THEN RAISE EXCEPTION 'SHARED_LESSON_SEPARATION_NOT_PERSISTED %',separated; END IF;
+ ra:=receipt->>'primary_revision'; rc:=receipt->>'secondary_revision'; oc:=(receipt->>'secondary_official_id')::uuid;
+ IF jsonb_array_length(receipt->'members')<>3
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=c AND q.versao_id=oc AND q.slot_id=anchor_slot AND q.aula_conjunta_turma_id=a)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_THIRD_JOIN_NOT_PERSISTED %',receipt; END IF;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
+ IF jsonb_array_length(readback->'group'->'members')<>3 OR jsonb_array_length(readback->'group'->'slots')<>3
+ OR readback->'group'->>'primary_turma_id' IS DISTINCT FROM a::text
+ THEN RAISE EXCEPTION 'SHARED_LESSON_READ_NOT_N_MEMBERS %',readback; END IF;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,c,ra,rc,d,plan,'join',group_id);
+   RAISE EXCEPTION 'REJOIN_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_GROUP_EXISTS' THEN RAISE; END IF; END;
+ -- Edit room for every member in one transaction.
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,'[]'::jsonb,'edit',group_id,NULL,NULL,room2,
+   jsonb_build_object(a::text,ra,b::text,rb,c::text,rc));
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO ra,oa FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=a::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rb,ob FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=b::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rc,oc FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=c::text;
+ IF (SELECT count(*) FROM public.quadro_horarios q WHERE q.escola_id=s AND q.slot_id=anchor_slot
+       AND q.disciplina_id=d AND q.sala_id=room2 AND q.professor_id=p
+       AND ((q.turma_id=a AND q.versao_id=oa AND q.aula_conjunta_turma_id IS NULL)
+         OR (q.turma_id=b AND q.versao_id=ob AND q.aula_conjunta_turma_id=a)
+         OR (q.turma_id=c AND q.versao_id=oc AND q.aula_conjunta_turma_id=a)))<>3
+ THEN RAISE EXCEPTION 'SHARED_LESSON_EDIT_ROOM_NOT_PROPAGATED %',receipt; END IF;
+ -- Edit time: move the occurrence to another weekday for every member.
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,
+   jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',move_slot)),
+   'edit',group_id,NULL,NULL,NULL,jsonb_build_object(a::text,ra,b::text,rb,c::text,rc));
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO ra,oa FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=a::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rb,ob FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=b::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rc,oc FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=c::text;
+ IF (SELECT count(*) FROM public.quadro_horarios q WHERE q.escola_id=s AND q.slot_id=move_slot
+       AND q.disciplina_id=d AND q.sala_id=room2
+       AND ((q.turma_id=a AND q.versao_id=oa AND q.aula_conjunta_turma_id IS NULL)
+         OR (q.turma_id=b AND q.versao_id=ob AND q.aula_conjunta_turma_id=a)
+         OR (q.turma_id=c AND q.versao_id=oc AND q.aula_conjunta_turma_id=a)))<>3
+ THEN RAISE EXCEPTION 'SHARED_LESSON_EDIT_TIME_NOT_PROPAGATED %',receipt; END IF;
+ -- An extra own lesson on the anchor board is not a joint claim; it makes
+ -- busy_slot an occupied destination for the rollback check below.
+ snapshot:=public.upsert_quadro_horarios_versao_atomic(s,a,y,ra,jsonb_build_array(
+   jsonb_build_object('slot_id',move_slot,'disciplina_id',d,'professor_id',p,'sala_id',room2,'aula_conjunta_turma_id',NULL),
+   jsonb_build_object('slot_id',busy_slot,'disciplina_id',d,'professor_id',p,'sala_id',room2,'aula_conjunta_turma_id',NULL)),true);
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ ra:=snapshot->>'revision'; oa:=(snapshot->>'official_id')::uuid;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,
+     jsonb_build_array(jsonb_build_object('primary_slot_id',move_slot,'secondary_slot_id',busy_slot)),
+     'edit',group_id,NULL,NULL,room,jsonb_build_object(a::text,ra,b::text,rb,c::text,rc));
+   RAISE EXCEPTION 'BUSY_DESTINATION_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_DESTINATION_BUSY' THEN RAISE; END IF; END;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,b,d);
+ IF readback->'group'->>'room_id' IS DISTINCT FROM room2::text
+ OR (SELECT e->>'official_id' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=a::text) IS DISTINCT FROM oa::text
+ OR (SELECT e->>'official_id' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text) IS DISTINCT FROM ob::text
+ OR (SELECT e->>'official_id' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=c::text) IS DISTINCT FROM oc::text
+ THEN RAISE EXCEPTION 'SHARED_LESSON_FAILED_EDIT_NOT_ROLLED_BACK %',readback; END IF;
+ -- Edit teacher: canonical assignment plus every board, all-or-nothing.
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,'[]'::jsonb,'edit',group_id,NULL,p2,NULL,
+   jsonb_build_object(a::text,ra,b::text,rb,c::text,rc));
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO ra,oa FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=a::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rb,ob FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=b::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rc,oc FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=c::text;
+ IF receipt->>'professor_id' IS DISTINCT FROM p2::text
+ OR (SELECT count(*) FROM public.turma_disciplinas td WHERE td.escola_id=s AND td.professor_id=p2
+       AND ((td.turma_id=a AND td.curso_matriz_id=m) OR (td.turma_id=b AND td.curso_matriz_id=alt_matrix)
+         OR (td.turma_id=c AND td.curso_matriz_id=alt2_matrix)))<>3
+ OR (SELECT count(*) FROM public.quadro_horarios q WHERE q.escola_id=s AND q.slot_id=move_slot
+       AND q.disciplina_id=d AND q.professor_id=p2 AND q.sala_id=room2
+       AND ((q.turma_id=a AND q.versao_id=oa) OR (q.turma_id=b AND q.versao_id=ob)
+         OR (q.turma_id=c AND q.versao_id=oc)))<>3
+ THEN RAISE EXCEPTION 'SHARED_LESSON_EDIT_TEACHER_NOT_PROPAGATED %',receipt; END IF;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,'[]'::jsonb,'separate',group_id,
+     clock_timestamp()-interval '1 day');
+   RAISE EXCEPTION 'PAST_SEPARATION_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_EFFECTIVE_IN_PAST' THEN RAISE; END IF; END;
+ -- Separate one member from a future instant: pending, boards unchanged,
+ -- destinations auto-allocated and stored.
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,'[]'::jsonb,'separate',group_id,
+   clock_timestamp()+interval '2 days');
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ IF receipt->>'separation_pending' IS DISTINCT FROM 'true' OR receipt->>'valid_until' IS NOT NULL
+ OR receipt->>'effective_from' IS NULL OR receipt->>'secondary_official_id' IS DISTINCT FROM ob::text
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=ob AND q.slot_id=move_slot AND q.aula_conjunta_turma_id=a)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_FUTURE_SEPARATION_NOT_PENDING %',receipt; END IF;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,b,d);
+ IF (SELECT e->>'separation_pending' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text) IS DISTINCT FROM 'true'
+ OR (SELECT e->'separation_destinations' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text) IS NULL
+ THEN RAISE EXCEPTION 'SHARED_LESSON_PENDING_NOT_READABLE %',readback; END IF;
+ PERFORM set_config('fixture.group_id',group_id::text,true),
+         set_config('fixture.ra',ra,true),set_config('fixture.rb',rb,true),
+         set_config('fixture.rc',rc,true),set_config('fixture.oa',oa::text,true),
+         set_config('fixture.ob',ob::text,true),set_config('fixture.oc',oc::text,true);
 END $assert$;
 RESET ROLE;
+-- Force the scheduled separation due; the next authenticated read must
+-- apply it lazily (no cron in the disposable fixture).
+UPDATE internal.shared_lesson_members SET left_at=clock_timestamp()-interval '1 minute'
+ WHERE group_id=current_setting('fixture.group_id')::uuid
+   AND turma_id='a7000000-0000-4000-8000-000000000096' AND left_applied_at IS NULL;
 DO $$ BEGIN
- IF (SELECT count(*) FROM internal.shared_lesson_groups WHERE valid_until IS NOT NULL)<>1 OR
- (SELECT count(*) FROM internal.shared_lesson_group_slots)<>1
+ IF (SELECT count(*) FROM internal.shared_lesson_members
+      WHERE group_id=current_setting('fixture.group_id')::uuid AND left_at IS NOT NULL
+        AND left_applied_at IS NULL)<>1
+ OR (SELECT count(*) FROM internal.shared_lesson_group_slots
+      WHERE group_id=current_setting('fixture.group_id')::uuid)<>3
+ THEN RAISE EXCEPTION 'SHARED_LESSON_PENDING_STATE'; END IF;
+END $$;
+SET LOCAL ROLE authenticated;
+DO $assert2$
+DECLARE
+ s uuid:='a7000000-0000-4000-8000-000000000001'; y uuid:='a7000000-0000-4000-8000-000000000003';
+ a uuid:='a7000000-0000-4000-8000-000000000005'; b uuid:='a7000000-0000-4000-8000-000000000096';
+ c uuid:='a7000000-0000-4000-8000-000000000113'; d uuid:='a7000000-0000-4000-8000-000000000013';
+ p2 uuid:='a7000000-0000-4000-8000-000000000118';
+ room2 uuid:='a7000000-0000-4000-8000-000000000114';
+ separate_slot uuid:='a7000000-0000-4000-8000-000000000092';
+ move_slot uuid:=current_setting('fixture.move_slot')::uuid;
+ busy_slot uuid:=current_setting('fixture.busy_slot')::uuid;
+ group_id uuid:=current_setting('fixture.group_id')::uuid;
+ ra text:=current_setting('fixture.ra'); rc text:=current_setting('fixture.rc');
+ oa uuid:=current_setting('fixture.oa')::uuid; ob uuid:=current_setting('fixture.ob')::uuid;
+ oc uuid:=current_setting('fixture.oc')::uuid;
+ readback jsonb; receipt jsonb; snapshot jsonb; rb text; b_dest uuid; oc2 uuid;
+BEGIN
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ IF jsonb_array_length(readback->'group'->'members')<>2
+ OR EXISTS(SELECT 1 FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text)
+ OR jsonb_array_length(readback->'group'->'slots')<>2
+ -- Remaining two still grouped, reconciled with the column.
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=a AND q.versao_id=oa AND q.slot_id=move_slot AND q.aula_conjunta_turma_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=c AND q.versao_id=oc AND q.slot_id=move_slot AND q.aula_conjunta_turma_id=a)
+ -- Leaving board republished at its destination, link cleared; the
+ -- grouped version is preserved as history.
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=b AND v.status='publicada' AND v.id<>ob
+       AND q.disciplina_id=d AND q.professor_id=p2 AND q.sala_id=room2
+       AND q.slot_id<>move_slot AND q.aula_conjunta_turma_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=b AND q.versao_id=ob AND q.slot_id=move_slot AND q.aula_conjunta_turma_id=a)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_DUE_SEPARATION_NOT_APPLIED %',readback; END IF;
+ SELECT e->>'revision' INTO ra FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=a::text;
+ SELECT e->>'revision' INTO rc FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=c::text;
+ -- Guard still protects the remaining pair.
+ BEGIN
+   PERFORM public.upsert_quadro_horarios_versao_atomic(s,c,y,rc,jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p2,'sala_id',room2,'aula_conjunta_turma_id',NULL)),true);
+   SET CONSTRAINTS ALL IMMEDIATE;
+   RAISE EXCEPTION 'DIRECT_REPUBLISH_DETACHED_REMAINING_GROUP';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_OFFICIAL_DETACHED' THEN RAISE; END IF; END;
+ SET CONSTRAINTS ALL DEFERRED;
+ -- Stale CAS on one member rejects the whole edit, boards unchanged.
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,c,ra,rc,d,'[]'::jsonb,'edit',group_id,NULL,NULL,
+     'a7000000-0000-4000-8000-000000000091',jsonb_build_object(a::text,ra,c::text,repeat('0',32)));
+   RAISE EXCEPTION 'STALE_EDIT_ACCEPTED';
+ EXCEPTION WHEN serialization_failure THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
+ -- The separated turma rejoins, then the anchor leaves with two members
+ -- remaining: the designated member is promoted and the group continues.
+ SELECT q.slot_id INTO b_dest FROM public.quadro_horarios q
+  JOIN public.horario_versoes v ON v.id=q.versao_id AND v.status='publicada'
+  WHERE q.escola_id=s AND q.turma_id=b AND q.disciplina_id=d;
+ snapshot:=public.pedagogical_timetable_editor_v1(s,b,y); rb:=snapshot->>'revision';
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,
+   jsonb_build_array(jsonb_build_object('primary_slot_id',move_slot,'secondary_slot_id',move_slot,
+     'secondary_from_slot_id',b_dest)),'join',group_id);
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ ra:=receipt->>'primary_revision'; rb:=receipt->>'secondary_revision';
+ IF jsonb_array_length(receipt->'members')<>3
+ THEN RAISE EXCEPTION 'SHARED_LESSON_REJOIN_NOT_PERSISTED %',receipt; END IF;
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,b,a,rb,ra,d,'[]'::jsonb,'separate',group_id);
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ IF receipt->>'valid_until' IS NOT NULL OR receipt->>'anchor_turma_id' IS DISTINCT FROM b::text
+ OR (SELECT e->>'anchor' FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=b::text) IS DISTINCT FROM 'true'
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=b AND v.status='publicada'
+       AND q.slot_id=move_slot AND q.disciplina_id=d AND q.aula_conjunta_turma_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=c AND v.status='publicada'
+       AND q.slot_id=move_slot AND q.disciplina_id=d AND q.aula_conjunta_turma_id=b)
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=c AND q.versao_id=oc AND q.slot_id=move_slot AND q.aula_conjunta_turma_id=a)
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=a AND v.status='publicada'
+       AND q.slot_id=busy_slot AND q.disciplina_id=d)
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=a AND v.status='publicada'
+       AND q.disciplina_id=d AND q.professor_id=p2 AND q.slot_id<>move_slot AND q.slot_id<>busy_slot
+       AND q.aula_conjunta_turma_id IS NULL)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_ANCHOR_PROMOTION_NOT_PERSISTED %',receipt; END IF;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,b,c,d);
+ SELECT e->>'revision' INTO rb FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text;
+ SELECT e->>'revision',(e->>'official_id')::uuid INTO rc,oc2 FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=c::text;
+ -- Anchor leaves again with one member remaining: sole survivor is
+ -- unlinked and the group dissolves at the effective instant.
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,c,b,rc,rb,d,'[]'::jsonb,'separate',group_id);
+ SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+ IF receipt->>'valid_until' IS NULL OR receipt->>'separation_pending' IS DISTINCT FROM 'false'
+ OR (SELECT e->>'anchor' FROM jsonb_array_elements(receipt->'members') e WHERE e->>'turma_id'=c::text) IS DISTINCT FROM 'true'
+ OR NOT EXISTS(SELECT 1 FROM public.horario_versoes v JOIN public.quadro_horarios q
+     ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+     WHERE v.escola_id=s AND v.turma_id=c AND v.status='publicada' AND v.id<>oc2
+       AND q.slot_id=move_slot AND q.disciplina_id=d AND q.aula_conjunta_turma_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=s AND q.turma_id=c AND q.versao_id=oc2 AND q.slot_id=move_slot AND q.aula_conjunta_turma_id=b)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_DISSOLUTION_NOT_PERSISTED %',receipt; END IF;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,b,c,d);
+ IF readback->'group' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'SHARED_LESSON_DISSOLVED_GROUP_STILL_READABLE %',readback; END IF;
+END $assert2$;
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM internal.shared_lesson_groups WHERE valid_until IS NOT NULL)<>1
+ OR (SELECT count(*) FROM internal.shared_lesson_members WHERE left_applied_at IS NOT NULL)<>2
+ OR (SELECT count(*) FROM internal.shared_lesson_group_slots)<>3
  OR has_table_privilege('authenticated','internal.shared_lesson_groups','select')
- OR has_function_privilege('anon','public.pedagogical_shared_lesson_write_v1(uuid,uuid,uuid,uuid,text,text,uuid,jsonb,text,uuid)','execute')
+ OR has_table_privilege('authenticated','internal.shared_lesson_members','select')
+ OR has_function_privilege('anon','public.pedagogical_shared_lesson_write_v1(uuid,uuid,uuid,uuid,text,text,uuid,jsonb,text,uuid,timestamptz,uuid,uuid,jsonb)','execute')
+ OR NOT has_function_privilege('authenticated','public.pedagogical_shared_lesson_write_v1(uuid,uuid,uuid,uuid,text,text,uuid,jsonb,text,uuid,timestamptz,uuid,uuid,jsonb)','execute')
+ OR NOT has_function_privilege('authenticated','public.pedagogical_shared_lesson_read_v1(uuid,uuid,uuid,uuid,uuid)','execute')
+ OR NOT has_function_privilege('authenticated','public.pedagogical_shared_lesson_apply_due_v1(uuid)','execute')
+ OR has_function_privilege('authenticated','internal.apply_due_shared_lesson_separations(uuid,uuid,uuid,boolean)','execute')
  THEN RAISE EXCEPTION 'SHARED_LESSON_HISTORY_OR_AUTHORITY'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='cron')
+    AND to_regclass('cron.job') IS NOT NULL THEN
+   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname='klasse-shared-lesson-separations')
+   THEN RAISE EXCEPTION 'SHARED_LESSON_CRON_JOB_MISSING'; END IF;
+ END IF;
 END $$;
 ROLLBACK;
-SELECT 'PASS anchored share: authentic cross-course RPC publication, historical separation, stale/duplicate/tenant/independent republish rejected';
-
+SELECT 'PASS N-member shared lessons: third join, room/time/teacher edit, rollback, future separation applied lazily, rejoin, anchor promotion and dissolution, history preserved';

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSharedLessonPreview, readSharedLessonPreview } from "../../src/lib/horarios/shared-lesson-preview";
+import { buildSharedLessonPreview, nextSharedLessonOccurrence, readSharedLessonPreview, sharedLessonPrerequisiteMessages } from "../../src/lib/horarios/shared-lesson-preview";
 import type { TimetableEditorSnapshot } from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope = {schoolId:"school",yearId:"year",turmaIds:["economic","humanities"]};
@@ -87,4 +87,54 @@ test("reader uses only the current authenticated read endpoint and does not acce
    ["/api/escolas/school/horarios/quadro","economic","year","GET","no-store"],
    ["/api/escolas/school/horarios/quadro","humanities","year","GET","no-store"],
  ]);
+});
+
+test("prerequisites name each blocker per class and join pairs move the peer into the coinciding time", () => {
+ const left=board(), right=board(true);
+ // Peer has Matemática on Tuesday; Monday 08:00 is open in the peer board.
+ right.items=[{slot_id:"p-two",disciplina_id:"math",professor_id:"teacher",sala_id:"room"}];
+ const result=buildSharedLessonPreview(scope,[{turmaId:"economic",board:left},{turmaId:"humanities",board:right}]);
+ assert.equal(result.actorId,"actor");
+ const lesson=result.subjects[0];
+ assert.deepEqual(lesson.prerequisites,[
+   {turmaId:"economic",issues:["draft-pending"]},
+   {turmaId:"humanities",issues:[]},
+ ]);
+ assert.equal(lesson.canJoin,false);
+ assert.deepEqual(lesson.joinPairs.map(pair=>[pair.primarySlotId,pair.secondarySlotId,pair.secondaryFromSlotId]),
+   [["a-one","p-one","p-two"]]);
+ assert.deepEqual(lesson.placements.map(row=>[row.turmaId,row.day]),[["economic",1],["humanities",2]]);
+ const names=(id:string)=>id==="economic"?"10.ª A":"10.ª B";
+ assert.deepEqual(sharedLessonPrerequisiteMessages(lesson.prerequisites,names,"Matemática"),
+   ["Há um rascunho por publicar na turma 10.ª A. Publique-o antes de juntar as turmas."]);
+ // Publishing both boards with the same teacher makes the pair joinable.
+ left.draft_id=null; left.source_id=left.official_id;
+ const ready=buildSharedLessonPreview(scope,[{turmaId:"economic",board:left},{turmaId:"humanities",board:right}]);
+ assert.equal(ready.subjects[0].canJoin,true);
+ assert.deepEqual(ready.classRevisions.map(row=>[row.published,row.hasDraft]),[[true,false],[true,false]]);
+});
+
+test("unpublished boards, missing teacher and unplaced subject are explicit prerequisites", () => {
+ const left=board(), right=board(true);
+ left.official_id=null; right.subjects[0].professor_id=null; right.items=[];
+ const lesson=buildSharedLessonPreview(scope,[{turmaId:"economic",board:left},{turmaId:"humanities",board:right}]).subjects[0];
+ assert.deepEqual(lesson.prerequisites[0].issues,["board-unpublished","draft-pending"]);
+ assert.deepEqual(lesson.prerequisites[1].issues,["teacher-unassigned","subject-not-placed"]);
+ assert.deepEqual(lesson.joinPairs,[]);
+ const messages=sharedLessonPrerequisiteMessages(lesson.prerequisites,id=>id,"Matemática");
+ assert.match(messages.join(" "),/Falta publicar o horário da turma economic/);
+ assert.match(messages.join(" "),/Falta atribuir professor a Matemática na turma humanities/);
+});
+
+test("different teachers are one plain message, and the next joint lesson is the coming occurrence", () => {
+ const left=board(), right=board(true);
+ right.subjects[0].professor_id="other";
+ const lesson=buildSharedLessonPreview(scope,[{turmaId:"economic",board:left},{turmaId:"humanities",board:right}]).subjects[0];
+ const messages=sharedLessonPrerequisiteMessages(lesson.prerequisites,id=>id,"Matemática");
+ assert.equal(messages.filter(message=>message.includes("professores de Matemática são diferentes")).length,1);
+ // Friday 2026-12-18 17:39 local; Monday 08:00 is next, then Tuesday.
+ const friday=new Date(2026,11,18,17,39);
+ assert.equal(nextSharedLessonOccurrence([{day:2,start:"08:00"},{day:1,start:"08:00"}],friday)?.getDay(),1);
+ assert.equal(nextSharedLessonOccurrence([{day:5,start:"08:00"}],friday)?.getDate(),25);
+ assert.equal(nextSharedLessonOccurrence([],friday),null);
 });

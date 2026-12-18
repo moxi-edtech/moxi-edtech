@@ -3,6 +3,22 @@ import type { PedagogicalSlot } from "./pedagogical-scheduler-adapter";
 import { normalizarJanela, slotPermitidoParaDisciplina } from "./janela-disciplina";
 
 type Scope = { schoolId: string; yearId: string; turmaIds: readonly string[] };
+
+/** Why a class cannot join yet. Codes only; the screen names the class. */
+export type SharedLessonIssueCode =
+  | "board-unpublished" | "draft-pending" | "teacher-unassigned"
+  | "teacher-different" | "subject-not-placed";
+export type SharedLessonPrerequisite = { turmaId: string; issues: SharedLessonIssueCode[] };
+export type SharedLessonPlacement = {
+  turmaId: string; slotId: string; day: number; start: string; end: string;
+};
+/** One weekly time of the joint lesson. secondaryFromSlotId is where the
+ *  peer class has the subject today when it must move to secondarySlotId. */
+export type SharedLessonJoinPair = {
+  primarySlotId: string; secondarySlotId: string; secondaryFromSlotId?: string;
+  day: number; start: string; end: string;
+  secondaryFrom?: { day: number; start: string; end: string };
+};
 type ClassSnapshot = { turmaId: string; board: TimetableEditorSnapshot };
 type Window = { day: number; start: number; end: number };
 const time = (raw: string): number | null => {
@@ -77,6 +93,9 @@ export function buildSharedLessonPreview(scope: Scope, snapshots: readonly Class
  });
  const classRevisions = classes.map(({turmaId,board}) => ({
    turmaId, revision: board.revision, officialId: board.official_id,
+   draftId: board.draft_id ?? null,
+   published: board.official_id != null,
+   hasDraft: board.draft_id != null,
    sourceId: board.source_id === undefined ? board.draft_id ?? board.official_id : board.source_id,
  }));
  const [a,b] = classes;
@@ -108,13 +127,56 @@ export function buildSharedLessonPreview(scope: Scope, snapshots: readonly Class
        blocked: classesAtTime.some(item => item.state === "occupied"),
        classes: classesAtTime }];
    });
+   const placements: SharedLessonPlacement[] = classes.flatMap(({turmaId,occupied,slots}) =>
+     occupied.filter(({item}) => item.disciplina_id === s.id).map(({item,range: at}) => {
+       const slot = slots.get(item.slot_id)!;
+       return { turmaId, slotId: item.slot_id, day: at.day, start: slot.inicio, end: slot.fim };
+     }));
+   // Join pairs: the current class keeps its placed times. The peer either
+   // already has the subject at the coinciding time, or moves one of its
+   // placed times into the coinciding time when that time is open.
+   const peerPlacements = placements.filter(row => row.turmaId === b.turmaId);
+   const usedPeer = new Set<string>();
+   const joinPairs: SharedLessonJoinPair[] = [];
+   const coinciding = windows.filter(window =>
+     window.classes[0].state === "same-subject" && !window.blocked);
+   for (const window of coinciding) {
+     if (window.classes[1].state !== "same-subject") continue;
+     usedPeer.add(window.classes[1].slotId);
+     joinPairs.push({ primarySlotId: window.classes[0].slotId,
+       secondarySlotId: window.classes[1].slotId,
+       day: window.day, start: window.start, end: window.end });
+   }
+   for (const window of coinciding) {
+     if (window.classes[1].state !== "open") continue;
+     const from = peerPlacements.find(row => !usedPeer.has(row.slotId));
+     if (!from) continue;
+     usedPeer.add(from.slotId);
+     joinPairs.push({ primarySlotId: window.classes[0].slotId,
+       secondarySlotId: window.classes[1].slotId, secondaryFromSlotId: from.slotId,
+       day: window.day, start: window.start, end: window.end,
+       secondaryFrom: { day: from.day, start: from.start, end: from.end } });
+   }
+   joinPairs.sort((x,y) => x.day - y.day || x.start.localeCompare(y.start));
+   const prerequisites: SharedLessonPrerequisite[] = classes.map(({turmaId}, i) => {
+     const issues: SharedLessonIssueCode[] = [];
+     if (!classRevisions[i].published) issues.push("board-unpublished");
+     if (classRevisions[i].hasDraft) issues.push("draft-pending");
+     const offering = i === 0 ? s : peer;
+     if (!offering.professor_id) issues.push("teacher-unassigned");
+     else if (teacherState === "different") issues.push("teacher-different");
+     if (!placements.some(row => row.turmaId === turmaId)) issues.push("subject-not-placed");
+     return { turmaId, issues };
+   });
    return [{
      subjectId: s.id, name: s.nome, teacherId, teacherState, windows,
+     placements, joinPairs, prerequisites,
+     canJoin: joinPairs.length > 0 && prerequisites.every(row => row.issues.length === 0),
      offerings: [s,peer].map((item,i) => ({turmaId:classes[i].turmaId,matrixId:item.curso_matriz_id!,
        teacherId:item.professor_id,weeklyPeriods:item.carga})),
    }];
  });
- return { schoolId: scope.schoolId, yearId: scope.yearId, classRevisions, roomOptions, subjects,
+ return { schoolId: scope.schoolId, yearId: scope.yearId, actorId: actor, classRevisions, roomOptions, subjects,
    // Only the two requested boards were read, never other teacher/room bookings or live enrolments.
    availability: "selected-classes-only" as const };
 }
@@ -125,4 +187,51 @@ export async function readSharedLessonPreview(scope: Scope, signal?: AbortSignal
    turmaId, board: await readTimetableEditor({schoolId:scope.schoolId, yearId:scope.yearId, turmaId},signal),
  })));
  return buildSharedLessonPreview(scope,boards);
+}
+
+const dayNames = ["", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+export const sharedLessonDayName = (day: number) => dayNames[day] ?? "";
+export const sharedLessonTimeLabel = (day: number, start: string, end?: string) =>
+  `${sharedLessonDayName(day)} · ${start.slice(0, 5)}${end ? `–${end.slice(0, 5)}` : ""}`;
+
+/** Plain sentences for the screen; nameOf resolves a turma_id to its name. */
+export function sharedLessonPrerequisiteMessages(
+  prerequisites: readonly SharedLessonPrerequisite[],
+  nameOf: (turmaId: string) => string,
+  subjectName: string,
+): string[] {
+  const messages: string[] = [];
+  let different = false;
+  for (const { turmaId, issues } of prerequisites) {
+    const name = nameOf(turmaId);
+    for (const issue of issues) {
+      if (issue === "board-unpublished") messages.push(`Falta publicar o horário da turma ${name}.`);
+      else if (issue === "draft-pending") messages.push(`Há um rascunho por publicar na turma ${name}. Publique-o antes de juntar as turmas.`);
+      else if (issue === "teacher-unassigned") messages.push(`Falta atribuir professor a ${subjectName} na turma ${name}.`);
+      else if (issue === "subject-not-placed") messages.push(`${subjectName} ainda não está colocada no horário da turma ${name}.`);
+      else if (issue === "teacher-different") different = true;
+    }
+  }
+  if (different) messages.push(`Os professores de ${subjectName} são diferentes entre as turmas. A aula conjunta precisa do mesmo professor nas duas.`);
+  return messages;
+}
+
+/** Next weekly occurrence of any of these day/start times, local time. */
+export function nextSharedLessonOccurrence(
+  times: readonly { day: number; start: string }[],
+  now: Date = new Date(),
+): Date | null {
+  let best: Date | null = null;
+  for (const { day, start } of times) {
+    const at = time(start);
+    if (at === null || !Number.isInteger(day) || day < 1 || day > 7) continue;
+    // day is ISO (Monday = 1); Date.getDay() is Sunday = 0.
+    const todayIso = ((now.getDay() + 6) % 7) + 1;
+    for (const add of [(day - todayIso + 7) % 7, (day - todayIso + 7) % 7 + 7]) {
+      const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add,
+        Math.floor(at / 3600), Math.floor((at % 3600) / 60));
+      if (candidate.getTime() > now.getTime() && (!best || candidate < best)) best = candidate;
+    }
+  }
+  return best;
 }
