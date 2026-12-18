@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   CalendarCheck,
   BarChart3,
+  ReceiptText,
 } from 'lucide-react'
 
 import { FadeIn, FadeInStagger } from '../FadeIn'
@@ -26,6 +27,12 @@ export function ProductSection() {
   }, [])
 
   const features = [
+    {
+      title: 'Facturação Electrónica',
+      description:
+        'Organize a gestão fiscal da escola no KLASSE, com menos tarefas repetidas. Módulo complementar.',
+      icon: ReceiptText,
+    },
     {
       title: 'Fecho de caixa com mais controlo',
       description:
@@ -133,16 +140,22 @@ export function ProductSection() {
             onClick={() => setMobilePage(1)}
             aria-label="Ver funcionalidades 4 a 6"
           />
+          <button
+            type="button"
+            className={`product-mobile-page${mobilePage === 2 ? ' is-active' : ''}`}
+            onClick={() => setMobilePage(2)}
+            aria-label="Ver funcionalidade 7"
+          />
         </div>
 
         <FadeInStagger className="product-highlight-row">
           <FadeIn direction="up" className="product-highlight-card">
-            <h3>Conciliacao bancaria assistida</h3>
-            <p>Upload e matching automatico para fechar o ciclo financeiro com menos erro manual.</p>
+            <h3>Conciliação bancária assistida</h3>
+            <p>Importação e correspondência automática para fechar o ciclo financeiro com menos erros manuais.</p>
           </FadeIn>
           <FadeIn direction="up" className="product-highlight-card">
-            <h3>Relatorios para a direcao</h3>
-            <p>Visao diaria do academico e financeiro para decisoes rapidas.</p>
+            <h3>Relatórios para a direcção</h3>
+            <p>Visão diária do académico e financeiro para decisões rápidas.</p>
           </FadeIn>
         </FadeInStagger>
       </div>
