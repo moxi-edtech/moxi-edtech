@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/ops/candidates/pedagogical_grade_entry.sql'
       - 'supabase/ops/candidates/pedagogical_individual_grade_entry_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_grade_roster_alphabetic_v1.sql'
       - 'supabase/ops/tests/pedagogical_grade_period_*.sql'
       - 'supabase/ops/tests/run_pedagogical_grade_period.sh'
       - 'supabase/ops/tests/bootstrap_notas_writer_minimal.sql'
