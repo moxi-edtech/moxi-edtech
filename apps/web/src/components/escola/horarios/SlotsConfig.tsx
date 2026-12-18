@@ -391,10 +391,10 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
                                           <select value={slot.is_intervalo ? "intervalo" : "aula"} onChange={event=>updateSlot(slot.id,{is_intervalo:event.target.value==="intervalo"})} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="aula">Aula</option><option value="intervalo">Intervalo</option></select>
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Início
-                                          <input type="time" value={(cascade?.slotId === slot.id && cascade.change.inicio) || slot.inicio.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={(cascade?.slotId === slot.id ? cascade.change.inicio : undefined) || slot.inicio.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { inicio: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
                                         <label className="text-xs font-bold text-muted-foreground">Fim
-                                          <input type="time" value={(cascade?.slotId === slot.id && cascade.change.fim) || slot.fim.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
+                                          <input type="time" value={(cascade?.slotId === slot.id ? cascade.change.fim : undefined) || slot.fim.slice(0, 5)} onChange={(event) => proposeCascade(slot.id, { fim: event.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2 text-sm" />
                                         </label>
                                         <button type="button" onClick={() => setEditingId(null)} className="min-h-11 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95">Concluir</button>
                                       </div>
