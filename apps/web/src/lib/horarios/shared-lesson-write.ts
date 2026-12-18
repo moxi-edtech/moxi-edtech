@@ -22,7 +22,7 @@ export const sharedLessonWriteSchema = z.discriminatedUnion("acao", [
   }).strict(),
   z.object({
     ...fields, acao: z.literal("separate"), grupo_id: uuid,
-    tempos: z.array(z.object({ primary_slot_id: uuid, secondary_slot_id: uuid }).strict()).min(1).max(30),
+    tempos: z.array(z.object({ primary_slot_id: uuid, secondary_slot_id: uuid }).strict()).max(30).default([]),
   }).strict(),
 ]).superRefine((body, ctx) => {
   const distinct = (list: readonly string[]) => new Set(list).size === list.length;
@@ -72,6 +72,7 @@ export function sharedLessonWriteFailure(code: string | undefined, databaseMessa
   if (code === "42501") return { status:403, code:"SHARED_LESSON_FORBIDDEN", error:"Sem permissão para alterar os horários destas turmas." };
   if (code === "40001" || code === "55P03") return { status:409, code:"SHARED_LESSON_STALE", error:"Um dos horários mudou ou está a ser editado. Actualize os dois quadros antes de repetir." };
   if (code === "PGRST202" || code === "42883") return { status:503, code:"SHARED_LESSON_UNAVAILABLE", error:"A gravação de aulas conjuntas ainda não está disponível." };
+  if (databaseMessage.includes("SHARED_LESSON_NO_FREE_SLOT")) return {status:409,code:"SHARED_LESSON_NO_FREE_SLOT",error:"Não existe um tempo disponível para a turma, o professor e a sala no mesmo turno e com a mesma duração."};
   if (databaseMessage.includes("SHARED_LESSON_NEEDS_PUBLISHED_BOARDS")) return {status:409,code:"SHARED_LESSON_NEEDS_PUBLISHED_BOARDS",error:"Os dois horários precisam estar publicados e sem rascunhos por publicar."};
   if (/HORARIO_CONFLICT|SHARED_LESSON_(CONFLICT|DRAFT|MISMATCH|PENDING)/.test(databaseMessage) || code === "PT409" || code === "23514" || code === "23505") return {
     status:409, code:"SHARED_LESSON_CONFLICT", error:"Não foi possível conciliar os dois horários. Reveja os tempos, a disciplina e o professor nos quadros.",
