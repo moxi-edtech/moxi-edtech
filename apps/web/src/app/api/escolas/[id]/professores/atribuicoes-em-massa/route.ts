@@ -163,6 +163,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       await dispatchProfessorNotificacao({
         escolaId,
         key: 'TURMA_ATRIBUIDA',
+        supabase: s,
+        assignmentTurmaIds: parsed.data.itens.map(item => item.turma_id),
         params: { turmaNome: `${inserted} turmas`, actionUrl: '/professor/turmas' },
         recipientIds: [parsed.data.professor_user_id],
         actorId: user!.id,
