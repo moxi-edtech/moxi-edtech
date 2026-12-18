@@ -1,4 +1,4 @@
-import type {JointAssignmentItem} from "./joint-assignment";
+import {assignmentTurmaLabel,type JointAssignmentItem} from "./joint-assignment";
 
 export type QuickAssignmentCandidate={professorId:string;profileId:string;name:string;timetableConflict?:boolean;timetableConflictDetail?:{turma:string;inicio:string;dia:number}|null};
 export type QuickAssignmentProposal={matrixId:string;subject:string;weeklyPeriods:number|null;candidates:QuickAssignmentCandidate[];currentProfessorId?:string;currentProfessorName?:string|null;synchronizesOfficial?:boolean};
@@ -31,5 +31,5 @@ export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,p
 export function teacherConflictLabel(candidate:QuickAssignmentCandidate|undefined):string{
  const detail=candidate?.timetableConflictDetail;
  if(!detail||typeof detail.turma!=="string"||typeof detail.inicio!=="string"||!/^[0-9]{2}:[0-9]{2}/.test(detail.inicio))return "Professor ocupado noutra turma.";
- return `Professor ocupado — já tem aula na turma ${detail.turma} às ${detail.inicio.slice(0,5)}.`;
+ return `Professor ocupado — já tem aula na turma ${assignmentTurmaLabel(detail.turma)} às ${detail.inicio.slice(0,5)}.`;
 }

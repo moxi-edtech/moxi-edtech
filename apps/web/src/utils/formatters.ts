@@ -182,7 +182,9 @@ export const formatTurmaName = (turma: any, includeCourse = false) => {
 
 const TURMA_CURSO_LABELS: Record<string, string> = {
   TI: "Téc. Informática",
-  CFB: "Ciências Físicas e Bio.",
+  CFB: "Ciências Físicas e Biológicas",
+  CCH: "Ciências Humanas",
+  CEJ: "Ciências Económico-Jurídicas",
   EP: "Ens. Primário",
   ESG: "Ens. Secundário Geral",
   TG: "Téc. Gestão",

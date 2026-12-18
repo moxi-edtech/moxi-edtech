@@ -1,12 +1,12 @@
 "use client";
 
-import {jointAssignmentItems,jointAssignmentSchedule,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
+import {assignmentTurmaLabel,jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
-import {formatTurnoDisplay} from "@/utils/formatters";
+import {formatTurmaNomeHumano} from "@/utils/formatters";
 import {selectQuickAssignmentProposals} from "@/lib/professores/quick-assignment";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
@@ -78,7 +78,8 @@ export default function TurmaAtribuirProfessoresModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; conflict?: boolean } | null>(null);
+  const [singleSelection,setSingleSelection]=useState<{matrizId:string;userId:string}|null>(null);
+  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; labels?: JointAssignmentLabels; conflict?: boolean } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
   const [replaceProfessorUserId, setReplaceProfessorUserId] = useState("");
   const [replaceError, setReplaceError] = useState<string | null>(null);
@@ -177,6 +178,7 @@ export default function TurmaAtribuirProfessoresModal({
   }, [isOpen, loading, initialDisciplinaId]);
   useEffect(() => {
     if (!isOpen) {
+      setSingleSelection(null);
       setSingleRetry(null);
       setBulkDisciplinaId(null);
       setBulkCandidates([]);
@@ -342,6 +344,8 @@ export default function TurmaAtribuirProfessoresModal({
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
+    setSingleSelection({matrizId:disc.curso_matriz_id,userId:professor.user_id});
+    setSingleRetry(null);
     setSavingId(disc.curso_matriz_id);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/atribuir-professor`, {
@@ -357,11 +361,12 @@ export default function TurmaAtribuirProfessoresModal({
       const json = await res.json().catch(() => null);
       if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
         setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
-          error: json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta) });
+          error: json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), labels: json.aula_conjunta_rotulos });
         return;
       }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
       patchProfessor([disc.curso_matriz_id], professor);
+      setSingleSelection(null);
       setSingleRetry(null);
       success("Atribuição guardada", "O professor foi associado à turma.");
       onUpdated?.();
@@ -445,12 +450,11 @@ export default function TurmaAtribuirProfessoresModal({
         className={embedded?"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card":"flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl"}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-muted px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">{turma.turno ? formatTurnoDisplay(turma.turno) : "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>
             <h2 id={titleId} className="mt-1 text-base font-bold text-klasse-green">
-              Atribuir professores · {turma.nome || turma.turma_codigo}
+              Atribuir professores · {formatTurmaNomeHumano(turma)}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              {turma.curso_nome || "Curso por confirmar"}{turma.classe_nome ? ` · ${turma.classe_nome}` : ""}
+              {turma.ano_letivo ? `Ano lectivo ${turma.ano_letivo}` : ""}
             </p>
           </div>
           {onClose&&<button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
@@ -595,10 +599,11 @@ export default function TurmaAtribuirProfessoresModal({
                   </div>
                   {permissions.assign && !expanded && !hasProf && isPublished && (
                     <select aria-label={`Selecionar professor para ${disc.disciplina?.nome || "disciplina"}`}
-                      value="" disabled={Boolean(savingId) || bulkSaving}
+                      value={singleSelection?.matrizId===disc.curso_matriz_id ? singleSelection.userId : ""} disabled={Boolean(savingId) || bulkSaving}
                       onChange={(e) => {
                         const prof = professores.find((item) => item.user_id === e.target.value);
                         if (prof) void handleAssign(disc, prof);
+                        else {setSingleSelection(null);setSingleRetry(null);}
                       }}
                       className="min-w-[180px] max-w-full rounded-xl border border-border bg-card px-3 py-2 text-xs focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
                       <option value="">Selecionar professor…</option>
@@ -607,18 +612,19 @@ export default function TurmaAtribuirProfessoresModal({
                   )}
                   {isSaving && <Loader2 aria-label="A guardar" size={17} className="animate-spin text-klasse-gold"/>}
                 </div>
-                {busyTeachers[disc.curso_matriz_id]?.length>0 && <p className="mt-2 text-sm text-muted-foreground">Seleccione um professor para verificar o conflito.</p>}
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
-                    <p role="alert" className="text-sm text-destructive">{singleRetry.joint ? "Professor ocupado noutra turma." : singleRetry.error}</p>
-                    {singleRetry.joint&&<p className="text-sm text-muted-foreground">{jointAssignmentSchedule(singleRetry.joint)}</p>}
+                    {singleRetry.joint ? (
+                      <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Turmas e horários da aula conjunta">
+                        {jointAssignmentGroups(singleRetry.joint,singleRetry.labels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong> · {group.times}</li>)}
+                      </ul>
+                    ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict?" Escolha outro professor na lista.":""}</p>}
                     <div className="flex flex-wrap gap-2">
                       {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
                         onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint);}}>Confirmar aula conjunta</button>}
                       {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}
-                      <button type="button" onClick={() => setSingleRetry(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-sm">{singleRetry.conflict?"Trocar professor":"Cancelar"}</button>
                     </div>
                   </div>
                 )}
@@ -711,7 +717,7 @@ export default function TurmaAtribuirProfessoresModal({
                           placeholder="Pesquisar turma…" aria-label="Pesquisar outras turmas"
                           className={inputClass}/>
                         <div className="max-h-60 divide-y divide-border overflow-y-auto rounded-xl border border-border">
-                          {bulkCandidates.filter((item) => item.nome.toLowerCase().includes(bulkSearch.toLowerCase())).map((item) => {
+                          {bulkCandidates.filter((item) => assignmentTurmaLabel(item.nome).toLowerCase().includes(bulkSearch.toLowerCase())).map((item) => {
                             const isSource = item.turma_id === turma.id;
                             const occupied = Boolean(item.professor_id);
                             const checked = isSource ? !occupied : bulkSelected.includes(item.turma_id);
@@ -726,7 +732,7 @@ export default function TurmaAtribuirProfessoresModal({
                                         ? [...prev.filter((id) => id !== item.turma_id), item.turma_id]
                                         : prev.filter((id) => id !== item.turma_id);
                                     })}/>
-                                  <span className="truncate font-medium text-foreground">{item.nome}</span>
+                                  <span className="truncate font-medium text-foreground">{assignmentTurmaLabel(item.nome)}</span>
                                 </span>
                                 <span className="shrink-0 text-muted-foreground">
                                   {isSource ? (occupied ? "Atual · atribuída" : "Turma atual")

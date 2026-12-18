@@ -14,6 +14,7 @@ import {useTimetableDraftPersistence} from "@/hooks/useTimetableDraftPersistence
 import {useOfflineStatus} from "@/hooks/useOfflineStatus";
 import {RoomQuickEditor} from "@/components/escola/horarios/RoomQuickEditor";
 import {TeachingLoadQuickEditor} from "@/components/escola/horarios/TeachingLoadQuickEditor";
+import {assignmentTurmaLabel} from "@/lib/professores/joint-assignment";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import { SubjectWindowQuickEditor } from "@/components/escola/horarios/SubjectWindowQuickEditor";
 import { normalizarJanela,slotPermitidoParaDisciplina,TURNO_OPOSTO,type TurnoId } from "@/lib/horarios/janela-disciplina";
@@ -140,7 +141,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(peers.length!==1)continue;
    const peer=peers[0],slot=slotsById.get(slotId);
    jointByCell.set(key,peer);jointActions[key]="Aula conjunta";conflictSlots[key]=true;
-   conflictReasons[key]=[`Professor ocupado na turma ${peer.turma_nome}${slot?" às "+slot.inicio.slice(0,5):""}`];
+   conflictReasons[key]=[`Professor ocupado na turma ${assignmentTurmaLabel(peer.turma_nome)}${slot?" às "+slot.inicio.slice(0,5):""}`];
  }
  async function toggleJoint(key:string){
    if(busy||stale||quickOpen||!canEdit||!persistence.ready)return;
@@ -148,7 +149,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    const peer=jointByCell.get(key);
    if(!lesson.aula_conjunta_turma_id&&!peer)return;
    const unlink=!!lesson.aula_conjunta_turma_id;
-   if(!await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"O conflito voltará a ser validado na publicação.":`Os alunos desta turma e da turma ${peer?.turma_nome} terão a mesma aula. As avaliações continuam separadas.`,confirmLabel:unlink?"Desvincular":"Confirmar aula conjunta"}))return;
+   if(!await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"O conflito voltará a ser validado na publicação.":`Os alunos desta turma e da turma ${assignmentTurmaLabel(peer?.turma_nome)} terão a mesma aula. As avaliações continuam separadas.`,confirmLabel:unlink?"Desvincular":"Confirmar aula conjunta"}))return;
    editItems(items.map(i=>i.slot_id===lesson.slot_id?{...i,aula_conjunta_turma_id:unlink?null:peer!.turma_id,sala_id:unlink?i.sala_id:peer!.sala_id}:i));
  }
  const readyForSetup=async()=>{

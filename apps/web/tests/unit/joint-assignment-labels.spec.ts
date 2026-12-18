@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import {assignmentTurmaLabel,jointAssignmentGroups,type JointAssignmentItem} from "../../src/lib/professores/joint-assignment";
+
+const plan:JointAssignmentItem={item_id:"draft",slot_id:"slot",peer_item_id:"p",peer_turma_id:"peer",turma:"CCH-10-M-C",dia:2,inicio:"07:30:00",fim:"08:20:00",versao:"draft",sala_id:null};
+test("clashes display readable turma labels; distinct peers use their own headings",()=>{
+ const entries=[plan,{...plan,item_id:"official",versao:"publicada" as const},{...plan,inicio:"08:20",fim:"09:10"},{...plan,peer_turma_id:"other",turma:"CEJ-11-M-A"}];
+ const groups=jointAssignmentGroups(entries,{other:"Ciências Económico-Jurídicas — 11.ª Classe — Turma A (Manhã)"});
+ assert.equal(groups.length,2);
+ assert.match(groups[0].label,/Ciências Humanas.*10.*Turma C.*Manhã/);
+ assert.equal(groups[0].times,"Ter 07:30–08:20 · Ter 08:20–09:10");
+ assert.match(groups[1].label,/Ciências Económico-Jurídicas/);
+ assert.equal(plan.turma,"CCH-10-M-C");
+ assert.equal(assignmentTurmaLabel("Turma Horizonte"),"Turma Horizonte");
+ assert.equal(assignmentTurmaLabel("240bbb43-c1db-411a-91fd-30cd8210d10d"),"Nome não definido");
+});
+
+test("modal retains the selected teacher and plan labels are never sent back as confirmation data",()=>{
+ const read=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
+ const modal=read("components/secretaria/TurmaAtribuirProfessoresModal.tsx");
+ const handler=read("lib/professores/atribuir-professor.server.ts");
+ assert.match(modal,/value=\{singleSelection\?\.matrizId===disc.curso_matriz_id \? singleSelection.userId/);
+ assert.match(modal,/handleAssign\(disc,p,singleRetry.joint\)/);
+ assert.doesNotMatch(modal,/Seleccione um professor para verificar o conflito/);
+ assert.match(handler,/aula_conjunta:joint, aula_conjunta_rotulos:labels/);
+ assert.match(handler,/\.eq\('escola_id',escolaId\)\.in\('id',peerIds\)/);
+ assert.match(handler,/p_confirm:body\.aula_conjunta/);
+});
