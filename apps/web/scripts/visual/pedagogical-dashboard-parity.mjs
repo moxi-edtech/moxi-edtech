@@ -20,7 +20,7 @@ const names=[
  ["Professores","Professores","31"],
  ["Registos de notas","Registos de notas","240"],
 ];
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
 const results=[];
 try{
  for(const width of [1440,390]){
@@ -66,6 +66,23 @@ try{
      await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
+    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
+    await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
+    const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
+    await filter.fill("Manter filtro");
+    const timetableTrigger=page.getByRole("button",{name:"Horário de 10.ª A",exact:true});
+    await timetableTrigger.click();
+    const editor=page.getByRole("dialog");
+    await editor.locator("[data-timetable-slot]").first().waitFor();
+    assert.equal(await editor.getByRole("heading").first().textContent(),"10.ª A");
+    assert.equal(await editor.getByRole("button",{name:"Fechar",exact:true}).count(),1);
+    assert.equal(await editor.getByRole("button",{name:"Fechar editor",exact:true}).count(),0);
+    assert.equal(page.url(),classListUrl,"Turmas mantém a rota ao abrir o quadro");
+    await page.keyboard.press("Escape");
+    await editor.waitFor({state:"hidden"});
+    assert.equal(await filter.inputValue(),"Manter filtro");
+    await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
+    row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
     if(role==="academic"){
      await page.goto(base+"/?module=professores&area=professores",{waitUntil:"domcontentloaded"});
      const turma=page.getByRole("combobox",{name:"Turma",exact:true});

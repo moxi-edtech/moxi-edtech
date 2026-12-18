@@ -6,17 +6,18 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFo
 import type {TimetableHistoryEntry} from "@/lib/horarios/timetable-editor-contract";
 
 /** Shared visual chrome; controllers keep their existing scope and write guards. */
-export function TimetableSummary({filled,total,version,status,offline=false,children}:{filled:number;total:number;version:string;status:string;offline?:boolean;children?:ReactNode}){
+export function TimetableSummary({filled,total,version,status,offline=false,children,leading}:{filled:number;total:number;version:string;status:string;offline?:boolean;children?:ReactNode;leading?:ReactNode}){
  return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-1 pb-2 text-xs">
+   {leading}
    <span className="tabular-nums font-medium text-foreground">{filled}/{total} tempos</span>
    <span className="text-muted-foreground">{version}</span>
    {children}
    <span role="status" className="ml-auto inline-flex items-center gap-1 text-muted-foreground">{offline&&<WifiOff size={14} aria-hidden="true"/>}{status}</span>
  </div>;
 }
-export function TimetableMoreOptions({children}:{children:ReactNode}){
+export function TimetableMoreOptions({children,compact=false}:{children:ReactNode;compact?:boolean}){
  return <details className="group min-w-0 border-b border-border">
-   <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden"><span>Ferramentas</span><ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
+   <summary className={(compact?"inline-flex":"flex")+" min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-1 text-sm font-medium text-muted-foreground [&::-webkit-details-marker]:hidden"}><span>Ferramentas</span><ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
    <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">{children}</div>
  </details>;
 }

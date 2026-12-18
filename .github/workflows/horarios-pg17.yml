@@ -8,6 +8,7 @@ on:
       - 'supabase/migrations/20271204031100_horarios_publication_guard.sql'
       - 'supabase/ops/tests/horarios_pg17_*'
       - 'supabase/ops/candidates/horario_slots_reorder_interval_v1.sql'
+      - 'supabase/ops/candidates/board_time_cascade_v1.sql'
       - '.github/workflows/horarios-pg17.yml'
       - 'apps/web/src/components/escola/horarios/**'
       - 'apps/web/src/lib/horarios/**'
@@ -65,6 +66,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_reorder_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_pedagogical_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_board_time_assert.sql
 
       - name: Concurrent publication of the same school resource
         run: |
@@ -142,7 +144,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Testar contratos de horários
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts tests/unit/school-timetable-planning.spec.ts tests/unit/timetable-draft-persistence.spec.ts tests/unit/move-timetable-break.spec.ts
+        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts tests/unit/school-timetable-planning.spec.ts tests/unit/timetable-draft-persistence.spec.ts tests/unit/move-timetable-break.spec.ts tests/unit/board-time-plan.spec.ts
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096
