@@ -4,9 +4,10 @@ export type PedagogicalSlot={id:string;dia_semana:number;inicio:string;fim:strin
 export type PedagogicalSubject={id:string;nome:string;professor_id:string|null;professor:string|null;carga:number|null;curso_matriz_id?:string|null;janela_horario?:string|null};
 export type PedagogicalLesson={slot_id:string;disciplina_id:string;professor_id:string|null;sala_id:string|null;aula_conjunta_turma_id?:string|null};
 const days=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
+const shiftLabels:Record<string,string>={matinal:"Manhã",tarde:"Tarde",noite:"Noite"};
 
 /** The board addresses day/row; the writer addresses immutable slot UUIDs. */
-export function pedagogicalSchedulerAdapter(slots:readonly PedagogicalSlot[],items:readonly PedagogicalLesson[]){
+export function pedagogicalSchedulerAdapter(slots:readonly PedagogicalSlot[],items:readonly PedagogicalLesson[],homeTurno?:string){
  const grouped=days.map((day,index)=>({day,slots:slots.filter(s=>s.dia_semana===index+1).sort((a,b)=>a.inicio.localeCompare(b.inicio)||a.fim.localeCompare(b.fim)||a.id.localeCompare(b.id))})).filter(d=>d.slots.length);
  const tempos:SchedulerSlot[]=[];
  const slotLookup:Record<string,string>={};
@@ -18,7 +19,7 @@ export function pedagogicalSchedulerAdapter(slots:readonly PedagogicalSlot[],ite
    for(const day of grouped){
      const slot=day.slots[i];if(!slot)continue;
      const key=day.day+"-"+id;
-     horariosPorDia[day.day]=slot.inicio.slice(0,5)+"–"+slot.fim.slice(0,5);
+     horariosPorDia[day.day]=slot.inicio.slice(0,5)+"–"+slot.fim.slice(0,5)+(homeTurno&&slot.turno_id&&slot.turno_id!==homeTurno&&shiftLabels[slot.turno_id]?" · "+shiftLabels[slot.turno_id]:"");
      slotLookup[key]=slot.id;grid[key]=bySlot.get(slot.id)?.disciplina_id??null;
    }
    tempos.push({id,labelDefault:"Tempo "+(i+1),tipo:"aula",horariosPorDia});
