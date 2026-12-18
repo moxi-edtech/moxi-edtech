@@ -93,9 +93,11 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir docente"/);
   assert.doesNotMatch(picker, /Pesquisar professor|Ver opções|Actual: /);
   assert.match(picker, /A verificar aula conjunta/);
-  assert.match(picker, /publish_revision\)\?"Juntar aula e publicar horário":"Confirmar aula conjunta"/);
+  assert.match(picker, /draft_only\)\?"Juntar aula"/);
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
-  assert.match(modal, /publish_revision\)\?"Juntar aula e publicar horário":"Confirmar aula conjunta"/);
+  assert.match(modal, /draft_only\)\?"Juntar aula"/);
+  assert.match(modal, /guardado_no_rascunho/);
+  assert.match(picker, /guardado_no_rascunho/);
   assert.match(picker, /body\.apenas_verificar_conflito!==true/);
   assert.match(picker, /signal:controller\.signal/);
   assert.match(picker, /min-h-11 w-full/);

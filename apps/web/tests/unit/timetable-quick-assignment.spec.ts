@@ -128,7 +128,7 @@ test("replacement preserves the working draft only with scoped sync",()=>{
 
 test("joint working timetable keeps the exact revision for explicit publication",()=>{
  const revision="1".repeat(32);
- const item={item_id:"i",slot_id:"s",peer_item_id:"pi",peer_turma_id:"other",turma:"12.ª A",dia:4,inicio:"10:20",fim:"11:10",versao:"draft",sala_id:null,publish_revision:revision};
+ const item={item_id:"i",slot_id:"s",peer_item_id:"pi",peer_turma_id:"other",turma:"12.ª A",dia:4,inicio:"10:20",fim:"11:10",versao:"draft",sala_id:null,publish_revision:revision,draft_only:true as const};
  const joint=jointAssignmentItems([item]);
  assert.ok(joint);
  const result=quickAssignmentRequest({...scope,matrixId:"math"},unassigned,candidate.profileId,joint);

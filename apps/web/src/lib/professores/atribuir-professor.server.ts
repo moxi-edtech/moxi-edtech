@@ -12,6 +12,7 @@ const JointItem = z.object({
   turma: z.string().max(300), dia: z.number().int(), inicio: z.string().max(20), fim: z.string().max(20),
   versao: z.enum(['draft', 'publicada']), sala_id: z.string().uuid().nullable(),
   publish_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  draft_only: z.literal(true).optional(),
 })
 const Body = z.object({
   // compat: disciplina_id (legado) agora mapeia para curso_matriz_id
@@ -288,10 +289,11 @@ export async function handleAtribuirProfessor(
     }
 
     const rpcRow = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as
-      | { mode?: string; professor_profile_id?: string | null; carga_atual?: number | null; carga_maxima?: number | null }
+      | { mode?: string; professor_profile_id?: string | null; carga_atual?: number | null; carga_maxima?: number | null; horario_estado?: 'guardado_no_rascunho' }
       | null
     const professorProfileId = rpcRow?.professor_profile_id ?? null
-    if (professorProfileId && rpcRow?.mode === 'created') {
+    const guardedDraft = rpcRow?.horario_estado === 'guardado_no_rascunho'
+    if (professorProfileId && rpcRow?.mode === 'created' && !guardedDraft) {
       await dispatchProfessorNotificacao({
         escolaId,
         key: 'TURMA_ATRIBUIDA',
@@ -312,6 +314,7 @@ export async function handleAtribuirProfessor(
     return NextResponse.json({
       ok: true,
       mode: rpcRow?.mode ?? 'updated',
+      horario_estado: guardedDraft ? 'guardado_no_rascunho' : null,
       carga_atual: rpcRow?.carga_atual ?? null,
       carga_maxima: rpcRow?.carga_maxima ?? null,
     }, { headers })

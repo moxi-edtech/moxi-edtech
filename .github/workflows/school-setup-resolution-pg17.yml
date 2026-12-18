@@ -21,6 +21,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_working_version_p0.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_working_assignment_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_working_assignment_assert.sql'
       - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
       - 'supabase/ops/candidates/pedagogical_teacher_sync_scoped_publication_v1.sql'
       - 'supabase/ops/candidates/pedagogical_teacher_replace_saved_draft_v1.sql'
@@ -144,3 +146,10 @@ jobs:
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_working_version_p0.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql
+
+      - name: Joint assignment preserves unrelated working timetable conflicts (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_working_assignment_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_working_assignment_assert.sql
