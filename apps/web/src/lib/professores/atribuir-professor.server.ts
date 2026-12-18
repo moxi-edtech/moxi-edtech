@@ -206,14 +206,21 @@ export async function handleAtribuirProfessor(
     }
 
     const jointArgs = { p_escola_id: escolaId, p_turma_id: turmaId, p_matrix: cursoMatrizId, p_professor: professorId }
-    const readJoint = async () => {
+    const readJoint = async (reportUnavailable = false) => {
       if (existingProfessorId || !pedagogicalEligible || !await probePedagogical()) return null
       const { data, error } = await supabase.rpc('pedagogical_joint_first_assignment_v1', jointArgs)
+      if (error && reportUnavailable) {
+        emitObs('error', 503, { error_code: 'JOINT_PREVIEW_UNAVAILABLE', rpc_code: error.code })
+        throw error
+      }
       const options = z.array(JointItem).min(1).max(30).safeParse(data)
       return !error && options.success ? options.data : null
     }
     if (body.apenas_verificar_conflito) {
-      const joint = await readJoint()
+      let joint
+      try { joint = await readJoint(true) } catch {
+        return NextResponse.json({ ok: false, error: 'Não foi possível consultar a aula conjunta.', requestId }, { status: 503, headers })
+      }
       return NextResponse.json({ ok: false, code: 'TIMETABLE_CONFLICT',
         error: 'Professor ocupado neste horário.', ...(joint ? { aula_conjunta: joint } : {}), requestId },
         { status: 409, headers })
