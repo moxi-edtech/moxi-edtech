@@ -88,6 +88,37 @@ ALTER TABLE internal.shared_lesson_group_slots ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON internal.shared_lesson_groups,internal.shared_lesson_members,internal.shared_lesson_group_slots
  FROM PUBLIC,anon,authenticated,service_role;
 
+-- Two non-anchor rows collide under the historic pair-only predicate.
+-- Recognise them only when they are registered in the same exact occurrence.
+CREATE FUNCTION internal.shared_lesson_confirmed_peer(
+ p_school uuid,p_year uuid,p_subject uuid,p_teacher uuid,p_room uuid,
+ p_anchor uuid,p_other_anchor uuid,p_turma uuid,p_slot uuid,p_other_turma uuid,p_other_slot uuid
+) RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $fn$
+ SELECT p_anchor IS NOT NULL AND p_anchor=p_other_anchor AND p_turma<>p_other_turma AND EXISTS (
+  SELECT 1 FROM internal.shared_lesson_groups g
+  JOIN internal.shared_lesson_members a ON a.group_id=g.id AND a.turma_id=p_turma AND a.left_applied_at IS NULL AND NOT a.is_anchor
+  JOIN internal.shared_lesson_members b ON b.group_id=g.id AND b.turma_id=p_other_turma AND b.left_applied_at IS NULL AND NOT b.is_anchor
+  JOIN internal.shared_lesson_group_slots sa ON sa.group_id=g.id AND sa.turma_id=a.turma_id AND sa.slot_id=p_slot
+  JOIN internal.shared_lesson_group_slots sb ON sb.group_id=g.id AND sb.turma_id=b.turma_id AND sb.slot_id=p_other_slot AND sb.occurrence_no=sa.occurrence_no
+  WHERE g.school_id=p_school AND g.year_id=p_year AND g.subject_id=p_subject
+    AND g.professor_id=p_teacher AND g.room_id=p_room AND g.anchor_turma_id=p_anchor AND g.valid_until IS NULL
+ );
+$fn$;
+REVOKE ALL ON FUNCTION internal.shared_lesson_confirmed_peer(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+DO $publisher$
+DECLARE
+ definition text:=pg_get_functiondef('public.trg_horario_publication_guard()'::regprocedure);
+ before text:='(q.aula_conjunta_turma_id=other.turma_id OR other.aula_conjunta_turma_id=q.turma_id)';
+ after text:='(q.aula_conjunta_turma_id=other.turma_id OR other.aula_conjunta_turma_id=q.turma_id OR internal.shared_lesson_confirmed_peer(q.escola_id,v_year,q.disciplina_id,q.professor_id,q.sala_id,q.aula_conjunta_turma_id,other.aula_conjunta_turma_id,q.turma_id,q.slot_id,other.turma_id,other.slot_id))';
+BEGIN
+ IF md5(definition) IS DISTINCT FROM 'e7bd8fad11c1f4bc2cc90fc151d5f495'
+ OR length(definition)-length(replace(definition,before,''))<>length(before)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_PUBLICATION_PREDECESSOR_DRIFT'; END IF;
+ EXECUTE replace(definition,before,after);
+END $publisher$;
+
 -- Guard: at commit, every active group touching the changed turma must
 -- reconcile exactly with the published boards -- each occurrence present in
 -- each member board with the group subject/teacher/room, anchor link NULL,
@@ -300,7 +331,7 @@ BEGIN
    SELECT 1 FROM public.quadro_horarios q
    JOIN public.horario_versoes v ON (v.id,v.escola_id,v.turma_id)=(q.versao_id,q.escola_id,q.turma_id)
    JOIN public.horario_slots occupied ON (occupied.id,occupied.escola_id)=(q.slot_id,q.escola_id)
-   WHERE q.escola_id=p_school AND v.status IN ('publicada','rascunho')
+   WHERE q.escola_id=p_school AND v.status IN ('publicada','draft')
      AND (q.professor_id=p_teacher OR q.sala_id=p_room)
      AND occupied.dia_semana=v_dest.dia_semana
      AND occupied.inicio<v_dest.fim AND v_dest.inicio<occupied.fim
@@ -368,7 +399,7 @@ BEGIN
        SELECT 1 FROM public.quadro_horarios q
        JOIN public.horario_versoes v ON (v.id,v.escola_id,v.turma_id)=(q.versao_id,q.escola_id,q.turma_id)
        JOIN public.horario_slots occupied ON (occupied.id,occupied.escola_id)=(q.slot_id,q.escola_id)
-       WHERE q.escola_id=p_school AND v.status IN ('publicada','rascunho')
+       WHERE q.escola_id=p_school AND v.status IN ('publicada','draft')
          AND (q.turma_id=p_leaving_turma OR q.professor_id=p_teacher OR q.sala_id=p_room)
          AND occupied.dia_semana=candidate.dia_semana
          AND occupied.inicio<candidate.fim AND candidate.inicio<occupied.fim
@@ -861,10 +892,6 @@ BEGIN
               'professor_id',v_teacher,'sala_id',v_room,'aula_conjunta_turma_id',v_anchor) AS entry
      FROM jsonb_to_recordset(p_slots) x(primary_slot_id uuid,secondary_slot_id uuid)
    ) entries;
-   v_result:=internal.shared_lesson_publish(p_school,p_secondary_turma,p_year,p_secondary_revision,
-     v_items,(v_state->p_secondary_turma::text->>'official_id')::uuid);
-   v_results:=v_results||jsonb_build_object(p_secondary_turma::text,
-     jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
    IF v_group_id IS NULL THEN
      INSERT INTO internal.shared_lesson_groups(school_id,year_id,subject_id,anchor_turma_id,
        professor_id,room_id,valid_from,created_by)
@@ -877,7 +904,7 @@ BEGIN
         (v_state->p_primary_turma::text->>'official_id')::uuid),
        (g.id,p_secondary_turma,p_school,p_year,p_subject,
         (v_state->p_secondary_turma::text->>'matrix_id')::uuid,false,clock_timestamp(),
-        (v_result->>'official_id')::uuid);
+        NULL);
      WITH pairs AS (
        SELECT x.primary_slot_id,x.secondary_slot_id,
               row_number() OVER (ORDER BY sl.dia_semana,sl.inicio,x.primary_slot_id) AS occurrence_no
@@ -896,7 +923,7 @@ BEGIN
        matrix_id,is_anchor,joined_at,joined_version_id) VALUES
        (g.id,p_secondary_turma,p_school,p_year,p_subject,
         (v_state->p_secondary_turma::text->>'matrix_id')::uuid,false,clock_timestamp(),
-        (v_result->>'official_id')::uuid)
+        NULL)
      ON CONFLICT (group_id,turma_id) DO UPDATE SET
        matrix_id=EXCLUDED.matrix_id,is_anchor=false,joined_at=EXCLUDED.joined_at,
        joined_version_id=EXCLUDED.joined_version_id,left_at=NULL,left_applied_at=NULL,
@@ -911,6 +938,14 @@ BEGIN
          ON s.group_id=g.id AND s.turma_id=p_primary_turma AND s.slot_id=x.primary_slot_id;
      v_receipt_turmas:=v_member_turmas||p_secondary_turma;
    END IF;
+   -- The group and slot membership are visible only within this transaction until publish succeeds.
+   v_result:=internal.shared_lesson_publish(p_school,p_secondary_turma,p_year,p_secondary_revision,
+     v_items,(v_state->p_secondary_turma::text->>'official_id')::uuid);
+   v_results:=v_results||jsonb_build_object(p_secondary_turma::text,
+     jsonb_build_object('revision',v_result->>'revision','official_id',v_result->>'official_id'));
+   UPDATE internal.shared_lesson_members SET joined_version_id=(v_result->>'official_id')::uuid
+    WHERE group_id=g.id AND turma_id=p_secondary_turma;
+
 
  ELSIF p_action='separate' THEN
    v_effective:=coalesce(p_effective_from,clock_timestamp());

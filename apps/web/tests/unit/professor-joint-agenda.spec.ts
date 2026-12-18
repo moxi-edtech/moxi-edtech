@@ -52,9 +52,23 @@ describe('Agenda do professor: ocorrência física publicada de aula conjunta', 
     assert.equal(groupTeacherAgendaOccurrences([a, { ...b, professorId: 'outro' }]).length, 2)
   })
 
-  it('não adivinha ligações quando há um terceiro membro, destinos divergentes ou tempos duplicados', () => {
+  it('três turmas com a mesma âncora aparecem numa aula e preservam os três tempos', () => {
+    const anchor = entry('b')
+    const a = entry('a', 'b')
+    const c = entry('c', 'b')
+    const unrelated = entry('d')
+    assert.deepEqual(groupTeacherAgendaOccurrences([c, a, anchor, unrelated]), [
+      { kind: 'joint', members: [a.item, anchor.item, c.item] },
+      { kind: 'individual', members: [unrelated.item] },
+    ])
+    assert.ok(groupTeacherAgendaOccurrences([a, c]).every(row => row.kind === 'individual'))
+  })
+
+  it('não adivinha ligações em cadeias, ciclos ou tempos duplicados', () => {
     for (const entries of [
-      [entry('a', 'b'), entry('b'), entry('c', 'b')],
+      [entry('a', 'b'), entry('b', 'c'), entry('c', 'a')],
+      [entry('a', 'b'), entry('b', 'c'), entry('c')],
+      [entry('a', 'b'), entry('b'), entry('c', 'b'), entry('b')],
       [entry('a', 'b'), entry('b', 'c')],
       [entry('a', 'b'), entry('b'), { ...entry('b'), item: { ...entry('b').item, slot_id: 'tempo-b-duplicado' } }],
     ]) assert.ok(groupTeacherAgendaOccurrences(entries).every(row => row.kind === 'individual'))

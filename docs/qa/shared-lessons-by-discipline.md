@@ -55,8 +55,9 @@ Concorrência: um lock consultivo por escola serializa escritas de aulas partilh
 ## Por verificar na homologação
 
 - Sessões autenticadas reais (Direcção e Director Pedagógico) a juntar a terceira turma, editar e separar com data, incluindo o que cada papel vê no menu.
+- O ensaio incremental reproduz a junção de três turmas e a deduplicação do período. A edição de sala do grupo ainda falha na validação imediata do publicador, porque nem todos os quadros estão na nova versão durante a transacção. Não promover enquanto esse cenário não passar.
 - O comportamento da atribuição canónica ao mudar o professor de um grupo: se sincroniza os quadros publicados ou deixa rascunho, e se o publicador aceita os estados intermédios de publicar vários quadros na mesma transacção (a guarda só julga o fim; validações imediatas do publicador, se existirem, podem recusar a meio e recuar tudo — seguro, mas a edição falharia).
 - pg_cron presente e a disparar, como acima; sem cron, confirmar que a aplicação preguiçosa chega para as escolas.
 - Lotação da sala ao editar para uma sala menor: o escritor valida existência e conflitos de hora, não capacidade face ao total de alunos do grupo.
 - Reentrar num grupo de onde a turma já saiu reactiva a linha de membro; o episódio anterior fica nas versões arquivadas dos quadros, não numa segunda linha.
-- Chamada conjunta com presenças em lote e carga do professor contada uma vez continuam fora desta fatia; presenças ficam nos vínculos de cada turma.
+- A agenda agrupa os membros na mesma aula quando todos apontam para uma única âncora publicada na mesma hora, sem perder as referências por turma. Chamada conjunta com presenças em lote ainda está fora desta fatia.

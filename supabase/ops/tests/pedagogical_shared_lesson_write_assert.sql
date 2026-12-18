@@ -97,6 +97,7 @@ DECLARE
  busy_slot uuid:=current_setting('fixture.busy_slot')::uuid;
  old uuid; snapshot jsonb; original_secondary uuid; plan jsonb; receipt jsonb; readback jsonb;
  group_id uuid; ra text; rb text; rc text; oa uuid; ob uuid; oc uuid;
+ carga_anterior integer;
 BEGIN
  SELECT professor_id INTO old FROM public.turma_disciplinas WHERE escola_id=s AND turma_id=b AND curso_matriz_id=alt_matrix;
  IF old IS NOT NULL THEN PERFORM public.remove_teacher_assignment_atomic(s,b,d,old); SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; END IF;
@@ -143,10 +144,14 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_OFFICIAL_DETACHED' THEN RAISE; END IF; END;
  SET CONSTRAINTS ALL DEFERRED;
  -- Third turma joins the existing group.
+ -- Compare the same three assignments before and after the third slot is shared.
  snapshot:=public.pedagogical_timetable_editor_v1(s,c,y);
  snapshot:=public.upsert_quadro_horarios_versao_atomic(s,c,y,snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
  rc:=snapshot->>'revision';
+ SELECT tempos INTO carga_anterior FROM public.teacher_weekly_load_internal(s,y,p);
  receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,c,ra,rc,d,plan,'join',group_id);
+ IF (SELECT tempos FROM public.teacher_weekly_load_internal(s,y,p)) IS DISTINCT FROM (carga_anterior-1)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_THIRD_SLOT_COUNTED_TWICE'; END IF;
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  ra:=receipt->>'primary_revision'; rc:=receipt->>'secondary_revision'; oc:=(receipt->>'secondary_official_id')::uuid;
  IF jsonb_array_length(receipt->'members')<>3

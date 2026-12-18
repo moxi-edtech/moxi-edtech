@@ -34,7 +34,7 @@ export const sharedLessonWriteSchema = z.discriminatedUnion("acao", [
   z.object({
     ...fields, acao: z.literal("edit"), grupo_id: uuid,
     professor_id: uuid.optional(),
-    // Null removes the room; absent leaves it unchanged.
+    // The current writer preserves the assigned room when this value is absent.
     sala_id: uuid.optional(),
     // primary_slot_id is the current anchor time, secondary_slot_id the new one.
     tempos: z.array(pairTempo).min(1).max(30).optional(),

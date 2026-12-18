@@ -74,23 +74,40 @@ export function groupTeacherAgendaOccurrences<T extends AgendaOccurrenceItem>(
     }
   }
 
+  const processed = new Set<number>()
+  const accepted = new Map<number, number[]>()
+  for (const index of entries.keys()) {
+    if (processed.has(index)) continue
+    const component: number[] = []
+    const todo = [index]
+    while (todo.length) {
+      const member = todo.pop()!
+      if (processed.has(member)) continue
+      processed.add(member)
+      component.push(member)
+      for (const peer of neighbors[member]) if (!processed.has(peer)) todo.push(peer)
+    }
+    if (component.length < 2 || component.some(member => ambiguous.has(member))) continue
+    const belongs = (member: number, peer: number) => entries[member].linkedTurmaId === entries[peer].item.turma_id
+    const valid = component.length === 2
+      ? ((!entries[component[0]].linkedTurmaId || belongs(component[0], component[1]))
+        && (!entries[component[1]].linkedTurmaId || belongs(component[1], component[0])))
+      : component.some(anchor =>
+          !entries[anchor].linkedTurmaId && neighbors[anchor].size === component.length - 1
+          && component.every(member => member === anchor
+            || (neighbors[member].size === 1 && belongs(member, anchor))))
+    // Reject chains/cycles. Only a single explicit anchor can identify an N-member lesson.
+    if (valid) for (const member of component) accepted.set(member, component)
+  }
+
   const emitted = new Set<number>()
   return entries.flatMap<{ kind: 'individual' | 'joint'; members: T[] }>((entry, index) => {
     if (emitted.has(index)) return []
-    const [peerIndex] = neighbors[index]
-    const peer = entries[peerIndex]
-    if (
-      !emitted.has(peerIndex) && !ambiguous.has(index) && !ambiguous.has(peerIndex)
-      && neighbors[index].size === 1 && neighbors[peerIndex]?.size === 1
-      && peer && (!peer.linkedTurmaId || peer.linkedTurmaId === entry.item.turma_id)
-      && (!entry.linkedTurmaId || entry.linkedTurmaId === peer.item.turma_id)
-    ) {
-      emitted.add(peerIndex)
-      const members = entry.item.turma_id < peer.item.turma_id
-        ? [entry.item, peer.item]
-        : [peer.item, entry.item]
-      return [{ kind: 'joint' as const, members }]
-    }
-    return [{ kind: 'individual' as const, members: [entry.item] }]
+    const group = accepted.get(index)
+    if (!group) return [{ kind: 'individual', members: [entry.item] }]
+    for (const member of group) emitted.add(member)
+    const members = group.map(member => entries[member].item)
+      .sort((a, b) => a.turma_id < b.turma_id ? -1 : a.turma_id === b.turma_id ? 0 : 1)
+    return [{ kind: 'joint', members }]
   })
 }

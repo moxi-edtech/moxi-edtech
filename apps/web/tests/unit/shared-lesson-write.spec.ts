@@ -67,7 +67,8 @@ test("edit carries room, new anchor times and every member revision, and must ch
   assert.equal(sharedLessonWriteSchema.safeParse(noChange).success, false);
   assert.equal(sharedLessonWriteSchema.safeParse({ ...edit, revisoes: { [join.turma_origem_id]: join.revisao_origem } }).success, false);
   const teacher = sharedLessonRpcArgs(id(1), sharedLessonWriteSchema.parse(
-    { ...noChange, professor_id: id(15), sala_id: null }));
+    { ...noChange, professor_id: id(15) }));
+  assert.equal(sharedLessonWriteSchema.safeParse({ ...noChange, professor_id: id(15), sala_id: null }).success, false);
   assert.equal(teacher.p_teacher, id(15));
   assert.equal(teacher.p_room, null);
 });
