@@ -2,13 +2,25 @@ name: Identity Core — candidate contracts
 on:
   pull_request:
     paths:
+      - 'supabase/ops/candidates/identity_sod_rollout.sql'
+      - 'supabase/ops/tests/identity_sod_*.sql'
       - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/candidates/identity_polo_scope.sql'
+      - 'supabase/ops/candidates/identity_polo_writer.sql'
+      - 'supabase/ops/candidates/identity_my_areas.sql'
+      - 'supabase/ops/tests/identity_my_areas.sql'
+      - 'supabase/ops/tests/identity_polo*.sql'
       - 'supabase/ops/candidates/identity_assignment_batch.sql'
       - 'supabase/ops/tests/identity_assignment_batch.sql'
+      - 'supabase/ops/candidates/identity_scoped_assignment_batch.sql'
+      - 'supabase/ops/tests/identity_scoped_assignment_batch.sql'
+      - 'supabase/ops/tests/identity_catalog_contract.sql'
       - 'apps/web/src/lib/institutional-access/identity-assignment.ts'
       - 'apps/web/tests/unit/identity-assignment.spec.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/update/**'
       - 'supabase/ops/candidates/identity_admin_read.sql'
+      - 'supabase/ops/candidates/identity_admin_read_indexes.sql'
+      - 'supabase/ops/candidates/identity_polo_scope_indexes.sql'
       - 'supabase/ops/tests/identity_admin_read.sql'
       - 'supabase/ops/tests/identity_admin_profile_concurrency.py'
       - 'apps/web/src/lib/institutional-access/identity-admin*'
@@ -18,6 +30,8 @@ on:
       - 'supabase/ops/tests/*identity_core*'
       - 'apps/web/src/lib/institutional-access/identity-core.ts'
       - 'apps/web/tests/unit/identity-core.spec.ts'
+      - 'apps/web/src/lib/institutional-access/staff-area-context.ts'
+      - 'apps/web/tests/unit/staff-area-context.spec.ts'
       - 'apps/web/tests/unit/identity-lifecycle.spec.ts'
       - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
@@ -79,6 +93,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_installer.sql
           python3 supabase/ops/tests/identity_core_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
           python3 supabase/ops/tests/identity_admin_profile_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_assignment_batch.sql
@@ -86,6 +101,19 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_legacy_role_revocation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_role_controls.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_legacy_role_revocation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope_indexes.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_scope.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_scope.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_polo_writer.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_polo_writer.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_scoped_assignment_batch.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_scoped_assignment_batch.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_catalog_contract.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_my_areas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_my_areas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_sod_rollout.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_rollout.sql
       - run: pnpm install --frozen-lockfile --filter web...
       - name: Transport and portal composition
-        run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts apps/web/tests/unit/identity-assignment.spec.ts
+        run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts apps/web/tests/unit/auth-admin-transport.spec.ts apps/web/tests/unit/identity-assignment.spec.ts apps/web/tests/unit/staff-area-context.spec.ts

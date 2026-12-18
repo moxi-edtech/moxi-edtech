@@ -8,7 +8,7 @@
 
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X, Eye, ChevronLeft, ChevronRight } from "lucide-react";
 import { AuthorityRoleSummary } from "@/components/identity-admin/AuthorityProfileModal";
@@ -264,6 +264,9 @@ function ListaUsuarios({identityAdminEnabled}:{identityAdminEnabled:boolean}) {
     try {
       setSaving(uid);
       setErro(null);
+      if (identityAdminEnabled && !isFormationRole(original.role) && !isFormationRole(original.papel_escola)) {
+        throw new Error("Utilize a gestão institucional para alterar este perfil.");
+      }
       const updates: Partial<Usuario> = {};
       if (editForm.nome !== undefined && editForm.nome !== original.nome) updates.nome = editForm.nome;
       if (editForm.email !== undefined && editForm.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) updates.email = editForm.email.trim().toLowerCase();
@@ -676,7 +679,7 @@ function ListaUsuarios({identityAdminEnabled}:{identityAdminEnabled:boolean}) {
 
               {resetSaved && <p role="status" className="text-sm text-foreground">Senha definida. As sessões anteriores foram invalidadas. Guarde a senha e entregue-a por um canal seguro.</p>}
               <button 
-                onClick={resetSaved ? closeReset : handleResetPassword} 
+                onClick={resetSaved ? closeReset : handleResetPassword}
                 disabled={!resetPassword || resetLoading}
                 className="w-full py-3 rounded-xl bg-amber text-amber-900 text-sm font-bold hover:brightness-95 disabled:opacity-50 transition-all shadow-sm"
               >

@@ -19,6 +19,7 @@ sql=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$scratch" -p 55439 -d postgres)
 PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_core_concurrency.py"
 
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_admin_read.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_admin_read_indexes.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_admin_read.sql"
 PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_admin_profile_concurrency.py"
 
@@ -28,3 +29,19 @@ PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$ro
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_legacy_role_revocation.sql"
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_role_controls.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_legacy_role_revocation.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_polo_fixture.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_polo_scope_indexes.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_polo_scope.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_polo_scope.sql"
+
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_polo_writer.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_polo_writer.sql"
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_scoped_assignment_batch.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_scoped_assignment_batch.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_catalog_contract.sql"
+
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_my_areas.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_my_areas.sql"
+
+"${sql[@]}" -f "$root/supabase/ops/candidates/identity_sod_rollout.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_sod_rollout.sql"

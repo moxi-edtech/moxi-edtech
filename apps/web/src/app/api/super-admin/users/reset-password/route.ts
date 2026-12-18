@@ -12,6 +12,7 @@ import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLim
 const SUPER_ADMIN_USERS_RESET_PASSWORD_MAX_JSON_BYTES = 64 * 1024
 const schema = z.object({
   userId: z.string().uuid(),
+  mode: z.literal("identity_recovery").optional(),
   escolaId: z.string().uuid().nullable().optional(),
   password: z.string().max(72).optional(),
   tempPassword: z.string().max(72).optional(),
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return reply(400, { ok: false, error: 'Dados inválidos.' })
     const { userId, escolaId, mustChange } = parsed.data
     const password = parsed.data.password ?? parsed.data.tempPassword
+    if (parsed.data.mode && (process.env.KLASSE_IDENTITY_ADMIN_READ !== "true" || password !== undefined)) return reply(400, { ok: false, error: "Pedido de recuperação inválido." })
     if (password !== undefined && !strong(password)) return reply(400, { ok: false, error: 'A senha deve ter pelo menos 8 caracteres, maiúscula, minúscula, número e símbolo (máximo 72 bytes).' })
 
     const s = await createRouteClient()
@@ -44,6 +46,13 @@ export async function POST(request: Request) {
     if (actor.error || actor.data?.deleted_at || !['super_admin','global_admin'].includes(actor.data?.role ?? '') ||
       live.error || live.data !== true || rotation.error || rotation.data?.required !== false || rotation.data?.session_stale !== false) {
       return reply(403, { ok: false, error: 'Somente Super Admin com sessão válida.' })
+    }
+    if (parsed.data.mode === "identity_recovery") {
+      const rpc = s as unknown as { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { code?: string } | null }> }
+      const result = await rpc.rpc("klasse_identity_admin_profile_context", { p_user: userId })
+      const profile = result.data as { user_id?: unknown; formation_link?: unknown; email?: unknown; security?: { auth_present?: unknown } } | null
+      if (result.error || profile?.user_id !== userId || profile.formation_link !== false || profile.security?.auth_present !== true || typeof profile.email !== "string")
+        return reply(result.error?.code === "42501" ? 403 : 409, { ok: false, error: "Recuperação indisponível para esta identidade." })
     }
     const { data: target, error: targetError } = await s.from('profiles')
       .select('user_id,email,email_auth,email_real,role,global_role,escola_id,current_escola_id,deleted_at')

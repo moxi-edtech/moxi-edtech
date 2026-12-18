@@ -453,7 +453,9 @@ begin = baseline.index("CREATE FUNCTION public.institutional_staff_provision_ava
 end = baseline.index("NOTIFY pgrst", begin)
 sql(baseline[begin:end])
 subprocess.run(["psql", db, "-X", "-v", "ON_ERROR_STOP=1", "-f", str(candidates / "director_general_staff_authority.sql")], check=True)
-# Install the managed membership denial fence only after the Director-General increment.
+# The lifecycle fence replaces staff lifecycle functions and changes their
+# prosrc hashes, so it must be installed after the Director-General candidate
+# whose baseline preflight pins the original implementations.
 subprocess.run(["psql", db, "-X", "-v", "ON_ERROR_STOP=1", "-f", str(candidates / "identity_staff_lifecycle_fence.sql")], check=True)
 sql(f"insert into klasse_presence_private.institutional_staff_rollout(school_id,enabled) values('{a}',true) on conflict(school_id) do update set enabled=true")
 sql("NOTIFY pgrst,'reload schema';")

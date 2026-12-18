@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Usuário não encontrado.' }, { status: 404 })
     }
 
-    if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
+    if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_geral","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
       return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
     }
 

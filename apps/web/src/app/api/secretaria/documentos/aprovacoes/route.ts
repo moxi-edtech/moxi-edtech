@@ -3,7 +3,6 @@ import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { recordAuditServer } from "@/lib/audit";
 import { K12_DOCUMENTOS_ROLE_GROUP } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
@@ -90,18 +89,12 @@ export async function POST(request: Request) {
       .in("servico_codigo", [...PORTAL_DOCUMENT_CODES])
       .select("id, aluno_id, servico_codigo, servico_nome, status")
       .maybeSingle();
+    if (error?.code === "42501") return NextResponse.json({ ok: false, error: "A decisão exige outro responsável autorizado.", code: "DOCUMENT_DECISION_FORBIDDEN" }, { status: 403 });
     if (error) throw error;
     if (!pedido) return NextResponse.json({ ok: false, error: "Pedido já tratado ou não encontrado", code: "REQUEST_ALREADY_HANDLED" }, { status: 409 });
 
-    await recordAuditServer({
-      escolaId: authz.escolaId,
-      portal: "secretaria",
-      acao: parsed.data.decision === "approve" ? "DOCUMENTO_GRATUITO_APROVADO" : "DOCUMENTO_GRATUITO_REJEITADO",
-      entity: "servico_pedidos",
-      entityId: pedido.id,
-      details: { aluno_id: pedido.aluno_id, servico_codigo: pedido.servico_codigo, motivo: parsed.data.motivo ?? null },
-    });
-
+    // The candidate database transition writes the decision audit atomically.
+    // This route must be promoted together with that database contract.
     return NextResponse.json({ ok: true, item: pedido, message: parsed.data.decision === "approve" ? "Pedido aprovado. O aluno já pode emitir o documento." : "Pedido rejeitado com motivo." });
   } catch (error) {
     console.error("[SECRETARIA_DOCUMENTOS_APROVACOES_POST]", error);

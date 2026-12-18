@@ -2,12 +2,17 @@ name: Manual receipts — installed PostgreSQL 17 contract (no replay)
 on:
   pull_request:
     paths:
+      - 'supabase/ops/candidates/identity_sod_rollout.sql'
+      - 'supabase/ops/tests/identity_sod_*.sql'
       - 'supabase/migrations/*manual_payment_receiving_v2.sql'
       - 'supabase/migrations/*manual_receiving_history_and_proof_scope.sql'
       - 'supabase/ops/tests/manual_receiving_history_*.sql'
       - 'apps/web/src/features/financeiro/receiving-history.ts'
       - 'apps/web/src/app/api/aluno/financeiro/comprovativos/route.ts'
       - 'supabase/ops/tests/manual_receiving_installed_*.sql'
+      - 'supabase/ops/candidates/identity_payment_separation.sql'
+      - 'supabase/ops/tests/identity_payment_separation*.sql'
+      - 'supabase/ops/tests/identity_financial_alternatives*.sql'
       - 'supabase/ops/tests/manual_receiving_hash_concurrency.sh'
       - 'apps/web/src/features/financeiro/actions.ts'
       - '.github/workflows/manual-receiving-incremental.yml'
@@ -70,3 +75,37 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_assert.sql
+
+  identity-separation-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: identity_sod_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGPASSWORD: fixture
+      PGUSER: postgres
+      PGDATABASE: identity_sod_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Segregation of manual proof review on installed contracts
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280109000000_manual_payment_receiving_v2.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_payment_separation_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_financial_alternatives_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_rollout_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_sod_rollout.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_payment_separation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_payment_separation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_financial_alternatives.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_sod_finance_legacy.sql

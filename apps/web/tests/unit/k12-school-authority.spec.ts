@@ -25,10 +25,24 @@ function client(result:unknown,error:unknown=null){
   const c={
     auth:{getUser:async()=>{authCalls++;return {data:{user:{id:U}},error:null};}},
     rpc:async (name:string,args?:Record<string,unknown>)=>{
-      assert.equal(name,"klasse_institutional_membership_context");
-      assert.equal(args?.p_context_only,true);
       calls++;
-      return {data:result,error};
+      if (name === "klasse_institutional_membership_context") {
+        assert.equal(args?.p_context_only,true);
+        return {data:result,error};
+      }
+      if (name === "klasse_institutional_membership_authority") {
+        const row=result as ReturnType<typeof context> | null;
+        const role=row?.membership_role;
+        // Current #665 projection: exact institutional staff roles; students
+        // and teachers do not obtain generic school-administration authority.
+        if (!row || !role || ["aluno","professor"].includes(role)) return {data:null,error};
+        return {data:{user_id:row.user_id,school_id:row.school_id,membership_role:role,
+          portal:role==="diretor_pedagogico"?"operacoes":role==="secretaria"?"secretaria":"admin",
+          capabilities:["dashboard.read", ...(role==="diretor"||role==="diretor_pedagogico"?["academic.summary","curriculum.read","curriculum.manage"]:[])],
+          approved_route_templates:[]},error};
+      }
+      if (name === "klasse_auth_session_live") return {data:false,error:null};
+      throw new Error("Unexpected RPC: "+name);
     },
     from:()=>{throw new Error("legacy fallback invoked");},
   };

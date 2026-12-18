@@ -26,3 +26,23 @@ test('denials, duplicate ids, unexpected response and unavailable RPC fail close
  for(const [code,status] of [['42501',403],['22023',409],['PGRST202',503]] as const)
   await assert.rejects(assignIdentityRoles({rpc:async()=>({data:null,error:{code}})},id(1),command),e=>e instanceof IdentityAssignmentError&&e.status===status);
 });
+
+test('classified batch keeps same role at distinct polos and rejects ambiguous scope',async()=>{
+ const scopedRaw={...raw,mode:'institutional_assign_scoped',grants:[
+  {...grant,geographicScope:'polo',poloId:id(21)},
+  {...grant,operationId:id(4),geographicScope:'polo',poloId:id(22)},
+ ]};
+ const scoped=IdentityAssignmentCommandSchema.parse(scopedRaw);
+ const response={school_id:id(1),user_id:id(2),authoritative:false,grants:scopedRaw.grants.map((g,i)=>({role:g.role,operation_id:g.operationId,assignment_id:id(30+i),geographic_scope:g.geographicScope,polo_id:g.poloId}))};
+ const calls:unknown[]=[];
+ const client={rpc:async(name:string,args:Record<string,unknown>)=>{calls.push({name,args});return {data:response,error:null}}};
+ const result=await assignIdentityRoles(client,id(1),scoped);
+ assert.equal(result.authoritative,false);
+ assert.deepEqual(calls,[{name:'klasse_identity_assign_scoped_batch',args:{p_school:id(1),p_target:id(2),p_reason:raw.reason,p_grants:scopedRaw.grants.map(g=>({role:g.role,operation_id:g.operationId,valid_until:g.validUntil,geographic_scope:g.geographicScope,polo_id:g.poloId}))}}]);
+ for(const grants of [[scopedRaw.grants[0],{...scopedRaw.grants[1],poloId:id(21)}],
+  [{...scopedRaw.grants[0],poloId:null}],[{...scopedRaw.grants[0],geographicScope:'unclassified'}],
+  [{...scopedRaw.grants[0],geographicScope:'organization',poloId:null}],
+  [{...scopedRaw.grants[0],role:'director_general'}]])
+  assert.equal(IdentityAssignmentCommandSchema.safeParse({...scopedRaw,grants}).success,false);
+ await assert.rejects(assignIdentityRoles({rpc:async()=>({data:{...response,grants:[response.grants[0],{...response.grants[1],polo_id:id(21)}]},error:null})},id(1),scoped),e=>e instanceof IdentityAssignmentError&&e.status===503);
+});

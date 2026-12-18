@@ -1,0 +1,108 @@
+\set ON_ERROR_STOP on
+BEGIN;
+INSERT INTO public.escolas VALUES('20000000-0000-0000-0000-000000000001','{}');
+INSERT INTO klasse_identity.domain_transition(school_id,domain,mode,sod_required) VALUES('20000000-0000-0000-0000-000000000001','documents','shadow',true);
+SELECT set_config('fixture.school','20000000-0000-0000-0000-000000000001',true);
+SELECT set_config('fixture.live','yes',true);
+SELECT set_config('fixture.operator','yes',true);
+SELECT set_config('fixture.actor','10000000-0000-0000-0000-000000000001',true);
+SET ROLE authenticated;
+INSERT INTO public.servico_pedidos(id,escola_id,aluno_id,servico_codigo,status,valor_cobrado,contexto,created_by) VALUES
+ ('50000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','DOC_CERTIFICADO_HABILITACOES','blocked',0,'{}','10000000-0000-0000-0000-000000000002'),
+ ('50000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','DOC_DECLARACAO_NOTAS','blocked',0,'{}',NULL),
+ ('50000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','DOC_DECLARACAO_FREQUENCIA','granted',0,'{}',NULL),
+ ('50000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','DOC_DECLARACAO_NOTAS','pending_payment',200,'{}',NULL);
+DO $$ DECLARE d uuid:='50000000-0000-0000-0000-000000000001'; BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id=d;
+  RAISE EXCEPTION 'SELF_APPROVAL_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_SELF_APPROVAL' THEN RAISE; END IF; END;
+ BEGIN
+  UPDATE public.servico_pedidos SET status='canceled',reason_detail='Own decision' WHERE id=d;
+  RAISE EXCEPTION 'SELF_REJECTION_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_SELF_APPROVAL' THEN RAISE; END IF; END;
+ BEGIN
+  UPDATE public.servico_pedidos SET contexto='{"origem":"documentos_emissao_individual"}' WHERE id=d;
+  RAISE EXCEPTION 'ORIGIN_BYPASS_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_IDENTITY_IMMUTABLE' THEN RAISE; END IF; END;
+ BEGIN
+  UPDATE public.servico_pedidos SET approval_maker_ids=ARRAY[]::uuid[] WHERE id=d;
+  RAISE EXCEPTION 'MAKER_TAMPER_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_PROVENANCE_IMMUTABLE' THEN RAISE; END IF; END;
+ BEGIN
+  UPDATE public.servico_pedidos SET status='pending_payment' WHERE id=d;
+  RAISE EXCEPTION 'QUEUE_EXIT_ALLOWED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_DECISION_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN
+  DELETE FROM public.servico_pedidos WHERE id=d;
+  RAISE EXCEPTION 'DELETE_ALLOWED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_DELETE_DENIED' THEN RAISE; END IF; END;
+END $$;
+RESET ROLE;
+SELECT set_config('fixture.actor','',true);
+INSERT INTO public.servico_pedidos(id,escola_id,aluno_id,servico_codigo,status,valor_cobrado,contexto)
+VALUES('50000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001','DOC_DECLARACAO_NOTAS','blocked',0,'{}');
+SELECT set_config('fixture.actor','10000000-0000-0000-0000-000000000002',true);
+SET ROLE authenticated;
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'SUPPLIED_CREATOR_APPROVED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_SELF_APPROVAL' THEN RAISE; END IF; END;
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000005';
+  RAISE EXCEPTION 'UNKNOWN_ORIGIN_APPROVED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_PROVENANCE_UNVERIFIED' THEN RAISE; END IF; END;
+END $$;
+RESET ROLE;
+SELECT set_config('fixture.actor','10000000-0000-0000-0000-000000000003',true);
+SET ROLE authenticated;
+SELECT set_config('fixture.operator','no',true);
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'UNAUTHORIZED_SECOND_ACTOR_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_DECISION_DENIED' THEN RAISE; END IF; END;
+END $$;
+SELECT set_config('fixture.operator','yes',true);
+SELECT set_config('fixture.live','no',true);
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'STALE_SESSION_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_DECISION_DENIED' THEN RAISE; END IF; END;
+END $$;
+SELECT set_config('fixture.live','yes',true);
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='canceled' WHERE id='50000000-0000-0000-0000-000000000002';
+  RAISE EXCEPTION 'REASONLESS_REJECTION_ALLOWED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_REJECTION_REASON_REQUIRED' THEN RAISE; END IF; END;
+END $$;
+SELECT set_config('fixture.fail_audit','yes',true);
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'AUDIT_FAILURE_DID_NOT_ROLL_BACK';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'FIXTURE_AUDIT_FAILURE' THEN RAISE; END IF; END;
+ IF NOT EXISTS(SELECT 1 FROM public.servico_pedidos WHERE id='50000000-0000-0000-0000-000000000001' AND status='blocked') THEN RAISE EXCEPTION 'DECISION_SURVIVED_AUDIT_FAILURE'; END IF;
+END $$;
+SELECT set_config('fixture.fail_audit','no',true);
+UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000001';
+UPDATE public.servico_pedidos SET status='canceled',reason_code='SECRETARIA_DIGITAL_REJECTED',reason_detail='Motivo' WHERE id='50000000-0000-0000-0000-000000000002';
+DO $$ BEGIN
+ BEGIN
+  UPDATE public.servico_pedidos SET status='blocked' WHERE id='50000000-0000-0000-0000-000000000001';
+  RAISE EXCEPTION 'REOPEN_ALLOWED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%SOD_DOCUMENT_REOPEN_REQUIRES_NEW_REQUEST' THEN RAISE; END IF; END;
+END $$;
+-- Paid and already-free flows are not forced through the manual queue.
+UPDATE public.servico_pedidos SET status='granted' WHERE id='50000000-0000-0000-0000-000000000004';
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM public.test_document_decisions WHERE actor_id='10000000-0000-0000-0000-000000000003')<>2 OR (SELECT count(*) FROM public.test_document_decisions)<>2 THEN RAISE EXCEPTION 'AUDIT_COUNT_OR_ACTOR_WRONG'; END IF;
+ IF (SELECT count(*) FROM public.servico_pedidos WHERE status='granted')<>3 THEN RAISE EXCEPTION 'APPROVAL_OR_OUT_OF_SCOPE_FAILED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.servico_pedidos WHERE status='canceled' AND reason_detail='Motivo') THEN RAISE EXCEPTION 'REJECTION_FAILED'; END IF;
+END $$;
+ROLLBACK;
+SELECT 'PASS manual free-document separation: self decision, tampering, live checker, paid/free boundary' AS result;

@@ -12,6 +12,7 @@ on:
       - 'supabase/ops/candidates/identity_legacy_revocation.sql'
       - 'supabase/ops/candidates/identity_legacy_role_revocation.sql'
       - 'supabase/ops/candidates/identity_admin_read.sql'
+      - 'supabase/ops/candidates/identity_admin_read_indexes.sql'
       - 'supabase/ops/candidates/identity_role_controls.sql'
       - 'apps/web/src/lib/institutional-access/identity-lifecycle.ts'
       - 'apps/web/src/app/api/escolas/**/usuarios/toggle/**'
@@ -115,6 +116,7 @@ jobs:
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_role_revocation.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read_indexes.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_role_controls.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
       - name: Verify real GoTrue login and signed JWT PostgREST access

@@ -1,0 +1,677 @@
+# KLASSE ID — dependency inventory (discovery, not certification)
+
+Immutable source: `d78a3b4d28a89a77059b0f0e230636b175364ac9`. Generated from tracked code only. A hit is a review candidate, not proof of a vulnerability. Historical migrations identify potential definitions; actual hosted catalogue and effective grants/policies determine what is live. Dynamic aliases, indirectly invoked functions and other patterns can be missed. Do not replay historical migrations.
+
+## Web — role/membership and permission consumers
+302 files / 733 matched lines.
+
+- `apps/web/src/app/(auth)/redirect/page.tsx` — 8, 99, 122, 180, 196
+- `apps/web/src/app/(formacao-backoffice)/BackofficeShell.tsx` — 8, 35
+- `apps/web/src/app/(formacao-backoffice)/layout.tsx` — 4, 35
+- `apps/web/src/app/(guards)/RequireSuperAdmin.tsx` — 36
+- `apps/web/src/app/api/academico/exames/melhoria/route.ts` — 3, 24
+- `apps/web/src/app/api/academico/exames/resultados/route.ts` — 3, 27
+- `apps/web/src/app/api/academico/exames/sessoes/route.ts` — 3, 35, 53
+- `apps/web/src/app/api/academico/raa/dependencias/route.ts` — 3, 34
+- `apps/web/src/app/api/academico/raa/elegibilidade/route.ts` — 3, 23
+- `apps/web/src/app/api/academico/raa/indisciplina/route.ts` — 3, 30
+- `apps/web/src/app/api/academico/raa/progressao/route.ts` — 3, 26
+- `apps/web/src/app/api/academico/raa/reapreciacao/route.ts` — 3, 30
+- `apps/web/src/app/api/academico/raa/riscos/route.ts` — 3, 36
+- `apps/web/src/app/api/admin/ai/access/route.ts` — 64
+- `apps/web/src/app/api/admin/ai/feedback/route.ts` — 39
+- `apps/web/src/app/api/audit/route.ts` — 24, 26
+- `apps/web/src/app/api/debug/session/route.ts` — 64
+- `apps/web/src/app/api/escola/[id]/admin/academico/consistencia-professores/route.ts` — 34
+- `apps/web/src/app/api/escola/[id]/admin/activity-feed/[eventId]/receipt/route.ts` — 4, 38
+- `apps/web/src/app/api/escola/[id]/admin/activity-feed/route.ts` — 4, 72
+- `apps/web/src/app/api/escola/[id]/admin/audit/recent/route.ts` — 23
+- `apps/web/src/app/api/escola/[id]/admin/calendario/ajustes/route.ts` — 5, 6, 33, 34, 38
+- `apps/web/src/app/api/escola/[id]/admin/calendario/aplicar-template/route.ts` — 4, 25
+- `apps/web/src/app/api/escola/[id]/admin/calendario/copiar-eventos/route.ts` — 4, 25
+- `apps/web/src/app/api/escola/[id]/admin/calendario/eventos/route.ts` — 5, 6, 29, 30, 34
+- `apps/web/src/app/api/escola/[id]/admin/communications/route.ts` — 4, 27
+- `apps/web/src/app/api/escola/[id]/admin/comunicacao/sms/route.ts` — 30
+- `apps/web/src/app/api/escola/[id]/admin/configuracoes/comunicacao/qr/route.ts` — 77
+- `apps/web/src/app/api/escola/[id]/admin/configuracoes/comunicacao/route.ts` — 43
+- `apps/web/src/app/api/escola/[id]/admin/configuracoes/financeiro/route.ts` — 68, 157
+- `apps/web/src/app/api/escola/[id]/admin/configuracoes/identidade/route.ts` — 60
+- `apps/web/src/app/api/escola/[id]/admin/configuracoes/website/route.ts` — 28
+- `apps/web/src/app/api/escola/[id]/admin/curriculo/apply-preset/route.ts` — 57
+- `apps/web/src/app/api/escola/[id]/admin/curriculo/install-preset/route.ts` — 2, 98, 145, 146
+- `apps/web/src/app/api/escola/[id]/admin/curriculo/publish/route.ts` — 8, 103, 370
+- `apps/web/src/app/api/escola/[id]/admin/curriculo/status/route.ts` — 2, 30, 32, 36
+- `apps/web/src/app/api/escola/[id]/admin/financeiro/agregados-familiares/route.ts` — 24
+- `apps/web/src/app/api/escola/[id]/admin/frequencias/fechar-periodo/route.ts` — 52, 189
+- `apps/web/src/app/api/escola/[id]/admin/periodos-letivos/route.ts` — 27
+- `apps/web/src/app/api/escola/[id]/admin/periodos-letivos/upsert-bulk/route.ts` — 40
+- `apps/web/src/app/api/escola/[id]/admin/periodos-por-turma/route.ts` — 41
+- `apps/web/src/app/api/escola/[id]/admin/servicos/route.ts` — 4, 74
+- `apps/web/src/app/api/escola/[id]/admin/setup/impact/route.ts` — 24
+- `apps/web/src/app/api/escola/[id]/admin/setup/preview/route.ts` — 35
+- `apps/web/src/app/api/escola/[id]/admin/turmas/[turmaId]/fecho/route.ts` — 35, 47, 115
+- `apps/web/src/app/api/escola/[id]/admin/turmas/generate/route.ts` — 54
+- `apps/web/src/app/api/escola/[id]/billing/bank-details/route.ts` — 26
+- `apps/web/src/app/api/escola/[id]/operacoes/activity-feed/route.ts` — 4, 74
+- `apps/web/src/app/api/escolas/[id]/academico/offers/backfill/route.ts` — 3, 37
+- `apps/web/src/app/api/escolas/[id]/academico/wipe/route.ts` — 4, 89, 101
+- `apps/web/src/app/api/escolas/[id]/admin/alunos/[alunoId]/archive/route.ts` — 29
+- `apps/web/src/app/api/escolas/[id]/admin/alunos/[alunoId]/restore/route.ts` — 25
+- `apps/web/src/app/api/escolas/[id]/admin/alunos/[alunoId]/route.ts` — 27, 79
+- `apps/web/src/app/api/escolas/[id]/admin/alunos/exportar/route.ts` — 3, 36
+- `apps/web/src/app/api/escolas/[id]/admin/avisos/route.ts` — 32
+- `apps/web/src/app/api/escolas/[id]/admin/dashboard/route.ts` — 52
+- `apps/web/src/app/api/escolas/[id]/admin/eventos/[eventId]/route.ts` — 17
+- `apps/web/src/app/api/escolas/[id]/admin/eventos/route.ts` — 35, 87
+- `apps/web/src/app/api/escolas/[id]/admin/maintenance/partitions/route.ts` — 3, 23, 26, 55, 58
+- `apps/web/src/app/api/escolas/[id]/admin/maintenance/refresh/route.ts` — 3, 23, 26
+- `apps/web/src/app/api/escolas/[id]/admin/seed/route.ts` — 3, 19, 22
+- `apps/web/src/app/api/escolas/[id]/admin/turmas/route.ts` — 4, 24
+- `apps/web/src/app/api/escolas/[id]/alunos/invite/route.ts` — 6, 20, 21
+- `apps/web/src/app/api/escolas/[id]/alunos/novo/route.ts` — 6, 64
+- `apps/web/src/app/api/escolas/[id]/classes/route.ts` — 2, 357
+- `apps/web/src/app/api/escolas/[id]/command-center/classes/[classeId]/route.ts` — 6, 103
+- `apps/web/src/app/api/escolas/[id]/command-center/cursos/[cursoId]/route.ts` — 6, 45
+- `apps/web/src/app/api/escolas/[id]/command-center/cursos/[cursoId]/turmas/route.ts` — 7, 46
+- `apps/web/src/app/api/escolas/[id]/command-center/disciplinas/[disciplinaId]/route.ts` — 6, 95
+- `apps/web/src/app/api/escolas/[id]/command-center/disciplinas/route.ts` — 6, 46
+- `apps/web/src/app/api/escolas/[id]/command-center/funcionarios/[vinculoId]/route.ts` — 4, 44
+- `apps/web/src/app/api/escolas/[id]/command-center/professores/[professorId]/route.ts` — 6, 73
+- `apps/web/src/app/api/escolas/[id]/command-center/roster/export/route.ts` — 5, 61
+- `apps/web/src/app/api/escolas/[id]/command-center/roster/route.ts` — 5, 71
+- `apps/web/src/app/api/escolas/[id]/command-center/student-capabilities/route.ts` — 4, 32, 47
+- `apps/web/src/app/api/escolas/[id]/command-center/turmas/[turmaId]/horario/route.ts` — 5, 71
+- `apps/web/src/app/api/escolas/[id]/command-center/turmas/[turmaId]/route.ts` — 6, 70
+- `apps/web/src/app/api/escolas/[id]/configuracoes/status/route.ts` — 4, 31
+- `apps/web/src/app/api/escolas/[id]/financeiro/pagamentos/novo/route.ts` — 5, 51
+- `apps/web/src/app/api/escolas/[id]/financeiro/vendas/avulsa/route.ts` — 4, 72
+- `apps/web/src/app/api/escolas/[id]/funcionarios/route.ts` — 4, 5, 41, 45
+- `apps/web/src/app/api/escolas/[id]/horarios/overview/route.ts` — 1, 68, 69
+- `apps/web/src/app/api/escolas/[id]/horarios/quadro/route.ts` — 1, 44, 46, 49
+- `apps/web/src/app/api/escolas/[id]/matriculas/novo/route.ts` — 5, 52
+- `apps/web/src/app/api/escolas/[id]/onboarding/core/finalize/route.ts` — 10, 92, 801
+- `apps/web/src/app/api/escolas/[id]/onboarding/curriculum/apply-matrix/route.ts` — 5, 79
+- `apps/web/src/app/api/escolas/[id]/onboarding/curriculum/apply/route.ts` — 9, 33
+- `apps/web/src/app/api/escolas/[id]/onboarding/preferences/route.ts` — 5, 55, 186
+- `apps/web/src/app/api/escolas/[id]/professores/[profileId]/access-status/route.ts` — 5, 6, 27, 30, 34
+- `apps/web/src/app/api/escolas/[id]/professores/[profileId]/pendencias/route.ts` — 4, 38
+- `apps/web/src/app/api/escolas/[id]/professores/[profileId]/reset-password/route.ts` — 7, 51, 55, 65, 77, 84, 85
+- `apps/web/src/app/api/escolas/[id]/professores/create/route.ts` — 6, 15, 124, 129, 130, 132, 137, 242, 243
+- `apps/web/src/app/api/escolas/[id]/secoes/[secaoId]/delete/route.ts` — 3, 16, 18
+- `apps/web/src/app/api/escolas/[id]/semestres/[semestreId]/route.ts` — 4, 38, 40
+- `apps/web/src/app/api/escolas/[id]/semestres/reset/route.ts` — 4, 99
+- `apps/web/src/app/api/escolas/[id]/semestres/route.ts` — 4, 46, 48, 152
+- `apps/web/src/app/api/escolas/[id]/settings/use-mv/route.ts` — 3, 19, 22
+- `apps/web/src/app/api/escolas/[id]/turmas/preparacao/route.ts` — 5, 21, 26
+- `apps/web/src/app/api/escolas/[id]/usuarios/list/route.ts` — 3, 5, 21, 25
+- `apps/web/src/app/api/escolas/[id]/usuarios/require-password-change/route.ts` — 5, 22
+- `apps/web/src/app/api/escolas/[id]/usuarios/resend/route.ts` — 7, 9, 40, 46, 47, 60, 72
+- `apps/web/src/app/api/escolas/[id]/usuarios/toggle/route.ts` — 5, 10, 58, 68
+- `apps/web/src/app/api/escolas/[id]/usuarios/update/route.ts` — 6, 10, 59, 69
+- `apps/web/src/app/api/escolas/create/route.ts` — 19
+- `apps/web/src/app/api/financeiro/candidaturas/rejeitar/route.ts` — 5, 41
+- `apps/web/src/app/api/financeiro/conciliacao/confirmar/route.ts` — 5, 30
+- `apps/web/src/app/api/financeiro/conciliacao/settle/route.ts` — 5, 49
+- `apps/web/src/app/api/financeiro/conciliacao/upload/route.ts` — 5, 31
+- `apps/web/src/app/api/financeiro/fecho/aprovar/route.ts` — 45
+- `apps/web/src/app/api/financeiro/fecho/declarar/route.ts` — 54, 91
+- `apps/web/src/app/api/financeiro/mensalidades/gerar/route.ts` — 8, 38, 93
+- `apps/web/src/app/api/financeiro/mensalidades/route.ts` — 4, 130
+- `apps/web/src/app/api/financeiro/orcamento/matricula/route.ts` — 5, 139
+- `apps/web/src/app/api/financeiro/pagamentos/[id]/reverter/route.ts` — 5, 59
+- `apps/web/src/app/api/financeiro/pagamentos/confirmar/route.ts` — 4, 43
+- `apps/web/src/app/api/financeiro/pagamentos/registrar/route.ts` — 5, 158
+- `apps/web/src/app/api/financeiro/recebimentos/comprovativo/route.ts` — 3, 20
+- `apps/web/src/app/api/financeiro/tabelas-mensalidade/apply/route.ts` — 4, 30
+- `apps/web/src/app/api/financeiro/tabelas/route.ts` — 6, 81, 99, 116, 201, 310, 344
+- `apps/web/src/app/api/fiscal/financeiro/reprocess/route.ts` — 3, 134, 221
+- `apps/web/src/app/api/fiscal/setup/bindings/route.ts` — 5, 98
+- `apps/web/src/app/api/fiscal/setup/chaves/resolve/route.ts` — 7, 125
+- `apps/web/src/app/api/fiscal/setup/empresa/route.ts` — 5, 95
+- `apps/web/src/app/api/integrations/chatgpt/[tool]/route.ts` — 7, 47
+- `apps/web/src/app/api/jobs/auth-admin/route.ts` — 271, 272, 471, 472, 519
+- `apps/web/src/app/api/jobs/escolas/[id]/seed/academico/route.ts` — 158, 174, 248, 264
+- `apps/web/src/app/api/jobs/outbox/route.ts` — 753, 793
+- `apps/web/src/app/api/matriculas/desistencia/route.ts` — 5, 77, 124
+- `apps/web/src/app/api/matriculas/massa/por-turma/route.ts` — 5, 34
+- `apps/web/src/app/api/matriculas/massa/route.ts` — 7, 53
+- `apps/web/src/app/api/migracao/import-school-context.ts` — 4, 26
+- `apps/web/src/app/api/portal-actions/academic/route.ts` — 32, 33, 34
+- `apps/web/src/app/api/portal-actions/queue/route.ts` — 39, 40, 41, 42
+- `apps/web/src/app/api/professor/pedagogia/ai-requests/route.ts` — 3, 24, 35
+- `apps/web/src/app/api/professor/pedagogia/diario/route.ts` — 5, 20
+- `apps/web/src/app/api/professor/pedagogia/interventions/route.ts` — 4, 19, 30, 45
+- `apps/web/src/app/api/secretaria/admissoes/[id]/promover/route.ts` — 4, 60
+- `apps/web/src/app/api/secretaria/admissoes/approve/route.ts` — 5, 67
+- `apps/web/src/app/api/secretaria/admissoes/archive/route.ts` — 4, 34
+- `apps/web/src/app/api/secretaria/admissoes/config/route.ts` — 6, 102, 193
+- `apps/web/src/app/api/secretaria/admissoes/convert/route.ts` — 8, 259
+- `apps/web/src/app/api/secretaria/admissoes/documentos/remove/route.ts` — 4, 55
+- `apps/web/src/app/api/secretaria/admissoes/draft/route.ts` — 5, 163, 173
+- `apps/web/src/app/api/secretaria/admissoes/lead/route.ts` — 6, 35
+- `apps/web/src/app/api/secretaria/admissoes/matriculas/[matriculaId]/workspace-context/route.ts` — 3, 23, 28
+- `apps/web/src/app/api/secretaria/admissoes/matriculas/route.ts` — 5, 67
+- `apps/web/src/app/api/secretaria/admissoes/pendencias/route.ts` — 4, 52
+- `apps/web/src/app/api/secretaria/admissoes/promover-lote/route.ts` — 4, 43
+- `apps/web/src/app/api/secretaria/admissoes/radar/route.ts` — 7, 83
+- `apps/web/src/app/api/secretaria/admissoes/rascunhos/route.ts` — 4, 27, 65
+- `apps/web/src/app/api/secretaria/admissoes/reabrir/route.ts` — 4, 37
+- `apps/web/src/app/api/secretaria/admissoes/reject/route.ts` — 4, 54
+- `apps/web/src/app/api/secretaria/admissoes/revisar-documentos/route.ts` — 4, 44
+- `apps/web/src/app/api/secretaria/admissoes/save_for_later/route.ts` — 8, 46
+- `apps/web/src/app/api/secretaria/admissoes/vagas/route.ts` — 8, 33
+- `apps/web/src/app/api/secretaria/alunos/[id]/bolsa/route.ts` — 4, 36
+- `apps/web/src/app/api/secretaria/alunos/[id]/delete/route.ts` — 3, 69
+- `apps/web/src/app/api/secretaria/alunos/[id]/dossier/route.ts` — 5, 6, 68, 69, 105
+- `apps/web/src/app/api/secretaria/alunos/[id]/hard-delete/route.ts` — 2, 39
+- `apps/web/src/app/api/secretaria/alunos/[id]/historico-disciplinas/route.ts` — 5, 39
+- `apps/web/src/app/api/secretaria/alunos/[id]/lifecycle/route.ts` — 3, 26
+- `apps/web/src/app/api/secretaria/alunos/[id]/matricula-corrente/route.ts` — 4, 69, 90
+- `apps/web/src/app/api/secretaria/alunos/[id]/recibos/route.ts` — 4, 58
+- `apps/web/src/app/api/secretaria/alunos/[id]/restore/route.ts` — 3, 34
+- `apps/web/src/app/api/secretaria/alunos/[id]/route.ts` — 5, 84, 266
+- `apps/web/src/app/api/secretaria/alunos/[id]/sugestoes-matricula/route.ts` — 2, 25
+- `apps/web/src/app/api/secretaria/alunos/[id]/timeline-360/route.ts` — 5, 35
+- `apps/web/src/app/api/secretaria/alunos/exportar/route.ts` — 2, 37
+- `apps/web/src/app/api/secretaria/alunos/gerir-acesso/route.ts` — 7, 31
+- `apps/web/src/app/api/secretaria/alunos/novo/route.ts` — 3, 63
+- `apps/web/src/app/api/secretaria/atendimentos/[id]/finalizar/route.ts` — 5, 46
+- `apps/web/src/app/api/secretaria/atendimentos/route.ts` — 5, 29, 73
+- `apps/web/src/app/api/secretaria/aulas/[aulaId]/relatorio/pdf/route.ts` — 4, 18
+- `apps/web/src/app/api/secretaria/aulas/[aulaId]/relatorio/route.ts` — 4, 17
+- `apps/web/src/app/api/secretaria/balcao/alunos/search/route.ts` — 4, 27
+- `apps/web/src/app/api/secretaria/balcao/audit/route.ts` — 3, 25
+- `apps/web/src/app/api/secretaria/balcao/pagamentos/route.ts` — 6, 110
+- `apps/web/src/app/api/secretaria/balcao/pauta-turma-origem/route.ts` — 3, 23
+- `apps/web/src/app/api/secretaria/balcao/produtividade/route.ts` — 4, 28
+- `apps/web/src/app/api/secretaria/balcao/raa/exam-context/route.ts` — 3, 24, 28
+- `apps/web/src/app/api/secretaria/balcao/raa/operacoes/route.ts` — 26
+- `apps/web/src/app/api/secretaria/balcao/rematriculas/reconcile/route.ts` — 4, 44
+- `apps/web/src/app/api/secretaria/balcao/rematriculas/reconciliation-queue/route.ts` — 2, 28
+- `apps/web/src/app/api/secretaria/balcao/rematriculas/route.ts` — 4, 161
+- `apps/web/src/app/api/secretaria/balcao/rematriculas/status/route.ts` — 5, 76
+- `apps/web/src/app/api/secretaria/balcao/resumo-caixa/route.ts` — 4, 27
+- `apps/web/src/app/api/secretaria/balcao/situacao-academica/route.ts` — 2, 36, 99
+- `apps/web/src/app/api/secretaria/balcao/snooze-aviso/route.ts` — 2, 19
+- `apps/web/src/app/api/secretaria/cursos-com-classes/route.ts` — 2, 18
+- `apps/web/src/app/api/secretaria/cursos/route.ts` — 2, 19
+- `apps/web/src/app/api/secretaria/dashboard/recentes/route.ts` — 3, 61
+- `apps/web/src/app/api/secretaria/dashboard/route.ts` — 4, 48
+- `apps/web/src/app/api/secretaria/dashboard/summary/route.ts` — 5, 94
+- `apps/web/src/app/api/secretaria/documentos/aprovacoes/route.ts` — 3, 37
+- `apps/web/src/app/api/secretaria/documentos/boletim/batch/route.ts` — 5, 76
+- `apps/web/src/app/api/secretaria/documentos/certificado/batch/route.ts` — 5, 66
+- `apps/web/src/app/api/secretaria/documentos/comprovante-matricula/route.ts` — 3, 47
+- `apps/web/src/app/api/secretaria/documentos/emitidos/route.ts` — 2, 19
+- `apps/web/src/app/api/secretaria/documentos/emitir/route.ts` — 6, 109
+- `apps/web/src/app/api/secretaria/faltas/justificacoes/route.ts` — 4, 29
+- `apps/web/src/app/api/secretaria/historico/snapshot/route.ts` — 6, 83
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/check-transfer/route.ts` — 4, 70
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/declaracao/route.ts` — 4, 47
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/finalizar/route.ts` — 4, 63, 81
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/rectify-class/route.ts` — 5, 25
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/status/route.ts` — 5, 52
+- `apps/web/src/app/api/secretaria/matriculas/[matriculaId]/transfer/route.ts` — 5, 82
+- `apps/web/src/app/api/secretaria/matriculas/preview-numero/route.ts` — 3, 25
+- `apps/web/src/app/api/secretaria/matriculas/transitar/route.ts` — 4, 63
+- `apps/web/src/app/api/secretaria/notas/reabertura/administrativa/route.ts` — 21, 39, 48
+- `apps/web/src/app/api/secretaria/notas/reabertura/route.ts` — 6, 25, 84
+- `apps/web/src/app/api/secretaria/operacoes-academicas/arquivo/financeiro/route.ts` — 5, 37
+- `apps/web/src/app/api/secretaria/operacoes-academicas/calendario/decreto-health/route.ts` — 3, 26
+- `apps/web/src/app/api/secretaria/operacoes-academicas/pos-virada/pagamentos/route.ts` — 2, 24
+- `apps/web/src/app/api/secretaria/operacoes-academicas/pos-virada/route.ts` — 3, 20
+- `apps/web/src/app/api/secretaria/operacoes-academicas/reclassificacao-finalistas/route.ts` — 3, 24
+- `apps/web/src/app/api/secretaria/operacoes-academicas/reconciliacao-historica/route.ts` — 3, 20, 94, 509
+- `apps/web/src/app/api/secretaria/pagamentos/processar/route.ts` — 7, 254
+- `apps/web/src/app/api/secretaria/ponto-professores/ajustes/route.ts` — 5, 22
+- `apps/web/src/app/api/secretaria/ponto-professores/fechamento/route.ts` — 5, 18
+- `apps/web/src/app/api/secretaria/ponto-professores/route.ts` — 4, 53
+- `apps/web/src/app/api/secretaria/professores/route.ts` — 1, 6, 41, 42, 53
+- `apps/web/src/app/api/secretaria/recebimentos/rematricula-context/route.ts` — 2, 35
+- `apps/web/src/app/api/secretaria/recibos/consultar/route.ts` — 4, 74
+- `apps/web/src/app/api/secretaria/recibos/recuperar/route.ts` — 4, 32
+- `apps/web/src/app/api/secretaria/rematricula/elegibilidade/route.ts` — 3, 23
+- `apps/web/src/app/api/secretaria/rematricula/janelas/route.ts` — 6, 115
+- `apps/web/src/app/api/secretaria/school-sessions/route.ts` — 6, 43, 44
+- `apps/web/src/app/api/secretaria/turmas/[id]/janela-cobranca/route.ts` — 3, 59
+- `apps/web/src/app/api/secretaria/turmas/[id]/transferir/route.ts` — 5, 85
+- `apps/web/src/app/api/super-admin/billing/assinaturas/[id]/route.ts` — 154, 160
+- `apps/web/src/app/api/super-admin/escolas/repair-admins/route.ts` — 152
+- `apps/web/src/app/api/super-admin/parceiros/[id]/members/route.ts` — 37, 40
+- `apps/web/src/app/api/super-admin/parceiros/route.ts` — 36, 39
+- `apps/web/src/app/api/super-admin/users/create/route.ts` — 34, 64, 73, 77, 142
+- `apps/web/src/app/api/super-admin/users/delete/route.ts` — 45
+- `apps/web/src/app/api/super-admin/users/list/route.ts` — 204, 205
+- `apps/web/src/app/api/super-admin/users/reset-password/route.ts` — 64
+- `apps/web/src/app/escola/[id]/(portal)/admin/alunos/page.tsx` — 5, 23
+- `apps/web/src/app/escola/[id]/(portal)/admin/comunicacao/enviar/page.tsx` — 16
+- `apps/web/src/app/escola/[id]/(portal)/admin/comunicacao/page.tsx` — 19
+- `apps/web/src/app/escola/[id]/(portal)/admin/comunicacao/sms/layout.tsx` — 13
+- `apps/web/src/app/escola/[id]/(portal)/admin/page.tsx` — 2, 36
+- `apps/web/src/app/escola/[id]/(portal)/admin/relatorios/mapa-aproveitamento/page.tsx` — 6, 14
+- `apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/page.tsx` — 2, 11
+- `apps/web/src/app/escola/[id]/(portal)/operacoes/funcionarios/page.tsx` — 3, 13
+- `apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/alunos/page.tsx` — 31
+- `apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/page.tsx` — 2, 80
+- `apps/web/src/app/escola/[id]/direccao/page.tsx` — 49, 62, 63, 80, 118, 121, 126, 231
+- `apps/web/src/app/escola/[id]/page.tsx` — 4, 50, 65
+- `apps/web/src/app/secretaria/(portal-secretaria)/operacoes-academicas/page.tsx` — 12, 36, 39
+- `apps/web/src/app/secretaria/documentos/_print/getDocumento.ts` — 2, 98, 107
+- `apps/web/src/app/super-admin/page.tsx` — 36
+- `apps/web/src/components/academico/ActivityPautaPreview.tsx` — 43
+- `apps/web/src/components/academico/GradeOverview.tsx` — 83
+- `apps/web/src/components/academico/OfficialTrimesterPauta.tsx` — 24
+- `apps/web/src/components/aluno/AlunoPerfilPage.tsx` — 25, 47
+- `apps/web/src/components/layout/escola-admin/EscolaAdminDashboardData.tsx` — 8, 153
+- `apps/web/src/components/layout/escola-admin/useOperationalActivityFeed.ts` — 73
+- `apps/web/src/components/layout/klasse/AppShell.tsx` — 399
+- `apps/web/src/features/financeiro/actions.ts` — 4, 62
+- `apps/web/src/features/financeiro/receiving-history.ts` — 3, 14
+- `apps/web/src/inngest/functions/fechamento-academico-run.ts` — 71
+- `apps/web/src/lib/academico/archive-read-authorization.ts` — 1, 4, 16, 17, 21
+- `apps/web/src/lib/academico/authorize-balcao-academic-write.ts` — 5, 29
+- `apps/web/src/lib/aluno/academic-results.server.ts` — 3, 13, 15, 16
+- `apps/web/src/lib/aluno/load-dossier-data.ts` — 10, 78, 79, 121
+- `apps/web/src/lib/api/assertEscolaAccessAndPermissions.ts` — 2, 3, 63, 72
+- `apps/web/src/lib/api/requireApiTenantGuard.ts` — 5, 98
+- `apps/web/src/lib/assistant/knowledge-base-data.json` — 237
+- `apps/web/src/lib/auth.ts` — 47
+- `apps/web/src/lib/auth/formacaoAccess.ts` — 38
+- `apps/web/src/lib/auth/k12-school-authority.ts` — 3, 19, 36, 37, 39
+- `apps/web/src/lib/auth/requireSchoolActive.ts` — 27, 60, 64, 65, 67, 69, 72, 73
+- `apps/web/src/lib/auth/resolve-school-staff-access.ts` — 3, 9, 19, 28
+- `apps/web/src/lib/auth/school-staff-provision.server.ts` — 11, 14, 38, 88, 108, 177
+- `apps/web/src/lib/authz.ts` — 4, 6, 40, 42, 51, 74, 114, 126, 140
+- `apps/web/src/lib/authz/historicoTransitado.ts` — 6
+- `apps/web/src/lib/command-center/school-wide-scope.ts` — 29
+- `apps/web/src/lib/escola/disciplinas.ts` — 1, 2, 15, 17, 20, 29, 32, 34, 39, 41, 64, 66, 67
+- `apps/web/src/lib/escolas/create-school.ts` — 136, 260, 274, 293, 294
+- `apps/web/src/lib/institutional-access/archive-release.server.ts` — 6
+- `apps/web/src/lib/institutional-access/authority-contract.ts` — 5, 14, 15, 20, 22, 39, 60, 61
+- `apps/web/src/lib/institutional-access/authority.server.ts` — 21, 55, 56, 93, 94
+- `apps/web/src/lib/institutional-access/calendar-settings-release.server.ts` — 11
+- `apps/web/src/lib/institutional-access/class-definition-release.server.ts` — 6
+- `apps/web/src/lib/institutional-access/course-install-release.server.ts` — 10
+- `apps/web/src/lib/institutional-access/director-routes.ts` — 3, 102, 110, 111, 125, 129
+- `apps/web/src/lib/institutional-access/structure-catalogue.server.ts` — 6, 11, 12, 16
+- `apps/web/src/lib/institutional-access/teacher-registration-release.server.ts` — 18
+- `apps/web/src/lib/matriculas/desistencia-permissions.ts` — 3
+- `apps/web/src/lib/operacoes-academicas/academic-year-rollover-gate.ts` — 2, 39
+- `apps/web/src/lib/permissions.ts` — 107, 152, 327, 379, 416, 456, 520
+- `apps/web/src/lib/portalAccess.ts` — 3, 61
+- `apps/web/src/lib/provas/access.ts` — 3, 16, 20, 21
+- `apps/web/src/lib/secretaria/closure-enrollments.server.ts` — 2, 9, 14
+- `apps/web/src/lib/secretaria/expediente.ts` — 22
+- `apps/web/src/lib/server/fiscalAccess.ts` — 83
+- `apps/web/src/lib/server/whatsappUtility.ts` — 62, 88
+- `apps/web/src/lib/student-integrity/operator-access.ts` — 8
+- `apps/web/src/lib/superAdminRoleAssignment.ts` — 2, 6, 53
+- `apps/web/src/middleware.ts` — 24, 414, 1381
+
+## Web — navigation and role context
+8 files / 16 matched lines.
+
+- `apps/web/src/app/api/super-admin/users/resend-invite/route.ts` — 46, 47
+- `apps/web/src/components/layout/PortalLayout.tsx` — 22, 93
+- `apps/web/src/components/layout/klasse/AppShell.tsx` — 22, 272
+- `apps/web/src/lib/institutional-access/director-routes.ts` — 2, 136
+- `apps/web/src/lib/institutional-access/navigation.ts` — 1, 58, 65
+- `apps/web/src/lib/institutional-access/staff-area-context.ts` — 2, 35
+- `apps/web/src/lib/institutional-access/workspace.ts` — 2, 30
+- `apps/web/src/lib/sidebarNav.ts` — 42
+
+## SQL — incremental candidates, role/session consumers
+67 files / 161 matched lines.
+
+- `supabase/ops/candidates/20280128000000_institutional_membership_authority.sql` — 69
+- `supabase/ops/candidates/family_lookup_auth_schema_compatibility.sql` — 12, 15, 26
+- `supabase/ops/candidates/identity_admin_read.sql` — 43
+- `supabase/ops/candidates/identity_admission_separation.sql` — 94, 119
+- `supabase/ops/candidates/identity_core.sql` — 112, 126, 127, 180, 188, 216, 220, 238, 258, 266, 336, 339, 343, 449
+- `supabase/ops/candidates/identity_document_separation.sql` — 87
+- `supabase/ops/candidates/identity_legacy_revocation.sql` — 5, 14, 16, 22, 24, 27, 32, 35
+- `supabase/ops/candidates/identity_legacy_role_revocation.sql` — 15, 18, 43, 44
+- `supabase/ops/candidates/identity_my_areas.sql` — 6, 8, 41, 49, 78
+- `supabase/ops/candidates/identity_polo_scope.sql` — 9, 11, 13, 89, 97, 123, 125, 130, 133
+- `supabase/ops/candidates/identity_polo_writer.sql` — 6, 44, 64, 173, 176, 180
+- `supabase/ops/candidates/identity_role_controls.sql` — 36
+- `supabase/ops/candidates/identity_storage_realtime_scope.sql` — 11, 16, 19, 20, 25
+- `supabase/ops/candidates/identity_teaching_rpc_cutover.sql` — 58
+- `supabase/ops/candidates/institutional_membership_authority.sql` — 72, 77
+- `supabase/ops/candidates/notification_recipient_scope.sql` — 36
+- `supabase/ops/candidates/operational_intake_public_cutover.sql` — 13
+- `supabase/ops/candidates/operational_settings_family_batch.sql` — 12
+- `supabase/ops/candidates/operational_settings_family_suggestions.sql` — 18, 29
+- `supabase/ops/candidates/operational_settings_intake.sql` — 11
+- `supabase/ops/candidates/pedagogical_agenda_contract.sql` — 16
+- `supabase/ops/candidates/pedagogical_assessment_rls_reconciliation.sql` — 18
+- `supabase/ops/candidates/pedagogical_assignment_authority.sql` — 78, 85, 379
+- `supabase/ops/candidates/pedagogical_assignment_change_authority.sql` — 92, 100
+- `supabase/ops/candidates/pedagogical_calendar_settings_authority.sql` — 37, 41, 49, 78, 87, 113
+- `supabase/ops/candidates/pedagogical_class_authority.sql` — 110, 225, 244
+- `supabase/ops/candidates/pedagogical_class_plan_authority.sql` — 22
+- `supabase/ops/candidates/pedagogical_class_reader_contract.sql` — 28, 34
+- `supabase/ops/candidates/pedagogical_closure_writers.sql` — 79, 195, 215, 361, 487, 680, 950, 992
+- `supabase/ops/candidates/pedagogical_course_install_atomic.sql` — 93, 267, 274
+- `supabase/ops/candidates/pedagogical_course_install_polo_scope.sql` — 56
+- `supabase/ops/candidates/pedagogical_course_install_polo_scope_hosted.sql` — 56
+- `supabase/ops/candidates/pedagogical_curricular_execution_reconciliation.sql` — 177
+- `supabase/ops/candidates/pedagogical_dashboard_authority.sql` — 90, 102
+- `supabase/ops/candidates/pedagogical_document_contract.sql` — 19, 325
+- `supabase/ops/candidates/pedagogical_document_readers.sql` — 16
+- `supabase/ops/candidates/pedagogical_domain_capability_gates.sql` — 171
+- `supabase/ops/candidates/pedagogical_exam_authoring_and_preferences.sql` — 19, 187
+- `supabase/ops/candidates/pedagogical_exam_authority.sql` — 71, 77
+- `supabase/ops/candidates/pedagogical_finalists_pending.sql` — 26
+- `supabase/ops/candidates/pedagogical_full_academic_profile.sql` — 82
+- `supabase/ops/candidates/pedagogical_grade_authority.sql` — 78, 86
+- `supabase/ops/candidates/pedagogical_mixed_read_reconciliation.sql` — 379, 1123
+- `supabase/ops/candidates/pedagogical_occupancy_reader.sql` — 15
+- `supabase/ops/candidates/pedagogical_operation_scope_reconciliation.sql` — 32, 198, 278, 314
+- `supabase/ops/candidates/pedagogical_private_read_contracts.sql` — 30
+- `supabase/ops/candidates/pedagogical_raw_read_and_artifact_boundary.sql` — 28
+- `supabase/ops/candidates/pedagogical_remaining_domain_writers.sql` — 27, 201
+- `supabase/ops/candidates/pedagogical_reopening_profile_names.sql` — 25
+- `supabase/ops/candidates/pedagogical_scoped_grade_reader.sql` — 27
+- `supabase/ops/candidates/pedagogical_scoped_teacher_turns.sql` — 21
+- `supabase/ops/candidates/pedagogical_sensitive_views.sql` — 43, 64
+- `supabase/ops/candidates/pedagogical_structure_catalogue.sql` — 27
+- `supabase/ops/candidates/pedagogical_student_results_read.sql` — 24
+- `supabase/ops/candidates/pedagogical_teacher_registration.sql` — 22
+- `supabase/ops/candidates/pedagogical_timetable_authority.sql` — 85, 93
+- `supabase/ops/candidates/pedagogical_timetable_editor_authority.sql` — 99
+- `supabase/ops/candidates/pedagogical_timetable_sync_authority.sql` — 105, 121, 149
+- `supabase/ops/candidates/production_academic_readers_profile_hotfix.sql` — 24, 133
+- `supabase/ops/candidates/professor_attendance_atomic_retry.sql` — 42, 95, 96
+- `supabase/ops/candidates/professor_lesson_plan_lifecycle_guard.sql` — 10, 33, 76, 78
+- `supabase/ops/candidates/professor_lesson_plan_private_read.sql` — 18, 20
+- `supabase/ops/candidates/school_daily_execution_read.sql` — 35, 125
+- `supabase/ops/candidates/school_grade_progress_read.sql` — 111
+- `supabase/ops/candidates/school_reopening_review_read.sql` — 25
+- `supabase/ops/candidates/teacher_assignment_autonomy.sql` — 224, 670
+- `supabase/ops/candidates/timetable_shared_revision_contract.sql` — 57, 111, 142
+
+## SQL — historical migrations (discovery only; never replay)
+281 files / 688 matched lines.
+
+- `supabase/migrations/20260127020139_remote_schema.sql` — 527, 645, 805, 829, 888, 1061, 1641, 2390, 2534, 3177, 5635, 5671, 8199, 8220, 15182, 15186, 15194, 15252, 15256, 15264, 15271, 15275, 15279, 15443, 15447, 15455, 15486, 15490, 15498, 15632, 15636, 15644, 15690, 15694, 15702, 15837, 15844, 15848, 15858, 15862, 15866, 18401, 18402, 18403
+- `supabase/migrations/20260202006000_balcao_servicos_rls.sql` — 19, 23, 33, 43, 53, 57, 67, 77, 87, 91
+- `supabase/migrations/20260202007000_balcao_servicos_rpcs.sql` — 29, 148, 228
+- `supabase/migrations/20260202012000_create_financeiro_templates_cobranca.sql` — 30, 34
+- `supabase/migrations/20260203000003_add_audit_to_curriculo_publish.sql` — 24
+- `supabase/migrations/20260203000010_rpc_transferir_matricula.sql` — 35
+- `supabase/migrations/20260203000011_rpc_finalizar_matricula.sql` — 32
+- `supabase/migrations/20260203000013_update_finalizar_matricula_rpc.sql` — 30
+- `supabase/migrations/20260203000022_rpc_aprovar_fecho_caixa.sql` — 28
+- `supabase/migrations/20260203000024_rpc_realizar_pagamento_balcao.sql` — 40
+- `supabase/migrations/20260203000025_rpc_emitir_documento_final.sql` — 36
+- `supabase/migrations/20260227170000_create_archive_bucket_retention.sql` — 23, 37
+- `supabase/migrations/20260227180000_automate_archive_and_live_events.sql` — 112
+- `supabase/migrations/20260301000000_harden_rpc_guards_and_boletim_refresh.sql` — 27, 122, 232, 333, 568, 682, 784, 856, 953, 1036
+- `supabase/migrations/20260302000003_fix_realizar_pagamento_balcao.sql` — 30
+- `supabase/migrations/20260304000001_portal_rls_mensalidades_notas.sql` — 16, 35, 45, 52, 62, 78, 96, 106, 113, 123
+- `supabase/migrations/20260305000000_rpc_academic_setup_contracts.sql` — 37, 331, 387, 503
+- `supabase/migrations/20260305000011_rpc_gerar_turmas_from_curriculo_idempotent.sql` — 41
+- `supabase/migrations/20260305000021_modelos_avaliacao.sql` — 65, 74, 78
+- `supabase/migrations/20260305000022_update_curriculo_publish_contract.sql` — 28
+- `supabase/migrations/20260307000000_curriculo_profile_fields.sql` — 132, 142, 177, 471
+- `supabase/migrations/20260307000001_curriculo_delete_policies.sql` — 10, 20
+- `supabase/migrations/20260308000000_balcao_audit_enrichment.sql` — 187, 349, 459
+- `supabase/migrations/20260308000001_financeiro_harmony_contract.sql` — 219, 229, 238, 242, 261, 271, 280, 284, 293, 297, 312, 321
+- `supabase/migrations/20260308000002_financeiro_fecho_aprovar.sql` — 23
+- `supabase/migrations/20260308000011_notificacoes_pagamento_admin.sql` — 23, 30
+- `supabase/migrations/20260308000012_notificacoes_eventos_secretaria_admin.sql` — 23, 30
+- `supabase/migrations/20260309000000_scheduler_engine.sql` — 102, 106, 116, 126, 130, 140, 150, 154, 164, 174, 178
+- `supabase/migrations/20260310000000_rpc_sandbox_real.sql` — 67, 352
+- `supabase/migrations/20260310000019_fix_login_functions.sql` — 187, 211
+- `supabase/migrations/20260310000020_fix_admissao_convert_to_matricula.sql` — 26, 50
+- `supabase/migrations/20260310000023_fix_turma_parse_admissao.sql` — 27, 51
+- `supabase/migrations/20260310000024_update_safe_auth_uid.sql` — 52
+- `supabase/migrations/20260310000025_fix_admissao_return.sql` — 28, 52
+- `supabase/migrations/20260320000002_turma_fecho_status_rpc.sql` — 24
+- `supabase/migrations/20260320000003_turma_fecho_admin_only.sql` — 24
+- `supabase/migrations/20260320090000_sync_admissao_to_alunos.sql` — 36, 60
+- `supabase/migrations/20260321020000_validate_curriculum_presets.sql` — 19
+- `supabase/migrations/20260321030000_curriculo_backfill_matriz.sql` — 14
+- `supabase/migrations/20260322000003_fix_admissao_convert_uuid_cast.sql` — 44, 68
+- `supabase/migrations/20260330000009_docente_alocacao_hardening.sql` — 60, 67, 71, 78, 88
+- `supabase/migrations/20260404101000_create_rpc_validar_pagamento.sql` — 45
+- `supabase/migrations/20260407130000_formacao_schema_rls_foundation.sql` — 13, 39, 60, 356
+- `supabase/migrations/20260421094000_fix_get_setup_state_periodos_scope.sql` — 34
+- `supabase/migrations/20260505100000_formacao_automatic_honorarios.sql` — 26
+- `supabase/migrations/20260506100000_fix_admissao_status_guard.sql` — 135, 251, 317, 387
+- `supabase/migrations/20260506110000_fix_admissao_rpc_guards_consolidated.sql` — 177, 300, 378, 455, 562, 588
+- `supabase/migrations/20260510000004_harden_setup_active_ano_letivo.sql` — 37
+- `supabase/migrations/20260510000007_rpc_fix_academic_session_ids.sql` — 24
+- `supabase/migrations/20260510000008_rpc_clone_academic_structure.sql` — 44
+- `supabase/migrations/20260510000010_rpc_cutover_ano_letivo.sql` — 31
+- `supabase/migrations/20260510000012_rpc_cutover_ano_letivo_v2.sql` — 36
+- `supabase/migrations/20260510000013_rpc_remediate_cutover_gaps.sql` — 30
+- `supabase/migrations/20260510000014_rpc_cutover_ano_letivo_v3.sql` — 206
+- `supabase/migrations/20260601000000_update_admissao_approve_async.sql` — 26
+- `supabase/migrations/20260626210000_whatsapp_utility_v2.sql` — 207, 218, 310, 325, 337, 343, 355, 367, 379
+- `supabase/migrations/20260626220000_assistant_v3_feedback.sql` — 23, 36
+- `supabase/migrations/20260627120000_whatsapp_inbox_v2.1.sql` — 90, 99, 108, 114, 124, 133, 142, 148
+- `supabase/migrations/20260804120000_multi_offer_calendar_scoping.sql` — 47, 51
+- `supabase/migrations/20260804150000_school_workflow_configuration.sql` — 26, 30
+- `supabase/migrations/20260804170000_retroactive_academic_cutover.sql` — 34
+- `supabase/migrations/20260804180000_promote_student_after_payment.sql` — 26
+- `supabase/migrations/20260804190000_prepare_curriculum_before_rollover.sql` — 22
+- `supabase/migrations/20260804210000_idempotent_rollover_curricula.sql` — 23
+- `supabase/migrations/20260804260000_reclassify_rollover_student.sql` — 24
+- `supabase/migrations/20260805100000_fix_rollover_class_mapping_and_idempotency.sql` — 56
+- `supabase/migrations/20260805110000_finalist_reclassification_backend.sql` — 35, 43, 47, 68, 157, 211
+- `supabase/migrations/20260806100000_allow_finance_admin_resolve_finalists.sql` — 22, 54
+- `supabase/migrations/20260806103000_pos_cutover_pending_read_model.sql` — 27
+- `supabase/migrations/20260808120000_add_mensalidade_integrity_report.sql` — 19, 29
+- `supabase/migrations/20260809100000_fix_pos_virada_matricula_scoped_balance.sql` — 31
+- `supabase/migrations/20260809101000_fix_pos_virada_promotion_balance_scope.sql` — 29
+- `supabase/migrations/20260809102000_allow_operational_certificate_emission.sql` — 39
+- `supabase/migrations/20260809110000_financeiro_reconciliacao_e_read_models_ano.sql` — 139
+- `supabase/migrations/20260809120000_reconciliacao_mensalidades_assistida.sql` — 70, 118
+- `supabase/migrations/20260809130000_promote_after_payment_select_target.sql` — 31
+- `supabase/migrations/20260812130000_guardian_learning_visibility.sql` — 17, 34
+- `supabase/migrations/20260813120000_professor_aula_operacional.sql` — 73, 81, 95
+- `supabase/migrations/20260813133000_planos_aula_professor.sql` — 47
+- `supabase/migrations/20260815232000_raa_progression_guard_promote.sql` — 30
+- `supabase/migrations/20260815233000_raa_progression_guard_promote_target.sql` — 31
+- `supabase/migrations/20260819160000_promocao_com_pendencias.sql` — 36, 44, 48, 72
+- `supabase/migrations/20260819190000_rematricula_reserva_antes_taxa.sql` — 37
+- `supabase/migrations/20260821180000_curriculo_publish_pedagogical_roles.sql` — 9, 12, 49, 59, 69, 75, 85, 95, 101, 111, 121, 131, 137, 147
+- `supabase/migrations/20260827160000_align_portal_document_authorization.sql` — 8, 62
+- `supabase/migrations/20260827170000_aluno_emitir_documentos_operacionais.sql` — 10
+- `supabase/migrations/20260827180000_aluno_emitir_documentos_finais.sql` — 6
+- `supabase/migrations/20260827190000_aluno_emitir_comprovante_matricula.sql` — 6
+- `supabase/migrations/20260928120000_klasse_chatgpt_write_rpcs.sql` — 41
+- `supabase/migrations/20260930104911_fix_secretaria_batch_payment_atomicity.sql` — 50
+- `supabase/migrations/20261007113531_serialize_secretaria_payments_per_student.sql` — 24
+- `supabase/migrations/20261007193000_fix_batch_payment_academic_year_type.sql` — 50
+- `supabase/migrations/20261016124216_audit_safe_class_transfer_20261016.sql` — 15
+- `supabase/migrations/20261019104203_retificacao_classe_matricula_20261018.sql` — 14
+- `supabase/migrations/20261029125633_aluno_faltas_justificacoes_20261029.sql` — 40, 73, 81, 86
+- `supabase/migrations/20261029181138_official_decree_period_provenance_guard.sql` — 24
+- `supabase/migrations/20261029181554_preserve_legacy_2025_calendar_provenance_compatibility.sql` — 24
+- `supabase/migrations/20261119145630_calendario_avaliacoes_auditado_20261119.sql` — 55, 147, 152, 177, 213, 233
+- `supabase/migrations/20261120123000_fix_curriculo_publish_empty.sql` — 35
+- `supabase/migrations/20261120124000_fix_curriculo_publish_empty_v2.sql` — 35
+- `supabase/migrations/20261120125000_fix_curriculo_publish_pendencias_ambiguity.sql` — 35
+- `supabase/migrations/20261120127000_curriculo_publish_copy_draft.sql` — 35
+- `supabase/migrations/20261128000000_curriculo_publish_by_class.sql` — 200
+- `supabase/migrations/20261128010000_rpc_gerar_turmas_from_curriculo_by_class.sql` — 39
+- `supabase/migrations/20261128040000_fix_curriculo_publish_legacy.sql` — 35
+- `supabase/migrations/20261128052000_add_teacher_assignments_rpc.sql` — 27
+- `supabase/migrations/20261128053000_get_turma_disciplinas_pedagogico.sql` — 30
+- `supabase/migrations/20261130172250_academic_assessment_context_guard.sql` — 101
+- `supabase/migrations/20261130181918_curriculum_publication_integrity.sql` — 14, 268
+- `supabase/migrations/20261201000000_curriculo_publish_rpc_roles.sql` — 8, 11
+- `supabase/migrations/20261201090000_curriculo_publish_auto_avaliacoes.sql` — 20, 254
+- `supabase/migrations/20261201100000_snapshot_media_extenso_documentos.sql` — 54
+- `supabase/migrations/20261201110000_gradeengine_filtro_oficial_mensalidades_matricula_unique.sql` — 23
+- `supabase/migrations/20261201123000_isencao_notas_e_reabertura_pauta_auditada.sql` — 362
+- `supabase/migrations/20261201123001_pautas_lote_start_job_rpc.sql` — 18
+- `supabase/migrations/20261202000000_curriculo_publish_legacy_roles.sql` — 10, 33, 35, 41
+- `supabase/migrations/20261203000000_curriculo_publish_overload_roles.sql` — 6, 9
+- `supabase/migrations/20261204110000_historico_snapshot_lock_and_reopen_policy.sql` — 87
+- `supabase/migrations/20261204112000_update_gerar_historico_snapshot_guards.sql` — 28, 140
+- `supabase/migrations/20261207023345_academic_preferences_atomic_v1.sql` — 22
+- `supabase/migrations/20261207023615_onboarding_finance_atomic_v1.sql` — 10
+- `supabase/migrations/20261207024655_onboarding_finalize_guard_v1.sql` — 17
+- `supabase/migrations/20261207024759_onboarding_finalize_guard_actor_and_matrix.sql` — 12, 30
+- `supabase/migrations/20261207092511_financeiro_reaplicar_preco_v1.sql` — 18
+- `supabase/migrations/20261207093613_academic_year_authority_575.sql` — 51, 370, 556, 817, 883
+- `supabase/migrations/20261207121657_allow_student_import_uploader_read.sql` — 6
+- `supabase/migrations/20261207122650_student_import_preflight_metadata.sql` — 6
+- `supabase/migrations/20261207172221_financeiro_taxas_propinas_ssot_v1.sql` — 113, 116, 117
+- `supabase/migrations/20261207233227_school_readiness_tenant_hardening.sql` — 44, 1097
+- `supabase/migrations/20261215012000_add_finalizar_matricula_blindada.sql` — 29, 49
+- `supabase/migrations/20261217000000_horario_curriculo_audit_guardrails.sql` — 26, 36
+- `supabase/migrations/20261217020000_gradeengine_reprovacao_por_faltas.sql` — 22
+- `supabase/migrations/20261217021000_transferir_aluno_turma.sql` — 24
+- `supabase/migrations/20261217025000_escola_users_rls_select_admin.sql` — 11
+- `supabase/migrations/20261218090000_harden_mapa_aproveitamento_rpc.sql` — 84
+- `supabase/migrations/20261218100000_refine_mapa_aproveitamento_consolidation.sql` — 23
+- `supabase/migrations/20270312090300_fix_admissao_convert_missing_aluno.sql` — 40, 65
+- `supabase/migrations/20270312090600_fix_admissao_convert_return_uuid.sql` — 41, 66
+- `supabase/migrations/20270403113000_fix_escola_users_insert_policy_admin_scope.sql` — 12
+- `supabase/migrations/20270403114500_fix_escola_users_update_policy_admin_scope.sql` — 12, 17
+- `supabase/migrations/20270403221000_curriculo_install_orchestrated_atomic.sql` — 57
+- `supabase/migrations/20270405103000_certificado_snapshot_ssot.sql` — 36
+- `supabase/migrations/20270408010000_create_centros_formacao.sql` — 50
+- `supabase/migrations/20270408020000_formacao_backoffice_modules.sql` — 31, 76, 125
+- `supabase/migrations/20270411030000_formacao_catalogo_curso_tabs.sql` — 30, 74, 119
+- `supabase/migrations/20270423121000_security_p0_rls_core_public_tables.sql` — 52, 65, 78, 85, 106, 119, 126, 139, 157, 175, 197, 210, 217, 230, 244, 257, 270, 277
+- `supabase/migrations/20270424013000_rls_initplan_and_duplicate_index_tuning.sql` — 7, 32, 40, 64, 109, 124, 162
+- `supabase/migrations/20270424023000_rls_multiple_permissive_wave1_finance.sql` — 101, 110, 114, 123, 140, 154, 161, 184, 191
+- `supabase/migrations/20270424025000_rls_multiple_permissive_wave3_misc.sql` — 51, 181, 186, 187, 192, 199, 204, 205, 210, 217, 222, 223, 228, 235, 240, 241, 246, 253, 258, 259, 264, 278
+- `supabase/migrations/20270424025500_rls_mensalidades_dedupe_superadmin.sql` — 11, 31, 43, 53, 65
+- `supabase/migrations/20270429113000_formacao_formadores_por_centro_rpc.sql` — 23
+- `supabase/migrations/20270430112000_formacao_salas_infraestrutura.sql` — 35, 56, 70, 76, 90
+- `supabase/migrations/20270430143000_formacao_checkout_recebimentos.sql` — 35
+- `supabase/migrations/20270430150000_formacao_seo_social_proof.sql` — 36
+- `supabase/migrations/20270430151000_formacao_landing_publicacao.sql` — 39
+- `supabase/migrations/20270430160000_formacao_trial_system.sql` — 41
+- `supabase/migrations/20270505000002_add_alunos_filiacao_admissao.sql` — 169, 194
+- `supabase/migrations/20270505100000_formacao_formador_expanded_profile.sql` — 51
+- `supabase/migrations/20270506000000_persist_admissao_aluno_profile_fields.sql` — 214, 239
+- `supabase/migrations/20270507030000_create_admissao_finalizar_matricula_rpc.sql` — 67
+- `supabase/migrations/20270509000001_update_upsert_bulk_periodos_peso.sql` — 20
+- `supabase/migrations/20270509000005_create_clone_academic_structure_rpc.sql` — 28
+- `supabase/migrations/20270511093000_fix_outbox_events_insert_policy.sql` — 12
+- `supabase/migrations/20270511095000_expand_outbox_events_insert_roles.sql` — 9
+- `supabase/migrations/20270511100500_add_secretario_role_alias.sql` — 34
+- `supabase/migrations/20270511130000_create_school_branding_bucket.sql` — 30, 44, 52, 66
+- `supabase/migrations/20270511143000_financeiro_cobranca_cases_events.sql` — 39, 46, 47, 54, 61
+- `supabase/migrations/20270512102000_fix_admissao_convert_reuse_existing_aluno.sql` — 53, 79
+- `supabase/migrations/20270512113000_guard_admissao_duplicate_existing_matricula.sql` — 57, 83
+- `supabase/migrations/20270513115500_curriculo_install_orchestrated_publish_v6.sql` — 57
+- `supabase/migrations/20270516093000_fix_transferir_aluno_turma_schema_drift.sql` — 24
+- `supabase/migrations/20270516113000_k12_composite_role_inheritance.sql` — 3
+- `supabase/migrations/20270518093000_fix_escolas_identity_update_policy.sql` — 8, 11
+- `supabase/migrations/20270519150000_align_can_manage_school_with_role_inheritance.sql` — 10
+- `supabase/migrations/20270521101500_align_k12_admin_role_inheritance.sql` — 3
+- `supabase/migrations/20270523120000_align_admin_financeiro_with_admin_role_inheritance.sql` — 3
+- `supabase/migrations/20270602120000_admissoes_capacidade_hard_gate_override.sql` — 65, 177
+- `supabase/migrations/20270603123000_admissoes_reserva_expiracao_configuravel.sql` — 50
+- `supabase/migrations/20270603124500_admissoes_marcar_pendencias_documentos.sql` — 29
+- `supabase/migrations/20270603131500_admissoes_catalogo_sla_revisao_documental.sql` — 71, 232
+- `supabase/migrations/20270604201000_aluno_rematricula_janela_portal.sql` — 46, 59, 66, 79
+- `supabase/migrations/20270605120000_unificar_recebimentos_balcao_portal.sql` — 85
+- `supabase/migrations/20270608120000_admissoes_ano_letivo_destino.sql` — 64, 176
+- `supabase/migrations/20270611120000_reverter_pagamento_realizado.sql` — 34
+- `supabase/migrations/20270616140000_fix_servico_pedidos_portal_rls_recursion.sql` — 24
+- `supabase/migrations/20270618100000_historico_transitado_foundation.sql` — 260
+- `supabase/migrations/20270618123000_certificado_snapshot_modelo_nona_classe.sql` — 39
+- `supabase/migrations/20270623100000_pedagogico_cockpit_and_conselho.sql` — 38, 95, 162
+- `supabase/migrations/20270708120000_align_admin_financeiro_with_secretaria_inheritance.sql` — 3
+- `supabase/migrations/20270718191000_revoke_anon_internal_auth_helpers.sql` — 18
+- `supabase/migrations/20270803120000_create_virada_import_staging.sql` — 60, 71, 87, 98, 143
+- `supabase/migrations/20270803130000_complete_k12_rollover.sql` — 64
+- `supabase/migrations/20270815100000_exam_class_billing_windows.sql` — 34, 41
+- `supabase/migrations/20270822120000_align_portal_rematricula_historical_sources.sql` — 101
+- `supabase/migrations/20270822121000_restore_rematricula_transition_contracts.sql` — 36, 254
+- `supabase/migrations/20270823200000_preserve_rematricula_academic_result.sql` — 32
+- `supabase/migrations/20270825120000_fix_teacher_assignments_include_shared_links.sql` — 30
+- `supabase/migrations/20270825130000_fix_admissao_turma_ocupacao_reservada_membership_gate.sql` — 29
+- `supabase/migrations/20270825140000_free_tier_security_performance_hardening.sql` — 339, 572
+- `supabase/migrations/20270826120000_fix_matriculas_session_id_on_creation.sql` — 202, 835
+- `supabase/migrations/20270826121000_harden_balcao_rematricula_rpc_authz.sql` — 52, 60
+- `supabase/migrations/20270826122000_idempotent_secretaria_document_emission.sql` — 81
+- `supabase/migrations/20270826123000_enforce_strict_balcao_rematricula_eligibility.sql` — 52, 60
+- `supabase/migrations/20270826124000_academic_carryovers_lifecycle.sql` — 357, 377
+- `supabase/migrations/20270826128000_rematricula_contract_parity.sql` — 89
+- `supabase/migrations/20270826129000_rematricula_retention_repeat.sql` — 45, 271, 279, 515
+- `supabase/migrations/20270826131000_harden_lancar_notas_batch_authz_scale.sql` — 94
+- `supabase/migrations/20271014110000_aluno_boletim_matricula_session.sql` — 10
+- `supabase/migrations/20271015100000_command_center_course_overview.sql` — 14
+- `supabase/migrations/20271015100001_command_center_course_reused_classes.sql` — 15
+- `supabase/migrations/20271015100002_command_center_course_turmas_page.sql` — 23
+- `supabase/migrations/20271015110000_fix_validar_pagamento_idempotency.sql` — 32
+- `supabase/migrations/20271027120000_lifecycle_ssot_post_replay_guard.sql` — 86, 191, 211, 377, 401, 412, 420, 431
+- `supabase/migrations/20271029100000_lifecycle_reconciliation_evidence_guards.sql` — 23, 149, 372
+- `supabase/migrations/20271029150000_enrollment_context_atomic_authorized_create.sql` — 103
+- `supabase/migrations/20271029235910_lifecycle_persisted_status_contract_v3.sql` — 60, 80, 213, 362, 565, 696, 950, 958, 1186, 1364
+- `supabase/migrations/20271029235920_raa_balcao_authoritative_permissions.sql` — 20, 28, 30, 91, 96, 99, 161, 165, 167, 176
+- `supabase/migrations/20271029235921_guard_grade_period_source_and_window.sql` — 94
+- `supabase/migrations/20271029235923_apply_canonical_med_calendar_atomic.sql` — 40
+- `supabase/migrations/20271029235924_guard_fechamento_academico_jobs_rls.sql` — 23, 32, 40, 45, 53, 62
+- `supabase/migrations/20271029235926_global_curriculum_med_calendar_contract.sql` — 64
+- `supabase/migrations/20271029235927_med_annual_offering_profiles.sql` — 38
+- `supabase/migrations/20271029235928_med_year_activation_readiness.sql` — 124
+- `supabase/migrations/20271030235958_restore_secure_historico_transitado_lote_20261030.sql` — 28
+- `supabase/migrations/20271031001000_historico_transitado_academic_permissions_ssot_20261030.sql` — 22
+- `supabase/migrations/20271031002000_raa_reapreciacao_decision_permission_fix.sql` — 8
+- `supabase/migrations/20271031003000_bulk_turma_transfer_atomic.sql` — 30, 345
+- `supabase/migrations/20271031005000_guard_secondary_academic_transfer_evidence.sql` — 129
+- `supabase/migrations/20271109000000_raa_pendentes_via_academica.sql` — 91, 107
+- `supabase/migrations/20271109010000_raa_historico_documental_ratificado.sql` — 28, 51, 182, 430
+- `supabase/migrations/20271109020000_rematricula_preserva_origem_legal_fechada.sql` — 36, 44
+- `supabase/migrations/20271109030000_balcao_notas_historicas_individuais.sql` — 125, 141
+- `supabase/migrations/20271109050000_balcao_rematricula_fora_epoca_direta.sql` — 35, 43
+- `supabase/migrations/20271112010000_balcao_historic_full_staff_permissions.sql` — 190, 207, 539, 581, 714, 837
+- `supabase/migrations/20271112020000_balcao_primary_secondary_6_to_7.sql` — 32, 256, 264
+- `supabase/migrations/20271112030000_balcao_pauta_corrigir_turma_origem.sql` — 164
+- `supabase/migrations/20271112040000_balcao_retificacao_classe_sem_progressao.sql` — 19, 66
+- `supabase/migrations/20271112050000_balcao_percurso_academico.sql` — 37, 79, 216, 687
+- `supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql` — 6
+- `supabase/migrations/20271112090000_rematricula_reserved_carnet_scope.sql` — 69
+- `supabase/migrations/20271112100000_rematricula_finalization_payment_guard.sql` — 272, 280
+- `supabase/migrations/20271116090000_balcao_retificacao_classe_repreco_pendentes.sql` — 26
+- `supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql` — 32
+- `supabase/migrations/20271119090000_matricula_desistencia_operacional_v1.sql` — 63, 90, 214
+- `supabase/migrations/20271119093000_matricula_desistencia_reativacao_v2.sql` — 36, 67, 167
+- `supabase/migrations/20271119121000_balcao_rematricula_transicoes_idempotentes.sql` — 70, 316, 324
+- `supabase/migrations/20271202000000_guard_timeline_360_school_role.sql` — 23
+- `supabase/migrations/20271202030000_bolsa_integral_matricula_ssot.sql` — 72, 91, 530
+- `supabase/migrations/20271203001000_exact_year_aluno_documento_final.sql` — 8
+- `supabase/migrations/20271203002000_documentos_individuais_pagamento_ssot.sql` — 39
+- `supabase/migrations/20271203004000_documentos_individuais_gratuidade_ssot.sql` — 22, 195, 245, 435, 708
+- `supabase/migrations/20271203005100_fecho_diario_secretaria.sql` — 233
+- `supabase/migrations/20271204031000_academic_grade_rls_p0.sql` — 38, 39, 83, 84, 159, 160
+- `supabase/migrations/20271204031100_horarios_publication_guard.sql` — 60
+- `supabase/migrations/20271204033000_portal_professor_write_guards.sql` — 90, 107
+- `supabase/migrations/20280103000000_atomic_enrollment_tuition_sync.sql` — 179, 423
+- `supabase/migrations/20280105000000_archived_student_integrity_guard.sql` — 387, 742, 768, 1073
+- `supabase/migrations/20280107000000_student_integrity_canonical.sql` — 114, 627, 689, 809, 821
+- `supabase/migrations/20280109000000_manual_payment_receiving_v2.sql` — 20, 66
+- `supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql` — 14, 21, 65, 68, 72
+- `supabase/migrations/20280111000000_password_rotation_authority.sql` — 156, 158, 160, 162
+- `supabase/migrations/20280115000000_crm_enrollment_scholarship_batch.sql` — 30, 33
+- `supabase/migrations/20280126000300_school_staff_session_guard.sql` — 8, 9
+- `supabase/migrations/20280126000600_school_public_website_theme.sql` — 18, 19
+- `supabase/migrations/20280126000700_school_public_website_content.sql` — 35, 43
+- `supabase/migrations/20280127000100_school_setup_metrics_overview.sql` — 312, 350
+- `supabase/migrations/20280127000200_setup_timetable_live_session_guard.sql` — 48
+- `supabase/migrations/20280127000400_family_suggestions_indexed.sql` — 39
+- `supabase/migrations/20280127000500_family_membership_atomic.sql` — 105
+- `supabase/migrations/20280127000600_dashboard_scoped_reads.sql` — 11
+- `supabase/migrations/20280127010000_central_academic_year_authority.sql` — 60, 147
+- `supabase/migrations/20280128000000_school_branding_select_scope.sql` — 18
+- `supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql` — 55, 1845, 1856, 1891
+- `supabase/migrations/20280128000500_admission_receiving_history.sql` — 10, 131
+- `supabase/migrations/20280129000000_operational_school_settings.sql` — 22, 33, 71, 113
+- `supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql` — 103
+- `supabase/migrations/20280131000000_family_lookup_auth_schema_compatibility.sql` — 12, 15, 26
+- `supabase/migrations/20280202000000_school_operational_governance.sql` — 103
+- `supabase/migrations/20280206000100_canonical_tuition_readiness.sql` — 75
+- `supabase/migrations/20280207000100_assist_domain_intelligence.sql` — 25, 232
+- `supabase/migrations/20280208000200_assist_assignment_atomic.sql` — 57, 73, 104

@@ -483,6 +483,7 @@ export async function POST(
       curso_id: data.curso_id,
       ano_letivo: anoLetivo,
       status: statusInicial,
+      source: "online",
       turma_preferencial_id: isPreCandidatura ? null : data.turma_preferencial_id || null,
       classe_id: data.classe_id ?? null,
       dados_candidato: dadosCandidato as any,

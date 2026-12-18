@@ -112,6 +112,9 @@ while read -r commit; do
       # Same already-committed CI-only fixture in this workflow. Only the
       # literal PGURL placeholder line; nothing else in the file is exempt.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
+    elif [[ "$path" == ".github/workflows/audit-grade-reopening-security.yml" ]]; then
+      # Exact disposable loopback Postgres fixture already published on main.
+      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
     elif [[ "$path" == "scripts/check-no-secrets.test.mjs" ]]; then
       # Exact two synthetic SQL strings used by the positive/negative scanner tests.
       fixture_allowlist="^[0-9]+:const (curricularAcl = 'REVOKE ALL ON TABLE internal\.pedagogical_curricular_execution_context|installAcl = 'REVOKE ALL ON klasse_private\.pedagogical_course_install_context) FROM PUBLIC,anon,authenticated,service_role,klasse_curriculum_writer;';$"

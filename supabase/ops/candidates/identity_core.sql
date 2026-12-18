@@ -86,6 +86,7 @@ CREATE TABLE klasse_identity.authority_events (
  operation_id uuid NOT NULL UNIQUE, reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 5 AND 500)
 );
 CREATE INDEX identity_events_school ON klasse_identity.authority_events(school_id,id DESC);
+CREATE INDEX identity_events_suspend_lookup ON klasse_identity.authority_events(membership_id,transitioned_at) WHERE action='suspend';
 
 INSERT INTO klasse_identity.roles VALUES
  ('director_general','Director Geral','school'),
