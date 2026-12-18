@@ -24,15 +24,17 @@ test("atribuição: uma só implementação, passagem única, sem auto-proxy", (
   for (const source of [handler, canonical, legacy, wizard]) {
     assert.doesNotMatch(source, /tryCanonicalFetch|proxyCanonical/);
   }
-  // The only extra RPC call is a read: an absent p_confirm cannot mutate,
+  // Both extra RPC calls are reads: absent confirmation cannot mutate,
   // and the preview branch exits before the single canonical write selection.
   const preview = handler.slice(handler.indexOf("const readJoint ="), handler.indexOf("const { data: rpcRows"));
-  assert.equal(preview.match(/\.rpc\(/g)?.length, 1);
+  assert.equal(preview.match(/\.rpc\(/g)?.length, 2);
+  assert.match(preview, /\.rpc\('pedagogical_joint_coordinated_v1', repairArgs\)/);
   assert.match(preview, /\.rpc\('pedagogical_joint_first_assignment_v1', jointArgs\)/);
   assert.doesNotMatch(preview, /p_confirm/);
   assert.match(preview, /if \(body\.apenas_verificar_conflito\) \{[\s\S]*?return NextResponse\.json/);
   const writes = handler.slice(handler.indexOf("const { data: rpcRows"));
   assert.equal(writes.match(/\.rpc\(/g)?.length, 1);
+  assert.match(writes, /p_confirmation:body\.confirmacao_ajuste_conjunto/);
   assert.match(writes, /body\.aula_conjunta \? 'pedagogical_joint_first_assignment_v1' : body\.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
   assert.match(writes, /body\.aula_conjunta \? \{\.\.\.jointArgs,p_confirm:body\.aula_conjunta\}/);
   // The wizard writes through the canonical route.
@@ -93,7 +95,9 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir docente"/);
   assert.doesNotMatch(picker, /Pesquisar professor|Ver opções|Actual: /);
   assert.match(picker, /A verificar aula conjunta/);
-  assert.match(picker, /joint\?"Confirmar aula conjunta":row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
+  assert.match(picker, /repair\?"Juntar e ajustar":joint\?"Confirmar aula conjunta"/);
+  assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
+  assert.match(modal, /singleRetry.repair\?"Juntar e ajustar":"Confirmar aula conjunta"/);
   assert.match(picker, /body\.apenas_verificar_conflito!==true/);
   assert.match(picker, /signal:controller\.signal/);
   assert.match(picker, /min-h-11 w-full/);

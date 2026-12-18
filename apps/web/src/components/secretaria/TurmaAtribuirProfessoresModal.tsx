@@ -1,6 +1,7 @@
 "use client";
 
-import {assignmentTurmaLabel,jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
+import {JointRepairChanges} from "@/components/professores/JointRepairChanges";
+import {jointRepairPlan,type JointRepairPlan,assignmentTurmaLabel,jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
@@ -79,7 +80,7 @@ export default function TurmaAtribuirProfessoresModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [singleSelection,setSingleSelection]=useState<{matrizId:string;userId:string}|null>(null);
-  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; labels?: JointAssignmentLabels; conflict?: boolean } | null>(null);
+  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; repair?: JointRepairPlan | null; labels?: JointAssignmentLabels; conflict?: boolean } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
   const [replaceProfessorUserId, setReplaceProfessorUserId] = useState("");
   const [replaceError, setReplaceError] = useState<string | null>(null);
@@ -341,7 +342,7 @@ export default function TurmaAtribuirProfessoresModal({
     }
   };
 
-  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[]) => {
+  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[], confirmation?: string) => {
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
@@ -356,14 +357,14 @@ export default function TurmaAtribuirProfessoresModal({
           curso_matriz_id: disc.curso_matriz_id,
           professor_user_id: professor.user_id,
           replace_existing: false,
-          ...(joint ? { aula_conjunta: joint } : isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
+          ...(confirmation ? {confirmacao_ajuste_conjunto:confirmation} : joint ? { aula_conjunta: joint } : isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
       if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
         setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
           error: busyCandidate(disc.curso_matriz_id,professor.user_id)?.timetableConflictDetail
-            ? teacherConflictLabel(busyCandidate(disc.curso_matriz_id,professor.user_id)) : json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), labels: json.aula_conjunta_rotulos });
+            ? teacherConflictLabel(busyCandidate(disc.curso_matriz_id,professor.user_id)) : json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), repair: jointRepairPlan(json.ajuste_conjunto), labels: json.aula_conjunta_rotulos });
         return;
       }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
@@ -621,9 +622,10 @@ export default function TurmaAtribuirProfessoresModal({
                         {jointAssignmentGroups(singleRetry.joint,singleRetry.labels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong> · {group.times}</li>)}
                       </ul>
                     ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict?" Escolha outro professor na lista.":""}</p>}
+                    {singleRetry.repair&&<JointRepairChanges plan={singleRetry.repair}/>}
                     <div className="flex flex-wrap gap-2">
                       {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
-                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint);}}>Confirmar aula conjunta</button>}
+                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint,singleRetry.repair?.confirmation);}}>{singleRetry.repair?"Juntar e ajustar":"Confirmar aula conjunta"}</button>}
                       {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}

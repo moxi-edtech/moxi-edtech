@@ -5,12 +5,14 @@ import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { formatTurmaNomeHumano } from "@/utils/formatters"
+import { jointRepairPlan } from "@/lib/professores/joint-assignment"
 import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao'
 
 const JointItem = z.object({
   item_id: z.string().uuid(), slot_id: z.string().uuid(), peer_item_id: z.string().uuid(), peer_turma_id: z.string().uuid(),
   turma: z.string().max(300), dia: z.number().int(), inicio: z.string().max(20), fim: z.string().max(20),
   versao: z.enum(['draft', 'publicada']), sala_id: z.string().uuid().nullable(),
+  publish_revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 })
 const Body = z.object({
   // compat: disciplina_id (legado) agora mapeia para curso_matriz_id
@@ -20,12 +22,13 @@ const Body = z.object({
   professor_id: z.string().uuid().optional(),
   professor_user_id: z.string().uuid().optional(),
   aula_conjunta: z.array(JointItem).min(1).max(30).optional(),
+  confirmacao_ajuste_conjunto: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   apenas_verificar_conflito: z.boolean().optional(),
   replace_existing: z.boolean().optional(),
   proposal_year_id: z.string().uuid().optional(),
   horarios: z.any().optional(),
   planejamento: z.any().optional(),
-}).refine(d=>!(d.aula_conjunta||d.apenas_verificar_conflito)||(!d.replace_existing&&d.horarios==null&&d.planejamento==null&&!(d.aula_conjunta&&d.apenas_verificar_conflito)),{message:"Aula conjunta só é compatível com a primeira atribuição."}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
+}).refine(d=>!(d.aula_conjunta||d.apenas_verificar_conflito)||(!d.replace_existing&&d.horarios==null&&d.planejamento==null&&!(d.aula_conjunta&&d.apenas_verificar_conflito)),{message:"Aula conjunta só é compatível com a primeira atribuição."}).refine(d=>!d.confirmacao_ajuste_conjunto||(!d.aula_conjunta&&!d.apenas_verificar_conflito&&!d.replace_existing&&d.horarios==null&&d.planejamento==null&&!d.proposal_year_id),{message:"Confirme apenas a proposta de ajuste."}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
   message: 'Informe professor_id ou professor_user_id',
 }).refine((d) => !!(d.curso_matriz_id || d.disciplina_id), {
   message: 'Informe curso_matriz_id',
@@ -231,19 +234,35 @@ export async function handleAtribuirProfessor(
       })]))
       return {aula_conjunta:joint, aula_conjunta_rotulos:labels}
     }
+    const repairArgs = {p_school:escolaId,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId}
+    const presentOptions = async (joint: z.infer<typeof JointItem>[] | null) => {
+      if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
+      const {data,error}=await supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs)
+      const repair=error?null:jointRepairPlan(data)
+      // Never re-offer "publish entire draft" for this path. An uninstalled
+      // incremental RPC leaves ordinary assignments unchanged.
+      return repair ? {...await presentJoint(joint), ajuste_conjunto:repair} : {}
+    }
+    if (body.confirmacao_ajuste_conjunto && (!pedagogicalEligible || existingProfessorId || !await probePedagogical())) {
+      return NextResponse.json({ ok: false, error: 'A atribuição deixou de estar disponível. Actualize a turma.', requestId }, { status: 409, headers })
+    }
+    if (body.aula_conjunta?.some(item=>item.publish_revision)) {
+      return NextResponse.json({ok:false,code:'TIMETABLE_CONFLICT',
+        error:'Actualize a proposta para ajustar a aula conjunta sem publicar o resto do rascunho.',requestId},{status:409,headers})
+    }
     if (body.apenas_verificar_conflito) {
       let joint
       try { joint = await readJoint(true) } catch {
         return NextResponse.json({ ok: false, error: 'Não foi possível consultar a aula conjunta.', requestId }, { status: 503, headers })
       }
       return NextResponse.json({ ok: false, code: 'TIMETABLE_CONFLICT',
-        error: 'Professor ocupado neste horário.', ...await presentJoint(joint), requestId },
+        error: 'Professor ocupado neste horário.', ...await presentOptions(joint), requestId },
         { status: 409, headers })
     }
 
     const { data: rpcRows, error: rpcErr } = await (supabase as any).rpc(
-      body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
-      body.aula_conjunta ? {...jointArgs,p_confirm:body.aula_conjunta} : body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
+      body.confirmacao_ajuste_conjunto ? 'pedagogical_joint_coordinated_v1' : body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
+      body.confirmacao_ajuste_conjunto ? {...repairArgs,p_confirmation:body.confirmacao_ajuste_conjunto} : body.aula_conjunta ? {...jointArgs,p_confirm:body.aula_conjunta} : body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
         p_escola_id: escolaId,
         p_turma_id: turmaId,
         p_curso_matriz_id: cursoMatrizId,
@@ -255,6 +274,11 @@ export async function handleAtribuirProfessor(
 
     if (rpcErr) {
       const msg = rpcErr.message || 'Falha ao atribuir professor'
+      if (body.confirmacao_ajuste_conjunto) {
+        emitObs('error',409,{error_code:'JOINT_REPAIR_NOT_APPLIED',rpc_code:rpcErr.code})
+        return NextResponse.json({ok:false,code:'TIMETABLE_CONFLICT',
+          error:'O ajuste já não pode ser aplicado. Actualize o quadro e tente novamente.',requestId},{status:rpcErr.code==='42501'?403:409,headers})
+      }
       const status =
         (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
@@ -278,15 +302,15 @@ export async function handleAtribuirProfessor(
           : msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
             ? 'A disciplina não pertence ao ano lectivo activo.'
             : 'Não foi possível atribuir o professor.'
-      const isTimetableConflict = /HORARIO_SYNC_CONFLICT|QUADRO_CONFLICT/.test(msg)
+      const isTimetableConflict = /HORARIO_SYNC_CONFLICT|QUADRO_CONFLICT|^HORARIO_CONFLICT/.test(msg)
       const joint = isTimetableConflict && !body.aula_conjunta ? await readJoint() : null
       return NextResponse.json({ ok: false, error: msg.includes('JOINT_ASSIGNMENT_CHANGED')
         ? 'O horário mudou. Volte a escolher o professor.' : errorMessage,
         ...(isTimetableConflict || msg.includes('JOINT_ASSIGNMENT_CHANGED') ? { code: 'TIMETABLE_CONFLICT' } : {}),
-        ...await presentJoint(joint), requestId }, { status, headers })
+        ...await presentOptions(joint), requestId }, { status, headers })
     }
 
-    const rpcRow = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as
+    const rpcRow = (body.confirmacao_ajuste_conjunto ? rpcRows?.assignment : Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as
       | { mode?: string; professor_profile_id?: string | null; carga_atual?: number | null; carga_maxima?: number | null }
       | null
     const professorProfileId = rpcRow?.professor_profile_id ?? null
