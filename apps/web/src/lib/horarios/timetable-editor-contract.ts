@@ -1,6 +1,6 @@
 import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedagogical-scheduler-adapter";
 
-export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
+export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;joint_pending?:number|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
 export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string;joint_with_current?:boolean};
 export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];turno_turma?:"matinal"|"tarde"|"noite";subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};

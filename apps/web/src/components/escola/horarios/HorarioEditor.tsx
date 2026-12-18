@@ -1651,7 +1651,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             </div>
           </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
-      <TimetableSummary filled={filledSlots} total={totalSlots} version={publicationLine} status={saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":revisionMode?persistence.status:autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"} offline={showOfflineStatus}>
+      <TimetableSummary filled={filledSlots} total={totalSlots} version={publicationLine} status={saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":revisionMode?persistence.status:autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"} offline={showOfflineStatus} jointPending={revisionSnapshot?.joint_pending}>
         {conflitosCount?<button type="button" className="font-medium text-destructive underline" onClick={()=>{const first=firstTimetableConflict(conflictSlots,diasSemana);if(first)window.dispatchEvent(new CustomEvent("klasse:timetable-jump-to-conflict",{detail:{slotKey:first}}));}}>{conflitosCount+" conflito(s)"}</button>:<span className="text-muted-foreground">{validated?"Sem conflitos":"Por validar"}</span>}
         {isLoading&&<span role="status" className="text-muted-foreground">A carregar…</span>}
       </TimetableSummary>

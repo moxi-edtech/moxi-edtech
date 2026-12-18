@@ -1,6 +1,7 @@
 import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { reconcileMissingTeachers, type AcademicOwner, type ScheduleTeacherRow } from '@/lib/horarios/reconcile-missing-teachers'
+import { countPendingJointLessons } from "@/lib/horarios/pending-joint-lessons";
 import { resourceConflicts, slotsOverlap, type LessonSlot } from '@/lib/horarios/temporal-conflicts'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -94,7 +95,21 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       if(!parsed.success)return NextResponse.json({ok:false,error:'Turma ou ano lectivo inválido.'},{status:400})
       const {data,error}=await supabase.rpc('pedagogical_timetable_editor_v1',{p_escola_id:escolaIdResolved,p_turma_id:parsed.data.turma,p_ano_letivo_id:parsed.data.year})
       if(error||!data)return NextResponse.json({ok:false,error:error?.code==='42501'?'Sem permissão.':'Não foi possível abrir o quadro. Verifique o contexto académico.'},{status:error?.code==='42501'?403:error?.code==='PT409'?409:503})
-      return NextResponse.json({ok:true,data:{...data,actor_id:user.id,school_id:escolaIdResolved}},{headers:{'Cache-Control':'private, no-store'}})
+      let jointPending: number | null = 0
+      const working = data.source_id ?? data.draft_id
+      if (data.draft_id && working === data.draft_id && Array.isArray(data.items) &&
+          data.items.some((item: {aula_conjunta_turma_id?: string | null}) => item.aula_conjunta_turma_id)) {
+        if (!data.official_id) jointPending = countPendingJointLessons(data.items, [])
+        else if (data.official_id !== data.draft_id) {
+          const official = await supabase.from('quadro_horarios')
+            .select('slot_id,disciplina_id,professor_id,sala_id,aula_conjunta_turma_id',{count:'exact'})
+            .eq('escola_id',escolaIdResolved).eq('turma_id',parsed.data.turma).eq('versao_id',data.official_id)
+            .not('aula_conjunta_turma_id','is',null).limit(500)
+          jointPending = official.error || !official.data || official.count !== official.data.length
+            ? null : countPendingJointLessons(data.items,official.data)
+        }
+      }
+      return NextResponse.json({ok:true,data:{...data,joint_pending:jointPending,actor_id:user.id,school_id:escolaIdResolved}},{headers:{'Cache-Control':'private, no-store'}})
     }
     const versaoId = searchParams.get('versao_id')
     const turmaId = searchParams.get('turma_id')
@@ -193,7 +208,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const explanation=code==='FORBIDDEN'?'Sem permissão para esta operação.':code==='STALE_REVISION'?'O quadro foi alterado. Recupere a revisão sem perder as suas alterações.':code==='SCHEDULE_CONFLICT'?'Há aulas sobrepostas para a turma, sala ou professor. Ajuste o quadro ou gere uma nova distribuição.':code==='ASSIGNMENT_INVALID'?'Há atribuições docentes por rever. O quadro em edição foi mantido.':code==='CURRICULUM_OR_SLOT'?'Há tempos ou disciplinas fora da configuração actual. Actualize o quadro antes de publicar.':status===409?'O quadro contém conflitos ou vínculos inválidos. Reveja as atribuições, tempos e salas.':'Não foi possível guardar o quadro. Actualize antes de tentar novamente.'
         return NextResponse.json({ok:false,code,error:explanation},{status})
       }
-      return NextResponse.json({ok:true,data},{headers:{'Cache-Control':'no-store'}})
+      return NextResponse.json({ok:true,data:parsed.data.mode==='publish'?{...data,joint_pending:0}:data},{headers:{'Cache-Control':'no-store'}})
     }
     // This delegation does not include draft overwrite, school-wide setup,
     // synchronization, or a preview that might omit conflicts in other polos.

@@ -371,7 +371,7 @@ export default function TurmaAtribuirProfessoresModal({
       setSingleSelection(null);
       setSingleRetry(null);
       if (json.horario_estado === "guardado_no_rascunho") {
-        success("Aula conjunta guardada", "O horário publicado não mudou.");
+        success("Aula conjunta guardada", "Publique o horário para aplicar a aula conjunta.");
       } else {
         success("Atribuição guardada", "O professor foi associado à turma.");
       }

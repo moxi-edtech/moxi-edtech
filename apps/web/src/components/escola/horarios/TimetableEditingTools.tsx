@@ -6,11 +6,12 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFo
 import type {TimetableHistoryEntry} from "@/lib/horarios/timetable-editor-contract";
 
 /** Shared visual chrome; controllers keep their existing scope and write guards. */
-export function TimetableSummary({filled,total,version,status,offline=false,children,leading}:{filled:number;total:number;version:string;status:string;offline?:boolean;children?:ReactNode;leading?:ReactNode}){
+export function TimetableSummary({filled,total,version,status,offline=false,children,leading,jointPending}:{filled:number;total:number;version:string;status:string;offline?:boolean;children?:ReactNode;leading?:ReactNode;jointPending?:number|null}){
  return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-1 pb-2 text-xs">
    {leading}
    <span className="tabular-nums font-medium text-foreground">{filled}/{total} tempos</span>
    <span className="text-muted-foreground">{version}</span>
+   {!!jointPending&&<span className="font-medium text-foreground">{jointPending===1?"1 aula conjunta por publicar":jointPending+" aulas conjuntas por publicar"}</span>
    {children}
    <span role="status" className="ml-auto inline-flex items-center gap-1 text-muted-foreground">{offline&&<WifiOff size={14} aria-hidden="true"/>}{status}</span>
  </div>;

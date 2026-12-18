@@ -86,7 +86,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
    }
    if(!response.ok||result?.ok!==true)throw new Error(result?.error||"Não foi possível guardar a atribuição. Actualize os docentes antes de tentar novamente.");
    if(result.horario_estado==="guardado_no_rascunho"){
-    feedback?.toast({variant:"success",title:"Aula conjunta guardada",message:"O horário publicado não mudou."});
+    feedback?.toast({variant:"success",title:"Aula conjunta guardada",message:"Publique o horário para aplicar a aula conjunta."});
    }
    committed=true;
   }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar a atribuição.");setRows([]);setTeacher("");}

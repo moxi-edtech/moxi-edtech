@@ -44,6 +44,16 @@ BEGIN
    RAISE EXCEPTION 'JOINT_ASSIGNMENT_CHANGED' USING ERRCODE='PT409';
  END IF;
 
+ -- An actor with assignment/sync authority but without timetable editing
+ -- must never fall through to the legacy publication path for a working board.
+ IF NOT (v_caps ? 'schedules.manage') AND EXISTS (
+    SELECT 1 FROM public.horario_versoes v
+    WHERE v.escola_id=p_escola_id AND v.turma_id=p_turma_id AND v.status='draft'
+      AND EXISTS (SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=v.escola_id
+        AND q.turma_id=v.turma_id AND q.versao_id=v.id)
+      AND EXISTS (SELECT 1 FROM public.horario_versoes o WHERE o.escola_id=v.escola_id
+        AND o.turma_id=v.turma_id AND o.status='publicada')
+ ) THEN RAISE EXCEPTION 'JOINT_ASSIGNMENT_PUBLISHER_REQUIRED' USING ERRCODE='42501'; END IF;
  -- Use the real working schedule, not an empty placeholder or the version it replaces.
  IF v_caps ? 'schedules.manage' AND EXISTS (
     SELECT 1 FROM public.horario_versoes v WHERE v.escola_id=p_escola_id AND v.turma_id=p_turma_id AND v.status='draft'

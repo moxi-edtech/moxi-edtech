@@ -235,7 +235,12 @@ export async function handleAtribuirProfessor(
     }
     if (body.apenas_verificar_conflito) {
       let joint
-      try { joint = await readJoint(true) } catch {
+      try { joint = await readJoint(true) } catch (cause) {
+        const error = cause as {message?: string}
+        if (error.message?.includes('JOINT_ASSIGNMENT_PUBLISHER_REQUIRED')) {
+          return NextResponse.json({ ok: false, code: 'TIMETABLE_PUBLISHER_REQUIRED',
+            error: 'Peça a quem gere os horários para confirmar esta aula conjunta.', requestId }, { status: 403, headers })
+        }
         return NextResponse.json({ ok: false, error: 'Não foi possível consultar a aula conjunta.', requestId }, { status: 503, headers })
       }
       return NextResponse.json({ ok: false, code: 'TIMETABLE_CONFLICT',
