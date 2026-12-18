@@ -223,7 +223,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     let requestedSlotTimes: LessonSlot[] = []
     if (requestedSlots.length) {
       const { data: validSlots, error: validSlotsError } = await supabase.from('horario_slots')
-        .select('id, dia_semana, inicio, fim').eq('escola_id', escolaIdResolved).eq('turno_id', expectedShift)
+        .select('id, dia_semana, inicio, fim').eq('escola_id', escolaIdResolved).is('retired_at',null).eq('turno_id', expectedShift)
         .or('is_intervalo.is.null,is_intervalo.eq.false').in('id', requestedSlots)
       if (validSlotsError) return NextResponse.json({ ok: false, error: 'Não foi possível validar os tempos.' }, { status: 503 })
       requestedSlotTimes = (validSlots || []) as LessonSlot[]

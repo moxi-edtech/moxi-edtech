@@ -18,3 +18,8 @@ The current editor has three save branches in `apps/web/src/app/api/escolas/[id]
 6. Gate rollout on PG17 authenticated Director/DP/Secretaria, cross-tenant rejection, independent concurrency, overlap/teacher load, exact immutable historical hashes, no silent lost lessons, add/remove/move interval/cascade, undo, published and archived readers, substitutions, performance, and real authenticated HTTP. Reconcile current main and apply SQL only at coordinated deployment. No historical replay and no production DDL from this draft.
 
 The candidate is intentionally fail-closed; do not merge/deploy as a fix until the writer and reader cutover is complete.
+
+## Writer and reader candidate progress (not ready for deployment)
+- Added writer/lineage candidate, all legacy RPCs delegate to the same atomic writer and the slots API uses it. Drafts in inactive years remain untouched. The proposed effective grid is checked for overlapping teacher/class/room conflicts; existing official publication guard remains and rejects retired slot IDs. No automatic publication.
+- Current-template readers updated in SQL and API; published reservations in auto retain physical time. Wizard verification and interval confirmation accept returned UUID mapping. Historical professor/learner joins are not filtered.
+- All four candidates compiled in a rollback-only homologation transaction and unauthenticated/anon rejection passed. The authenticated happy-path attempt did not run (connector approval expired; homologation had no live sessions). No persistent DB changes. Do not deploy until authenticated protected-slot remapping, multi-turma publishing and UI undo/version selection have passed; review all remaining consumers and views, scope fences and raw DML revocation before cutover.

@@ -103,9 +103,9 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, init
     return () => controller.abort();
   }, [fetchSlots]);
 
-  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>) => {
+  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>, idMap: Record<string,string> = {}) => {
     const actual = await fetchSlots();
-    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === wanted.id || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
+    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === (idMap[wanted.id] ?? wanted.id) || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
       setLoadError(true); throw new Error("A gravação não foi confirmada. Actualize os tempos antes de repetir.");
     }
   };
@@ -152,12 +152,11 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, init
         const accepted=await confirm({title:"Alterar tempos existentes?",message:"Esta alteração afecta os horários das turmas deste turno.",confirmLabel:"Guardar tempos"});
         if(!accepted)return;
       }
-      const reordered=changed.some(slot=>originalById.has(slot.id)&&originalById.get(slot.id)?.ordem!==slot.ordem);
       const previous=changed.flatMap(slot=>{const prev=originalById.get(slot.id);return prev?[prev]:[]});
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed,...(reordered?{previous_slots:previous}:{})})});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed,...(previous.length?{previous_slots:previous}:{})})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
-      await verifySaved(changed);saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
+      await verifySaved(changed,json.slot_id_map??{});saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
     }catch(e){setAdvancedError(e instanceof Error?e.message:"Falha ao guardar os tempos.");}
     finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);if(saved&&(initialDay!==undefined||standaloneEditor))onComplete();}
   };
