@@ -25,6 +25,15 @@ INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_
 VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','Docente de teste',20,ARRAY['Manhã']);
 INSERT INTO public.professores(id,escola_id,profile_id)
 VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080');
+INSERT INTO public.profiles(user_id,role) VALUES('a7000000-0000-4000-8000-000000000081','professor');
+INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000081','professor');
+INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis)
+VALUES('a7000000-0000-4000-8000-000000000091','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000081','Outro docente de teste',20,ARRAY['Manhã']);
+INSERT INTO public.professores(id,escola_id,profile_id)
+VALUES('a7000000-0000-4000-8000-000000000101','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000081');
+INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,inicio,fim,is_intervalo,ordem) VALUES
+ ('a7000000-0000-4000-8000-000000000133','a7000000-0000-4000-8000-000000000001','matinal',3,'10:00','10:45',false,5),
+ ('a7000000-0000-4000-8000-000000000134','a7000000-0000-4000-8000-000000000001','matinal',3,'11:00','11:45',false,6);
 SELECT set_config('fixture.expect_legacy_failure', :'expect_legacy_failure',true),
        set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),
        set_config('fixture.live','true',true),
@@ -40,7 +49,7 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001';
  d CONSTANT uuid:='a7000000-0000-4000-8000-000000000013';
  other_m CONSTANT uuid:='a7000000-0000-4000-8000-000000000132';
  other_d CONSTANT uuid:='a7000000-0000-4000-8000-000000000131';
- legacy_owner CONSTANT uuid:='a7000000-0000-4000-8000-000000000024';
+ legacy_owner CONSTANT uuid:='a7000000-0000-4000-8000-000000000101';
  old uuid; snap jsonb; res jsonb;
 BEGIN
  SELECT professor_id INTO old FROM public.turma_disciplinas WHERE escola_id=s AND turma_id=t AND curso_matriz_id=m;
@@ -52,8 +61,8 @@ BEGIN
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  snap:=public.pedagogical_timetable_editor_v1(s,t,y);
  res:=public.upsert_quadro_horarios_versao_atomic(s,t,y,snap->>'revision',jsonb_build_array(
-   jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000030','disciplina_id',d,'professor_id',NULL,'sala_id',NULL,'aula_conjunta_turma_id',NULL),
-   jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000031','disciplina_id',other_d,'professor_id',legacy_owner,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),true);
+   jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000133','disciplina_id',d,'professor_id',NULL,'sala_id',NULL,'aula_conjunta_turma_id',NULL),
+   jsonb_build_object('slot_id','a7000000-0000-4000-8000-000000000134','disciplina_id',other_d,'professor_id',legacy_owner,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),true);
  IF res->>'official_id' IS NULL THEN RAISE EXCEPTION 'FIXTURE_PUBLICATION_FAILED'; END IF;
  PERFORM set_config('fixture.legacy_official',res->>'official_id',true);
 END
@@ -77,7 +86,7 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001';
  p CONSTANT uuid:='a7000000-0000-4000-8000-000000000100';
  other_m CONSTANT uuid:='a7000000-0000-4000-8000-000000000132';
  other_d CONSTANT uuid:='a7000000-0000-4000-8000-000000000131';
- legacy_owner CONSTANT uuid:='a7000000-0000-4000-8000-000000000024';
+ legacy_owner CONSTANT uuid:='a7000000-0000-4000-8000-000000000101';
  old_v CONSTANT uuid:=current_setting('fixture.legacy_official')::uuid;
  expect_stale CONSTANT boolean:=current_setting('fixture.expect_legacy_failure')::boolean;
  new_v uuid; orig jsonb; next jsonb;
