@@ -6,12 +6,6 @@
 \set expect_legacy_failure false
 \endif
 BEGIN;
-SELECT set_config('fixture.expect_legacy_failure', :'expect_legacy_failure',true),
-       set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),
-       set_config('fixture.live','true',true),
-       set_config('fixture.role','diretor_pedagogico',true),
-       set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),
-       set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
 UPDATE klasse_presence_private.institutional_staff_rollout
 SET enabled=true,pedagogical_assignments_enabled=true,pedagogical_assignment_changes_enabled=true,
     pedagogical_timetables_enabled=true,pedagogical_timetable_sync_enabled=true,pedagogical_timetable_editor_enabled=true
@@ -31,6 +25,12 @@ INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_
 VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','Docente de teste',20,ARRAY['Manhã']);
 INSERT INTO public.professores(id,escola_id,profile_id)
 VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080');
+SELECT set_config('fixture.expect_legacy_failure', :'expect_legacy_failure',true),
+       set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),
+       set_config('fixture.live','true',true),
+       set_config('fixture.role','diretor_pedagogico',true),
+       set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),
+       set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
 SET LOCAL ROLE authenticated;
 DO $prepare$
 DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001';
