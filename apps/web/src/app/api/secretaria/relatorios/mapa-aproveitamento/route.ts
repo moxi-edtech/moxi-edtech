@@ -47,6 +47,33 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: "Selecção inválida." }, { status: 400 });
     }
 
+    if (url.searchParams.get("modo") === "resumo") {
+      if (periodoId) {
+        const verified = await readVerifiedAcademicTrimesters(supabase, {
+          escolaId, anoLetivoId: academicContext.anoLetivoId,
+          yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+        });
+        requireVerifiedTrimester(verified, { id: periodoId });
+      }
+      if (turmaId) await assertAcademicYearEntity(supabase, {
+        table: "turmas", entityId: turmaId, escolaId, anoLetivoId: academicContext.anoLetivoId,
+      });
+      const { data: resumo, error: summaryError } = await (supabase as any).rpc("klasse_mapa_aproveitamento_resumo_v1", {
+        p_escola: escolaId, p_year: academicContext.anoLetivoId,
+        p_periodo: periodoId || null, p_turma: turmaId || null,
+      });
+      if (summaryError) {
+        const status = summaryError.code === "42501" ? 403 : summaryError.code === "22023" ? 400 : 503;
+        return NextResponse.json({ ok: false, error: status === 403 ? "Sem permissão para este mapa." : "Resumo indisponível." }, { status });
+      }
+      if (!resumo || resumo.escola_id !== escolaId || resumo.ano_letivo_id !== academicContext.anoLetivoId ||
+          resumo.periodo_letivo_id !== (periodoId || null) || !Array.isArray(resumo.linhas)) {
+        return NextResponse.json({ ok: false, error: "Resumo indisponível." }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true, context: academicContext, resumo },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
+
     async function readClasses(schoolId: string) {
       const rows: Array<{ id: string; nome: string | null; turma_codigo: string | null; turno: string | null }> = [];
       for (let offset = 0; offset < 200; offset += 50) {
