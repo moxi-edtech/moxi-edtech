@@ -177,9 +177,14 @@ try{
  await week.mouse.up();
  await week.waitForFunction(()=>JSON.parse(document.querySelector('[data-testid="week-items"]').textContent).some(i=>i.slot_id==="ef1"&&i.disciplina_id==="ef"));
  assert.equal((await readWeek()).length,11);
+ // dnd-kit suppresses native clicks for 50ms after releasing the drag.
+ // Publish once the drop gesture has settled, and assert exactly one write.
+ await week.waitForTimeout(75);
  const beforePublish=writes.length;
  await week.getByRole("button",{name:"Publicar semana"}).click();
- await wait(week,"week-notice","Semana publicada");
+ const notice=week.getByTestId("week-notice").filter({hasText:/./});
+ await notice.waitFor();
+ assert.equal(await notice.textContent(),"Semana publicada");
  assert.equal(writes.length,beforePublish+1);
  assert.equal(writes.at(-1).mode,"publish");
  assert.equal(writes.at(-1).items.length,11);
