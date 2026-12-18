@@ -30,6 +30,6 @@ export function quickAssignmentRequest(scope:Scope,row:QuickAssignmentProposal,p
 
 export function teacherConflictLabel(candidate:QuickAssignmentCandidate|undefined):string{
  const detail=candidate?.timetableConflictDetail;
- if(!detail||typeof detail.turma!=="string"||typeof detail.inicio!=="string"||!/^\\d{2}:\\d{2}/.test(detail.inicio))return "Professor ocupado noutra turma.";
+ if(!detail||typeof detail.turma!=="string"||typeof detail.inicio!=="string"||!/^[0-9]{2}:[0-9]{2}/.test(detail.inicio))return "Professor ocupado noutra turma.";
  return `Professor ocupado — já tem aula na turma ${detail.turma} às ${detail.inicio.slice(0,5)}.`;
 }
