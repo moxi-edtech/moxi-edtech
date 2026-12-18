@@ -66,7 +66,7 @@ try{
      await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
-    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
+    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste&joint=1";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
     const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
     await filter.fill("Manter filtro");
@@ -78,6 +78,20 @@ try{
     assert.equal(await editor.getByRole("button",{name:"Fechar",exact:true}).count(),1);
     assert.equal(await editor.getByRole("button",{name:"Fechar editor",exact:true}).count(),0);
     assert.equal(page.url(),classListUrl,"Turmas mantém a rota ao abrir o quadro");
+    await editor.getByText("Ferramentas",{exact:true}).click();
+    const jointTrigger=editor.getByRole("button",{name:"Planear aula conjunta",exact:true});
+    await jointTrigger.click();
+    const joint=editor.getByRole("region",{name:"Planear aula conjunta"});
+    await joint.getByLabel("Outra turma").selectOption({label:"10.ª B · Humanas"});
+    await joint.getByRole("combobox",{name:"Disciplina em comum"}).waitFor();
+    assert.equal(await joint.getByRole("option",{name:"Matemática",exact:true}).count(),1);
+    await joint.getByText("Mesmo tempo nos dois quadros",{exact:true}).waitFor();
+    assert.equal(await joint.getByRole("button",{name:/Publicar|Guardar|Confirmar/}).count(),0,"preview must not present a write action");
+    assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"preview must not write");
+    await joint.getByRole("button",{name:"Fechar prévia"}).click();
+    await joint.waitFor({state:"hidden"});
+    await page.waitForFunction(el=>document.activeElement===el,await jointTrigger.elementHandle(),{timeout:3000});
+    row.sharedLessonPreview={commonSubject:true,matchingTime:true,noWrites:true,focusRestored:true};
     await page.keyboard.press("Escape");
     await editor.waitFor({state:"hidden"});
     assert.equal(await filter.inputValue(),"Manter filtro");
