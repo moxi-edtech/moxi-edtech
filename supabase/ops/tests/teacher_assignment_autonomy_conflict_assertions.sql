@@ -8,7 +8,7 @@ INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_
 INSERT INTO public.professores(id,escola_id,profile_id) SELECT ('a7000000-0000-4000-8000-'||lpad((n+20)::text,12,'0'))::uuid,'a7000000-0000-4000-8000-000000000001',('a7000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid FROM generate_series(80,84) n;
 INSERT INTO klasse_presence_private.school_staff_suspensions VALUES('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000084');
 -- A legitimate published time outside the DP's polo must still be detected.
-SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000022',true),set_config('fixture.role','admin_escola',true);
+SELECT set_config('fixture.actor','a7000000-0000-4000-8000-000000000022',true),set_config('fixture.role','admin_escola',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000022',true);
 SET LOCAL ROLE authenticated;
 DO $
 DECLARE s uuid:='a7000000-0000-4000-8000-000000000001'; t uuid:='a7000000-0000-4000-8000-000000000005'; v uuid; p uuid:='a7000000-0000-4000-8000-000000000103';

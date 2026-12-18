@@ -77,6 +77,10 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_assertions.sql
 
           # Exact production baseline and conflict reader, disposable only.
-          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_first_assignment_timetable_sync_v1.sql
+          # The disposable fixture does not contain every historical production predecessor.
+          # Seed only the installed writer definitions from #752, without replaying its preflight.
+          # The NEW candidate below still runs its full exact-production digest guard.
+          test "$PGDATABASE" = setup_resolution_fixture
+          python3 supabase/ops/tests/teacher_timetable_conflict_catalog_fixture.py | psql -X -v ON_ERROR_STOP=1
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_conflict_assertions.sql
