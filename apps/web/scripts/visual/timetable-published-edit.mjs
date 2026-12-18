@@ -13,7 +13,9 @@ let seq=1,officialId="official-1",draftId=null,draftItems=null,officialItems=[le
 const hash=()=>String(seq++).padStart(32,"0");
 let revision=hash();
 const active=()=>draftItems??officialItems;
-const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
+let weekFixture=false;
+const weekSlots=Array.from({length:5},(_,i)=>[{id:"w"+(i+1)+"a",dia_semana:i+1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},{id:"w"+(i+1)+"b",dia_semana:i+1,inicio:"08:45",fim:"09:30",turno_id:"matinal"},...(i<2?[{id:"ef"+(i+1),dia_semana:i+1,inicio:"14:00",fim:"14:45",turno_id:"tarde"}]:[])]).flat();
+const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:weekFixture?weekSlots:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:weekFixture?[{id:"math",nome:"Matemática",professor_id:"teacher-m",professor:"Professor M",carga:5},{id:"bio",nome:"Biologia",professor_id:"teacher-b",professor:"Professor B",carga:5},{id:"ef",nome:"Educação Física",professor_id:"teacher-ef",professor:"Professor EF",carga:1,janela_horario:"turno_oposto"}]:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
 async function launch(){
  context=await chromium.launchPersistentContext(dir,{headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
  await context.route("**/api/escolas/school-fixture/horarios/quadro**",async route=>{
@@ -126,7 +128,62 @@ try{
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).click();
  await cell.getByText("Professor A",{exact:true}).waitFor();
  assert.equal(jointWrites.length,2,"one explicit confirmation");
+ // The same real board builds an entire teaching week without opening another page.
+ weekFixture=true;officialItems=[];draftItems=null;draftId=null;revision=hash();
+ const week=await context.newPage();
+ await week.setViewportSize({width:1440,height:1000});
+ await week.goto(url+"?week=1");
+ await week.getByRole("button",{name:"Por dia"}).click();
+ const readWeek=async()=>JSON.parse(await week.getByTestId("week-items").textContent());
+ const weekday=["Segunda","Terça","Quarta","Quinta","Sexta"];
+ const cellAt=(day,row)=>week.locator('[data-timetable-slot="'+day+'-tempo-'+row+'"]');
+ for(const day of weekday){
+   await week.getByRole("button",{name:day,exact:true}).click();
+   await cellAt(day,1).locator("select").selectOption("math");
+   await cellAt(day,2).locator("select").selectOption("bio");
+ }
+ await week.getByRole("button",{name:"Segunda",exact:true}).click();
+ await cellAt("Segunda",1).getByRole("button",{name:"Mover aula"}).click();
+ await week.getByRole("button",{name:"Terça",exact:true}).click();
+ await cellAt("Terça",2).getByRole("button",{name:"Trocar aqui"}).click();
+ assert.equal((await readWeek()).find(i=>i.slot_id==="w1a").disciplina_id,"bio");
+ assert.equal((await readWeek()).find(i=>i.slot_id==="w2b").disciplina_id,"math");
+ assert.equal((await readWeek()).length,10);
+ await cellAt("Terça",2).press("Control+z");
+ assert.equal((await readWeek()).find(i=>i.slot_id==="w1a").disciplina_id,"math");
+ await week.getByRole("button",{name:"Segunda",exact:true}).click();
+ await cellAt("Segunda",3).locator("select").selectOption("ef");
+ await cellAt("Segunda",3).getByRole("button",{name:"Mover aula"}).click();
+ await cellAt("Segunda",1).getByRole("button",{name:"Trocar aqui"}).click();
+ assert.equal((await readWeek()).find(i=>i.slot_id==="ef1").disciplina_id,"ef","invalid EF swap retains original");
+ await week.getByRole("button",{name:"Terça",exact:true}).click();
+ await cellAt("Terça",3).getByRole("button",{name:"Mover aqui"}).click();
+ assert.equal((await readWeek()).find(i=>i.slot_id==="ef2").disciplina_id,"ef");
+ assert.equal((await readWeek()).length,11);
+ // Drag an already placed EF lesson between compatible afternoon cells.
+ await week.getByRole("button",{name:"Semana",exact:true}).click();
+ const dragSource=cellAt("Terça",3).getByText("Educação Física",{exact:true});
+ const dragTarget=cellAt("Segunda",3);
+ await dragTarget.scrollIntoViewIfNeeded();
+ const from=await dragSource.boundingBox(),to=await dragTarget.boundingBox();
+ assert.ok(from&&to);
+ await week.mouse.move(from.x+from.width/2,from.y+from.height/2);
+ await week.mouse.down();
+ await week.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:15});
+ await week.mouse.up();
+ await week.waitForFunction(()=>JSON.parse(document.querySelector('[data-testid="week-items"]').textContent).some(i=>i.slot_id==="ef1"&&i.disciplina_id==="ef"));
+ assert.equal((await readWeek()).length,11);
+ const beforePublish=writes.length;
+ await week.getByRole("button",{name:"Publicar semana"}).click();
+ await wait(week,"week-notice","Semana publicada");
+ assert.equal(writes.length,beforePublish+1);
+ assert.equal(writes.at(-1).mode,"publish");
+ assert.equal(writes.at(-1).items.length,11);
+ assert.equal(writes.at(-1).items.find(i=>i.slot_id==="ef1").professor_id,"teacher-ef");
+ assert.equal(week.url(),url+"?week=1");
+ console.log("PASS week board: 11 lessons, click swap across days, undo, opposite-turn click/drag move, rejected illegal swap, direct publication");
  console.log("PASS inline joint lesson: conflict, scoped peer, choose another teacher, explicit confirmation");
  console.log("PASS janela pedagógica: real board highlights, side restriction, contextual action");
  console.log("PASS published timetable edit: draft preserves official, explicit republication archives previous, stale concurrent editor rejected with edits preserved");
 }finally{await context?.close().catch(()=>{});await rm(dir,{recursive:true,force:true});}
+

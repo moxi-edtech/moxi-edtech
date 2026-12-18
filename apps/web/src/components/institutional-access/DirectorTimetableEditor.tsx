@@ -63,7 +63,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [roomName,setRoomName]=useState(initialRoom);
  const [roomUpdatedAt,setRoomUpdatedAt]=useState(initialRoomUpdatedAt);
  const defaultRoomId=snapshot?.rooms.find(r=>r.nome===roomName)?.id??null;
- const [slotsTarget,setSlotsTarget]=useState<{turno?:TurnoId;day?:number}|null>(null);
+ const [slotsTarget,setSlotsTarget]=useState<{turno?:TurnoId;day?:number;slotId?:string}|null>(null);
  const [windowSubject,setWindowSubject]=useState<{id:string;cursoMatrizId:string;disciplina:string;janelaHorario?:string|null}|null>(null);
  const [windowBusy,setWindowBusy]=useState(false);
  const [slotsBusy,setSlotsBusy]=useState(false);
@@ -144,24 +144,24 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"O conflito voltará a ser validado na publicação.":`Os alunos desta turma e da turma ${peer?.turma_nome} terão a mesma aula. As avaliações continuam separadas.`,confirmLabel:unlink?"Desvincular":"Confirmar aula conjunta"}))return;
    editItems(items.map(i=>i.slot_id===lesson.slot_id?{...i,aula_conjunta_turma_id:unlink?null:peer!.turma_id,sala_id:unlink?i.sala_id:peer!.sala_id}:i));
  }
- const readyForSetup=()=>{
+ const readyForSetup=async()=>{
    if(!online||busy||stale||quickOpen||!persistence.ready)return false;
-   if(dirty){setMessage("Guarde o rascunho antes de alterar a configuração.");setFailed(false);return false;}
+   if(dirty&&!await save(false,true))return false;
    return true;
  };
  const prepareSubjectTime=(aula:SchedulerAula,day:string)=>{
    if(!homeTurno)return null;
    const window=normalizarJanela(aula.janelaHorario);
-   if(window==="sabado")return {label:"Preparar tempos de sábado",onClick:()=>{if(readyForSetup())setSlotsTarget({turno:homeTurno,day:6});}};
+   if(window==="sabado")return {label:"Preparar tempos de sábado",onClick:async()=>{if(await readyForSetup())setSlotsTarget({turno:homeTurno,day:6});}};
    const other=TURNO_OPOSTO[homeTurno];
    if(window!=="turno_oposto"||!other)return null;
-   return {label:other==="tarde"?"Preparar tempos da tarde":"Preparar tempos da manhã",onClick:()=>{
-     if(readyForSetup())setSlotsTarget({turno:other,day:(["Segunda","Terça","Quarta","Quinta","Sexta"].indexOf(day)+1)||1});
+   return {label:other==="tarde"?"Preparar tempos da tarde":"Preparar tempos da manhã",onClick:async()=>{
+     if(await readyForSetup())setSlotsTarget({turno:other,day:(["Segunda","Terça","Quarta","Quinta","Sexta"].indexOf(day)+1)||1});
    }};
  };
  const configureSubjectWindow=(aula:SchedulerAula)=>{
    if(!homeTurno||!aula.cursoMatrizId||!/^educacao\s+fisica$/i.test(aula.disciplina.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim()))return null;
-   return ()=>{if(readyForSetup()&&aula.cursoMatrizId)setWindowSubject({...aula,cursoMatrizId:aula.cursoMatrizId});};
+   return async()=>{if(await readyForSetup()&&aula.cursoMatrizId)setWindowSubject({...aula,cursoMatrizId:aula.cursoMatrizId});};
  };
  function editItems(next:Lesson[]){
    if(!persistence.ready)return;
@@ -344,14 +344,14 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        {roomOpen&&<RoomQuickEditor schoolId={snapshot.school_id??schoolId} rooms={snapshot.rooms} initialRoom={defaultRoomId} canCreate creationScope={{turmaId,yearId}} onBusyChange={setRoomBusy} onCreated={room=>setSnapshot(old=>old?{...old,rooms:old.rooms.some(r=>r.id===room.id)?old.rooms:[...old.rooms,room]}:old)} onClose={()=>setRoomOpen(false)} onAssign={assignRoom}/>}
        {windowSubject&&homeTurno&&<SubjectWindowQuickEditor schoolId={snapshot.school_id??schoolId} turmaId={turmaId} yearId={yearId} turno={homeTurno} subjects={[windowSubject]}
          onBusyChange={setWindowBusy} onClose={()=>setWindowSubject(null)} onSaved={()=>{setWindowSubject(null);void load(true);}}/>}
-       {slotsTarget&&<StepSlots escolaId={snapshot.school_id??schoolId} initialTurno={slotsTarget.turno??homeTurno} initialDay={slotsTarget.day} standaloneEditor
+       {slotsTarget&&<StepSlots escolaId={snapshot.school_id??schoolId} initialTurno={slotsTarget.turno??homeTurno} initialDay={slotsTarget.day} initialSlotId={slotsTarget.slotId} standaloneEditor
          onBusyChange={setSlotsBusy} onComplete={()=>{setSlotsTarget(null);void load(true);}}/>}
        <TimetableMoreOptions>
          <TimetableEditingTools busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canClear={items.length>0}
           onClear={()=>void clearEdit()} onImport={()=>setImportOpen(true)} onCopy={()=>void openCopy()} onHistory={()=>void openHistory()}
           onDownload={snapshot.official_id?()=>void downloadPdf():undefined} onPrint={snapshot.official_id?()=>window.open(`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/horario/pdf?inline=1`,"_blank","noopener,noreferrer"):undefined}
-          editExtra={<button type="button" disabled={busy||quickOpen||!online||!persistence.ready} className={secondary} onClick={()=>{
-            if(readyForSetup())setSlotsTarget({});
+          editExtra={<button type="button" disabled={busy||quickOpen||!online||!persistence.ready} className={secondary} onClick={async()=>{
+            if(await readyForSetup())setSlotsTarget({});
           }}>Editar tempos</button>}
           consultExtra={<button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>}/>
        </TimetableMoreOptions>
@@ -360,6 +360,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
+         onEditTime={key=>void (async()=>{const slot=slotsById.get(board.slotLookup[key]);if(slot&&await readyForSetup())setSlotsTarget({turno:slot.turno_id as TurnoId|undefined,day:slot.dia_semana,slotId:slot.id});})()}
          onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items,defaultRoomId));}}/></div>}
        {importOpen&&<ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} slots={importSlots} disciplines={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome}))}
          onApply={grid=>replaceDistribution(Object.fromEntries(Object.entries(grid).map(([key,id])=>[key.replace(/-(\d+)$/,"-tempo-$1"),id])))}/>}
@@ -371,3 +372,4 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    </>}
  </section>;
 }
+

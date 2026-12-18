@@ -29,6 +29,7 @@ interface StepSlotsProps {
   onComplete: () => void;
   initialTurno?: string | null;
   initialDay?: number;
+  initialSlotId?: string;
   standaloneEditor?: boolean;
   onBusyChange?: (busy:boolean)=>void;
 }
@@ -57,7 +58,7 @@ function formatSlotSaveError(json: SlotApiError) {
   return json?.error || "Não foi possível guardar os tempos.";
 }
 
-export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, standaloneEditor=false, onBusyChange }: StepSlotsProps) {
+export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, initialSlotId, standaloneEditor=false, onBusyChange }: StepSlotsProps) {
   const { online } = useOfflineStatus();
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -280,10 +281,11 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, stan
               <div className="space-y-2 text-sm">
                 {loadError ? <><p role="alert">{loadMessage}</p><Button variant="outline" onClick={()=>void fetchSlots().catch(()=>{})}>Tentar novamente</Button></> : <p role="status">{online?"A carregar tempos…":"Sem ligação."}</p>}
               </div>
-            ) : <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} initialDay={initialDay} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>}
+            ) : <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} initialDay={initialDay} initialSlotId={initialSlotId} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>}
           </div>
         </DialogContent>
       </Dialog>}
     </div>
   );
 }
+
