@@ -11,7 +11,7 @@ export function TimetableSummary({filled,total,version,status,offline=false,chil
    {leading}
    <span className="tabular-nums font-medium text-foreground">{filled}/{total} tempos</span>
    <span className="text-muted-foreground">{version}</span>
-   {!!jointPending&&<span className="font-medium text-foreground">{jointPending===1?"1 aula conjunta por publicar":jointPending+" aulas conjuntas por publicar"}</span>
+   {!!jointPending&&<span className="font-medium text-foreground">{jointPending===1?"1 aula conjunta por publicar":jointPending+" aulas conjuntas por publicar"}</span>}
    {children}
    <span role="status" className="ml-auto inline-flex items-center gap-1 text-muted-foreground">{offline&&<WifiOff size={14} aria-hidden="true"/>}{status}</span>
  </div>;
