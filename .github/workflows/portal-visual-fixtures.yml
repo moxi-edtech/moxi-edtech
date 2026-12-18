@@ -12,6 +12,7 @@ on:
       - 'apps/web/src/components/portal/ui/PortalDrawerNavigator.tsx'
       - 'apps/web/scripts/visual/grade-concurrency.mjs'
       - 'apps/web/scripts/visual/timetable-persistence.mjs'
+      - 'apps/web/scripts/visual/timetable-published-edit.mjs'
       - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
       - 'apps/web/src/hooks/useTimetableActorBoundary.ts'
       - 'apps/web/src/lib/horarios/timetable-draft-*.ts'
@@ -182,6 +183,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-persistence.mjs
+      - name: Published timetable editing — draft, republication and stale editor
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-published-edit.mjs
       - name: Grade autosave and manual retry in both numeric scales
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

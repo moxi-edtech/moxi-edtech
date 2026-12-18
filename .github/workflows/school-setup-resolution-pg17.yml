@@ -15,10 +15,12 @@ on:
       - 'supabase/ops/tests/*pedagogical_dashboard*'
       - 'supabase/ops/tests/*pedagogical_classes*'
       - 'supabase/ops/tests/*pedagogical_timetable*'
+      - 'supabase/ops/tests/pedagogical_teaching_path_assertions.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
       - 'supabase/ops/tests/*pedagogical_assignment_changes*'
       - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -96,3 +98,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_catalog_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_assertions.sql
+
+          # Persisted per-offering timetable window shared by editor and writers.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql

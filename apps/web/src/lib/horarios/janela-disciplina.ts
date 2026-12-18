@@ -44,6 +44,22 @@ export function slotsDaJanela<T extends JanelaSlot>(slots: T[], turnoTurma: Turn
   return slots.filter((slot) => slotNaJanela(slot, turnoTurma, janela));
 }
 
+/** Canonical stored value; legacy/null reads stay on the class shift. */
+export function normalizarJanela(value: string | null | undefined): JanelaDisciplina {
+  return value === "turno_oposto" || value === "sabado" ? value : "turno_da_turma";
+}
+
+/**
+ * Whether a concrete slot can receive this subject offering. The default
+ * keeps the existing own-shift grid (including configured Saturday slots);
+ * explicit windows restrict the subject to their persisted window.
+ */
+export function slotPermitidoParaDisciplina(slot: JanelaSlot, turnoTurma: TurnoId, janela: string | null | undefined): boolean {
+  const efetiva = normalizarJanela(janela);
+  if (efetiva === "turno_da_turma") return slot.turno_id === turnoTurma;
+  return slotNaJanela(slot, turnoTurma, efetiva);
+}
+
 export const JANELA_LABEL: Record<JanelaDisciplina, string> = {
   turno_da_turma: "No turno da turma",
   turno_oposto: "No turno oposto",

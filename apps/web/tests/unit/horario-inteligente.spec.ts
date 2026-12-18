@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cascadeSlots, type CascadeSlot } from "../../src/lib/horarios/slot-cascade";
-import { janelaSugerida, slotNaJanela, slotsDaJanela } from "../../src/lib/horarios/janela-disciplina";
+import { janelaSugerida, slotNaJanela, slotsDaJanela, normalizarJanela, slotPermitidoParaDisciplina } from "../../src/lib/horarios/janela-disciplina";
 import { mapSlots } from "../../src/hooks/useHorarioData";
 
 const slot = (id: string, dia: number, ordem: number, inicio: string, fim: string, extra: Partial<CascadeSlot> = {}): CascadeSlot =>
@@ -90,4 +90,32 @@ test("sábado: tempos de sábado entram na grelha (noite→sábado)", () => {
   ]);
   assert.equal(result.slotLookup["Sábado-1"], "s1");
   assert.equal(result.slotLookup["Segunda-1"], "s2");
+});
+
+test("EF: janela persistida restringe a disciplina ao turno oposto ou sábado e preserva o turno da turma", () => {
+  const tarde = { turno_id: "tarde", dia_semana: 2, is_intervalo: false };
+  const manha = { turno_id: "matinal", dia_semana: 2, is_intervalo: false };
+  const sabado = { turno_id: "noite", dia_semana: 6, is_intervalo: false };
+  assert.equal(normalizarJanela(null), "turno_da_turma");
+  assert.equal(normalizarJanela("turno_oposto"), "turno_oposto");
+  assert.equal(normalizarJanela("valor-antigo"), "turno_da_turma");
+  assert.equal(slotPermitidoParaDisciplina(manha, "matinal", "turno_da_turma"), true);
+  assert.equal(slotPermitidoParaDisciplina(tarde, "matinal", "turno_da_turma"), false);
+  assert.equal(slotPermitidoParaDisciplina(tarde, "matinal", "turno_oposto"), true);
+  assert.equal(slotPermitidoParaDisciplina(manha, "matinal", "turno_oposto"), false);
+  assert.equal(slotPermitidoParaDisciplina(manha, "tarde", "turno_oposto"), true);
+  assert.equal(slotPermitidoParaDisciplina(sabado, "noite", "sabado"), true);
+  assert.equal(slotPermitidoParaDisciplina({ ...sabado, dia_semana: 1 }, "noite", "sabado"), false);
+});
+
+test("grelha: tempos da janela oposta usam chaves próprias sem colidir com o turno da turma", () => {
+  const slots = [
+    { id: "m1", turno_id: "matinal", dia_semana: 2, ordem: 1, inicio: "07:00", fim: "07:45", is_intervalo: false },
+    { id: "t1", turno_id: "tarde", dia_semana: 2, ordem: 1, inicio: "13:00", fim: "13:45", is_intervalo: false },
+  ];
+  const primary = mapSlots(slots.filter((slot) => slot.turno_id === "matinal"));
+  const window = mapSlots(slots.filter((slot) => slot.turno_id === "tarde"), "janela-tarde");
+  assert.equal(primary.slotLookup["Terça-1"], "m1");
+  assert.equal(window.slotLookup["Terça-janela-tarde-1"], "t1");
+  assert.equal(window.slots[0]?.id, "janela-tarde-1");
 });
