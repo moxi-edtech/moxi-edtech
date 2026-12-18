@@ -41,6 +41,11 @@ export function canAssignInPublishedTimetable(snapshot:TimetableRevision|null,di
  return !dirty&&!!snapshot?.official_id&&timetableSource(snapshot)===snapshot.official_id;
 }
 
+/** The scoped DP writer can sync a first assignment into a saved revision. */
+export function canFirstAssignWithSavedDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !dirty&&!!snapshot?.official_id&&!!snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id;
+}
+
 /**
  * Read one exact version's lessons through the existing quadro reader.
  * Used to compare the editing grid with the published version before

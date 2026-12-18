@@ -19,6 +19,7 @@ on:
       - 'supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
+      - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql'
       - 'supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql'
       - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
@@ -110,4 +111,5 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
