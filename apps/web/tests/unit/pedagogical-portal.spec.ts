@@ -85,7 +85,7 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  assert.match(route,/const showTeachers=query.area==="professores"/);
  assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
  assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
- assert.match(route,/const \[allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school\]=await Promise\.all\(\[[\s\S]*?canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
+ assert.match(route,/const \[allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school,contract\]=await Promise\.all\(\[[\s\S]*?canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
  assert.match(route,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
  assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
  assert.match(route,/const canManageClasses=\(showClasses\|\|query.area==="docencia"\)&&canAssign&&authority.capabilities.includes\("classes.create"\)&&authority.capabilities.includes\("classes.edit"\)/);
@@ -136,7 +136,7 @@ test("pedagogical lists share visual identity without importing administrative d
  const classes=src("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
  assert.match(route,/showTeachers \? <TeacherDirectoryScope[\s\S]*?<TeacherDirectoryPage/);
  assert.match(route,/import TeacherDirectoryPage from "@\/app\/escola\/\[id\]\/\(portal\)\/professores\/page"/);
- assert.match(route,/teacherProfileRelease=showTeachers\?await readPedagogicalTeacherProfile/);
+ assert.match(route,/\[teacherRegistrationAllowed,teacherProfileRelease\]=showTeachers\?await Promise\.all\(\[[\s\S]*?readPedagogicalTeacherProfile\(db,escolaId\)/);
  const shared=src("app/escola/[id]/(portal)/professores/page.tsx");
  assert.match(shared,/usePedagogicalDirectoryScope\(\)/);
  assert.match(shared,/api\/secretaria\/professores\?\$\{params\}/);
