@@ -32,6 +32,10 @@ on:
       - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql'
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
+      - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
+      - 'supabase/ops/tests/*horario_temporal_revision*'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -130,3 +134,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teacher_replace_saved_draft_assertions.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposal_conflict_lesson_label_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
+
+      - name: Timetable temporal revision P0 (disposable PG17)
+        run: bash supabase/ops/tests/run_horario_temporal_revision_p0.sh
+
+      - name: Shared lesson join and separation (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql

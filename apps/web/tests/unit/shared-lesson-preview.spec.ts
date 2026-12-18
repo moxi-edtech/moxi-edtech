@@ -88,4 +88,3 @@ test("reader uses only the current authenticated read endpoint and does not acce
    ["/api/escolas/school/horarios/quadro","humanities","year","GET","no-store"],
  ]);
 });
-

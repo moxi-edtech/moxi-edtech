@@ -12,3 +12,13 @@ O contrato puro de plano recorrente é uma preparação para a etapa de escrita.
 - O agrupamento deve ser um plano recorrente com vigência, duas (inicialmente) ofertas publicadas identificadas e pares de tempos. A futura escrita tem de usar a estrutura temporal do horário por versão: revisão de ambas as turmas, protectores actuais, conflito global de professor/sala, lotação e alteração a partir da data efectiva. Não modificar tempos globais para publicar uma só turma e não introduzir um segundo escritor de horário.
 - Uma publicação faz commit das duas versões ou de nenhuma; uma alteração concorrente não apaga a prévia nem toca no oficial. Separar grupos vira nova versão efectiva, não muda histórico.
 - Os consumidores mostram uma aula física ao professor e o tempo uma vez na carga. Presenças ficam nos vínculos de cada turma e avaliações/pautas no currículo do aluno. Sem transferir matrículas, inferir cursos por nome ou alterar certificados. A promoção depende de ensaio com sessões autenticadas isoladas e duas turmas sintéticas de cursos diferentes, incluindo tentativa concorrente, rollback e preservação do publicado.
+
+## Escrita no quadro: primeira versão operacional do backend
+
+O endpoint de aulas partilhadas chama o escritor SQL uma única vez. Recebe as duas revisões e os pares de slots, nunca professor, sala ou nova matrícula. O banco volta a ler o currículo publicado, os horários oficiais e a autoridade do actor. Não se permite publicar mudanças alheias que estejam num rascunho pendente.
+
+Para este primeiro modo, a aula da turma de origem já está publicada e fica intacta. O professor e a sala vêm desse tempo. O grupo e a nova versão da outra turma só entram juntos, na mesma transacção, através do publicador canónico. Ao separar, o horário da turma de origem continua intacto; a outra turma muda para um tempo livre e o grupo anterior fica fechado e conservado. O backend devolve as duas revisões e as duas versões oficiais e tem leitura de confirmação do grupo.
+
+A agenda do professor tem uma projecção nova que devolve uma ocorrência física quando há ligação explícita e compatível entre as duas turmas. Mantém os itens antigos e as referências às duas turmas, para não apagar a informação necessária à chamada. Não confundir esta projecção com lançamento agregado de presenças nem com alteração aos relatórios financeiros de carga.
+
+Ainda fora desta etapa: aplicar numa data futura escolhida pela escola, publicar duas grelhas novas simultaneamente, chamada conjunta com gravação em lote, promover a nova acção no quadro e verificar o fluxo numa sessão alojada. Os candidatos são só para o repositório e o PostgreSQL descartável até à homologação.

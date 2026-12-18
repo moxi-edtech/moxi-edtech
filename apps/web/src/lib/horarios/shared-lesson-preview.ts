@@ -126,4 +126,3 @@ export async function readSharedLessonPreview(scope: Scope, signal?: AbortSignal
  })));
  return buildSharedLessonPreview(scope,boards);
 }
-
