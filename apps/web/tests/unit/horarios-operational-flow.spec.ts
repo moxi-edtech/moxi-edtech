@@ -171,7 +171,8 @@ test("horários: resource and advanced time operations use guarded dialogs",()=>
   const slots=readFileSync("src/components/escola/horarios/wizard/StepSlots.tsx","utf8");
   assert.match(board,/<Dialog open onOpenChange=\{open=>\{if\(!open&&!saving\)onClose\(\)\}\}/);
   assert.match(board,/await onAssignProfessor\(assigningProfessor, professorId\) !== false/);
-  assert.match(slots,/<Dialog open=\{advancedOpen\}/);
+  assert.match(slots,/<Dialog open=\{advancedOpen\|\|standaloneEditor\} onOpenChange=\{open=>\{if\(!open\)void closeAdvanced\(\)\}\}/);
+  assert.match(slots,/if\(savingAdvanced\)return/);
   assert.match(slots,/setAdvancedSlots\(slots\.map/);
   assert.match(slots,/slots\.some\(s=>!updatedIds\.has\(s\.id\)\)/);
   assert.match(slots,/onBusyChange\?\.\(true\)/);
