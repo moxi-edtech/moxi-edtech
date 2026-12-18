@@ -5,6 +5,8 @@ import {jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,ty
 import {Button} from "@/components/ui/Button";
 
 import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
+import {useOptionalFeedback} from "@/components/feedback/FeedbackSystem";
+
 type Props={schoolId:string;yearId:string;turmaId:string;matrixId?:string;canAssign:boolean;canReplace:boolean;onClose:()=>void;onSaved:()=>void;onResolveEligibility?:(matrixId:string)=>void};
 const field="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 
@@ -15,6 +17,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  const [teacher,setTeacher]=useState("");
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
+ const feedback=useOptionalFeedback();
  const [error,setError]=useState("");
  const [joint,setJoint]=useState<JointAssignmentItem[]|null>(null);
  const [jointLabels,setJointLabels]=useState<JointAssignmentLabels>({});
@@ -82,6 +85,9 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
     return;
    }
    if(!response.ok||result?.ok!==true)throw new Error(result?.error||"Não foi possível guardar a atribuição. Actualize os docentes antes de tentar novamente.");
+   if(result.horario_estado==="guardado_no_rascunho"){
+    feedback?.toast({variant:"success",title:"Aula conjunta guardada",message:"Publique o horário para aplicar a aula conjunta."});
+   }
    committed=true;
   }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar a atribuição.");setRows([]);setTeacher("");}
   finally{writeLock.current=false;setSaving(false);}
@@ -109,7 +115,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
     <Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>
     {error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}
     {previewError&&selected?.timetableConflict&&!row?.currentProfessorId&&<Button variant="outline" disabled={saving||checking} onClick={()=>setPreviewRetry(n=>n+1)}>Tentar novamente</Button>}
-    {(!blocked||joint)&&!previewError&&<Button tone="gold" loading={saving} disabled={loading||checking||saving||!selected} onClick={()=>void save(joint??undefined)}>{joint?(joint.some(item=>item.publish_revision)?"Juntar aula e publicar horário":"Confirmar aula conjunta"):row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button>}
+    {(!blocked||joint)&&!previewError&&<Button tone="gold" loading={saving} disabled={loading||checking||saving||!selected} onClick={()=>void save(joint??undefined)}>{joint?(joint.some(item=>item.draft_only)?"Juntar aula":joint.some(item=>item.publish_revision)?"Juntar aula e publicar horário":"Confirmar aula conjunta"):row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button>}
    </div>
  </section>;
 }
