@@ -64,6 +64,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271204031100_horarios_publication_guard.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_reorder_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horarios_pg17_pedagogical_slots_assert.sql
 
       - name: Concurrent publication of the same school resource
         run: |
