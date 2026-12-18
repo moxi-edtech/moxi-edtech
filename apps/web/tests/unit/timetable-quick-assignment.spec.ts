@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {selectQuickAssignmentProposals,quickAssignmentRequest} from "../../src/lib/professores/quick-assignment";
-import {canAssignInPublishedTimetable} from "../../src/lib/horarios/timetable-editor-contract";
+import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft} from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
 const candidate={professorId:"p",profileId:"u",name:"Professor"};
@@ -75,3 +75,21 @@ test("quick assignment is available only on the saved published timetable",()=>{
  assert.equal(canAssignInPublishedTimetable({...published,source_id:null},false),false);
  assert.equal(canAssignInPublishedTimetable(null,false),false);
 });
+
+test("the Pedagógico board allows first assignment on a saved draft, including before first publication, not replacement",()=>{
+ const both={revision:"r",draft_id:"draft",official_id:"official",source_id:"draft",items:[]};
+ assert.equal(canFirstAssignWithSavedDraft(both,false),true);
+ assert.equal(canFirstAssignWithSavedDraft(both,true),false);
+ assert.equal(canFirstAssignWithSavedDraft({...both,official_id:null},false),true);
+ assert.equal(canFirstAssignWithSavedDraft({...both,source_id:"official"},false),false);
+ assert.equal(canAssignInPublishedTimetable(both,false),false);
+});
+
+ test("Pedagógico resolves a first assignment from the cell without a manual draft step and publishes directly",()=>{
+ const editor=readFileSync(new URL("../../src/components/institutional-access/DirectorTimetableEditor.tsx",import.meta.url),"utf8");
+ assert.match(editor,/if\(dirty&&!await save\(false,true\)\)return;/);
+ assert.match(editor,/onPublish=\{\(\)=>void save\(true\)\}/);
+ assert.match(editor,/jointActions\[key\]="Aula conjunta"/);
+ assert.match(editor,/Confirmar aula conjunta/);
+ assert.match(editor,/canReplaceProfessor=\{canReplaceHere\}/);
+ });
