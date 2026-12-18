@@ -623,7 +623,7 @@ export default function TurmaAtribuirProfessoresModal({
                     ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict?" Escolha outro professor na lista.":""}</p>}
                     <div className="flex flex-wrap gap-2">
                       {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
-                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint);}}>Confirmar aula conjunta</button>}
+                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint);}}>{singleRetry.joint.some(item=>item.publish_revision)?"Juntar aula e publicar horário":"Confirmar aula conjunta"}</button>}
                       {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}
