@@ -37,6 +37,8 @@ on:
       - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
       - 'supabase/ops/candidates/horario_temporal_cascade_save_v1.sql'
       - 'supabase/ops/tests/horario_temporal_cascade_assert.sql'
+      - 'supabase/ops/tests/horario_temporal_cascade_joint_assert.sql'
+      - 'supabase/ops/tests/horario_temporal_cascade_concurrent.py'
       - 'supabase/ops/tests/*horario_temporal_revision*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
@@ -154,3 +156,5 @@ jobs:
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_working_version_p0.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horario_temporal_cascade_joint_assert.sql
+          python3 supabase/ops/tests/horario_temporal_cascade_concurrent.py
