@@ -129,6 +129,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!lesson?.professor_id)continue;
    const peers=(snapshot?.joint_candidates??[]).filter(c=>c.slot_id===slotId&&c.disciplina_id===lesson.disciplina_id&&c.professor_id===lesson.professor_id);
    if(lesson.aula_conjunta_turma_id){jointActions[key]="Desvincular aula conjunta";continue;}
+   if(peers.some(peer=>peer.joint_with_current&&peer.sala_id===lesson.sala_id))continue;
    if(peers.length!==1)continue;
    const peer=peers[0],slot=slotsById.get(slotId);
    jointByCell.set(key,peer);jointActions[key]="Aula conjunta";conflictSlots[key]=true;
