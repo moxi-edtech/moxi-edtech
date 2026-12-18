@@ -122,7 +122,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, stan
   const advancedDirty=JSON.stringify(advancedSlots)!==JSON.stringify(slots);
   const closeAdvanced=async()=>{
     if(savingSlot)return;
-    if(advancedOpen&&advancedDirty&&!(await confirm({title:"Alterações por guardar",message:"Pretende fechar sem guardar a estrutura dos tempos?",confirmLabel:"Fechar sem guardar"})))return;
+    if((advancedOpen||standaloneEditor)&&advancedDirty&&!(await confirm({title:"Alterações por guardar",message:"Pretende fechar sem guardar a estrutura dos tempos?",confirmLabel:"Fechar sem guardar"})))return;
     setAdvancedOpen(false);
     if(standaloneEditor)onComplete();
   };
