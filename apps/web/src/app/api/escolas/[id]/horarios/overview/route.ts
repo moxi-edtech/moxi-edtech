@@ -71,5 +71,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const replace=exactDP?authority.capabilities.includes("teachers.replace"):assign;
   const canEdit=exactDP?authority.capabilities.includes("schedules.manage"):legacy?.allowed===true;
   const canManageCurriculum=exactDP?authority.capabilities.includes("curriculum.manage"):legacy?.allowed===true;
-  return NextResponse.json({ ok: true, permissions:{assign,replace,canEdit,canManageCurriculum}, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ok: true, permissions:{assign,replace,canEdit,canManageCurriculum,syncTimetable:exactDP&&authority.capabilities.includes("schedules.sync_assignments")}, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
 }

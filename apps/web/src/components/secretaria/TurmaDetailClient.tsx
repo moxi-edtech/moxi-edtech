@@ -26,6 +26,7 @@ import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaT
 import DiretorForm from "@/components/secretaria/DiretorForm";
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
 import type { NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
+import { orderRosterByStudentName } from "@/lib/academico/roster-name-order";
 import { DesistenciaMatriculaAction } from "@/components/matriculas/DesistenciaMatriculaAction";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -542,9 +543,8 @@ export default function TurmaDetailClient({
   const alunos                        = data?.alunos ?? EMPTY_ALUNOS;
   const desistentes = data?.desistentes ?? EMPTY_ALUNOS;
   const alunosVisiveis = useMemo(() => {
-    if (estadoFilter === "desistentes") return desistentes;
-    if (estadoFilter === "todos") return [...alunos, ...desistentes].sort((a, b) => a.numero - b.numero);
-    return alunos;
+    const rows = estadoFilter === "desistentes" ? desistentes : estadoFilter === "todos" ? [...alunos, ...desistentes] : alunos;
+    return orderRosterByStudentName(rows, aluno => aluno.nome, aluno => aluno.matricula_id);
   }, [alunos, desistentes, estadoFilter]);
   const alunosFiltrados = useMemo(() => {
     const termo = alunoSearch.trim().toLowerCase();

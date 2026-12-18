@@ -2,7 +2,9 @@ import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
-import {pedagogicalSchedulerAdapter} from "@/lib/horarios/pedagogical-scheduler-adapter";
+import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
+import {BoardBreakControl,readBoardTimeSlots,saveBoardBreak} from "@/components/escola/horarios/BoardBreakControl";
+import {type BreakSlot} from "@/lib/horarios/move-break";
 import {slotPermitidoParaDisciplina} from "@/lib/horarios/janela-disciplina";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,type TimetableEditorSnapshot} from "@/lib/horarios/timetable-editor-contract";
 
@@ -58,5 +60,38 @@ function JointInCell(){
  return <SchedulerBoard {...board} aulas={[{id:"entrepreneurship",cursoMatrizId:"offering",disciplina:"Empreendedorismo",sigla:"EMP",professor:assigned?"Professor A":"Docente por atribuir",professorId:assigned?"teacher":null,cor:"",temposTotal:1,temposAlocados:0}]}
  onRequestProfessor={(_aula,key)=>setPicker(key)} teacherPicker={picker?{slotKey:picker,content:<TeacherAssignmentQuickPicker schoolId={scope.schoolId} yearId={scope.yearId} turmaId={scope.turmaId} matrixId="offering" canAssign={!assigned} canReplace={false} onClose={()=>setPicker(null)} onSaved={()=>{setAssigned(true);setPicker(null);}}/>}:null}/>;
 }
+function WeekInBoard(){
+ const [snapshot,setSnapshot]=useState<TimetableEditorSnapshot|null>(null);
+ const [items,setItems]=useState<PedagogicalLesson[]>([]);
+ const [previous,setPrevious]=useState<PedagogicalLesson[][]>([]);
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState("");
+ useEffect(()=>{void readTimetableEditor(scope).then(data=>{setSnapshot(data);setItems(data.items);});},[]);
+ if(!snapshot)return <p>Loading</p>;
+ const board=pedagogicalSchedulerAdapter(snapshot.slots,items,"matinal");
+ return <section>
+ <SchedulerBoard {...board} externalActions busy={busy} aulas={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor??"",professorId:s.professor_id,cor:"",temposTotal:s.carga??0,temposAlocados:0,janelaHorario:s.janela_horario}))}
+ slotAllowsAula={(key,id)=>{const slot=snapshot.slots.find(s=>s.id===board.slotLookup[key]);return !!slot&&slotPermitidoParaDisciplina({...slot,turno_id:slot.turno_id??"matinal"},"matinal",snapshot.subjects.find(s=>s.id===id)?.janela_horario);}}
+ onGridChange={grid=>{setPrevious(old=>[...old,items]);setItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}
+ canUndo={previous.length>0} onUndo={()=>{if(previous.length){setItems(previous.at(-1)!);setPrevious(old=>old.slice(0,-1));}}}/>
+ <button disabled={busy||!items.length} onClick={async()=>{setBusy(true);try{const data=await saveTimetableRevision(scope,snapshot.revision,items,"publish",snapshot.actor_id);setSnapshot({...snapshot,...data});setItems(data.items);setNotice("Semana publicada");}catch(e){setNotice(String(e));}finally{setBusy(false);}}}>Publicar semana</button>
+ <p data-testid="week-notice">{notice}</p><pre data-testid="week-items">{JSON.stringify(items)}</pre>
+ </section>;
+}
+function BreakInBoard(){
+ const [slots,setSlots]=useState<BreakSlot[]>([]);
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState("");
+ useEffect(()=>{void readBoardTimeSlots(scope.schoolId).then(setSlots);},[]);
+ const board=pedagogicalSchedulerAdapter(slots,[],"matinal");
+ return <><SchedulerBoard {...board} busy={busy} renderBreak={(key,day,range)=><BoardBreakControl
+ id={board.breakLookup[key]} day={day} range={range} slots={slots} disabled={busy}
+ onMove={async(id,after)=>{setBusy(true);try{
+   const success=await saveBoardBreak(scope.schoolId,slots,id,after,async()=>window.confirm("Mover intervalo?"));
+   if(success){setSlots(await readBoardTimeSlots(scope.schoolId));setNotice("Movido");}
+   return success;
+ }catch(err){setNotice(String(err));return false;}finally{setBusy(false);}}}/>}/><p role="status">{notice}</p></>;
+}
 const args=new URLSearchParams(window.location.search);
-createRoot(document.getElementById("root")!).render(args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+createRoot(document.getElementById("root")!).render(args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+
