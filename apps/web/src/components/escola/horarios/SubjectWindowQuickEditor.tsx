@@ -3,15 +3,16 @@ import React,{useRef,useState} from "react";
 import {Button} from "@/components/ui/Button";
 import {useOfflineStatus} from "@/hooks/useOfflineStatus";
 import {QuickEditorFrame,quickField,quickJSON,quickRequest} from "./QuickEditorFrame";
-import {JANELA_LABEL,normalizarJanela,type JanelaDisciplina} from "@/lib/horarios/janela-disciplina";
+import {JANELA_LABEL,normalizarJanela,turnoIdDaTurma,TURNO_OPOSTO,type JanelaDisciplina} from "@/lib/horarios/janela-disciplina";
 
 export type WindowSubjectOption={id:string;cursoMatrizId:string|null;disciplina:string;janelaHorario?:string|null};
 
 /** Per-offering timetable window. Persists through the canonical Core RPC; never local-only. */
-export function SubjectWindowQuickEditor({schoolId,yearId,turmaId,subjects,onSaved,onClose,onBusyChange}:{
+export function SubjectWindowQuickEditor({schoolId,yearId,turmaId,turno,subjects,onSaved,onClose,onBusyChange}:{
  schoolId:string;yearId:string;turmaId:string;turno:string;
  subjects:WindowSubjectOption[];onSaved:()=>void;onClose:()=>void;onBusyChange?:(busy:boolean)=>void;
 }){
+ const homeTurno=turnoIdDaTurma(turno);
  const options=subjects.filter((s):s is WindowSubjectOption & {cursoMatrizId:string}=>Boolean(s.cursoMatrizId));
  const [matrixId,setMatrixId]=useState(options[0]?.cursoMatrizId??"");
  const selected=options.find((s)=>s.cursoMatrizId===matrixId);
@@ -39,7 +40,7 @@ export function SubjectWindowQuickEditor({schoolId,yearId,turmaId,subjects,onSav
    {options.length>1&&<label className="block font-medium">Disciplina<select className={quickField} disabled={busy} value={matrixId} onChange={(event)=>choose(event.target.value)}>{options.map((s)=><option key={s.cursoMatrizId} value={s.cursoMatrizId}>{s.disciplina}</option>)}</select></label>}
    {selected&&<p className="font-medium">{selected.disciplina}</p>}
    <label className="block font-medium">Janela de horário<select className={quickField} disabled={busy} value={janela} onChange={(event)=>setJanela(event.target.value as JanelaDisciplina)}>
-    {(Object.keys(JANELA_LABEL) as JanelaDisciplina[]).map((value)=><option key={value} value={value}>{JANELA_LABEL[value]}</option>)}
+    {(Object.keys(JANELA_LABEL) as JanelaDisciplina[]).filter(value=>value!=="turno_oposto"||!!(homeTurno&&TURNO_OPOSTO[homeTurno])).map((value)=><option key={value} value={value}>{JANELA_LABEL[value]}</option>)}
    </select></label>
    <div className="flex justify-end"><Button tone="gold" loading={busy} disabled={busy||!online||!matrixId} onClick={()=>void save()}>Guardar janela</Button></div>
   </>}
