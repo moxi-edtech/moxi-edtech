@@ -224,8 +224,10 @@ export async function handleAtribuirProfessor(
       const {data} = await supabase.from('turmas')
         .select('id,nome,turma_codigo,turno,cursos(nome),classes(nome)')
         .eq('escola_id',escolaId).in('id',peerIds)
+      const relationName = (value: {nome:string|null} | {nome:string|null}[] | null) =>
+        (Array.isArray(value) ? value[0]?.nome : value?.nome) ?? null
       const labels = Object.fromEntries((data ?? []).map(row=>[row.id,formatTurmaNomeHumano({
-        nome:row.nome,turma_codigo:row.turma_codigo,turno:row.turno,curso_nome:row.cursos?.nome,classe_nome:row.classes?.nome,
+        nome:row.nome,turma_codigo:row.turma_codigo,turno:row.turno,curso_nome:relationName(row.cursos),classe_nome:relationName(row.classes),
       })]))
       return {aula_conjunta:joint, aula_conjunta_rotulos:labels}
     }
