@@ -79,9 +79,11 @@ export const mapSlots = (slots: SlotApi[], prefix = ""): { slots: SchedulerSlot[
         .filter((slot) => slot.inicio && slot.fim)
         .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
       const horarioPorDia: Record<string, string> = {};
+      const intervalosPorDia: Record<string, boolean> = {};
       for (const slot of sorted) {
         const dia = DIAS_SEMANA[slot.dia_semana - 1];
         horarioPorDia[dia] = `${slot.inicio} - ${slot.fim}`;
+        if(slot.is_intervalo)intervalosPorDia[dia]=true;
       }
       const first = sorted[0];
       const labelDefault = first ? `${first.inicio} - ${first.fim}` : "";
@@ -91,6 +93,7 @@ export const mapSlots = (slots: SlotApi[], prefix = ""): { slots: SchedulerSlot[
         labelDefault,
         tipo,
         horariosPorDia: horarioPorDia,
+        intervalosPorDia,
       };
     });
 

@@ -198,7 +198,7 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  assert.match(board,/aria-label="Dia da semana"/);
  assert.match(board,/aria-pressed=\{activeDay===dia\}/);
  assert.match(board,/const key=activeDay\+"-"\+tempo.id/);
- assert.match(board,/if\(tempo.tipo==="intervalo"\)return/);
+ assert.match(board,/tempo.intervalosPorDia\[activeDay\].*tempo.tipo==="intervalo"\)return/);
  assert.match(board,/slotLookup\?\.\[key\]\?/);
  assert.match(board,/onChange=\{event=>handleSelectSlot\(key,event.target.value\|\|null\)\}/);
  assert.match(board,/min-h-11 w-full min-w-0/);
@@ -393,7 +393,7 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   assert.match(stepSlots,/<TurnoTemplateForm/);
   assert.match(slotsConfig,/<TurnoTemplateForm/);
   assert.doesNotMatch(stepSlots,/showAddModal|handleAddSlot/);
-  assert.match(slotsConfig,/Adicionar a segunda–sexta/);
+  assert.match(slotsConfig,/Adicionar tempo de segunda a sexta/);
   // confirmação de impacto e verificação pós-gravação continuam no StepSlots
   assert.match(stepSlots,/Alterar tempos existentes\?/);
   assert.match(stepSlots,/await verifySaved\(changed\)/);
@@ -535,4 +535,15 @@ test("aula conjunta requires explicit peer, same subject, teacher, room and exac
  ]) assert.ok(resourceConflicts([bad],[peer],byId).length>0);
  assert.ok(resourceConflicts([current],[{...peer,turma_id:"C"}],byId).length>0);
  assert.deepEqual(resourceConflicts([peer],[current],byId),[]);
+});
+
+test("moving a break on one day does not remove a lesson in the same row on another day",()=>{
+ const {slots,slotLookup}=mapSlots([
+  {id:"break",turno_id:"matinal",dia_semana:3,ordem:2,inicio:"09:15",fim:"09:35",is_intervalo:true},
+  {id:"lesson",turno_id:"matinal",dia_semana:2,ordem:2,inicio:"09:15",fim:"10:00",is_intervalo:false},
+ ]);
+ assert.equal(slots[0]?.tipo,"aula");
+ assert.deepEqual(slots[0]?.intervalosPorDia,{"Quarta":true});
+ assert.equal(slotLookup["Quarta-2"],undefined);
+ assert.equal(slotLookup["Terça-2"],"lesson");
 });

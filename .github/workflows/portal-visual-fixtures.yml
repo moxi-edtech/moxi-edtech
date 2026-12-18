@@ -13,6 +13,8 @@ on:
       - 'apps/web/scripts/visual/grade-concurrency.mjs'
       - 'apps/web/scripts/visual/timetable-persistence.mjs'
       - 'apps/web/scripts/visual/timetable-published-edit.mjs'
+      - 'apps/web/scripts/visual/timetable-slots-edit.mjs'
+      - 'apps/web/scripts/visual/timetable-window-preparation.mjs'
       - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
       - 'apps/web/src/hooks/useTimetableActorBoundary.ts'
       - 'apps/web/src/lib/horarios/timetable-draft-*.ts'
@@ -187,6 +189,14 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-published-edit.mjs
+      - name: Slots by day — move break by drag and touch, reload and published protection
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-slots-edit.mjs
+      - name: Educação Física window — prepare target and place on desktop and mobile
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-window-preparation.mjs
       - name: Grade autosave and manual retry in both numeric scales
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
