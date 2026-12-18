@@ -389,11 +389,13 @@ export default function CurriculumConfigurationWorkspace({schoolId,academicOnly=
       let classesBase: Classe[] | undefined;
       let disciplinas: DisciplinaItem[] | undefined;
 
-      if (key === "classes" || key === "generate" || key === "disciplinas") {
-        classesBase = await fetchCourseClasses(cursoId);
-      }
       if (key === "disciplinas") {
-        disciplinas = await fetchCourseDisciplinas(cursoId);
+        [classesBase, disciplinas] = await Promise.all([
+          fetchCourseClasses(cursoId),
+          fetchCourseDisciplinas(cursoId),
+        ]);
+      } else if (key === "classes" || key === "generate") {
+        classesBase = await fetchCourseClasses(cursoId);
       }
 
       const publishedGroups = key === "generate" && anoLetivo?.id ? await loadPublishedCohortGroups(escolaId,cursoId,anoLetivo.id) : null;

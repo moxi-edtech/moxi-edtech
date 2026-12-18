@@ -1,3 +1,5 @@
+import { MAX_CLASS_GRADE_ROSTER } from "./roster-name-order";
+import { PEDAGOGICAL_GRADE_PAGE_SIZE } from "./grade-roster-view";
 import type { StudentGradeRow } from "@/components/professor/GradeEntryGrid";
 
 export const gradeFields = [["MAC","mac1"],["NPP","npp1"],["NPT","npt1"]] as const;
@@ -17,7 +19,7 @@ export async function savePedagogicalGrades(
  baselines:Map<string,GradeBaseline>,retries:Map<Component,GradeRetry>,isCurrent:()=>boolean,
  makeKey:()=>string=()=>crypto.randomUUID(),
 ){
- if(!isCurrent()||!Object.values(scope).every(Boolean)||rows.length>50||Object.keys(codes).length===0)throw new Error("Contexto da pauta indisponível.");
+ if(!isCurrent()||!Object.values(scope).every(Boolean)||rows.length>MAX_CLASS_GRADE_ROSTER||Object.keys(codes).length===0)throw new Error("Contexto da pauta indisponível.");
  // Validate the entire draft before the first component request.
  const batches=gradeFields.flatMap(([component,field])=>{
   const code=codes[component];if(!code)return [];
@@ -32,7 +34,9 @@ export async function savePedagogicalGrades(
   });
   return notes.length?[{component,field,code,notes}]:[];
  });
- for(const {component,field,code,notes} of batches){
+ for(const {component,field,code,notes:allNotes} of batches){
+  for(let offset=0;offset<allNotes.length;offset+=PEDAGOGICAL_GRADE_PAGE_SIZE){
+  const notes=allNotes.slice(offset,offset+PEDAGOGICAL_GRADE_PAGE_SIZE);
   if(!isCurrent())throw new Error("O contexto da pauta mudou.");
   const {escola_id,...academicScope}=scope;
   const body=JSON.stringify({...academicScope,pedagogical_school_id:escola_id,tipo_avaliacao:code,is_isento:false,notas:notes});
@@ -56,5 +60,6 @@ export async function savePedagogicalGrades(
    b.versions={...b.versions,[component]:version as GradeRevision};
   }
   retries.delete(component);
+  }
  }
 }

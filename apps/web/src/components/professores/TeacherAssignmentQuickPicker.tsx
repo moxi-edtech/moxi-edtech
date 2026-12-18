@@ -1,7 +1,7 @@
 "use client";
 
 import React,{useEffect,useRef,useState} from "react";
-import {jointAssignmentItems,jointAssignmentSchedule,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
+import {jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
 import {Button} from "@/components/ui/Button";
 
 import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel,type QuickAssignmentProposal as Proposal} from "@/lib/professores/quick-assignment";
@@ -17,6 +17,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState("");
  const [joint,setJoint]=useState<JointAssignmentItem[]|null>(null);
+ const [jointLabels,setJointLabels]=useState<JointAssignmentLabels>({});
  const [conflict,setConflict]=useState(false);
  const [checking,setChecking]=useState(false);
  const [previewError,setPreviewError]=useState(false);
@@ -58,7 +59,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
     const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:controller.signal});
     const result=await response.json().catch(()=>null);
     if(response.status!==409||result?.code!=="TIMETABLE_CONFLICT")throw new Error();
-    if(!controller.signal.aborted){setConflict(true);setJoint(jointAssignmentItems(result.aula_conjunta));}
+    if(!controller.signal.aborted){setConflict(true);setJoint(jointAssignmentItems(result.aula_conjunta));setJointLabels(result.aula_conjunta_rotulos??{});}
    }catch{if(!controller.signal.aborted)setPreviewError(true);}
    finally{if(!controller.signal.aborted)setChecking(false);}
   })();
@@ -76,7 +77,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
    const result=await response.json().catch(()=>null);
    if(response.status===409&&result?.code==="TIMETABLE_CONFLICT"){
-    setConflict(true);setJoint(jointAssignmentItems(result.aula_conjunta));
+    setConflict(true);setJoint(jointAssignmentItems(result.aula_conjunta));setJointLabels(result.aula_conjunta_rotulos??{});
     if(confirmed)setPreviewError(true);
     return;
    }
@@ -99,7 +100,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
        {candidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}
       </select>
      </label>
-     {checking?<p role="status" className="text-sm text-muted-foreground">A verificar aula conjunta…</p>:joint?<p role="status" className="text-sm text-muted-foreground">{jointAssignmentSchedule(joint)}</p>:blocked&&!previewError?<p role="status" className="text-sm text-destructive">{teacherConflictLabel(selected)} Escolha outro professor na lista.</p>:null}
+     {checking?<p role="status" className="text-sm text-muted-foreground">A verificar aula conjunta…</p>:joint?<ul className="space-y-1 text-sm text-muted-foreground">{jointAssignmentGroups(joint,jointLabels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong><br/>{group.times}</li>)}</ul>:blocked&&!previewError?<p role="status" className="text-sm text-destructive">{teacherConflictLabel(selected)} Escolha outro professor na lista.</p>:null}
      {previewError&&<p role="status" className="text-sm text-destructive">Não foi possível confirmar a aula conjunta. Escolha novamente ou tente outra vez.</p>}
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível.</p>}
     </>}
