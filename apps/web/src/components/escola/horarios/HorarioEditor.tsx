@@ -8,6 +8,7 @@ import { SchedulerBoard, TimetableEditorActions, type SchedulerAula } from "@/co
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
 import { TimetablePendingActions } from "@/components/escola/horarios/TimetablePendingActions";
+import {assignmentTurmaLabel} from "@/lib/professores/joint-assignment";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {TeacherEligibilityQuickEditor} from "@/components/professores/TeacherEligibilityQuickEditor";
 import {RoomQuickEditor} from "./RoomQuickEditor";
@@ -1606,7 +1607,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       if(lesson.aula_conjunta_turma_id){
         jointActions[key]={label:"Desvincular aula conjunta",peer:lesson.aula_conjunta_turma_id,room:lesson.sala_id,professor:lesson.professor_id??""};
       }else if(peers.length===1&&(!lesson.professor_id||lesson.professor_id===peers[0].professor_id)){
-        const p=peers[0]; jointActions[key]={label:"Aula conjunta · "+p.turma_nome,peer:p.turma_id,room:p.sala_id,professor:p.professor_id};
+        const p=peers[0]; jointActions[key]={label:"Aula conjunta · "+assignmentTurmaLabel(p.turma_nome),peer:p.turma_id,room:p.sala_id,professor:p.professor_id};
       }
     }
   }

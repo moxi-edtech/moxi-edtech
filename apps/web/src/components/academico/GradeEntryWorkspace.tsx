@@ -11,6 +11,7 @@ import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context"
 import { loadAllGradeTurmas } from "@/lib/secretaria/grade-class-picker"
 import { saveGradesInChunks, type GradeNote } from "@/lib/secretaria/grade-save"
 import { savePedagogicalGrades, type GradeBaseline, type GradeRetry } from "@/lib/academico/pedagogical-grade-save"
+import { loadContinuousGradeRoster, orderGradeRoster, type GradeRosterOrder } from "@/lib/academico/grade-roster-view"
 
 type TurmaItem = {
   id: string
@@ -49,6 +50,17 @@ type PautaDetalhadaRow = {
   npt?: number | null
   mt?: number | null
   is_isento?: boolean
+}
+
+type GradeEntryMeta = {
+  codes?: Partial<Record<string,string>>
+  componentes_ativos?: string[]
+  peso_por_tipo?: Record<string,number>
+  media_modo?: string
+  read_only?: boolean
+  nota_maxima?: number | null
+  nota_corte?: number | null
+  escala?: string | null
 }
 
 export type IndividualGradeScope={schoolId:string;yearId:string;turmaId:string;alunoId:string;matriculaId:string};
@@ -104,8 +116,9 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
   const [pautaNotaCorte, setPautaNotaCorte] = useState<number | null>(10)
   const [pautaEscala, setPautaEscala] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [offset,setOffset]=useState(0)
-  const [hasMore,setHasMore]=useState(false)
+  const [rosterOrder,setRosterOrder]=useState<GradeRosterOrder>("name")
+  const orderedRoster=useMemo(()=>individual?pauta:orderGradeRoster(pauta,rosterOrder),[individual,pauta,rosterOrder])
+  const [rosterReload,setRosterReload]=useState(0)
   const [readOnly,setReadOnly]=useState(true)
   const [switching,setSwitching]=useState(false)
   const [codes,setCodes]=useState<Partial<Record<'MAC'|'NPP'|'NPT',string>>>({})
@@ -123,10 +136,10 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     };
     return()=>{beforeCloseRef.current=null;};
   },[beforeCloseRef]);
-  const scope=JSON.stringify([schoolId,academicYearId,turmaId,disciplinaId,turmaDisciplinaId,periodoNumero,offset,individualMatriculaId,individualAlunoId])
+  const scope=JSON.stringify([schoolId,academicYearId,turmaId,disciplinaId,turmaDisciplinaId,periodoNumero,individualMatriculaId,individualAlunoId])
   const scopeRef=useRef(scope);scopeRef.current=scope
-  const selectSafely=async(action:()=>void)=>{
-    if(!pedagogical){action();return}
+  const selectSafely=async(action:()=>void,flush=false)=>{
+    if(!pedagogical&&!flush){action();return}
     if(changing.current)return
     changing.current=true;setSwitching(true)
     try{await saveControl.current?.();action()}catch(e){setSaveError(e instanceof Error?e.message:'Confirme a gravação antes de mudar a pauta.')}finally{changing.current=false;setSwitching(false)}
@@ -212,7 +225,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           const reason=json.entry_unavailable
           const block=typeof reason==="string"?(Object.prototype.hasOwnProperty.call(gradeEntryUnavailableCopy,reason)?gradeEntryUnavailableCopy[reason]:"Esta turma ainda não está disponível para lançamento."):null
           setEntryState({key:entryKey,block})
-          if(block){setDisciplinaId("");setTurmaDisciplinaId(null);setPauta([]);setHasMore(false);return}
+          if(block){setDisciplinaId("");setTurmaDisciplinaId(null);setPauta([]);return}
         }
         setDisciplinas(json.items || [])
         setPeriodos(json.periodos || [])
@@ -274,8 +287,9 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
       return
     }
     let active = true
+    const controller=new AbortController()
     setPautaError(null)
-    if(pedagogical){setPauta([]);setReadOnly(true);setHasMore(false);setCodes({});baselines.current.clear();retries.current.clear()}
+    if(pedagogical){setPauta([]);setReadOnly(true);setCodes({});baselines.current.clear();retries.current.clear()}
     const load = async () => {
       setLoading(true)
       try {
@@ -285,51 +299,46 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           anoLetivoId: academicYearId,
           turmaDisciplinaId,
         })
-        const res = await fetch(pedagogical?entryUrl('roster',{ano_letivo_id:academicYearId,turma_id:turmaId,disciplina_id:disciplinaId,turma_disciplina_id:turmaDisciplinaId,trimestre:String(periodoNumero),offset:String(offset),...(individualMatriculaId?{matricula_id:individualMatriculaId}:{})}):`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
-          cache: "no-store",
-        })
-        const json = await res.json().catch(() => ({}))
-        if (!active) return
-        if (res.ok && json.ok && Array.isArray(json.items)) {
-          const rows:StudentGradeRow[]=(json.items as PautaDetalhadaRow[]).map((row, index) => ({
-              id: row.aluno_id,
-              numero: row.numero_chamada ?? offset+index+1,
-              nome: row.nome,
-              foto: row.foto ?? null,
-              mac1: row.mac ?? null,
-              npp1: row.npp ?? null,
-              npt1: row.npt ?? null,
-              mt1: row.mt ?? null,
-              is_isento: !!row.is_isento,
-              _status: "synced",
-            }))
-          if(pedagogical){
-            const items=json.items as PautaDetalhadaRow[];
-            const meta=json.meta;
-            if(individualMatriculaId&&(rows.length!==1||items[0]?.matricula_id!==individualMatriculaId||items[0]?.aluno_id!==individualAlunoId||json.has_more!==false))throw new Error("Não foi possível confirmar este aluno na pauta.");
-            if(rows.length>50||items.some(r=>!r.matricula_id||!r.versions||typeof r.versions!=='object')||!meta?.codes||typeof meta.codes!=='object'||!Array.isArray(meta.componentes_ativos)||!meta.componentes_ativos.length||meta.componentes_ativos.some((k:string)=>!['MAC','NPP','NPT'].includes(k)||typeof meta.codes[k]!=='string')||typeof meta.read_only!=='boolean')throw new Error('Contrato da pauta inválido.');
-            for(const row of rows)row.mt1=row.is_isento?null:calculateMT(row,meta.peso_por_tipo,meta.componentes_ativos,parseGradeAverageMode(meta.media_modo));
-            baselines.current=new Map(rows.map((row,index)=>[row.id,{row:{...row},matriculaId:items[index].matricula_id!,versions:items[index].versions!}]));
-            setCodes(meta.codes);setReadOnly(meta.read_only);setHasMore(json.has_more===true);
-          }
-          setPauta(rows)
-          setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? {})
-          setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : [])
-          setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo))
-          setPautaNotaMaxima(typeof json.meta?.nota_maxima === "number" ? json.meta.nota_maxima : null)
-          setPautaNotaCorte(typeof json.meta?.nota_corte === "number" ? json.meta.nota_corte : null)
-          setPautaEscala(typeof json.meta?.escala === "string" ? json.meta.escala : null)
-        } else {
-          setPautaError(json.error || "Não foi possível carregar a pauta.")
-          setPauta([])
-          setPautaPesoPorTipo({})
-          setPautaComponentes([])
-          setPautaNotaMaxima(20)
-          setPautaNotaCorte(10)
-          setPautaEscala(null)
+        const loadPage=async(offset:number):Promise<{items:PautaDetalhadaRow[];has_more:boolean;meta:GradeEntryMeta}>=>{
+          const res=await fetch(pedagogical?entryUrl('roster',{ano_letivo_id:academicYearId,turma_id:turmaId,disciplina_id:disciplinaId,turma_disciplina_id:turmaDisciplinaId,trimestre:String(periodoNumero),offset:String(offset),...(individualMatriculaId?{matricula_id:individualMatriculaId}:{})}):`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {cache:"no-store",signal:controller.signal})
+          const json=await res.json().catch(()=>null)
+          if(!res.ok||json?.ok!==true||!Array.isArray(json.items))throw new Error(json?.error||"Não foi possível carregar a pauta.")
+          return json
         }
+        const json=pedagogical?await loadContinuousGradeRoster<PautaDetalhadaRow,GradeEntryMeta>(loadPage,Boolean(individualMatriculaId)):await loadPage(0)
+        if(!active)return
+        const rows:StudentGradeRow[]=json.items.map((row, index) => ({
+            id: row.aluno_id,
+            numero: row.numero_chamada ?? index+1,
+            callNumber: row.numero_chamada ?? null,
+            nome: row.nome,
+            foto: row.foto ?? null,
+            mac1: row.mac ?? null,
+            npp1: row.npp ?? null,
+            npt1: row.npt ?? null,
+            mt1: row.mt ?? null,
+            is_isento: !!row.is_isento,
+            _status: "synced",
+          }))
+        if(pedagogical){
+          const items=json.items;
+          const meta=json.meta;
+          if(individualMatriculaId&&(rows.length!==1||items[0]?.matricula_id!==individualMatriculaId||items[0]?.aluno_id!==individualAlunoId))throw new Error("Não foi possível confirmar este aluno na pauta.");
+          const pageCodes=meta?.codes;
+          if(items.some(r=>!r.matricula_id||!r.versions||typeof r.versions!=='object')||!pageCodes||typeof pageCodes!=='object'||!Array.isArray(meta.componentes_ativos)||!meta.componentes_ativos.length||meta.componentes_ativos.some((k:string)=>!['MAC','NPP','NPT'].includes(k)||typeof pageCodes[k]!=='string')||typeof meta.read_only!=='boolean')throw new Error('Contrato da pauta inválido.');
+          for(const row of rows)row.mt1=row.is_isento?null:calculateMT(row,meta.peso_por_tipo??{},meta.componentes_ativos,parseGradeAverageMode(meta.media_modo));
+          baselines.current=new Map(rows.map((row,index)=>[row.id,{row:{...row},matriculaId:items[index].matricula_id!,versions:items[index].versions!}]));
+          setCodes(pageCodes);setReadOnly(meta.read_only);
+        }
+        setPauta(rows)
+        setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? {})
+        setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : [])
+        setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo))
+        setPautaNotaMaxima(typeof json.meta?.nota_maxima === "number" ? json.meta.nota_maxima : null)
+        setPautaNotaCorte(typeof json.meta?.nota_corte === "number" ? json.meta.nota_corte : null)
+        setPautaEscala(typeof json.meta?.escala === "string" ? json.meta.escala : null)
       } catch (error) {
-        if (active) setPautaError(error instanceof Error ? error.message : "Falha ao carregar pauta.")
+        if (active){setPauta([]);setPautaError(error instanceof Error ? error.message : "Falha ao carregar pauta.")}
       } finally {
         if (active) setLoading(false)
       }
@@ -338,8 +347,9 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     void load()
     return () => {
       active = false
+      controller.abort()
     }
-  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,offset,schoolId,pedagogical,individualMatriculaId,individualAlunoId,currentEntry,entryUnavailable])
+  }, [academicYearId, turmaId, disciplinaId, turmaDisciplinaId, periodoNumero,rosterReload,schoolId,pedagogical,individualMatriculaId,individualAlunoId,currentEntry,entryUnavailable])
 
   const handleSaveBatch = async (rows: StudentGradeRow[]) => {
     setSaveError(null)
@@ -410,7 +420,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     setPauta((prev) =>
       prev.map((row) => {
         const updated = rows.find((candidate) => candidate.id === row.id)
-        return updated ? { ...row, ...updated, _status: "synced" } : row
+        return updated ? { ...row, ...updated, numero: row.numero, _status: "synced" } : row
       }),
     )
   }
@@ -460,7 +470,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           value={turmaId}
           disabled={switching||!academicYearId || Boolean(academicContextError) || Boolean(turmasError)}
           onChange={(event) => {const value=event.target.value;void selectSafely(()=>{
-            setOffset(0);setTurmaId(value)
+            setTurmaId(value)
             setDisciplinaId("")
             setTurmaDisciplinaId(null)
             setDisciplinaNome(null)
@@ -474,7 +484,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
         {!entryUnavailable&&<select
           aria-label="Disciplina"
           value={disciplinaId}
-          onChange={(event) => {const value=event.target.value;void selectSafely(()=>{setOffset(0);setDisciplinaId(value);if(pedagogical){setTurmaDisciplinaId(null);setPauta([])}})}}
+          onChange={(event) => {const value=event.target.value;void selectSafely(()=>{setDisciplinaId(value);if(pedagogical){setTurmaDisciplinaId(null);setPauta([])}})}}
           className="border rounded p-2"
           disabled={!turmaId||switching||(pedagogical&&!currentEntry)}
         >
@@ -491,7 +501,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
         <select
           aria-label="Trimestre"
           value={periodoNumero}
-          onChange={(event) => {const value=Number(event.target.value);void selectSafely(()=>{setOffset(0);setPeriodoNumero(value);if(pedagogical)setPauta([])})}}
+          onChange={(event) => {const value=Number(event.target.value);void selectSafely(()=>{setPeriodoNumero(value);if(pedagogical)setPauta([])})}}
           className="border rounded p-2"
           disabled={switching||!turmaId || periodos.length === 0}
         >
@@ -505,10 +515,19 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
       </div>}
 
       {pedagogical&&pauta.length>0&&readOnly&&<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Período em consulta. O lançamento está indisponível nesta janela.</p>}
-      {!entryUnavailable&&pedagogical&&(offset>0||hasMore)&&<div className="flex flex-wrap items-center gap-3 text-sm"><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||offset===0} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>Math.max(0,v-50))})}>Anterior</button><span role="status">{loading ? `A carregar página ${offset/50+1}…` : pautaError ? `Página ${offset/50+1}` : `Alunos ${offset+1} a ${offset+pauta.length}${hasMore ? " · há mais alunos" : ""}`}</span><button type="button" className="rounded-xl border border-border px-3 py-2 disabled:opacity-50" disabled={switching||loading||!hasMore} onClick={()=>void selectSafely(()=>{setPauta([]);setOffset(v=>v+50)})}>Próximos alunos</button></div>}
+      {!entryUnavailable&&!individual&&!loading&&!pautaError&&pauta.length>0&&<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span role="status">{pauta.length} {pauta.length===1?"aluno":"alunos"}</span>
+        <label className="flex items-center gap-2">Ordenar por
+          <select aria-label="Ordenar alunos" className="rounded-md border bg-card px-2 py-2" value={rosterOrder} disabled={switching} onChange={event=>{const next=event.target.value as GradeRosterOrder;void selectSafely(()=>setRosterOrder(next),true)}}>
+            <option value="name">Nome (A–Z)</option><option value="roll">Número de chamada</option>
+          </select>
+        </label>
+      </div>}
       {entryUnavailable ? (
         <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{entryUnavailable}</p>
-      ) : pautaError ? null : loading ? (
+      ) : pautaError ? (
+        <button type="button" className="rounded-md border bg-card px-3 py-2 text-sm" onClick={()=>setRosterReload(v=>v+1)}>Tentar novamente</button>
+      ) : loading ? (
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">Carregando pauta...</div>
       ) : pauta.length === 0 ? (
         <div className="rounded border bg-card p-4 text-sm text-muted-foreground">
@@ -517,8 +536,9 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
       ) : (
         <GradeEntryGrid
           key={pedagogical?scope:'secretaria'}
-          saveControl={pedagogical?saveControl:undefined}
-          initialData={pauta}
+          saveControl={saveControl}
+          initialData={orderedRoster}
+          useOfficialRollNumber={!individual&&rosterOrder==="roll"}
           subtitle={`${disciplinaNome ?? "Disciplina"} • Trimestre ${periodoNumero}`}
           onSave={handleSaveBatch}
           onSaveError={(error) => setSaveError(error instanceof Error ? error.message : "Não foi possível guardar as notas.")}

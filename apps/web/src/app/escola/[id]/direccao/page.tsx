@@ -80,7 +80,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     }
   }
   const exactPedagogical=authority.membershipRole==="diretor_pedagogico";
-  const [allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school]=await Promise.all([
+  const [allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school,contract]=await Promise.all([
     process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true" && authority.capabilities.includes("curriculum.manage")
       ? (db as any).rpc("curriculo_self_service_allowed_v1",{p_escola_id:escolaId}) : Promise.resolve(null),
     canUsePedagogicalCourseInstallScope(db,authority,escolaId),
@@ -88,6 +88,10 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     canUsePedagogicalAcademicFlows(db,authority,escolaId),
     canUsePedagogicalArchive(db,authority,escolaId),
     db.from("escolas").select("nome").eq("id",escolaId).maybeSingle(),
+    // Backend contract is independent of the probes: same round-trip batch,
+    // one less sequential wait on every pedagogical navigation.
+    exactPedagogical && (authority.capabilities.includes("students.read") || authority.capabilities.includes("documents.academic.read"))
+      ? readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null) : Promise.resolve(null),
   ]);
   const canManage = allowed?.data === true && !allowed.error;
   const canOpenCurriculum=canManage||courseInstallAllowed;
@@ -97,8 +101,6 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(archiveAllowed)availableAreas.add("arquivo");
   if (canManage && !exactPedagogical) items.push({href:`${items[0].href}#curriculo`,label:"Currículos",icon:"BookOpen",section:"Académico"});
   const query=await searchParams;
-  const contract=exactPedagogical && (authority.capabilities.includes("students.read") || authority.capabilities.includes("documents.academic.read"))
-    ? await readPedagogicalBackendContract(db,escolaId,authority.userId).catch(()=>null) : null;
   const academicSearch=exactPedagogical&&authority.capabilities.includes("students.read")&&contract?.students===true;
   const reviewAllowed=academicSearch&&canAccessDirectorArea(authority,"historicos");
   const annualAllowed=canAccessDirectorArea(authority,"virada");
@@ -143,8 +145,10 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showClasses=query.area==="turmas";
   const classStatus=showClasses&&query.status==="pendente"?"pendente":"ativo";
   const showTeachers=query.area==="professores";
-  const teacherRegistrationAllowed=showTeachers&&await canRegisterPedagogicalTeacher(db,authority,escolaId);
-  const teacherProfileRelease=showTeachers?await readPedagogicalTeacherProfile(db,escolaId).catch(()=>null):null;
+  const [teacherRegistrationAllowed,teacherProfileRelease]=showTeachers?await Promise.all([
+    canRegisterPedagogicalTeacher(db,authority,escolaId),
+    readPedagogicalTeacherProfile(db,escolaId).catch(()=>null),
+  ]):[false,null];
   const showAttendance=query.area==="frequencia";
   const showAssignments=query.area==="docencia"||showClasses||showTeachers||showTimetables||showAttendance;
   const showCalendar=query.area==="calendario";
@@ -155,16 +159,18 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
   const assignmentYear=showAssignments ? await db.from("anos_letivos").select("id,ano").eq("escola_id",escolaId).eq("ativo",true).is("arquivado_em",null).order("data_inicio",{ascending:false,nullsFirst:false}).order("ano",{ascending:false}).order("id").limit(1).maybeSingle():null;
-  const classYear = query.area==="classes" && classDetailId
-    ? await db.from("anos_letivos").select("id").eq("escola_id",escolaId)
-        .eq("ativo",true).is("arquivado_em",null).limit(2).maybeSingle()
-    : null;
+  const [classYear,classRow] = classDetailId
+    ? await Promise.all([
+        query.area==="classes"
+          ? db.from("anos_letivos").select("id").eq("escola_id",escolaId)
+              .eq("ativo",true).is("arquivado_em",null).limit(2).maybeSingle()
+          : Promise.resolve(null),
+        db.from("classes").select("id").eq("escola_id",escolaId).eq("id",classDetailId).maybeSingle(),
+      ])
+    : [null,null];
   // Detalhe de classe: mesma tela do Director Geral. A classe tem de
   // pertencer a esta escola; sem currículo publicado o detalhe abre na
   // mesma (a API revalida classes.read + curriculum.read no servidor).
-  const classRow = classDetailId
-    ? await db.from("classes").select("id").eq("escola_id",escolaId).eq("id",classDetailId).maybeSingle()
-    : null;
   if(classDetailId && (!classRow?.data || classRow.error))notFound();
   const publishedClass = classDetailId && classYear?.data && !classYear.error
     ? await db.from("curso_curriculos").select("id,curso_id,ano_letivo_id")

@@ -76,6 +76,7 @@ INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4
 INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis) VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','DP joint fixture',20,ARRAY['Manhã']);
 INSERT INTO public.professores(id,escola_id,profile_id) VALUES('a7000000-0000-4000-8000-000000000100','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080');
 INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,inicio,fim,is_intervalo,ordem) VALUES('a7000000-0000-4000-8000-000000000044','a7000000-0000-4000-8000-000000000001','matinal',1,'08:15','09:00',false,7);
+SELECT set_config('fixture.conflict_subject_name',nome,true) FROM public.disciplinas_catalogo WHERE id='a7000000-0000-4000-8000-000000000013';
 SET LOCAL ROLE authenticated;
 DO $b$
 DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid:='a7000000-0000-4000-8000-000000000003'; a CONSTANT uuid:='a7000000-0000-4000-8000-000000000005'; b CONSTANT uuid:='a7000000-0000-4000-8000-000000000006'; m CONSTANT uuid:='a7000000-0000-4000-8000-000000000014'; d CONSTANT uuid:='a7000000-0000-4000-8000-000000000013'; p CONSTANT uuid:='a7000000-0000-4000-8000-000000000100'; old uuid; snap jsonb; res jsonb; plan jsonb; proposals jsonb;
@@ -109,6 +110,12 @@ BEGIN
      AND c->'timetableConflictDetail'->>'turma'=(SELECT nome FROM public.turmas WHERE id=a AND escola_id=s)
      AND (c->'timetableConflictDetail'->>'inicio')::time=(SELECT inicio FROM public.horario_slots WHERE id='a7000000-0000-4000-8000-000000000044' AND escola_id=s)
  ) THEN RAISE EXCEPTION 'DP_CONFLICT_DETAIL_MISSING %',proposals; END IF;
+ IF strpos(pg_get_functiondef('public.school_teacher_proposals_v1(uuid,uuid,uuid)'::regprocedure),'visible_subject_id')>0 AND NOT EXISTS (
+   SELECT 1 FROM jsonb_array_elements(proposals->'items') item
+   CROSS JOIN LATERAL jsonb_array_elements(item->'candidates') c
+   WHERE item->>'matrixId'=m::text AND c->>'professorId'=p::text
+     AND c->'timetableConflictDetail'->>'disciplina'=current_setting('fixture.conflict_subject_name')
+ ) THEN RAISE EXCEPTION 'DP_CONFLICT_SUBJECT_MISSING'; END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NOT NULL THEN RAISE EXCEPTION 'INCOMPATIBLE_JOINT_OFFERED %',plan; END IF;
  BEGIN

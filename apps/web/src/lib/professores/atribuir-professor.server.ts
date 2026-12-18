@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { formatTurmaNomeHumano } from "@/utils/formatters"
 import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao'
 
 const JointItem = z.object({
@@ -216,13 +217,27 @@ export async function handleAtribuirProfessor(
       const options = z.array(JointItem).min(1).max(30).safeParse(data)
       return !error && options.success ? options.data : null
     }
+    // Labels are presentation metadata, not part of the exact plan revalidated by SQL.
+    const presentJoint = async (joint: z.infer<typeof JointItem>[] | null) => {
+      if (!joint) return {}
+      const peerIds = [...new Set(joint.map(item=>item.peer_turma_id))]
+      const {data} = await supabase.from('turmas')
+        .select('id,nome,turma_codigo,turno,cursos(nome),classes(nome)')
+        .eq('escola_id',escolaId).in('id',peerIds)
+      const relationName = (value: {nome:string|null} | {nome:string|null}[] | null) =>
+        (Array.isArray(value) ? value[0]?.nome : value?.nome) ?? null
+      const labels = Object.fromEntries((data ?? []).map(row=>[row.id,formatTurmaNomeHumano({
+        nome:row.nome,turma_codigo:row.turma_codigo,turno:row.turno,curso_nome:relationName(row.cursos),classe_nome:relationName(row.classes),
+      })]))
+      return {aula_conjunta:joint, aula_conjunta_rotulos:labels}
+    }
     if (body.apenas_verificar_conflito) {
       let joint
       try { joint = await readJoint(true) } catch {
         return NextResponse.json({ ok: false, error: 'Não foi possível consultar a aula conjunta.', requestId }, { status: 503, headers })
       }
       return NextResponse.json({ ok: false, code: 'TIMETABLE_CONFLICT',
-        error: 'Professor ocupado neste horário.', ...(joint ? { aula_conjunta: joint } : {}), requestId },
+        error: 'Professor ocupado neste horário.', ...await presentJoint(joint), requestId },
         { status: 409, headers })
     }
 
@@ -268,7 +283,7 @@ export async function handleAtribuirProfessor(
       return NextResponse.json({ ok: false, error: msg.includes('JOINT_ASSIGNMENT_CHANGED')
         ? 'O horário mudou. Volte a escolher o professor.' : errorMessage,
         ...(isTimetableConflict || msg.includes('JOINT_ASSIGNMENT_CHANGED') ? { code: 'TIMETABLE_CONFLICT' } : {}),
-        ...(joint ? { aula_conjunta: joint } : {}), requestId }, { status, headers })
+        ...await presentJoint(joint), requestId }, { status, headers })
     }
 
     const rpcRow = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as

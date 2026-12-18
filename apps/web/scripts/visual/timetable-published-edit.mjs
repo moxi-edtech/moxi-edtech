@@ -120,15 +120,14 @@ try{
  const cell=jointPage.locator('[data-timetable-slot="Segunda-tempo-1"]');
  await cell.getByRole("button",{name:"Atribuir professor"}).click();
  await cell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
- // The candidate option also includes this context; assert the live notice in the cell.
- const conflictNotice=cell.getByRole("status").filter({hasText:"Professor ocupado — já tem aula na turma 11.ª B às 10:00."});
- await conflictNotice.waitFor();
- assert.equal(jointWrites.length,0,"displaying a conflict does not write any assignment");
- await cell.getByRole("button",{name:"Ver opções"}).click();
- await conflictNotice.waitFor();
- await cell.getByText(/11.ª B: Seg 10:00/).waitFor();
- await cell.getByRole("button",{name:"Trocar professor"}).waitFor();
- assert.equal(jointWrites.length,1,"preview does not confirm assignment");
+ // Selecting a conflicted teacher only consults the joint lesson (read-only
+ // preview); the joint schedule appears in the cell without any assignment.
+ await cell.getByRole("button",{name:"Confirmar aula conjunta"}).waitFor();
+ await cell.getByText(/Seg 10:00–10:45/).waitFor();
+ assert.match(await cell.textContent(),/11\.ª B/,"joint lesson shows the peer class");
+ assert.equal(jointWrites.length,1,"selecting only previews the joint lesson");
+ assert.equal(jointWrites[0].apenas_verificar_conflito,true,"preview is read-only");
+ assert.equal(jointWrites.filter(body=>!body.apenas_verificar_conflito).length,0,"selecting does not assign the teacher");
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).click();
  await cell.getByText("Professor A",{exact:true}).waitFor();
  assert.equal(jointWrites.length,2,"one explicit confirmation");
