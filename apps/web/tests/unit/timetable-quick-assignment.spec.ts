@@ -49,12 +49,17 @@ test("manual selection accepts a fourth teacher even without matching subject or
  assert.equal(quickAssignmentRequest(scope,selected,"u4").body.professor_user_id,"u4");
 });
 
-test("busy teacher stays visible but cannot be submitted; free teacher remains selectable",()=>{
+test("busy first assignment can only preview or explicitly confirm; replacement stays protected",()=>{
  const busy={...candidate,timetableConflict:true};
  const free={professorId:"free",profileId:"free-user",name:"Livre",timetableConflict:false};
  const [row]=selectQuickAssignmentProposals({...data,items:[{...unassigned,candidates:[busy,free]}]},scope);
  assert.equal(row.candidates.length,2);
- assert.throws(()=>quickAssignmentRequest(scope,row,"u"),/ocupado neste horário/);
+ const hint=quickAssignmentRequest(scope,row,"u").body;
+ assert.equal("apenas_verificar_conflito" in hint && hint.apenas_verificar_conflito,true);
+ const joint=[{item_id:"i",slot_id:"s",peer_item_id:"p",peer_turma_id:"peer",turma:"9.ª B",dia:1,inicio:"08:00",fim:"08:45",versao:"draft" as const,sala_id:null}];
+ const confirmed=quickAssignmentRequest(scope,row,"u",joint).body;
+ assert.deepEqual("aula_conjunta" in confirmed&&confirmed.aula_conjunta,joint);
+ assert.equal("apenas_verificar_conflito" in confirmed,false);
  assert.equal(quickAssignmentRequest(scope,row,"free-user").body.professor_user_id,"free-user");
  assert.throws(()=>quickAssignmentRequest({...scope,canReplace:true},{...assigned,candidates:[busy]},"u"),/ocupado neste horário/);
 });

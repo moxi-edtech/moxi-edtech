@@ -1,5 +1,6 @@
 "use client";
 
+import {jointAssignmentItems,jointAssignmentSchedule,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
@@ -77,7 +78,7 @@ export default function TurmaAtribuirProfessoresModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string } | null>(null);
+  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; conflict?: boolean } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
   const [replaceProfessorUserId, setReplaceProfessorUserId] = useState("");
   const [replaceError, setReplaceError] = useState<string | null>(null);
@@ -337,10 +338,10 @@ export default function TurmaAtribuirProfessoresModal({
     }
   };
 
-  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption) => {
+  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[]) => {
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
-    if (!professor.user_id || disc.professor?.id || savingId || bulkSaving || isTeacherBusy(disc.curso_matriz_id,professor.user_id)) return;
+    if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/atribuir-professor`, {
@@ -350,9 +351,15 @@ export default function TurmaAtribuirProfessoresModal({
           curso_matriz_id: disc.curso_matriz_id,
           professor_user_id: professor.user_id,
           replace_existing: false,
+          ...(joint ? { aula_conjunta: joint } : isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
+      if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
+        setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
+          error: json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta) });
+        return;
+      }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
       patchProfessor([disc.curso_matriz_id], professor);
       setSingleRetry(null);
@@ -595,20 +602,23 @@ export default function TurmaAtribuirProfessoresModal({
                       }}
                       className="min-w-[180px] max-w-full rounded-xl border border-border bg-card px-3 py-2 text-xs focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
                       <option value="">Selecionar professor…</option>
-                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id} disabled={isTeacherBusy(disc.curso_matriz_id,prof.user_id)}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
+                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
                     </select>
                   )}
                   {isSaving && <Loader2 aria-label="A guardar" size={17} className="animate-spin text-klasse-gold"/>}
                 </div>
-                {busyTeachers[disc.curso_matriz_id]?.length>0 && <p className="mt-2 text-sm text-muted-foreground">Escolha um professor livre ou ajuste o horário da turma.</p>}
+                {busyTeachers[disc.curso_matriz_id]?.length>0 && <p className="mt-2 text-sm text-muted-foreground">Seleccione um professor para verificar o conflito.</p>}
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
-                    <p role="alert" className="text-sm text-red-600">{singleRetry.error}</p>
+                    <p role="alert" className="text-sm text-destructive">{singleRetry.joint ? "Professor ocupado noutra turma." : singleRetry.error}</p>
+                    {singleRetry.joint&&<p className="text-sm text-muted-foreground">{jointAssignmentSchedule(singleRetry.joint)}</p>}
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={Boolean(savingId) || bulkSaving || isTeacherBusy(disc.curso_matriz_id,singleRetry.userId)}
+                      {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
+                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint);}}>Confirmar aula conjunta</button>}
+                      {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
-                        className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>
-                      <button type="button" onClick={() => setSingleRetry(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-sm">Cancelar</button>
+                        className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}
+                      <button type="button" onClick={() => setSingleRetry(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-sm">{singleRetry.conflict?"Trocar professor":"Cancelar"}</button>
                     </div>
                   </div>
                 )}

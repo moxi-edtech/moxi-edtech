@@ -6,6 +6,11 @@ import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao'
 
+const JointItem = z.object({
+  item_id: z.string().uuid(), slot_id: z.string().uuid(), peer_item_id: z.string().uuid(), peer_turma_id: z.string().uuid(),
+  turma: z.string().max(300), dia: z.number().int(), inicio: z.string().max(20), fim: z.string().max(20),
+  versao: z.enum(['draft', 'publicada']), sala_id: z.string().uuid().nullable(),
+})
 const Body = z.object({
   // compat: disciplina_id (legado) agora mapeia para curso_matriz_id
   disciplina_id: z.string().uuid().optional(),
@@ -13,11 +18,13 @@ const Body = z.object({
   // aceita professor_id (tabela professores.id) ou professor_user_id (profiles.user_id)
   professor_id: z.string().uuid().optional(),
   professor_user_id: z.string().uuid().optional(),
+  aula_conjunta: z.array(JointItem).min(1).max(30).optional(),
+  apenas_verificar_conflito: z.boolean().optional(),
   replace_existing: z.boolean().optional(),
   proposal_year_id: z.string().uuid().optional(),
   horarios: z.any().optional(),
   planejamento: z.any().optional(),
-}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
+}).refine(d=>!(d.aula_conjunta||d.apenas_verificar_conflito)||(!d.replace_existing&&d.horarios==null&&d.planejamento==null&&!(d.aula_conjunta&&d.apenas_verificar_conflito)),{message:"Aula conjunta só é compatível com a primeira atribuição."}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
   message: 'Informe professor_id ou professor_user_id',
 }).refine((d) => !!(d.curso_matriz_id || d.disciplina_id), {
   message: 'Informe curso_matriz_id',
@@ -198,9 +205,23 @@ export async function handleAtribuirProfessor(
       return NextResponse.json({ ok: false, code: 'DISCIPLINA_ALREADY_ASSIGNED', error: message, requestId }, { status: 409, headers })
     }
 
+    const jointArgs = { p_escola_id: escolaId, p_turma_id: turmaId, p_matrix: cursoMatrizId, p_professor: professorId }
+    const readJoint = async () => {
+      if (existingProfessorId || !pedagogicalEligible || !await probePedagogical()) return null
+      const { data, error } = await supabase.rpc('pedagogical_joint_first_assignment_v1', jointArgs)
+      const options = z.array(JointItem).min(1).max(30).safeParse(data)
+      return !error && options.success ? options.data : null
+    }
+    if (body.apenas_verificar_conflito) {
+      const joint = await readJoint()
+      return NextResponse.json({ ok: false, code: 'TIMETABLE_CONFLICT',
+        error: 'Professor ocupado neste horário.', ...(joint ? { aula_conjunta: joint } : {}), requestId },
+        { status: 409, headers })
+    }
+
     const { data: rpcRows, error: rpcErr } = await (supabase as any).rpc(
-      body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
-      body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
+      body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
+      body.aula_conjunta ? {...jointArgs,p_confirm:body.aula_conjunta} : body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
         p_escola_id: escolaId,
         p_turma_id: turmaId,
         p_curso_matriz_id: cursoMatrizId,
@@ -235,7 +256,12 @@ export async function handleAtribuirProfessor(
           : msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
             ? 'A disciplina não pertence ao ano lectivo activo.'
             : 'Não foi possível atribuir o professor.'
-      return NextResponse.json({ ok: false, error: errorMessage, requestId }, { status, headers })
+      const isTimetableConflict = /HORARIO_SYNC_CONFLICT|QUADRO_CONFLICT/.test(msg)
+      const joint = isTimetableConflict && !body.aula_conjunta ? await readJoint() : null
+      return NextResponse.json({ ok: false, error: msg.includes('JOINT_ASSIGNMENT_CHANGED')
+        ? 'O horário mudou. Volte a escolher o professor.' : errorMessage,
+        ...(isTimetableConflict || msg.includes('JOINT_ASSIGNMENT_CHANGED') ? { code: 'TIMETABLE_CONFLICT' } : {}),
+        ...(joint ? { aula_conjunta: joint } : {}), requestId }, { status, headers })
     }
 
     const rpcRow = (Array.isArray(rpcRows) ? rpcRows[0] : rpcRows) as
