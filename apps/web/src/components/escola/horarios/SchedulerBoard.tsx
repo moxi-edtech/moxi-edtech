@@ -354,9 +354,10 @@ export function SchedulerBoard({
   const changeSubjectWindow=selectedAula ? configureSubjectWindow?.(selectedAula) : null;
   const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
   const windowTargets = useMemo(() => {
-    if (!slotAllowsAula || !focusedWindowAula || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
+    if (!slotAllowsAula || !focusedWindowAula) return null;
+    if (normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma"&&!configureSubjectWindow?.(focusedWindowAula)) return null;
     return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
-  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot]);
+  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,configureSubjectWindow]);
   useEffect(() => { if (selectedAulaId && !aulaById.has(selectedAulaId)) setSelectedAulaId(null); }, [aulaById, selectedAulaId]);
 
   const toggleSelectedAula = useCallback((aula: SchedulerAula) => {
