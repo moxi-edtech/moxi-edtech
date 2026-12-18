@@ -66,6 +66,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
      <label className="block space-y-1 text-sm font-medium">Pesquisar professor<input value={search} onChange={e=>setSearch(e.target.value)} className={field} placeholder="Nome do professor"/></label>
      <label className="block space-y-1 text-sm font-medium">Professor<select className={field} value={teacher} disabled={saving||!candidates.length} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccione um professor</option>{visibleCandidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}</select></label>
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível para esta atribuição.</p>}
+     {row.synchronizesOfficial&&<p className="text-xs text-muted-foreground">Actualiza o horário oficial, mantendo os tempos e salas.</p>}
     </>}
    </>}
 

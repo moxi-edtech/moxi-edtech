@@ -252,25 +252,37 @@ print("PASS institutional authority with a signed JWT and exact school membershi
 # Reproduce the production privilege stack with the actual installed identity
 # functions. Only this disposable fixture creates the test-only RPC/role.
 # No business-table ACL or Auth/session double is introduced.
-sql("""
-CREATE ROLE klasse_curriculum_writer NOLOGIN NOBYPASSRLS;
-GRANT klasse_curriculum_writer TO CURRENT_USER;
-GRANT USAGE ON SCHEMA klasse_private TO klasse_curriculum_writer;
-GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid),
-  klasse_private.institutional_membership_authority(uuid) TO klasse_curriculum_writer;
-GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
-CREATE FUNCTION public.test_pedagogical_writer_context(p_school uuid)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $probe$
- SELECT CASE WHEN a->>'membership_role'='diretor_pedagogico'
-    AND a->'capabilities' ? 'curriculum.read' THEN a ELSE NULL END
- FROM (SELECT public.klasse_institutional_membership_authority(p_school) a) q
-$probe$;
-REVOKE ALL ON FUNCTION public.test_pedagogical_writer_context(uuid) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.test_pedagogical_writer_context(uuid) TO authenticated;
-ALTER FUNCTION public.test_pedagogical_writer_context(uuid) OWNER TO klasse_curriculum_writer;
-REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
-NOTIFY pgrst,'reload schema';
-""")
+# Isolate role DDL in committed statements (rather than a single multi-command
+# query) and identify the exact failing step if the local database exits.
+# Explicit postgres grant matches the local fixture owner; never grant to
+# authenticated, anon, service_role, or the signed test actors.
+assert sql("select current_user")=="postgres"
+for label, statement in (
+    ("create restricted writer", "CREATE ROLE klasse_curriculum_writer NOLOGIN NOBYPASSRLS"),
+    ("grant fixture owner membership", "GRANT klasse_curriculum_writer TO postgres"),
+    ("private schema usage", "GRANT USAGE ON SCHEMA klasse_private TO klasse_curriculum_writer"),
+    ("existing function ACLs", """GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid),
+      klasse_private.institutional_membership_authority(uuid) TO klasse_curriculum_writer"""),
+    ("temporary fixture DDL", "GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer"),
+    ("create probe", """CREATE FUNCTION public.test_pedagogical_writer_context(p_school uuid)
+      RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $probe$
+      DECLARE a jsonb;
+      BEGIN
+        a := public.klasse_institutional_membership_authority(p_school);
+        RETURN CASE WHEN a->>'membership_role'='diretor_pedagogico'
+          AND a->'capabilities' ? 'curriculum.read' THEN a ELSE NULL END;
+      END;
+      $probe$"""),
+    ("revoke public probe", "REVOKE ALL ON FUNCTION public.test_pedagogical_writer_context(uuid) FROM PUBLIC,anon,service_role"),
+    ("grant authenticated probe", "GRANT EXECUTE ON FUNCTION public.test_pedagogical_writer_context(uuid) TO authenticated"),
+    ("assign restricted owner", "ALTER FUNCTION public.test_pedagogical_writer_context(uuid) OWNER TO klasse_curriculum_writer"),
+    ("revoke temporary DDL", "REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer"),
+    ("reload PostgREST", "NOTIFY pgrst,'reload schema'"),
+):
+    print("Writer ACL fixture: "+label,flush=True)
+    sql(statement)
+assert sql("select has_function_privilege('klasse_curriculum_writer','klasse_private.institutional_membership_context(uuid,boolean,text[])','EXECUTE')")=="f"
+
 
 director_roles = ("diretor", "diretor_pedagogico")
 for index, director_role in enumerate(director_roles):
