@@ -519,4 +519,23 @@ BEGIN
   WHERE t.escola_id = p_escola_id;
 END;
 $function$;
+
+-- Readiness measures the current weekly template, not preserved historical slots.
+-- Match only exact catalogue profiles from production and the disposable fixture.
+DO $readiness_cutover$
+DECLARE
+ f regprocedure := 'klasse_private.school_operational_readiness_core(uuid,integer,boolean)'::regprocedure;
+ definition text := pg_get_functiondef(f);
+ counter constant text := E'  FROM public.horario_slots hs\n  WHERE hs.escola_id = p_escola_id;';
+ coverage constant text := E'      SELECT hs.turno_id FROM public.horario_slots hs\n      WHERE hs.escola_id=p_escola_id AND hs.dia_semana BETWEEN 1 AND 5';
+BEGIN
+ IF coalesce((SELECT md5(prosrc) FROM pg_proc WHERE oid=f),'') NOT IN
+   ('d59aefbd1b41e9f3511cfcfd646fdc14','f36ee264437b63ae36893b982f825737')
+ OR length(definition)-length(replace(definition,counter,''))<>length(counter)
+ OR length(definition)-length(replace(definition,coverage,''))<>length(coverage)
+ THEN RAISE EXCEPTION 'TEMPORAL_READINESS_BASELINE_CHANGED'; END IF;
+ EXECUTE replace(replace(definition,counter,
+    E'  FROM public.horario_slots hs\n  WHERE hs.escola_id = p_escola_id AND hs.retired_at IS NULL;'),coverage,
+    E'      SELECT hs.turno_id FROM public.horario_slots hs\n      WHERE hs.escola_id=p_escola_id AND hs.retired_at IS NULL AND hs.dia_semana BETWEEN 1 AND 5');
+END $readiness_cutover$;
 COMMIT;
