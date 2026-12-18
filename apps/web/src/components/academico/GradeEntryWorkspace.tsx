@@ -225,7 +225,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           const reason=json.entry_unavailable
           const block=typeof reason==="string"?(Object.prototype.hasOwnProperty.call(gradeEntryUnavailableCopy,reason)?gradeEntryUnavailableCopy[reason]:"Esta turma ainda não está disponível para lançamento."):null
           setEntryState({key:entryKey,block})
-          if(block){setDisciplinaId("");setTurmaDisciplinaId(null);setPauta([]);setHasMore(false);return}
+          if(block){setDisciplinaId("");setTurmaDisciplinaId(null);setPauta([]);return}
         }
         setDisciplinas(json.items || [])
         setPeriodos(json.periodos || [])
