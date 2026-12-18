@@ -47,10 +47,11 @@ type SlotsConfigProps = {
   onSave: () => void | Promise<void>;
   initialTurno?: string;
   initialDay?: number;
+  initialSlotId?: string;
   persistedIds?: ReadonlySet<string>;
 };
 
-export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal", initialDay = 1, persistedIds }: SlotsConfigProps) {
+export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal", initialDay = 1, initialSlotId, persistedIds }: SlotsConfigProps) {
   const { success, warning } = useToast();
   const [activeTurno, setActiveTurno] = useState(initialTurno);
   const [activeDia, setActiveDia] = useState(DIAS.some(d=>d.id===initialDay)?initialDay:1);
@@ -59,7 +60,7 @@ export function SlotsConfig({ value, onChange, onSave, initialTurno = "matinal",
   const [dropTarget,setDropTarget]=useState<string|null>(null);
   const [breakNotice,setBreakNotice]=useState("");
   const [showGenerator, setShowGenerator] = useState(false); // Esconde o gerador por padrão
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(initialSlotId??null);
   const [cascade, setCascade] = useState<{ slotId: string; change: { inicio?: string; fim?: string }; scope: CascadeScope; result: CascadeResult; previewOpen: boolean } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<HorarioSlot[] | null>(null);
 
@@ -465,3 +466,4 @@ function GeradorPanel({ turno, dia, onGenerate, onCancel }: { turno: string; dia
     onSubmit={(result) => onGenerate(result.items.map((item) => ({ ...item, id: crypto.randomUUID() })))}
   />;
 }
+

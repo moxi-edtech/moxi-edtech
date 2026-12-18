@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel} from "../../src/lib/professores/quick-assignment";
-import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft} from "../../src/lib/horarios/timetable-editor-contract";
+import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft,canReplaceWithSyncedDraft} from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope={schoolId:"school",yearId:"year",turmaId:"class",canAssign:true,canReplace:false};
 const candidate={professorId:"p",profileId:"u",name:"Professor"};
@@ -97,4 +97,28 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
 test("conflict message uses the scoped peer and time, otherwise stays generic",()=>{
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}),"Professor ocupado — já tem aula na turma 11.ª B às 10:00.");
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true}),"Professor ocupado noutra turma.");
+});
+
+ test("replacement on first draft follows installed writer scope; coexistence is not bypassed",()=>{
+ const first={revision:"r",official_id:null,draft_id:"draft",source_id:"draft",items:[]};
+ assert.equal(canReplaceInFirstDraft(first,false),true);
+ assert.equal(canReplaceInFirstDraft(first,true),true);
+ assert.equal(canReplaceInFirstDraft({...first,draft_id:null,source_id:null},true),true);
+ assert.equal(canReplaceInFirstDraft({...first,draft_id:null,source_id:null},false),false);
+ assert.equal(canReplaceInFirstDraft({...first,official_id:"official"},true),false);
+ assert.equal(canReplaceInFirstDraft({...first,official_id:"official"},false),false);
+ assert.equal(canReplaceInFirstDraft(null,true),false);
+ });
+
+
+test("replacement preserves the working draft only with scoped sync",()=>{
+ const official={revision:"a",official_id:"official",draft_id:null,source_id:"official",items:[]};
+ const both={...official,draft_id:"draft",source_id:"draft"};
+ assert.equal(canReplaceWithSyncedDraft(both,false,true),true);
+ assert.equal(canReplaceWithSyncedDraft(both,true,true),true);
+ assert.equal(canReplaceWithSyncedDraft(both,false,false),false);
+ assert.equal(canReplaceWithSyncedDraft(official,true,true),true);
+ assert.equal(canReplaceWithSyncedDraft(official,false,true),false);
+ assert.equal(canReplaceWithSyncedDraft({...both,source_id:"archived"},true,true),false);
+ assert.equal(canReplaceWithSyncedDraft(null,true,true),false);
 });
