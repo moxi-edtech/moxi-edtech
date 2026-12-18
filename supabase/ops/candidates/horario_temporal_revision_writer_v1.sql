@@ -203,4 +203,6 @@ REVOKE ALL ON FUNCTION public.horario_slots_save_reorder_v1(uuid,jsonb,jsonb) FR
 GRANT EXECUTE ON FUNCTION public.horario_slots_save_reorder_v1(uuid,jsonb,jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.pedagogical_timetable_slots_save_v1(uuid,jsonb,boolean,jsonb) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.pedagogical_timetable_slots_save_v1(uuid,jsonb,boolean,jsonb) TO authenticated;
+-- The coordinated cutover must remove obsolete direct user writes; trusted existing system writers remain explicit.
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.horario_slots FROM PUBLIC,anon,authenticated;
 COMMIT;

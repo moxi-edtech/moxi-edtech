@@ -153,7 +153,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, init
         if(!accepted)return;
       }
       const previous=changed.flatMap(slot=>{const prev=originalById.get(slot.id);return prev?[prev]:[]});
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed,...(previous.length?{previous_slots:previous}:{})})});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed.map(slot=>originalIds.has(slot.id)?slot:{...slot,id:undefined}),...(previous.length?{previous_slots:previous}:{})})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
       await verifySaved(changed,json.slot_id_map??{});saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
@@ -165,7 +165,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, init
     if (mutation.current || loading || loadError || savingSlot || !online || turnSlots.length || !items.length) return;
     mutation.current=true;setSavingSlot(true); onBusyChange?.(true);
     try {
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:items})});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:items.map(item=>({...item,id:undefined}))})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){error(formatSlotSaveError(json));return;}
       await verifySaved(items);
