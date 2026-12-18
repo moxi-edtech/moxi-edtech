@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { planBoardTimeEdit, sameBoardDay, type BoardTimeEdit } from "@/lib/horarios/board-time-plan";
+import { confirmBoardDaySave, planBoardTimeEdit, sameBoardDay, type BoardTimeEdit } from "@/lib/horarios/board-time-plan";
 import type { BreakSlot } from "@/lib/horarios/move-break";
 
 export function boardTimeDay(slots: readonly BreakSlot[], anchor: BreakSlot) {
@@ -18,8 +18,9 @@ export async function saveBoardDayTime(schoolId:string, previous:BreakSlot[], ed
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok)throw new Error(result?.error==="SLOT_TEMPORAL_CONFLICT"?"Os tempos sobrepõem-se. Nenhum tempo foi alterado.":result?.error??"Não foi possível guardar os tempos.");
-  if(!Array.isArray(result.items)||!sameBoardDay(expected,result.items))throw new Error("Não foi possível confirmar a alteração. Actualize o quadro antes de repetir.");
-  return result.items as BreakSlot[];
+  const confirmed=confirmBoardDaySave(previous,expected,result.items,result.slot_id_map);
+  if(!confirmed)throw new Error("Não foi possível confirmar a alteração. Actualize o quadro antes de repetir.");
+  return confirmed;
 }
 
 const action="min-h-11 rounded-md px-2 text-xs font-medium disabled:opacity-50";

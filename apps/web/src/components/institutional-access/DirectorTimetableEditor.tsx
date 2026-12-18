@@ -168,7 +168,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      if(!await readyForSetup())throw new Error("Aguarde a gravação do rascunho e tente de novo.");
      setSlotsBusy(true);
      const next=await saveBoardDayTime(snapshot?.school_id??schoolId,previous,edit,restore);
-     setTimeUndo(edit.kind==="restore"?null:{before:previous,after:next});
+     setTimeUndo(edit.kind==="restore"?null:next);
      await load(true);onSaved();
      return true;
    }finally{setSlotsBusy(false);breakLock.current=false;}

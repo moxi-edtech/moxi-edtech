@@ -26,6 +26,32 @@ export function sameBoardDay(a: readonly BreakSlot[], b: readonly BreakSlot[]) {
   return a.length === b.length && a.every(slot => b.some(row => sameBoardSlot(slot,row)));
 }
 
+/** Confirm the canonical writer response, preserving logical slot identity for undo. */
+export function confirmBoardDaySave<T extends BreakSlot>(
+  previous: readonly T[], expected: readonly T[], persisted: readonly T[], slotIdMap: unknown,
+): { before: T[]; after: T[] } | null {
+  if (slotIdMap != null && (typeof slotIdMap !== "object" || Array.isArray(slotIdMap))) return null;
+  const map = (slotIdMap ?? {}) as Record<string, unknown>;
+  const original = new Set(previous.map(slot => slot.id));
+  if (original.size !== previous.length || expected.length !== previous.length ||
+      new Set(expected.map(slot=>slot.id)).size !== expected.length ||
+      expected.some(slot=>!original.has(slot.id))) return null;
+  const ids = new Map<string,string>();
+  for (const oldId of original) {
+    const replacement = Object.prototype.hasOwnProperty.call(map, oldId) ? map[oldId] : oldId;
+    if (typeof replacement !== "string" || !replacement ||
+        (replacement !== oldId && original.has(replacement))) return null;
+    ids.set(oldId,replacement);
+  }
+  const remap = (slot: T): T => ({ ...slot, id: ids.get(slot.id)! });
+  const plan = expected.map(remap);
+  if (new Set(ids.values()).size !== ids.size || !Array.isArray(persisted) ||
+      persisted.some(slot=>!slot || typeof slot.id !== "string" ||
+        typeof slot.inicio !== "string" || typeof slot.fim !== "string") ||
+      !sameBoardDay(plan,persisted)) return null;
+  return { before: previous.map(remap), after: [...persisted].sort((a,b)=>a.ordem-b.ordem) };
+}
+
 export function planBoardTimeEdit<T extends BreakSlot>(input: readonly T[], edit: BoardTimeEdit, restore?: readonly T[]): T[] | null {
   const day = [...input].sort((a,b) => a.ordem - b.ordem);
   if (!day.length || new Set(day.map(s => s.id)).size !== day.length || new Set(day.map(s => s.ordem)).size !== day.length ||

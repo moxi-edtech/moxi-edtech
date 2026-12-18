@@ -164,7 +164,7 @@ BEGIN
   WHERE hv.escola_id=p_school AND hv.status IN ('draft','publicada') AND t.session_id=y.id AND t.status_validacao='ativo'
   ORDER BY hv.turma_id,(hv.status='draft') DESC,hv.created_at DESC,hv.id
  ), lessons AS (
- SELECT q.*,s.dia_semana,s.inicio,s.fim FROM versions v JOIN public.quadro_horarios q ON q.versao_id=v.id AND q.turma_id=v.turma_id
+ SELECT q.*,s.dia_semana,s.inicio,s.fim FROM versions effective_version JOIN public.quadro_horarios q ON q.versao_id=effective_version.id AND q.turma_id=effective_version.turma_id
  JOIN public.horario_slots s ON s.id=q.slot_id AND s.escola_id=q.escola_id WHERE q.escola_id=p_school
  )
  SELECT 1 FROM lessons a JOIN lessons b ON b.id<>a.id AND a.dia_semana=b.dia_semana AND a.inicio<b.fim AND b.inicio<a.fim
