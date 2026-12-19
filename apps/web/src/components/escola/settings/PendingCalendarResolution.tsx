@@ -66,7 +66,6 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
       {p.overlap&&<p>Sobreposição de datas.</p>}
       {![0,100].includes(p.scope_weight)&&<p>Peso total do curso: {p.scope_weight}%.</p>}
       <p>Prazo efectivo: <strong>{toLuandaDeadline(p.prazo_efectivo_em??effectiveGradeDeadline(p)).replace("T"," às ")||"Por verificar"}</strong> (Luanda)</p>
-      {p.trava_notas_em&&Date.parse(p.trava_notas_em)>Date.parse(effectiveGradeDeadline(p)??"")&&<p className="text-muted-foreground">O prazo configurado é posterior ao limite efectivo actualmente aplicado.</p>}
       {p.invalid_lock&&<p>Prazo de notas anterior ao fim do período.</p>}
       {editable(p)&&<><CalendarDeadlineField value={Object.prototype.hasOwnProperty.call(values,p.id)?values[p.id]:p.trava_notas_em} disabled={busy||conflicted} onChange={v=>setValues(old=>({...old,[p.id]:v}))}/>
         {Object.prototype.hasOwnProperty.call(values,p.id)&&<p>Após ajuste: {toLuandaDeadline(effectiveGradeDeadline({...p,trava_notas_em:values[p.id]})).replace("T"," às ")} (Luanda)</p>}</>}
