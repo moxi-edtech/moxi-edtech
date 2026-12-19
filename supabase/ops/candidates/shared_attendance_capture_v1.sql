@@ -146,5 +146,58 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $refs$
 $refs$;
 REVOKE ALL ON FUNCTION public.shared_attendance_agenda_refs_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_attendance_agenda_refs_v1(uuid) TO authenticated;
+-- A historical recovery only resolves an existing immutable snapshot.
+CREATE FUNCTION public.shared_attendance_recover_v1(p_occurrence uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $recover$
+DECLARE v_saved internal.shared_attendance_occurrences%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_saved FROM internal.shared_attendance_occurrences
+  WHERE id=p_occurrence AND school_id=public.current_tenant_escola_id();
+ IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_NOT_CAPTURED' USING ERRCODE='PT404'; END IF;
+ -- No delete or update is possible on this row. The existing capture function
+ -- can therefore take only its authorised saved-row branch for this key.
+ RETURN public.shared_attendance_capture_v1(v_saved.group_id,v_saved.attendance_day,v_saved.occurrence_no);
+END
+$recover$;
+REVOKE ALL ON FUNCTION public.shared_attendance_recover_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_attendance_recover_v1(uuid) TO authenticated;
+CREATE INDEX shared_attendance_recovery_by_day_v1
+ ON internal.shared_attendance_occurrences(school_id,professor_id,attendance_day);
+
+-- List only saved occurrences, one Angola date at a time. Never read the
+-- mutable recurrence/board when finding historical attendance.
+CREATE FUNCTION public.shared_attendance_recover_list_v1(p_day date)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $recovery_list$
+DECLARE v_school uuid:=public.current_tenant_escola_id();
+BEGIN
+ IF p_day IS NULL OR auth.uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
+ OR public.user_has_role_in_school(v_school,ARRAY['professor']) IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN jsonb_build_object('ok',true,'occurrences',coalesce((
+  SELECT jsonb_agg(jsonb_build_object('occurrenceId',x.id,'day',x.attendance_day,'subjectId',x.subject_id,
+    'startsAt',x.begins_at,'endsAt',x.ends_at,'members',x.members) ORDER BY x.begins_at,x.id)
+  FROM (
+   SELECT o.id,o.attendance_day,o.subject_id,o.begins_at,o.ends_at,
+      jsonb_agg(jsonb_build_object('turmaId',m.turma_id,'turmaNome',t.nome) ORDER BY m.turma_id) AS members
+   FROM internal.shared_attendance_occurrences o
+   JOIN public.professores p ON p.id=o.professor_id AND p.escola_id=o.school_id AND p.profile_id=auth.uid()
+   JOIN public.anos_letivos y ON y.id=o.year_id AND y.escola_id=o.school_id AND y.ativo AND y.arquivado_em IS NULL
+   JOIN internal.shared_attendance_occurrence_members m ON m.occurrence_id=o.id
+   LEFT JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=o.school_id AND t.session_id=o.year_id AND t.ano_letivo_id=o.year_id
+   LEFT JOIN public.turma_disciplinas td ON td.id=m.turma_disciplina_id AND td.turma_id=t.id AND td.escola_id=o.school_id
+   WHERE o.school_id=v_school AND o.attendance_day=p_day
+   GROUP BY o.id,o.attendance_day,o.subject_id,o.begins_at,o.ends_at
+   HAVING count(*)>=2 AND bool_and(t.nome IS NOT NULL AND td.professor_id IS NOT DISTINCT FROM o.professor_id
+    AND t.status_fecho IS NOT DISTINCT FROM 'ABERTO' AND t.status_validacao IS NOT DISTINCT FROM 'ativo'
+    AND cc_security.allowed_turma(o.school_id,t.id,t.ano_letivo) IS TRUE)
+  ) x
+ ),'[]'::jsonb));
+END
+$recovery_list$;
+REVOKE ALL ON FUNCTION public.shared_attendance_recover_list_v1(date) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_attendance_recover_list_v1(date) TO authenticated;
 COMMIT;
+
 

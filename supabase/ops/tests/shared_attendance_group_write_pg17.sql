@@ -2,6 +2,8 @@
 \ir professor_attendance_atomic_fixture.sql
 ALTER TABLE public.aulas ADD COLUMN slot_id uuid;
 ALTER TABLE public.turmas ADD COLUMN nome text NOT NULL DEFAULT 'Turma de teste';
+CREATE TABLE public.cursos(id uuid,escola_id uuid,nome text);
+INSERT INTO public.cursos VALUES(fid(6),fid(1),'Curso de teste');
 CREATE TABLE public.alunos(id uuid,escola_id uuid,nome text);
 INSERT INTO public.alunos SELECT fid(i),fid(1),'Aluno '||i FROM unnest(ARRAY[40,41,42,81,82]) i;
 CREATE UNIQUE INDEX aulas_fixture_slot ON public.aulas(escola_id,turma_disciplina_id,data,slot_id) WHERE slot_id IS NOT NULL;
@@ -81,3 +83,48 @@ $empty$;
 RESET ROLE;
 SELECT assert_true((SELECT count(*)=4 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id WHERE a.shared_attendance_occurrence_id=fid(103)),'empty member adds no presence and repeated save does not duplicate');
 ROLLBACK;
+
+INSERT INTO internal.shared_attendance_occurrences
+ SELECT fid(103),group_id,school_id,year_id,subject_id,professor_id,attendance_day,3,begins_at,ends_at
+ FROM internal.shared_attendance_occurrences WHERE id=fid(101);
+INSERT INTO internal.shared_attendance_occurrence_members
+ SELECT fid(103),school_id,attendance_day,turma_id,turma_disciplina_id,
+        CASE turma_id WHEN fid(5) THEN fid(900) WHEN fid(51) THEN fid(901) ELSE fid(902) END,official_version_id
+ FROM internal.shared_attendance_occurrence_members WHERE occurrence_id=fid(101);
+INSERT INTO public.frequencia_status_periodo VALUES(fid(1),fid(51),fid(20)),(fid(1),fid(52),fid(20));
+SET ROLE authenticated;
+DO $partial$
+DECLARE snap jsonb; pay jsonb; fail boolean;
+BEGIN
+ snap:=public.shared_attendance_batch_v1(fid(103),NULL,public.shared_fixture_payload('snapshot'))->'members';
+ PERFORM assert_true((snap->fid(51)::text->>'closed')::boolean AND (snap->fid(52)::text->>'closed')::boolean,
+   'closed members present and read only');
+ PERFORM assert_true(snap->fid(5)::text->>'cursoNome'='Curso de teste','course label scoped to native class');
+ SELECT jsonb_object_agg(k,v||jsonb_build_object('base_version',snap->k->>'base_version')) INTO pay
+ FROM jsonb_each(public.shared_fixture_payload('write')) d(k,v);
+ fail:=false;
+ BEGIN
+  PERFORM public.shared_attendance_batch_v1(fid(103),'normal',pay);
+ EXCEPTION WHEN serialization_failure THEN fail:=true; END;
+ PERFORM assert_true(fail,'unconfirmed full batch still fails closed');
+ fail:=false;
+ BEGIN
+  PERFORM public.shared_attendance_batch_v1(fid(103),'wrong-open',pay-fid(51)::text,true);
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN fail:=true; END;
+ PERFORM assert_true(fail,'partial request including closed member rejected');
+ pay:=pay-fid(51)::text-fid(52)::text;
+ PERFORM public.shared_attendance_batch_v1(fid(103),'open',pay,true);
+ PERFORM public.shared_attendance_batch_v1(fid(103),'open',pay,true);
+END
+$partial$;
+RESET ROLE;
+SELECT assert_true((SELECT count(*)=3 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id
+ WHERE a.shared_attendance_occurrence_id=fid(103) AND a.turma_disciplina_id=fid(11)),'only live open turma persisted');
+SELECT assert_true((SELECT count(*)=1 FROM public.aulas a WHERE a.shared_attendance_occurrence_id=fid(103)),
+ 'closed aulas not created');
+INSERT INTO public.frequencia_status_periodo VALUES(fid(1),fid(5),fid(20));
+SET ROLE authenticated;
+SELECT public.reject($q$SELECT public.shared_attendance_batch_v1(fid(103),'all-closed',
+ jsonb_build_object(fid(5)::text,jsonb_build_object('mode','write')),true)$q$,'PT409');
+RESET ROLE;
+

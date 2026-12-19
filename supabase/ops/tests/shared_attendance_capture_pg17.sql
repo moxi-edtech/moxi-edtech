@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 \ir professor_attendance_atomic_fixture.sql
+ALTER TABLE public.turmas ADD COLUMN nome text NOT NULL DEFAULT 'Turma de teste';
 CREATE TABLE internal.shared_lesson_groups(id uuid PRIMARY KEY,school_id uuid,year_id uuid,subject_id uuid,professor_id uuid,room_id uuid,anchor_turma_id uuid,valid_from timestamptz,valid_until timestamptz);
 CREATE TABLE internal.shared_lesson_members(group_id uuid,turma_id uuid,school_id uuid,year_id uuid,subject_id uuid,matrix_id uuid,is_anchor boolean,joined_at timestamptz,left_at timestamptz,left_applied_at timestamptz);
 CREATE TABLE internal.shared_lesson_group_slots(group_id uuid,turma_id uuid,slot_id uuid,occurrence_no integer);
@@ -10,7 +11,7 @@ CREATE TABLE public.horario_slots(id uuid,escola_id uuid,inicio time,fim time,di
 \ir ../candidates/shared_attendance_capture_v1.sql
 CREATE FUNCTION public.test_occ_day() RETURNS date LANGUAGE sql STABLE AS $$SELECT (now() AT TIME ZONE 'Africa/Luanda')::date$$;
 UPDATE public.anos_letivos SET data_inicio=test_occ_day()-30,data_fim=test_occ_day()+30;
-INSERT INTO public.turmas SELECT fid(n),escola_id,session_id,ano_letivo_id,curso_id,classe_id,status_fecho,status_validacao,ano_letivo FROM public.turmas,generate_series(51,52) n WHERE id=fid(5);
+INSERT INTO public.turmas SELECT fid(n),escola_id,session_id,ano_letivo_id,curso_id,classe_id,status_fecho,status_validacao,ano_letivo,nome FROM public.turmas,generate_series(51,52) n WHERE id=fid(5);
 INSERT INTO public.turma_disciplinas SELECT fid(n+10),fid(1),fid(n),fid(3),fid(9),now() FROM generate_series(51,52) n;
 INSERT INTO internal.shared_lesson_groups VALUES(fid(99),fid(1),fid(4),fid(10),fid(3),fid(200),fid(5),now()-interval '2 days',NULL);
 INSERT INTO internal.shared_lesson_members
@@ -39,6 +40,10 @@ UPDATE internal.shared_lesson_members SET left_at=now(),left_applied_at=now() WH
 SET ROLE authenticated;
 SELECT assert_true(shared_attendance_capture_v1(fid(99),test_occ_day(),1)=current_setting('test.saved_one')::jsonb,'saved occurrence survives reassignment');
 SELECT assert_true(shared_attendance_capture_v1(fid(99),test_occ_day(),2)=current_setting('test.saved_two')::jsonb,'saved second occurrence immutable');
+SELECT assert_true(jsonb_array_length(public.shared_attendance_recover_list_v1(test_occ_day())->'occurrences')=2,'find two saved occurrences after recurrence changes');
+SELECT assert_true(jsonb_array_length(public.shared_attendance_recover_list_v1(test_occ_day()-1)->'occurrences')=0,'does not fabricate previous-day rows');
+SELECT assert_true(public.shared_attendance_recover_v1((current_setting('test.saved_one')::jsonb->>'occurrenceId')::uuid)=current_setting('test.saved_one')::jsonb,'explicit identity recovery');
+SELECT public.reject($q$SELECT public.shared_attendance_recover_v1(fid(990))$q$,'PT404');
 RESET ROLE;
 UPDATE public.horario_versoes SET publicado_em=now() WHERE turma_id=fid(51);
 SET ROLE authenticated;
@@ -46,5 +51,8 @@ SELECT public.reject($q$SELECT shared_attendance_capture_v1(fid(99),test_occ_day
 SELECT public.reject($q$SELECT shared_attendance_capture_v1(fid(99),test_occ_day()-1,3)$q$,'PT409');
 SET test.uid='10000000-0000-4000-8000-000000000012';
 SELECT public.reject($q$SELECT shared_attendance_capture_v1(fid(99),test_occ_day(),1)$q$,'42501');
+SELECT assert_true(jsonb_array_length(public.shared_attendance_recover_list_v1(test_occ_day())->'occurrences')=0,'unrelated teacher cannot discover occurrences');
+SELECT public.reject($q$SELECT public.shared_attendance_recover_v1((current_setting('test.saved_one')::jsonb->>'occurrenceId')::uuid)$q$,'42501');
 RESET ROLE;
+
 

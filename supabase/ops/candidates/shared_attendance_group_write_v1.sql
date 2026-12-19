@@ -186,6 +186,8 @@ BEGIN
  IF v_mode='snapshot' THEN
   RETURN (CASE WHEN p_occurrence IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('turmaNome',
     (SELECT t.nome FROM public.turmas t WHERE t.id=p_turma_id AND t.escola_id=v_school),
+    'cursoNome',(SELECT c.nome FROM public.turmas t JOIN public.cursos c ON c.id=t.curso_id AND c.escola_id=t.escola_id
+      WHERE t.id=p_turma_id AND t.escola_id=v_school),
     'students',coalesce((SELECT jsonb_agg(jsonb_build_object('alunoId',m.aluno_id,'matriculaId',m.id,'nome',a.nome) ORDER BY a.nome,m.id)
       FROM public.matriculas m JOIN public.alunos a ON a.id=m.aluno_id AND a.escola_id=m.escola_id
       WHERE m.escola_id=v_school AND m.id=ANY(v_eligible)),'[]'::jsonb)) END)||
@@ -243,11 +245,14 @@ CREATE OR REPLACE FUNCTION public.upsert_frequencias_batch(
  SELECT internal.shared_attendance_member_v1(p_escola_id,p_turma_id,p_disciplina_id,p_data,p_presencas,NULL);
 $legacy$;
 
-CREATE FUNCTION public.shared_attendance_batch_v1(p_occurrence uuid,p_mutation text,p_members jsonb)
+CREATE FUNCTION public.shared_attendance_batch_v1(p_occurrence uuid,p_mutation text,p_members jsonb,p_partial boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $group$
 DECLARE o internal.shared_attendance_occurrences%ROWTYPE;
  m internal.shared_attendance_occurrence_members%ROWTYPE;
  v_team_count int;
+ v_open_count int:=0;
+ v_open uuid[]:='{}';
+ v_snapshot jsonb;
  v_mode text;
  v_payload jsonb;
  v_result jsonb:='{}'::jsonb;
@@ -259,18 +264,39 @@ BEGIN
  THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
  SELECT count(*) INTO v_team_count FROM internal.shared_attendance_occurrence_members WHERE occurrence_id=o.id;
  IF jsonb_typeof(p_members) IS DISTINCT FROM 'object' OR v_team_count<2
- OR (SELECT count(*) FROM jsonb_object_keys(p_members))<>v_team_count
+ OR p_partial IS NULL
+ OR (NOT p_partial AND (SELECT count(*) FROM jsonb_object_keys(p_members))<>v_team_count)
  THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_MEMBERS_CHANGED' USING ERRCODE='22023'; END IF;
 
  -- Lock the logical batch: receipts in the canonical member writer share this transaction.
  PERFORM pg_advisory_xact_lock(hashtextextended('shared-attendance:'||o.id::text,0));
- FOR m IN SELECT * FROM internal.shared_attendance_occurrence_members WHERE occurrence_id=o.id ORDER BY turma_disciplina_id LOOP
+ IF p_partial THEN
+   -- Authorise every original member and take the same shared period fence
+   -- as the writer. Closure cannot race this exact open-set validation.
+   FOR m IN SELECT * FROM internal.shared_attendance_occurrence_members WHERE occurrence_id=o.id ORDER BY turma_disciplina_id LOOP
+    v_snapshot:=internal.shared_attendance_member_v1(o.school_id,m.turma_id,o.subject_id,o.attendance_day,
+     jsonb_build_object('mode','snapshot','actor_id',auth.uid(),'professor_id',o.professor_id,'ano_letivo_id',o.year_id,
+       'turma_disciplina_id',m.turma_disciplina_id),o.id);
+    IF (v_snapshot->>'closed')::boolean IS FALSE THEN
+     v_open:=array_append(v_open,m.turma_id);
+     v_open_count:=v_open_count+1;
+    END IF;
+   END LOOP;
+   IF v_open_count=0 OR v_open_count=v_team_count
+     OR (SELECT count(*) FROM jsonb_object_keys(p_members))<>v_open_count
+     OR EXISTS(SELECT 1 FROM unnest(v_open) AS t(id) WHERE NOT (p_members ? t.id::text))
+   THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_OPEN_SET_CHANGED' USING ERRCODE='PT409'; END IF;
+ END IF;
+
+ FOR m IN SELECT * FROM internal.shared_attendance_occurrence_members WHERE occurrence_id=o.id
+   AND (NOT p_partial OR turma_id=ANY(v_open)) ORDER BY turma_disciplina_id LOOP
   v_payload:=p_members->(m.turma_id::text);
   IF jsonb_typeof(v_payload) IS DISTINCT FROM 'object'
   OR coalesce(v_payload->>'mode','write') NOT IN ('snapshot','write','receipt')
   OR (v_mode IS NOT NULL AND coalesce(v_payload->>'mode','write')<>v_mode)
   THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_INVALID_MEMBER_PAYLOAD' USING ERRCODE='22023'; END IF;
   v_mode:=coalesce(v_payload->>'mode','write');
+  IF p_partial AND v_mode<>'write' THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_INVALID_MEMBER_PAYLOAD' USING ERRCODE='22023'; END IF;
   v_payload:=v_payload||jsonb_build_object('actor_id',auth.uid(),'professor_id',o.professor_id,'ano_letivo_id',o.year_id,'turma_disciplina_id',m.turma_disciplina_id);
   IF v_mode<>'snapshot' THEN
    IF length(coalesce(p_mutation,'')) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'SHARED_ATTENDANCE_MUTATION_INVALID' USING ERRCODE='22023'; END IF;
@@ -281,7 +307,8 @@ BEGIN
  END LOOP;
  RETURN jsonb_build_object('ok',true,'members',v_result);
 END $group$;
-REVOKE ALL ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb,boolean) TO authenticated;
 COMMIT;
+
 
