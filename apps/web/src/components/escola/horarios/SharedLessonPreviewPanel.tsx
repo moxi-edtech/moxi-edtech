@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
-  buildSharedLessonJoinPairs, luandaInputToDate, luandaInputValue, nextSharedLessonOccurrence, readSharedLessonPreview,
+  buildSharedLessonJoinPairs, nextSharedLessonOccurrence, readSharedLessonPreview,
   sharedLessonPrerequisiteMessages, sharedLessonTimeLabel,
 } from "@/lib/horarios/shared-lesson-preview";
 import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
@@ -24,7 +24,7 @@ type Pending = "join" | "separate" | "edit" | "legacy" | null;
 const selectClass = "min-h-11 w-full min-w-0 rounded-lg border border-border bg-background p-2 font-normal";
 const formatMoment = (value: string | Date) => new Intl.DateTimeFormat("pt-AO", {
   day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Luanda",
-}).format(typeof value === "string" ? luandaInputToDate(value) ?? new Date(value) : value);
+}).format(typeof value === "string" ? new Date(value) : value);
 const windowKey = (w: { day: number; start: string; end: string }) => `${w.day}:${w.start}:${w.end}`;
 
 export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasLocalChanges, onClose, onSaved, onLegacyUnlink }: {
@@ -153,12 +153,21 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     members.find(member => member.turma_id === id)?.revision ||
     preview?.classRevisions.find(row => row.turmaId === id)?.revision || "";
 
+  const separationSchedule = JSON.stringify(subject?.placements
+    .filter(row => row.turmaId === turmaId && groupSlots?.has(row.slotId))
+    .map(({day,start}) => ({day,start}))
+    .sort((a,b) => a.day - b.day || a.start.localeCompare(b.start)) ?? []);
+
   // Default separation moment: the next joint lesson, shown before confirming.
   useEffect(() => {
     if (!group || !subject || !groupSlots) return;
     setEditRoom(group.room_id ?? "");
     setEditWindows({});
-    const times = subject.placements.filter(row => row.turmaId === turmaId && groupSlots.has(row.slotId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group?.group_id, subjectId, !!subject]);
+
+  useEffect(() => {
+    const times: {day: number; start: string}[] = JSON.parse(separationSchedule);
     const nextDates: Date[] = [];
     let cursor = new Date();
     for(let i=0;i<4;i++){
@@ -167,24 +176,24 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
       nextDates.push(next);cursor=next;
     }
     setSeparationOptions(nextDates);
-    setSeparateAt(nextDates.length ? luandaInputValue(nextDates[0]) : "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group?.group_id, subjectId, !!subject]);
+    const values = nextDates.map(date => date.toISOString());
+    setSeparateAt(current => values.includes(current) ? current : values[0] ?? "");
+  }, [separationSchedule, group?.group_id]);
 
   useEffect(() => {
     setSeparationPlan(null);setSeparationError("");
-    const effectiveAt = luandaInputToDate(separateAt);
-    if(pending!=="separate"||!canSeparate||!group?.group_id||!effectiveAt)return;
+    if(pending!=="separate"||!canSeparate||!group?.group_id||!separateAt||
+       !separationOptions.some(date=>date.toISOString()===separateAt))return;
     const controller = new AbortController();
     void readSharedLessonSeparationPreview(schoolId,{
-      ano_letivo_id:yearId,grupo_id:group.group_id,turma_a_separar_id:leavingId,data_efectiva:effectiveAt.toISOString(),
+      ano_letivo_id:yearId,grupo_id:group.group_id,turma_a_separar_id:leavingId,data_efectiva:separateAt,
     },controller.signal).then(plan=>{
       if(!controller.signal.aborted)setSeparationPlan(plan);
     }).catch(cause=>{
       if(!controller.signal.aborted)setSeparationError(cause instanceof Error?cause.message:"Não foi possível confirmar os tempos de destino.");
     });
     return ()=>controller.abort();
-  },[pending,canSeparate,group?.group_id,separateAt,separationRetry,schoolId,yearId,leavingId]);
+  },[pending,canSeparate,group?.group_id,separateAt,separationOptions,separationRetry,schoolId,yearId,leavingId]);
 
   const base = preview && subject ? {
     expected_school_id: schoolId, expected_actor_id: preview.actorId,
@@ -195,6 +204,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     if (writing.current || hasLocalChanges) return;
     writing.current = true;
     setBusy(true); setActionError(""); setNotice("");
+    let confirmed = false;
     try {
       const response = await fetch(
         `/api/escolas/${encodeURIComponent(schoolId)}/horarios/aulas-partilhadas`,
@@ -202,12 +212,19 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.ok || !result.data?.group_id)
         throw new Error(result?.error || "Não foi possível confirmar a alteração da aula conjunta.");
+      confirmed = true;
       setNotice(success);
       setPending(null);
       setPreviewRevision(v => v + 1);
       setGroupRevision(v => v + 1);
       await onSaved();
     } catch (cause) {
+      if (!confirmed && body.acao === "separate") {
+        // The destination may have been occupied, or the request may already have committed.
+        // Never retry the write; get a new plan and require another explicit confirmation.
+        setSeparationPlan(null);
+        setSeparationRetry(v => v + 1);
+      }
       setActionError(cause instanceof Error ? cause.message : "Não foi possível confirmar a alteração da aula conjunta.");
     } finally { writing.current = false; setBusy(false); }
   }
@@ -225,7 +242,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
   };
 
   const separate = () => {
-    const effectiveAt = luandaInputToDate(separateAt);
+    const effectiveAt = separationOptions.find(date=>date.toISOString()===separateAt);
     const plan = separationPlan;
     if (!base || !group || !subject || !canSeparate || !effectiveAt || !plan ||
         plan.group_id!==group.group_id || plan.leaving_turma_id!==leavingId ||
@@ -388,7 +405,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
             <p className="text-muted-foreground">Turmas juntas: {members.map(member => nameOf(member.turma_id)).join(", ")}.</p>
             {members.filter(member => member.left_at).map(member => (
               <p key={member.turma_id} className="font-medium">
-                A turma {nameOf(member.turma_id)} deixa a aula conjunta a partir de {formatMoment(member.left_at!)}.
+                {Date.parse(member.left_at!) <= Date.now()
+                  ? `A separação de ${nameOf(member.turma_id)} ainda não foi aplicada. O horário mantém-se.`
+                  : `A separação de ${nameOf(member.turma_id)} está marcada para ${formatMoment(member.left_at!)}.`}
               </p>
             ))}
             {group.separation_pending && !members.some(member => member.left_at) &&
@@ -420,7 +439,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
             {separationOptions.length===0 ? <p>Não há próximas aulas conjuntas no quadro.</p> : <label className="grid min-w-0 gap-1 font-medium">
               Separar a partir de · hora de Angola
               <select className={selectClass} value={separateAt} disabled={busy} onChange={event=>{setSeparationPlan(null);setSeparateAt(event.target.value);}}>
-                {separationOptions.map(date=><option key={date.toISOString()} value={luandaInputValue(date)}>{formatMoment(date)}</option>)}
+                {separationOptions.map(date=><option key={date.toISOString()} value={date.toISOString()}>{formatMoment(date)}</option>)}
               </select>
             </label>}
             {pending === "separate" ? <div className="space-y-2 rounded-lg border border-border p-3">

@@ -15,7 +15,7 @@ A agenda agrupada e a chamada agrupada são critérios distintos. Teste da prév
 
 - Escolher uma ocorrência futura no quadro, apresentada em hora de Luanda. O leitor reutiliza o alocador canónico e não grava nem aplica separações vencidas.
 - Mostrar o destino de cada tempo, a primeira ocorrência no novo horário, as turmas que ficam juntas ou se o grupo termina. As contagens vêm de matrículas activas e curricularmente elegíveis, no âmbito da turma e do ano lectivo. São informativas: não distinguem cursos dentro de uma turma nem validam lotação.
-- A prévia não reserva tempos. A confirmação envia os destinos vistos e as revisões de todas as turmas para o escritor existente. Se o destino, o quadro ou o acesso mudar, o plano é recusado. Ao executar uma separação agendada, revalidar novamente; a data escolhida não garante que um destino permaneça disponível.
+- A prévia não reserva tempos. A confirmação envia os destinos vistos e as revisões de todas as turmas para o escritor existente. Se o destino, o quadro ou o acesso mudar, o plano é recusado; a interface descarta a prévia anterior, busca destinos novos e exige outra confirmação, sem repetir a escrita. Ao executar uma separação agendada, revalidar novamente; a data escolhida não garante que um destino permaneça disponível.
 - Fora desta entrega: escolha manual do destino quando não há tempo livre, contagens no fluxo de juntar e benchmark de prévia em quadro de escala real. Ensaio do contrato em PostgreSQL 17 com três turmas: 12 leituras, mediana 4,96 ms de banco (dados sintéticos); não é medição HTTP nem do cenário de 444 aulas.
 
 ## Dependências e evidência desta entrega
