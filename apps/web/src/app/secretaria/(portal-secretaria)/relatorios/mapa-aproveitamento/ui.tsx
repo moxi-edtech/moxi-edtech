@@ -93,7 +93,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
             <Text fixed style={{ marginBottom: 10 }}>Período: {periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos"} | Matrículas: {linhas.length}</Text>
             <Text style={{ marginBottom: 10 }}>{grupos.map(g => g + ": " + linhas.filter(l => l.estatisticas.status === g).length).join(" | ")}</Text>
             {linhas.map(l => (
-              <View key={l.matricula_id} style={{ borderBottomWidth: 1, borderBottomColor: "#ddd", paddingVertical: 6 }}>
+              <View key={l.matricula_id} style={{ borderBottomWidth: 1, paddingVertical: 6 }}>
                 <Text style={{ fontSize: 11 }}>{l.nome_aluno} | Processo: {l.numero_processo || "-"}</Text>
                 <Text>{colunas.map(c => c.nome + ": " + fmt(l.notas?.[c.key])).join(" | ")}</Text>
                 <Text>Média: {fmt(l.estatisticas.media_geral)} | Negativas: {l.estatisticas.qtd_negativas} | {l.estatisticas.status}</Text>

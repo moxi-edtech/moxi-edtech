@@ -76,3 +76,10 @@ Estado: intervenções incrementais gravadas na branch; compilação, CI e rende
 - Relatórios: mapa de aproveitamento.
 
 Não criar módulos, templates duplicados, permissões artificiais ou novas fórmulas para fechar este backlog. Sessão real do Zinga dispensada pelo utilizador nesta etapa; testes autenticados com fixtures e isolamento continuam necessários.
+
+
+### Execução P0 pendentes (19/12/2026, sobre a9b4981)
+- **Metadados institucionais canónicos — fechado no leitor docente/mini-pauta de conferência:** pauta-get devolve nome/logo da escola do tenant, ano do contexto, professor atribuído e Director Pedagógico único da escola em headers; workspace deixou de inventar província/escola/hash. Província não consta do registo `escolas` (nome/nif/endereço/logo) e é omitida no template; conferência sem hash/QR. Pautas geral/anual continuam com província/directores `—` no builder administrativo (P1 autenticidade/metadados).
+- **Reconciliação dos leitores de notas — fechado entre pauta-get e pauta-grid:** agregação de componentes/alias NPT-PT/isenção/MT diferida numa só regra (`lib/academico/pauta-componentes.ts`); docente passou a expor `is_isento` como o administrativo. Roster pedagógico continua via RPC `klasse_pedagogical_grade_read_v1` (contrato próprio, não duplicado aqui).
+- **Limite de 50 alunos — fechado:** roster e notas do leitor docente paginados com contagem exacta e ordem estável; truncagem/duplicação = 503, nunca lista parcial. Teste comportamental com 60 alunos.
+- **Homologação PDFs/CI — parcial até CI verde:** PDFs reais renderizados localmente (mini-pauta 60 alunos/3 págs A4, trimestral 60/3, geral 60×14/4 págs A3, anual 60×14/4, mini-pauta vazia 1 pág; texto extraído confirma 60/60 alunos e conferência não oficial). Corrigida cor literal inline no PDF do mapa (auditoria transitiva de tema). Restantes vermelhos de CI por diagnosticar na head publicada.

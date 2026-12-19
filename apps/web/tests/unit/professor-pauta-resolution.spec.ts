@@ -172,8 +172,12 @@ function makeDb(mutate?: (db: FakeDb) => void) {
       { id: 'n3', escola_id: E1, matricula_id: 'mat-1', valor: 16, is_isento: false, updated_at: null,
         avaliacoes: { trimestre: 1, turma_disciplina_id: TD1, tipo: 'NPT', nome: 'NPT', peso: 1, ano_letivo: 2026 } },
     ],
-    profiles: [],
-    escola_users: [],
+    escolas: [{ id: E1, nome: 'Colégio Zinga', logo_url: 'https://example.invalid/logo.png' }],
+    profiles: [
+      { user_id: userId, nome: 'Professora Marta' },
+      { user_id: 'diretor-user', nome: 'Director Paulo' },
+    ],
+    escola_users: [{ escola_id: E1, user_id: 'diretor-user', papel: 'diretor_pedagogico' }],
   }
   mutate?.(db)
   return db
@@ -216,6 +220,36 @@ describe('Pauta docente: GET comportamental com mock', () => {
     const payload = await res.json()
     assert.deepEqual(payload[0].notas, { t1: 14, t2: null, t3: null })
     assert.equal(payload[0].nome, 'Ana')
+  })
+
+  it('metadados institucionais canónicos nos headers, sem invenção', async () => {
+    const res = await get(makeDb(), { detalhado: '1', trimestre: '1' })
+    assert.equal(res.status, 200)
+    assert.equal(decodeURIComponent(res.headers.get('x-klasse-escola-nome') ?? ''), 'Colégio Zinga')
+    assert.equal(decodeURIComponent(res.headers.get('x-klasse-professor-nome') ?? ''), 'Professora Marta')
+    assert.equal(decodeURIComponent(res.headers.get('x-klasse-diretor-pedagogico-nome') ?? ''), 'Director Paulo')
+    assert.ok(decodeURIComponent(res.headers.get('x-klasse-ano-lectivo') ?? '').includes('2026'))
+  })
+
+  it('turma com 60 alunos: roster e notas completos, sem limite de 50', async () => {
+    const db = makeDb((d) => {
+      for (let i = 3; i <= 60; i++) {
+        d.tables.matriculas.push({ id: `mat-${i}`, escola_id: E1, turma_id: T1, session_id: A1, ativo: true,
+          aluno_id: `aluno-${i}`, numero_chamada: i,
+          alunos: { id: `aluno-${i}`, nome: `Aluno ${String(i).padStart(2, '0')}`, profile_id: null, profiles: null } })
+        d.tables.notas.push({ id: `n60-${i}`, escola_id: E1, matricula_id: `mat-${i}`, valor: 10, is_isento: i === 60, updated_at: null,
+          avaliacoes: { trimestre: 1, turma_disciplina_id: TD1, tipo: 'MAC', nome: 'MAC', peso: 1, ano_letivo: 2026 } })
+      }
+    })
+    const res = await get(db, { detalhado: '1', trimestre: '1' })
+    assert.equal(res.status, 200)
+    const payload = await res.json()
+    assert.equal(payload.length, 60)
+    assert.equal(new Set(payload.map((row: any) => row.matricula_id)).size, 60)
+    assert.equal(payload[59].numero_chamada, 60)
+    assert.equal(payload[59].mac, 10)
+    assert.equal(payload[59].is_isento, true)
+    assert.equal(payload[0].is_isento, false)
   })
 
   it('professor sem atribuição (vínculo de outro): 403, não 404', async () => {

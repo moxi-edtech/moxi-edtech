@@ -13,8 +13,12 @@ import {
   buildPesoPorTipo,
   resolveModeloAvaliacao,
   resolvePeriodComponents,
-  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
+import {
+  aggregatePautaComponentes,
+  buildPautaComponentes,
+  calcularPautaMt,
+} from '@/lib/academico/pauta-componentes'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
@@ -252,19 +256,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     )
     const matriculaIds = matriculaRows.map((row: any) => row.id)
 
-    const notasPorMatricula = new Map<
-      string,
-      {
-        tipoSum?: Record<string, number>
-        tipoCount?: Record<string, number>
-        isIsento?: boolean
-      }
-    >()
-
+    let notasRows: any[] = []
     if (matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
-        .select('valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
+        .select('id, valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
         .eq('escola_id', escolaId)
         .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
         .eq('avaliacoes.ano_letivo', turma.ano_letivo)
@@ -274,7 +270,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         notasQuery = notasQuery.eq('avaliacoes.trimestre', parsed.data.trimestre)
       }
 
-      const notasRows: any[] = []
       const pageSize = 500
       const orderedNotasQuery = notasQuery.order('id', { ascending: true })
       for (let offset = 0; ; offset += pageSize) {
@@ -285,104 +280,32 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         notasRows.push(...rows)
         if (rows.length < pageSize) break
       }
-
-      for (const row of notasRows as Array<{
-        valor: number | null
-        is_isento?: boolean | null
-        matricula_id: string
-        avaliacoes:
-          | { tipo?: string | null; nome?: string | null; peso?: number | null }
-          | Array<{ tipo?: string | null; nome?: string | null; peso?: number | null }>
-          | null
-      }>) {
-        const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
-        if (!notasPorMatricula.has(row.matricula_id)) {
-          notasPorMatricula.set(row.matricula_id, { tipoSum: {}, tipoCount: {} })
-        }
-        const stats = notasPorMatricula.get(row.matricula_id)!
-        if (row.is_isento === true) stats.isIsento = true
-        if (typeof row.valor === 'number') {
-          const tipoRaw = avaliacao?.tipo ?? avaliacao?.nome
-          const tipo = tipoRaw ? tipoRaw.toString().trim().toUpperCase() : 'OUTRO'
-          stats.tipoSum![tipo] = (stats.tipoSum![tipo] ?? 0) + row.valor
-          stats.tipoCount![tipo] = (stats.tipoCount![tipo] ?? 0) + 1
-        }
-      }
     }
 
-    const pickTipo = (
-      stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined,
-      tipo: string
-    ) => {
-      if (!stats?.tipoSum || !stats?.tipoCount) return null
-      const sum = stats.tipoSum[tipo] ?? 0
-      const count = stats.tipoCount[tipo] ?? 0
-      if (count === 0) return null
-      return Number((sum / count).toFixed(2))
-    }
-
-    const resolveValor = (
-      stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined,
-      tipo: string
-    ) => {
-      const raw = pickTipo(stats, tipo)
-      if (raw !== null) return raw
-      if (tipo === 'NPT') return pickTipo(stats, 'PT')
-      return null
-    }
-
-    const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
-        if (periodContract) {
-          // T3 in exam class is a raw MAC component, not the final MT3.
-          if (averageMode === 'deferred') return null
-          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
-        }
-      const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
-        tipo: string
-        valor: number
-      }>
-      if (valid.length === 0) return null
-      let weightedSum = 0
-      let weightSum = 0
-      for (const entry of valid) {
-        const peso = pesoPorTipo.get(entry.tipo) ?? 1
-        weightedSum += entry.valor * Number(peso)
-        weightSum += Number(peso)
-      }
-      if (weightSum > 0) {
-        return Number((weightedSum / weightSum).toFixed(2))
-      }
-      const avg = valid.reduce((acc, cur) => acc + cur.valor, 0) / valid.length
-      return Number(avg.toFixed(2))
-    }
-
+    // Mesma agregação do leitor docente (pauta-get): componentes, alias
+    // NPT/PT, isenção e MT diferida numa só regra.
+    const componentesPorMatricula = aggregatePautaComponentes(notasRows)
     const payload = matriculaRows.map((row: any) => {
-      const stats = notasPorMatricula.get(row.id)
-      const mac = resolveValor(stats, 'MAC')
-      const npp = resolveValor(stats, 'NPP')
-      const npt = resolveValor(stats, 'NPT')
-      const componentes = componentesAtivos.reduce<Record<string, number | null>>((acc, tipo) => {
-        acc[tipo] = resolveValor(stats, tipo)
-        return acc
-      }, {})
-      const mt = calcularMt(
-        componentesAtivos.map((tipo) => ({
-          tipo,
-          valor: componentes[tipo] ?? null,
-        }))
-      )
+      const built = buildPautaComponentes(componentesPorMatricula.get(row.id), componentesAtivos)
+      const mt = calcularPautaMt({
+        values: componentesAtivos.map((tipo) => ({ tipo, valor: built.componentes[tipo] ?? null })),
+        periodContract,
+        averageMode,
+        periodComponents,
+        pesoPorTipo,
+      })
       return {
         matricula_id: row.id,
         aluno_id: row.aluno_id,
         nome: row.alunos?.nome ?? 'Sem nome',
         foto: row.alunos?.profiles?.avatar_url ?? null,
         numero_chamada: row.numero_chamada ?? null,
-        mac,
-        npp,
-        npt,
+        mac: built.mac,
+        npp: built.npp,
+        npt: built.npt,
         mt,
-        componentes,
-        is_isento: Boolean(stats?.isIsento),
+        componentes: built.componentes,
+        is_isento: built.is_isento,
       }
     })
 

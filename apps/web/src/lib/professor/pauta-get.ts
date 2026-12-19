@@ -3,14 +3,17 @@ import { z } from 'zod'
 import type { Database } from '~types/supabase'
 import { resolveGradeAverageMode } from '../academico/grade-completeness'
 import { filterCurricularRoster } from '../academico/matricula-curricular'
-import { applyKf2ListInvariants } from '../kf2'
 import {
   buildComponentesAtivos,
   buildPesoPorTipo,
   resolveModeloAvaliacao,
   resolvePeriodComponents,
-  calculatePeriodComponentPreview,
 } from '../academico/avaliacao-utils'
+import {
+  aggregatePautaComponentes,
+  buildPautaComponentes,
+  calcularPautaMt,
+} from '../academico/pauta-componentes'
 import { ACTIVE_MATRICULA_STATUSES } from '../matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '../academic-year/context'
 import { resolveRegimeAcademico } from '../academico/regime-academico'
@@ -44,6 +47,31 @@ type MatriculaRow = {
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 function pautaError(error: string, status: number) {
   return Response.json({ error }, { status, headers: NO_STORE })
+}
+
+/** Leitura paginada completa com contagem exacta: truncagem ou duplicação
+ * é erro 503 do chamador, nunca lista parcial silenciosa. */
+async function readAllExact<T extends { id: string }>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; count: number | null; error: unknown }>,
+  pageSize: number,
+): Promise<T[] | null> {
+  const rows: T[] = []
+  const seen = new Set<string>()
+  let expected: number | null = null
+  for (let from = 0; ; from += pageSize) {
+    const { data, count, error } = await page(from, from + pageSize - 1)
+    if (error || !data || count === null) return null
+    if (expected === null) expected = count
+    if (count !== expected) return null
+    for (const row of data) {
+      if (seen.has(row.id)) return null
+      seen.add(row.id)
+      rows.push(row)
+    }
+    if (rows.length >= expected) break
+    if (data.length === 0) return null
+  }
+  return rows.length === expected ? rows : null
 }
 
 const Query = z.object({
@@ -203,6 +231,26 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
         : regime.escala === 'quantitativa_secundario'
           ? 10
           : null
+    // Metadados institucionais canónicos para o documento: nome/logo da
+    // escola do tenant, ano do contexto, professor atribuído e Director
+    // Pedagógico da escola. Ausência/RLS omite o campo — nunca inventa.
+    const [escolaRes, professorRes, diretorRes] = await Promise.all([
+      admin.from('escolas').select('nome, logo_url').eq('id', escolaId).maybeSingle(),
+      admin.from('professores').select('profile_id').eq('id', professorContext.professorId).eq('escola_id', escolaId).maybeSingle(),
+      admin.from('escola_users').select('user_id').eq('escola_id', escolaId).eq('papel', 'diretor_pedagogico').limit(2),
+    ])
+    const profileNome = async (userId: string | null | undefined) => {
+      if (!userId) return ''
+      const { data } = await admin.from('profiles').select('nome').eq('user_id', userId).maybeSingle()
+      return (data as { nome?: string | null } | null)?.nome ?? ''
+    }
+    const diretorUserId = !diretorRes.error && diretorRes.data?.length === 1 ? diretorRes.data[0].user_id : null
+    const [professorNome, diretorNome] = await Promise.all([
+      profileNome((professorRes.data as { profile_id?: string | null } | null)?.profile_id),
+      profileNome(diretorUserId),
+    ])
+    const escolaMeta = escolaRes.error ? null : (escolaRes.data as { nome?: string | null; logo_url?: string | null } | null)
+    const metaHeader = (value: string | null | undefined) => encodeURIComponent(value ?? '')
     const responseHeaders = {
       ...NO_STORE,
       'x-klasse-academic-mode': academicContext.mode,
@@ -212,44 +260,43 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
       'x-klasse-grade-components': componentesAtivos.join(','),
       'x-klasse-grade-average-mode': averageMode,
       'x-klasse-grade-weights': encodeURIComponent(JSON.stringify(Object.fromEntries(pesoPorTipo))),
+      'x-klasse-escola-nome': metaHeader(escolaMeta?.nome),
+      'x-klasse-escola-logo': metaHeader(escolaMeta?.logo_url),
+      'x-klasse-ano-lectivo': metaHeader(academicContext.anoLetivoLabel),
+      'x-klasse-professor-nome': metaHeader(professorNome),
+      'x-klasse-diretor-pedagogico-nome': metaHeader(diretorNome),
     }
 
-    let matriculasQuery = admin
-      .from('matriculas')
-      .select(
-        `
-        id,
-        aluno_id,
-        numero_chamada,
-        alunos!inner (
+    // Roster completo: paginação estável com contagem exacta, sem o
+    // limite de 50 que omitia alunos em turmas grandes.
+    const matriculas = await readAllExact<MatriculaRow>((from, to) => {
+      let query = admin
+        .from('matriculas')
+        .select(
+          `
           id,
-          nome,
-          profile_id,
-          profiles!alunos_profile_id_fkey ( avatar_url )
+          aluno_id,
+          numero_chamada,
+          alunos!inner (
+            id,
+            nome,
+            profile_id,
+            profiles!alunos_profile_id_fkey ( avatar_url )
+          )
+        `,
+          { count: 'exact' },
         )
-      `
-      )
-      .eq('escola_id', escolaId)
-      .eq('turma_id', turmaIdValue)
-      .eq('session_id', academicContext.anoLetivoId)
-      .order('numero_chamada', { ascending: true, nullsFirst: false })
-
-    if (academicContext.mode === 'CURRENT') {
-      matriculasQuery = matriculasQuery.eq('ativo', true)
-    } else {
-      matriculasQuery = matriculasQuery.in('status', [
-        ...ACTIVE_MATRICULA_STATUSES,
-        'concluido',
-        'reprovado',
-        'encerrada',
-        'transferido',
-      ])
-    }
-
-    matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 50 })
-
-    const { data: matriculas, error: matriculasError } = await matriculasQuery
-    if (matriculasError) {
+        .eq('escola_id', escolaId)
+        .eq('turma_id', turmaIdValue)
+        .eq('session_id', academicContext.anoLetivoId)
+        .order('numero_chamada', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true })
+      query = academicContext.mode === 'CURRENT'
+        ? query.eq('ativo', true)
+        : query.in('status', [...ACTIVE_MATRICULA_STATUSES, 'concluido', 'reprovado', 'encerrada', 'transferido'])
+      return query.range(from, to) as any
+    }, 200)
+    if (!matriculas) {
       return pautaError('Não foi possível consultar os alunos da turma. Tente novamente.', 503)
     }
 
@@ -266,43 +313,45 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
         count: Record<number, number>
         weightedSum: Record<number, number>
         weightSum: Record<number, number>
-        tipoSum?: Record<string, number>
-        tipoCount?: Record<string, number>
       }
     >()
 
     type Revision = { id: string; updated_at: string | null; valor: number | null; is_isento: boolean | null }
     const revisions = new Map<string, Record<string, Revision>>()
+    type NotaRow = {
+      id: string
+      updated_at: string | null
+      is_isento: boolean | null
+      valor: number | null
+      matricula_id: string
+      avaliacoes:
+        | { trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }
+        | Array<{ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }>
+        | null
+    }
+    let notasRows: NotaRow[] = []
     if (matriculaIds.length > 0) {
-      let notasQuery = admin
-        .from('notas')
-        .select('id, updated_at, is_isento, valor, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
-        .eq('escola_id', escolaId)
-        .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
-        .eq('avaliacoes.ano_letivo', turmaRow.ano_letivo)
-        .in('matricula_id', matriculaIds)
-
-      if (detalhado && trimestreValue && usarTrimestres) {
-        notasQuery = notasQuery.eq('avaliacoes.trimestre', trimestreValue)
-      }
-
-      const { data: notasRows, error: notasError } = await notasQuery
-
-      if (notasError) {
+      // Notas completas com contagem exacta (antes: sem limite explícito,
+      // truncagem silenciosa do PostgREST em turmas grandes).
+      const rows = await readAllExact<NotaRow>((from, to) => {
+        let query = admin
+          .from('notas')
+          .select('id, updated_at, is_isento, valor, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )', { count: 'exact' })
+          .eq('escola_id', escolaId)
+          .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
+          .eq('avaliacoes.ano_letivo', turmaRow.ano_letivo)
+          .in('matricula_id', matriculaIds)
+          .order('id', { ascending: true })
+        if (detalhado && trimestreValue && usarTrimestres) {
+          query = query.eq('avaliacoes.trimestre', trimestreValue)
+        }
+        return query.range(from, to) as any
+      }, 500)
+      if (!rows) {
         return pautaError('Não foi possível consultar as notas. Tente novamente.', 503)
       }
-
-      for (const row of (notasRows || []) as Array<{
-        id: string
-        updated_at: string | null
-        is_isento: boolean | null
-        valor: number | null
-        matricula_id: string
-        avaliacoes:
-          | { trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }
-          | Array<{ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }>
-          | null
-      }>) {
+      notasRows = rows
+      for (const row of notasRows) {
         const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
         if (detalhado && trimestreValue && avaliacao?.trimestre === trimestreValue && ['MAC', 'NPP', 'NPT'].includes(avaliacao.tipo ?? '')) {
           const prior = revisions.get(row.matricula_id) ?? {}
@@ -325,88 +374,34 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
           stats.count[trimestre] = (stats.count[trimestre] ?? 0) + 1
           stats.weightedSum[trimestre] = (stats.weightedSum[trimestre] ?? 0) + row.valor * Number(peso)
           stats.weightSum[trimestre] = (stats.weightSum[trimestre] ?? 0) + Number(peso)
-          if (detalhado) {
-            if (!stats.tipoSum) stats.tipoSum = {}
-            if (!stats.tipoCount) stats.tipoCount = {}
-            const key = tipo ?? 'OUTRO'
-            stats.tipoSum[key] = (stats.tipoSum[key] ?? 0) + row.valor
-            stats.tipoCount[key] = (stats.tipoCount[key] ?? 0) + 1
-          }
         }
       }
     }
 
     if (detalhado && trimestreValue) {
-      const trimestre = trimestreValue
-      const pickTipo = (stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined, tipo: string) => {
-        if (!stats?.tipoSum || !stats?.tipoCount) return null
-        const sum = stats.tipoSum[tipo] ?? 0
-        const count = stats.tipoCount[tipo] ?? 0
-        if (count === 0) return null
-        return Number((sum / count).toFixed(2))
-      }
-
-      const resolveValor = (
-        stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined,
-        tipo: string
-      ) => {
-        const raw = pickTipo(stats, tipo)
-        if (raw !== null) return raw
-        if (tipo === 'NPT') return pickTipo(stats, 'PT')
-        return null
-      }
-
-      const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
-        if (periodContract) {
-          // T3 in exam class is a raw MAC component, not the final MT3.
-          if (averageMode === 'deferred') return null
-          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
-        }
-        const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
-          tipo: string
-          valor: number
-        }>
-        if (valid.length === 0) return null
-        let weightedSum = 0
-        let weightSum = 0
-        for (const entry of valid) {
-          const peso = pesoPorTipo.get(entry.tipo) ?? 1
-          weightedSum += entry.valor * Number(peso)
-          weightSum += Number(peso)
-        }
-        if (weightSum > 0) {
-          return Number((weightedSum / weightSum).toFixed(2))
-        }
-        const avg = valid.reduce((acc, cur) => acc + cur.valor, 0) / valid.length
-        return Number(avg.toFixed(2))
-      }
-
+      // Mesma agregação do leitor administrativo (pauta-grid).
+      const componentesPorMatricula = aggregatePautaComponentes(notasRows)
       const payload = matriculaRows.map((row: MatriculaRow) => {
-        const stats = notasPorMatricula.get(row.id)
-        const mac = resolveValor(stats, 'MAC')
-        const npp = resolveValor(stats, 'NPP')
-        const npt = resolveValor(stats, 'NPT')
-        const componentes = componentesAtivos.reduce<Record<string, number | null>>((acc, tipo) => {
-          acc[tipo] = resolveValor(stats, tipo)
-          return acc
-        }, {})
-        const mt = calcularMt([
-          ...componentesAtivos.map((tipo) => ({
-            tipo,
-            valor: componentes[tipo] ?? null,
-          })),
-        ])
+        const built = buildPautaComponentes(componentesPorMatricula.get(row.id), componentesAtivos)
+        const mt = calcularPautaMt({
+          values: componentesAtivos.map((tipo) => ({ tipo, valor: built.componentes[tipo] ?? null })),
+          periodContract,
+          averageMode,
+          periodComponents,
+          pesoPorTipo,
+        })
         return {
           matricula_id: row.id,
           aluno_id: row.aluno_id,
           nome: row.alunos?.nome ?? 'Sem nome',
           foto: row.alunos?.profiles?.avatar_url ?? null,
           numero_chamada: row.numero_chamada ?? null,
-          mac,
-          npp,
-          npt,
+          mac: built.mac,
+          npp: built.npp,
+          npt: built.npt,
           mt,
-          componentes,
+          componentes: built.componentes,
+          is_isento: built.is_isento,
           ...(academicContext.mode === 'CURRENT' ? { versions: { MAC: null, NPP: null, NPT: null, ...revisions.get(row.id) } } : {}),
         }
       })

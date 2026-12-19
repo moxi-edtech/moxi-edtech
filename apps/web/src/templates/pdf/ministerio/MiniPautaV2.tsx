@@ -80,7 +80,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             <Image src={metadata.brasaoUrl} style={{ width: 40, height: 40, marginBottom: 5 }} />
           ) : null}
           <Text style={s.republicaText}>República de Angola</Text>
-          <Text style={s.subHeaderText}>Governo da Província de {metadata.provincia}</Text>
+          {metadata.provincia && metadata.provincia !== "—" ? <Text style={s.subHeaderText}>Governo da Província de {metadata.provincia}</Text> : null}
           <Text style={s.subHeaderText}>Gabinete Provincial da Educação</Text>
           <Text style={s.schoolName}>{metadata.escola}</Text>
           <Text style={s.docTitle}>{metadata.conferencia ? "Mini-Pauta de Conferência · Não oficial" : `Mini-Pauta — ${metadata.anoLectivo}`}</Text>
@@ -181,7 +181,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           </View>
         </View>
 
-        <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao} • ${metadata.hash} • Página ${pageNumber} de ${totalPages}`} />
+        <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao}${metadata.hash ? ` • ${metadata.hash}` : ""} • Página ${pageNumber} de ${totalPages}`} />
       </Page>
     </Document>
   )
