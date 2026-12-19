@@ -64,7 +64,7 @@ export function PrintLetterhead({
         />
       </div>
       {linhas.tutela.length ? (
-        <p className="text-xs font-semibold uppercase text-slate-500">
+        <p className="text-xs font-semibold uppercase text-muted-foreground">
           {linhas.tutela.join(" · ")}
         </p>
       ) : null}
@@ -72,8 +72,8 @@ export function PrintLetterhead({
         <h1 className="text-2xl font-semibold">{linhas.escola}</h1>
       ) : null}
       <p className="text-sm font-semibold uppercase">{titulo}</p>
-      {data ? <p className="text-xs text-slate-500">Data: {data}</p> : null}
-      {numero ? <p className="text-[11px] text-slate-500">{numero}</p> : null}
+      {data ? <p className="text-xs text-muted-foreground">Data: {data}</p> : null}
+      {numero ? <p className="text-[11px] text-muted-foreground">{numero}</p> : null}
     </header>
   );
 }

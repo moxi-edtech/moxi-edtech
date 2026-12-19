@@ -865,7 +865,7 @@ test("quarterly proof uses national insignia and tenant-specific letterhead in t
  const insignia="data:image/png;base64,AAAA";
  const institution={provincia:"Luanda",municipio:"Cazenga",insignia};
  const html=provaHtml(p,"Curtume",{institution,logo:"data:image/png;base64,BBBB",draft:true});
- const expected=["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","DIRECÇÃO DA EDUCAÇÃO"]; // designação municipal não certificada: fail-closed, linha omitida
+ const expected=["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"]; // Cazenga: designação registada; sem designação registada, fail-closed
  let previous=-1;
  for(const line of expected){const index=html.indexOf(line);assert.ok(index>previous);previous=index;}
  assert.ok(html.includes(insignia));assert.ok(!html.includes("BBBB"));
