@@ -124,7 +124,7 @@ const toPercent = (value: number) => `${value.toFixed(2)}%`
 export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = false }: Props) {
   const fixedWidth = 6 + 28 + 5 + 4 + 10
   const disciplinaWidth = disciplinas.length > 0 ? (100 - fixedWidth) / disciplinas.length : 0
-  const pages = chunkRows(alunos, ROWS_PER_PAGE)
+  const pages = alunos.length ? chunkRows(alunos, ROWS_PER_PAGE) : [[]]
 
   return (
     <Document>
@@ -228,6 +228,7 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
             ))}
           </View>
 
+          {pageRows.length === 0 && <Text>Não existem alunos neste documento.</Text>}
           <View style={s.footer}>
             {alunos.some(aluno=>Object.values(aluno.disciplinas).some(nota=>nota.mt1==="NF")) && <Text>NF — Não frequenta</Text>}
             <Text>Local e Data: {metadata.local}, aos ____ de ____________ de 20__</Text>
@@ -237,6 +238,7 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
               <Text style={s.assinaturaBox}>O(A) Director(a) Geral</Text>
             </View>
           </View>
+          <Text fixed style={{ position: 'absolute', bottom: 8, right: 18, fontSize: 7 }} render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} />
         </Page>
       ))}
     </Document>
