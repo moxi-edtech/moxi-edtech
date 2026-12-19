@@ -31,7 +31,7 @@ describe('Pauta docente: resolução canónica', () => {
     const found = offerings([matrix('m1', 'curriculo-2026')], [link('td1', 'turma-a', 'm1', 'prof-2')])
     const verdict = classifyPautaResolution({ resolved: false, offerings: found })
     assert.equal(verdict.kind, 'sem-atribuicao')
-    assert.equal(verdict.kind !== 'ok' && verdict.status, 403)
+    assert.ok(verdict.kind !== 'ok' && verdict.status === 403)
   })
 
   it('atribuição revogada (professor removido) continua 403', () => {
@@ -66,7 +66,7 @@ describe('Pauta docente: resolução canónica', () => {
     )
     const verdict = classifyPautaResolution({ resolved: false, offerings: found })
     assert.equal(verdict.kind, 'vinculo-ambiguo')
-    assert.equal(verdict.kind !== 'ok' && verdict.status, 409)
+    assert.ok(verdict.kind !== 'ok' && verdict.status === 409)
   })
 
   it('aulas conjuntas/múltiplas turmas: cada turma resolve pela sua atribuição', () => {
