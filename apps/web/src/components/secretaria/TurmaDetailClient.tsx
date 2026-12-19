@@ -14,6 +14,7 @@ import {
   AlertCircle, CheckCircle2, Lock, Unlock, ChevronLeft,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useOfficialDocs } from "@/hooks/useOfficialDocs";
 import { usePlanFeature } from "@/hooks/usePlanFeature";
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid";
 import { Skeleton } from "@/components/feedback/FeedbackSystem";
@@ -475,6 +476,8 @@ export default function TurmaDetailClient({
   const [periodoId,     setPeriodoId]     = useState("");
   const [periodoNumero, setPeriodoNumero] = useState<number>(1);
   const [periodoClosed, setPeriodoClosed] = useState(false);
+  const { gerarBoletimBatch } = useOfficialDocs();
+  const [boletimBatchLoading, setBoletimBatchLoading] = useState(false);
   const [pautaGeralLoading, setPautaGeralLoading] = useState(false);
   const [pautaAnualLoading, setPautaAnualLoading] = useState(false);
   const [horarioPdfLoading, setHorarioPdfLoading] = useState(false);
@@ -953,6 +956,18 @@ export default function TurmaDetailClient({
       setNotasSaving(false);
     }
   }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, notasScope, notasScale]);
+
+  const handleBoletimBatch = async () => {
+    if (!academicYearId || boletimBatchLoading) return;
+    setBoletimBatchLoading(true);
+    try {
+      await gerarBoletimBatch(turmaId, [], academicYearId);
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : "Falha ao gerar boletins", type: "error" });
+    } finally {
+      setBoletimBatchLoading(false);
+    }
+  };
 
   const handleDownloadPautaGeralOficial = useCallback(async () => {
     if (!periodoId) return
@@ -1863,6 +1878,13 @@ export default function TurmaDetailClient({
                 title="Pauta em Branco"
                 desc="Grelha vazia para preenchimento manual."
                 onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-branca`)}
+              />
+              <DocCard
+                icon={Download}
+                title={boletimBatchLoading ? "A gerar boletins…" : "Boletins em lote"}
+                desc="Boletins das matrículas elegíveis para emissão final."
+                onClick={() => void handleBoletimBatch()}
+                locked={!academicYearId || boletimBatchLoading}
               />
               <DocCard
                 icon={BookOpen}
