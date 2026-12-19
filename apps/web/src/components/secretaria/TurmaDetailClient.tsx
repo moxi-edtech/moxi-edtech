@@ -1888,21 +1888,21 @@ export default function TurmaDetailClient({
               />
               <DocCard
                 icon={BookOpen}
-                title="Mini-Pautas"
-                desc="Fichas individuais por disciplina."
+                title="Modelos de mini-pautas (Excel)"
+                desc="Grelhas vazias por disciplina para preenchimento manual."
                 onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/mini-pautas`)}
               />
               <DocCard
                 icon={FileText}
                 title="Pauta Geral (Rascunho)"
                 desc="Documento completo do trimestre atual."
-                onClick={periodoId
+                onClick={periodoId && academicYearId
                   ? () => triggerDownload(
-                      `/api/secretaria/turmas/${turmaId}/pauta-geral?periodo_letivo_id=${encodeURIComponent(periodoId)}&periodoNumero=${encodeURIComponent(String(periodoNumero))}`
+                      `/api/secretaria/turmas/${turmaId}/pauta-geral?periodo_letivo_id=${encodeURIComponent(periodoId)}&periodoNumero=${encodeURIComponent(String(periodoNumero))}&ano_letivo_id=${encodeURIComponent(academicYearId ?? "")}`
                     )
                   : undefined
                 }
-                locked={!periodoId}
+                locked={!periodoId || !academicYearId}
               />
               <DocCard
                 icon={FileText}
@@ -1923,7 +1923,8 @@ export default function TurmaDetailClient({
                 icon={FileText}
                 title="Pauta Anual (Rascunho)"
                 desc="Visão final com MT1, MT2, MT3 e MFD."
-                onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-anual`)}
+                onClick={academicYearId ? () => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`) : undefined}
+                locked={!academicYearId}
               />
               <DocCard
                 icon={FileText}
