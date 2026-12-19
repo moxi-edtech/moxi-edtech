@@ -76,3 +76,9 @@ Ainda não medido: benchmark com distribuição realista e concorrência. **A su
 No head `ea921b6`, o [PG17 aprovou](https://github.com/moxi-edtech/moxi-edtech/actions/runs/50531667856) a comparação integral do plano optimizado e a publicação nos dois perfis. O CI geral continuou vermelho (12/22 workflows); o typecheck acusa a paginação financeira em `api/financeiro/alunos/route.ts`. Não confundir o gate PostgreSQL com certificação do release.
 
 O ensaio agora usa sujeitos, vínculos e linhas de sessão distintas para Direcção-Geral e Pedagógico, com publicação exercitada em invocações separadas de psql. Compara o conteúdo dos planos sem a confirmação, que deve permanecer vinculada ao actor. Inclui negação de confirmação por outra identidade, professor, secretaria, anónimo, sessão expirada e revogada; após as negativas, a proposta original continua igual. São fixtures descartáveis, não sessões reais de produção. Ainda não prova concorrência entre os dois directores. Nenhuma alteração da autoridade ou instalação em produção neste bloco.
+
+## 09 — Desbloqueio dos checks (19/12)
+
+- As asserções legadas foram alinhadas ao polling visível (15 s, cancelamento e sem pedidos concorrentes) e à verificação de `teachers.assign` restrita à escola/actor/atribuição. Sem mudanças no runtime.
+- Os dois jobs full-schema observaram SQLSTATE 42P13: o replay de Novembro troca o nome de saída de `tenant_profiles_by_ids(uuid[])`; Março e o leitor final usam `numero_processo_login`. Só o staging descartável conserva o nome de saída, sem trocar a função, ACL, filtro ou corpo. A migração versionada e a produção não são alteradas.
+- Validação local: asserções corrigidas verificadas na fonte, com mutações negativas; staging isolado altera uma única linha e recusa um segundo staging. CI completo ainda por confirmar. Isto não certifica concorrência, latência nem instalação.
