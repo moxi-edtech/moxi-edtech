@@ -27,6 +27,9 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const unavailable = () => NextResponse.json({ ok: false, error: 'Não foi possível consultar a pauta. Tente novamente.' }, { status: 503, headers: NO_STORE })
+
 const Query = z.object({
   disciplinaId: z.string().uuid(),
   trimestre: z.coerce.number().int().min(1).max(3),
@@ -40,7 +43,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const supabase = await supabaseServerTyped<any>()
     const { data: userRes } = await supabase.auth.getUser()
     const user = userRes?.user
-    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
+    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401, headers: NO_STORE })
 
     const { id: turmaId } = await ctx.params
     const { searchParams } = new URL(req.url)
@@ -51,11 +54,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const turmaDisciplinaId = searchParams.get('turmaDisciplinaId') ?? searchParams.get('turma_disciplina_id') ?? undefined
     const parsed = Query.safeParse({ disciplinaId, trimestre, alunoId, anoLetivoId, turmaDisciplinaId })
     if (!parsed.success) {
-      return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400 })
+      return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400, headers: NO_STORE })
     }
 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403, headers: NO_STORE })
 
     // Academic staff may read the selected student's pauta without the
     // unrelated permission to manage the school's classes.
@@ -68,7 +71,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
     const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
     if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
-      return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
+      return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403, headers: NO_STORE })
     }
 
     // The class owns its academic session, including direct navigation without
@@ -79,9 +82,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (turmaError) return NextResponse.json({ ok: false, error: turmaError.message }, { status: 400 })
-    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
-    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409 })
+    if (turmaError) return unavailable()
+    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404, headers: NO_STORE })
+    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409, headers: NO_STORE })
 
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
@@ -104,7 +107,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     let turmaDisciplina: { id: string; curso_matriz_id?: string | null } | null = null
 
     if (parsed.data.turmaDisciplinaId) {
-      const { data: assignment } = await supabase
+      const { data: assignment, error: assignmentError } = await supabase
         .from('turma_disciplinas')
         .select('id, curso_matriz_id')
         .eq('id', parsed.data.turmaDisciplinaId)
@@ -112,11 +115,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .eq('turma_id', turmaId)
         .maybeSingle()
 
+      if (assignmentError) return unavailable()
       if (!assignment?.curso_matriz_id) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404 })
+        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404, headers: NO_STORE })
       }
 
-      const { data: exactMatriz } = await supabase
+      const { data: exactMatriz, error: exactMatrizError } = await supabase
         .from('curso_matriz')
         .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
         .eq('id', assignment.curso_matriz_id)
@@ -124,14 +128,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .eq('disciplina_id', parsed.data.disciplinaId)
         .maybeSingle()
 
+      if (exactMatrizError) return unavailable()
       if (!exactMatriz) {
-        return NextResponse.json({ ok: false, error: 'A disciplina selecionada não corresponde à matriz da turma.' }, { status: 409 })
+        return NextResponse.json({ ok: false, error: 'A disciplina selecionada não corresponde à matriz da turma.' }, { status: 409, headers: NO_STORE })
       }
 
       turmaDisciplina = assignment
       matriz = exactMatriz
     } else {
-      const { data: fallbackMatriz } = await supabase
+      const { data: fallbackMatriz, error: fallbackMatrizError } = await supabase
         .from('curso_matriz')
         .select('id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
         .eq('escola_id', escolaId)
@@ -141,11 +146,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .eq('ativo', true)
         .maybeSingle()
 
+      if (fallbackMatrizError) return unavailable()
       if (!fallbackMatriz) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não vinculada à turma' }, { status: 400 })
+        return NextResponse.json({ ok: false, error: 'Disciplina não vinculada à turma' }, { status: 400, headers: NO_STORE })
       }
 
-      const { data: fallbackAssignment } = await supabase
+      const { data: fallbackAssignment, error: fallbackAssignmentError } = await supabase
         .from('turma_disciplinas')
         .select('id, curso_matriz_id')
         .eq('escola_id', escolaId)
@@ -153,8 +159,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .eq('curso_matriz_id', fallbackMatriz.id)
         .maybeSingle()
 
+      if (fallbackAssignmentError) return unavailable()
       if (!fallbackAssignment) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404 })
+        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404, headers: NO_STORE })
       }
 
       turmaDisciplina = fallbackAssignment
@@ -243,11 +250,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { data: matriculas, error: matriculasError } = await matriculasQuery
     if (matriculasError) {
-      return NextResponse.json({ ok: false, error: matriculasError.message }, { status: 400 })
+      return unavailable()
     }
 
     if ((matriculas?.length ?? 0) > MAX_CLASS_GRADE_ROSTER) {
-      return NextResponse.json({ ok: false, error: 'Esta pauta excede o tamanho de turma suportado. Nenhuma lista parcial foi apresentada.' }, { status: 413 })
+      return NextResponse.json({ ok: false, error: 'Esta pauta excede o tamanho de turma suportado. Nenhuma lista parcial foi apresentada.' }, { status: 413, headers: NO_STORE })
     }
     const matriculaRows = orderRosterByStudentName(
       (matriculas || []).filter((row: any) => row?.alunos),
@@ -275,7 +282,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       for (let offset = 0; ; offset += pageSize) {
         const { data: rows, error: notasError } = await orderedNotasQuery.range(offset, offset + pageSize - 1)
         if (notasError || !rows || (offset >= 10000 && rows.length > 0)) {
-          return NextResponse.json({ ok: false, error: 'Não foi possível consultar todas as notas desta pauta.' }, { status: 503 })
+          return NextResponse.json({ ok: false, error: 'Não foi possível consultar todas as notas desta pauta.' }, { status: 503, headers: NO_STORE })
         }
         notasRows.push(...rows)
         if (rows.length < pageSize) break
@@ -324,12 +331,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         nota_corte: notaCorte,
         entrada_numerica_permitida: notaMaxima !== null,
       },
-    })
+    }, { headers: NO_STORE })
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
-      return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
+      return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status, headers: NO_STORE })
     }
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    return unavailable()
   }
 }

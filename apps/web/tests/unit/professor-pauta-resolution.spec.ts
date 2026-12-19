@@ -411,8 +411,8 @@ describe('Pauta docente: classificação unitária', () => {
 describe('Pauta docente: guarda do Service Worker (texto, não cenário)', () => {
   it('endpoints académicos do professor são network-only', () => {
     const sw = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
-    assert.ok(sw.includes('url.pathname.startsWith("/api/professor/")'))
+    assert.ok(sw.includes('url.pathname.startsWith("/api/")'))
     assert.ok(!sw.includes('PROFESSOR_CACHED_ENDPOINTS'))
-    assert.ok(sw.includes('klasse-data-v3'))
+    assert.ok(sw.includes('klasse-data-v4'))
   })
 })

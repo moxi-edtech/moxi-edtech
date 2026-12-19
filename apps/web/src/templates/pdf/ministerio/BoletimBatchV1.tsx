@@ -1,3 +1,4 @@
+import React from "react"
 import { Document, Page, StyleSheet, Text, View, Image } from '@react-pdf/renderer'
 
 export type BoletimDisciplina = {
@@ -10,6 +11,10 @@ export type BoletimDisciplina = {
 
 export type BoletimSnapshot = {
   aluno_nome: string
+  escola_nome?: string | null
+  curso_nome?: string | null
+  classe_nome?: string | null
+  resultado?: string | null
   turma_nome?: string | null
   ano_letivo?: number | string | null
   media_final?: number | null
@@ -32,9 +37,12 @@ export function BoletimBatchV1({ snapshots }: { snapshots: BoletimSnapshot[] }) 
     <Document>
       {snapshots.map((item, idx) => (
         <Page key={`${item.aluno_nome}-${idx}`} size="A4" style={s.page}>
-          <Text style={s.title}>Boletim Escolar</Text>
+          {item.escola_nome ? <View style={s.row}><Text>{item.escola_nome}</Text></View> : null}
+          <Text style={s.title}>Boletim Trimestral</Text>
           <View style={s.row}><Text>Aluno: {item.aluno_nome}</Text></View>
           <View style={s.row}><Text>Turma: {item.turma_nome ?? '—'} • Ano letivo: {String(item.ano_letivo ?? '—')}</Text></View>
+          {item.curso_nome || item.classe_nome ? <View style={s.row}><Text>{[item.curso_nome, item.classe_nome].filter(Boolean).join(' • ')}</Text></View> : null}
+          {item.resultado ? <View style={s.row}><Text>Resultado: {item.resultado}</Text></View> : null}
           <View style={s.row}><Text>Média final: {item.media_final ?? '—'} ({item.media_extenso ?? '—'})</Text></View>
 
           <View style={s.tableHeader}>
@@ -42,7 +50,7 @@ export function BoletimBatchV1({ snapshots }: { snapshots: BoletimSnapshot[] }) 
             <Text style={{ width: '12%' }}>T1</Text>
             <Text style={{ width: '12%' }}>T2</Text>
             <Text style={{ width: '12%' }}>T3</Text>
-            <Text style={{ width: '12%' }}>Tipo</Text>
+            <Text style={{ width: '12%' }}>Conta p/ média</Text>
           </View>
 
           {item.disciplinas.map((d, i) => (
@@ -51,7 +59,7 @@ export function BoletimBatchV1({ snapshots }: { snapshots: BoletimSnapshot[] }) 
               <Text style={{ width: '12%' }}>{d.t1 ?? '—'}</Text>
               <Text style={{ width: '12%' }}>{d.t2 ?? '—'}</Text>
               <Text style={{ width: '12%' }}>{d.t3 ?? '—'}</Text>
-              <Text style={{ width: '12%' }}>{d.conta_para_media_med ? 'Oficial' : 'Não oficial'}</Text>
+              <Text style={{ width: '12%' }}>{d.conta_para_media_med ? 'Sim' : 'Não'}</Text>
             </View>
           ))}
 
