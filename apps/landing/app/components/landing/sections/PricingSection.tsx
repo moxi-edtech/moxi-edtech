@@ -163,7 +163,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
           <p className={styles.eyebrow}>{intro}</p>
           <h2 className={styles.title} id="pricing-title">Planos</h2>
           <fieldset className={styles.billing}>
-            <legend className={styles.srOnly}>Facturação</legend>
+            <legend className={styles.srOnly}>Periodicidade de pagamento</legend>
             <div className={styles.toggle} data-billing={billing}>
               <label><input type="radio" name="pricing-billing" checked={billing === 'monthly'} onChange={() => setBilling('monthly')} /><span>Mensal</span></label>
               <label><input type="radio" name="pricing-billing" checked={billing === 'annual'} onChange={() => setBilling('annual')} /><span>Anual</span></label>
@@ -182,6 +182,17 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
               onClick={() => selectPlan(index, true)}>{plan.name}</button>)}
           </div>
         </div>
+        <aside className={styles.fiscalAddon} aria-labelledby="fiscal-addon-title">
+          <div className={styles.fiscalAddonCopy}>
+            <span className={styles.fiscalAddonEyebrow}>Módulo complementar · Qualquer plano</span>
+            <h3 id="fiscal-addon-title">Facturação Electrónica</h3>
+            <p>Centralize a gestão financeira e fiscal da sua escola num único lugar, com menos trabalho administrativo.</p>
+          </div>
+          <div className={styles.fiscalAddonAction}>
+            <div className={styles.fiscalAddonPrice}><strong>+10.000 Kz</strong><span>/mês</span></div>
+            <a className={styles.fiscalAddonCta} href="https://wa.me/244933349106?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20a%20Factura%C3%A7%C3%A3o%20Electr%C3%B3nica%20do%20KLASSE.">Solicitar adesão</a>
+          </div>
+        </aside>
         <p className={styles.note}>{note}</p>
       </div>
     </section>
