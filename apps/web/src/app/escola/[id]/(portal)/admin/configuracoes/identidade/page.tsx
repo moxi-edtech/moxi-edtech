@@ -9,6 +9,8 @@ import { WebsitePaletteSettings } from "@/components/escola/settings/WebsitePale
 import { IdentitySettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import BankingDataForm from "./BankingDataForm";
+import { PROVINCES, municipalitiesOfProvince } from "@/lib/documentos/territorialMunicipalities";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 import { Badge } from "@/components/ui/Badge";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
@@ -23,6 +25,9 @@ type IdentidadeForm = {
   created_at: string | null;
   status: string | null;
   aluno_portal_enabled: boolean;
+  provincia_codigo: string | null;
+  municipio_codigo: string | null;
+  territorio_disponivel: boolean;
   dados_pagamento: {
     banco: string;
     titular_conta: string;
@@ -78,6 +83,9 @@ export default function IdentidadePage({ params }: Props) {
     created_at: null,
     status: null,
     aluno_portal_enabled: false,
+    provincia_codigo: null,
+    municipio_codigo: null,
+    territorio_disponivel: false,
     dados_pagamento: {
       banco: "",
       titular_conta: "",
@@ -89,6 +97,8 @@ export default function IdentidadePage({ params }: Props) {
   const [planoLimites, setPlanoLimites] = useState<PlanoLimites | null>(null);
   const [assinatura, setAssinatura] = useState<AssinaturaResumo | null>(null);
   const [savingLogo, setSavingLogo] = useState(false);
+  const [territorioGuardado, setTerritorioGuardado] = useState<{ provincia: string | null; municipio: string | null }>({ provincia: null, municipio: null });
+  const [savingTerritorio, setSavingTerritorio] = useState(false);
   const beneficiosPlano = useMemo(() => {
     if (!planoLimites) return [];
     return [
@@ -149,6 +159,27 @@ export default function IdentidadePage({ params }: Props) {
     }
   }
 
+  async function guardarTerritorio() {
+    const alterou = territorioGuardado.provincia &&
+      (territorioGuardado.provincia !== formData.provincia_codigo ||
+        territorioGuardado.municipio !== formData.municipio_codigo);
+    if (alterou && !window.confirm("Alterar a província/município muda o cabeçalho de todos os documentos da escola. Continuar?")) return;
+    setSavingTerritorio(true);
+    try {
+      const fd = new FormData();
+      fd.set("provincia_codigo", formData.provincia_codigo ?? "");
+      fd.set("municipio_codigo", formData.municipio_codigo ?? "");
+      if (alterou) fd.set("confirmar_alteracao_territorio", "true");
+      const res = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/identidade`, { method: "PUT", body: fd });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) { error(json?.error || "Falha ao guardar a localização."); return; }
+      setFormData((prev) => ({ ...prev, provincia_codigo: json.data?.provincia_codigo ?? null, municipio_codigo: json.data?.municipio_codigo ?? null, territorio_disponivel: !!json.data?.territorio_disponivel }));
+      setTerritorioGuardado({ provincia: json.data?.provincia_codigo ?? null, municipio: json.data?.municipio_codigo ?? null });
+      success("Localização guardada. Os documentos passam a mostrar esta tutela.");
+    } catch { error("Erro ao guardar a localização."); }
+    finally { setSavingTerritorio(false); }
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -172,6 +203,9 @@ export default function IdentidadePage({ params }: Props) {
           created_at: json?.data?.created_at ?? null,
           status: json?.data?.status ?? null,
           aluno_portal_enabled: !!json?.data?.aluno_portal_enabled,
+          provincia_codigo: json?.data?.provincia_codigo ?? null,
+          municipio_codigo: json?.data?.municipio_codigo ?? null,
+          territorio_disponivel: !!json?.data?.territorio_disponivel,
           dados_pagamento: {
             banco: json?.data?.dados_pagamento?.banco ?? "",
             titular_conta: json?.data?.dados_pagamento?.titular_conta ?? "",
@@ -180,6 +214,7 @@ export default function IdentidadePage({ params }: Props) {
             kwik_chave: json?.data?.dados_pagamento?.kwik_chave ?? "",
           },
         });
+        setTerritorioGuardado({ provincia: json?.data?.provincia_codigo ?? null, municipio: json?.data?.municipio_codigo ?? null });
         setPlanoLimites(json?.limites ?? null);
         setAssinatura(json?.assinatura ?? null);
       } catch (err) {
@@ -269,6 +304,43 @@ export default function IdentidadePage({ params }: Props) {
                     placeholder="Rua, bairro, cidade"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">
+                <h3 className="text-xs font-black text-foreground uppercase tracking-widest border-b border-border pb-4 mb-2">Localização</h3>
+                <p className="text-sm text-muted-foreground">Província e município da escola. É esta localização que aparece no cabeçalho dos documentos.</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" htmlFor="provincia-codigo">Província</label>
+                    <select id="provincia-codigo" className={inputClass} value={formData.provincia_codigo ?? ""}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, provincia_codigo: e.target.value || null, municipio_codigo: null }))}>
+                      <option value="">Seleccione a província</option>
+                      {PROVINCES.map((prov) => <option key={prov.code} value={prov.code}>{prov.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" htmlFor="municipio-codigo">Município</label>
+                    <select id="municipio-codigo" className={inputClass} value={formData.municipio_codigo ?? ""} disabled={!formData.provincia_codigo}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, municipio_codigo: e.target.value || null }))}>
+                      <option value="">Seleccione o município</option>
+                      {municipalitiesOfProvince(formData.provincia_codigo).map((mun) => <option key={mun.code} value={mun.code}>{mun.municipality}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-muted px-4 py-3 text-center" aria-label="Pré-visualização do cabeçalho dos documentos">
+                  {linhasCabecalhoDocumento({ escola: formData.nome, documento: "Documento", natureza: "oficial", tutela: "ministerio", provinciaCodigo: formData.provincia_codigo, municipioCodigo: formData.municipio_codigo }).tutela.map((linha) => (
+                    <p key={linha} className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{linha}</p>
+                  ))}
+                  {formData.nome ? <p className="text-sm font-bold uppercase text-foreground">{formData.nome}</p> : null}
+                </div>
+                {!formData.territorio_disponivel ? (
+                  <p className="text-xs text-muted-foreground">A localização fica disponível após a actualização do sistema.</p>
+                ) : null}
+                <button type="button" disabled={savingTerritorio || !formData.territorio_disponivel || !formData.provincia_codigo}
+                  onClick={() => void guardarTerritorio()}
+                  className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-bold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">
+                  {savingTerritorio ? "A guardar..." : "Guardar localização"}
+                </button>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">

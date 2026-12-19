@@ -5,6 +5,7 @@ import { requireRoleInSchool } from '@/lib/authz'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { runBoletimBatch } from '@/lib/documentos/boletim-batch'
+import { lerTerritorioEscola } from '@/lib/documentos/escolaTerritorio.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -79,10 +80,13 @@ export async function POST(request: Request) {
     .maybeSingle()
   if (escolaError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar a escola.' }, { status: 503, headers: NO_STORE })
 
+  const territorio = await lerTerritorioEscola(supabase, academicContext.escolaId)
   const { status, payload } = await runBoletimBatch({
     supabase,
     escolaId: academicContext.escolaId,
     escolaNome: escola?.nome ?? null,
+    provinciaCodigo: territorio.provinciaCodigo,
+    municipioCodigo: territorio.municipioCodigo,
     turma: {
       id: turma.id,
       nome: turma.nome ?? null,

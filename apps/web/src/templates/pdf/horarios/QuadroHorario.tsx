@@ -5,6 +5,8 @@ import { CabecalhoDocumento } from "../CabecalhoDocumento";
 
 type QuadroHorarioPdfProps = {
   escola: string;
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
   curso: string;
   classe: string;
   turma: string;
@@ -100,6 +102,8 @@ const styles = StyleSheet.create({
 
 export function QuadroHorarioPdf({
   escola,
+  provinciaCodigo,
+  municipioCodigo,
   curso,
   classe,
   turma,
@@ -116,6 +120,9 @@ export function QuadroHorarioPdf({
       <Page size="A4" orientation="landscape" style={styles.page}>
         
         <CabecalhoDocumento
+          tutela="ministerio"
+          provinciaCodigo={provinciaCodigo}
+          municipioCodigo={municipioCodigo}
           escola={escola}
           documento="Quadro de Horários"
           natureza="oficial"

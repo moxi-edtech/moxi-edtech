@@ -313,6 +313,8 @@ export async function renderListaNominalPdfBuffer({
       camposSensiveis,
       logoBytes,
       qrImageBytes,
+      provinciaCodigo: escola?.provincia_codigo,
+      municipioCodigo: escola?.municipio_codigo,
     }));
   }
 
@@ -324,7 +326,7 @@ export async function renderListaNominalPdfBuffer({
         : isAttendance
           ? "Folha de Presença / Pauta de Chamada"
           : "Lista Nominal de Alunos",
-    cabecalho: { natureza: "oficial" },
+    cabecalho: { natureza: "oficial", tutela: "ministerio", provinciaCodigo: escola?.provincia_codigo, municipioCodigo: escola?.municipio_codigo },
     orientation: isAttendance || month ? "landscape" : "portrait",
     school: {
       name: escola?.nome ?? "",

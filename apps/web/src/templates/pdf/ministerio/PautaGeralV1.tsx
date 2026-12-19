@@ -142,8 +142,11 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
           <CabecalhoDocumento
             variante={pageIndex === 0 ? "completo" : "compacto"}
             fixo={false}
-            tutela="provincial"
+            tutela="ministerio"
             provincia={metadata.provincia}
+          municipio={metadata.municipio}
+            provinciaCodigo={metadata.provinciaCodigo}
+            municipioCodigo={metadata.municipioCodigo}
             escola={metadata.escola}
             documento={`Pauta de Classificação do ${metadata.trimestre}º Trimestre`}
             natureza="oficial"

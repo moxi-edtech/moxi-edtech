@@ -54,3 +54,18 @@ Branch: feat/cabecalho-institucional-territorial. Manter independente da #788 (M
 - [ ] Homologar escola de Benguela e outra província, com sessões autenticadas e isolamento RLS.
 - [ ] Reconciliar com main e alterações da #788 sem sobrescrever trabalho do Muse.
 - [ ] Abrir PR com evidência dos testes e fontes. Merge/deploy somente após aprovação.
+
+## Estado 2026-12-19 (P1 + reconciliação)
+- Catálogo integral Lei 8/25 transcrito/validado: 21 províncias, 326 municípios, códigos únicos (branch feat/catalogo-territorial-angola, PR #792 draft).
+- Resolver único ligado ao contrato comum de cabeçalho da #788 (PR #793 draft, empilhada sobre a #788): mini-pautas, pautas trimestral/geral/anual, boletins, certificados, declarações, horários, mapa, lista nominal, PrintLetterhead. Tutela provincial só com província validada e preposição canónica; município fail-closed até designações certificadas; geografia inválida/ausente omite a linha. Local de emissão do certificado só institucional validado (sem província do aluno, sem capital por omissão).
+- Reconciliação: #788 actualizada com a main; #792/#793 actualizadas com as bases. Sem merge/deploy/SQL/RLS.
+- Bloqueios: designações municipais por certificar vs Diário da República; `escolas` sem província canónica (decisão/SQL do proprietário); workflow territorial 403; homologação autenticada por executar.
+
+## Estado 2026-12-19 (centrado + território canónico)
+- #792 catálogo mergeada na main (`ffb741c`, deploy/health ok). Merges #788/#793 em hold por decisão do proprietário: cabeçalho estava alinhado à esquerda.
+- Cabeçalho institucional **centrado** em todos os geradores (React-PDF, pdf-lib `documentTemplate`/`nominalA4`, PrintLetterhead, plano de aula): logótipo centrado acima, República de Angola, Ministério da Educação, Governo Provincial (província validada), Administração Municipal (só designação registada, fail-closed), escola, título e contexto centrados; natureza discreta centrada; compacto de continuação centrado.
+- Território canónico na escola: códigos Lei 8/25 `escolas.provincia_codigo/municipio_codigo` (+ onboarding), candidato SQL `supabase/ops/candidates/escola_territorio_canonico_v1.sql` (sha256 `ddce29fd…0bf`), **não aplicado**. Checks de catálogo e par município/província também na base de dados; RLS sem alteração.
+- Configuração em Configurações → Identidade → Localização: província (21) → município (326 filtrado), pré-visualização exacta das linhas do cabeçalho, confirmação ao alterar território registado (também exigida na API). Onboarding captura códigos do catálogo, sem «Luanda» por omissão.
+- Leitores: pauta docente, pauta geral, boletim em lote, certificado, lista nominal e provas lêem os códigos da escola (probe fail-closed pré-SQL); onboarding é só transição nas provas até ao backfill. Naturalidade do aluno nunca é localização institucional.
+- Backfill evidência (produção, leitura 2026-12-19): só Colégio Zinga tem onboarding com geografia (Benguela/Benguela `AOBLA16/AOBLA1601`, em_configuracao); restantes 7 escolas sem pedido — configuram na Identidade, nada inventado.
+- Pendente: aplicar candidato (homologação → produção) e backfill por ordem do proprietário; designações municipais por certificar; pendência Assist/Estado para localização em falta depende de código de diagnóstico canónico do Core (não criado aqui); homologação autenticada/visual com sessão real.

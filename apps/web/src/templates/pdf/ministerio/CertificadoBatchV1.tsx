@@ -4,6 +4,7 @@ import type { CertificadoSnapshot as CertificadoSnapshotType } from "@/lib/docum
 import { clean } from "@/lib/documentos/snapshotUtils";
 import { RodapeDocumento } from "../RodapeDocumento";
 import { CabecalhoDocumento } from "../CabecalhoDocumento";
+import { localEmissaoValidado } from "@/lib/pdf/cabecalhoDocumento";
 
 export type CertificadoSnapshot = CertificadoSnapshotType;
 
@@ -236,13 +237,11 @@ function buildLegalParagraph(item: CertificadoSnapshot) {
 }
 
 function buildEmissionLine(item: CertificadoSnapshot) {
-  const local =
-    clean(item.escola_municipio) ??
-    clean(item.escola_provincia) ??
-    clean(item.provincia) ??
-    "Luanda";
+  // Local só da instituição e validado no catálogo territorial:
+  // nunca a província do aluno nem "Luanda" por omissão.
+  const local = localEmissaoValidado(item.escola_provincia, item.escola_municipio);
   const data = formatDateLong(item.data_emissao) ?? formatDateLong(new Date().toISOString()) ?? "—";
-  return `${local}, aos ${data}.`;
+  return local ? `${local}, aos ${data}.` : `Aos ${data}.`;
 }
 
 function buildValidationLine(item: CertificadoSnapshot) {
@@ -263,6 +262,10 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
             <CabecalhoDocumento
               fonte="Times-Roman"
               tutela="ministerio"
+              provincia={item.escola_provincia}
+              municipio={item.escola_municipio}
+              provinciaCodigo={item.escola_provincia_codigo}
+              municipioCodigo={item.escola_municipio_codigo}
               escola={item.escola_nome}
               documento="Certificado"
               subtitulo={buildHeaderSubtitle(item)}

@@ -25,6 +25,9 @@ type AlunoPauta = {
 type PautaTrimestralProps = {
   metadata: {
     provincia: string
+    provinciaCodigo?: string | null
+    municipioCodigo?: string | null
+    municipio?: string
     escola: string
     anoLectivo: string
     turma: string
@@ -80,8 +83,11 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
       <>
 
       <CabecalhoDocumento
-        tutela="provincial"
+        tutela="ministerio"
         provincia={metadata.provincia}
+          municipio={metadata.municipio}
+            provinciaCodigo={metadata.provinciaCodigo}
+            municipioCodigo={metadata.municipioCodigo}
         escola={metadata.escola}
         logoUrl={metadata.brasaoUrl}
         documento={metadata.conferencia ? "Mini-Pauta Trimestral de Conferência" : "Mini-Pauta Trimestral"}
