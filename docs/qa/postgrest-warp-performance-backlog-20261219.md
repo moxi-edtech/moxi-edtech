@@ -62,3 +62,11 @@ Base incorporada: `a4ed2cefc` (inclui #794 e #799). As quatro sobreposições fo
 O candidato `pedagogical_joint_coordinated_perf_v1.sql` ainda exige os três predecessores anteriores à #794. O workflow põe a experiência antiga num banco PG17 descartável separado. No banco principal de testes, instala a autoridade da #794, executa os dois perfis e confirma que o candidato antigo é recusado pelo seu próprio guarda. O candidato não foi declarado compatível nem instalado em produção. Não interpretar este teste de recusa como aprovação da optimização.
 
 Próximo passo para 04-A.2/05: portar a optimização sobre as definições posteriores à #794 preservando as decisões da autoridade académica; repetir a matriz com identidades e sessões independentes, confirmar comparação sem mutações inesperadas, concorrência e benchmark. Sem merge em main, deploy ou replay.
+
+## Warp pós-#794 — primeira fatia de código
+
+`pedagogical_joint_moves_perf_after_authority_v1.sql` altera **só** o planeador de movimentos: evita materializar o conjunto geral e filtra turma, disciplina e docente antes de resolver os tempos activos. Confere o predecessor instalado após a #794, exige uma ocorrência por fragmento, valida o corpo final e recusa alteração de owner, ACL, modo de segurança, configuração ou volatilidade. Não muda escritor, verificação de sessão, revisão, autorização, locks de negócio nem leitor oficial.
+
+O workflow compara o JSON integral dos planos novo e anterior sobre as mesmas linhas, antes de confirmar a publicação de três tempos nos cenários da Direcção-Geral e Pedagógica. O candidato antigo mantém-se isolado e não é instalável depois da #794. Nenhum SQL executado em produção.
+
+Ainda não medido: benchmark com distribuição realista e concorrência. **A substituição do editor inteiro por um leitor leve não faz parte desta fatia**: primeiro é preciso reutilizar as verificações do editor, incluindo autorização, ordem das rejeições e limites 500/501, sem duplicar ou enfraquecer o contrato. O PG17 verifica casos sintéticos; comparação entre sessões independentes e certificação integral continuam pendentes.

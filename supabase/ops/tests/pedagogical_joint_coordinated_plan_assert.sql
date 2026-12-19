@@ -7,8 +7,13 @@
 \else
 \set joint_authority_installed false
 \endif
+\if :{?compare_warp_moves}
+\else
+\set compare_warp_moves false
+\endif
 BEGIN;
-SELECT set_config('test.joint_authority_installed', :'joint_authority_installed', true);
+SELECT set_config('test.joint_authority_installed', :'joint_authority_installed', true),
+ set_config('test.compare_warp_moves', :'compare_warp_moves', true);
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after)
  VALUES('a7000000-0000-4000-8000-000000000098','a7000000-0000-4000-8000-000000000020',now()+interval '1 hour');
@@ -93,7 +98,7 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid
  s37 CONSTANT uuid:='07830000-0000-4000-8000-000000000037'; s38 CONSTANT uuid:='07830000-0000-4000-8000-000000000038';
  s39 CONSTANT uuid:='07830000-0000-4000-8000-000000000039';
  snap jsonb; raw jsonb; official_a uuid; official_b uuid; official_c uuid; draft_b uuid;
- plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb;
+ plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb; baseline_moves jsonb;
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,pm,ep);
@@ -123,6 +128,17 @@ BEGIN
    UPDATE public.escola_users SET papel='diretor' WHERE escola_id=s AND user_id=auth.uid();
    SET LOCAL ROLE authenticated;
    PERFORM set_config('fixture.role','diretor',true);
+ END IF;
+ IF current_setting('test.compare_warp_moves')='true' THEN
+   -- Both implementations see the exact same synthetic rows and revision.
+   -- This read-only comparison is owner-only; API tests continue under authenticated.
+   RESET ROLE;
+   baseline_moves:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
+   IF baseline_moves IS NULL OR baseline_moves IS DISTINCT FROM
+        internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p) THEN
+     RAISE EXCEPTION 'Warp move plan differs from the predecessor';
+   END IF;
+   SET LOCAL ROLE authenticated;
  END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NULL OR jsonb_array_length(plan)<>3 THEN RAISE EXCEPTION 'fixture missing three matches: %',plan; END IF;

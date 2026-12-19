@@ -27,6 +27,7 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
       - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql'
       - 'supabase/migrations/20280325000002_notificacoes_push_pending_idx.sql'
       - 'supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
@@ -213,3 +214,22 @@ jobs:
           fi
           cat "$log"
           grep -F 'Joint coordinated predecessor changed; reconcile before installing perf increment.' "$log"
+
+
+      - name: Compare Warp moves against the installed-authority predecessor (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $clone$
+          DECLARE ddl text:=pg_get_functiondef('internal.pedagogical_joint_coordinated_moves_v1(uuid,uuid,uuid,uuid,uuid,uuid)'::regprocedure);
+          BEGIN
+            EXECUTE replace(ddl,'FUNCTION internal.pedagogical_joint_coordinated_moves_v1(', 'FUNCTION internal.warp_test_baseline_moves(');
+          END $clone$;
+          REVOKE ALL ON FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          DROP_SQL='DROP FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid)'
+          psql -X -v ON_ERROR_STOP=1 -c "$DROP_SQL"
