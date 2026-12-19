@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import { createElement, type ReactElement } from "react";
 
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { requireFiscalAccessByCompanyOrSchool } from "@/lib/server/fiscalAccess";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { FiscalDocumentV1 } from "@/templates/pdf/fiscal/FiscalDocumentV1";
+import { renderFiscalDocumentPdf } from "@/lib/fiscal/fiscalDocumentPdf";
 import type { Database } from "~types/supabase";
 
 export const dynamic = "force-dynamic";
@@ -215,7 +213,7 @@ export async function GET(
     const tipoDocumento = normalizeString(doc.tipo_documento) ?? "FT";
     const moeda = (normalizeString(doc.moeda) ?? "AOA").toUpperCase();
 
-    const element = createElement(FiscalDocumentV1, {
+    const pdfBytes = await renderFiscalDocumentPdf({
       documento: {
         tipoDocumento,
         numeroDocumento: doc.numero_formatado ?? doc.id,
@@ -237,9 +235,7 @@ export async function GET(
       },
       assinaturaCurta: assinatura4,
       agtNumber: agtNumero,
-    }) as unknown as ReactElement<DocumentProps>;
-
-    const pdfBytes = await renderToBuffer(element);
+    });
     const pdfBody = Buffer.from(pdfBytes) as unknown as BodyInit;
 
     return new NextResponse(pdfBody, {

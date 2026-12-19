@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { renderToBuffer } from "@react-pdf/renderer";
-import { createElement } from "react";
-import type { DocumentProps } from "@react-pdf/renderer";
 import { requireFormacaoRoles } from "@/lib/route-auth";
 import { supabaseServer } from "@/lib/supabaseServer";
-import { InscricaoComprovativoTemplate, type InscricaoData } from "@/lib/pdf/templates/InscricaoComprovativo";
+import { renderComprovativoInscricaoPdf, type InscricaoData } from "@/lib/pdf/comprovativoInscricaoPdf";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
 
 export const dynamic = "force-dynamic";
@@ -116,9 +113,7 @@ export async function GET(
   };
 
   try {
-    const documentElement = createElement(InscricaoComprovativoTemplate, { data: pdfData });
-    const buffer = await renderToBuffer(documentElement as React.ReactElement<DocumentProps>);
-    const bytes = new Uint8Array(buffer);
+    const bytes = await renderComprovativoInscricaoPdf(pdfData);
     
     return new NextResponse(bytes, {
       headers: {
