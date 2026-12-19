@@ -72,14 +72,14 @@ export function RodapeDocumento(dados: RodapeDocumentoDados) {
   return (
     <View fixed style={s.rodape}>
       <View style={s.linha}>
-        <Text style={s.identificacao}>{linhas.identificacao}</Text>
+        <Text style={s.identificacao} maxLines={1}>{linhas.identificacao}</Text>
         <Text
           style={s.pagina}
           render={({ pageNumber, totalPages }) => rotuloPagina(pageNumber, totalPages)}
         />
       </View>
       <View style={s.linha}>
-        <Text style={s.detalhe}>{linhas.detalhe}</Text>
+        <Text style={s.detalhe} maxLines={1}>{linhas.detalhe}</Text>
         <Text style={s.assinatura}>{linhas.assinatura}</Text>
       </View>
     </View>

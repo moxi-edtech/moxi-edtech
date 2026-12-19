@@ -298,18 +298,28 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
       end: { x: right, y: lineY },
       thickness: 0.5, color: rgb(0.796, 0.835, 0.882),
     });
-    p.drawText(printable(linhas.identificacao, bold), {
+    const label = rotuloPagina(idx + 1, pages.length);
+    let identificacao = printable(linhas.identificacao, bold);
+    const maxIdentificacao = right - left - bold.widthOfTextAtSize(label, size) - 12;
+    while (identificacao.length > 1 && bold.widthOfTextAtSize(identificacao, size) > maxIdentificacao) {
+      identificacao = identificacao.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(identificacao, {
       x: left, y: lineY - 10, font: bold, size, color: rgb(0.2, 0.255, 0.333),
     });
-    const label = rotuloPagina(idx + 1, pages.length);
     p.drawText(label, {
       x: right - bold.widthOfTextAtSize(label, size),
       y: lineY - 10, font: bold, size, color: rgb(0.2, 0.255, 0.333),
     });
-    p.drawText(printable(linhas.detalhe, font), {
+    const assinatura = printable(linhas.assinatura, bold).toUpperCase();
+    let detalhe = printable(linhas.detalhe, font);
+    const maxDetalhe = right - left - bold.widthOfTextAtSize(assinatura, size - 0.5) - 12;
+    while (detalhe.length > 1 && font.widthOfTextAtSize(detalhe, size) > maxDetalhe) {
+      detalhe = detalhe.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(detalhe, {
       x: left, y: lineY - 20, font, size, color: rgb(0.392, 0.455, 0.545),
     });
-    const assinatura = printable(linhas.assinatura, bold).toUpperCase();
     p.drawText(assinatura, {
       x: right - bold.widthOfTextAtSize(assinatura, size - 0.5),
       y: lineY - 20, font: bold, size: size - 0.5, color: rgb(0.122, 0.42, 0.231),

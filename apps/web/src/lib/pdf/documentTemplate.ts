@@ -221,10 +221,15 @@ export async function createInstitutionalPdf({
       color: rgb(0.796, 0.835, 0.882),
     });
     const size = RODAPE_GEOMETRIA.fontSize;
-    p.drawText(linhas.identificacao, {
+    const pagina = rotuloPagina(pageNumber, totalPages);
+    let identificacao = linhas.identificacao;
+    const maxIdentificacao = right - left - boldFont.widthOfTextAtSize(pagina, size) - 12;
+    while (identificacao.length > 1 && boldFont.widthOfTextAtSize(identificacao, size) > maxIdentificacao) {
+      identificacao = identificacao.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(identificacao, {
       x: left, y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
-    const pagina = rotuloPagina(pageNumber, totalPages);
     p.drawText(pagina, {
       x: right - boldFont.widthOfTextAtSize(pagina, size),
       y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
