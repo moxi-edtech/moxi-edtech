@@ -39,8 +39,9 @@ test("rotas usam utilizador autenticado, escola, turma, ano, professor e status 
   assert.match(request, /resolveProfessorAcademicContext\(\{ supabase, escolaId, userId: user\.id,\s*turmaId: parsed\.data\.turma_id, turmaDisciplinaId: td\.id, anoLetivoId: parsed\.data\.ano_letivo_id/);
   assert.match(request, /if \(!assignment\)[^\n]+status: 403/);
   assert.doesNotMatch(request, /turma_disciplinas_professores/);
-  assert.match(context, /readTeacherAssignments\(supabase, userId,/);
-  assert.match(context, /item\.turma_disciplina_id === turmaDisciplinaId/);
+  assert.match(context, /from "\.\/read-teacher-assignments"/);
+  assert.match(reader, /readTeacherAssignments\(supabase, userId,/);
+  assert.match(reader, /item\.turma_disciplina_id === turmaDisciplinaId/);
   assert.match(reader, /\.eq\('escola_id', escolaId\)\.eq\('professor_id', professorId\)/);
   assert.match(selector, /if \(link\.professor_id !== scope\.professorId\) continue/);
   assert.match(decision, /requireRoleInSchool/);
