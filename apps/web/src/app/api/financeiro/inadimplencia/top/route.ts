@@ -39,53 +39,36 @@ export async function GET(request: Request) {
       operation: "READ",
     });
     const escolaId = context.escolaId;
-    const academicYear = Number(context.anoLetivoLabel.slice(0, 4));
-    const { data: matriculas, error: matriculasError } = await supabase
-      .from("matriculas")
-      .select("id")
-      .eq("escola_id", escolaId)
-      .eq("session_id", context.anoLetivoId);
-    if (matriculasError) throw matriculasError;
-    const matriculaIds = (matriculas ?? []).map((row: any) => row.id);
-    if (matriculaIds.length === 0) {
-      return NextResponse.json({ ok: true, data: [] });
-    }
-
     const limit = Math.min(Math.max(Number(parsed.data.limit ?? 5), 1), 20);
 
-    const radarQuery = (supabase as any)
-      .from("vw_radar_inadimplencia")
-      .select("aluno_id, nome_aluno, valor_em_atraso, dias_em_atraso, mensalidade_id, data_vencimento")
+    // Use the existing tenant-scoped materialized read model instead of chaining
+    // unbounded matriculas -> mensalidades -> vw_radar_inadimplencia .in() calls
+    // (which exceed PostgREST URL/max_rows limits on large schools).
+    const { data: topRows, error: radarError } = await (supabase as any)
+      .from("vw_financeiro_inadimplencia_top_ano")
+      .select("aluno_id, aluno_nome, valor_em_atraso, dias_em_atraso")
       .eq("escola_id", escolaId)
-      .in("mensalidade_id", (await supabase.from("mensalidades").select("id").eq("escola_id", escolaId).eq("ano_letivo", String(academicYear)).in("matricula_id", matriculaIds)).data?.map((row: any) => row.id) ?? [])
-      .order("valor_em_atraso", { ascending: false });
+      .eq("ano_letivo_id", context.anoLetivoId)
+      .order("valor_em_atraso", { ascending: false })
+      .order("dias_em_atraso", { ascending: false })
+      .order("aluno_id", { ascending: true })
+      .limit(limit);
 
-    const { data: topRows, error: radarError } = await radarQuery;
     if (radarError) {
       return NextResponse.json({ ok: false, error: radarError.message }, { status: 500 });
     }
 
-    const grouped = new Map<string, any>();
-    for (const row of topRows ?? []) {
-      const current = grouped.get(row.aluno_id) ?? {
-        aluno_id: row.aluno_id,
-        aluno_nome: row.nome_aluno || "Aluno",
-        valor_em_atraso: 0,
-        dias_em_atraso: 0,
-      };
-      current.valor_em_atraso += Number(row.valor_em_atraso ?? 0);
-      current.dias_em_atraso = Math.max(current.dias_em_atraso, Number(row.dias_em_atraso ?? 0));
-      grouped.set(row.aluno_id, current);
-    }
+    const data = (topRows ?? []).map((row: any) => ({
+      aluno_id: row.aluno_id,
+      aluno_nome: row.aluno_nome || "Aluno",
+      valor_em_atraso: Number(row.valor_em_atraso ?? 0),
+      dias_em_atraso: Number(row.dias_em_atraso ?? 0),
+    }));
 
-    const data = Array.from(grouped.values())
-      .sort((a, b) => b.valor_em_atraso - a.valor_em_atraso || b.dias_em_atraso - a.dias_em_atraso)
-      .slice(0, limit);
-
-    return NextResponse.json({
-      ok: true,
-      data,
-    });
+    return NextResponse.json(
+      { ok: true, data },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

@@ -85,8 +85,13 @@ export async function handleAtribuirProfessor(
     // extra capability read.
     const pedagogicalEligible = ctx.escolaId === escolaId &&
       !body.replace_existing && body.horarios == null && body.planejamento == null
-    const probePedagogical = () =>
-      hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign",user.id)
+    let pedagogicalPromise: Promise<boolean> | null = null
+    const probePedagogical = () => {
+      if (!pedagogicalPromise) {
+        pedagogicalPromise = hasPedagogicalCapability(supabase as any, escolaId, "teachers.assign", user.id)
+      }
+      return pedagogicalPromise
+    }
     const pedagogicalAssignment = Boolean(
       !authz.allowed && pedagogicalEligible && await probePedagogical())
     if (!authz.allowed && !pedagogicalAssignment) {
@@ -238,11 +243,16 @@ export async function handleAtribuirProfessor(
     const repairArgs = {p_school:escolaId,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId}
     const presentOptions = async (joint: z.infer<typeof JointItem>[] | null) => {
       if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
-      const {data,error}=await supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs)
+      // Fetch display labels concurrently with the coordinated plan RPC; both
+      // depend only on the joint option already returned above.
+      const [{data,error}, presented] = await Promise.all([
+        supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs),
+        presentJoint(joint),
+      ])
       const repair=error?null:jointRepairPlan(data)
       // Never re-offer "publish entire draft" for this path. An uninstalled
       // incremental RPC leaves ordinary assignments unchanged.
-      return repair ? {...await presentJoint(joint), ajuste_conjunto:repair} : {}
+      return repair ? {...presented, ajuste_conjunto:repair} : {}
     }
     if (body.confirmacao_ajuste_conjunto && (!pedagogicalEligible || existingProfessorId || !await probePedagogical())) {
       return NextResponse.json({ ok: false, error: 'A atribuição deixou de estar disponível. Actualize a turma.', requestId }, { status: 409, headers })

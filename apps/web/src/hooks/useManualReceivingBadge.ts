@@ -53,7 +53,7 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
     window.addEventListener("klasse:manual-receivings",local);
     window.addEventListener("focus",focus);
     document.addEventListener("visibilitychange",focus);
-    const interval=window.setInterval(()=>{if(!live||Date.now()-lastRefresh>=60000)focus();},60000);
+    const interval=window.setInterval(()=>{if(!live||Date.now()-lastRefresh>=180000)focus();},60000);
     void refresh();
     return()=>{disposed=true;window.clearInterval(interval);if(timer)clearTimeout(timer);window.removeEventListener("klasse:manual-receivings",local);window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",focus);if(client&&channel)void client.removeChannel(channel);};
   },[scope,school]);

@@ -25,6 +25,9 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql'
+      - 'supabase/migrations/20280325000002_notificacoes_push_pending_idx.sql'
+      - 'supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
@@ -168,6 +171,15 @@ jobs:
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -v expect_active_fix=false -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+
+      - name: Joint coordinated perf candidate keeps results identical (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
       - name: Distinguish teacher assignment contention from stale state (disposable PG17)

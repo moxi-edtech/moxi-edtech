@@ -58,14 +58,20 @@ export function FreezeStep({ onComplete, retroactivePending = false }: { onCompl
   }, [onComplete]);
 
   useEffect(() => {
-    fetchStatus();
-    // Auto-refresh se houver um job processando
-    const timer = setInterval(() => {
-      if (activeJob?.status === "PROCESSING") {
-        fetchStatus();
-      }
-    }, 5000);
-    return () => clearInterval(timer);
+    void fetchStatus();
+    // Auto-refresh se houver um job processando e a aba estiver visível
+    let inFlight = false;
+    const tick = () => {
+      if (activeJob?.status !== "PROCESSING" || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      void fetchStatus().finally(() => { inFlight = false; });
+    };
+    const timer = setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [activeJob?.status, fetchStatus]);
 
   const handleStartJob = async () => {

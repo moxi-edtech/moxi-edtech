@@ -20,7 +20,7 @@ const HISTORICAL_MATRICULA_STATUSES = new Set([
   'transferida',
   'transferido',
 ]);
-const MENSALIDADES_BATCH_SIZE = 100;
+const MENSALIDADES_BATCH_SIZE = 50;
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   if (size <= 0) return [items];
@@ -82,11 +82,14 @@ export async function GET(request: Request) {
           turma:turmas(nome)
         )
       `)
-      .eq('escola_id', escolaId);
+      .eq('escola_id', escolaId)
+      .or(`session_id.eq.${academicContext.anoLetivoId},ano_letivo.eq.${academicYear}`, {
+        referencedTable: 'matriculas',
+      });
 
     query = applyKf2ListInvariants(query, {
       defaultLimit: 1000,
-      maxLimit: 2000,
+      maxLimit: 1000,
       order: [{ column: 'nome', ascending: true }],
       tieBreakerColumn: 'id',
     });
@@ -144,8 +147,8 @@ export async function GET(request: Request) {
           .eq('ano_letivo', String(academicYear));
 
         mensalidadesQuery = applyKf2ListInvariants(mensalidadesQuery, {
-          defaultLimit: 5000,
-          maxLimit: 10000,
+          defaultLimit: 1000,
+          maxLimit: 1000,
           order: [{ column: 'data_vencimento', ascending: false }],
           tieBreakerColumn: 'id',
         });

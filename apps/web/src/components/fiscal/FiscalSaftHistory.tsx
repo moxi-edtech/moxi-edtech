@@ -172,12 +172,18 @@ export function FiscalSaftHistory({ empresaId, refreshKey = 0 }: FiscalSaftHisto
       return;
     }
 
-    const interval = window.setInterval(() => {
-      void loadHistory();
-    }, 8000);
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      void loadHistory().finally(() => { inFlight = false; });
+    };
+    const interval = window.setInterval(tick, 8000);
+    document.addEventListener("visibilitychange", tick);
 
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [items, loadHistory]);
 
