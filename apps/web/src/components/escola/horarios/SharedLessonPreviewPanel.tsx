@@ -131,7 +131,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     if (!group) return [];
     if (group.members.length) return group.members;
     return [group.primary_turma_id, group.secondary_turma_id].map(id => ({
-      turma_id: id, revision: "", official_id: "", anchor: id === group.primary_turma_id, left_at: null,
+      turma_id: id, revision: "", official_id: "", anchor: id === group.primary_turma_id, left_at: null, separation_error: null,
     }));
   }, [group]);
   const anchorId = members.find(member => member.anchor)?.turma_id ?? group?.primary_turma_id ?? turmaId;
