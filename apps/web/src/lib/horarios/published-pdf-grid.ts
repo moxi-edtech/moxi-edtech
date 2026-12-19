@@ -14,6 +14,7 @@ export function buildPublishedPdfGrid(
 ) {
   const byId = new Map(slots.map(slot => [slot.id, slot]));
   const rowsByTime = new Map<string, string[]>();
+  const slotsByTime = new Map<string, string[]>();
   let dayCount = 5;
   for (const lesson of lessons) {
     const slot = byId.get(lesson.slot_id);
@@ -28,7 +29,10 @@ export function buildPublishedPdfGrid(
     if (cells[day - 1]) throw new Error("O horário publicado tem duas aulas no mesmo tempo.");
     cells[day - 1] = subjects.get(lesson.disciplina_id) || "DISC";
     rowsByTime.set(time, cells);
+    const slotCells = slotsByTime.get(time) ?? Array.from({ length: WEEK.length }, () => "");
+    slotCells[day - 1] = lesson.slot_id;
+    slotsByTime.set(time, slotCells);
   }
   const rows = [...rowsByTime.entries()].sort(([a], [b]) => a.localeCompare(b));
-  return { dias: WEEK.slice(0, dayCount), tempos: rows.map(([time]) => time), grid: rows.map(([, cells]) => cells.slice(0, dayCount)) };
+  return { dias: WEEK.slice(0, dayCount), tempos: rows.map(([time]) => time), grid: rows.map(([, cells]) => cells.slice(0, dayCount)), slotGrid: rows.map(([time]) => (slotsByTime.get(time) ?? []).slice(0, dayCount)) };
 }

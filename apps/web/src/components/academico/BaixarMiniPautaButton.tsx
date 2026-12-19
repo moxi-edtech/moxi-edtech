@@ -24,6 +24,8 @@ export function BaixarMiniPautaButton({
   trimestre,
   linhas,
   componentes,
+  pesoPorTipo,
+  mediaModo,
   notaCorte,
   disabled,
   disabledReason,
@@ -34,6 +36,8 @@ export function BaixarMiniPautaButton({
   trimestre: 1 | 2 | 3;
   linhas: LinhaMiniPauta[];
   componentes?: string[];
+  pesoPorTipo?: Record<string, number> | null;
+  mediaModo?: string | null;
   notaCorte?: number | null;
   disabled?: boolean;
   disabledReason?: string;
@@ -49,7 +53,7 @@ export function BaixarMiniPautaButton({
     setErro(null);
     try {
       const payload = buildMiniPautaPayload({
-        documento, turma, disciplina, trimestre, linhas, componentes, notaCorte,
+        documento, turma, disciplina, trimestre, linhas, componentes, pesoPorTipo, mediaModo, notaCorte,
       });
       await gerarMiniPauta(payload, miniPautaFilename(turma, disciplina, trimestre));
     } catch {

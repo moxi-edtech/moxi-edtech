@@ -99,7 +99,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
               provinciaCodigo={data?.escola?.provincia_codigo}
               municipioCodigo={data?.escola?.municipio_codigo}
               documento="Mapa de Aproveitamento"
-              natureza="acompanhamento"
+              natureza="oficial"
               contexto={[
                 { rotulo: "Turma", valor: turma ? formatTurmaNomeHumano(turma) : null },
                 { rotulo: "Período", valor: periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos" },
@@ -113,7 +113,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
               provinciaCodigo={data?.escola?.provincia_codigo}
               municipioCodigo={data?.escola?.municipio_codigo}
               documento="Mapa de Aproveitamento"
-              natureza="acompanhamento"
+              natureza="oficial"
               contexto={[
                 { rotulo: "Turma", valor: turma ? formatTurmaNomeHumano(turma) : null },
                 { rotulo: "Período", valor: periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos" },
@@ -128,7 +128,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
               </View>
             ))}
             {!linhas.length && <Text>Sem matrículas no relatório.</Text>}
-            <RodapeDocumento escola={data?.escola?.nome} documento="Mapa de Aproveitamento" natureza="acompanhamento" emissao={new Date().toLocaleString("pt-PT")} />
+            <RodapeDocumento escola={data?.escola?.nome} documento="Mapa de Aproveitamento" natureza="oficial" emissao={new Date().toLocaleString("pt-PT")} />
           </Page>
         </Document>
       ).toBlob();

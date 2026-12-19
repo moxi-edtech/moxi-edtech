@@ -2015,6 +2015,8 @@ export default function TurmaDetailClient({
                     trimestre={(notasPeriodoNumero>=1&&notasPeriodoNumero<=3?notasPeriodoNumero:1) as 1|2|3}
                     linhas={notasPauta}
                     componentes={notasComponentes}
+                    pesoPorTipo={notasPesoPorTipo}
+                    mediaModo={notasAverageMode}
                     notaCorte={notasScale?.cutoff ?? null}
                     disabled={notasSaving || notasLoading || notasPauta.some(r=>r._status!=="synced")}
                     disabledReason={notasPauta.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}

@@ -529,6 +529,8 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           trimestre={(periodoNumero>=1&&periodoNumero<=3?periodoNumero:1) as 1|2|3}
           linhas={liveRows.length?liveRows:pauta}
           componentes={pautaComponentes}
+          pesoPorTipo={pautaPesoPorTipo}
+          mediaModo={pautaAverageMode}
           notaCorte={pautaNotaCorte}
           disabled={switching||liveRows.some(r=>r._status!=="synced")}
           disabledReason={liveRows.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { buildMiniPautaPayload, miniPautaFilename } from '../../src/lib/academico/mini-pauta-download'
 import { lerDocumentoMiniPauta } from '../../src/lib/academico/mini-pauta-documento.server'
-import { renderHorarioTurmaPdfBuffer } from '../../src/lib/horarios/renderHorarioTurmaPdf'
+import { abreviaturasDisciplinas, nomeCurtoProfessor, renderHorarioTurmaPdfBuffer } from '../../src/lib/horarios/renderHorarioTurmaPdf'
 
 /**
  * Horário publicado (impressão Director Pedagógico/DG/Secretaria) e
@@ -50,9 +50,12 @@ function horarioDb() {
     cursos: [{ id: 'c1', escola_id: E, nome: 'Iº Ciclo do Secundário' }],
     classes: [{ id: 'cl1', escola_id: E, nome: '8ª Classe' }],
     quadro_horarios: [
-      { id: 'q1', escola_id: E, turma_id: 't1', versao_id: 'v-pub', slot_id: 's1', disciplina_id: 'd1' },
-      { id: 'q2', escola_id: E, turma_id: 't1', versao_id: 'v-pub', slot_id: 's2', disciplina_id: 'd2' },
+      { id: 'q1', escola_id: E, turma_id: 't1', versao_id: 'v-pub', slot_id: 's1', disciplina_id: 'd1', professor_id: 'prof1', sala_id: 'sala1', aula_conjunta_turma_id: null },
+      { id: 'q2', escola_id: E, turma_id: 't1', versao_id: 'v-pub', slot_id: 's2', disciplina_id: 'd2', professor_id: null, sala_id: null, aula_conjunta_turma_id: 't2' },
     ],
+    professores: [{ id: 'prof1', escola_id: E, profile_id: 'u-prof' }],
+    profiles: [{ user_id: 'u-prof', nome: 'Maria dos Santos Lima' }],
+    salas: [{ id: 'sala1', escola_id: E, nome: '12' }],
     horario_slots: [
       { id: 's1', escola_id: E, dia_semana: 1, inicio: '07:30', fim: '08:15' },
       { id: 's2', escola_id: E, dia_semana: 2, inicio: '07:30', fim: '08:15' },
@@ -75,11 +78,25 @@ describe('horário publicado para impressão', () => {
     const source = readFileSync(new URL('../../src/lib/horarios/renderHorarioTurmaPdf.tsx', import.meta.url), 'utf8')
     assert.ok(!source.includes('@react-pdf/renderer'), 'servidor não usa React-PDF')
     assert.ok(source.includes('createInstitutionalPdf'))
+    // Horário publicado é documento oficial, com legenda e professor.
+    assert.ok(source.includes('natureza: "oficial"'))
+    assert.ok(source.includes('Legenda:'))
+    assert.ok(source.includes('professor_id'))
+  })
+
+  it('abreviaturas únicas do nome canónico e nome curto do professor', () => {
+    const siglas = abreviaturasDisciplinas(['Matemática', 'Física', 'Filosofia', 'Português'])
+    assert.equal(siglas.get('Matemática'), 'MAT')
+    assert.notEqual(siglas.get('Física'), siglas.get('Filosofia'))
+    assert.ok(siglas.get('Física')!.startsWith('FÍS') || siglas.get('Filosofia')!.startsWith('FIL'))
+    assert.equal(nomeCurtoProfessor('Maria dos Santos Lima'), 'Maria Lima')
+    assert.equal(nomeCurtoProfessor(''), '')
+    assert.equal(nomeCurtoProfessor(null), '')
   })
 })
 
 describe('mini-pauta nos pontos contextuais', () => {
-  it('payload de conferência só com o trimestre seleccionado, sem hash', () => {
+  it('payload oficial só com o trimestre seleccionado, sem hash inventado', () => {
     const payload = buildMiniPautaPayload({
       documento: {
         escola: 'Escola KLASSE', logo: '', anoLectivo: '2026', professor: 'Prof. A',
@@ -90,12 +107,41 @@ describe('mini-pauta nos pontos contextuais', () => {
       linhas: [{ id: 'a1', numero: 1, nome: 'Ana', mac1: 12, npt1: 14, mt1: 13 }],
       componentes: ['MAC', 'NPT'], notaCorte: 10, emissao: '19/12/2026',
     })
-    assert.equal(payload.metadata.conferencia, true)
+    assert.equal(payload.metadata.conferencia, false)
     assert.equal(payload.metadata.hash, '')
     assert.deepEqual(payload.metadata.trimestresAtivos, [2])
     assert.equal(payload.alunos[0].trim2.mt, 13)
     assert.equal(payload.alunos[0].trim1.mt, null)
     assert.equal(miniPautaFilename('ESG-8-M-A', 'Matemática', 2), 'MiniPauta_ESG-8-M-A_Matematica_2T.pdf')
+  })
+
+  it('MT: completo imprime (NPP incluído), incompleto fica em branco', () => {
+    const base = {
+      documento: null, turma: 'ESG-8-M-A', disciplina: 'Matemática', trimestre: 1 as const,
+      componentes: ['MAC', 'NPP', 'NPT'],
+      pesoPorTipo: { MAC: 1, NPP: 1, NPT: 1 }, mediaModo: 'legacy',
+    }
+    // Sem mt1 do leitor mas componentes completos: preview canónico.
+    const completo = buildMiniPautaPayload({ ...base, linhas: [
+      { id: 'a1', nome: 'Ana', mac1: 12, npp1: 10, npt1: 14, mt1: null },
+    ] })
+    assert.equal(completo.alunos[0].trim1.mt, 12)
+    assert.equal(completo.alunos[0].trim1.componentes?.NPP, 10)
+    // mt1 do leitor manda, mesmo diferente do preview.
+    const doLeitor = buildMiniPautaPayload({ ...base, linhas: [
+      { id: 'a1', nome: 'Ana', mac1: 12, npp1: 10, npt1: 14, mt1: 13 },
+    ] })
+    assert.equal(doLeitor.alunos[0].trim1.mt, 13)
+    // Incompleto: branco honesto, sem média parcial inventada.
+    const incompleto = buildMiniPautaPayload({ ...base, linhas: [
+      { id: 'a1', nome: 'Ana', mac1: 12, npp1: null, npt1: 14, mt1: null },
+    ] })
+    assert.equal(incompleto.alunos[0].trim1.mt, null)
+    // Isento nunca ganha MT.
+    const isento = buildMiniPautaPayload({ ...base, linhas: [
+      { id: 'a1', nome: 'Ana', mac1: 12, npp1: 10, npt1: 14, mt1: 12, is_isento: true },
+    ] })
+    assert.equal(isento.alunos[0].trim1.mt, null)
   })
 
   it('metadados canónicos: escola, território, professor atribuído e DP único', async () => {
