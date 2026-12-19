@@ -92,6 +92,12 @@ $test$;
 CREATE FUNCTION pg_temp.assert_warp_move_equivalence(s uuid,y uuid,b uuid,a uuid,h uuid,p uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $test$
 DECLARE baseline jsonb; candidate jsonb;
+ starts_at timestamptz;
+ baseline_ms double precision[]:=ARRAY[]::double precision[];
+ candidate_ms double precision[]:=ARRAY[]::double precision[];
+ sample double precision;
+ baseline_summary double precision[];
+ candidate_summary double precision[];
 BEGIN
  IF current_setting('role',true) IS DISTINCT FROM 'authenticated' THEN
    RAISE EXCEPTION 'Warp comparator requires the same authenticated role as the public planner';
@@ -108,6 +114,37 @@ BEGIN
    RAISE EXCEPTION 'Warp move plan differs from the predecessor'
      USING DETAIL=jsonb_build_object('predecessor',baseline,'candidate',candidate)::text;
  END IF;
+ -- Warm planner smoke on the same snapshot and authenticated actor. The five
+ -- discarded pairs permit plan reuse; AB/BA alternation limits order bias.
+ -- This is the move reader only, not an RPC/load or publication benchmark.
+ FOR i IN 1..105 LOOP
+   FOR j IN 1..2 LOOP
+     starts_at:=clock_timestamp();
+     IF (i+j)%2=0 THEN
+       baseline:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
+       sample:=1000*extract(epoch FROM clock_timestamp()-starts_at);
+       IF i>5 THEN baseline_ms:=array_append(baseline_ms,sample); END IF;
+     ELSE
+       candidate:=internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p);
+       sample:=1000*extract(epoch FROM clock_timestamp()-starts_at);
+       IF i>5 THEN candidate_ms:=array_append(candidate_ms,sample); END IF;
+     END IF;
+   END LOOP;
+   IF candidate IS DISTINCT FROM baseline THEN
+     RAISE EXCEPTION 'Warp move plans differ at benchmark pair %',i;
+   END IF;
+ END LOOP;
+ SELECT percentile_cont(ARRAY[0.0,0.5,0.95,0.99,1.0]::double precision[]) WITHIN GROUP (ORDER BY ms)
+   INTO baseline_summary FROM unnest(baseline_ms) AS latency(ms);
+ SELECT percentile_cont(ARRAY[0.0,0.5,0.95,0.99,1.0]::double precision[]) WITHIN GROUP (ORDER BY ms)
+   INTO candidate_summary FROM unnest(candidate_ms) AS latency(ms);
+ RAISE NOTICE 'WARP_PLANNER_BENCH %',jsonb_build_object(
+   'actor_role',current_setting('fixture.role',true),
+   'pairs',cardinality(baseline_ms),'discarded_pairs',5,
+   'stat_order',jsonb_build_array('min','p50','p95','p99','max'),
+   'predecessor_ms',baseline_summary,'candidate_ms',candidate_summary,
+   'predecessor_samples_ms',baseline_ms,'candidate_samples_ms',candidate_ms
+ );
 END $test$;
 
 -- Only session claims in the disposable fixture; the installed contract

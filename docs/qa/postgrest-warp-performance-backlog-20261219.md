@@ -82,3 +82,7 @@ O ensaio agora usa sujeitos, vínculos e linhas de sessão distintas para Direc�
 - As asserções legadas foram alinhadas ao polling visível (15 s, cancelamento e sem pedidos concorrentes) e à verificação de `teachers.assign` restrita à escola/actor/atribuição. Sem mudanças no runtime.
 - Os dois jobs full-schema observaram SQLSTATE 42P13: o replay de Novembro troca o nome de saída de `tenant_profiles_by_ids(uuid[])`; Março e o leitor final usam `numero_processo_login`. Só o staging descartável conserva o nome de saída, sem trocar a função, ACL, filtro ou corpo. A migração versionada e a produção não são alteradas.
 - Validação local: asserções corrigidas verificadas na fonte, com mutações negativas; staging isolado altera uma única linha e recusa um segundo staging. CI completo ainda por confirmar. Isto não certifica concorrência, latência nem instalação.
+
+### 04-C — medição inicial do leitor de movimentos
+
+O PG17 compara 100 pares úteis por perfil (DG e DP), com cinco pares de aquecimento e ordem alternada, sobre o mesmo snapshot. O log `WARP_PLANNER_BENCH` publica as amostras, mínimo, p50, p95, p99 e máximo de cada variante, e o teste exige o mesmo plano em cada par. Sem limiar de CI para medições de runner partilhado. É um ensaio do leitor isolado, de fixture pequena, cache quente e uma sessão; não encerra 04-C. Faltam volume, cache fria, RPC completa, índices, aplicação com rollback e carga concorrente.
