@@ -13,26 +13,33 @@ Este documento prepara a verificação posterior à confirmação feita por um a
 
 ## Antes da confirmação autorizada
 
-Capturar o baseline do resto do rascunho da turma alvo:
+Executar o verificador abaixo com a ligação operacional de leitura permitida e guardar o resultado **antes** da confirmação normal. Substituir os valores entre < > pelos UUID confirmados:
 
-```sql
-SELECT set_config('readback.phase','before',false), ...
+```sh
+psql -X -v phase=before -v school='<escola>' -v target_turma='<alvo>' \
+  -v peer_turma='<par>' -v subject='<História>' \
+  -f supabase/ops/tests/pedagogical_joint_coordinated_authorized_readback.sql
 ```
 
-Executar `supabase/ops/tests/pedagogical_joint_coordinated_authorized_readback.sql` com `-v phase=before` e os UUID de escola, turma alvo, turma par e disciplina História. O script é apenas SELECT e devolve `DRAFT_REST_MD5=...`.
+A saída `DRAFT_REST_BASELINE=v2:…` identifica a versão e as aulas do rascunho fora de História. `DRAFT_REST_BASELINE=none` confirma que não existia rascunho. O antigo `DRAFT_REST_MD5`, calculado com `concat_ws`, omitia posições NULL e **não é comparável**. Sem baseline v2 prévio, não o reconstruir depois da operação nem pedir uma confirmação adicional só por causa do teste: o estado actual pode ser lido, mas a preservação histórica do rascunho fica por verificar.
 
 ## Confirmação autorizada
 
-O actor autorizado (Direcção/Pedagógico com sessão real) confirma a proposta canónica na aplicação. Não usar service role, não injectar JWT, não chamar funções internas para simular utilizador.
+O actor autorizado (Direcção/Pedagógico com sessão real) confirma a proposta canónica na aplicação. Não usar service role, não injectar JWT, não chamar funções internas para simular utilizador e não escrever directamente nos horários.
 
 ## Depois da confirmação
 
-Executar o mesmo ficheiro com `-v phase=after`, acrescentando `-v professor=8c11a7b9-36c7-45dc-add0-5cafd0b27627`, `-v anchor_ef_turma=84b3bf46-00ef-4ed9-9e64-48b25041b0bf`, `-v ef_subject=<uuid de Educação Física>`, `-v expected_draft_rest_md5=<hash de before>`.
+Repetir o comando com `-v phase=after` e os parâmetros adicionais:
 
-O script falha se:
-- o oficial da 12.ª C não tiver exactamente 3 tempos de História da Edite ligados à 12.ª A, em tempos activos e com relógio alinhado ao par;
-- a 12.ª A não mantiver os seus 3 tempos de História da Edite como âncora;
-- a Educação Física deixar de estar conjunta entre 11.ª C e 12.ª C;
-- o resto do rascunho da 12.ª C mudar face ao baseline.
+- `-v professor='<Edite>' -v anchor_ef_turma='<turma âncora de EF>' -v ef_subject='<Educação Física>'`.
+- `-v expected_draft_rest_v2='<v2:hash ou none, tal como impresso antes>'`, **somente** se capturado antes.
 
-Só com `READBACK_OK` se considera o P0 fechado no lado dos dados.
+A verificação decorre numa transacção com snapshot consistente e somente de leitura. Exige três aulas de História no horário oficial da turma alvo e três na âncora, com professora, sala e relógio alinhados. O tempo histórico de uma âncora pode seguir o encadeamento de antecessores para um tempo activo com o mesmo turno/dia/horas; coincidência de relógio sem vínculo ou qualquer passo inválido não serve. Em EF, valida separadamente a âncora e a turma ligada, e exige correspondência de docente, sala e tempo. Falha se o rascunho do baseline desapareceu, foi substituído ou mudou fora de História.
+
+`READBACK_OK` significa que todos os critérios foram verificados. `READBACK_PARTIAL` significa que não havia baseline comparável ou que EF não foi fornecida; não é prova de preservação integral.
+
+O teste isolado usa exclusivamente dados sintéticos e cria um banco temporário. No cluster local descartável do CI (PostgreSQL 17), executar:
+
+```sh
+PGDATABASE=setup_resolution_fixture python3 supabase/ops/tests/pedagogical_joint_authorized_readback_pg17.py
+```
