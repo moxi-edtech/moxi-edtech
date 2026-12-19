@@ -109,7 +109,7 @@ export async function GET(req: Request) {
       .eq('escola_id', escolaId)
       .maybeSingle()
     if (turmaError) return pautaError('Não foi possível consultar a turma. Tente novamente.', 503)
-    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", pautaError('Turma não encontrada', 404))
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Turma não encontrada' }, { status: 404, headers: NO_STORE }))
     const turmaRow = turma as TurmaRow
     if (!turmaRow.curso_id || !turmaRow.classe_id) {
       return pautaError('Turma sem curso/classe associada', 422)
@@ -155,29 +155,31 @@ export async function GET(req: Request) {
           .limit(1000)
         if (matricesError) return pautaError('Não foi possível consultar o currículo. Tente novamente.', 503)
         const matrixIds = (matrices ?? []).map((row) => row.id)
-        const { data: links, error: linksError } = matrixIds.length
-          ? await admin
-              .from('turma_disciplinas')
-              .select('id, turma_id, curso_matriz_id, professor_id')
-              .eq('escola_id', escolaId)
-              .eq('turma_id', turmaIdValue)
-              .in('curso_matriz_id', matrixIds)
-              .limit(1000)
-          : { data: [], error: null }
-        if (linksError) return pautaError('Não foi possível consultar as atribuições. Tente novamente.', 503)
+        let links: Array<{ id: string; turma_id: string; curso_matriz_id: string | null; professor_id: string | null }> = []
+        if (matrixIds.length) {
+          const { data: linkRows, error: linksError } = await admin
+            .from('turma_disciplinas')
+            .select('id, turma_id, curso_matriz_id, professor_id')
+            .eq('escola_id', escolaId)
+            .eq('turma_id', turmaIdValue)
+            .in('curso_matriz_id', matrixIds)
+            .limit(1000)
+          if (linksError) return pautaError('Não foi possível consultar as atribuições. Tente novamente.', 503)
+          links = linkRows ?? []
+        }
         offerings = selectPublishedOfferings({
           turma: { id: turmaIdValue, curso_id: turmaRow.curso_id, classe_id: turmaRow.classe_id },
           disciplinaId: disciplinaIdValue,
           publishedCurriculumIds: publishedIds,
           matrices: matrices ?? [],
-          links: links ?? [],
+          links,
         })
       }
       const verdict = classifyPautaResolution({
         resolved: false, offerings, turmaDisciplinaId: turmaDisciplinaIdValue,
       })
       if (verdict.kind === 'disciplina-nao-vinculada') {
-        return reportProfessor404(escolaId, "/api/professor/pauta", pautaError(verdict.error, verdict.status))
+        return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: verdict.error }, { status: 404, headers: NO_STORE }))
       }
       return pautaError(verdict.kind === 'ok' ? 'Professor não atribuído à disciplina' : verdict.error,
         verdict.kind === 'ok' ? 403 : verdict.status)
