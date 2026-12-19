@@ -5,12 +5,13 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { LESSON_PLAN_DOCUMENT_FIELDS } from "@/lib/professor/lesson-plan-fields";
 import { formatTurnoDisplay } from "@/utils/formatters";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 import styles from "./print/lesson-plan-document.module.css";
 
 export type LessonPlanDocumentData = {
   id:string; data:string; status:string; tema:string; updated_at:string;
   professor_nome:string|null; turma_nome:string|null; disciplina_nome:string|null; turno:string|null;
-  escola_nome?:string|null; escola_logo_url?:string|null; arquivo_url?:string|null;
+  escola_nome?:string|null; escola_logo_url?:string|null; escola_provincia_codigo?:string|null; escola_municipio_codigo?:string|null; arquivo_url?:string|null;
   submitted_at:string|null; approved_at:string|null; created_at:string|null; returned_reason:string|null;
 } & Partial<Record<typeof LESSON_PLAN_DOCUMENT_FIELDS[number][0],string|null>>;
 
@@ -36,6 +37,7 @@ function Paper({plan,printing=false}:{plan:LessonPlanDocumentData;printing?:bool
       <div className={styles.identity}>
         {logo&&<img className={styles.logo} src={logo} alt="Logótipo da escola" referrerPolicy="no-referrer"/>}
         <div className={styles.identityText}>
+          {linhasCabecalhoDocumento({escola:plan.escola_nome,documento:"Plano de Aula",natureza:plan.status==="aprovado"?"oficial":"acompanhamento",tutela:"ministerio",provinciaCodigo:plan.escola_provincia_codigo,municipioCodigo:plan.escola_municipio_codigo}).tutela.map(linha=><div key={linha} className={styles.tutela}>{linha}</div>)}
           {plan.escola_nome?.trim()&&plan.escola_nome.trim()!=="—"&&<div className={styles.school}>{plan.escola_nome}</div>}
           <h2>PLANO DE AULA</h2>
           <p className={styles.state}>{lessonPlanStatus[plan.status]??plan.status} · {plan.status==="aprovado"?"Versão aprovada":"Versão para consulta"}</p>

@@ -18,6 +18,7 @@ type Linha = {
 
 type ApiData = {
   ok: boolean;
+  escola?: { nome: string | null; logo_url: string | null; provincia_codigo: string | null; municipio_codigo: string | null };
   error?: string;
   filtros?: { turmas: TurmaOption[]; periodos: PeriodoOption[] };
   report?: { colunas: Coluna[]; linhas: Linha[] } | null;
@@ -92,6 +93,11 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
         <Document title="Mapa de Aproveitamento">
           <Page size="A3" orientation="landscape" style={{ padding: 30, paddingTop: 56, paddingBottom: 46, fontSize: 10 }}>
             <CabecalhoDocumento
+              tutela="ministerio"
+              escola={data?.escola?.nome}
+              logoUrl={data?.escola?.logo_url}
+              provinciaCodigo={data?.escola?.provincia_codigo}
+              municipioCodigo={data?.escola?.municipio_codigo}
               documento="Mapa de Aproveitamento"
               natureza="acompanhamento"
               contexto={[
@@ -102,6 +108,10 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
             />
             <CabecalhoDocumento
               variante="compacto"
+              tutela="ministerio"
+              escola={data?.escola?.nome}
+              provinciaCodigo={data?.escola?.provincia_codigo}
+              municipioCodigo={data?.escola?.municipio_codigo}
               documento="Mapa de Aproveitamento"
               natureza="acompanhamento"
               contexto={[
@@ -118,7 +128,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
               </View>
             ))}
             {!linhas.length && <Text>Sem matrículas no relatório.</Text>}
-            <RodapeDocumento documento="Mapa de Aproveitamento" natureza="acompanhamento" emissao={new Date().toLocaleString("pt-PT")} />
+            <RodapeDocumento escola={data?.escola?.nome} documento="Mapa de Aproveitamento" natureza="acompanhamento" emissao={new Date().toLocaleString("pt-PT")} />
           </Page>
         </Document>
       ).toBlob();
