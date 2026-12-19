@@ -58,6 +58,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [history,setHistory]=useState<TimetableHistoryEntry[]>([]);
  const [historyError,setHistoryError]=useState<string|null>(null);
  const [publishedProof,setPublishedProof]=useState(false);
+ const [showPublishedDetails,setShowPublishedDetails]=useState(false);
+ const [jointDraftFeedback,setJointDraftFeedback]=useState<{slot:string;peer:string}|null>(null);
  const [previewProfessor,setPreviewProfessor]=useState(false);
  const lock=useRef(false);
  const [teacherResolution,setTeacherResolution]=useState<{id:string;slotKey?:string}|null>(null);
@@ -93,7 +95,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const scope={schoolId,turmaId,yearId};
  async function load(preserve=false){
    if(lock.current)return;
-   lock.current=true;setBusy(true);setMessage("");setFailed(false);setPublishedProof(false);setPreviewProfessor(false);
+   lock.current=true;setBusy(true);setMessage("");setFailed(false);setPublishedProof(false);setJointDraftFeedback(null);setPreviewProfessor(false);
    try{
      const [data,configuredTimes]=await Promise.all([readTimetableEditor(scope),readBoardTimeSlots(schoolId)]);
      let next=data.items,changed=false;
@@ -155,6 +157,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    const unlink=!!lesson.aula_conjunta_turma_id;
    if(!await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"O conflito voltará a ser validado na publicação.":`Os alunos desta turma e da turma ${assignmentTurmaLabel(peer?.turma_nome)} terão a mesma aula. As avaliações continuam separadas.`,confirmLabel:unlink?"Desvincular":"Confirmar aula conjunta"}))return;
    editItems(items.map(i=>i.slot_id===lesson.slot_id?{...i,aula_conjunta_turma_id:unlink?null:peer!.turma_id,sala_id:unlink?i.sala_id:peer!.sala_id}:i));
+   setJointDraftFeedback(unlink?null:{slot:lesson.slot_id,peer:peer!.turma_id});
  }
  const readyForSetup=async()=>{
    if(!online||busy||stale||quickOpen||!persistence.ready)return false;
@@ -318,7 +321,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      if(publish&&!automatic){
        // Proof only after the server confirmed; revalidate the date from a
        // fresh read instead of keeping the previous publication date.
-       setPublishedProof(true);setPreviewProfessor(false);
+       setPublishedProof(true);setShowPublishedDetails(false);setJointDraftFeedback(null);setPreviewProfessor(false);
        void readTimetableEditor(scope).then(fresh=>{setSnapshot(old=>old&&old.revision===data.revision?{...old,versions:fresh.versions}:old);}).catch(()=>{});
      }
      return true;
@@ -392,7 +395,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      {snapshot&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><button type="button" className={secondary} disabled={busy||quickOpen} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</button></div>}
      {snapshot&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
      {message&&(!compact||failed||message!=="Quadro actualizado. Reveja e publique quando estiver pronto.")&&<p role={failed?"alert":"status"} className={failed?"text-sm text-destructive":"text-sm text-klasse-green"}>{message}</p>}
-     {publishedProof&&snapshot?.official_id&&<div className="space-y-2 rounded-xl border border-border p-3 text-sm"><p className="font-semibold">Horário publicado.</p><div className="flex flex-wrap gap-2"><button type="button" className={secondary} aria-expanded={previewProfessor} onClick={()=>setPreviewProfessor(v=>!v)}>{previewProfessor?"Fechar vista do professor":"Ver como o professor vê"}</button><button type="button" className={secondary} onClick={()=>{setPublishedProof(false);setPreviewProfessor(false);}}>Fechar</button></div><p className="text-xs text-muted-foreground">A vista do aluno usa a sessão do próprio aluno, por isso não é possível abri-la aqui.</p>{previewProfessor&&<div className="rounded-xl border border-border p-3"><ProfessorTurmaHorario embedded turmaId={turmaId} directionSchool={schoolId} academicYearId={yearId} showProposals={false}/></div>}</div>}
+     {publishedProof&&snapshot?.official_id&&<div className={"space-y-2 rounded-xl border border-border p-3 text-sm"+(showPublishedDetails?"":" lg:hidden")}><p className="font-semibold">Horário publicado.</p><div className="flex flex-wrap gap-2"><button type="button" className={secondary} aria-expanded={previewProfessor} onClick={()=>setPreviewProfessor(v=>!v)}>{previewProfessor?"Fechar vista do professor":"Ver como o professor vê"}</button><button type="button" className={secondary} onClick={()=>{setPublishedProof(false);setPreviewProfessor(false);}}>Fechar</button></div><p className="text-xs text-muted-foreground">A vista do aluno usa a sessão do próprio aluno, por isso não é possível abri-la aqui.</p>{previewProfessor&&<div className="rounded-xl border border-border p-3"><ProfessorTurmaHorario embedded turmaId={turmaId} directionSchool={schoolId} academicYearId={yearId} showProposals={false}/></div>}</div>}
      {busy&&!snapshot&&<p role="status" className="text-sm">A carregar horário…</p>}
      {unavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">Há aulas fora da configuração actual. Recupere o quadro sem alterar o horário oficial.</span><button type="button" className={secondary} disabled={busy} onClick={()=>void load(true)}>Recuperar quadro</button></div>}
      {snapshot&&<>
@@ -420,7 +423,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        </TimetableMoreOptions>
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
-         conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={key=>void toggleJoint(key)} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
+         conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={key=>void toggleJoint(key)}
+         jointDraftFeedbackSlot={jointDraftFeedback&&items.some(lesson=>lesson.slot_id===jointDraftFeedback.slot&&lesson.aula_conjunta_turma_id===jointDraftFeedback.peer)?Object.keys(board.slotLookup).find(key=>board.slotLookup[key]===jointDraftFeedback.slot):null} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
@@ -437,7 +441,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          onApply={grid=>replaceDistribution(Object.fromEntries(Object.entries(grid).map(([key,id])=>[key.replace(/-(\d+)$/,"-tempo-$1"),id])))}/>}
        {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates} busy={busy} error={copyError} onApply={id=>void copy(id)}/>}
        {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={busy} error={historyError} versions={history} sourceId={timetableSource(snapshot)}/>}
-       <TimetableActionBar><TimetableUndoRedo busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canUndo={undo.length>0} canRedo={redo.length>0} onUndo={undoEdit} onRedo={redoEdit}/><TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable||quickOpen||!persistence.ready} generating={generating} publishing={publishing} canSave={dirty&&online} canPublish={items.length>0&&online} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/></TimetableActionBar>
+       <TimetableActionBar><TimetableUndoRedo busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canUndo={undo.length>0} canRedo={redo.length>0} onUndo={undoEdit} onRedo={redoEdit}/><TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable||quickOpen||!persistence.ready} generating={generating} publishing={publishing} published={publishedProof&&!!snapshot.official_id} onViewPublished={()=>setShowPublishedDetails(value=>!value)} canSave={dirty&&online} canPublish={items.length>0&&online} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/></TimetableActionBar>
      </>}
      {!snapshot&&!busy&&<button type="button" className={secondary} onClick={()=>void load()}><RefreshCw size={16}/>Tentar novamente</button>}
    </>}
