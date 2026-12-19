@@ -90,7 +90,7 @@ const s = StyleSheet.create({
     borderRightColor: "#1f2937",
   },
   subjectHeaderTop: {
-    height: 16,
+    minHeight: 32,
     borderBottomWidth: 1,
     borderBottomColor: "#1f2937",
     justifyContent: "center",
@@ -148,7 +148,7 @@ const chunkRows = <T,>(rows: T[], size: number) => {
 }
 
 export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
-  const pages = chunkRows(alunos, ROWS_PER_PAGE)
+  const pages = alunos.length ? chunkRows(alunos, ROWS_PER_PAGE) : [[]]
 
   return (
     <Document>
@@ -190,7 +190,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
                     ]}
                   >
                     <View style={s.subjectHeaderTop}>
-                      <Text style={s.textBold}>{disciplina.nome.substring(0, 10)}</Text>
+                      <Text style={s.textBold}>{disciplina.nome}</Text>
                     </View>
                     <View style={s.subjectHeaderBottom}>
                       <View style={s.gradeCell}>
@@ -217,7 +217,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
                   <Text style={s.text}>{String(aluno.numero).padStart(2, "0")}</Text>
                 </View>
                 <View style={s.colNome}>
-                  <Text style={s.text}>{aluno.nome.substring(0, 40)}</Text>
+                  <Text style={s.text}>{aluno.nome}</Text>
                 </View>
                 <View style={s.colIdade}>
                   <Text style={s.text}>{aluno.idade}</Text>
@@ -262,6 +262,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
             ))}
           </View>
 
+          {pageRows.length === 0 && <Text>Não existem alunos neste documento.</Text>}
           <View style={s.footer}>
             {alunos.some(aluno=>Object.values(aluno.disciplinas).some(nota=>nota.mac==="NF")) && <Text>NF — Não frequenta</Text>}
             <Text>Local e Data: {metadata.local}, aos ____ de ____________ de 20__</Text>
