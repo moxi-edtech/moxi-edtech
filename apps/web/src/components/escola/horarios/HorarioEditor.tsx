@@ -149,6 +149,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [publishedAtInfo,setPublishedAtInfo]=useState<{scope:string;at:string|null}|null>(null);
   const [acceptedProposal,setAcceptedProposal]=useState<{scope:string;message:string}|null>(null);
   const [publishedProof,setPublishedProof]=useState<{scope:string}|null>(null);
+  const [showPublishedDetails,setShowPublishedDetails]=useState(false);
+  const [jointDraftFeedback,setJointDraftFeedback]=useState<{scope:string;key:string;peer:string}|null>(null);
   const [previewProfessor,setPreviewProfessor]=useState(false);
   const [autoConfiguring, setAutoConfiguring] = useState(false);
   const [autoScheduling, setAutoScheduling] = useState(false);
@@ -1165,7 +1167,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const published=await submitQuadro(nextGrid,"publish");
     if(!published)return;
     // Proof and next step only after the server confirmed publication.
-    setPublishedProof({scope:versionScope});setPreviewProfessor(false);
+    setPublishedProof({scope:versionScope});setShowPublishedDetails(false);setJointDraftFeedback(null);setPreviewProfessor(false);
     // Revalidate the publication date from the server; never invent it.
     setPublishedAtInfo({scope:versionScope,at:null});
     try{
@@ -1622,6 +1624,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
     rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:unlink?lesson.professor_id:action.professor,sala_id:unlink?lesson.sala_id:action.room,aula_conjunta_turma_id:unlink?null:action.peer});
     editGrid({...grid},{scope:versionScope,rows});
+    setJointDraftFeedback(unlink?null:{scope:versionScope,key,peer:action.peer});
   };
   const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||windowResolution||quickBusy);
   const canOpenQuick=async()=>{if(quickOpen||writeLock.current||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;
@@ -1656,7 +1659,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         {isLoading&&<span role="status" className="text-muted-foreground">A carregar…</span>}
       </TimetableSummary>
       {acceptedProposal?.scope===versionScope&&<div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="min-w-0 flex-1"><span className="font-semibold">Proposta aceite em tratamento:</span> <span className="whitespace-pre-wrap break-words">{acceptedProposal.message}</span><span className="mt-1 block text-xs text-muted-foreground">Faça as alterações neste quadro e publique. Publicar não fecha a proposta automaticamente.</span></p><Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>setProposalScope(JSON.stringify([versionScope,yearId]))}>Ver propostas</Button><Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>setAcceptedProposal(null)}>Fechar aviso</Button></div>}
-      {publishedProof?.scope===versionScope&&horarioStatus==="publicado"&&<div className="mb-3 space-y-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="font-semibold">Horário publicado.</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" className="min-h-11" aria-expanded={previewProfessor} onClick={()=>setPreviewProfessor(v=>!v)}>{previewProfessor?"Fechar vista do professor":"Ver como o professor vê"}</Button>{nextTurmaToPublish&&<Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>void switchTurma(nextTurmaToPublish.id)}>Próxima turma por publicar: {formatHorarioTurmaNome(nextTurmaToPublish)}</Button>}<Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>{setPublishedProof(null);setPreviewProfessor(false);}}>Fechar</Button></div><p className="text-xs text-muted-foreground">A vista do aluno usa a sessão do próprio aluno, por isso não é possível abri-la aqui.</p>{previewProfessor&&turmaId&&yearId&&<div className="rounded-xl border border-border p-3"><ProfessorTurmaHorario embedded turmaId={turmaId} directionSchool={escolaId} academicYearId={yearId} showProposals={false}/></div>}</div>}
+      {publishedProof?.scope===versionScope&&horarioStatus==="publicado"&&<div className={"mb-3 space-y-2 rounded-xl border border-border bg-card p-3 text-sm"+(showPublishedDetails?"":" lg:hidden")}><p className="font-semibold">Horário publicado.</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" className="min-h-11" aria-expanded={previewProfessor} onClick={()=>setPreviewProfessor(v=>!v)}>{previewProfessor?"Fechar vista do professor":"Ver como o professor vê"}</Button>{nextTurmaToPublish&&<Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>void switchTurma(nextTurmaToPublish.id)}>Próxima turma por publicar: {formatHorarioTurmaNome(nextTurmaToPublish)}</Button>}<Button type="button" variant="outline" size="sm" className="min-h-11" onClick={()=>{setPublishedProof(null);setPreviewProfessor(false);}}>Fechar</Button></div><p className="text-xs text-muted-foreground">A vista do aluno usa a sessão do próprio aluno, por isso não é possível abri-la aqui.</p>{previewProfessor&&turmaId&&yearId&&<div className="rounded-xl border border-border p-3"><ProfessorTurmaHorario embedded turmaId={turmaId} directionSchool={escolaId} academicYearId={yearId} showProposals={false}/></div>}</div>}
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       {revisionMode&&persistence.recovery&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>Existe um rascunho por sincronizar neste dispositivo.</span><Button variant="outline" disabled={recovering} onClick={()=>void restoreLocalDraft()}>Recuperar rascunho</Button></div>}
       {revisionMode&&persistence.error&&<p role="alert" className="text-xs text-destructive">{persistence.error} Guarde manualmente antes de sair.</p>}
@@ -1724,6 +1727,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             conflictReasons={conflictReasons}
             jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[key,action.label]))}
             onJointAction={key=>void toggleJoint(key)}
+            jointDraftFeedbackSlot={jointDraftFeedback?.scope===versionScope&&jointActions[jointDraftFeedback.key]?.label==="Desvincular aula conjunta"&&jointActions[jointDraftFeedback.key]?.peer===jointDraftFeedback.peer?jointDraftFeedback.key:null}
             salas={salas}
             onRequestProfessor={!canResolveTeachers||!persistence.ready||quickOpen?undefined:(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey)}
              teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null}
@@ -1944,7 +1948,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       <TimetableActionBar>
           <TimetableUndoRedo busy={saving||publishing||validating||autoScheduling||historyLoading||downloadingPdf||quickOpen} canEdit={versionReady&&(!revisionMode||persistence.ready)&&!isLoading&&!baseError&&!turmaError&&!!aulas.length&&!!totalSlots} canUndo={undoStack.length>0} canRedo={redoStack.length>0} onUndo={undoGrid} onRedo={redoGrid}/>
           <TimetableEditorActions onGenerate={()=>void handleAutoCompletar()} onSave={()=>void handleSalvar(grid)} onPublish={()=>void handlePublicar(grid)}
-            busy={!selectedTurma||isLoading||!!baseError||!!turmaError||!!versionError||!versionReady||(revisionMode&&!persistence.ready)||!totalSlots||saving||validating||recovering||quickOpen} generating={autoScheduling} publishing={publishing} canPublish={canPublicar&&(!revisionMode||persistence.ready)}/>
+            busy={!selectedTurma||isLoading||!!baseError||!!turmaError||!!versionError||!versionReady||(revisionMode&&!persistence.ready)||!totalSlots||saving||validating||recovering||quickOpen} generating={autoScheduling} publishing={publishing} published={publishedProof?.scope===versionScope&&horarioStatus==="publicado"} onViewPublished={()=>setShowPublishedDetails(value=>!value)} canPublish={canPublicar&&(!revisionMode||persistence.ready)}/>
       </TimetableActionBar>
   </>:null;
   if(actorChanged)return <div role="alert" className="rounded-xl border border-border p-4 text-sm">A sessão mudou. Reabra o quadro com a sua conta. <Button variant="outline" onClick={()=>window.location.reload()}>Reabrir quadro</Button></div>;

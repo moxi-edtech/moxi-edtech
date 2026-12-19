@@ -65,6 +65,7 @@ type SchedulerBoardProps = {
   conflictSlots?: Record<string, boolean>;
   conflictReasons?: Record<string, string[]>;
   jointActions?: Record<string,string>;
+  jointDraftFeedbackSlot?: string | null;
   onJointAction?: (slotKey:string)=>void;
   salas?: Array<{ id: string; nome: string }>;
   professores?: Array<{ id: string; nome: string }>;
@@ -226,6 +227,7 @@ export function SchedulerBoard({
   conflictSlots: externalConflictSlots,
   conflictReasons,
   jointActions,
+  jointDraftFeedbackSlot,
   onJointAction,
   salas,
   professores,
@@ -626,6 +628,7 @@ export function SchedulerBoard({
                 conflictSlots={conflictSlots}
                 conflictReasons={conflictReasons}
                 jointActions={jointActions}
+                jointDraftFeedbackSlot={jointDraftFeedbackSlot}
                 onJointAction={busy||assignmentOpen?undefined:onJointAction}
                 getAulaById={getAulaById}
                 aulas={estoque}
@@ -704,10 +707,17 @@ export function SchedulerBoard({
 
 // --- OPTIMIZED SUB-COMPONENTS ---
 
-export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
+export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,published=false,onViewPublished,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;published?:boolean;onViewPublished?:()=>void;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
   return <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
     {onGenerate&&<Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing} onClick={onGenerate}><Wand2 size={16}/>{generating?"A gerar…":"Gerar horário"}</Button>}
-    {onPublish&&<Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={busy||generating||publishing||!canPublish} title={!canPublish?publishDisabledReason:undefined} onClick={onPublish}><Check size={16}/>{publishing?"A publicar…":publishLabel}</Button>}
+    {onPublish&&<Button type="button" tone="gold" className="min-h-11 whitespace-normal lg:w-48" aria-busy={publishing} disabled={busy||generating||publishing||!canPublish} title={!canPublish?publishDisabledReason:undefined} onClick={onPublish}>
+      <Check size={16} aria-hidden="true" className={publishing?"lg:hidden":undefined}/>
+      {publishing&&<span aria-hidden="true" className="hidden size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin lg:inline-block"/>}
+      <span className="lg:hidden">{publishing?"A publicar…":publishLabel}</span>
+      <span className="hidden lg:inline">{publishing?"A publicar…":published?"Horário publicado":publishLabel}</span>
+    </Button>}
+    {onPublish&&<span role="status" className="hidden lg:sr-only lg:block">{publishing?"A publicar horário.":published?"Horário publicado.":""}</span>}
+    {onViewPublished&&<Button type="button" variant="ghost" className={"hidden min-h-11 lg:inline-flex"+(published&&!publishing?"":" invisible")} disabled={!published||publishing} onClick={onViewPublished}>Ver publicação</Button>}
     {onSave&&<Button type="button" variant="ghost" className="col-span-2 min-h-11 whitespace-normal text-muted-foreground sm:order-first" disabled={busy||generating||publishing||!canSave} onClick={onSave}><Save size={16}/>Guardar rascunho</Button>}
   </div>;
 }
@@ -734,6 +744,7 @@ const GridRow = React.memo(({
   conflictSlots,
   conflictReasons,
   jointActions,
+  jointDraftFeedbackSlot,
   onJointAction,
   getAulaById,
   aulas,
@@ -800,6 +811,7 @@ const GridRow = React.memo(({
             hasConflict={Boolean(conflictSlots?.[`${dia}-${tempo.id}`])}
             conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]}
             jointAction={jointActions?.[`${dia}-${tempo.id}`]}
+            jointDraftFeedback={jointDraftFeedbackSlot===`${dia}-${tempo.id}`}
             onJointAction={onJointAction}
             getAulaById={getAulaById}
             aulas={aulas}
@@ -840,6 +852,7 @@ const GridCell = React.memo(({
   hasConflict,
   conflictReason,
   jointAction,
+  jointDraftFeedback,
   onJointAction,
   getAulaById,
   aulas,
@@ -890,6 +903,7 @@ const GridCell = React.memo(({
           />
         </DraggableGridItem>
       ) : null}
+      {aula && jointDraftFeedback && <p role="status" className="hidden px-2 pt-1 text-xs text-muted-foreground lg:block">Aula conjunta preparada. Publique o horário.</p>}
       {jointAction&&!conflictReason?.length&&onJointAction&&<button type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" onClick={()=>onJointAction(slotId)}>{jointAction}</button>}
       {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{jointAction&&onJointAction?<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" onClick={()=>onJointAction(slotId)}>{jointAction}</button>:<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
       {aula && lastPlaced?.slotKey === slotId && progress?.excess ? <div className="px-1"><p className="text-sm text-destructive break-words">Acima da carga prevista ({progress.label}).</p>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div> : null}

@@ -24,6 +24,7 @@ export type StudentGradeRow = {
   npp1: number | null
   npt1: number | null
   mt1: number | null
+  mt_trimestres?: Array<number | null> | null
   is_isento?: boolean
   _status: "synced" | "pending" | "error"
 }
