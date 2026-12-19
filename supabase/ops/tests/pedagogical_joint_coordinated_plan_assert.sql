@@ -144,6 +144,20 @@ BEGIN
    RAISE EXCEPTION 'forged digest accepted';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'JOINT_REPAIR_STALE' THEN RAISE; END IF;
  END;
+ -- Negative authorization on the same valid plan, before any successful apply.
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1('20000000-0000-4000-8000-000000000001',b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'cross-tenant confirmation accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,'invalid-token');
+   RAISE EXCEPTION 'malformed confirmation accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
+   RAISE EXCEPTION 'negative authorization changed plan';
+ END IF;
  repaired:=public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
  IF (repaired->>'joint_slots')::int<>3 THEN RAISE EXCEPTION 'repair did not publish three periods %',repaired; END IF;
  SELECT public.pedagogical_timetable_editor_v1(s,b,y) INTO snap;
