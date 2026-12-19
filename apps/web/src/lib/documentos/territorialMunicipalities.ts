@@ -13,6 +13,18 @@ const entries = [
  ["Luanda","Sambizanga","AOLDA0509","do Sambizanga"],
  ["Luanda","Rangel","AOLDA0510","do Rangel"],
  ["Luanda","Maianga","AOLDA0511","da Maianga"],
+ ["Luanda","Samba","AOLDA0512","da Samba"],
+ ["Luanda","Camama","AOLDA0513","do Camama"],
+ ["Luanda","Mulenvos","AOLDA0514","dos Mulenvos"],
+ ["Luanda","Kilamba","AOLDA0515","do Kilamba"],
+ ["Luanda","Hoji ya Henda","AOLDA0516","do Hoji ya Henda"],
+ ["Icolo e Bengo","Catete","AOIBE0601","de Catete"],
+ ["Icolo e Bengo","Quiçama","AOIBE0602","da Quiçama"],
+ ["Icolo e Bengo","Calumbo","AOIBE0603","do Calumbo"],
+ ["Icolo e Bengo","Cabiri","AOIBE0604","do Cabiri"],
+ ["Icolo e Bengo","Cabo Ledo","AOIBE0605","do Cabo Ledo"],
+ ["Icolo e Bengo","Bom Jesus","AOIBE0606","do Bom Jesus"],
+ ["Icolo e Bengo","Sequele","AOIBE0607","do Sequele"],
 ] as const;
 const key = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
 const index = new Map(entries.map(([province, municipality, code, wording]) => [
