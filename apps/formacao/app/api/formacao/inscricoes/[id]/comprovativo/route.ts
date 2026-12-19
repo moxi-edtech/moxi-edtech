@@ -100,8 +100,8 @@ export async function GET(
       id: fullData.id,
       created_at: fullData.created_at,
       status: fullData.status,
-      modalidade: fullData.modalidade,
-      origem: fullData.origem,
+      modalidade: fullData.modalidade ?? undefined,
+      origem: fullData.origem ?? undefined,
     },
     cohort: {
       codigo: fullData.cohort?.codigo || "",
@@ -115,7 +115,7 @@ export async function GET(
   try {
     const bytes = await renderComprovativoInscricaoPdf(pdfData);
     
-    return new NextResponse(bytes, {
+    return new NextResponse(Buffer.from(bytes) as unknown as BodyInit, {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="comprovativo-inscricao-${fullData.id.slice(0, 8)}.pdf"`,
