@@ -68,7 +68,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
   return (
     <Document title={`Mini-Pauta - ${metadata.turma} - ${metadata.disciplina}`}>
       <Page size="A4" orientation="landscape" style={s.page}>
-        <Text style={s.watermark}>DOCUMENTO OFICIAL</Text>
+        <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
 
         <View style={s.headerWrapper}>
           {metadata.brasaoUrl ? (
@@ -93,9 +93,6 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           <View style={{ width: '30%' }}>
             <Text>
               Turma: <Text style={s.bold}>{metadata.turma}</Text>
-            </Text>
-            <Text>
-              Período: <Text style={s.bold}>Regular / Diurno</Text>
             </Text>
           </View>
           <View style={{ width: '30%', alignItems: 'flex-end' }}>
@@ -173,18 +170,16 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           </View>
 
           <View style={{ alignItems: 'center' }}>
-            {metadata.qrCodeDataUrl ? (
-              <Image src={metadata.qrCodeDataUrl} style={{ width: 40, height: 40, marginBottom: 2 }} />
-            ) : (
-              <View style={{ width: 40, height: 40, backgroundColor: '#000', marginBottom: 2 }} />
-            )}
-            <Text style={{ fontSize: 6 }}>Validar autenticidade</Text>
+            {!metadata.conferencia && metadata.qrCodeDataUrl ? (
+              <>
+                <Image src={metadata.qrCodeDataUrl} style={{ width: 40, height: 40, marginBottom: 2 }} />
+                <Text style={{ fontSize: 6 }}>Validar autenticidade</Text>
+              </>
+            ) : null}
           </View>
         </View>
 
-        <Text style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }}>
-          Processado pelo Sistema KLASSE em {metadata.emissao} • {metadata.hash} • Página 1 de 1
-        </Text>
+        <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao} • ${metadata.hash} • Página ${pageNumber} de ${totalPages}`} />
       </Page>
     </Document>
   )
