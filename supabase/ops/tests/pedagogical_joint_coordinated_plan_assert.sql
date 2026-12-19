@@ -74,6 +74,29 @@ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $test$
  SELECT internal.pedagogical_joint_coordinated_apply_v1(s,y,b,m,p,a,expected,moves)
 $test$;
 
+-- Fixture only: reach the two private planners without RESET ROLE, which
+-- would remove the authenticated caller identity the class authority requires.
+CREATE FUNCTION pg_temp.assert_warp_move_equivalence(s uuid,y uuid,b uuid,a uuid,h uuid,p uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $test$
+DECLARE baseline jsonb; candidate jsonb;
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'authenticated' THEN
+   RAISE EXCEPTION 'Warp comparator requires the same authenticated role as the public planner';
+ END IF;
+ baseline:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
+ IF jsonb_typeof(baseline) IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Warp fixture produced no predecessor move plan';
+ END IF;
+ IF jsonb_array_length(baseline)<>4 THEN
+   RAISE EXCEPTION 'Warp fixture expected four predecessor moves, got %',jsonb_array_length(baseline);
+ END IF;
+ candidate:=internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p);
+ IF candidate IS DISTINCT FROM baseline THEN
+   RAISE EXCEPTION 'Warp move plan differs from the predecessor'
+     USING DETAIL=jsonb_build_object('predecessor',baseline,'candidate',candidate)::text;
+ END IF;
+END $test$;
+
 SELECT set_config('request.jwt.claim.role','authenticated',true),
  set_config('request.jwt.claims','{"role":"authenticated","sub":"a7000000-0000-4000-8000-000000000020","session_id":"a7000000-0000-4000-8000-000000000098"}',true);
 SELECT set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),set_config('fixture.live','true',true),set_config('fixture.role','diretor_pedagogico',true),set_config('fixture.joint_actor_role',:'joint_actor_role',true),set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
@@ -98,7 +121,7 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid
  s37 CONSTANT uuid:='07830000-0000-4000-8000-000000000037'; s38 CONSTANT uuid:='07830000-0000-4000-8000-000000000038';
  s39 CONSTANT uuid:='07830000-0000-4000-8000-000000000039';
  snap jsonb; raw jsonb; official_a uuid; official_b uuid; official_c uuid; draft_b uuid;
- plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb; baseline_moves jsonb;
+ plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb;
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,pm,ep);
@@ -130,15 +153,7 @@ BEGIN
    PERFORM set_config('fixture.role','diretor',true);
  END IF;
  IF current_setting('test.compare_warp_moves')='true' THEN
-   -- Both implementations see the exact same synthetic rows and revision.
-   -- This read-only comparison is owner-only; API tests continue under authenticated.
-   RESET ROLE;
-   baseline_moves:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
-   IF baseline_moves IS NULL OR baseline_moves IS DISTINCT FROM
-        internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p) THEN
-     RAISE EXCEPTION 'Warp move plan differs from the predecessor';
-   END IF;
-   SET LOCAL ROLE authenticated;
+   PERFORM pg_temp.assert_warp_move_equivalence(s,y,b,a,h,p);
  END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NULL OR jsonb_array_length(plan)<>3 THEN RAISE EXCEPTION 'fixture missing three matches: %',plan; END IF;
