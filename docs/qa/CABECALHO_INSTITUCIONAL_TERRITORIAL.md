@@ -54,3 +54,9 @@ Branch: feat/cabecalho-institucional-territorial. Manter independente da #788 (M
 - [ ] Homologar escola de Benguela e outra província, com sessões autenticadas e isolamento RLS.
 - [ ] Reconciliar com main e alterações da #788 sem sobrescrever trabalho do Muse.
 - [ ] Abrir PR com evidência dos testes e fontes. Merge/deploy somente após aprovação.
+
+## Estado 2026-12-19 (P1 + reconciliação)
+- Catálogo integral Lei 8/25 transcrito/validado: 21 províncias, 326 municípios, códigos únicos (branch feat/catalogo-territorial-angola, PR #792 draft).
+- Resolver único ligado ao contrato comum de cabeçalho da #788 (PR #793 draft, empilhada sobre a #788): mini-pautas, pautas trimestral/geral/anual, boletins, certificados, declarações, horários, mapa, lista nominal, PrintLetterhead. Tutela provincial só com província validada e preposição canónica; município fail-closed até designações certificadas; geografia inválida/ausente omite a linha. Local de emissão do certificado só institucional validado (sem província do aluno, sem capital por omissão).
+- Reconciliação: #788 actualizada com a main; #792/#793 actualizadas com as bases. Sem merge/deploy/SQL/RLS.
+- Bloqueios: designações municipais por certificar vs Diário da República; `escolas` sem província canónica (decisão/SQL do proprietário); workflow territorial 403; homologação autenticada por executar.

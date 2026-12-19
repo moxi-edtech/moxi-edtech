@@ -1,4 +1,6 @@
 import { ROTULO_NATUREZA, type NaturezaDocumento } from "./rodapeDocumento";
+import { provincialLabel } from "../documentos/institutionalHeader";
+import { findMunicipality } from "../documentos/territorialMunicipalities";
 
 /**
  * Cabeçalho comum dos documentos académicos.
@@ -34,8 +36,10 @@ export type CabecalhoDocumentoDados = {
   escola?: string | null;
   /** Logótipo/brasão canónico da escola; omitido se ausente. */
   logoUrl?: string | null;
-  /** Província canónica da escola; omitida se o registo não a tiver. */
+  /** Província canónica da escola; validada no catálogo Lei 8/25. */
   provincia?: string | null;
+  /** Município canónico; designação só com par válido e certificada. */
+  municipio?: string | null;
   tutela?: TutelaDocumento;
   /** Título do documento, ex.: "Mini-Pauta", "Boletim Trimestral". */
   documento: string;
@@ -96,13 +100,26 @@ export function linhasCabecalhoDocumento(
 ): CabecalhoDocumentoLinhas {
   const escola = escolaCanonica(dados.escola);
   const provincia = limpo(dados.provincia);
+  const municipio = limpo(dados.municipio);
+  // Tutela territorial só com geografia validada no catálogo Lei 8/25
+  // (resolver único): província conhecida entra com a preposição
+  // canónica; município só com par válido E designação certificada
+  // (fail-closed enquanto não certificada). Geografia desconhecida ou
+  // inválida omite a linha — nunca se inventa autoridade nem se
+  // concatena "Governo da Província de <texto livre>".
+  const rotuloProvincial = provincialLabel(provincia);
+  const designacaoMunicipal =
+    rotuloProvincial && provincia && municipio
+      ? findMunicipality(provincia, municipio)?.proposedDesignation ?? null
+      : null;
   const tutela =
     dados.tutela === "ministerio"
       ? ["República de Angola", "Ministério da Educação"]
       : dados.tutela === "provincial"
         ? [
             "República de Angola",
-            provincia ? `Governo da Província de ${provincia}` : null,
+            rotuloProvincial ? `Governo Provincial ${rotuloProvincial}` : null,
+            designacaoMunicipal,
             "Gabinete Provincial da Educação",
           ].filter((linha): linha is string => Boolean(linha))
         : [];
@@ -155,3 +172,20 @@ export const CABECALHO_GEOMETRIA = {
   /** Caixa do logótipo no cabeçalho completo (proporção preservada). */
   logo: 42,
 } as const;
+
+/**
+ * Local de emissão validado territorialmente: município só com par
+ * província/município válido no catálogo, senão província conhecida,
+ * senão null (omitir). Nunca a província/naturalidade do aluno nem
+ * uma capital por omissão.
+ */
+export function localEmissaoValidado(
+  provincia?: string | null,
+  municipio?: string | null,
+): string | null {
+  const prov = limpo(provincia);
+  const mun = limpo(municipio);
+  if (prov && mun && findMunicipality(prov, mun)) return mun;
+  if (prov && provincialLabel(prov)) return prov;
+  return null;
+}

@@ -26,6 +26,7 @@ interface AlunoPauta {
 interface MiniPautaProps {
   metadata: {
     provincia: string
+    municipio?: string
     escola: string
     anoLectivo: string
     turma: string
@@ -92,6 +93,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
         <CabecalhoDocumento
           tutela="provincial"
           provincia={metadata.provincia}
+          municipio={metadata.municipio}
           escola={metadata.escola}
           logoUrl={metadata.brasaoUrl}
           documento={metadata.conferencia ? "Mini-Pauta de Conferência" : "Mini-Pauta"}

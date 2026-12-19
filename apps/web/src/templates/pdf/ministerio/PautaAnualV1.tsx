@@ -120,6 +120,7 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
             fixo={false}
             tutela="provincial"
             provincia={metadata.provincia}
+          municipio={metadata.municipio}
             escola={metadata.escola}
             documento="Pauta Final de Classificação"
             natureza="oficial"

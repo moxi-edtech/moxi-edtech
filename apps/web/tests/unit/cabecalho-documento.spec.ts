@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import {
   CABECALHO_GEOMETRIA,
   linhasCabecalhoDocumento,
+  localEmissaoValidado,
 } from '../../src/lib/pdf/cabecalhoDocumento'
 
 /**
@@ -32,7 +33,7 @@ describe('contrato do cabeçalho comum', () => {
     })
     assert.deepEqual(linhas.tutela, [
       'República de Angola',
-      'Governo da Província de Benguela',
+      'Governo Provincial de Benguela',
       'Gabinete Provincial da Educação',
     ])
     assert.equal(linhas.escola, 'Colégio Zinga')
@@ -60,6 +61,36 @@ describe('contrato do cabeçalho comum', () => {
       ])
       assert.doesNotMatch(linhas.tutela.join(' '), /Província de —/)
     }
+  })
+
+  it('tutela territorial só com geografia validada (Lei 8/25)', () => {
+    const base = { tutela: 'provincial' as const, escola: 'Colégio Zinga', documento: 'Mini-Pauta', natureza: 'oficial' as const }
+    // Província válida: preposição canónica, não concatenação livre.
+    assert.deepEqual(linhasCabecalhoDocumento({ ...base, provincia: 'Huíla' }).tutela, [
+      'República de Angola', 'Governo Provincial da Huíla', 'Gabinete Provincial da Educação',
+    ])
+    // Grafia do anexo sem hífen resolve para a mesma província.
+    assert.match(linhasCabecalhoDocumento({ ...base, provincia: 'Cuanza Norte' }).tutela.join(' '), /Governo Provincial do Cuanza-Norte/)
+    // Geografia inválida/desconhecida: linha omitida, autoridade não inventada.
+    for (const provincia of ['Atlântida', 'Huíla; DROP', 'Luanda, Angola']) {
+      const tutela = linhasCabecalhoDocumento({ ...base, provincia }).tutela
+      assert.doesNotMatch(tutela.join(' '), /Governo Provincial/)
+    }
+    // Município: par válido mas designação não certificada = fail-closed.
+    const comMunicipio = linhasCabecalhoDocumento({ ...base, provincia: 'Huíla', municipio: 'Lubango' }).tutela
+    assert.doesNotMatch(comMunicipio.join(' '), /Administração Municipal/)
+    // Município de outra província nunca entra.
+    const parErrado = linhasCabecalhoDocumento({ ...base, provincia: 'Benguela', municipio: 'Lubango' }).tutela
+    assert.doesNotMatch(parErrado.join(' '), /Lubango|Administração/)
+  })
+
+  it('local de emissão validado: nunca aluno nem capital por omissão', () => {
+    assert.equal(localEmissaoValidado('Huíla', 'Lubango'), 'Lubango')
+    assert.equal(localEmissaoValidado('Huíla', 'Município Inventado'), 'Huíla')
+    assert.equal(localEmissaoValidado('Benguela', 'Lubango'), 'Benguela')
+    assert.equal(localEmissaoValidado(null, 'Lubango'), null)
+    assert.equal(localEmissaoValidado('Atlântida', null), null)
+    assert.equal(localEmissaoValidado(null, null), null)
   })
 
   it('não inventa escola: fallback genérico e ausências são omitidos', () => {

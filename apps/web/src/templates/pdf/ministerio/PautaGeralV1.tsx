@@ -144,6 +144,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
             fixo={false}
             tutela="provincial"
             provincia={metadata.provincia}
+          municipio={metadata.municipio}
             escola={metadata.escola}
             documento={`Pauta de Classificação do ${metadata.trimestre}º Trimestre`}
             natureza="oficial"

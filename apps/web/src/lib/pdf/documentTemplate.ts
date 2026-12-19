@@ -159,6 +159,7 @@ export async function createInstitutionalPdf({
     logoUrl: school.logoUrl,
     tutela: cabecalho?.tutela ?? null,
     provincia: cabecalho?.provincia ?? null,
+    municipio: cabecalho?.municipio ?? null,
     documento: title,
     subtitulo: cabecalho?.subtitulo ?? subtitle ?? null,
     natureza: cabecalho?.natureza ?? rodape?.natureza ?? "oficial",

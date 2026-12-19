@@ -17,6 +17,7 @@ type NotaTrimestre = {
 export type MiniPautaPayload = {
   metadata: {
     provincia: string
+  municipio?: string
     escola: string
     anoLectivo: string
     turma: string
