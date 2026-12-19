@@ -33,6 +33,7 @@ type PautaTrimestralProps = {
     hash: string
     brasaoUrl?: string
     qrCodeDataUrl?: string
+    conferencia?: boolean
   }
   alunos: AlunoPauta[]
   trimestre: 1 | 2 | 3
@@ -59,9 +60,9 @@ const getNotas = (aluno: AlunoPauta, trimestre: 1 | 2 | 3) => {
 }
 
 export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, alunos, trimestre }) => (
-  <Document title={`Pauta Trimestral - ${metadata.turma} - ${metadata.disciplina}`}>
+  <Document title={`Mini-Pauta Trimestral - ${metadata.turma} - ${metadata.disciplina}`}>
     <Page size="A4" orientation="landscape" style={s.page}>
-      <Text style={s.watermark}>DOCUMENTO OFICIAL</Text>
+      <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
 
       <View style={s.headerWrapper}>
         {metadata.brasaoUrl ? (
@@ -71,7 +72,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         <Text style={s.subHeaderText}>Governo da Província de {metadata.provincia}</Text>
         <Text style={s.subHeaderText}>Gabinete Provincial da Educação</Text>
         <Text style={s.schoolName}>{metadata.escola}</Text>
-        <Text style={s.docTitle}>Pauta Trimestral — {trimestre}º Trimestre</Text>
+        <Text style={s.docTitle}>{metadata.conferencia ? "Mini-Pauta de Conferência · Não oficial" : "Mini-Pauta Trimestral"} — {trimestre}º Trimestre</Text>
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15, fontSize: 10 }}>
@@ -86,9 +87,6 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         <View style={{ width: '30%' }}>
           <Text>
             Turma: <Text style={s.bold}>{metadata.turma}</Text>
-          </Text>
-          <Text>
-            Período: <Text style={s.bold}>Regular / Diurno</Text>
           </Text>
         </View>
         <View style={{ width: '30%', alignItems: 'flex-end' }}>
@@ -112,7 +110,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
             <View key={aluno.id} style={[s.row, { backgroundColor: idx % 2 === 0 ? '#fff' : '#f9fafb' }]}>
               <Text style={[s.cell, { width: '6%' }]}>{aluno.numero}</Text>
               <Text style={[s.cell, s.cellLeft, { width: '34%' }]}>{aluno.nome}</Text>
-              <Text style={[s.cell, { width: '12%' }, ...getNotaStyle(notas.mac)]}>
+              <Text style={[s.cell, { width: '15%' }, ...getNotaStyle(notas.mac)]}>
                 {formatNota(notas.mac)}
               </Text>
               <Text style={[s.cell, { width: '15%' }, ...getNotaStyle(notas.npt)]}>
@@ -141,18 +139,16 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         </View>
 
         <View style={{ alignItems: 'center' }}>
-          {metadata.qrCodeDataUrl ? (
-            <Image src={metadata.qrCodeDataUrl} style={{ width: 40, height: 40, marginBottom: 2 }} />
-          ) : (
-            <View style={{ width: 40, height: 40, backgroundColor: '#000', marginBottom: 2 }} />
-          )}
-          <Text style={{ fontSize: 6 }}>Validar autenticidade</Text>
+          {!metadata.conferencia && metadata.qrCodeDataUrl ? (
+            <>
+              <Image src={metadata.qrCodeDataUrl} style={{ width: 40, height: 40, marginBottom: 2 }} />
+              <Text style={{ fontSize: 6 }}>Validar autenticidade</Text>
+            </>
+          ) : null}
         </View>
       </View>
 
-      <Text style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }}>
-        Processado pelo Sistema KLASSE em {metadata.emissao} • {metadata.hash} • Página 1 de 1
-      </Text>
+      <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao} • ${metadata.hash} • Página ${pageNumber} de ${totalPages}`} />
     </Page>
   </Document>
 )
