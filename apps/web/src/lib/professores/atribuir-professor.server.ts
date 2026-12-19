@@ -7,6 +7,7 @@ import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { formatTurmaNomeHumano } from "@/utils/formatters"
 import { jointRepairPlan } from "@/lib/professores/joint-assignment"
 import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao'
+import { isTeacherAssignmentBusy, retryContendedTeacherAssignment } from './teacher-assignment-concurrency'
 
 const JointItem = z.object({
   item_id: z.string().uuid(), slot_id: z.string().uuid(), peer_item_id: z.string().uuid(), peer_turma_id: z.string().uuid(),
@@ -38,9 +39,9 @@ const Body = z.object({
  * Single implementation of teacher assignment for one turma subject.
  * The canonical route (/api/escolas/:id/turmas/:turmaId/atribuir-professor)
  * and the legacy secretaria route both call this handler directly, in one
- * pass: one authentication, one authorization and at most one write attempt
- * per request, including on error. The legacy route never forwards to the
- * canonical one over HTTP.
+ * pass: one authentication, one authorization and at most one committed write
+ * per request. Only a certified pre-write lock miss permits a bounded retry.
+ * The legacy route never forwards to the canonical one over HTTP.
  */
 export async function handleAtribuirProfessor(
   req: Request,
@@ -260,16 +261,21 @@ export async function handleAtribuirProfessor(
         { status: 409, headers })
     }
 
-    const { data: rpcRows, error: rpcErr } = await (supabase as any).rpc(
-      body.confirmacao_ajuste_conjunto ? 'pedagogical_joint_coordinated_v1' : body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
-      body.confirmacao_ajuste_conjunto ? {...repairArgs,p_confirmation:body.confirmacao_ajuste_conjunto} : body.aula_conjunta ? {...jointArgs,p_confirm:body.aula_conjunta} : body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
-        p_escola_id: escolaId,
-        p_turma_id: turmaId,
-        p_curso_matriz_id: cursoMatrizId,
-        p_professor_id: professorId,
-        p_horarios: body.horarios ?? null,
-        p_planejamento: body.planejamento ?? null,
-      }
+    const canRetryManualAssignment = pedagogicalEligible && !existingProfessorId &&
+      !body.confirmacao_ajuste_conjunto && !body.aula_conjunta && !body.proposal_year_id
+    const { data: rpcRows, error: rpcErr } = await retryContendedTeacherAssignment(
+      () => (supabase as any).rpc(
+        body.confirmacao_ajuste_conjunto ? 'pedagogical_joint_coordinated_v1' : body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
+        body.confirmacao_ajuste_conjunto ? {...repairArgs,p_confirmation:body.confirmacao_ajuste_conjunto} : body.aula_conjunta ? {...jointArgs,p_confirm:body.aula_conjunta} : body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
+          p_escola_id: escolaId,
+          p_turma_id: turmaId,
+          p_curso_matriz_id: cursoMatrizId,
+          p_professor_id: professorId,
+          p_horarios: body.horarios ?? null,
+          p_planejamento: body.planejamento ?? null,
+        }
+      ),
+      { enabled: canRetryManualAssignment, signal: req.signal },
     )
 
     if (rpcErr) {
@@ -278,6 +284,11 @@ export async function handleAtribuirProfessor(
         emitObs('error',409,{error_code:'JOINT_REPAIR_NOT_APPLIED',rpc_code:rpcErr.code})
         return NextResponse.json({ok:false,code:'TIMETABLE_CONFLICT',
           error:'O ajuste já não pode ser aplicado. Actualize o quadro e tente novamente.',requestId},{status:rpcErr.code==='42501'?403:409,headers})
+      }
+      if (isTeacherAssignmentBusy(rpcErr)) {
+        emitObs('error', 409, { error_code: 'TEACHER_ASSIGNMENT_BUSY', rpc_code: rpcErr.code })
+        return NextResponse.json({ ok: false, code: 'TEACHER_ASSIGNMENT_BUSY',
+          error: 'Há outra alteração em curso no horário. Tente novamente em instantes.', requestId }, { status: 409, headers })
       }
       const status =
         (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :

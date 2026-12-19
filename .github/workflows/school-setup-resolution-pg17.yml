@@ -5,6 +5,8 @@ on:
       - 'supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql'
       - 'supabase/ops/tests/*school_setup_resolution_pg17*'
       - 'supabase/ops/candidates/pedagogical_assignment_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql'
+      - 'supabase/ops/tests/pedagogical_assignment_contention.py'
       - 'supabase/ops/tests/*pedagogical_assignment*'
       - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
       - 'supabase/ops/candidates/pedagogical_timetable_sync_authority.sql'
@@ -25,6 +27,8 @@ on:
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
@@ -160,6 +164,31 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Rebind retired slots without changing clocks (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -v expect_active_fix=false -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+
+      - name: Distinguish teacher assignment contention from stale state (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          # #785 writes a teacher link using the same synthetic key that #779
+          # needs empty. Run #785 in a clone and keep the original fixture clean.
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE setup_resolution_fixture RENAME TO setup_resolution_shared_seed'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_fixture TEMPLATE setup_resolution_shared_seed'
+          ORLANDO_LEGACY=1 python3 supabase/ops/tests/pedagogical_assignment_contention.py
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
+          python3 supabase/ops/tests/pedagogical_assignment_contention.py
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'DROP DATABASE setup_resolution_fixture'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE setup_resolution_shared_seed RENAME TO setup_resolution_fixture'
+          # Use the same restricted ACL and installed candidate in the #779 checks.
+          psql -X -v ON_ERROR_STOP=1 -c 'REVOKE EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) TO authenticated,service_role'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
 
       - name: Shared lesson join and separation (disposable PG17)
         run: |
