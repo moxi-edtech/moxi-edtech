@@ -1,6 +1,5 @@
-import React from "react";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import { QuadroHorarioPdf } from "@/templates/pdf/horarios/QuadroHorario";
+import { rgb } from "pdf-lib";
+import { createInstitutionalPdf } from "@/lib/pdf/documentTemplate";
 import { buildPublishedPdfGrid } from "./published-pdf-grid";
 import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
@@ -161,24 +160,63 @@ export async function renderHorarioTurmaPdfBuffer({
 
   const turmaRow = turma as TurmaRow;
   const turmaNome = turmaRow.turma_codigo || turmaRow.nome || "Turma";
-  const element = (
-    <QuadroHorarioPdf
-      escola={escolaRes.data?.nome ?? "Escola"}
-      provinciaCodigo={territorio.provinciaCodigo}
-      municipioCodigo={territorio.municipioCodigo}
-      curso={cursoRes.data?.nome ?? "Curso"}
-      classe={classeRes.data?.nome ?? "Classe"}
-      turma={turmaNome}
-      turno={turmaRow.turno ?? "Turno"}
-      sala={turmaRow.sala ?? null}
-      anoLetivo={turmaRow.ano_letivo ?? null}
-      {...grid}
-      generatedAt={new Date().toLocaleString("pt-PT")}
-    />
-  ) as React.ReactElement<DocumentProps>;
+  const contexto = [
+    { rotulo: "Curso", valor: cursoRes.data?.nome ?? null },
+    { rotulo: "Classe", valor: classeRes.data?.nome ?? null },
+    { rotulo: "Turma", valor: turmaNome },
+    { rotulo: "Turno", valor: turmaRow.turno },
+    { rotulo: "Sala", valor: turmaRow.sala },
+    { rotulo: "Ano lectivo", valor: turmaRow.ano_letivo ? String(turmaRow.ano_letivo) : null },
+  ];
+
+  // Geração no servidor com pdf-lib (mesmo mecanismo institucional do
+  // extracto/lista nominal): o React-PDF renderToBuffer falha no
+  // runtime do Worker (erro vazio em produção 2026-12-19T17:30Z,
+  // 503) embora o mesmo documento renderize em Node. Cabeçalho
+  // centrado e rodapé comum vêm do contrato partilhado.
+  const buffer = await createInstitutionalPdf({
+    title: "Horário da Turma",
+    orientation: "landscape",
+    school: { name: escolaRes.data?.nome ?? "" },
+    cabecalho: {
+      provinciaCodigo: territorio.provinciaCodigo,
+      municipioCodigo: territorio.municipioCodigo,
+      contexto,
+      tutela: "ministerio",
+      natureza: "oficial",
+    },
+    rodape: { documento: "Horário da Turma", natureza: "oficial" },
+    content: async ({ page, width, margin, contentStartY, font, boldFont }) => {
+      const verde = rgb(0.1216, 0.4196, 0.2314);
+      const linha = rgb(0.796, 0.835, 0.882);
+      const texto = rgb(0.0588, 0.0902, 0.1647);
+      const tempoW = 92;
+      const colW = (width - margin * 2 - tempoW) / grid.dias.length;
+      const rowH = Math.min(34, Math.max(22, (contentStartY - 70) / (grid.tempos.length + 1)));
+      let y = contentStartY;
+      const cell = (x: number, w: number, label: string, header: boolean) => {
+        page.drawRectangle({ x, y: y - rowH, width: w, height: rowH, borderColor: linha, borderWidth: 0.5, color: header ? verde : rgb(1, 1, 1) });
+        const fonte = header ? boldFont : font;
+        const size = header ? 9 : 10;
+        page.drawText(label, {
+          x: x + Math.max(4, (w - fonte.widthOfTextAtSize(label, size)) / 2),
+          y: y - rowH / 2 - size / 2 + 1,
+          size, font: fonte, color: header ? rgb(1, 1, 1) : texto,
+        });
+      };
+      cell(margin, tempoW, "Tempo", true);
+      grid.dias.forEach((dia, i) => cell(margin + tempoW + i * colW, colW, dia, true));
+      y -= rowH;
+      grid.tempos.forEach((tempo, r) => {
+        cell(margin, tempoW, tempo, false);
+        grid.dias.forEach((_, c) => cell(margin + tempoW + c * colW, colW, grid.grid[r]?.[c] ?? "", false));
+        y -= rowH;
+      });
+    },
+  });
 
   return {
-    buffer: await renderToBuffer(element),
+    buffer: Buffer.from(buffer),
     filename: `Horario_${sanitizeFilename(turmaNome)}${turmaRow.sala ? `_Sala-${sanitizeFilename(turmaRow.sala)}` : ""}.pdf`,
   };
 }
