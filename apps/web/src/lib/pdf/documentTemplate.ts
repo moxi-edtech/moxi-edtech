@@ -1,4 +1,15 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import {
+  RODAPE_GEOMETRIA,
+  linhasRodapeDocumento,
+  rotuloPagina,
+  type RodapeDocumentoDados,
+} from "./rodapeDocumento";
+import {
+  CABECALHO_GEOMETRIA,
+  linhasCabecalhoDocumento,
+  type CabecalhoDocumentoDados,
+} from "./cabecalhoDocumento";
 
 export type InstitutionalPdfOptions = {
   title: string;
@@ -15,6 +26,10 @@ export type InstitutionalPdfOptions = {
   };
   verificationToken?: string;
   footerText?: string;
+  /** Rodapé comum; por omissão deriva de escola + título (oficial). */
+  rodape?: Partial<Omit<RodapeDocumentoDados, "escola">>;
+  /** Cabeçalho comum; por omissão deriva de escola + título/subtítulo. */
+  cabecalho?: Partial<Omit<CabecalhoDocumentoDados, "escola" | "logoUrl" | "documento">>;
   content: (ctx: {
     page: ReturnType<PDFDocument["addPage"]>;
     pdfDoc: PDFDocument;
@@ -116,6 +131,8 @@ export async function createInstitutionalPdf({
   school,
   verificationToken,
   footerText: customFooterText,
+  rodape,
+  cabecalho,
   orientation = "portrait",
   content,
 }: InstitutionalPdfOptions) {
@@ -134,6 +151,21 @@ export async function createInstitutionalPdf({
       ? `${validationBaseUrl}/${verificationToken}`
       : undefined;
 
+  // Cabeçalho comum: mesmo contrato/identidade dos templates
+  // React-PDF (lib/pdf/cabecalhoDocumento). Escola genérica
+  // inventada ("Escola") é omitida, nunca impressa como identidade.
+  const cabecalhoLinhas = linhasCabecalhoDocumento({
+    escola: school.name,
+    logoUrl: school.logoUrl,
+    tutela: cabecalho?.tutela ?? null,
+    provincia: cabecalho?.provincia ?? null,
+    documento: title,
+    subtitulo: cabecalho?.subtitulo ?? subtitle ?? null,
+    natureza: cabecalho?.natureza ?? rodape?.natureza ?? "oficial",
+    contexto: cabecalho?.contexto ?? [],
+  });
+  const escolaCanonica = cabecalhoLinhas.escola;
+
   const drawHeader = async (p: any) => {
     const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
     
@@ -149,92 +181,173 @@ export async function createInstitutionalPdf({
         });
     }
 
-    const textStartX = embeddedLogo ? margin + 70 : margin;
+    const textStartX = embeddedLogo ? margin + 62 : margin;
     const textWidth = width - textStartX - margin;
+    let headerY = height - margin - 8;
 
-    p.drawText(school.name.toUpperCase(), {
-      x: textStartX,
-      y: height - margin - 12,
-      size: 14,
-      font: boldFont,
-      color: KLASSE_GREEN,
+    for (const linha of cabecalhoLinhas.tutela) {
+      p.drawText(linha.toUpperCase(), {
+        x: textStartX, y: headerY, size: 7.5, font, color: SLATE_500,
+      });
+      headerY -= 10;
+    }
+    if (escolaCanonica) {
+      const escolaLinhas = wrapText(escolaCanonica.toUpperCase(), textWidth - 150, boldFont, 13).slice(0, 2);
+      for (const linha of escolaLinhas) {
+        p.drawText(linha, {
+          x: textStartX, y: headerY - 4, size: 13, font: boldFont, color: SLATE_900,
+        });
+        headerY -= 16;
+      }
+    }
+    const natureza = cabecalhoLinhas.natureza.toUpperCase();
+    p.drawText(natureza, {
+      x: width - margin - boldFont.widthOfTextAtSize(natureza, 7),
+      y: height - margin - 8, size: 7, font: boldFont,
+      color: (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
+        ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035),
     });
 
     const details: string[] = [];
     if (school.nif) details.push(`NIF: ${school.nif}`);
     if (school.address) details.push(school.address);
     if (school.contacts) details.push(school.contacts);
-
     if (details.length > 0) {
       const detailLines = wrapText(details.join("  •  "), textWidth, font, 8).slice(0, 2);
-      let detailsY = height - margin - 28;
       for (const line of detailLines) {
         p.drawText(line, {
-          x: textStartX,
-          y: detailsY,
-          size: 8,
-          font,
-          color: SLATE_500,
+          x: textStartX, y: headerY - 2, size: 8, font, color: SLATE_500,
         });
-        detailsY -= 11;
+        headerY -= 11;
       }
     }
 
     p.drawLine({
       start: { x: margin, y: height - margin - 57 },
       end: { x: width - margin, y: height - margin - 57 },
-      thickness: 1,
-      color: rgb(0.9, 0.9, 0.9),
+      thickness: 1.5,
+      color: KLASSE_GREEN,
     });
   };
 
-  const drawFooter = (p: any) => {
-    const footerY = margin + 15;
-    p.drawLine({
-      start: { x: margin, y: footerY },
-      end: { x: width - margin, y: footerY },
-      thickness: 0.5,
-      color: rgb(0.9, 0.9, 0.9),
+  // Cabeçalho compacto de continuação (páginas 2+): mesma
+  // identificação do contrato, sem página órfã.
+  const drawCompactHeader = (p: any) => {
+    const left = CABECALHO_GEOMETRIA.lateral;
+    const right = width - CABECALHO_GEOMETRIA.lateral;
+    const topY = height - CABECALHO_GEOMETRIA.top;
+    const natureza = cabecalhoLinhas.natureza.toUpperCase();
+    let continuacao = `${[escolaCanonica, title].filter(Boolean).join(" • ")} (continuação)`;
+    const maxContinuacao = right - left - boldFont.widthOfTextAtSize(natureza, 7) - 12;
+    while (continuacao.length > 1 && boldFont.widthOfTextAtSize(continuacao, 7.5) > maxContinuacao) {
+      continuacao = continuacao.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(continuacao, {
+      x: left, y: topY - 8, size: 7.5, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
+    p.drawText(natureza, {
+      x: right - boldFont.widthOfTextAtSize(natureza, 7),
+      y: topY - 8, size: 7, font: boldFont,
+      color: (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
+        ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035),
+    });
+    if (cabecalhoLinhas.contexto) {
+      let contexto = cabecalhoLinhas.contexto;
+      while (contexto.length > 1 && font.widthOfTextAtSize(contexto, 7.5) > right - left) {
+        contexto = contexto.slice(0, -2).trimEnd() + "…";
+      }
+      p.drawText(contexto, {
+        x: left, y: topY - 19, size: 7.5, font, color: SLATE_500,
+      });
+    }
+    p.drawLine({
+      start: { x: left, y: topY - 25 },
+      end: { x: right, y: topY - 25 },
+      thickness: 0.5,
+      color: rgb(0.796, 0.835, 0.882),
+    });
+  };
 
-    const footerText = verificationUrl
-      ? `Autenticidade verificável via QR Code ou em: ${verificationUrl}`
-      : customFooterText ?? "Documento oficial gerado pelo sistema de gestão académica.";
-
-    p.drawText(footerText, {
-      x: margin,
-      y: footerY - 12,
-      size: 7,
-      font,
-      color: SLATE_500,
+  // Rodapé comum: mesma posição/tipografia/assinatura dos templates
+  // React-PDF (contrato em ./rodapeDocumento). Texto personalizado
+  // antigo entra como detalhe, sem partir a identidade.
+  const linhas = linhasRodapeDocumento({
+    escola: escolaCanonica,
+    documento: rodape?.documento ?? title,
+    natureza: rodape?.natureza ?? "oficial",
+    emissao: rodape?.emissao ?? null,
+    referencia:
+      rodape?.referencia ??
+      (verificationUrl ? `Autenticidade verificável em ${verificationUrl}` : null),
+  });
+  const detalhe = customFooterText ?? linhas.detalhe;
+  const drawFooter = (p: any, pageNumber: number, totalPages: number) => {
+    const left = RODAPE_GEOMETRIA.lateral;
+    const right = width - RODAPE_GEOMETRIA.lateral;
+    const lineY = RODAPE_GEOMETRIA.bottom + 22;
+    p.drawLine({
+      start: { x: left, y: lineY },
+      end: { x: right, y: lineY },
+      thickness: 0.5,
+      color: rgb(0.796, 0.835, 0.882),
+    });
+    const size = RODAPE_GEOMETRIA.fontSize;
+    const pagina = rotuloPagina(pageNumber, totalPages);
+    let identificacao = linhas.identificacao;
+    const maxIdentificacao = right - left - boldFont.widthOfTextAtSize(pagina, size) - 12;
+    while (identificacao.length > 1 && boldFont.widthOfTextAtSize(identificacao, size) > maxIdentificacao) {
+      identificacao = identificacao.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(identificacao, {
+      x: left, y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+    });
+    p.drawText(pagina, {
+      x: right - boldFont.widthOfTextAtSize(pagina, size),
+      y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+    });
+    const assinaturaLargura = boldFont.widthOfTextAtSize(linhas.assinatura.toUpperCase(), size - 0.5);
+    let detalheFit = detalhe;
+    while (detalheFit.length > 1 && font.widthOfTextAtSize(detalheFit, size) > right - left - assinaturaLargura - 12) {
+      detalheFit = detalheFit.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(detalheFit, {
+      x: left, y: lineY - 20, size, font, color: SLATE_500,
+    });
+    const assinatura = linhas.assinatura.toUpperCase();
+    p.drawText(assinatura, {
+      x: right - boldFont.widthOfTextAtSize(assinatura, size - 0.5),
+      y: lineY - 20, size: size - 0.5, font: boldFont, color: KLASSE_GREEN,
     });
   };
 
   await drawHeader(page);
   
-  let cursorY = height - margin - 92;
+  let cursorY = height - margin - 80;
 
-  // Type Label (Small caps look)
-  if (subtitle) {
-    page.drawText(subtitle.toUpperCase(), {
-      x: margin,
-      y: cursorY + 14,
-      size: 8,
-      font: boldFont,
-      color: SLATE_500,
-    });
-  }
-
-  // Document Title in Slate 900
-  page.drawText(title, {
+  // Título do documento (contrato do cabeçalho comum)
+  page.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
     x: margin,
     y: cursorY,
-    size: 16,
+    size: 15,
     font: boldFont,
     color: SLATE_900,
   });
-
-  cursorY -= 20;
+  cursorY -= 16;
+  if (cabecalhoLinhas.subtitulo) {
+    page.drawText(cabecalhoLinhas.subtitulo, {
+      x: margin, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
+    });
+    cursorY -= 13;
+  }
+  if (cabecalhoLinhas.contexto) {
+    for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
+      page.drawText(linha, {
+        x: margin, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+      });
+      cursorY -= 12;
+    }
+  }
+  cursorY -= 4;
 
   const contentStartY = cursorY - 10;
 
@@ -250,11 +363,12 @@ export async function createInstitutionalPdf({
     verificationUrl,
   });
 
-  // Draw footer on all pages
+  // Cabeçalho compacto nas continuações + rodapé comum em todas
   const pages = pdfDoc.getPages();
-  for (const p of pages) {
-    drawFooter(p);
-  }
+  pages.forEach((p, index) => {
+    if (index > 0) drawCompactHeader(p);
+    drawFooter(p, index + 1, pages.length);
+  });
 
   return pdfDoc.save();
 }

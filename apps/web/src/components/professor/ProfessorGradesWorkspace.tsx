@@ -168,6 +168,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [gradeEscala, setGradeEscala] = useState<string | null>(null)
   const [gradeComponentes, setGradeComponentes] = useState<string[]>([])
   const [gradeAverageMode, setGradeAverageMode] = useState<GradeAverageMode>("legacy")
+  const [pautaMetadata, setPautaMetadata] = useState<{ escola: string; logo: string; anoLectivo: string; professor: string; diretor: string }>({ escola: "", logo: "", anoLectivo: "", professor: "", diretor: "" })
   const [gradePesos, setGradePesos] = useState<Record<string, number>>({})
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ">("CURRENT")
   const [loading, setLoading] = useState(false)
@@ -382,6 +383,14 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         )
         setGradePesos(parseGradeWeightsHeader(weightsHeader))
         setGradeAverageMode(parseGradeAverageMode(res.headers.get("x-klasse-grade-average-mode")))
+        const meta = (name: string) => { try { return decodeURIComponent(res.headers.get(name) ?? "") } catch { return "" } }
+        setPautaMetadata({
+          escola: meta("x-klasse-escola-nome"),
+          logo: meta("x-klasse-escola-logo"),
+          anoLectivo: meta("x-klasse-ano-lectivo"),
+          professor: meta("x-klasse-professor-nome"),
+          diretor: meta("x-klasse-diretor-pedagogico-nome"),
+        })
 
         if (res.ok && Array.isArray(json)) {
           const detailedRows = json as PautaDetalhadaRow[]
@@ -856,7 +865,6 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const turmaNome = turma ? formatTurmaDisplayName(turma) : turmaId
     const disciplinaNomeResolved =
       disciplinaNome || atribs.find((a) => a.disciplina.id === disciplinaId)?.disciplina.nome || disciplinaId
-    const hash = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}`
     const emissao = new Date().toLocaleString("pt-PT")
 
     const alunos: MiniPautaPayload["alunos"] = pauta.map((row, index) => {
@@ -891,18 +899,24 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 
     const payload: MiniPautaPayload = {
       metadata: {
-        provincia: "—",
-        escola: "Escola",
-        anoLectivo: "",
+        // Metadados reais do leitor canónico; província não consta do
+        // registo da escola e é omitida, nunca inventada. Conferência
+        // não tem hash/QR de autenticidade.
+        provincia: "",
+        escola: pautaMetadata.escola,
+        anoLectivo: pautaMetadata.anoLectivo,
         turma: turmaNome,
         disciplina: disciplinaNomeResolved,
-        professor: "",
-        diretor: "",
+        professor: pautaMetadata.professor,
+        diretor: pautaMetadata.diretor,
         emissao,
-        hash,
+        hash: "",
+        ...(pautaMetadata.logo ? { brasaoUrl: pautaMetadata.logo } : {}),
         trimestresAtivos: [trimestreSelecionado],
         mostrarTrimestresInativos: showInactiveTerms,
         conferencia: true,
+        componentesPorTrimestre: { [trimestreSelecionado]: gradeComponentes },
+        notaCorte: gradeCorte,
       },
       alunos,
     }

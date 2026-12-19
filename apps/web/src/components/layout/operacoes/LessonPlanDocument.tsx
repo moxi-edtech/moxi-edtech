@@ -33,10 +33,15 @@ function Paper({plan,printing=false}:{plan:LessonPlanDocumentData;printing?:bool
   const attachment=safeLink(plan.arquivo_url),logo=safeLogo(plan.escola_logo_url);
   return <article className={styles.paper} aria-label="Plano de aula — documento">
     <header className={styles.header}>
-      {logo&&<img className={styles.logo} src={logo} alt="Logótipo da escola" referrerPolicy="no-referrer"/>}
-      <div className={styles.school}>{plan.escola_nome??"Identificação da escola indisponível"}</div>
-      <h2>PLANO DE AULA</h2>
-      <p className={styles.state}>{lessonPlanStatus[plan.status]??plan.status} · {plan.status==="aprovado"?"Versão aprovada":"Versão para consulta"}</p>
+      <div className={styles.identity}>
+        {logo&&<img className={styles.logo} src={logo} alt="Logótipo da escola" referrerPolicy="no-referrer"/>}
+        <div className={styles.identityText}>
+          {plan.escola_nome?.trim()&&plan.escola_nome.trim()!=="—"&&<div className={styles.school}>{plan.escola_nome}</div>}
+          <h2>PLANO DE AULA</h2>
+          <p className={styles.state}>{lessonPlanStatus[plan.status]??plan.status} · {plan.status==="aprovado"?"Versão aprovada":"Versão para consulta"}</p>
+        </div>
+        <p className={styles.natureza}>{plan.status==="aprovado"?"Documento oficial":"Documento de acompanhamento · Não oficial"}</p>
+      </div>
     </header>
     <dl className={styles.metadata}>
       {([["Professor",plan.professor_nome],["Turma",plan.turma_nome],["Disciplina",plan.disciplina_nome],["Turno",formatTurnoDisplay(plan.turno)||null],["Data da aula",formatLessonPlanDate(plan.data)],["Última alteração",formatLessonPlanDate(plan.updated_at)]] as const).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??"Indisponível"}</dd></div>)}
@@ -51,7 +56,7 @@ function Paper({plan,printing=false}:{plan:LessonPlanDocumentData;printing?:bool
       {plan.returned_reason&&<p className={styles.reason}>Motivo da devolução: {plan.returned_reason}</p>}
       <p>Plano {plan.id} · Versão {plan.updated_at}</p>
       {plan.status!=="aprovado"&&<p>Documento de trabalho — não constitui aprovação pedagógica.</p>}
-      <p className={styles.attribution}>Documento gerado pelo <strong>KLASSE</strong> · klasse.ao</p>
+      <p className={styles.attribution}>KLASSE · Plataforma de Gestão Escolar · www.klasse.ao</p>
     </footer>
   </article>;
 }

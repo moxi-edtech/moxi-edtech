@@ -303,7 +303,7 @@ export async function renderListaNominalPdfBuffer({
     }));
     const excluidos = (seleccao.totalOrigem - alunos.length) + " (" + resumoExclusoes(seleccao.excluidos) + ")";
     return Buffer.from(await renderNominalA4({
-      escola: escola?.nome ?? "Escola",
+      escola: escola?.nome ?? "",
       turma: isClasseScope ? "Todas as turmas da classe " + classeNome : turma.nome ?? "Turma",
       anoLetivo: yearLabel,
       modo: LISTA_NOMINAL_MODES[mode],
@@ -324,10 +324,10 @@ export async function renderListaNominalPdfBuffer({
         : isAttendance
           ? "Folha de Presença / Pauta de Chamada"
           : "Lista Nominal de Alunos",
-    subtitle: "Documento Académico Oficial",
+    cabecalho: { natureza: "oficial" },
     orientation: isAttendance || month ? "landscape" : "portrait",
     school: {
-      name: escola?.nome ?? "Escola",
+      name: escola?.nome ?? "",
       nif: escola?.nif,
       address: escola?.endereco,
       contacts: "",
@@ -336,6 +336,11 @@ export async function renderListaNominalPdfBuffer({
       validationBaseUrl: validationBase,
     },
     verificationToken,
+    rodape: {
+      natureza: "oficial",
+      emissao: new Date().toLocaleString("pt-PT"),
+      extra: `Utilizador: ${emissor}`,
+    },
     content: async ({
       page,
       pdfDoc,

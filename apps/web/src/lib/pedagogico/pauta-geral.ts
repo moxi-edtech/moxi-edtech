@@ -436,8 +436,10 @@ async function buildPautaGeralBase({
 
   return {
     metadata: {
-      provincia: "—",
-      escola: escola?.nome ?? "Escola",
+      // Sem campo canónico de província em `escolas`: omitida no
+      // cabeçalho comum, nunca impressa como "Província de —".
+      provincia: "",
+      escola: escola?.nome ?? "",
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,

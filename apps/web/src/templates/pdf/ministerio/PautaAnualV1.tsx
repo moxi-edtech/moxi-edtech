@@ -1,6 +1,8 @@
 import React from "react"
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer"
 import type { PautaAnualPayload } from "@/lib/pedagogico/pauta-anual-types"
+import { RodapeDocumento } from "../RodapeDocumento"
+import { CabecalhoDocumento } from "../CabecalhoDocumento"
 
 type Props = PautaAnualPayload
 
@@ -9,26 +11,9 @@ const ROWS_PER_PAGE = 18
 const s = StyleSheet.create({
   page: {
     padding: 18,
+    paddingBottom: 46,
     fontSize: 7,
     fontFamily: "Helvetica",
-  },
-  header: {
-    marginBottom: 8,
-  },
-  headerTitle: {
-    fontSize: 10,
-    fontWeight: "bold",
-    textAlign: "center",
-  },
-  headerSub: {
-    fontSize: 8,
-    textAlign: "center",
-  },
-  meta: {
-    marginTop: 6,
-    marginBottom: 8,
-    fontSize: 7,
-    textAlign: "center",
   },
   table: {
     width: "100%",
@@ -124,23 +109,28 @@ const toPercent = (value: number) => `${value.toFixed(2)}%`
 export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = false }: Props) {
   const fixedWidth = 6 + 28 + 5 + 4 + 10
   const disciplinaWidth = disciplinas.length > 0 ? (100 - fixedWidth) / disciplinas.length : 0
-  const pages = chunkRows(alunos, ROWS_PER_PAGE)
+  const pages = alunos.length ? chunkRows(alunos, ROWS_PER_PAGE) : [[]]
 
   return (
     <Document>
       {pages.map((pageRows, pageIndex) => (
         <Page key={`page-${pageIndex}`} size="A3" orientation="landscape" style={s.page}>
-          <View style={s.header}>
-            <Text style={s.headerTitle}>República de Angola</Text>
-            <Text style={s.headerSub}>Governo Provincial de {metadata.provincia}</Text>
-            <Text style={s.headerSub}>Gabinete Provincial da Educação</Text>
-            <Text style={s.headerSub}>{metadata.escola}</Text>
-          </View>
-
-          <Text style={s.meta}>
-            Pauta Final de Classificação • Classe: {metadata.classe} • Turma: {metadata.turma} • Curso: {metadata.curso} •
-            Ano Lectivo: {metadata.anoLectivo} • Turno: {metadata.turno}
-          </Text>
+          <CabecalhoDocumento
+            variante={pageIndex === 0 ? "completo" : "compacto"}
+            fixo={false}
+            tutela="provincial"
+            provincia={metadata.provincia}
+            escola={metadata.escola}
+            documento="Pauta Final de Classificação"
+            natureza="oficial"
+            contexto={[
+              { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+              { rotulo: "Curso", valor: metadata.curso },
+              { rotulo: "Classe", valor: metadata.classe },
+              { rotulo: "Turma", valor: metadata.turma },
+              { rotulo: "Turno", valor: metadata.turno },
+            ]}
+          />
 
           <View style={s.table}>
             <View style={[s.row, s.disciplinaHeader]} wrap={false}>
@@ -228,6 +218,7 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
             ))}
           </View>
 
+          {pageRows.length === 0 && <Text>Não existem alunos neste documento.</Text>}
           <View style={s.footer}>
             {alunos.some(aluno=>Object.values(aluno.disciplinas).some(nota=>nota.mt1==="NF")) && <Text>NF — Não frequenta</Text>}
             <Text>Local e Data: {metadata.local}, aos ____ de ____________ de 20__</Text>
@@ -237,6 +228,12 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
               <Text style={s.assinaturaBox}>O(A) Director(a) Geral</Text>
             </View>
           </View>
+          <RodapeDocumento
+            escola={metadata.escola}
+            documento="Pauta Final de Classificação"
+            natureza="oficial"
+            emissao={metadata.emissao || null}
+          />
         </Page>
       ))}
     </Document>

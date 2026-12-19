@@ -36,11 +36,11 @@ assert pages(empty) >= 1
 for file in all_files:
     text = output("pdftotext", "-layout", str(file), "-")
     assert "LISTA NOMINAL DE ALUNOS" in text, file.name
-    assert "Ano letivo: 2025/2026" in text, file.name
+    assert "Ano lectivo: 2025/2026" in text, file.name
     assert "Modo:" in text, file.name
     assert "Página 1 de" in text, file.name
     assert "Assinatura da Direcção" in text, file.name
-    assert "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao" in text, file.name
+    assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in text, file.name
     expected_school = "IDENTIDADE ESCOLAR FICTICIA" if file in logo_files else "INSTITUTO FICTÍCIO DE TESTES"
     assert expected_school in re.sub(r"\\s+", " ", text), file.name
     if file == empty:
@@ -61,7 +61,7 @@ for file in all_files:
     for page_no in range(1, pages(file) + 1):
         single_page = output("pdftotext", "-f", str(page_no), "-l", str(page_no), str(file), "-")
         assert expected_school in re.sub(r"\\s+", " ", single_page), (file.name, page_no, "header")
-        assert "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao" in single_page, (file.name, page_no, "brand")
+        assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in single_page, (file.name, page_no, "brand")
         assert "Página " + str(page_no) + " de " in single_page, (file.name, page_no, "footer")
     if file == sensitive:
         assert "INFORMAÇÃO SENSÍVEL" in text and "BI-TESTE" in text
@@ -136,14 +136,14 @@ for file in (geral, geral_vazio):
         "Classe",
         "Bolsa",
         "Assinatura da Direcção",
-        "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao",
+        "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO",
         "Página 1 de",
     ]:
         assert fragment in text, (file.name, fragment)
     for page_no in range(1, pages(file) + 1):
         page_text = output("pdftotext", "-f", str(page_no), "-l", str(page_no), str(file), "-")
         assert "IDENTIDADE ESCOLAR FICTICIA" in page_text, (file.name, "header", page_no)
-        assert "Gerado pelo KLASSE" in page_text, (file.name, "footer", page_no)
+        assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in page_text, (file.name, "footer", page_no)
         assert "Página " + str(page_no) + " de " in page_text, (file.name, "pagination", page_no)
 
     # Verificar as margens reais de cada palavra no PDF gerado.
