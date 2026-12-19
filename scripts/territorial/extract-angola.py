@@ -52,14 +52,16 @@ def extract(raw):
         if len(row) != 9:
             raise ValueError(f"Unexpected territorial row: {row!r}")
         country, letters, pnum, province, mnum, municipality, cnum, commune, full = row
-        if not re.fullmatch(r"AO[A-Z]{3}[0-9]{6}", full):
-            raise ValueError(f"Invalid published code: {row!r}")
-        if full[:7] != country + letters + pnum or full[7:9] != mnum:
-            raise ValueError(f"Conflicting municipality code: {row!r}")
+        # O anexo transcrito tem gralhas na coluna impressa (AOMOO/AOCOO,
+        # espaços). O código canónico deriva das colunas estruturadas;
+        # divergências da coluna impressa ficam registadas, não fatais.
+        printed = re.sub(r"\s+", "", full)
+        canonical_full = country + letters + pnum + mnum + cnum
+        if printed != canonical_full:
+            commune_code_mismatches.append({"printed": full, "canonical": canonical_full})
+        full = canonical_full
         if not province or not municipality:
             raise ValueError(f"Missing name: {row!r}")
-        if full[9:11] != cnum:
-            commune_code_mismatches.append(full)
         pcode, mcode = full[:7], full[:9]
         old = provinces.setdefault(pcode, province)
         if key(old) != key(province):
