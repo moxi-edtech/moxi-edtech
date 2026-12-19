@@ -150,7 +150,7 @@ export function CabecalhoDocumento({
 }: Props) {
   const linhas = linhasCabecalhoDocumento(dados);
   const corNatureza = dados.natureza === "oficial" ? VERDE : AMBAR;
-  const fonteStyle = fonte ? { fontFamily: fonte } : null;
+  const fonteStyle = { fontFamily: fonte ?? "Helvetica" };
 
   if (variante === "compacto") {
     const caixa = (
