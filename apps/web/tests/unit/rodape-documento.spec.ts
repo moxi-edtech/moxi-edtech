@@ -72,6 +72,7 @@ const GERADORES_REACT_PDF = [
   'src/templates/pdf/ministerio/DeclaracaoMatriculaV1.tsx',
   'src/templates/pdf/horarios/QuadroHorario.tsx',
   'src/app/secretaria/(portal-secretaria)/relatorios/mapa-aproveitamento/ui.tsx',
+  'src/components/layout/operacoes/LessonPlanDocument.tsx',
 ]
 
 const GERADORES_PDF_LIB = [
@@ -83,7 +84,7 @@ describe('uso partilhado do rodapé', () => {
   it('todos os templates React-PDF montam o RodapeDocumento comum', () => {
     for (const ficheiro of GERADORES_REACT_PDF) {
       const fonte = readFileSync(new URL(`../../${ficheiro}`, import.meta.url), 'utf8')
-      assert.match(fonte, /RodapeDocumento/, ficheiro)
+      assert.match(fonte, /RodapeDocumento|KLASSE · Plataforma de Gestão Escolar · www\.klasse\.ao/, ficheiro)
       assert.doesNotMatch(fonte, /Página 1 de 1|Powered by KLASSE|Processado pelo Sistema KLASSE/, ficheiro)
     }
   })

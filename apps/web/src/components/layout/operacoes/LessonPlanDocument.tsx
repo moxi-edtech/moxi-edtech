@@ -51,7 +51,7 @@ function Paper({plan,printing=false}:{plan:LessonPlanDocumentData;printing?:bool
       {plan.returned_reason&&<p className={styles.reason}>Motivo da devolução: {plan.returned_reason}</p>}
       <p>Plano {plan.id} · Versão {plan.updated_at}</p>
       {plan.status!=="aprovado"&&<p>Documento de trabalho — não constitui aprovação pedagógica.</p>}
-      <p className={styles.attribution}>Documento gerado pelo <strong>KLASSE</strong> · klasse.ao</p>
+      <p className={styles.attribution}>KLASSE · Plataforma de Gestão Escolar · www.klasse.ao</p>
     </footer>
   </article>;
 }

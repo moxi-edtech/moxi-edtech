@@ -229,7 +229,12 @@ export async function createInstitutionalPdf({
       x: right - boldFont.widthOfTextAtSize(pagina, size),
       y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
-    p.drawText(detalhe, {
+    const assinaturaLargura = boldFont.widthOfTextAtSize(linhas.assinatura.toUpperCase(), size - 0.5);
+    let detalheFit = detalhe;
+    while (detalheFit.length > 1 && font.widthOfTextAtSize(detalheFit, size) > right - left - assinaturaLargura - 12) {
+      detalheFit = detalheFit.slice(0, -2).trimEnd() + "…";
+    }
+    p.drawText(detalheFit, {
       x: left, y: lineY - 20, size, font, color: SLATE_500,
     });
     const assinatura = linhas.assinatura.toUpperCase();
