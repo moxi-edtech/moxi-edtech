@@ -735,7 +735,7 @@ try{
   assert.equal(await emblem.getAttribute("src"),nationalInsignia,"quarterly proof must use the national insignia, not the school logo");
   assert.equal(await emblem.evaluate(async img=>{await img.decode();const box=img.getBoundingClientRect();return img.naturalWidth===40&&img.naturalHeight===40&&box.width>0&&box.height>0;}),true,"institutional raster decodes and renders inside preview");
   assert.equal(await preview.getByRole("img",{name:"Logótipo da escola",exact:true}).count(),0);
-  assert.deepEqual(await preview.locator(".institution-line").allTextContents(),["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"]);
+  assert.deepEqual(await preview.locator(".institution-line").allTextContents(),["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","DIRECÇÃO DA EDUCAÇÃO"]);
   assert.equal(await preview.locator(".question-figure").count(),1);
   assert.equal(await preview.locator(".paper").getAttribute("data-layout"),"espacosa");
   assert.equal(await preview.locator(".linha").count(),7);
