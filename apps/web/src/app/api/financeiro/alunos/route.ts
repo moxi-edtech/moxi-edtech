@@ -2,7 +2,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
-import { applyKf2ListInvariants } from '@/lib/kf2';
 import { resolveAcademicYearContext } from '@/lib/academic-year/context';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +20,7 @@ const HISTORICAL_MATRICULA_STATUSES = new Set([
   'transferido',
 ]);
 const MENSALIDADES_BATCH_SIZE = 50;
+const PAGE_SIZE = 1000;
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   if (size <= 0) return [items];
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
     const academicYear = Number(academicContext.anoLetivoLabel.slice(0, 4));
     const turmaId = searchParams.get('turmaId');
 
-    let query = supabase
+    const buildAlunosQuery = () => supabase
       .from('alunos')
       .select(`
         id,
@@ -87,19 +87,18 @@ export async function GET(request: Request) {
         referencedTable: 'matriculas',
       });
 
-    query = applyKf2ListInvariants(query, {
-      defaultLimit: 1000,
-      maxLimit: 1000,
-      order: [{ column: 'nome', ascending: true }],
-      tieBreakerColumn: 'id',
-    });
-
-    const { data: alunos, error } = await query;
-
-    if (error) {
-      console.error('Erro ao buscar alunos para financeiro:', error);
-      throw error;
+    const alunos = [];
+    let alunoCursor: string | undefined;
+    for (;;) {
+      let page = buildAlunosQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
+      if (alunoCursor) page = page.gt('id', alunoCursor);
+      const { data, error } = await page;
+      if (error) throw error;
+      if (!data?.length) break;
+      alunos.push(...data);
+      alunoCursor = data[data.length - 1].id;
     }
+    alunos.sort((a, b) => (a.nome ?? '').localeCompare(b.nome ?? '', 'pt') || b.id.localeCompare(a.id));
 
     const alunosComTurma = (alunos ?? [])
       .map((aluno: any) => {
@@ -139,64 +138,61 @@ export async function GET(request: Request) {
       today.setHours(0, 0, 0, 0);
 
       for (const matriculaIdsBatch of chunk(matriculaIds, MENSALIDADES_BATCH_SIZE)) {
-        let mensalidadesQuery = supabase
+        const buildMensalidadesQuery = () => supabase
           .from('mensalidades')
           .select('id, aluno_id, valor, status, data_vencimento')
           .eq('escola_id', escolaId)
           .in('matricula_id', matriculaIdsBatch)
           .eq('ano_letivo', String(academicYear));
 
-        mensalidadesQuery = applyKf2ListInvariants(mensalidadesQuery, {
-          defaultLimit: 1000,
-          maxLimit: 1000,
-          order: [{ column: 'data_vencimento', ascending: false }],
-          tieBreakerColumn: 'id',
-        });
+        let mensalidadeCursor: string | undefined;
+        for (;;) {
+          let page = buildMensalidadesQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
+          if (mensalidadeCursor) page = page.gt('id', mensalidadeCursor);
+          const { data: mensalidades, error: mensalidadesError } = await page;
+          if (mensalidadesError) throw mensalidadesError;
+          if (!mensalidades?.length) break;
 
-        const { data: mensalidades, error: mensalidadesError } = await mensalidadesQuery;
-        if (mensalidadesError) {
-          console.error('Erro ao resumir mensalidades por aluno:', mensalidadesError);
-          throw mensalidadesError;
-        }
+          for (const mensalidade of mensalidades) {
+            const key = String((mensalidade as any).aluno_id ?? '');
+            if (!key) continue;
 
-        for (const mensalidade of mensalidades ?? []) {
-          const key = String((mensalidade as any).aluno_id ?? '');
-          if (!key) continue;
+            const current = resumoFinanceiro.get(key) ?? {
+              totalEmDivida: 0,
+              diasAtraso: 0,
+              qtdMensalidadesAtrasadas: 0,
+              possuiMensalidades: false,
+              possuiMensalidadePaga: false,
+              possuiMensalidadeAberta: false,
+            };
 
-          const current = resumoFinanceiro.get(key) ?? {
-            totalEmDivida: 0,
-            diasAtraso: 0,
-            qtdMensalidadesAtrasadas: 0,
-            possuiMensalidades: false,
-            possuiMensalidadePaga: false,
-            possuiMensalidadeAberta: false,
-          };
+            current.possuiMensalidades = true;
 
-          current.possuiMensalidades = true;
+            const status = normalizeStatus((mensalidade as any).status);
+            const dataVencimento = (mensalidade as any).data_vencimento ? new Date((mensalidade as any).data_vencimento) : null;
+            if (dataVencimento) dataVencimento.setHours(0, 0, 0, 0);
 
-          const status = normalizeStatus((mensalidade as any).status);
-          const dataVencimento = (mensalidade as any).data_vencimento ? new Date((mensalidade as any).data_vencimento) : null;
-          if (dataVencimento) dataVencimento.setHours(0, 0, 0, 0);
+            if (status === 'paga') {
+              current.possuiMensalidadePaga = true;
+            }
 
-          if (status === 'paga') {
-            current.possuiMensalidadePaga = true;
+            const aberta = status !== 'paga' && status !== 'cancelada';
+            if (aberta) {
+              current.possuiMensalidadeAberta = true;
+            }
+
+            const vencida = aberta && !!dataVencimento && dataVencimento.getTime() < today.getTime();
+            if (vencida) {
+              const valor = Number((mensalidade as any).valor ?? 0);
+              const diasAtraso = Math.max(0, Math.floor((today.getTime() - dataVencimento.getTime()) / (1000 * 3600 * 24)));
+              current.totalEmDivida += valor;
+              current.qtdMensalidadesAtrasadas += 1;
+              current.diasAtraso = Math.max(current.diasAtraso, diasAtraso);
+            }
+
+            resumoFinanceiro.set(key, current);
           }
-
-          const aberta = status !== 'paga' && status !== 'cancelada';
-          if (aberta) {
-            current.possuiMensalidadeAberta = true;
-          }
-
-          const vencida = aberta && !!dataVencimento && dataVencimento.getTime() < today.getTime();
-          if (vencida) {
-            const valor = Number((mensalidade as any).valor ?? 0);
-            const diasAtraso = Math.max(0, Math.floor((today.getTime() - dataVencimento.getTime()) / (1000 * 3600 * 24)));
-            current.totalEmDivida += valor;
-            current.qtdMensalidadesAtrasadas += 1;
-            current.diasAtraso = Math.max(current.diasAtraso, diasAtraso);
-          }
-
-          resumoFinanceiro.set(key, current);
+          mensalidadeCursor = mensalidades[mensalidades.length - 1].id;
         }
       }
     }
