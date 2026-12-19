@@ -20,7 +20,7 @@ test("atribuição: uma só implementação, passagem única, sem auto-proxy", (
   assert.match(canonical, /handleAtribuirProfessor\(req, \{ params: Promise\.resolve\(\{ id: turmaId \}\), escolaId \}\)/);
   assert.match(legacy, /handleAtribuirProfessor\(req, \{ params: ctx\.params, legacy: true \}\)/);
   // No HTTP self-forwarding anywhere in this flow: on error there is never a
-  // second authentication, authorization or write attempt.
+  // second authentication or authorization. Only an explicit pre-write lock miss may retry.
   for (const source of [handler, canonical, legacy, wizard]) {
     assert.doesNotMatch(source, /tryCanonicalFetch|proxyCanonical/);
   }
@@ -34,6 +34,8 @@ test("atribuição: uma só implementação, passagem única, sem auto-proxy", (
   assert.match(preview, /if \(body\.apenas_verificar_conflito\) \{[\s\S]*?return NextResponse\.json/);
   const writes = handler.slice(handler.indexOf("const { data: rpcRows"));
   assert.equal(writes.match(/\.rpc\(/g)?.length, 1);
+  assert.match(writes, /retryContendedTeacherAssignment\(/);
+  assert.match(handler, /const canRetryManualAssignment = pedagogicalEligible && !existingProfessorId &&\s*!body\.confirmacao_ajuste_conjunto && !body\.aula_conjunta && !body\.proposal_year_id/);
   assert.match(writes, /p_confirmation:body\.confirmacao_ajuste_conjunto/);
   assert.match(writes, /body\.aula_conjunta \? 'pedagogical_joint_first_assignment_v1' : body\.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
   assert.match(writes, /body\.aula_conjunta \? \{\.\.\.jointArgs,p_confirm:body\.aula_conjunta\}/);
