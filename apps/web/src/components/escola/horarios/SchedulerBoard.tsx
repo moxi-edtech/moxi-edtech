@@ -39,6 +39,11 @@ export type SchedulerAula = {
   janelaHorario?: string | null;
 };
 
+export type JointCellMode = "join" | "separate";
+type JointCellAction = string | readonly { label: string; mode: JointCellMode }[];
+const jointCellOptions = (action: JointCellAction | undefined) =>
+  typeof action === "string" ? [{ label: action, mode: undefined }] : action ?? [];
+
 type SchedulerBoardProps = {
   diasSemana?: string[];
   tempos?: SchedulerSlot[];
@@ -64,8 +69,8 @@ type SchedulerBoardProps = {
   }>;
   conflictSlots?: Record<string, boolean>;
   conflictReasons?: Record<string, string[]>;
-  jointActions?: Record<string,string>;
-  onJointAction?: (slotKey:string)=>void;
+  jointActions?: Record<string,JointCellAction>;
+  onJointAction?: (slotKey:string,mode?:JointCellMode)=>void;
   salas?: Array<{ id: string; nome: string }>;
   professores?: Array<{ id: string; nome: string }>;
   onAssignProfessor?: (aula: SchedulerAula, professorUserId: string) => Promise<boolean | void> | boolean | void;
@@ -587,8 +592,8 @@ export function SchedulerBoard({
                 {aula&&(aula.professorId||onRequestProfessor||onAssignProfessor)&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">{aula.professorId&&<span className="min-w-0 break-words">{aula.professor}</span>}{(!aula.professorId||canReplaceProfessor)&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">{aula.professorId?"Trocar professor":"Atribuir professor"}</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
                 {slotLookup?.[key]&&(movingSlot?movingSlot.key!==key&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>finishMove(key)}>{aula?"Trocar aqui":"Mover aqui"}</Button>:aula&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>startMove(key)}>Mover aula</Button>)}
                 {teacherPicker?.slotKey===key&&teacherPicker.content}
-                {jointActions?.[key]&&!conflictReasons?.[key]?.length&&onJointAction&&<Button type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>}
-                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>{jointActions?.[key]&&onJointAction?<Button type="button" variant="outline" disabled={busy||assignmentOpen} onClick={()=>onJointAction(key)}>{jointActions[key]}</Button>:<><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</>}</div>:null}
+                {!conflictReasons?.[key]?.length&&onJointAction&&jointCellOptions(jointActions?.[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>)}
+                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>{jointActions?.[key]&&onJointAction?jointCellOptions(jointActions[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" disabled={busy||assignmentOpen} data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>):<><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</>}</div>:null}
                 {aula&&lastPlaced?.slotKey===key&&timetableProgress(aula).excess?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">Acima da carga prevista ({timetableProgress(aula).label}).</p>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
               </DayDrop>;
             })}
@@ -890,8 +895,8 @@ const GridCell = React.memo(({
           />
         </DraggableGridItem>
       ) : null}
-      {jointAction&&!conflictReason?.length&&onJointAction&&<button type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" onClick={()=>onJointAction(slotId)}>{jointAction}</button>}
-      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{jointAction&&onJointAction?<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" onClick={()=>onJointAction(slotId)}>{jointAction}</button>:<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
+      {!conflictReason?.length&&onJointAction&&jointCellOptions(jointAction).map(({label,mode})=><button key={label} type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" data-joint-slot={slotId} data-joint-mode={mode??"join"} onClick={()=>onJointAction(slotId,mode)}>{label}</button>)}
+      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{jointAction&&onJointAction?jointCellOptions(jointAction).map(({label,mode})=><button key={label} type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" data-joint-slot={slotId} data-joint-mode={mode??"join"} onClick={()=>onJointAction(slotId,mode)}>{label}</button>):<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
       {aula && lastPlaced?.slotKey === slotId && progress?.excess ? <div className="px-1"><p className="text-sm text-destructive break-words">Acima da carga prevista ({progress.label}).</p>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div> : null}
       {movingSlot?movingSlot.key!==slotId&&<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" onClick={()=>onFinishMove(slotId)}>{aula?"Trocar aqui":"Mover aqui"}</button>:aula&&<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm text-muted-foreground" onClick={()=>onStartMove(slotId)}>Mover aula</button>}
       {teacherPicker?.slotKey===slotId&&teacherPicker.content}
@@ -1110,4 +1115,3 @@ const AssignProfessorModal = ({aula,professores,onClose,onAssign}:{
 const AssignTurmaSalaModal = ({salas,onClose,onAssign}:{
   salas:ResourceOption[];onClose:()=>void;onAssign:(id:string)=>void|Promise<void>;
 }) => <ResourceAssignmentDialog title="Definir sala da turma" description="Sala padrão do quadro de horários." options={salas} placeholder="Seleccione uma sala" onClose={onClose} onAssign={onAssign}/>;
-

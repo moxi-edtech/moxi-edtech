@@ -26,6 +26,7 @@ type Assignment = {
   disciplina: string;
   professor: string;
   sala: string;
+  aula_conjunta?: boolean;
 };
 
 type TimetableData = {
@@ -277,7 +278,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
               return <TimetableLessonRow key={slot.id} start={slot.inicio} end={slot.fim}
                 title={slot.is_intervalo ? "Intervalo" : aula?.disciplina || "Sem aula agendada"}
                 interval={slot.is_intervalo} empty={!slot.is_intervalo && !aula}
-                detail={slot.is_intervalo ? undefined : [aula?.professor, aula?.sala].filter(Boolean).join(" · ")} />;
+                detail={slot.is_intervalo ? undefined : [aula?.professor, aula?.sala, aula?.aula_conjunta ? "Aula conjunta" : undefined].filter(Boolean).join(" · ")} />;
             })}
             {slotsPorDia.length === 0 && <p className="bg-card p-4 text-sm text-muted-foreground">Nenhuma aula agendada para este dia.</p>}
           </div>
