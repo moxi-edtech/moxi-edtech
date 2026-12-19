@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { resolveInstitutionalHeader } = require("../../src/lib/documentos/institutionalHeader.ts");
+const { quarterlyInstitutionLines } = require("../../src/lib/provas/branding.ts");
 const { findMunicipality, MUNICIPAL_CATALOG_COMPLETE, MUNICIPAL_DESIGNATIONS_CERTIFIED, MUNICIPALITY_COUNT } = require("../../src/lib/documentos/territorialMunicipalities.ts");
 
 test("provincial headings preserve canonical spelling and articles", () => {
@@ -30,4 +31,17 @@ test("municipal catalogue is complete but designations cannot authorize official
 test("institutional and ministerial modes do not invent local authority", () => {
  assert.deepEqual(resolveInstitutionalHeader({schoolName:"Escola",authority:"institutional"}),{ok:true,lines:["Escola"]});
  assert.deepEqual(resolveInstitutionalHeader({schoolName:"Escola",authority:"ministerial"}),{ok:true,lines:["República de Angola","Ministério da Educação","Escola"]});
+});
+
+test("quarterly lines use validated geography only, never invented authority", () => {
+ assert.deepEqual(quarterlyInstitutionLines({provincia:"Huíla",municipio:"Lubango"}),
+  ["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DA HUÍLA","DIRECÇÃO DA EDUCAÇÃO"]);
+ assert.deepEqual(quarterlyInstitutionLines({provincia:"Luanda",municipio:"Cazenga"}),
+  ["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"]);
+ assert.deepEqual(quarterlyInstitutionLines({provincia:"Benguela",municipio:"Cazenga"}),
+  ["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE BENGUELA","DIRECÇÃO DA EDUCAÇÃO"]);
+ assert.deepEqual(quarterlyInstitutionLines({provincia:"Nárnia",municipio:"Cazenga"}),
+  ["REPÚBLICA DE ANGOLA","DIRECÇÃO DA EDUCAÇÃO"]);
+ assert.deepEqual(quarterlyInstitutionLines(null),
+  ["REPÚBLICA DE ANGOLA","DIRECÇÃO DA EDUCAÇÃO"]);
 });

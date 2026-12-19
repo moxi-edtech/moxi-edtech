@@ -46,3 +46,8 @@ export function resolveInstitutionalHeader(input: InstitutionalHeaderInput): Ins
   lines.push(school);
   return { ok: true, lines };
 }
+
+/** Rótulo provincial com preposição certificada no vocabulário (ex.: "da Huíla"). */
+export function provincialLabel(province: string | null | undefined): string | null {
+  return provinceNames.get(normalize(province ?? "")) ?? null;
+}
