@@ -12,6 +12,10 @@ const provinces = {
 
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
 const provinceNames = new Map(Object.entries(provinces).map(([name, label]) => [normalize(name), label]));
+// Grafias do anexo da Lei 8/25 sem hífen resolvem para a mesma província.
+for (const [alias, canonical] of [["Cuanza Norte","Cuanza-Norte"],["Cuanza Sul","Cuanza-Sul"],["Lunda Norte","Lunda-Norte"],["Lunda Sul","Lunda-Sul"]] as const) {
+  provinceNames.set(normalize(alias), provinces[canonical]);
+}
 
 export type InstitutionalHeaderInput = {
   schoolName: string;
