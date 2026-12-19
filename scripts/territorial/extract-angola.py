@@ -34,13 +34,18 @@ class Rows(HTMLParser):
             self.row = None
 
 def key(s):
+    # Comparação tolerante a variantes tipográficas do anexo
+    # ("Cuanza - Norte"/"Cuanza Norte", "Cangan dala"/"Cangandala"):
+    # só letras e dígitos, sem acentos. O nome guardado é o da
+    # primeira ocorrência; variantes não criam registos novos.
     return "".join(c for c in unicodedata.normalize("NFD", s.casefold())
-                   if not unicodedata.combining(c))
+                   if not unicodedata.combining(c) and c.isalnum())
 
 def extract(raw):
     parser = Rows()
     parser.feed(raw.decode("utf-8-sig"))
     provinces, municipalities, names = {}, {}, {}
+    commune_code_mismatches = []
     for row in parser.rows:
         if not row or row[0] != "AO":
             continue
@@ -53,6 +58,8 @@ def extract(raw):
             raise ValueError(f"Conflicting municipality code: {row!r}")
         if not province or not municipality:
             raise ValueError(f"Missing name: {row!r}")
+        if full[9:11] != cnum:
+            commune_code_mismatches.append(full)
         pcode, mcode = full[:7], full[:9]
         old = provinces.setdefault(pcode, province)
         if key(old) != key(province):
@@ -67,7 +74,10 @@ def extract(raw):
     if len(provinces) != 21 or len(municipalities) != 326:
         raise ValueError(f"Unexpected totals: {len(provinces)} provinces, {len(municipalities)} municipalities")
     return {"law": "8/25", "sourceSha256": hashlib.sha256(raw).hexdigest(),
-            "certified": False, "municipalities": sorted(municipalities.values(), key=lambda r: r["code"])}
+            "certified": False,
+            "provinces": [{"code": c, "name": provinces[c]} for c in sorted(provinces)],
+            "communeCodeMismatches": commune_code_mismatches,
+            "municipalities": sorted(municipalities.values(), key=lambda r: r["code"])}
 
 if __name__ == "__main__":
     print(json.dumps(extract(Path(sys.argv[1]).read_bytes()), ensure_ascii=False, indent=2))
