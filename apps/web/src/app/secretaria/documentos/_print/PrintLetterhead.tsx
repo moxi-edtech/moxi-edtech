@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+import {
+  linhasCabecalhoDocumento,
+  type TutelaDocumento,
+} from "@/lib/pdf/cabecalhoDocumento";
 
 /**
  * Cabeçalho canónico dos documentos escolares impressos.
@@ -21,9 +25,20 @@ export function PrintLetterhead({
   titulo,
   data,
   numero,
+  tutela = "ministerio",
+  provincia,
+  municipio,
+  provinciaCodigo,
+  municipioCodigo,
 }: {
   escolaNome?: string | null;
   logoUrl?: string | null;
+  /** Tutela efectiva; provincial só imprime com geografia validada. */
+  tutela?: TutelaDocumento;
+  provincia?: string | null;
+  municipio?: string | null;
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
   /** Título do documento, ex.: "Certificado de Habilitações". */
   titulo: string;
   /** Data por extenso já formatada. Omitida, a linha não é renderizada. */
@@ -32,6 +47,19 @@ export function PrintLetterhead({
    *  acomodar os dois formatos que os documentos usam hoje. */
   numero?: ReactNode;
 }) {
+  // Mesmo contrato do cabeçalho comum (PDF): tutela territorial só
+  // com província/município validados no catálogo Lei 8/25; sem
+  // geografia canónica, nenhuma autoridade é inventada.
+  const linhas = linhasCabecalhoDocumento({
+    escola: escolaNome,
+    documento: titulo,
+    natureza: "oficial",
+    tutela,
+    provincia,
+    municipio,
+    provinciaCodigo,
+    municipioCodigo,
+  });
   return (
     <header className="space-y-2 text-center">
       <div className="flex justify-center">
@@ -41,13 +69,17 @@ export function PrintLetterhead({
           className="h-20 w-20 max-h-20 max-w-20 object-contain"
         />
       </div>
-      <p className="text-xs font-semibold uppercase text-slate-500">
-        República de Angola · Ministério da Educação
-      </p>
-      <h1 className="text-2xl font-semibold">{escolaNome ?? "—"}</h1>
+      {linhas.tutela.map((linha) => (
+        <p key={linha} className="text-xs font-semibold uppercase text-muted-foreground">
+          {linha}
+        </p>
+      ))}
+      {linhas.escola ? (
+        <h1 className="text-2xl font-semibold">{linhas.escola}</h1>
+      ) : null}
       <p className="text-sm font-semibold uppercase">{titulo}</p>
-      {data ? <p className="text-xs text-slate-500">Data: {data}</p> : null}
-      {numero ? <p className="text-[11px] text-slate-500">{numero}</p> : null}
+      {data ? <p className="text-xs text-muted-foreground">Data: {data}</p> : null}
+      {numero ? <p className="text-[11px] text-muted-foreground">{numero}</p> : null}
     </header>
   );
 }

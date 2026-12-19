@@ -159,6 +159,9 @@ export async function createInstitutionalPdf({
     logoUrl: school.logoUrl,
     tutela: cabecalho?.tutela ?? null,
     provincia: cabecalho?.provincia ?? null,
+    municipio: cabecalho?.municipio ?? null,
+    provinciaCodigo: cabecalho?.provinciaCodigo ?? null,
+    municipioCodigo: cabecalho?.municipioCodigo ?? null,
     documento: title,
     subtitulo: cabecalho?.subtitulo ?? subtitle ?? null,
     natureza: cabecalho?.natureza ?? rodape?.natureza ?? "oficial",
@@ -166,68 +169,55 @@ export async function createInstitutionalPdf({
   });
   const escolaCanonica = cabecalhoLinhas.escola;
 
+  // Cabeçalho institucional centrado (mesmo formato dos React-PDF):
+  // logótipo centrado acima, tutela/escola/título/contexto centrados,
+  // natureza discreta centrada sob a identidade.
+  const centrado = (p: any, texto: string, y: number, size: number, fonte: any, color: any) =>
+    p.drawText(texto, { x: (width - fonte.widthOfTextAtSize(texto, size)) / 2, y, size, font: fonte, color });
+
   const drawHeader = async (p: any) => {
     const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
-    
-    // Header Row with Branding Green for the School Name
-    if (embeddedLogo) {
-        const scale = 50 / embeddedLogo.image.height;
-        const logoDims = embeddedLogo.image.scale(scale);
-        p.drawImage(embeddedLogo.image, {
-          x: margin,
-          y: height - margin - logoDims.height,
-          width: logoDims.width,
-          height: logoDims.height,
-        });
-    }
-
-    const textStartX = embeddedLogo ? margin + 62 : margin;
-    const textWidth = width - textStartX - margin;
     let headerY = height - margin - 8;
-
-    for (const linha of cabecalhoLinhas.tutela) {
-      p.drawText(linha.toUpperCase(), {
-        x: textStartX, y: headerY, size: 7.5, font, color: SLATE_500,
+    if (embeddedLogo) {
+      const scale = 42 / embeddedLogo.image.height;
+      const logoDims = embeddedLogo.image.scale(scale);
+      headerY -= logoDims.height - 8;
+      p.drawImage(embeddedLogo.image, {
+        x: (width - logoDims.width) / 2, y: headerY,
+        width: logoDims.width, height: logoDims.height,
       });
+      headerY -= 12;
+    }
+    for (const linha of cabecalhoLinhas.tutela) {
+      centrado(p, linha.toUpperCase(), headerY, 7.5, font, SLATE_500);
       headerY -= 10;
     }
     if (escolaCanonica) {
-      const escolaLinhas = wrapText(escolaCanonica.toUpperCase(), textWidth - 150, boldFont, 13).slice(0, 2);
-      for (const linha of escolaLinhas) {
-        p.drawText(linha, {
-          x: textStartX, y: headerY - 4, size: 13, font: boldFont, color: SLATE_900,
-        });
+      for (const linha of wrapText(escolaCanonica.toUpperCase(), width - 2 * margin, boldFont, 13).slice(0, 2)) {
+        centrado(p, linha, headerY - 4, 13, boldFont, SLATE_900);
         headerY -= 16;
       }
     }
-    const natureza = cabecalhoLinhas.natureza.toUpperCase();
-    p.drawText(natureza, {
-      x: width - margin - boldFont.widthOfTextAtSize(natureza, 7),
-      y: height - margin - 8, size: 7, font: boldFont,
-      color: (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
-        ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035),
-    });
-
     const details: string[] = [];
     if (school.nif) details.push(`NIF: ${school.nif}`);
     if (school.address) details.push(school.address);
     if (school.contacts) details.push(school.contacts);
     if (details.length > 0) {
-      const detailLines = wrapText(details.join("  •  "), textWidth, font, 8).slice(0, 2);
-      for (const line of detailLines) {
-        p.drawText(line, {
-          x: textStartX, y: headerY - 2, size: 8, font, color: SLATE_500,
-        });
+      for (const line of wrapText(details.join("  \u2022  "), width - 2 * margin, font, 8).slice(0, 2)) {
+        centrado(p, line, headerY - 2, 8, font, SLATE_500);
         headerY -= 11;
       }
     }
-
+    const natureza = cabecalhoLinhas.natureza.toUpperCase();
+    centrado(p, natureza, headerY - 2, 7, boldFont,
+      (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
+        ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035));
+    headerY -= 12;
     p.drawLine({
-      start: { x: margin, y: height - margin - 57 },
-      end: { x: width - margin, y: height - margin - 57 },
-      thickness: 1.5,
-      color: KLASSE_GREEN,
+      start: { x: margin, y: headerY }, end: { x: width - margin, y: headerY },
+      thickness: 1.5, color: KLASSE_GREEN,
     });
+    return headerY;
   };
 
   // Cabeçalho compacto de continuação (páginas 2+): mesma
@@ -238,16 +228,16 @@ export async function createInstitutionalPdf({
     const topY = height - CABECALHO_GEOMETRIA.top;
     const natureza = cabecalhoLinhas.natureza.toUpperCase();
     let continuacao = `${[escolaCanonica, title].filter(Boolean).join(" • ")} (continuação)`;
-    const maxContinuacao = right - left - boldFont.widthOfTextAtSize(natureza, 7) - 12;
+    const maxContinuacao = right - left;
     while (continuacao.length > 1 && boldFont.widthOfTextAtSize(continuacao, 7.5) > maxContinuacao) {
       continuacao = continuacao.slice(0, -2).trimEnd() + "…";
     }
     p.drawText(continuacao, {
-      x: left, y: topY - 8, size: 7.5, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+      x: (width - boldFont.widthOfTextAtSize(continuacao, 7.5)) / 2, y: topY - 8, size: 7.5, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
     p.drawText(natureza, {
-      x: right - boldFont.widthOfTextAtSize(natureza, 7),
-      y: topY - 8, size: 7, font: boldFont,
+      x: (width - boldFont.widthOfTextAtSize(natureza, 7)) / 2,
+      y: topY - 19, size: 7, font: boldFont,
       color: (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
         ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035),
     });
@@ -257,7 +247,7 @@ export async function createInstitutionalPdf({
         contexto = contexto.slice(0, -2).trimEnd() + "…";
       }
       p.drawText(contexto, {
-        x: left, y: topY - 19, size: 7.5, font, color: SLATE_500,
+        x: (width - font.widthOfTextAtSize(contexto, 7.5)) / 2, y: topY - 30, size: 7.5, font, color: SLATE_500,
       });
     }
     p.drawLine({
@@ -320,13 +310,13 @@ export async function createInstitutionalPdf({
     });
   };
 
-  await drawHeader(page);
-  
-  let cursorY = height - margin - 80;
+  const headerBottom = await drawHeader(page);
+
+  let cursorY = headerBottom - 24;
 
   // Título do documento (contrato do cabeçalho comum)
   page.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
-    x: margin,
+    x: (width - boldFont.widthOfTextAtSize(cabecalhoLinhas.titulo.toUpperCase(), 15)) / 2,
     y: cursorY,
     size: 15,
     font: boldFont,
@@ -335,14 +325,14 @@ export async function createInstitutionalPdf({
   cursorY -= 16;
   if (cabecalhoLinhas.subtitulo) {
     page.drawText(cabecalhoLinhas.subtitulo, {
-      x: margin, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
+      x: (width - font.widthOfTextAtSize(cabecalhoLinhas.subtitulo, 9)) / 2, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
     });
     cursorY -= 13;
   }
   if (cabecalhoLinhas.contexto) {
     for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
       page.drawText(linha, {
-        x: margin, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+        x: (width - font.widthOfTextAtSize(linha, 8.5)) / 2, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
       });
       cursorY -= 12;
     }

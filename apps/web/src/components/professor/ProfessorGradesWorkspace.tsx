@@ -168,7 +168,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [gradeEscala, setGradeEscala] = useState<string | null>(null)
   const [gradeComponentes, setGradeComponentes] = useState<string[]>([])
   const [gradeAverageMode, setGradeAverageMode] = useState<GradeAverageMode>("legacy")
-  const [pautaMetadata, setPautaMetadata] = useState<{ escola: string; logo: string; anoLectivo: string; professor: string; diretor: string }>({ escola: "", logo: "", anoLectivo: "", professor: "", diretor: "" })
+  const [pautaMetadata, setPautaMetadata] = useState<{ escola: string; logo: string; anoLectivo: string; professor: string; diretor: string; provincia: string; municipio: string; provinciaCodigo: string; municipioCodigo: string }>({ escola: "", logo: "", anoLectivo: "", professor: "", diretor: "", provincia: "", municipio: "", provinciaCodigo: "", municipioCodigo: "" })
   const [gradePesos, setGradePesos] = useState<Record<string, number>>({})
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ">("CURRENT")
   const [loading, setLoading] = useState(false)
@@ -390,6 +390,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
           anoLectivo: meta("x-klasse-ano-lectivo"),
           professor: meta("x-klasse-professor-nome"),
           diretor: meta("x-klasse-diretor-pedagogico-nome"),
+          provincia: meta("x-klasse-escola-provincia"),
+          municipio: meta("x-klasse-escola-municipio"),
+          provinciaCodigo: meta("x-klasse-escola-provincia-codigo"),
+          municipioCodigo: meta("x-klasse-escola-municipio-codigo"),
         })
 
         if (res.ok && Array.isArray(json)) {
@@ -899,10 +903,13 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 
     const payload: MiniPautaPayload = {
       metadata: {
-        // Metadados reais do leitor canónico; província não consta do
-        // registo da escola e é omitida, nunca inventada. Conferência
-        // não tem hash/QR de autenticidade.
-        provincia: "",
+        // Metadados reais do leitor canónico, território dos códigos
+        // da escola; sem código, a tutela é omitida, nunca inventada.
+        // Conferência não tem hash/QR de autenticidade.
+        provincia: pautaMetadata.provincia,
+        municipio: pautaMetadata.municipio,
+        provinciaCodigo: pautaMetadata.provinciaCodigo,
+        municipioCodigo: pautaMetadata.municipioCodigo,
         escola: pautaMetadata.escola,
         anoLectivo: pautaMetadata.anoLectivo,
         turma: turmaNome,

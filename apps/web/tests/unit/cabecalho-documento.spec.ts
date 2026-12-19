@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import {
   CABECALHO_GEOMETRIA,
   linhasCabecalhoDocumento,
+  localEmissaoValidado,
 } from '../../src/lib/pdf/cabecalhoDocumento'
 
 /**
@@ -32,7 +33,7 @@ describe('contrato do cabeçalho comum', () => {
     })
     assert.deepEqual(linhas.tutela, [
       'República de Angola',
-      'Governo da Província de Benguela',
+      'Governo Provincial de Benguela',
       'Gabinete Provincial da Educação',
     ])
     assert.equal(linhas.escola, 'Colégio Zinga')
@@ -60,6 +61,36 @@ describe('contrato do cabeçalho comum', () => {
       ])
       assert.doesNotMatch(linhas.tutela.join(' '), /Província de —/)
     }
+  })
+
+  it('tutela territorial só com geografia validada (Lei 8/25)', () => {
+    const base = { tutela: 'provincial' as const, escola: 'Colégio Zinga', documento: 'Mini-Pauta', natureza: 'oficial' as const }
+    // Província válida: preposição canónica, não concatenação livre.
+    assert.deepEqual(linhasCabecalhoDocumento({ ...base, provincia: 'Huíla' }).tutela, [
+      'República de Angola', 'Governo Provincial da Huíla', 'Gabinete Provincial da Educação',
+    ])
+    // Grafia do anexo sem hífen resolve para a mesma província.
+    assert.match(linhasCabecalhoDocumento({ ...base, provincia: 'Cuanza Norte' }).tutela.join(' '), /Governo Provincial do Cuanza-Norte/)
+    // Geografia inválida/desconhecida: linha omitida, autoridade não inventada.
+    for (const provincia of ['Atlântida', 'Huíla; DROP', 'Luanda, Angola']) {
+      const tutela = linhasCabecalhoDocumento({ ...base, provincia }).tutela
+      assert.doesNotMatch(tutela.join(' '), /Governo Provincial/)
+    }
+    // Município: par válido mas designação não certificada = fail-closed.
+    const comMunicipio = linhasCabecalhoDocumento({ ...base, provincia: 'Huíla', municipio: 'Lubango' }).tutela
+    assert.doesNotMatch(comMunicipio.join(' '), /Administração Municipal/)
+    // Município de outra província nunca entra.
+    const parErrado = linhasCabecalhoDocumento({ ...base, provincia: 'Benguela', municipio: 'Lubango' }).tutela
+    assert.doesNotMatch(parErrado.join(' '), /Lubango|Administração/)
+  })
+
+  it('local de emissão validado: nunca aluno nem capital por omissão', () => {
+    assert.equal(localEmissaoValidado('Huíla', 'Lubango'), 'Lubango')
+    assert.equal(localEmissaoValidado('Huíla', 'Município Inventado'), 'Huíla')
+    assert.equal(localEmissaoValidado('Benguela', 'Lubango'), 'Benguela')
+    assert.equal(localEmissaoValidado(null, 'Lubango'), null)
+    assert.equal(localEmissaoValidado('Atlântida', null), null)
+    assert.equal(localEmissaoValidado(null, null), null)
   })
 
   it('não inventa escola: fallback genérico e ausências são omitidos', () => {
@@ -102,6 +133,44 @@ describe('contrato do cabeçalho comum', () => {
       natureza: 'oficial',
     })
     assert.deepEqual(linhas.tutela, ['República de Angola', 'Ministério da Educação'])
+    // Com códigos canónicos: República, Ministério, Governo
+    // Provincial, Administração Municipal (designação registada).
+    const comCodigos = linhasCabecalhoDocumento({
+      tutela: 'ministerio', escola: 'Colégio Zinga', documento: 'Certificado',
+      natureza: 'oficial', provinciaCodigo: 'AOLDA05', municipioCodigo: 'AOLDA0503',
+    })
+    assert.deepEqual(comCodigos.tutela, [
+      'República de Angola', 'Ministério da Educação',
+      'Governo Provincial de Luanda', 'Administração Municipal do Cazenga',
+    ])
+    // Huíla/Lubango: governo provincial entra; designação municipal
+    // por certificar continua fail-closed.
+    const huila = linhasCabecalhoDocumento({
+      tutela: 'ministerio', escola: 'Colégio Zinga', documento: 'Mini-Pauta',
+      natureza: 'conferencia', provinciaCodigo: 'AOHLA18', municipioCodigo: 'AOHLA1804',
+    })
+    assert.deepEqual(huila.tutela, [
+      'República de Angola', 'Ministério da Educação', 'Governo Provincial da Huíla',
+    ])
+    // Código inválido ou par de outra província: sem tutela inventada.
+    for (const codigos of [
+      { provinciaCodigo: 'AOXXX99', municipioCodigo: 'AOXXX9901' },
+      { provinciaCodigo: null, municipioCodigo: 'AOHLA1804' },
+    ]) {
+      const tutela = linhasCabecalhoDocumento({
+        tutela: 'ministerio', escola: 'Colégio Zinga', documento: 'Mini-Pauta',
+        natureza: 'oficial', ...codigos,
+      }).tutela
+      assert.doesNotMatch(tutela.join(' '), /Governo Provincial|Administração Municipal/)
+    }
+    // Província válida com município de outra: governo provincial
+    // entra, administração municipal nunca.
+    const cruzado = linhasCabecalhoDocumento({
+      tutela: 'ministerio', escola: 'Colégio Zinga', documento: 'Mini-Pauta',
+      natureza: 'oficial', provinciaCodigo: 'AOBLA16', municipioCodigo: 'AOHLA1804',
+    }).tutela
+    assert.match(cruzado.join(' '), /Governo Provincial de Benguela/)
+    assert.doesNotMatch(cruzado.join(' '), /Administração Municipal|Lubango/)
     assert.equal(linhas.subtitulo, 'I Ciclo do Ensino Secundário Geral')
     assert.ok(CABECALHO_GEOMETRIA.reservaTopo > CABECALHO_GEOMETRIA.top + CABECALHO_GEOMETRIA.alturaCompacta - 6)
     assert.equal(CABECALHO_GEOMETRIA.lateral, 24)
@@ -143,6 +212,20 @@ describe('uso partilhado do cabeçalho', () => {
       const fonte = readFileSync(new URL(`../../${ficheiro}`, import.meta.url), 'utf8')
       assert.match(fonte, /linhasCabecalhoDocumento/, ficheiro)
     }
+  })
+
+  it('cabeçalho institucional centrado em todos os geradores', () => {
+    const reactPdf = readFileSync(new URL('../../src/templates/pdf/CabecalhoDocumento.tsx', import.meta.url), 'utf8')
+    assert.match(reactPdf, /textAlign: "center"/)
+    assert.doesNotMatch(reactPdf, /textAlign: "right"|flexDirection: "row"/)
+    for (const ficheiro of GERADORES_PDF_LIB) {
+      const fonte = readFileSync(new URL(`../../${ficheiro}`, import.meta.url), 'utf8')
+      assert.match(fonte, /centrado|\(pageW - .*widthOfTextAtSize|\(width - .*widthOfTextAtSize/, ficheiro)
+    }
+    const print = readFileSync(new URL('../../src/app/secretaria/documentos/_print/PrintLetterhead.tsx', import.meta.url), 'utf8')
+    assert.match(print, /text-center/)
+    const plano = readFileSync(new URL('../../src/components/layout/operacoes/print/lesson-plan-document.module.css', import.meta.url), 'utf8')
+    assert.match(plano, /\.header \{[^}]*text-align: center/)
   })
 
   it('builders não inventam província nem escola genérica', () => {

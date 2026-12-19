@@ -15,6 +15,8 @@ export type DeclaracaoMatriculaSnapshot = {
   hash_validacao?: string | null
   qrCodeDataUrl?: string | null
   diretora_nome?: string | null
+  escola_provincia_codigo?: string | null
+  escola_municipio_codigo?: string | null
 }
 
 const s = StyleSheet.create({
@@ -33,6 +35,8 @@ export function DeclaracaoMatriculaV1({ snapshot }: { snapshot: DeclaracaoMatric
       <Page size="A4" style={s.page}>
         <CabecalhoDocumento
           tutela="ministerio"
+          provinciaCodigo={snapshot.escola_provincia_codigo}
+          municipioCodigo={snapshot.escola_municipio_codigo}
           escola={snapshot.escola_nome}
           documento="Declaração de Matrícula"
           natureza="oficial"

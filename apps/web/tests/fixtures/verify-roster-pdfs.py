@@ -84,12 +84,19 @@ for file in all_files:
             school_bottom = max(
                 float(w.attrib["yMax"]) for w in words if float(w.attrib["yMin"]) < title_top
             )
-            assert school_top >= 20 and title_top - school_bottom >= 12, (
+            assert school_top >= 20 and title_top - school_bottom >= 8, (
                 file.name, "header spacing", school_top, school_bottom, title_top
             )
-            if file != logo_wide:  # cabeçalho de uma linha: centro do nome e do logótipo
-                school_center = (school_top + float(school_word.attrib["yMax"])) / 2
-                assert abs(school_center - 55) <= 10, (file.name, "vertical alignment", school_center)
+            # Cabeçalho institucional centrado: a linha do nome da
+            # escola está centrada na página (logótipo acima, tutela
+            # e escola ao centro), não alinhada à esquerda.
+            page_width = float(page_el.attrib["width"])
+            school_line = [w for w in words if abs(float(w.attrib["yMin"]) - school_top) < 2]
+            line_center = (min(float(w.attrib["xMin"]) for w in school_line)
+                           + max(float(w.attrib["xMax"]) for w in school_line)) / 2
+            assert abs(line_center - page_width / 2) <= 12, (
+                file.name, "centred header", line_center, page_width / 2
+            )
         w = float(page_el.attrib["width"])
         h = float(page_el.attrib["height"])
         for word in page_el.findall(".//x:word", ns):
