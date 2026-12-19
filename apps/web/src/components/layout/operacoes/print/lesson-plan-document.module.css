@@ -13,10 +13,13 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.header { text-align: center; border-bottom: 2px solid #1f6b3b; padding-bottom: 12px; margin-bottom: 12px; }
-.logo { display: block; width: 48px; height: 48px; object-fit: contain; margin: 0 auto 6px; }
-.school { font-size: 14px; font-weight: 600; }
-.header h2 { font-size: 18px; font-weight: 700; margin: 5px 0; color: #1f6b3b; }
+.header { border-bottom: 1.5px solid #1f6b3b; padding-bottom: 10px; margin-bottom: 12px; }
+.identity { display: flex; align-items: flex-start; gap: 10px; }
+.identityText { flex: 1; min-width: 0; }
+.natureza { margin: 0; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; text-align: right; color: #b45309; }
+.logo { display: block; width: 42px; height: 42px; object-fit: contain; }
+.school { font-size: 13px; font-weight: 700; text-transform: uppercase; color: #0f172a; overflow-wrap: anywhere; }
+.header h2 { font-size: 15px; font-weight: 700; margin: 6px 0 0; color: #0f172a; }
 .state { font-size: 11px; color: #475569; }
 .metadata { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 12px; }
 .metadata dt { font-size: 11px; color: #475569; }
@@ -32,7 +35,23 @@
 @media print {
   @page lessonPlan {
     size: A4;
-    margin: 12mm 12mm 16mm;
+    margin: 16mm 12mm 16mm;
+    @top-left {
+      content: "Plano de Aula (continuação)";
+      font: 7.5pt Arial, sans-serif;
+      font-weight: 700;
+      color: #334155;
+      vertical-align: middle;
+    }
+    @top-right {
+      content: "Documento de acompanhamento · Não oficial";
+      font: 7pt Arial, sans-serif;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #b45309;
+      vertical-align: middle;
+    }
     @bottom-left {
       content: "Plano de Aula";
       font: 7pt Arial, sans-serif;
@@ -55,6 +74,10 @@
       color: #334155;
       vertical-align: middle;
     }
+  }
+  @page lessonPlan:first {
+    @top-left { content: none; }
+    @top-right { content: none; }
   }
   .printRoot .attribution { display: none; }
   :global(body.printing-lesson-plan) > .printRoot[data-print-active="true"] { page: lessonPlan; display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; }

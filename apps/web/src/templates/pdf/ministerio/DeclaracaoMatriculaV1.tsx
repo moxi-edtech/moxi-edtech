@@ -1,6 +1,7 @@
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View, Image } from '@react-pdf/renderer'
 import { RodapeDocumento } from '../RodapeDocumento'
+import { CabecalhoDocumento } from '../CabecalhoDocumento'
 
 export type DeclaracaoMatriculaSnapshot = {
   escola_nome: string
@@ -18,11 +19,6 @@ export type DeclaracaoMatriculaSnapshot = {
 
 const s = StyleSheet.create({
   page: { padding: 40, paddingBottom: 46, fontSize: 11, fontFamily: 'Helvetica' },
-  header: { alignItems: 'center', marginBottom: 30 },
-  republica: { fontSize: 12, fontWeight: 'bold', marginBottom: 2 },
-  ministerio: { fontSize: 10, marginBottom: 10 },
-  schoolName: { fontSize: 14, fontWeight: 'bold', textTransform: 'uppercase', marginTop: 10 },
-  title: { fontSize: 18, fontWeight: 'bold', textDecoration: 'underline', marginTop: 20, marginBottom: 30, textAlign: 'center' },
   paragraph: { textAlign: 'justify', marginBottom: 20, lineHeight: 1.6 },
   bold: { fontWeight: 'bold' },
   footer: { marginTop: 50, alignItems: 'center' },
@@ -35,13 +31,19 @@ export function DeclaracaoMatriculaV1({ snapshot }: { snapshot: DeclaracaoMatric
   return (
     <Document>
       <Page size="A4" style={s.page}>
-        <View style={s.header}>
-          <Text style={s.republica}>REPÚBLICA DE ANGOLA</Text>
-          <Text style={s.ministerio}>MINISTÉRIO DA EDUCAÇÃO</Text>
-          <Text style={s.schoolName}>{snapshot.escola_nome}</Text>
-        </View>
-
-        <Text style={s.title}>DECLARAÇÃO DE MATRÍCULA</Text>
+        <CabecalhoDocumento
+          tutela="ministerio"
+          escola={snapshot.escola_nome}
+          documento="Declaração de Matrícula"
+          natureza="oficial"
+          contexto={[
+            { rotulo: "Ano lectivo", valor: snapshot.ano_letivo },
+            { rotulo: "Curso", valor: snapshot.curso_nome },
+            { rotulo: "Classe", valor: snapshot.classe_nome },
+            { rotulo: "Turma", valor: snapshot.turma_nome },
+            { rotulo: "Aluno", valor: snapshot.aluno_nome },
+          ]}
+        />
 
         <Text style={s.paragraph}>
           Para efeitos de direito e a pedido do interessado, declara-se que <Text style={s.bold}>{snapshot.aluno_nome}</Text>, 

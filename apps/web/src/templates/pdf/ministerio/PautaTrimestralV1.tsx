@@ -2,6 +2,7 @@ import React from 'react'
 import { Page, Text, View, Document, Image } from '@react-pdf/renderer'
 import { medStyles as s } from './styles'
 import { RodapeDocumento } from '../RodapeDocumento'
+import { CabecalhoDocumento } from '../CabecalhoDocumento'
 
 type NotaTrimestre = {
   mac: number | null
@@ -60,40 +61,54 @@ const getNotas = (aluno: AlunoPauta, trimestre: 1 | 2 | 3) => {
   return aluno.trim3
 }
 
-export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, alunos, trimestre }) => (
+/** Paginação explícita: completo na 1ª página, compacto nas restantes. */
+const paginarAlunos = <T,>(alunos: T[]): T[][] => {
+  if (!alunos.length) return [[]]
+  const paginas: T[][] = [alunos.slice(0, 18)]
+  for (let i = 18; i < alunos.length; i += 21) paginas.push(alunos.slice(i, i + 21))
+  return paginas
+}
+
+export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, alunos, trimestre }) => {
+  const paginas = paginarAlunos(alunos)
+  return (
   <Document title={`Mini-Pauta Trimestral - ${metadata.turma} - ${metadata.disciplina}`}>
-    <Page size="A4" orientation="landscape" style={[s.page, { paddingBottom: 46 }]}>
+    {paginas.map((chunk, pageIndex) => (
+    <Page key={`page-${pageIndex}`} size="A4" orientation="landscape" style={[s.page, { paddingTop: 56, paddingBottom: 46 }]}>
       <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
+      {pageIndex === 0 ? (
+      <>
 
-      <View style={s.headerWrapper}>
-        {metadata.brasaoUrl ? (
-          <Image src={metadata.brasaoUrl} style={{ width: 40, height: 40, marginBottom: 5 }} />
-        ) : null}
-        <Text style={s.republicaText}>República de Angola</Text>
-        <Text style={s.subHeaderText}>Governo da Província de {metadata.provincia}</Text>
-        <Text style={s.subHeaderText}>Gabinete Provincial da Educação</Text>
-        <Text style={s.schoolName}>{metadata.escola}</Text>
-        <Text style={s.docTitle}>{metadata.conferencia ? "Mini-Pauta de Conferência · Não oficial" : "Mini-Pauta Trimestral"} — {trimestre}º Trimestre</Text>
-      </View>
-
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15, fontSize: 10 }}>
-        <View style={{ width: '40%' }}>
-          <Text>
-            Disciplina: <Text style={s.bold}>{metadata.disciplina}</Text>
-          </Text>
-          <Text>
-            Professor: <Text style={s.bold}>{metadata.professor}</Text>
-          </Text>
-        </View>
-        <View style={{ width: '30%' }}>
-          <Text>
-            Turma: <Text style={s.bold}>{metadata.turma}</Text>
-          </Text>
-        </View>
-        <View style={{ width: '30%', alignItems: 'flex-end' }}>
-          <Text style={{ fontSize: 8, color: 'gray' }}>ID: {metadata.hash.substring(0, 8)}</Text>
-        </View>
-      </View>
+      <CabecalhoDocumento
+        tutela="provincial"
+        provincia={metadata.provincia}
+        escola={metadata.escola}
+        logoUrl={metadata.brasaoUrl}
+        documento={metadata.conferencia ? "Mini-Pauta Trimestral de Conferência" : "Mini-Pauta Trimestral"}
+        natureza={metadata.conferencia ? "conferencia" : "oficial"}
+        contexto={[
+          { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+          { rotulo: "Turma", valor: metadata.turma },
+          { rotulo: "Disciplina", valor: metadata.disciplina },
+          { rotulo: "Professor", valor: metadata.professor },
+          { rotulo: "Trimestre", valor: `${trimestre}º` },
+        ]}
+      />
+      </>
+      ) : (
+      <CabecalhoDocumento
+        variante="compacto"
+        escola={metadata.escola}
+        documento={metadata.conferencia ? "Mini-Pauta Trimestral de Conferência" : "Mini-Pauta Trimestral"}
+        natureza={metadata.conferencia ? "conferencia" : "oficial"}
+        contexto={[
+          { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+          { rotulo: "Turma", valor: metadata.turma },
+          { rotulo: "Disciplina", valor: metadata.disciplina },
+          { rotulo: "Trimestre", valor: `${trimestre}º` },
+        ]}
+      />
+      )}
 
       <View style={s.table}>
         <View style={[s.row, s.headerRow, { height: 25 }]}>
@@ -105,7 +120,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
           <Text style={[s.cell, { width: '15%' }]}>OBS</Text>
         </View>
 
-        {alunos.map((aluno, idx) => {
+        {chunk.map((aluno, idx) => {
           const notas = getNotas(aluno, trimestre)
           return (
             <View key={aluno.id} style={[s.row, { backgroundColor: idx % 2 === 0 ? '#fff' : '#f9fafb' }]}>
@@ -126,6 +141,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         })}
       </View>
 
+      {pageIndex === paginas.length - 1 ? (
       <View style={{ marginTop: 30, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <View style={{ flexDirection: 'row', gap: 40 }}>
           <View style={{ alignItems: 'center' }}>
@@ -148,6 +164,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
           ) : null}
         </View>
       </View>
+      ) : null}
 
       <RodapeDocumento
         escola={metadata.escola}
@@ -157,5 +174,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         referencia={metadata.hash || null}
       />
     </Page>
+    ))}
   </Document>
-)
+  )
+}

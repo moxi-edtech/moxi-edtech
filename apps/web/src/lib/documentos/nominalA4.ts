@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { RODAPE_GEOMETRIA, linhasRodapeDocumento, rotuloPagina } from "@/lib/pdf/rodapeDocumento";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 
 /** PDF nominal isolado. Nunca incluir nomes de alunos nos metadados. */
 export type NominalA4Row = {
@@ -157,52 +158,102 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
     } catch { /* Logo indisponível: impressão continua sem perda de dados. */ }
   }
 
+  const tituloDocumento = titulo === "LISTA NOMINAL DE ALUNOS" ? "Lista Nominal de Alunos" : titulo;
+  const cabecalhoLinhas = linhasCabecalhoDocumento({
+    escola,
+    documento: tituloDocumento,
+    natureza: "oficial",
+    contexto: [
+      { rotulo: "Ano lectivo", valor: anoLetivo },
+      { rotulo: "Turma", valor: turma },
+      ...(contexto
+        ? []
+        : [
+            { rotulo: "Modo", valor: modo },
+            { rotulo: "Matrículas", valor: alunos.length },
+            { rotulo: "Excluídos", valor: excluidos },
+          ]),
+    ],
+  });
+
+  let paginaNumero = 0;
   const openPage = (): { page: PDFPage; y: number } => {
+    paginaNumero += 1;
+    const primeira = paginaNumero === 1;
     const page = doc.addPage([pageW, pageH]);
-    // Cabeçalho institucional: logótipo e nome partilham o mesmo centro vertical.
-    // Reservar a altura efetiva do nome (sem truncar escolas com nomes extensos)
-    // e manter sempre uma folga antes da linha divisória.
+    // Cabeçalho comum (contrato em lib/pdf/cabecalhoDocumento):
+    // completo na primeira página, compacto nas continuações —
+    // nenhuma página órfã de escola/documento/turma.
     const headerTop = pageH - MARGIN;
-    const logoBox = 42;
-    const schoolFontSize = 12;
-    const schoolLineHeight = 15;
-    const left = embeddedLogo ? MARGIN + 50 : MARGIN;
-    const headingWidth = available - (embeddedLogo ? 50 : 0);
-    const schoolLines = wrap(escola, headingWidth, bold, schoolFontSize);
-    const schoolHeight = schoolFontSize + (schoolLines.length - 1) * schoolLineHeight;
-    const headerHeight = Math.max(embeddedLogo ? 46 : 30, schoolHeight + 12);
-
-    if (embeddedLogo) {
-      const size = embeddedLogo.scaleToFit(logoBox, logoBox);
-      page.drawImage(embeddedLogo, {
-        x: MARGIN + (logoBox - size.width) / 2,
-        y: headerTop - (headerHeight + size.height) / 2,
-        width: size.width,
-        height: size.height,
+    const natureza = cabecalhoLinhas.natureza.toUpperCase();
+    const desenhaNatureza = (y: number) => {
+      page.drawText(printable(natureza, bold), {
+        x: pageW - MARGIN - bold.widthOfTextAtSize(printable(natureza, bold), 7),
+        y, font: bold, size: 7, color: rgb(0.122, 0.42, 0.231),
       });
-    }
-
-    const firstBaseline = headerTop - (headerHeight - schoolHeight) / 2 - schoolFontSize;
-    schoolLines.forEach((line, index) => {
-      page.drawText(line, {
-        x: left, y: firstBaseline - index * schoolLineHeight,
-        font: bold, size: schoolFontSize, color: rgb(0.13, 0.17, 0.23),
+    };
+    let y: number;
+    if (!primeira) {
+      const continuacao = printable(
+        `${[cabecalhoLinhas.escola, tituloDocumento].filter(Boolean).join(" • ")} (continuação)`,
+        bold,
+      );
+      page.drawText(continuacao, {
+        x: MARGIN, y: headerTop - 8, font: bold, size: 7.5, color: rgb(0.2, 0.255, 0.333),
       });
-    });
-    let y = headerTop - headerHeight - 9;
-    page.drawLine({ start: { x: MARGIN, y }, end: { x: pageW - MARGIN, y }, thickness: 0.9, color: rgb(0.84, 0.86, 0.89) });
-    y -= 22;
-    page.drawText(printable(titulo, bold), { x: MARGIN, y, font: bold, size: 13, color: rgb(0.13, 0.17, 0.23) });
-    y -= 19;
-    if (contexto) {
-      for (const linha of contexto) {
-        y -= drawFit(page, linha, MARGIN, y, available, font, 9, 12) * 12;
+      desenhaNatureza(headerTop - 8);
+      y = headerTop - 19;
+      if (cabecalhoLinhas.contexto) {
+        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 7.5, 10, 1) * 10;
       }
-      y -= drawFit(page, "Alunos: " + alunos.length, MARGIN, y, available, font, 8, 11) * 11;
+      page.drawLine({ start: { x: MARGIN, y }, end: { x: pageW - MARGIN, y }, thickness: 0.5, color: rgb(0.796, 0.835, 0.882) });
+      y -= 16;
     } else {
-      y -= drawFit(page, "Turma: " + turma + "  |  Ano letivo: " + anoLetivo, MARGIN, y, available, bold, 9, 12) * 12;
-      y -= drawFit(page, "Modo: " + modo, MARGIN, y, available, font, 9, 12) * 12;
-      y -= drawFit(page, "Alunos: " + alunos.length + "  |  Excluídos: " + excluidos, MARGIN, y, available, font, 8, 11) * 11;
+      const logoBox = 42;
+      const schoolFontSize = 13;
+      const schoolLineHeight = 16;
+      const left = embeddedLogo ? MARGIN + 52 : MARGIN;
+      const headingWidth = available - (embeddedLogo ? 52 : 0) - 150;
+      const schoolLines = cabecalhoLinhas.escola
+        ? wrap(cabecalhoLinhas.escola.toUpperCase(), Math.max(120, headingWidth), bold, schoolFontSize)
+        : [];
+      const schoolHeight = schoolLines.length
+        ? schoolFontSize + (schoolLines.length - 1) * schoolLineHeight
+        : 0;
+      const headerHeight = Math.max(embeddedLogo ? 46 : 18, schoolHeight + 6);
+
+      if (embeddedLogo) {
+        const size = embeddedLogo.scaleToFit(logoBox, logoBox);
+        page.drawImage(embeddedLogo, {
+          x: MARGIN + (logoBox - size.width) / 2,
+          y: headerTop - (headerHeight + size.height) / 2,
+          width: size.width,
+          height: size.height,
+        });
+      }
+      const firstBaseline = headerTop - (headerHeight - schoolHeight) / 2 - schoolFontSize;
+      schoolLines.forEach((line, index) => {
+        page.drawText(line, {
+          x: left, y: firstBaseline - index * schoolLineHeight,
+          font: bold, size: schoolFontSize, color: rgb(0.058, 0.09, 0.165),
+        });
+      });
+      desenhaNatureza(headerTop - 8);
+      y = headerTop - headerHeight - 9;
+      page.drawLine({ start: { x: MARGIN, y }, end: { x: pageW - MARGIN, y }, thickness: 1.5, color: rgb(0.122, 0.42, 0.231) });
+      y -= 24;
+      page.drawText(printable(tituloDocumento.toUpperCase(), bold), { x: MARGIN, y, font: bold, size: 15, color: rgb(0.058, 0.09, 0.165) });
+      y -= 17;
+      if (cabecalhoLinhas.contexto) {
+        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 8.5, 12, 2) * 12;
+      }
+      if (contexto) {
+        for (const linha of contexto) {
+          y -= drawFit(page, linha, MARGIN, y, available, font, 9, 12) * 12;
+        }
+        y -= drawFit(page, "Alunos: " + alunos.length, MARGIN, y, available, font, 8, 11) * 11;
+      }
+      y -= 4;
     }
     if (camposSensiveis) {
       page.drawText("INFORMAÇÃO SENSÍVEL - USO AUTORIZADO", { x: MARGIN, y, font: bold, size: 8, color: rgb(0.62, 0.25, 0.17) });
@@ -281,7 +332,7 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
   // Rodapé comum (contrato em lib/pdf/rodapeDocumento): mesma
   // posição, tipografia e assinatura dos restantes documentos.
   const linhas = linhasRodapeDocumento({
-    escola,
+    escola: cabecalhoLinhas.escola,
     documento: titulo === "LISTA NOMINAL DE ALUNOS" ? "Lista Nominal de Alunos" : titulo,
     natureza: "oficial",
     emissao: dateLabel,

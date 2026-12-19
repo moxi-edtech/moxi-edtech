@@ -7,18 +7,21 @@ export async function criarPdfBoletim(params: { nomeAluno: string; escola: Escol
   const { nomeAluno, escola, disciplinas, dataEmissao } = params;
     return createInstitutionalPdf({
       rodape: { documento: "Acompanhamento de notas", natureza: "acompanhamento", emissao: dataEmissao, extra: "Não substitui pauta ou certificado oficial" },
-      title: `Acompanhamento de notas - ${nomeAluno}`,
-      subtitle: `Acompanhamento | Notas lançadas até ${dataEmissao}`,
-      school: { name: escola.nome ?? "Escola", nif: escola.nif, address: escola.endereco, logoUrl: escola.logo_url },
+      cabecalho: {
+        natureza: "acompanhamento",
+        subtitulo: `Notas lançadas até ${dataEmissao}`,
+        contexto: [{ rotulo: "Aluno", valor: nomeAluno }],
+      },
+      title: "Acompanhamento de notas",
+      school: { name: escola.nome ?? "", nif: escola.nif, address: escola.endereco, logoUrl: escola.logo_url },
       content: async ({ page, pdfDoc, margin, width, height, contentStartY, font, boldFont }) => {
         let currentPage = page;
         let y = contentStartY;
         const nextPageIfNeeded = (lines = 1) => {
           if (y >= 75 + lines * 16) return;
           currentPage = pdfDoc.addPage([width, height]);
-          y = height - margin - 30;
-          currentPage.drawText("Acompanhamento de notas - continuação", { x: margin, y, size: 11, font: boldFont });
-          y -= 28;
+          // Reserva o cabeçalho compacto comum desenhado pelo template
+          y = height - margin - 36;
         };
         if (disciplinas.length === 0) {
           currentPage.drawText("Ainda não existem notas lançadas para esta matrícula.", { x: margin, y, size: 10, font });

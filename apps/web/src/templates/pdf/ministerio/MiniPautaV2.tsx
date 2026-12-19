@@ -2,6 +2,7 @@ import React from 'react'
 import { Page, Text, View, Document, Image } from '@react-pdf/renderer'
 import { medStyles as s } from './styles'
 import { RodapeDocumento } from '../RodapeDocumento'
+import { CabecalhoDocumento } from '../CabecalhoDocumento'
 
 interface NotaTrimestre {
   componentes?: Record<string, number | null>
@@ -64,6 +65,14 @@ const mapTrimestre = (aluno: AlunoPauta, trimestre: 1 | 2 | 3) => {
   return aluno.trim3
 }
 
+/** Paginação explícita: completo na 1ª página, compacto nas restantes. */
+const paginarAlunos = <T,>(alunos: T[]): T[][] => {
+  if (!alunos.length) return [[]]
+  const paginas: T[][] = [alunos.slice(0, 18)]
+  for (let i = 18; i < alunos.length; i += 21) paginas.push(alunos.slice(i, i + 21))
+  return paginas
+}
+
 export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
   const allTrimestres: Array<1 | 2 | 3> = [1, 2, 3]
   const ativos = metadata.trimestresAtivos?.length ? metadata.trimestresAtivos : allTrimestres
@@ -71,40 +80,43 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
 
   const componentes = (t: 1 | 2 | 3) => [...(metadata.componentesPorTrimestre?.[t] ?? ["MAC", "NPT"]).filter(c => c !== "MT"), "MT"]
   const largura = `${60 / visiveis.length}%`
+  const paginas = paginarAlunos(alunos)
   return (
     <Document title={`Mini-Pauta - ${metadata.turma} - ${metadata.disciplina}`}>
-      <Page size="A4" orientation="landscape" style={[s.page, { paddingBottom: 46 }]}>
+      {paginas.map((chunk, pageIndex) => (
+      <Page key={`page-${pageIndex}`} size="A4" orientation="landscape" style={[s.page, { paddingTop: 56, paddingBottom: 46 }]}>
         <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
+        {pageIndex === 0 ? (
+        <>
 
-        <View style={s.headerWrapper}>
-          {metadata.brasaoUrl ? (
-            <Image src={metadata.brasaoUrl} style={{ width: 40, height: 40, marginBottom: 5 }} />
-          ) : null}
-          <Text style={s.republicaText}>República de Angola</Text>
-          {metadata.provincia && metadata.provincia !== "—" ? <Text style={s.subHeaderText}>Governo da Província de {metadata.provincia}</Text> : null}
-          <Text style={s.subHeaderText}>Gabinete Provincial da Educação</Text>
-          <Text style={s.schoolName}>{metadata.escola}</Text>
-          <Text style={s.docTitle}>{metadata.conferencia ? "Mini-Pauta de Conferência · Não oficial" : `Mini-Pauta — ${metadata.anoLectivo}`}</Text>
-        </View>
-
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15, fontSize: 10 }}>
-          <View style={{ width: '40%' }}>
-            <Text>
-              Disciplina: <Text style={s.bold}>{metadata.disciplina}</Text>
-            </Text>
-            <Text>
-              Professor: <Text style={s.bold}>{metadata.professor}</Text>
-            </Text>
-          </View>
-          <View style={{ width: '30%' }}>
-            <Text>
-              Turma: <Text style={s.bold}>{metadata.turma}</Text>
-            </Text>
-          </View>
-          <View style={{ width: '30%', alignItems: 'flex-end' }}>
-            <Text style={{ fontSize: 8, color: 'gray' }}>{metadata.hash ? `ID: ${metadata.hash.substring(0, 8)}` : ""}</Text>
-          </View>
-        </View>
+        <CabecalhoDocumento
+          tutela="provincial"
+          provincia={metadata.provincia}
+          escola={metadata.escola}
+          logoUrl={metadata.brasaoUrl}
+          documento={metadata.conferencia ? "Mini-Pauta de Conferência" : "Mini-Pauta"}
+          natureza={metadata.conferencia ? "conferencia" : "oficial"}
+          contexto={[
+            { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+            { rotulo: "Turma", valor: metadata.turma },
+            { rotulo: "Disciplina", valor: metadata.disciplina },
+            { rotulo: "Professor", valor: metadata.professor },
+          ]}
+        />
+        </>
+        ) : (
+        <CabecalhoDocumento
+          variante="compacto"
+          escola={metadata.escola}
+          documento={metadata.conferencia ? "Mini-Pauta de Conferência" : "Mini-Pauta"}
+          natureza={metadata.conferencia ? "conferencia" : "oficial"}
+          contexto={[
+            { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+            { rotulo: "Turma", valor: metadata.turma },
+            { rotulo: "Disciplina", valor: metadata.disciplina },
+          ]}
+        />
+        )}
 
         <View style={s.table}>
           <View style={[s.row, s.headerRow, { height: 25 }]}>
@@ -132,7 +144,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             <Text style={[s.cell, { width: '10%', fontSize: 7 }]}>MFD</Text>
           </View>
 
-          {alunos.map((aluno, idx) => (
+          {chunk.map((aluno, idx) => (
             <View key={aluno.id} style={[s.row, { backgroundColor: idx % 2 === 0 ? '#fff' : '#f9fafb' }]}>
               <Text style={[s.cell, { width: '5%' }]}>{aluno.numero}</Text>
               <Text style={[s.cell, s.cellLeft, { width: '25%' }]}>{aluno.nome}</Text>
@@ -159,6 +171,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           ))}
         </View>
 
+        {pageIndex === paginas.length - 1 ? (
         <View style={{ marginTop: 30, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <View style={{ flexDirection: 'row', gap: 40 }}>
             <View style={{ alignItems: 'center' }}>
@@ -181,6 +194,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             ) : null}
           </View>
         </View>
+        ) : null}
 
         <RodapeDocumento
           escola={metadata.escola}
@@ -190,6 +204,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           referencia={metadata.hash || null}
         />
       </Page>
+      ))}
     </Document>
   )
 }

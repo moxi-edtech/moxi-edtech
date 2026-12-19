@@ -3,6 +3,7 @@ import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/render
 import type { CertificadoSnapshot as CertificadoSnapshotType } from "@/lib/documentos/certificadoSnapshot";
 import { clean } from "@/lib/documentos/snapshotUtils";
 import { RodapeDocumento } from "../RodapeDocumento";
+import { CabecalhoDocumento } from "../CabecalhoDocumento";
 
 export type CertificadoSnapshot = CertificadoSnapshotType;
 
@@ -18,34 +19,10 @@ const s = StyleSheet.create({
   frame: {
     borderWidth: 1,
     borderColor: "#7c7c7c",
-    paddingTop: 54,
+    paddingTop: 20,
     paddingHorizontal: 18,
     paddingBottom: 12,
     minHeight: 605,
-  },
-  header: {
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  republicText: {
-    fontSize: 10,
-    fontFamily: "Times-Roman",
-  },
-  ministryText: {
-    fontSize: 10,
-    fontFamily: "Times-Bold",
-    marginTop: 1,
-  },
-  cycleText: {
-    fontSize: 8,
-    marginTop: 10,
-    textTransform: "uppercase",
-  },
-  title: {
-    marginTop: 10,
-    fontSize: 18,
-    fontFamily: "Times-Bold",
-    textTransform: "uppercase",
   },
   paragraph: {
     marginTop: 12,
@@ -283,12 +260,18 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
       {snapshots.map((item, idx) => (
         <Page key={`${item.aluno_nome}-${idx}`} size="A4" style={s.page}>
           <View style={s.frame}>
-            <View style={s.header}>
-              <Text style={s.republicText}>REPÚBLICA DE ANGOLA</Text>
-              <Text style={s.ministryText}>MINISTÉRIO DA EDUCAÇÃO</Text>
-              <Text style={s.cycleText}>{buildHeaderSubtitle(item)}</Text>
-              <Text style={s.title}>CERTIFICADO</Text>
-            </View>
+            <CabecalhoDocumento
+              fonte="Times-Roman"
+              tutela="ministerio"
+              escola={item.escola_nome}
+              documento="Certificado"
+              subtitulo={buildHeaderSubtitle(item)}
+              natureza="oficial"
+              contexto={[
+                { rotulo: "Ano lectivo", valor: item.ano_letivo },
+                { rotulo: "Aluno", valor: item.aluno_nome },
+              ]}
+            />
 
             <Text style={s.paragraph}>{buildMainParagraph(item)}</Text>
 
