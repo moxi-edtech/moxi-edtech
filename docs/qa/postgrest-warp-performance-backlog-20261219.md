@@ -34,3 +34,23 @@ Benchmark predecessor/candidato em PG17 descartável com mesma fixture, distribu
 ## Restrições
 
 Sem service_role como bypass, sem enfraquecer RLS, sem replay histórico, sem merge/deploy automático. Corrigir em blocos pequenos e anexar evidência reproduzível de cada gate à PR. CI verde não substitui homologação nem benchmark.
+
+## 04-A.2 — Auditoria de paridade académica (2026-12-19)
+
+Estado: BLOQUEADO. PR #797, commit 34bc63cef, CI 11 success / 11 failure.
+Evidência: https://github.com/moxi-edtech/moxi-edtech/actions/runs/50524676758 (job 155897506594). A etapa Coordinated joint lesson repair falhou com JOINT_REPAIR_FORBIDDEN (42501), no guard inicial do contrato predecessor. O candidato optimizado não foi atingido nessa execução.
+
+### Achados estáticos
+- `pedagogical_joint_coordinated_plan_v1.sql`: guard inicial exige role authenticated, auth.uid, sessão live, tenant corrente, pedagogical_domain_restricted e as capacidades teachers.assign, schedules.manage, schedules.sync_assignments.
+- `pedagogical_assignment_authority.sql`: definição original da autoridade institucional distribui capacidades assimetricamente; pedagogical_assignment_allowed exige membership_role diretor_pedagogico, além de tenant, capacidade, ano activo, turma aberta e polo.
+- `pedagogical_domain_fence.sql`: pedagogical_domain_restricted identifica o principal pedagógico e participa em políticas RLS restritivas financeiras. NÃO alargar esta função ao director geral indiscriminadamente.
+- Limitação: as redefinições posteriores ainda precisam ser reconciliadas com a ordem efectiva de instalação PG17. O predicado individual responsável pelo erro ainda não foi demonstrado em execução.
+
+### Backlog bloqueante
+- [ ] 04-A.2a: extrair definições efectivas após instalação; diagnosticar cada predicado do guard separadamente com identidades DG e DP independentes.
+- [ ] 04-A.2b: unificar capacidades académicas na autoridade canónica, preservando gates institucionais e restrições financeiras/administrativas. Não conceder acesso por excepção na RPC.
+- [ ] 04-A.2c: separar autorização académica positiva da restrição negativa de domínio; reconciliar consumidores de horários, atribuições e aulas conjuntas.
+- [ ] 04-A.2d: certificar leitura, confirmação, publicação oficial, persistência, histórico e atribuições para DG e DP em sessões independentes; verificar professor/secretaria sem capacidades, anon, sessão expirada/revogada, tenant e polo alheios.
+- [ ] 04-A.2e: reconciliar as restantes falhas do CI; não avançar para merge/deploy sem evidência verde.
+
+Testes já publicados: 10789bead (papéis e sessões) e 34bc63cef (publicação por ambos os directores). Os testes actuais alternam o papel da mesma identidade numa transacção descartável; não constituem prova de sessões independentes. Nenhuma alteração de autorização, RLS ou produção foi aplicada nesta auditoria.
