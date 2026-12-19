@@ -16,8 +16,7 @@ const provinceNames = new Map(Object.entries(provinces).map(([name, label]) => [
 export type InstitutionalHeaderInput = {
   schoolName: string;
   province?: string | null;
-  /** Must originate from a verified territorial catalogue, never free-form user input. */
-  municipalityDesignation?: string | null;
+  municipality?: string | null;
   authority: "institutional" | "ministerial" | "provincial" | "municipal";
 };
 
@@ -36,9 +35,8 @@ export function resolveInstitutionalHeader(input: InstitutionalHeaderInput): Ins
     if (!province) return { ok: false, reason: "PROVINCE_UNKNOWN" };
     lines.push("Governo Provincial " + province, "Gabinete Provincial da Educação");
     if (input.authority === "municipal") {
-      const municipality = input.municipalityDesignation?.trim();
-      if (!municipality) return { ok: false, reason: "MUNICIPALITY_UNVERIFIED" };
-      lines.push(municipality, "Direcção Municipal da Educação");
+      // Fail closed until the municipal catalogue and institutional wording are certified.
+      return { ok: false, reason: "MUNICIPALITY_UNVERIFIED" };
     }
   }
   lines.push(school);
