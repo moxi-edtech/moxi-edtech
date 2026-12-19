@@ -3,6 +3,7 @@ import { Page, Text, View, Document, Image } from '@react-pdf/renderer'
 import { medStyles as s } from './styles'
 
 interface NotaTrimestre {
+  componentes?: Record<string, number | null>
   mac: number | null
   npt: number | null
   mt: number | null
@@ -36,6 +37,8 @@ interface MiniPautaProps {
     trimestresAtivos?: Array<1 | 2 | 3>
     mostrarTrimestresInativos?: boolean
     conferencia?: boolean
+    componentesPorTrimestre?: Partial<Record<1 | 2 | 3, string[]>>
+    notaCorte?: number | null
   }
   alunos: AlunoPauta[]
 }
@@ -47,10 +50,10 @@ const formatNota = (valor: number | null) => {
 
 type PdfStyle = (typeof s)[keyof typeof s]
 
-const getNotaStyle = (valor: number | null, isBold = false): PdfStyle[] => {
+const getNotaStyle = (valor: number | null, isBold = false, corte: number | null = null): PdfStyle[] => {
   const styles: PdfStyle[] = []
   if (isBold) styles.push(s.bold)
-  if (typeof valor === 'number' && valor < 10) styles.push(s.redText)
+  if (typeof valor === 'number' && corte !== null && valor < corte) styles.push(s.redText)
   return styles
 }
 
@@ -65,6 +68,8 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
   const ativos = metadata.trimestresAtivos?.length ? metadata.trimestresAtivos : allTrimestres
   const visiveis = metadata.mostrarTrimestresInativos ? allTrimestres : ativos
 
+  const componentes = (t: 1 | 2 | 3) => [...(metadata.componentesPorTrimestre?.[t] ?? ["MAC", "NPT"]).filter(c => c !== "MT"), "MT"]
+  const largura = `${60 / visiveis.length}%`
   return (
     <Document title={`Mini-Pauta - ${metadata.turma} - ${metadata.disciplina}`}>
       <Page size="A4" orientation="landscape" style={s.page}>
@@ -96,7 +101,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             </Text>
           </View>
           <View style={{ width: '30%', alignItems: 'flex-end' }}>
-            <Text style={{ fontSize: 8, color: 'gray' }}>ID: {metadata.hash.substring(0, 8)}</Text>
+            <Text style={{ fontSize: 8, color: 'gray' }}>{metadata.hash ? `ID: ${metadata.hash.substring(0, 8)}` : ""}</Text>
           </View>
         </View>
 
@@ -106,7 +111,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             <Text style={[s.cell, s.cellLeft, { width: '25%' }]}>Nome Completo</Text>
 
             {visiveis.map((trimestre) => (
-              <Text key={`trim-head-${trimestre}`} style={[s.cell, { width: '20%' }]}>
+              <Text key={`trim-head-${trimestre}`} style={[s.cell, { width: largura }]}>
                 {trimestre}º Trimestre
               </Text>
             ))}
@@ -118,10 +123,8 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
             <Text style={[s.cell, { width: '30%', borderRightWidth: 1 }]}></Text>
 
             {visiveis.map((trimestre) => (
-              <View key={`trim-sub-${trimestre}`} style={{ width: '20%', flexDirection: 'row' }}>
-                <Text style={[s.cell, { width: '33.33%', fontSize: 7 }]}>MAC</Text>
-                <Text style={[s.cell, { width: '33.33%', fontSize: 7 }]}>NPT</Text>
-                <Text style={[s.cell, { width: '33.33%', fontSize: 7, fontWeight: 'black' }]}>MT</Text>
+              <View key={`trim-sub-${trimestre}`} style={{ width: largura, flexDirection: 'row' }}>
+                {componentes(trimestre).map(c => <Text key={c} style={[s.cell, { width: `${100 / componentes(trimestre).length}%`, fontSize: 7 }]}>{c}</Text>)}
               </View>
             ))}
 
@@ -138,15 +141,14 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
                 const ativo = ativos.includes(trimestre)
                 const valueOrDash = (valor: number | null) => (ativo ? formatNota(valor) : '-')
                 const styleOrMuted = (valor: number | null, bold = false) =>
-                  ativo ? getNotaStyle(valor, bold) : []
+                  ativo ? getNotaStyle(valor, bold, metadata.notaCorte ?? null) : []
 
                 return (
-                  <View key={`${aluno.id}-trim-${trimestre}`} style={{ width: '20%', flexDirection: 'row' }}>
-                    <Text style={[s.cell, ...styleOrMuted(notas.mac)]}>{valueOrDash(notas.mac)}</Text>
-                    <Text style={[s.cell, ...styleOrMuted(notas.npt)]}>{valueOrDash(notas.npt)}</Text>
-                    <Text style={[s.cell, { backgroundColor: '#f0fdf4' }, ...styleOrMuted(notas.mt, true)]}>
-                      {valueOrDash(notas.mt)}
-                    </Text>
+                  <View key={`${aluno.id}-trim-${trimestre}`} style={{ width: largura, flexDirection: 'row' }}>
+                    {componentes(trimestre).map(c => {
+                      const valor = c === "MT" ? notas.mt : notas.componentes ? notas.componentes[c] ?? null : c === "MAC" ? notas.mac : c === "NPT" ? notas.npt : null
+                      return <Text key={c} style={[s.cell, { width: `${100 / componentes(trimestre).length}%` }, ...styleOrMuted(valor, c === "MT")]}>{valueOrDash(valor)}</Text>
+                    })}
                   </View>
                 )
               })}
