@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
-  buildSharedLessonJoinPairs, nextSharedLessonOccurrence, readSharedLessonPreview,
+  buildSharedLessonJoinPairs, luandaInputToDate, luandaInputValue, nextSharedLessonOccurrence, readSharedLessonPreview,
   sharedLessonPrerequisiteMessages, sharedLessonTimeLabel,
 } from "@/lib/horarios/shared-lesson-preview";
 import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
@@ -22,12 +22,8 @@ type Pending = "join" | "separate" | "edit" | "legacy" | null;
 
 const selectClass = "min-h-11 w-full min-w-0 rounded-lg border border-border bg-background p-2 font-normal";
 const formatMoment = (value: string | Date) => new Intl.DateTimeFormat("pt-AO", {
-  day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
-}).format(typeof value === "string" ? new Date(value) : value);
-const toLocalInput = (date: Date) => {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
+  day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Luanda",
+}).format(typeof value === "string" ? luandaInputToDate(value) ?? new Date(value) : value);
 const windowKey = (w: { day: number; start: string; end: string }) => `${w.day}:${w.start}:${w.end}`;
 
 export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasLocalChanges, onClose, onSaved, onLegacyUnlink }: {
@@ -145,7 +141,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     setEditRoom(group.room_id ?? "");
     setEditWindows({});
     const next = nextSharedLessonOccurrence(subject.placements.filter(row => row.turmaId === turmaId && groupSlots.has(row.slotId)));
-    setSeparateAt(next ? toLocalInput(next) : "");
+    setSeparateAt(next ? luandaInputValue(next) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group?.group_id, subjectId, !!subject]);
 
@@ -188,7 +184,8 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
   };
 
   const separate = () => {
-    if (!base || !group || !subject || !canSeparate || !separateAt || !Number.isFinite(new Date(separateAt).getTime())) return;
+    const effectiveAt = luandaInputToDate(separateAt);
+    if (!base || !group || !subject || !canSeparate || !effectiveAt) return;
     const origem = leavingId === anchorId
       ? members.find(member => member.turma_id !== leavingId)?.turma_id ?? turmaId
       : anchorId;
@@ -197,9 +194,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
       turma_origem_id: origem, turma_par_id: leavingId,
       revisao_origem: revisionOf(origem), revisao_par: revisionOf(leavingId),
       tempos: [],
-      ...(separateAt ? { data_efectiva: new Date(separateAt).toISOString() } : {}),
-    }, separateAt && new Date(separateAt).getTime() > Date.now()
-      ? `Separação marcada: a turma ${nameOf(leavingId)} deixa a aula conjunta a partir de ${formatMoment(separateAt)}.`
+      data_efectiva: effectiveAt.toISOString(),
+    }, effectiveAt.getTime() > Date.now()
+      ? `Separação marcada: a turma ${nameOf(leavingId)} deixa a aula conjunta a partir de ${formatMoment(effectiveAt)}.`
       : `A turma ${nameOf(leavingId)} deixou a aula conjunta de ${subject.name}.`);
   };
 
@@ -366,7 +363,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
 
           {cell.mode === "separate" && <div className="space-y-2">
           <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-            <label className="grid min-w-0 gap-1 font-medium">Separar a partir de
+            <label className="grid min-w-0 gap-1 font-medium">Separar a partir de (hora de Luanda)
               <input type="datetime-local" className={selectClass} value={separateAt} disabled={busy}
                 onChange={event => setSeparateAt(event.target.value)} />
             </label>

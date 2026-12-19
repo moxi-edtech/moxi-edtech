@@ -229,22 +229,35 @@ export function sharedLessonPrerequisiteMessages(
   return messages;
 }
 
-/** Next weekly occurrence of any of these day/start times, local time. */
+// Angola uses UTC+1 year-round. School hours are independent of browser locale.
+const LUANDA_OFFSET_MS = 3_600_000;
+
+/** Next weekly occurrence on the school clock. */
 export function nextSharedLessonOccurrence(
   times: readonly { day: number; start: string }[],
   now: Date = new Date(),
 ): Date | null {
   let best: Date | null = null;
+  const wall = new Date(now.getTime() + LUANDA_OFFSET_MS);
+  const todayIso = ((wall.getUTCDay() + 6) % 7) + 1;
   for (const { day, start } of times) {
     const at = time(start);
     if (at === null || !Number.isInteger(day) || day < 1 || day > 7) continue;
-    // day is ISO (Monday = 1); Date.getDay() is Sunday = 0.
-    const todayIso = ((now.getDay() + 6) % 7) + 1;
     for (const add of [(day - todayIso + 7) % 7, (day - todayIso + 7) % 7 + 7]) {
-      const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add,
-        Math.floor(at / 3600), Math.floor((at % 3600) / 60));
+      const candidate = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + add,
+        0, 0, at) - LUANDA_OFFSET_MS);
       if (candidate.getTime() > now.getTime() && (!best || candidate < best)) best = candidate;
     }
   }
   return best;
+}
+
+export function luandaInputValue(date: Date): string {
+  return new Date(date.getTime() + LUANDA_OFFSET_MS).toISOString().slice(0, 16);
+}
+
+export function luandaInputToDate(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}:00+01:00`);
+  return Number.isFinite(date.getTime()) && luandaInputValue(date) === value ? date : null;
 }

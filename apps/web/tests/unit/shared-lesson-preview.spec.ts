@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSharedLessonPreview, nextSharedLessonOccurrence, readSharedLessonPreview, sharedLessonPrerequisiteMessages } from "../../src/lib/horarios/shared-lesson-preview";
+import { buildSharedLessonPreview, luandaInputToDate, luandaInputValue, nextSharedLessonOccurrence, readSharedLessonPreview, sharedLessonPrerequisiteMessages } from "../../src/lib/horarios/shared-lesson-preview";
 import type { TimetableEditorSnapshot } from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope = {schoolId:"school",yearId:"year",turmaIds:["economic","humanities"]};
@@ -132,9 +132,21 @@ test("different teachers are one plain message, and the next joint lesson is the
  const lesson=buildSharedLessonPreview(scope,[{turmaId:"economic",board:left},{turmaId:"humanities",board:right}]).subjects[0];
  const messages=sharedLessonPrerequisiteMessages(lesson.prerequisites,id=>id,"Matemática");
  assert.equal(messages.filter(message=>message.includes("professores de Matemática são diferentes")).length,1);
- // Friday 2026-12-18 17:39 local; Monday 08:00 is next, then Tuesday.
- const friday=new Date(2026,11,18,17,39);
- assert.equal(nextSharedLessonOccurrence([{day:2,start:"08:00"},{day:1,start:"08:00"}],friday)?.getDay(),1);
- assert.equal(nextSharedLessonOccurrence([{day:5,start:"08:00"}],friday)?.getDate(),25);
+ // Friday 2026-12-18 17:39 in Luanda; Monday 08:00 is next, then Tuesday.
+ const friday=new Date("2026-12-18T17:39:00+01:00");
+ assert.equal(nextSharedLessonOccurrence([{day:2,start:"08:00"},{day:1,start:"08:00"}],friday)?.toISOString(),"2026-12-21T07:00:00.000Z");
+ assert.equal(nextSharedLessonOccurrence([{day:5,start:"08:00"}],friday)?.toISOString(),"2026-12-25T07:00:00.000Z");
  assert.equal(nextSharedLessonOccurrence([],friday),null);
+});
+
+test("the Luanda clock determines occurrence and form inputs, independently of host timezone", () => {
+ const now = new Date("2026-12-18T23:30:00Z"); // Saturday 00:30 in Luanda.
+ assert.equal(nextSharedLessonOccurrence([{day:6,start:"08:00"}],now)?.toISOString(),"2026-12-19T07:00:00.000Z");
+ assert.equal(nextSharedLessonOccurrence([{day:5,start:"08:00"}],now)?.toISOString(),"2026-12-25T07:00:00.000Z");
+ const date = new Date("2026-12-21T07:00:00Z");
+ assert.equal(luandaInputValue(date),"2026-12-21T08:00");
+ assert.equal(luandaInputToDate("2026-12-21T08:00")?.toISOString(),date.toISOString());
+ for (const invalid of ["","2026-12-21","2026-02-30T08:00","2026-12-21T24:00","2026-13-45T08:00"]) {
+  assert.equal(luandaInputToDate(invalid),null);
+ }
 });
