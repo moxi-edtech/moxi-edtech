@@ -135,10 +135,10 @@ const DOCS: Array<{
   },
   {
     key: "mini",
-    label: "Mini-Pautas",
-    hint: "Versão reduzida para circulação interna.",
+    label: "Modelos de mini-pautas (Excel)",
+    hint: "Grelhas em branco por disciplina. A mini-pauta preenchida baixa-se em Lançar notas, na turma e disciplina seleccionadas.",
     icon: <BookOpen size={14} />,
-    formats: ["pdf_individual"],
+    formats: ["excel"],
   },
   {
     key: "schedule",
