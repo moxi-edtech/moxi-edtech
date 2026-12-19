@@ -1,8 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-const inFlight = new Map<string, Promise<unknown>>();
+type Flight = { promise: Promise<unknown>; controller: AbortController; users: Set<symbol>; preload: boolean };
+const inFlight = new Map<string, Flight>();
+const identity = (key: string, url: string) => JSON.stringify([key, url]);
+
+function acquire(id: string, url: string, preload = false): Flight {
+  const existing = inFlight.get(id);
+  if (existing) return existing;
+  const controller = new AbortController();
+  const flight: Flight = {
+    controller, users: new Set(), preload,
+    promise: fetch(url, { cache: "no-store", signal: controller.signal })
+      .then(r => r.json())
+      .finally(() => { if (inFlight.get(id) === flight) inFlight.delete(id); }),
+  };
+  inFlight.set(id, flight);
+  return flight;
+}
+
+function release(id: string, flight: Flight, user: symbol) {
+  flight.users.delete(user);
+  if (!flight.users.size && !flight.preload && inFlight.get(id) === flight) {
+    inFlight.delete(id);
+    flight.controller.abort();
+  }
+}
 const lastAt = new Map<string, number>();
 
 function isDocumentVisible() {
@@ -20,18 +44,20 @@ type Options<T> = {
 };
 
 export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200, parse, onData, onError }: Options<T>) {
-  const abortRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
+  const id = identity(key, url);
+  const scopeRef = useRef<{ id: string; user: symbol; flight?: Flight } | null>(null);
   const parseRef = useRef(parse);
   const onDataRef = useRef(onData);
   const onErrorRef = useRef(onError);
 
-  useEffect(() => {
-    mountedRef.current = true;
+  useLayoutEffect(() => {
+    const scope = { id, user: Symbol(id) } as NonNullable<typeof scopeRef.current>;
+    scopeRef.current = scope;
     return () => {
-      mountedRef.current = false;
+      if (scopeRef.current === scope) scopeRef.current = null;
+      if (scope.flight) release(id, scope.flight, scope.user);
     };
-  }, []);
+  }, [id]);
 
   useEffect(() => {
     parseRef.current = parse;
@@ -42,40 +68,29 @@ export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200,
   const fetchNow = useCallback(
     async (force = false) => {
       if (!force && !isDocumentVisible()) return;
+      const scope = scopeRef.current;
+      if (!scope || scope.id !== id || scope.flight) return;
       const now = Date.now();
-      const prev = lastAt.get(key) ?? 0;
+      const prev = lastAt.get(id) ?? 0;
       if (!force && now - prev < minGapMs) return;
-      lastAt.set(key, now);
+      lastAt.set(id, now);
 
-      const existing = inFlight.get(key);
-      let controller: AbortController | null = null;
-      let run: Promise<unknown>;
-      if (existing) {
-        // Reuse the shared in-flight request without tying its abort signal to one caller.
-        run = existing;
-      } else {
-        controller = new AbortController();
-        abortRef.current = controller;
-        run = fetch(url, { cache: "no-store", signal: controller.signal })
-          .then((r) => r.json())
-          .finally(() => {
-            inFlight.delete(key);
-            if (abortRef.current === controller) abortRef.current = null;
-          });
-        inFlight.set(key, run);
-      }
-
+      const flight = acquire(id, url);
+      scope.flight = flight;
+      flight.users.add(scope.user);
       try {
-        const payload = await run;
-        if (!mountedRef.current || controller?.signal.aborted) return;
+        const payload = await flight.promise;
+        if (scopeRef.current !== scope || flight.controller.signal.aborted) return;
         onDataRef.current(parseRef.current(payload));
       } catch (e) {
-        if (!mountedRef.current || controller?.signal.aborted) return;
-        const message = e instanceof Error ? e.message : "Falha ao atualizar";
-        onErrorRef.current?.(message);
+        if (scopeRef.current !== scope || flight.controller.signal.aborted) return;
+        onErrorRef.current?.(e instanceof Error ? e.message : "Falha ao atualizar");
+      } finally {
+        release(id, flight, scope.user);
+        if (scope.flight === flight) scope.flight = undefined;
       }
     },
-    [key, minGapMs, url],
+    [id, minGapMs, url],
   );
 
   useEffect(() => {
@@ -108,18 +123,15 @@ export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200,
  * This can be called externally (e.g. on mouse hover) to fill the inFlight map.
  */
 export async function preloadPortalData(key: string, url: string) {
-  if (inFlight.has(key)) return;
-
+  const id = identity(key, url);
+  if (inFlight.has(id)) return;
   const now = Date.now();
-  const prev = lastAt.get(key) ?? 0;
-  if (now - prev < 10000) return; // Don't preload if fetched in last 10s
-
-  const run = fetch(url, { cache: "no-store" })
-    .then((r) => r.json())
-    .finally(() => inFlight.delete(key));
-
-  inFlight.set(key, run);
-  lastAt.set(key, now);
-  
-  return run;
+  if (now - (lastAt.get(id) ?? 0) < 10000) return;
+  lastAt.set(id, now);
+  try {
+    return await acquire(id, url, true).promise;
+  } catch {
+    // Speculative prefetch must not produce an unhandled rejection.
+    return undefined;
+  }
 }
