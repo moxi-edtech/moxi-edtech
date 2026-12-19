@@ -129,6 +129,7 @@ type PautaDetalhadaRow = {
   npp?: number | null;
   npt?: number | null;
   mt?: number | null;
+  mt_trimestres?: Array<number | null> | null;
   is_isento?: boolean;
 };
 
@@ -715,6 +716,7 @@ export default function TurmaDetailClient({
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            mt_trimestres: row.mt_trimestres ?? null,
             is_isento: Boolean(row.is_isento),
             _status: "synced" as const,
           }));
@@ -2015,6 +2017,8 @@ export default function TurmaDetailClient({
                     trimestre={(notasPeriodoNumero>=1&&notasPeriodoNumero<=3?notasPeriodoNumero:1) as 1|2|3}
                     linhas={notasPauta}
                     componentes={notasComponentes}
+                    pesoPorTipo={notasPesoPorTipo}
+                    mediaModo={notasAverageMode}
                     notaCorte={notasScale?.cutoff ?? null}
                     disabled={notasSaving || notasLoading || notasPauta.some(r=>r._status!=="synced")}
                     disabledReason={notasPauta.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}

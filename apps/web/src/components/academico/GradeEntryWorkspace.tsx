@@ -51,6 +51,7 @@ type PautaDetalhadaRow = {
   npp?: number | null
   npt?: number | null
   mt?: number | null
+  mt_trimestres?: Array<number | null> | null
   is_isento?: boolean
 }
 
@@ -322,6 +323,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            mt_trimestres: row.mt_trimestres ?? null,
             is_isento: !!row.is_isento,
             _status: "synced",
           }))
@@ -430,6 +432,36 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     )
   }
 
+  // MFD da mini-pauta no portal pedagógico: o roster só traz o
+  // trimestre seleccionado, por isso os MT dos outros trimestres vêm
+  // do mesmo leitor autorizado, com o mesmo preview canónico da
+  // grelha. Falha de leitura bloqueia o download em vez de imprimir
+  // MFD em branco como se estivesse incompleta.
+  const carregarMtTrimestresPedagogico = async () => {
+    const resultado = new Map<string, Array<number | null>>()
+    for (const trimestre of [1, 2, 3]) {
+      if (trimestre === periodoNumero) continue
+      const loadPage = async (offset: number): Promise<{ items: PautaDetalhadaRow[]; has_more: boolean; meta: GradeEntryMeta }> => {
+        const res = await fetch(entryUrl('roster', { ano_letivo_id: academicYearId!, turma_id: turmaId, disciplina_id: disciplinaId, turma_disciplina_id: turmaDisciplinaId!, trimestre: String(trimestre), offset: String(offset) }), { cache: "no-store" })
+        const json = await res.json().catch(() => null)
+        if (!res.ok || json?.ok !== true || !Array.isArray(json.items)) throw new Error(json?.error || "Não foi possível carregar os trimestres para a MFD.")
+        return json
+      }
+      const json = await loadContinuousGradeRoster<PautaDetalhadaRow, GradeEntryMeta>(loadPage, false)
+      for (const row of json.items) {
+        const mts = resultado.get(row.aluno_id) ?? [null, null, null]
+        mts[trimestre - 1] = row.is_isento ? null : calculateMT(
+          { mac1: row.mac ?? null, npp1: row.npp ?? null, npt1: row.npt ?? null },
+          json.meta?.peso_por_tipo ?? {},
+          json.meta?.componentes_ativos,
+          parseGradeAverageMode(json.meta?.media_modo),
+        )
+        resultado.set(row.aluno_id, mts)
+      }
+    }
+    return resultado
+  }
+
   return (
     <div className={embedded?"min-w-0 space-y-4":`${PORTAL_PAGE_INSET} space-y-6`}>
       {!embedded&&<div>
@@ -529,9 +561,12 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           trimestre={(periodoNumero>=1&&periodoNumero<=3?periodoNumero:1) as 1|2|3}
           linhas={liveRows.length?liveRows:pauta}
           componentes={pautaComponentes}
+          pesoPorTipo={pautaPesoPorTipo}
+          mediaModo={pautaAverageMode}
           notaCorte={pautaNotaCorte}
           disabled={switching||liveRows.some(r=>r._status!=="synced")}
           disabledReason={liveRows.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}
+          carregarMtTrimestres={pedagogical ? carregarMtTrimestresPedagogico : undefined}
         />
         <label className="flex items-center gap-2">Ordenar por
           <select aria-label="Ordenar alunos" className="rounded-md border bg-card px-2 py-2" value={rosterOrder} disabled={switching} onChange={event=>{const next=event.target.value as GradeRosterOrder;void selectSafely(()=>setRosterOrder(next),true)}}>

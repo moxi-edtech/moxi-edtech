@@ -17,6 +17,7 @@ import {
 import {
   aggregatePautaComponentes,
   buildPautaComponentes,
+  calcularMtPorTrimestre,
   calcularPautaMt,
 } from '@/lib/academico/pauta-componentes'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
@@ -274,9 +275,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .eq('avaliacoes.ano_letivo', turma.ano_letivo)
         .in('matricula_id', matriculaIds)
 
-      if (modelo.tipo === 'trimestral') {
-        notasQuery = notasQuery.eq('avaliacoes.trimestre', parsed.data.trimestre)
-      }
+      // Sem filtro de trimestre: a mini-pauta precisa do MT dos três
+      // trimestres para a MFD. A agregação do trimestre seleccionado
+      // filtra abaixo; autorização e âmbito são os mesmos.
 
       const pageSize = 500
       const orderedNotasQuery = notasQuery.order('id', { ascending: true })
@@ -292,7 +293,25 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     // Mesma agregação do leitor docente (pauta-get): componentes, alias
     // NPT/PT, isenção e MT diferida numa só regra.
-    const componentesPorMatricula = aggregatePautaComponentes(notasRows)
+    const notasSeleccionadas = modelo.tipo === 'trimestral'
+      ? notasRows.filter((row: any) => {
+          const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
+          return avaliacao?.trimestre === parsed.data.trimestre
+        })
+      : notasRows
+    const componentesPorMatricula = aggregatePautaComponentes(notasSeleccionadas)
+    const mtPorTrimestre = modelo.tipo === 'trimestral'
+      ? calcularMtPorTrimestre(notasRows, (trimestre) => {
+          const componentes = periodContract ? resolvePeriodComponents(modelo, trimestre) : modelo.componentes
+          return {
+            componentesAtivos: buildComponentesAtivos(componentes),
+            periodContract,
+            averageMode: resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, trimestre),
+            periodComponents: componentes,
+            pesoPorTipo: buildPesoPorTipo(componentes),
+          }
+        })
+      : new Map<string, [number | null, number | null, number | null]>()
     const payload = matriculaRows.map((row: any) => {
       const built = buildPautaComponentes(componentesPorMatricula.get(row.id), componentesAtivos)
       const mt = calcularPautaMt({
@@ -312,6 +331,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         npp: built.npp,
         npt: built.npt,
         mt,
+        mt_trimestres: mtPorTrimestre.get(row.id) ?? [null, null, null],
         componentes: built.componentes,
         is_isento: built.is_isento,
       }
