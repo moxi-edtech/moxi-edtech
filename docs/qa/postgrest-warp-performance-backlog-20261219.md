@@ -54,3 +54,11 @@ Evidência: https://github.com/moxi-edtech/moxi-edtech/actions/runs/50524676758 
 - [ ] 04-A.2e: reconciliar as restantes falhas do CI; não avançar para merge/deploy sem evidência verde.
 
 Testes já publicados: 10789bead (papéis e sessões) e 34bc63cef (publicação por ambos os directores). Os testes actuais alternam o papel da mesma identidade numa transacção descartável; não constituem prova de sessões independentes. Nenhuma alteração de autorização, RLS ou produção foi aplicada nesta auditoria.
+
+## Reconciliação com a main (2026-12-19)
+
+Base incorporada: `a4ed2cefc` (inclui #794 e #799). As quatro sobreposições foram reconciliadas preservando a autorização e a publicação da #794, a geração de documentos da main e as optimizações e verificações da #797.
+
+O candidato `pedagogical_joint_coordinated_perf_v1.sql` ainda exige os três predecessores anteriores à #794. O workflow põe a experiência antiga num banco PG17 descartável separado. No banco principal de testes, instala a autoridade da #794, executa os dois perfis e confirma que o candidato antigo é recusado pelo seu próprio guarda. O candidato não foi declarado compatível nem instalado em produção. Não interpretar este teste de recusa como aprovação da optimização.
+
+Próximo passo para 04-A.2/05: portar a optimização sobre as definições posteriores à #794 preservando as decisões da autoridade académica; repetir a matriz com identidades e sessões independentes, confirmar comparação sem mutações inesperadas, concorrência e benchmark. Sem merge em main, deploy ou replay.

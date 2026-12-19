@@ -25,6 +25,7 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql'
       - 'supabase/migrations/20280325000002_notificacoes_push_pending_idx.sql'
       - 'supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql'
@@ -165,7 +166,6 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
-          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
 
       - name: Rebind retired slots without changing clocks (disposable PG17)
         run: |
@@ -175,18 +175,19 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
-      - name: Joint coordinated perf candidate keeps results identical (disposable PG17)
+      - name: Legacy Warp experiment on its pinned predecessor (isolated disposable PG17)
         run: |
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
+          createdb --template="$PGDATABASE" setup_resolution_warp_legacy_fixture
+          export PGDATABASE=setup_resolution_warp_legacy_fixture
+          trap 'dropdb --if-exists setup_resolution_warp_legacy_fixture' EXIT
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
-          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
-          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
       - name: Distinguish teacher assignment contention from stale state (disposable PG17)
@@ -196,3 +197,19 @@ jobs:
           ORLANDO_LEGACY=1 python3 supabase/ops/tests/pedagogical_assignment_contention.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
           python3 supabase/ops/tests/pedagogical_assignment_contention.py
+
+      - name: Joint assignment with institutional director and pedagogical roles (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_authority_installed=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -v joint_authority_installed=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          # The experiment must not overwrite the authority contract already in production.
+          log="$(mktemp)"
+          if psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql >"$log" 2>&1; then
+            echo "::error::Legacy Warp candidate unexpectedly accepted the installed director authority"
+            exit 1
+          fi
+          cat "$log"
+          grep -F 'Joint coordinated predecessor changed; reconcile before installing perf increment.' "$log"

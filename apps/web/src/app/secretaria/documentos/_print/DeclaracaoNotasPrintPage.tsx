@@ -19,7 +19,7 @@ export default async function DeclaracaoNotasPrintPage({ params, requireStudentO
   const { docId } = await params;
   const result = await getDocumentoEmitido(docId, { requireStudentOwnership });
   if ("error" in result) return <div className="p-8">{result.error}</div>;
-  const { doc, escolaNome, logoUrl, validationBaseUrl } = result;
+  const { doc, escolaNome, logoUrl, validationBaseUrl, escolaProvinciaCodigo, escolaMunicipioCodigo } = result;
   if (doc.tipo !== "declaracao_notas") {
     return <div className="p-8">Documento inválido para esta página.</div>;
   }
@@ -58,7 +58,7 @@ export default async function DeclaracaoNotasPrintPage({ params, requireStudentO
     <main className={`min-h-screen ${styles.printRoot} font-serif ${styles.notesPrint}`}>
       <PrintTrigger autoPrint={false} />
       <article className={`${styles.sheet} space-y-8 shadow-sm`}>
-        <PrintLetterhead escolaNome={escolaNome} logoUrl={logoUrl}
+        <PrintLetterhead escolaNome={escolaNome} logoUrl={logoUrl} provinciaCodigo={escolaProvinciaCodigo} municipioCodigo={escolaMunicipioCodigo}
           titulo="Declaração com Notas" data={new Date(doc.created_at).toLocaleDateString("pt-PT")}
           numero={snapshot.numero_sequencial ? `N.º ${snapshot.numero_sequencial}` : null} />
         <p className="text-sm leading-7">

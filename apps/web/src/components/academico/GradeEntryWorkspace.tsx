@@ -12,6 +12,8 @@ import { loadAllGradeTurmas } from "@/lib/secretaria/grade-class-picker"
 import { saveGradesInChunks, type GradeNote } from "@/lib/secretaria/grade-save"
 import { savePedagogicalGrades, type GradeBaseline, type GradeRetry } from "@/lib/academico/pedagogical-grade-save"
 import { loadContinuousGradeRoster, orderGradeRoster, type GradeRosterOrder } from "@/lib/academico/grade-roster-view"
+import { BaixarMiniPautaButton } from "@/components/academico/BaixarMiniPautaButton"
+import type { DocumentoMiniPauta } from "@/lib/academico/mini-pauta-download"
 
 type TurmaItem = {
   id: string
@@ -61,11 +63,12 @@ type GradeEntryMeta = {
   nota_maxima?: number | null
   nota_corte?: number | null
   escala?: string | null
+  documento?: DocumentoMiniPauta | null
 }
 
 export type IndividualGradeScope={schoolId:string;yearId:string;turmaId:string;alunoId:string;matriculaId:string};
-type GradeWorkspaceProps={schoolId?:string;individual?:IndividualGradeScope;embedded?:boolean;onSaved?:()=>void;beforeCloseRef?:RefObject<(() => Promise<void>)|null>};
-export default function GradeEntryWorkspace({schoolId,individual,embedded,onSaved,beforeCloseRef}:GradeWorkspaceProps={}) {
+type GradeWorkspaceProps={schoolId?:string;individual?:IndividualGradeScope;embedded?:boolean;onSaved?:()=>void;beforeCloseRef?:RefObject<(() => Promise<void>)|null>;contextoPortal?:'secretaria'|'direcao-geral'};
+export default function GradeEntryWorkspace({schoolId,individual,embedded,onSaved,beforeCloseRef,contextoPortal}:GradeWorkspaceProps={}) {
   return (
     <Suspense fallback={
       <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
@@ -77,12 +80,12 @@ export default function GradeEntryWorkspace({schoolId,individual,embedded,onSave
         </div>
       </div>
     }>
-      <SecretariaNotasContent schoolId={schoolId} individual={individual} embedded={embedded} onSaved={onSaved} beforeCloseRef={beforeCloseRef}/>
+      <SecretariaNotasContent schoolId={schoolId} individual={individual} embedded={embedded} onSaved={onSaved} beforeCloseRef={beforeCloseRef} contextoPortal={contextoPortal}/>
     </Suspense>
   )
 }
 
-function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeCloseRef}:GradeWorkspaceProps) {
+function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeCloseRef,contextoPortal}:GradeWorkspaceProps) {
   const pedagogical=Boolean(schoolId)
   const entryUrl=(mode:string,params:Record<string,string>)=>'/api/secretaria/notas?'+new URLSearchParams({mode,school_id:schoolId!,...params}).toString()
   const searchParams = useSearchParams()
@@ -115,6 +118,8 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
   const [pautaNotaMaxima, setPautaNotaMaxima] = useState<number | null>(20)
   const [pautaNotaCorte, setPautaNotaCorte] = useState<number | null>(10)
   const [pautaEscala, setPautaEscala] = useState<string | null>(null)
+  const [documentoMiniPauta,setDocumentoMiniPauta]=useState<DocumentoMiniPauta|null>(null)
+  const [liveRows,setLiveRows]=useState<StudentGradeRow[]>([])
   const [loading, setLoading] = useState(false)
   const [rosterOrder,setRosterOrder]=useState<GradeRosterOrder>("name")
   const orderedRoster=useMemo(()=>individual?pauta:orderGradeRoster(pauta,rosterOrder),[individual,pauta,rosterOrder])
@@ -330,7 +335,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           baselines.current=new Map(rows.map((row,index)=>[row.id,{row:{...row},matriculaId:items[index].matricula_id!,versions:items[index].versions!}]));
           setCodes(pageCodes);setReadOnly(meta.read_only);
         }
-        setPauta(rows)
+        setPauta(rows);setLiveRows(rows);setDocumentoMiniPauta((json as any).documento??json.meta?.documento??null)
         setPautaPesoPorTipo((json.meta?.peso_por_tipo as Record<string, number>) ?? {})
         setPautaComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : [])
         setPautaAverageMode(parseGradeAverageMode(json.meta?.media_modo))
@@ -430,10 +435,10 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
       {!embedded&&<div>
         <DashboardHeader
           title="Lançamento de Notas"
-          description={pedagogical?"Seleccione a turma, disciplina e trimestre para lançar notas.":"Pauta reativa da secretaria."}
+          description={pedagogical||contextoPortal==="direcao-geral"?"Seleccione a turma, disciplina e trimestre para lançar notas.":"Pauta reativa da secretaria."}
           breadcrumbs={[
             { label: "Início", href: "/" },
-            { label: pedagogical?"Direcção Pedagógica":"Secretaria", href: pedagogical?"/escola/"+schoolId+"/admin/dashboard":"/secretaria" },
+            { label: pedagogical?"Direcção Pedagógica":contextoPortal==="direcao-geral"?"Direcção Geral":"Secretaria", href: pedagogical?"/escola/"+schoolId+"/admin/dashboard":contextoPortal==="direcao-geral"?"/":"/secretaria" },
             { label: "Notas" },
           ]}
         />
@@ -517,6 +522,17 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
       {pedagogical&&pauta.length>0&&readOnly&&<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Período em consulta. O lançamento está indisponível nesta janela.</p>}
       {!entryUnavailable&&!individual&&!loading&&!pautaError&&pauta.length>0&&<div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span role="status">{pauta.length} {pauta.length===1?"aluno":"alunos"}</span>
+        <BaixarMiniPautaButton
+          documento={documentoMiniPauta}
+          turma={formatTurmaDisplayName(turmas.find(t=>t.id===turmaId)??{})}
+          disciplina={disciplinaNome??""}
+          trimestre={(periodoNumero>=1&&periodoNumero<=3?periodoNumero:1) as 1|2|3}
+          linhas={liveRows.length?liveRows:pauta}
+          componentes={pautaComponentes}
+          notaCorte={pautaNotaCorte}
+          disabled={switching||liveRows.some(r=>r._status!=="synced")}
+          disabledReason={liveRows.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}
+        />
         <label className="flex items-center gap-2">Ordenar por
           <select aria-label="Ordenar alunos" className="rounded-md border bg-card px-2 py-2" value={rosterOrder} disabled={switching} onChange={event=>{const next=event.target.value as GradeRosterOrder;void selectSafely(()=>setRosterOrder(next),true)}}>
             <option value="name">Nome (A–Z)</option><option value="roll">Número de chamada</option>
@@ -541,6 +557,7 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
           useOfficialRollNumber={!individual&&rosterOrder==="roll"}
           subtitle={`${disciplinaNome ?? "Disciplina"} • Trimestre ${periodoNumero}`}
           onSave={handleSaveBatch}
+          onDataChange={setLiveRows}
           onSaveError={(error) => setSaveError(error instanceof Error ? error.message : "Não foi possível guardar as notas.")}
           showIsento={!pedagogical}
           componentesAtivos={pautaComponentes}

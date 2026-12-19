@@ -18,6 +18,7 @@
 .identityText { flex: 1; min-width: 0; }
 .natureza { margin: 0; font-size: 8px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; text-align: center; color: #b45309; }
 .logo { display: block; width: 42px; height: 42px; object-fit: contain; }
+.tutela { font-size: 7.5px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: #64748b; text-align: center; }
 .school { font-size: 13px; font-weight: 700; text-transform: uppercase; color: #0f172a; overflow-wrap: anywhere; }
 .header h2 { font-size: 15px; font-weight: 700; margin: 6px 0 0; color: #0f172a; }
 .state { font-size: 11px; color: #475569; }

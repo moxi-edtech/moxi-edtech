@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -76,13 +77,13 @@ export async function GET(req: Request) {
   if(subjects.error)return NextResponse.json({ok:false,error:"Disciplinas indisponíveis."},{status:503,headers});
   const index=(records:Array<Record<string,any>>)=>new Map(records.map(row=>[row.id,row]));
   const tm=index(teachers.data??[]),om=index(td),cm=index(classes.data??[]),mm=index(matrices.data??[]),sm=index(subjects.data??[]);
-  const schoolInfo=detail?await supabase.from("escolas").select("nome,logo_url").eq("id",escolaId).maybeSingle():{data:null,error:null};
+  const [schoolInfo,territorio]=detail?await Promise.all([supabase.from("escolas").select("nome,logo_url").eq("id",escolaId).maybeSingle(),lerTerritorioEscola(supabase,escolaId)]):[{data:null,error:null},{provinciaCodigo:null,municipioCodigo:null}];
   const items=rows.map(row=>{
     const teacher=tm.get(row.professor_id),offering=om.get(row.turma_disciplina_id);
     const turma=cm.get(offering?.turma_id),subject=sm.get(mm.get(offering?.curso_matriz_id)?.disciplina_id);
     const teacherName=teacher?.profile_id?nameByProfile.get(teacher.profile_id)??null:null;
     const {created_by,...plan}=row;
-    return {...plan,...(detail?{escola_nome:schoolInfo.data?.nome??null,escola_logo_url:schoolInfo.data?.logo_url??null}:{}),professor_nome:teacherName,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
+    return {...plan,...(detail?{escola_nome:schoolInfo.data?.nome??null,escola_logo_url:schoolInfo.data?.logo_url??null,escola_provincia_codigo:territorio.provinciaCodigo,escola_municipio_codigo:territorio.municipioCodigo}:{}),professor_nome:teacherName,turma_nome:turma?.nome??null,turno:turma?.turno??null,disciplina_nome:subject?.nome??null,
       can_review:detail&&row.status==="enviado"&&created_by!==user.id&&Boolean(teacherName&&teacher?.profile_id!==user.id&&turma?.nome&&subject?.nome)};
   });
   return NextResponse.json({ok:true,items,total:count,page:{offset,limit:50,nextOffset:offset+50<count?offset+50:null}},{headers});

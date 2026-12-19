@@ -78,7 +78,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (e instanceof HorarioPdfError) {
       return NextResponse.json({ ok: false, error: e.message }, { status: e.status, headers: NO_STORE });
     }
-    console.error("[secretaria/turmas/horario/pdf] error:", e);
+    console.error("[secretaria/turmas/horario/pdf] error:", e instanceof Error ? `${e.name}: ${e.message}` : String(e));
     return NextResponse.json({ ok: false, error: "Não foi possível gerar o horário." }, { status: 503, headers: NO_STORE });
   }
 }

@@ -6,6 +6,7 @@ import { gradePeriodState } from '@/lib/academico/grade-period-context'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
+import { lerDocumentoMiniPauta } from '@/lib/academico/mini-pauta-documento.server'
 import type { Database } from '~types/supabase'
 import {
   AcademicYearContextError,
@@ -68,7 +69,9 @@ export async function GET(req:Request) {
     }
     if(!data||typeof data!=='object'||Array.isArray(data)||!Array.isArray((data as any).items))
       return NextResponse.json({ok:false,error:'Contrato da pauta indisponível.'},{status:503,headers:privateHeaders});
-    return NextResponse.json({ok:true,...data as object},{headers:privateHeaders});
+    const documento=q.mode==='roster'?await lerDocumentoMiniPauta(db,school,{turmaDisciplinaId:q.turma_disciplina_id,anoLectivo:context.anoLetivoLabel}):undefined;
+    const payload=data as any;
+    return NextResponse.json({ok:true,...payload,...(documento?{meta:{...(payload.meta??{}),documento}}:{})},{headers:privateHeaders});
   }catch(e){
     if(e instanceof AcademicYearContextError)return NextResponse.json({ok:false,error:e.message,code:e.code},{status:e.status,headers:privateHeaders});
     return NextResponse.json({ok:false,error:'Não foi possível carregar a pauta.'},{status:503,headers:privateHeaders});

@@ -4,6 +4,8 @@ import { K12_DOCUMENTOS_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAuthorizedStudentIds } from "@/lib/portalAlunoAuth";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
+import { resolverTerritorioEscola } from "@/lib/documentos/escolaTerritorio";
 
 export type DocumentoSnapshot = {
   escola_nome?: string | null;
@@ -21,6 +23,8 @@ export type DocumentoSnapshot = {
   numero_sequencial?: number | null;
   hash_validacao?: string | null;
   escola_logo_url?: string | null;
+  escola_provincia_codigo?: string | null;
+  escola_municipio_codigo?: string | null;
   escola_banco?: string | null;
   escola_titular_conta?: string | null;
   escola_iban?: string | null;
@@ -139,7 +143,15 @@ export async function getDocumentoEmitido(
   const needsLiveBranding = !snapshotLogoUrl || !hasSnapshotPaymentBranding;
   const needsLiveSchoolName = !snapshot.escola_nome?.trim();
 
-  const [escolaInfoResult, brandingResult] = await Promise.all([
+  // Território do cabeçalho: snapshot da emissão tem precedência
+  // (documento histórico não muda se a escola mudar de localização);
+  // documentos antigos sem snapshot lêem o registo canónico actual.
+  // Nunca naturalidade/província do aluno.
+  const territorioSnapshot = resolverTerritorioEscola(
+    snapshot.escola_provincia_codigo,
+    snapshot.escola_municipio_codigo,
+  );
+  const [escolaInfoResult, brandingResult, territorioLive] = await Promise.all([
     needsLiveSchoolName
       ? supabase
           .from("vw_escola_info" as any)
@@ -152,7 +164,11 @@ export async function getDocumentoEmitido(
           p_escola_id: doc.escola_id,
         })
       : Promise.resolve({ data: null }),
+    territorioSnapshot.provinciaCodigo
+      ? Promise.resolve(territorioSnapshot)
+      : lerTerritorioEscola(supabase, doc.escola_id),
   ]);
+  const territorio = territorioSnapshot.provinciaCodigo ? territorioSnapshot : territorioLive;
 
   const escolaInfoRow = (escolaInfoResult?.data ?? null) as { nome?: string | null } | null;
   const brandingRow = brandingResult?.data ?? null;
@@ -193,6 +209,8 @@ export async function getDocumentoEmitido(
       },
     },
     escolaNome: snapshot.escola_nome?.trim() || escolaInfoRow?.nome || "Escola",
+    escolaProvinciaCodigo: territorio.provinciaCodigo,
+    escolaMunicipioCodigo: territorio.municipioCodigo,
     validationBaseUrl: escolaRow?.validation_base_url ?? null,
     logoUrl: rawLogoUrl,
     dadosPagamento: rawPagamento

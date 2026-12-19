@@ -239,3 +239,100 @@ describe('uso partilhado do cabeçalho', () => {
     }
   })
 })
+
+import { resolverTerritorioEscola } from '../../src/lib/documentos/escolaTerritorio'
+import { lerTerritorioEscola } from '../../src/lib/documentos/escolaTerritorio.server'
+
+describe('território nos documentos que faltavam', () => {
+  const DOCUMENTOS = [
+    'Mapa de Aproveitamento',
+    'Ficha de Declaração de Frequência',
+    'Acompanhamento de notas',
+    'Extrato Financeiro do Aluno',
+    'Plano de Aula',
+  ] as const
+
+  it('Benguela/Benguela (Zinga) imprime Governo Provincial de Benguela em todos', () => {
+    const territorio = resolverTerritorioEscola('AOBLA16', 'AOBLA1601')
+    assert.equal(territorio.provincia, 'Benguela')
+    for (const documento of DOCUMENTOS) {
+      const linhas = linhasCabecalhoDocumento({
+        tutela: 'ministerio',
+        escola: 'Colégio Zinga',
+        documento,
+        natureza: documento === 'Acompanhamento de notas' || documento === 'Mapa de Aproveitamento' ? 'acompanhamento' : 'oficial',
+        provinciaCodigo: territorio.provinciaCodigo,
+        municipioCodigo: territorio.municipioCodigo,
+      })
+      assert.deepEqual(linhas.tutela, [
+        'República de Angola',
+        'Ministério da Educação',
+        'Governo Provincial de Benguela',
+      ], documento)
+      // Designação municipal de Benguela por certificar: fail-closed.
+      assert.doesNotMatch(linhas.tutela.join(' '), /Administração Municipal/, documento)
+    }
+  })
+
+  it('sem província configurada omite a tutela territorial em todos', () => {
+    for (const documento of DOCUMENTOS) {
+      const linhas = linhasCabecalhoDocumento({
+        tutela: 'ministerio', escola: 'Escola KLASSE', documento,
+        natureza: 'oficial', provinciaCodigo: null, municipioCodigo: null,
+      })
+      assert.deepEqual(linhas.tutela, ['República de Angola', 'Ministério da Educação'], documento)
+    }
+  })
+
+  it('leitor canónico: códigos da escola, erro/sem dado omite sem quebrar', async () => {
+    const fake = (result: unknown) => ({
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => result }) }) }),
+    })
+    const ok = await lerTerritorioEscola(fake({ data: { provincia_codigo: 'AOBLA16', municipio_codigo: 'AOBLA1601' }, error: null }), 'escola-1')
+    assert.equal(ok.provincia, 'Benguela')
+    assert.equal(ok.disponivel, true)
+    for (const result of [
+      { data: null, error: null },
+      { data: { provincia_codigo: null, municipio_codigo: null }, error: null },
+      { data: null, error: { message: 'coluna ausente' } },
+      { data: { provincia_codigo: 'AOXXX99', municipio_codigo: 'AOBLA1601' }, error: null },
+    ]) {
+      const lido = await lerTerritorioEscola(fake(result), 'escola-1')
+      assert.equal(lido.provincia, null)
+      assert.equal(lido.municipio, null)
+    }
+  })
+
+  it('chamadores lêem o território canónico no servidor, nunca do cliente/aluno', () => {
+    const fonte = (ficheiro: string) =>
+      readFileSync(new URL(`../../${ficheiro}`, import.meta.url), 'utf8')
+    // Mapa: identidade derivada do tenant autorizado na API.
+    const mapaApi = fonte('src/app/api/secretaria/relatorios/mapa-aproveitamento/route.ts')
+    assert.match(mapaApi, /lerTerritorioEscola\(supabase, escolaId\)/)
+    assert.match(mapaApi, /escola,/)
+    const mapaUi = fonte('src/app/secretaria/(portal-secretaria)/relatorios/mapa-aproveitamento/ui.tsx')
+    assert.match(mapaUi, /escola=\{data\?\.escola\?\.nome\}/)
+    assert.match(mapaUi, /provinciaCodigo=\{data\?\.escola\?\.provincia_codigo\}/)
+    // Boletim do aluno e extracto: leitor canónico com o tenant da sessão.
+    assert.match(fonte('src/app/api/aluno/boletim/pdf/route.ts'), /lerTerritorioEscola\(supabase, ctx\.escolaId\)/)
+    assert.match(fonte('src/lib/aluno/boletimPdf.ts'), /provinciaCodigo: escola\.provincia_codigo/)
+    assert.match(fonte('src/app/api/financeiro/extrato/aluno/[alunoId]/pdf/route.ts'), /lerTerritorioEscola\(supabase, escolaId\)/)
+    // Declaração: snapshot da emissão + impressão via PrintLetterhead.
+    assert.match(fonte('src/app/api/secretaria/documentos/emitir/route.ts'), /escola_provincia_codigo: territorioEscola\.provinciaCodigo/)
+    assert.match(fonte('src/app/secretaria/documentos/_print/getDocumento.ts'), /escolaProvinciaCodigo: territorio\.provinciaCodigo/)
+    for (const ficheiro of [
+      'src/app/secretaria/documentos/_print/DeclaracaoFrequenciaPrintDocument.tsx',
+      'src/app/secretaria/documentos/_print/DeclaracaoNotasPrintPage.tsx',
+      'src/app/aluno/documentos/[docId]/_final/FinalDocumentPrint.tsx',
+      'src/app/secretaria/documentos/[docId]/boletim-trimestral/print/page.tsx',
+      'src/app/secretaria/documentos/_print/CartaoEstudantePrintDocument.tsx',
+      'src/app/secretaria/documentos/_print/ComprovanteMatriculaPrintDocument.tsx',
+      'src/app/secretaria/documentos/_print/FichaInscricaoPrintDocument.tsx',
+    ]) {
+      assert.match(fonte(ficheiro), /escolaProvinciaCodigo/, ficheiro)
+    }
+    // Plano de aula: detalhe autorizado traz os códigos da escola.
+    assert.match(fonte('src/app/api/secretaria/planos-aula/route.ts'), /lerTerritorioEscola\(supabase,escolaId\)/)
+    assert.match(fonte('src/components/layout/operacoes/LessonPlanDocument.tsx'), /provinciaCodigo:plan\.escola_provincia_codigo/)
+  })
+})

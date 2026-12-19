@@ -5,6 +5,7 @@ import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { PrintLetterhead } from "@/app/secretaria/documentos/_print/PrintLetterhead";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export default async function BoletimTrimestralPrintPage({
     return <div className="p-8">{data.error}</div>;
   }
 
-  const { doc, escolaNome, validationBaseUrl, logoUrl } = data;
+  const { doc, escolaNome, validationBaseUrl, logoUrl, escolaProvinciaCodigo, escolaMunicipioCodigo } = data;
   const tipoDocumento = String(doc.tipo);
   if (tipoDocumento !== "boletim_trimestral") {
     return <div className="p-8">Documento inválido para esta página.</div>;
@@ -107,26 +108,15 @@ export default async function BoletimTrimestralPrintPage({
       <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} shadow-lg`}>
         <div className="space-y-8">
-          <header className="text-center space-y-2">
-            <div className="flex justify-center">
-              <img
-                src={logoUrl ?? "/insignia_med.png"}
-                alt="Insígnia da República de Angola"
-                className="h-20 w-20 max-h-20 max-w-20 object-contain"
-              />
-            </div>
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">
-              República de Angola · Ministério da Educação
-            </p>
-            <h1 className="text-2xl font-semibold">{escolaNome}</h1>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em]">
-              Declaração com Notas
-            </p>
-            <p className="text-xs text-slate-500">Data: {hoje}</p>
-            {numero ? (
-              <p className="text-[11px] text-slate-500">Nº {String(numero).padStart(4, "0")}</p>
-            ) : null}
-          </header>
+          <PrintLetterhead
+            escolaNome={escolaNome}
+            logoUrl={logoUrl}
+            provinciaCodigo={escolaProvinciaCodigo}
+            municipioCodigo={escolaMunicipioCodigo}
+            titulo="Declaração com Notas"
+            data={hoje}
+            numero={numero ? `Nº ${String(numero).padStart(4, "0")}` : null}
+          />
 
           <section className="space-y-3 text-sm leading-relaxed">
             <p>
