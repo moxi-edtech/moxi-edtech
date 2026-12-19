@@ -11,7 +11,18 @@
 \else
 \set compare_warp_moves false
 \endif
+\if :{?joint_seed_only}
+\else
+\set joint_seed_only false
+\endif
 BEGIN;
+SELECT set_config('test.joint_seed_only', :'joint_seed_only', true);
+DO $seed_guard$
+BEGIN
+  IF current_setting('test.joint_seed_only')='true'
+     AND current_database() <> 'setup_resolution_warp_concurrency_fixture'
+  THEN RAISE EXCEPTION 'seed-only requires the dedicated disposable concurrency fixture'; END IF;
+END $seed_guard$;
 SELECT set_config('test.joint_authority_installed', :'joint_authority_installed', true),
  set_config('test.compare_warp_moves', :'compare_warp_moves', true);
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
@@ -209,6 +220,7 @@ BEGIN
  INTO raw FROM (VALUES (s31,h,NULL::uuid),(s32,h,NULL::uuid),(s35,h,NULL::uuid),(s39,pt,room)) i(slot,subj,room);
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  draft_b:=(public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',raw,false)->>'draft_id')::uuid;
+ IF current_setting('test.joint_seed_only')='true' THEN RETURN; END IF;
  IF current_setting('fixture.joint_actor_role',true)='diretor' THEN
    v_actor:='07830000-0000-4000-8000-000000000201'; v_session:='07830000-0000-4000-8000-000000000202'; v_actor_role:='diretor';
    PERFORM pg_temp.set_joint_fixture_actor(v_actor,v_session,v_actor_role);
@@ -377,5 +389,9 @@ BEGIN
  THEN RAISE EXCEPTION 'teacher authority not synchronized'; END IF;
 END $fixture$;
 RESET ROLE;
+\if :joint_seed_only
+COMMIT;
+\else
 ROLLBACK;
 SELECT 'PASS: canonical assignment and coordinated official publication preserve the working draft';
+\endif

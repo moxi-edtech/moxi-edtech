@@ -33,6 +33,7 @@ on:
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
       - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
@@ -231,5 +232,14 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql
           psql -X -v ON_ERROR_STOP=1 -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          (
+            set -euo pipefail
+            db=setup_resolution_warp_concurrency_fixture
+            createdb --template="$PGDATABASE" "$db"
+            trap 'dropdb --if-exists --force "$db"' EXIT
+            export PGDATABASE="$db"
+            psql -X -v ON_ERROR_STOP=1 -v joint_seed_only=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+            python3 supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py
+          )
           DROP_SQL='DROP FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid)'
           psql -X -v ON_ERROR_STOP=1 -c "$DROP_SQL"
