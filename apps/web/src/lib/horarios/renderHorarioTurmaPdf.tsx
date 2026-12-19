@@ -38,18 +38,19 @@ async function resolvePublishedVersionId(
   turmaId: string,
   requestedVersionId?: string | null
 ) {
-  if (requestedVersionId) return requestedVersionId;
-
-  const { data } = await supabase
+  let query = supabase
     .from("horario_versoes")
     .select("id")
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
-    .eq("status", "publicada")
+    .eq("status", "publicada");
+  if (requestedVersionId) query = query.eq("id", requestedVersionId);
+  const { data, error } = await query
     .order("publicado_em", { ascending: false })
     .limit(1)
     .maybeSingle();
 
+  if (error) throw new Error(error.message);
   return data?.id ?? null;
 }
 
