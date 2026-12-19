@@ -1,5 +1,19 @@
 -- P0: a superseded official overlap is not a conflict in the next version.
 BEGIN;
+\if :{?compare_typed_clock}
+SELECT set_config('fixture.compare_typed_clock','true',true);
+CREATE FUNCTION pg_temp.same_joint_moves(s uuid,y uuid,b uuid,a uuid,h uuid,p uuid)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $test$
+ SELECT internal.fixture_joint_clock_previous(s,y,b,a,h,p)
+    IS NOT DISTINCT FROM internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p)
+$test$;
+\endif
+\if :{?prepare_joint_concurrency}
+DO $disposable$ BEGIN
+ IF current_database()<>'setup_resolution_fixture' THEN RAISE EXCEPTION 'disposable fixture only'; END IF;
+END $disposable$;
+SELECT set_config('fixture.prepare_joint_concurrency','true',true);
+\endif
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after)
  VALUES('a7000000-0000-4000-8000-000000000098','a7000000-0000-4000-8000-000000000020',now()+interval '1 hour');
@@ -109,6 +123,10 @@ BEGIN
  INTO raw FROM (VALUES (s31,h,NULL::uuid),(s32,h,NULL::uuid),(s35,h,NULL::uuid),(s39,pt,room)) i(slot,subj,room);
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  draft_b:=(public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',raw,false)->>'draft_id')::uuid;
+ IF current_setting('fixture.prepare_joint_concurrency',true)='true' THEN RETURN; END IF;
+ IF current_setting('fixture.compare_typed_clock',true)='true'
+    AND NOT pg_temp.same_joint_moves(s,y,b,a,h,p)
+ THEN RAISE EXCEPTION 'typed planner changed the selected canonical moves'; END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NULL OR jsonb_array_length(plan)<>3 THEN RAISE EXCEPTION 'fixture missing three matches: %',plan; END IF;
  BEGIN
@@ -171,5 +189,10 @@ BEGIN
  THEN RAISE EXCEPTION 'teacher authority not synchronized'; END IF;
 END $fixture$;
 RESET ROLE;
+\if :{?prepare_joint_concurrency}
+COMMIT;
+SELECT 'Synthetic joint timetable seeded for two independently authenticated sessions';
+\else
 ROLLBACK;
 SELECT 'PASS: canonical assignment and coordinated official publication preserve the working draft';
+\endif

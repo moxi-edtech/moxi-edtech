@@ -26,6 +26,9 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_planner_typed_clock_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_planner_typed_clock_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_planner_concurrency.py'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
@@ -177,3 +180,13 @@ jobs:
           ORLANDO_LEGACY=1 python3 supabase/ops/tests/pedagogical_assignment_contention.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
           python3 supabase/ops/tests/pedagogical_assignment_contention.py
+
+      - name: Coordinated planner parity and concurrent publication (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_planner_typed_clock_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_planner_typed_clock_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -v compare_typed_clock=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v prepare_joint_concurrency=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          python3 supabase/ops/tests/pedagogical_joint_planner_concurrency.py
