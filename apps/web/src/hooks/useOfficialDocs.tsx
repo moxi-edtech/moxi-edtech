@@ -8,6 +8,7 @@ import { BoletimBatchV1, type BoletimSnapshot } from '@/templates/pdf/ministerio
 import { notaParaExtensoPTAO } from '@/lib/academico/extenso'
 
 type NotaTrimestre = {
+  componentes?: Record<string, number | null>
   mac: number | null
   npt: number | null
   mt: number | null
@@ -29,6 +30,8 @@ export type MiniPautaPayload = {
     trimestresAtivos?: Array<1 | 2 | 3>
     mostrarTrimestresInativos?: boolean
     conferencia?: boolean
+    componentesPorTrimestre?: Partial<Record<1 | 2 | 3, string[]>>
+    notaCorte?: number | null
   }
   alunos: Array<{
     id: string
