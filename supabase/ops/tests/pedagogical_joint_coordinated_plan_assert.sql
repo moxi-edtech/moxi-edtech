@@ -158,6 +158,62 @@ BEGIN
  IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
    RAISE EXCEPTION 'negative authorization changed plan';
  END IF;
+ -- Exercise real membership/session rows; never grant additional capabilities.
+ RESET ROLE;
+ UPDATE public.escola_users SET papel='diretor' WHERE escola_id=s AND user_id='a7000000-0000-4000-8000-000000000020';
+ PERFORM set_config('fixture.role','diretor',true);
+ SET LOCAL ROLE authenticated;
+ IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
+   RAISE EXCEPTION 'director and pedagogical director preview mismatch';
+ END IF;
+ RESET ROLE;
+ UPDATE public.escola_users SET papel='professor' WHERE escola_id=s AND user_id='a7000000-0000-4000-8000-000000000020';
+ PERFORM set_config('fixture.role','professor',true);
+ SET LOCAL ROLE authenticated;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'professor without capabilities accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ RESET ROLE;
+ UPDATE public.escola_users SET papel='secretaria' WHERE escola_id=s AND user_id='a7000000-0000-4000-8000-000000000020';
+ PERFORM set_config('fixture.role','secretaria',true);
+ SET LOCAL ROLE authenticated;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'secretaria without capabilities accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ RESET ROLE;
+ UPDATE public.escola_users SET papel='diretor_pedagogico' WHERE escola_id=s AND user_id='a7000000-0000-4000-8000-000000000020';
+ PERFORM set_config('fixture.role','diretor_pedagogico',true);
+ UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id='a7000000-0000-4000-8000-000000000098';
+ SET LOCAL ROLE authenticated;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'expired session accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ RESET ROLE;
+ DELETE FROM auth.sessions WHERE id='a7000000-0000-4000-8000-000000000098';
+ SET LOCAL ROLE authenticated;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'revoked session accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ RESET ROLE;
+ INSERT INTO auth.sessions(id,user_id,not_after) VALUES('a7000000-0000-4000-8000-000000000098','a7000000-0000-4000-8000-000000000020',now()+interval '1 hour');
+ SET LOCAL ROLE anon;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p);
+   RAISE EXCEPTION 'anonymous preview accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ SET LOCAL ROLE authenticated;
+ IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
+   RAISE EXCEPTION 'role/session negative cases changed plan';
+ END IF;
  repaired:=public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
  IF (repaired->>'joint_slots')::int<>3 THEN RAISE EXCEPTION 'repair did not publish three periods %',repaired; END IF;
  SELECT public.pedagogical_timetable_editor_v1(s,b,y) INTO snap;
