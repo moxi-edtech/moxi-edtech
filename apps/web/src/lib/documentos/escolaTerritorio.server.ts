@@ -1,4 +1,3 @@
-import "server-only";
 import {
   resolverTerritorioEscola,
   TERRITORIO_VAZIO,
@@ -6,6 +5,10 @@ import {
 } from "./escolaTerritorio";
 
 /**
+ * Sem `import "server-only"`: leitores de documentos importados
+ * por specs unitárias (roster/pauta) rebentariam em Node puro.
+ * O cliente Supabase vem do chamador autenticado; sem segredos aqui.
+ *
  * Leitor canónico do território da escola para documentos.
  * Pré-SQL (colunas ainda não aplicadas) ou sem permissão: devolve
  * vazio e o cabeçalho omite a tutela — nunca quebra nem inventa.
