@@ -68,7 +68,7 @@ export function validarTerritorioEscola(input: {
   if (!prov) {
     return { ok: false, status: 400, error: "Seleccione uma província válida." };
   }
-  let mun = null;
+  let mun: ReturnType<typeof findMunicipalityByCodes> = null;
   if (munCodigo) {
     mun = findMunicipalityByCodes(prov.code, munCodigo);
     if (!mun) {
