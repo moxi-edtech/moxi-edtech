@@ -93,11 +93,17 @@ export async function POST(request: Request) {
   const { data: matriculas, error: matError } = await query
   if (matError) return NextResponse.json({ ok: false, error: matError.message }, { status: 400 })
 
-  const { data: turmaDisciplinas } = await supabase
+  const { data: turmaDisciplinas, error: disciplinasError } = await supabase
     .from('turma_disciplinas')
     .select('id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo(nome))')
     .eq('escola_id', escolaId)
     .eq('turma_id', turma_id)
+
+  if (disciplinasError) return NextResponse.json({ ok: false, error: 'Falha ao consultar disciplinas.' }, { status: 500 })
+  if (!matriculas?.length) return NextResponse.json({ ok: false, error: 'Nenhuma matrícula elegível para emissão.' }, { status: 422 })
+  if (alunos_ids?.some(id => !matriculas.some(m => m.aluno_id === id))) {
+    return NextResponse.json({ ok: false, error: 'Existem alunos seleccionados sem matrícula elegível.' }, { status: 422 })
+  }
 
   const tdMap = new Map<string, { nome: string; conta: boolean; disciplina_id: string | null }>()
   for (const td of turmaDisciplinas || []) {
@@ -109,6 +115,7 @@ export async function POST(request: Request) {
   }
 
   const snapshots: any[] = []
+  const failures: Array<{ matricula_id: string; etapa: string }> = []
 
   for (const m of matriculas || []) {
     const { data: docRes, error: emitError } = await supabase.rpc('emitir_documento_final', {
@@ -117,20 +124,33 @@ export async function POST(request: Request) {
       p_ano_letivo: Number(turma.ano_letivo),
       p_tipo_documento: 'declaracao_notas',
     })
-    if (emitError || !docRes?.docId) continue
+    if (emitError || !docRes?.docId) {
+      failures.push({ matricula_id: m.id, etapa: 'emissao' })
+      continue
+    }
 
-    const { data: row } = await supabase
+    const { data: row, error: snapshotError } = await supabase
       .from('documentos_emitidos')
       .select('dados_snapshot, hash_validacao')
       .eq('id', docRes.docId)
       .eq('escola_id', escolaId)
       .maybeSingle()
 
-    const { data: boletimRows } = await supabase
+    if (snapshotError || !row?.dados_snapshot) {
+      failures.push({ matricula_id: m.id, etapa: 'snapshot' })
+      continue
+    }
+
+    const { data: boletimRows, error: notasError } = await supabase
       .from('vw_boletim_por_matricula')
       .select('turma_disciplina_id, trimestre, nota_final')
       .eq('escola_id', escolaId)
       .eq('matricula_id', m.id)
+
+    if (notasError) {
+      failures.push({ matricula_id: m.id, etapa: 'notas' })
+      continue
+    }
 
     const notasByDisciplina = new Map<string, { t1?: number | null; t2?: number | null; t3?: number | null }>()
     for (const rowNota of boletimRows || []) {
@@ -163,5 +183,6 @@ export async function POST(request: Request) {
     })
   }
 
+  if (failures.length) return NextResponse.json({ ok: false, error: 'Emissão incompleta. Alguns documentos podem já ter sido emitidos.', failures, total: matriculas.length, preparados: snapshots.length }, { status: 500 })
   return NextResponse.json({ ok: true, context: academicContext, snapshots })
 }
