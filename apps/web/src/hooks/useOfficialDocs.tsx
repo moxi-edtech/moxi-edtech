@@ -101,11 +101,12 @@ export const useOfficialDocs = () => {
     return blob
   }
 
-  const gerarBoletimBatch = async (turmaId: string, alunosIds: string[] = []) => {
+  const gerarBoletimBatch = async (turmaId: string, alunosIds: string[] = [], anoLetivoId?: string) => {
+    if (!anoLetivoId) throw new Error('Seleccione o ano lectivo antes de gerar boletins.')
     const res = await fetch('/api/secretaria/documentos/boletim/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ turma_id: turmaId, alunos_ids: alunosIds }),
+      body: JSON.stringify({ turma_id: turmaId, alunos_ids: alunosIds, ano_letivo_id: anoLetivoId }),
     })
     const json = await res.json().catch(() => null)
     if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao carregar boletins')
