@@ -25,6 +25,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
+      - 'supabase/ops/candidates/student_shared_lesson_slots_v1.sql'
+      - 'supabase/ops/tests/student_shared_lesson_slots_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
@@ -199,3 +201,11 @@ jobs:
           # Re-run the deployed coordinated repair with the new shared group guard installed.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
+
+
+      - name: Own official shared lessons per student (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_student_shared_fixture'
+          psql -X -v ON_ERROR_STOP=1 -d setup_resolution_student_shared_fixture -f supabase/ops/tests/student_shared_lesson_slots_v1.sql
