@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSharedLessonPreview, luandaInputToDate, luandaInputValue, nextSharedLessonOccurrence, readSharedLessonPreview, sharedLessonPrerequisiteMessages } from "../../src/lib/horarios/shared-lesson-preview";
+import { buildSharedLessonPreview, luandaInputToDate, luandaInputValue, nextSharedLessonOccurrence, nextSharedLessonSeparationCutovers, readSharedLessonPreview, sharedLessonPrerequisiteMessages } from "../../src/lib/horarios/shared-lesson-preview";
 import type { TimetableEditorSnapshot } from "../../src/lib/horarios/timetable-editor-contract";
 
 const scope = {schoolId:"school",yearId:"year",turmaIds:["economic","humanities"]};
@@ -149,4 +149,13 @@ test("the Luanda clock determines occurrence and form inputs, independently of h
  for (const invalid of ["","2026-12-21","2026-02-30T08:00","2026-12-21T24:00","2026-13-45T08:00"]) {
   assert.equal(luandaInputToDate(invalid),null);
  }
+});
+
+
+test("cutover precedes the lesson and skips a window already too close", () => {
+ const weeks=[{day:1,start:"08:00:17"},{day:2,start:"08:00:00"}];
+ assert.equal(nextSharedLessonSeparationCutovers(weeks, new Date("2026-12-21T06:57:00Z"))[0]?.toISOString(),
+   "2026-12-21T06:58:17.000Z");
+ assert.equal(nextSharedLessonSeparationCutovers(weeks, new Date("2026-12-21T06:59:00Z"))[0]?.toISOString(),
+   "2026-12-22T06:58:00.000Z");
 });

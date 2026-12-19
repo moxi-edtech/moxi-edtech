@@ -44,6 +44,46 @@ BEGIN
 END $fn$;
 REVOKE ALL ON FUNCTION internal.shared_lesson_scheduler_ready() FROM PUBLIC,anon,authenticated,service_role;
 
+-- School-clock half-open intervals. Test the most recent start at or
+-- before p_through; any earlier occurrence ends before that one.
+CREATE FUNCTION internal.shared_lesson_slot_hits_cutover(
+ p_day integer,p_start time,p_end time,p_cutover timestamptz,p_through timestamptz
+) RETURNS boolean LANGUAGE sql STABLE STRICT SET search_path='' AS $fn$
+ WITH wall AS (
+   SELECT p_through AT TIME ZONE 'Africa/Luanda' AS last_wall
+ ), candidate AS (
+   SELECT (date_trunc('week',last_wall)::date+(p_day-1)+p_start) AS same_week,
+          last_wall FROM wall
+ ), occurrence AS (
+   SELECT CASE WHEN same_week>last_wall THEN same_week-interval '7 days' ELSE same_week END AS starts
+   FROM candidate
+ )
+ SELECT CASE WHEN p_day NOT BETWEEN 1 AND 7 OR p_start>=p_end THEN true
+ ELSE ((starts+(p_end-p_start)) AT TIME ZONE 'Africa/Luanda')>p_cutover END
+ FROM occurrence
+$fn$;
+REVOKE ALL ON FUNCTION internal.shared_lesson_slot_hits_cutover(integer,time,time,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION internal.assert_shared_lesson_cutover_window(
+ p_school uuid,p_group uuid,p_turma uuid,p_destinations jsonb,p_cutover timestamptz,p_through timestamptz
+) RETURNS void LANGUAGE plpgsql STABLE SET search_path='' AS $fn$
+BEGIN
+ IF EXISTS (
+   WITH affected AS (
+     SELECT slot_id FROM internal.shared_lesson_group_slots
+     WHERE group_id=p_group AND turma_id=p_turma
+     UNION
+     SELECT secondary_slot_id FROM jsonb_to_recordset(p_destinations) AS d(secondary_slot_id uuid)
+   )
+   SELECT 1 FROM affected a LEFT JOIN public.horario_slots h
+     ON h.id=a.slot_id AND h.escola_id=p_school
+   WHERE coalesce(internal.shared_lesson_slot_hits_cutover(h.dia_semana::int,h.inicio,h.fim,p_cutover,p_through),true)
+ ) THEN
+   RAISE EXCEPTION 'SHARED_LESSON_CUTOVER_TOO_CLOSE' USING ERRCODE='PT409';
+ END IF;
+END $fn$;
+REVOKE ALL ON FUNCTION internal.assert_shared_lesson_cutover_window(uuid,uuid,uuid,jsonb,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION internal.capture_shared_lesson_separation_approval()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE v_revisions jsonb; v_role text;
@@ -64,6 +104,9 @@ BEGIN
  IF NOT internal.shared_lesson_scheduler_ready() THEN
    RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_UNAVAILABLE' USING ERRCODE='PT409';
  END IF;
+ -- Leave enough time for the minute tick plus a small commit margin.
+ PERFORM internal.assert_shared_lesson_cutover_window(NEW.school_id,NEW.group_id,NEW.turma_id,
+   NEW.separation_destinations,NEW.left_at,NEW.left_at+interval '70 seconds');
  v_role:=public.klasse_institutional_membership_authority(NEW.school_id)->>'membership_role';
  IF v_role IS NULL THEN RAISE EXCEPTION 'SHARED_LESSON_FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT jsonb_object_agg(m.turma_id::text,
@@ -189,6 +232,9 @@ BEGIN
  IF v_count<2 OR v_count<>(SELECT count(*) FROM jsonb_object_keys(a.expected_revisions)) THEN
   RAISE EXCEPTION 'SHARED_LESSON_SCHEDULE_RECONFIRM' USING ERRCODE='PT409';
  END IF;
+ PERFORM internal.assert_shared_lesson_cutover_window(v_school,p_group,p_turma,
+   (SELECT separation_destinations FROM internal.shared_lesson_members WHERE (group_id,turma_id)=(p_group,p_turma)),
+   a.effective_at,clock_timestamp()+interval '10 seconds');
  INSERT INTO internal.shared_lesson_separation_context(xid,group_id,leaving_turma) VALUES(txid_current(),p_group,p_turma);
 END $fn$;
 REVOKE ALL ON FUNCTION internal.start_shared_lesson_separation_context(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -497,7 +543,7 @@ BEGIN
   def := replace(def,old,$new$     AND v_system=(ap.group_id IS NOT NULL)
      AND (NOT v_system OR (
        ap.attempts<6 AND coalesce(ap.attempted_at,'-infinity'::timestamptz)<=clock_timestamp()-interval '5 minutes'
-       AND coalesce(mem.separation_error,'') NOT IN ('SHARED_LESSON_SCHEDULE_AUTHORITY_CHANGED','SHARED_LESSON_SCHEDULE_RECONFIRM')))
+       AND coalesce(mem.separation_error,'') NOT IN ('SHARED_LESSON_SCHEDULE_AUTHORITY_CHANGED','SHARED_LESSON_SCHEDULE_RECONFIRM','SHARED_LESSON_CUTOVER_TOO_CLOSE')))
    ) q
    ORDER BY (CASE WHEN v_system THEN q.priority ELSE 0 END),
      q.attempted_at NULLS FIRST,q.left_at,q.group_id,q.turma_id
@@ -529,10 +575,28 @@ BEGIN
    UPDATE internal.shared_lesson_members
       SET separation_error=CASE
             WHEN NOT v_system THEN SQLERRM
+            WHEN SQLERRM='SHARED_LESSON_CUTOVER_TOO_CLOSE' THEN SQLERRM
             WHEN SQLSTATE='42501' THEN 'SHARED_LESSON_SCHEDULE_AUTHORITY_CHANGED'
             WHEN coalesce(v_attempts,6)<6 AND (SQLSTATE IN ('40001','55P03') OR SQLERRM IN ('HORARIO_RETRY','SHARED_LESSON_RETRY'))
               THEN 'SHARED_LESSON_SCHEDULE_RETRY'
             ELSE 'SHARED_LESSON_SCHEDULE_RECONFIRM' END$new$);
+  old := $old$   UPDATE internal.shared_lesson_members
+      SET left_applied_at=clock_timestamp(),separated_version_id=$old$;
+  IF length(def)-length(replace(def,old,''))<>length(old)*1
+  THEN RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_ANCHOR_DRIFT: %',f; END IF;
+  def := replace(def,old,$new$   -- A slow publish can also cross the boundary. Recheck within the
+   -- publish subtransaction, before marking applied; a refusal rolls back
+   -- all board/anchor writes, not just the membership readback.
+   IF v_system THEN
+     PERFORM internal.assert_shared_lesson_cutover_window(g.school_id,g.id,due.turma_id,
+       (SELECT separation_destinations FROM internal.shared_lesson_members
+        WHERE (group_id,turma_id)=(g.id,due.turma_id)),
+       (SELECT left_at FROM internal.shared_lesson_members
+        WHERE (group_id,turma_id)=(g.id,due.turma_id)),
+       clock_timestamp()+interval '10 seconds');
+   END IF;
+   UPDATE internal.shared_lesson_members
+      SET left_applied_at=clock_timestamp(),separated_version_id=$new$);
   old := $old$      WHERE id=g.id RETURNING * INTO g;$old$;
   IF length(def)-length(replace(def,old,''))<>length(old)*1
   THEN RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_ANCHOR_DRIFT: %',f; END IF;

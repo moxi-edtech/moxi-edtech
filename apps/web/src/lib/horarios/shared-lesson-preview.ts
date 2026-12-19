@@ -252,6 +252,23 @@ export function nextSharedLessonOccurrence(
   return best;
 }
 
+// Give the minute scheduler room to finish before the selected lesson.
+export function nextSharedLessonSeparationCutovers(
+  times: readonly { day: number; start: string }[],
+  now: Date = new Date(),
+): Date[] {
+  const lead = 2 * 60_000;
+  let cursor = new Date(now.getTime() + lead);
+  const cutovers: Date[] = [];
+  for (let i = 0; i < 4; i++) {
+    const occurrence = nextSharedLessonOccurrence(times, cursor);
+    if (!occurrence) break;
+    cutovers.push(new Date(occurrence.getTime() - lead));
+    cursor = occurrence;
+  }
+  return cutovers;
+}
+
 export function luandaInputValue(date: Date): string {
   return new Date(date.getTime() + LUANDA_OFFSET_MS).toISOString().slice(0, 16);
 }

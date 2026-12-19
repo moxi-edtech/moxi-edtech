@@ -48,7 +48,7 @@ BEGIN
     SELECT m.turma_id, td.id AS turma_disciplina_id,s.slot_id,v.id AS version_id,
            ((p_day+h.inicio) AT TIME ZONE 'Africa/Luanda') AS starts,
            ((p_day+h.fim) AT TIME ZONE 'Africa/Luanda') AS ends,
-           m.joined_at, m.left_at, v.publicado_em
+           m.joined_at, v.publicado_em
     FROM internal.shared_lesson_members m
     JOIN internal.shared_lesson_group_slots s ON (s.group_id,s.turma_id,s.occurrence_no)=(m.group_id,m.turma_id,p_number)
     JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=g.school_id AND t.session_id=g.year_id AND t.ano_letivo_id=g.year_id
@@ -72,7 +72,9 @@ BEGIN
     INTO v_members,v_positions,v_starts,v_ends
     FROM candidates c
     WHERE starts<=v_now AND ends>starts AND c.publicado_em<=starts
-      AND g.valid_from<=starts AND c.joined_at<=starts AND (c.left_at IS NULL OR starts<c.left_at);
+      -- A planned exit is not effective until the official boards change.
+      -- Unapplied members remain eligible even after the proposed cutoff.
+      AND g.valid_from<=starts AND c.joined_at<=starts;
 
   IF v_expected<2 OR coalesce(jsonb_array_length(v_members),0)<>v_expected OR v_positions<>1
      OR (SELECT count(DISTINCT m->>'turma_id') FROM jsonb_array_elements(v_members) AS m)<>v_expected
@@ -199,5 +201,3 @@ $recovery_list$;
 REVOKE ALL ON FUNCTION public.shared_attendance_recover_list_v1(date) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_attendance_recover_list_v1(date) TO authenticated;
 COMMIT;
-
-

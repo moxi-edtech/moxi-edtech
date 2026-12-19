@@ -44,10 +44,12 @@ for role in ("anon","authenticated","service_role"):
     );""")=="t"
 
 group=ok(f"SELECT id FROM internal.shared_lesson_groups WHERE school_id='{s}' AND subject_id='{d}' AND valid_until IS NULL;")
-def pending(delay):
+def schedule_at(effective):
     ra,rb=get_revisions()
     return json.loads(ok(view+f"""SELECT public.pedagogical_shared_lesson_write_v1(
-    '{s}','{y}','{a}','{b}','{ra}','{rb}','{d}','[]','separate','{group}',clock_timestamp()+interval '{delay} seconds');"""))
+    '{s}','{y}','{a}','{b}','{ra}','{rb}','{d}','[]','separate','{group}',{effective});"""))
+def pending(delay):
+    return schedule_at(f"clock_timestamp()+interval '{delay} seconds'")
 def worker():
     # Exact pg_cron SQL entry point, fresh database session, no jwt claims.
     return json.loads(ok("SELECT internal.apply_due_shared_lesson_separations();"))
@@ -95,6 +97,54 @@ ok(f"UPDATE internal.shared_lesson_members SET separation_attempted_at=clock_tim
 assert worker()["applied"]==0  # terminal failure cannot silently replay once authority returns
 assert cancel().stdout.strip().endswith("t")
 print("PASS: revocation fails closed and cancellation is required before reapproval")
+
+# Cutover comparisons use Luanda, including seconds, exact opening and end,
+# and a destination which already ran before an overdue worker woke up.
+assert ok("""SELECT
+ internal.shared_lesson_slot_hits_cutover(1,'08:00','08:45','2026-12-21 07:00:00Z','2026-12-21 07:00:00Z')
+ AND NOT internal.shared_lesson_slot_hits_cutover(1,'08:00','08:45','2026-12-21 06:58:00Z','2026-12-21 06:59:10Z')
+ AND NOT internal.shared_lesson_slot_hits_cutover(1,'08:00','08:45','2026-12-21 07:45:00Z','2026-12-21 07:45:10Z')
+ AND internal.shared_lesson_slot_hits_cutover(7,'23:45','23:59','2026-12-20 22:50:00Z','2026-12-21 00:00:00Z')
+ AND internal.shared_lesson_slot_hits_cutover(1,'08:00','08:45','2026-12-21 07:00:00Z','2026-12-21 09:00:00Z');
+""")=="t"
+
+start_of_source=ok(f"""WITH w AS (SELECT clock_timestamp() AT TIME ZONE 'Africa/Luanda' AS wall),
+ next AS (SELECT (date_trunc('week',wall)::date+(h.dia_semana::int-1)+h.inicio) AS time,wall
+ FROM internal.shared_lesson_group_slots x JOIN public.horario_slots h ON h.id=x.slot_id CROSS JOIN w
+ WHERE (x.group_id,x.turma_id)=('{group}','{b}'))
+ SELECT min((CASE WHEN time<=wall+interval '5 seconds' THEN time+interval '7 days' ELSE time END)
+     AT TIME ZONE 'Africa/Luanda') FROM next;""")
+try:
+    schedule_at(f"'{start_of_source}'::timestamptz")
+except AssertionError as e:
+    assert "SHARED_LESSON_CUTOVER_TOO_CLOSE" in str(e),e
+else:
+    raise AssertionError("an exact lesson start cannot be approved as a safe cutover")
+assert board(a)==old_a and board(b)==old_b
+
+# Backdate a genuinely authorised pilot request only inside this disposable DB.
+# No board or slot is changed. This makes a late tick deterministic in CI.
+assert pending(20)["separation_pending"]
+ok(f"""WITH w AS (SELECT clock_timestamp() AT TIME ZONE 'Africa/Luanda' AS wall),
+ s0 AS (SELECT (date_trunc('week',w.wall)::date+(h.dia_semana::int-1)+h.inicio) AS recent,w.wall
+ FROM internal.shared_lesson_group_slots x
+ JOIN public.horario_slots h ON h.id=x.slot_id CROSS JOIN w
+ WHERE (x.group_id,x.turma_id)=('{group}','{b}') LIMIT 1),
+ due AS (SELECT ((CASE WHEN recent>wall-interval '1 minute' THEN recent-interval '7 days' ELSE recent END)
+     AT TIME ZONE 'Africa/Luanda') AS at FROM s0),
+ changed AS (UPDATE internal.shared_lesson_separation_approval ap SET effective_at=due.at FROM due
+ WHERE (ap.group_id,ap.turma_id)=('{group}','{b}') RETURNING ap.effective_at)
+ UPDATE internal.shared_lesson_members mem SET left_at=changed.effective_at FROM changed
+ WHERE (mem.group_id,mem.turma_id)=('{group}','{b}');""")
+assert worker()["applied"]==0
+assert board(a)==old_a and board(b)==old_b
+assert ok(f"""SELECT separation_error||':'||attempts FROM internal.shared_lesson_members
+ JOIN internal.shared_lesson_separation_approval USING(group_id,turma_id)
+ WHERE (group_id,turma_id)=('{group}','{b}');""")=="SHARED_LESSON_CUTOVER_TOO_CLOSE:1"
+assert worker()["applied"]==0
+assert cancel().stdout.strip().endswith("t")
+print("PASS: a late tick refuses the cutover and preserves both complete official boards")
+
 
 rec=pending(3)
 assert rec["separation_pending"] is True and worker()["applied"]==0

@@ -23,6 +23,10 @@ INSERT INTO public.horario_slots SELECT slot_id,fid(1),make_time(0,0,0)+(occurre
 INSERT INTO public.horario_versoes SELECT fid(300+t),fid(1),fid(t),'publicada',now()-interval '1 day' FROM (VALUES(5),(51),(52)) x(t);
 INSERT INTO public.quadro_horarios SELECT hv.id,fid(1),m.turma_id,m.slot_id,fid(10),fid(3),fid(200),CASE WHEN m.turma_id=fid(5) THEN NULL ELSE fid(5) END
  FROM public.horario_versoes hv JOIN internal.shared_lesson_group_slots m USING(turma_id);
+-- A due but unapplied separation must not remove this pupil group from
+-- the original board or from a newly captured register.
+UPDATE internal.shared_lesson_members SET left_at=(test_occ_day()::timestamp AT TIME ZONE 'Africa/Luanda')-interval '5 seconds'
+WHERE turma_id=fid(52);
 SET ROLE authenticated;
 SET test.uid='10000000-0000-4000-8000-000000000002';
 SET test.school='10000000-0000-4000-8000-000000000001';
@@ -33,7 +37,7 @@ SELECT assert_true((SELECT count(*)=9 FROM public.shared_attendance_agenda_refs_
 SELECT set_config('test.saved_one', shared_attendance_capture_v1(fid(99),test_occ_day(),1)::text,false);
 SELECT set_config('test.saved_two', shared_attendance_capture_v1(fid(99),test_occ_day(),2)::text,false);
 SELECT assert_true(current_setting('test.saved_one')::jsonb->>'occurrenceId'<>current_setting('test.saved_two')::jsonb->>'occurrenceId','separate same-day occurrences');
-SELECT assert_true(jsonb_array_length(current_setting('test.saved_one')::jsonb->'members')=3,'three members');
+SELECT assert_true(jsonb_array_length(current_setting('test.saved_one')::jsonb->'members')=3,'three members, including the pending separation');
 RESET ROLE;
 UPDATE public.horario_versoes SET publicado_em=now() WHERE turma_id=fid(52);
 UPDATE internal.shared_lesson_members SET left_at=now(),left_applied_at=now() WHERE turma_id=fid(52);
@@ -54,5 +58,3 @@ SELECT public.reject($q$SELECT shared_attendance_capture_v1(fid(99),test_occ_day
 SELECT assert_true(jsonb_array_length(public.shared_attendance_recover_list_v1(test_occ_day())->'occurrences')=0,'unrelated teacher cannot discover occurrences');
 SELECT public.reject($q$SELECT public.shared_attendance_recover_v1((current_setting('test.saved_one')::jsonb->>'occurrenceId')::uuid)$q$,'42501');
 RESET ROLE;
-
-

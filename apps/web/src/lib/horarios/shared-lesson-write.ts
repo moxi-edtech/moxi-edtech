@@ -93,6 +93,7 @@ const memberSchema = z.object({
   official_id: uuid,
   anchor: z.boolean(),
   left_at: instant.nullable().default(null),
+  separation_error: z.string().nullable().optional(),
 });
 export type SharedLessonMember = z.infer<typeof memberSchema>;
 
@@ -165,6 +166,7 @@ export function sharedLessonRpcArgs(school: string, request: Request) {
 // Every reason the writer can refuse with, in plain language for the screen.
 // The code stays in the API `code` field; the text never carries it.
 const reasons: Record<string, { status: number; error: string }> = {
+  CUTOVER_TOO_CLOSE: { status: 409, error: "A separação ficaria demasiado perto de uma aula. Escolha outra data para manter o horário intacto." },
   SCHEDULER_UNAVAILABLE: { status: 503, error: "O serviço de separações não está disponível agora. O horário mantém-se. Tente novamente mais tarde." },
   NEEDS_PUBLISHED_BOARDS: { status: 409, error: "Falta publicar o horário de uma das turmas, ou há um rascunho por publicar. Publique os horários antes de continuar." },
   OFFERING_OR_TEACHER_CHANGED: { status: 409, error: "O professor desta disciplina é diferente entre as turmas ou ainda não está atribuído numa delas. Confirme a atribuição do professor antes de repetir." },

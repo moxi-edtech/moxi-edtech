@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
-  buildSharedLessonJoinPairs, nextSharedLessonOccurrence, readSharedLessonPreview,
+  buildSharedLessonJoinPairs, nextSharedLessonSeparationCutovers, readSharedLessonPreview,
   sharedLessonPrerequisiteMessages, sharedLessonTimeLabel,
 } from "@/lib/horarios/shared-lesson-preview";
 import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
@@ -161,7 +161,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     .map(({day,start}) => ({day,start}))
     .sort((a,b) => a.day - b.day || a.start.localeCompare(b.start)) ?? []);
 
-  // Default separation moment: the next joint lesson, shown before confirming.
+  // Use a cutover before the next lesson, not the opening instant.
   useEffect(() => {
     if (!group || !subject || !groupSlots) return;
     setEditRoom(group.room_id ?? "");
@@ -171,13 +171,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
 
   useEffect(() => {
     const times: {day: number; start: string}[] = JSON.parse(separationSchedule);
-    const nextDates: Date[] = [];
-    let cursor = new Date();
-    for(let i=0;i<4;i++){
-      const next = nextSharedLessonOccurrence(times,cursor);
-      if(!next)break;
-      nextDates.push(next);cursor=next;
-    }
+    const nextDates = nextSharedLessonSeparationCutovers(times);
     setSeparationOptions(nextDates);
     const values = nextDates.map(date => date.toISOString());
     setSeparateAt(current => values.includes(current) ? current : values[0] ?? "");
@@ -418,7 +412,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
             <p className="text-muted-foreground">Turmas juntas: {members.map(member => nameOf(member.turma_id)).join(", ")}.</p>
             {members.filter(member => member.left_at).map(member => (
               <p key={member.turma_id} className="font-medium">
-                {Date.parse(member.left_at!) <= Date.now()
+                {member.separation_error === "SHARED_LESSON_CUTOVER_TOO_CLOSE"
+                  ? `A aula de ${nameOf(member.turma_id)} já estava a começar. O horário mantém-se. Cancele esta separação e escolha uma data nova.`
+                  : Date.parse(member.left_at!) <= Date.now()
                   ? `A separação de ${nameOf(member.turma_id)} ainda não foi aplicada. O horário mantém-se.`
                   : `A separação de ${nameOf(member.turma_id)} está marcada para ${formatMoment(member.left_at!)}.`}
               </p>
@@ -480,7 +476,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
                 {separationPlan.new_anchor_turma_id && <p>Turma de referência: {nameOf(separationPlan.new_anchor_turma_id)}.</p>}
                 <p>Matrículas activas nesta disciplina: {Object.entries(separationPlan.counts_by_turma)
                   .map(([id,count])=>`${nameOf(id)} ${count}`).join(" · ")}.</p>
-                <p className="text-muted-foreground">O horário anterior mantém-se até à data escolhida. Os destinos serão validados ao confirmar.</p>
+                <p className="text-muted-foreground">O horário anterior mantém-se até à separação. Se já não houver tempo para aplicar a mudança antes da aula, o horário mantém-se.</p>
                 {confirmButtons("Confirmar separação", separate)}
               </>}
               {!separationPlan&&<Button type="button" variant="outline" className="min-h-11" onClick={()=>setPending(null)}>Voltar</Button>}
