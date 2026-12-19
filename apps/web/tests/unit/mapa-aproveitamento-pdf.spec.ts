@@ -46,3 +46,61 @@ describe('mapa de aproveitamento PDF legível', () => {
     assert.match(template, /natureza="oficial"/)
   })
 })
+
+import { agruparMapaEstatistico, linhaTurmaMapaEstatistico } from '../../src/lib/pdf/mapa-estatistico'
+
+describe('mapa estatístico de aproveitamento (modelo Estatística Compilada)', () => {
+  const turma = (area: string, classe: string, nome: string) => ({
+    area, classe, turma: nome,
+    matriculas: [
+      { sexo: 'F', status: 'ativa' }, { sexo: 'F', status: 'ativa' },
+      { sexo: 'M', status: 'ativa' }, { sexo: 'M', status: 'transferida' },
+      { sexo: 'F', status: 'cancelada' },
+    ],
+    colunas: [{ key: 'mat' }, { key: 'por' }, { key: 'sem' }],
+    linhas: [
+      { matricula_id: '1', sexo: 'F', notas: { mat: 12, por: 8, sem: null } },
+      { matricula_id: '2', sexo: 'F', notas: { mat: 14, por: 15, sem: null } },
+      { matricula_id: '3', sexo: 'M', notas: { mat: 6, por: 9, sem: null } },
+    ],
+  })
+
+  it('positivas/negativas são média entre disciplinas das contagens', () => {
+    const l = linhaTurmaMapaEstatistico(turma('Ciências Humanas', '10.ª Classe', 'A'))
+    // mat: pos 2 neg 1 · por: pos 1 neg 2 · sem notas não entra
+    assert.equal(l.positivas.mf, 1.5)
+    assert.equal(l.negativas.mf, 1.5)
+    assert.equal(l.positivas.f, 1.5)
+    assert.equal(l.avaliados.mf, 3)
+    assert.equal(l.matriculados.mf, 5)
+    assert.equal(l.matriculados.f, 3)
+    assert.equal(l.anulados.mf, 1)
+    assert.equal(l.transferidos.mf, 1)
+    assert.equal(l.desistidos.mf, 0) // 5 - (3 + 1 + 1)
+    assert.equal(l.aproveitamento.mf, 50)
+    assert.equal(l.rendimento.mf, 30)
+  })
+
+  it('agrupa área > classe > turma com TOTAL e TOTAL DA ÁREA', () => {
+    const linhas = agruparMapaEstatistico([
+      turma('Ciências Humanas', '10.ª Classe', 'B'),
+      turma('Ciências Humanas', '10.ª Classe', 'A'),
+      turma('Ciências Humanas', '11.ª Classe', 'A'),
+    ])
+    assert.deepEqual(linhas.map((l) => `${l.classe}/${l.turma}/${l.tipo}`), [
+      '10.ª Classe/A/turma', '10.ª Classe/B/turma', '10.ª Classe/TOTAL/total-classe',
+      '11.ª Classe/A/turma', '11.ª Classe/TOTAL/total-classe', '/TOTAL DA ÁREA/total-area',
+    ])
+    const totalArea = linhas[linhas.length - 1]
+    assert.equal(totalArea.matriculados.mf, 15)
+    assert.equal(totalArea.aproveitamento.mf, 50)
+  })
+
+  it('turma sem notas: positivas em branco, nunca zero inventado', () => {
+    const semNotas = { ...turma('X', '10.ª Classe', 'A'), linhas: [] }
+    const l = linhaTurmaMapaEstatistico(semNotas)
+    assert.equal(l.positivas.mf, null)
+    assert.equal(l.avaliados.mf, null)
+    assert.equal(l.aproveitamento.mf, null)
+  })
+})

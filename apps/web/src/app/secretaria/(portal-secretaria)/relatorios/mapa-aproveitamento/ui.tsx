@@ -30,6 +30,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportingEstatistico, setExportingEstatistico] = useState(false);
   const [reportKey, setReportKey] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
 
@@ -112,6 +113,45 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
     }
   }
 
+  async function exportarEstatisticoPdf() {
+    if (exportingEstatistico) return;
+    setExportingEstatistico(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ estatistico: "1" });
+      if (escolaId) params.set("escola_id", escolaId);
+      if (periodoId) params.set("periodo_letivo_id", periodoId);
+      const res = await fetch(`/api/secretaria/relatorios/mapa-aproveitamento?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "Falha ao carregar o mapa estatístico.");
+      const { pdf } = await import("@react-pdf/renderer");
+      const { MapaEstatisticoPdf } = await import("@/templates/pdf/MapaEstatistico");
+      const periodo = (json.filtros?.periodos ?? periodos).find((p: PeriodoOption) => p.id === periodoId);
+      const blob = await pdf(
+        <MapaEstatisticoPdf natureza="oficial"
+          escola={json.escola?.nome ?? data?.escola?.nome}
+          logoUrl={json.escola?.logo_url ?? data?.escola?.logo_url}
+          provinciaCodigo={json.escola?.provincia_codigo ?? data?.escola?.provincia_codigo}
+          municipioCodigo={json.escola?.municipio_codigo ?? data?.escola?.municipio_codigo}
+          periodo={periodo ? `${periodo.numero ? `${periodo.numero}.º` : ""} ${periodo.tipo ?? ""}`.trim() : "Todos os períodos"}
+          anoLectivo={json.context?.anoLetivoLabel ?? null}
+          linhas={json.estatistico?.linhas ?? []}
+          emissao={new Date().toLocaleString("pt-PT")}
+        />
+      ).toBlob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Mapa_Estatistico_Aproveitamento.pdf";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao gerar o mapa estatístico.");
+    } finally {
+      setExportingEstatistico(false);
+    }
+  }
+
   return (
     <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-4`}>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
@@ -174,7 +214,10 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
         </div>
       </div>
 
-      <button type="button" disabled={!reportReady || exporting} onClick={() => void exportarPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exporting ? "A gerar PDF..." : "Descarregar PDF"}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={!reportReady || exporting} onClick={() => void exportarPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exporting ? "A gerar PDF..." : "Descarregar PDF da turma"}</button>
+        <button type="button" disabled={exportingEstatistico} onClick={() => void exportarEstatisticoPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exportingEstatistico ? "A gerar mapa estatístico..." : "Mapa estatístico (PDF)"}</button>
+      </div>
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>

@@ -139,7 +139,7 @@ export function MapaAproveitamentoPdf(dados: MapaAproveitamentoDados) {
   const grupos = Array.from(new Set(linhas.map((l) => l.estatisticas.status)));
 
   return (
-    <Document title="Mapa de Aproveitamento">
+    <Document title="Mapa de Aproveitamento da Turma">
       {paginas.map((pagina, indicePagina) => (
         <Page key={indicePagina} size="A3" orientation="landscape" style={s.page}>
           {indicePagina === 0 ? (
@@ -149,7 +149,7 @@ export function MapaAproveitamentoPdf(dados: MapaAproveitamentoDados) {
               logoUrl={dados.logoUrl}
               provinciaCodigo={dados.provinciaCodigo}
               municipioCodigo={dados.municipioCodigo}
-              documento="Mapa de Aproveitamento"
+              documento="Mapa de Aproveitamento da Turma"
               natureza="oficial"
               contexto={[
                 { rotulo: "Turma", valor: dados.turma },
@@ -165,7 +165,7 @@ export function MapaAproveitamentoPdf(dados: MapaAproveitamentoDados) {
               escola={dados.escola}
               provinciaCodigo={dados.provinciaCodigo}
               municipioCodigo={dados.municipioCodigo}
-              documento="Mapa de Aproveitamento"
+              documento="Mapa de Aproveitamento da Turma"
               natureza="oficial"
               contexto={[
                 { rotulo: "Turma", valor: dados.turma },
@@ -260,7 +260,7 @@ export function MapaAproveitamentoPdf(dados: MapaAproveitamentoDados) {
           {colunas.length > 0 ? <Text style={s.legenda}>Legenda: {legenda}</Text> : null}
           <RodapeDocumento
             escola={dados.escola}
-            documento="Mapa de Aproveitamento"
+            documento="Mapa de Aproveitamento da Turma"
             natureza="oficial"
             emissao={dados.emissao}
           />
