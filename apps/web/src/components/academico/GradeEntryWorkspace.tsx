@@ -63,6 +63,7 @@ type GradeEntryMeta = {
   nota_maxima?: number | null
   nota_corte?: number | null
   escala?: string | null
+  documento?: DocumentoMiniPauta | null
 }
 
 export type IndividualGradeScope={schoolId:string;yearId:string;turmaId:string;alunoId:string;matriculaId:string};
