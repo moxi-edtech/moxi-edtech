@@ -129,6 +129,7 @@ type PautaDetalhadaRow = {
   npp?: number | null;
   npt?: number | null;
   mt?: number | null;
+  mt_trimestres?: Array<number | null> | null;
   is_isento?: boolean;
 };
 
@@ -715,6 +716,7 @@ export default function TurmaDetailClient({
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            mt_trimestres: row.mt_trimestres ?? null,
             is_isento: Boolean(row.is_isento),
             _status: "synced" as const,
           }));

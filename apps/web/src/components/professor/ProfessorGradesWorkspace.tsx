@@ -42,6 +42,8 @@ type PautaDetalhadaRow = {
   npp?: number | null
   npt?: number | null
   mt?: number | null
+  mt_trimestres?: Array<number | null> | null
+  is_isento?: boolean
   versions?: Record<GradeComponent, GradeRevision | null>
 }
 
@@ -412,6 +414,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               npp1: row.npp ?? null,
               npt1: row.npt ?? null,
               mt1: row.mt ?? null,
+              mt_trimestres: row.mt_trimestres ?? null,
+              is_isento: Boolean(row.is_isento),
               _status: "synced",
             }))
           baselines.current = new Map(rows.map((row, index) => [row.id, { row, matriculaId: detailedRows[index].matricula_id, versions: detailedRows[index].versions }]))

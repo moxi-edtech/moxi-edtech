@@ -29,6 +29,7 @@ export function BaixarMiniPautaButton({
   notaCorte,
   disabled,
   disabledReason,
+  carregarMtTrimestres,
 }: {
   documento: DocumentoMiniPauta | null;
   turma: string;
@@ -41,6 +42,12 @@ export function BaixarMiniPautaButton({
   notaCorte?: number | null;
   disabled?: boolean;
   disabledReason?: string;
+  /**
+   * MT dos outros trimestres quando o leitor do ecrã só traz o
+   * seleccionado (roster do Director Pedagógico). Sem isto, a MFD
+   * só imprime onde o leitor já transporta `mt_trimestres`.
+   */
+  carregarMtTrimestres?: () => Promise<Map<string, Array<number | null>>>;
 }) {
   const { gerarMiniPauta } = useOfficialDocs();
   const [gerando, setGerando] = useState(false);
@@ -52,8 +59,13 @@ export function BaixarMiniPautaButton({
     setGerando(true);
     setErro(null);
     try {
+      const mtTrimestres = carregarMtTrimestres ? await carregarMtTrimestres() : null;
       const payload = buildMiniPautaPayload({
-        documento, turma, disciplina, trimestre, linhas, componentes, pesoPorTipo, mediaModo, notaCorte,
+        documento, turma, disciplina, trimestre,
+        linhas: mtTrimestres
+          ? linhas.map((linha) => ({ ...linha, mt_trimestres: mtTrimestres.get(linha.id) ?? linha.mt_trimestres ?? null }))
+          : linhas,
+        componentes, pesoPorTipo, mediaModo, notaCorte,
       });
       await gerarMiniPauta(payload, miniPautaFilename(turma, disciplina, trimestre));
     } catch {

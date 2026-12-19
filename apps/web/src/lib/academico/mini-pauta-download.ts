@@ -1,4 +1,5 @@
 import type { MiniPautaPayload } from "@/hooks/useOfficialDocs";
+import { calculateMfdTransicao } from "./raa-formulas";
 import {
   calculateGradePreview,
   parseGradeAverageMode,
@@ -31,6 +32,8 @@ export type LinhaMiniPauta = {
   npp1?: number | null;
   npt1?: number | null;
   mt1?: number | null;
+  /** MT de cada trimestre (1..3) do leitor autorizado; alimenta a MFD. */
+  mt_trimestres?: ReadonlyArray<number | null> | null;
   is_isento?: boolean | null;
 };
 
@@ -45,6 +48,12 @@ export type LinhaMiniPauta = {
  * canónico partilhado com a grelha (`calculateGradePreview`, mesmos
  * pesos/modo/componentes) — nunca por fórmula própria. Componentes
  * incompletos ou modo diferido: MT em branco, honestamente.
+ *
+ * MFD: `calculateMfdTransicao` canónico sobre MT1/MT2/MT3
+ * transportados pelo leitor (`mt_trimestres`), com o MT do
+ * trimestre seleccionado a mandar sobre o transportado. Só imprime
+ * com os três trimestres completos; incompleto, diferido ou isento
+ * fica em branco.
  */
 export function buildMiniPautaPayload(input: {
   documento: DocumentoMiniPauta | null;
@@ -104,6 +113,10 @@ export function buildMiniPautaPayload(input: {
           NPT: row.npt1 ?? null,
         },
       };
+      const mtSeleccionado = parseGradeAverageMode(input.mediaModo) === "deferred" ? null : mt;
+      const mts: Array<number | null> = [0, 1, 2].map((i) =>
+        i === input.trimestre - 1 ? mtSeleccionado : row.mt_trimestres?.[i] ?? null,
+      );
       return {
         id: row.id,
         numero: row.numero ?? index + 1,
@@ -112,7 +125,7 @@ export function buildMiniPautaPayload(input: {
         trim1: input.trimestre === 1 ? activo : vazio,
         trim2: input.trimestre === 2 ? activo : vazio,
         trim3: input.trimestre === 3 ? activo : vazio,
-        mfd: null,
+        mfd: row.is_isento ? null : calculateMfdTransicao(mts[0], mts[1], mts[2]),
         obs: "",
       };
     }),
