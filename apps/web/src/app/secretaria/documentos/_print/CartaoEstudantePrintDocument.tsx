@@ -3,6 +3,7 @@ import { getRequestOrigin, normalizeValidationBaseUrl } from "@/lib/serverUrl";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 import { formatTurmaDisplayName } from "@/utils/formatters";
 
 export default async function CartaoEstudantePrintDocument({
@@ -15,7 +16,7 @@ export default async function CartaoEstudantePrintDocument({
     return <div className="p-8">{data.error}</div>;
   }
 
-  const { doc, escolaNome, validationBaseUrl, logoUrl } = data;
+  const { doc, escolaNome, validationBaseUrl, logoUrl, escolaProvinciaCodigo, escolaMunicipioCodigo } = data;
   if (String(doc.tipo) !== "cartao_estudante") {
     return <div className="p-8">Documento inválido para esta página.</div>;
   }
@@ -45,6 +46,9 @@ export default async function CartaoEstudantePrintDocument({
               className="h-12 w-12 max-h-12 max-w-12 object-contain"
             />
           </div>
+            {linhasCabecalhoDocumento({ escola: escolaNome, documento: "Cartão de Estudante", natureza: "oficial", tutela: "ministerio", provinciaCodigo: escolaProvinciaCodigo, municipioCodigo: escolaMunicipioCodigo }).tutela.map((linha) => (
+              <p key={linha} className="text-xs font-semibold uppercase text-muted-foreground">{linha}</p>
+            ))}
             <p className="text-xs uppercase tracking-[0.2em] text-foreground">Cartão de Estudante</p>
             <h1 className="text-lg font-semibold">{escolaNome}</h1>
             {numero ? (

@@ -81,6 +81,8 @@ export default async function FinalDocumentPrint({ docId, expectedType, title, r
         <PrintLetterhead
           escolaNome={result.escolaNome}
           logoUrl={result.logoUrl}
+          provinciaCodigo={result.escolaProvinciaCodigo}
+          municipioCodigo={result.escolaMunicipioCodigo}
           titulo={title}
           data={new Date(result.doc.created_at).toLocaleDateString("pt-PT")}
           numero={`Código: ${formatDocumentoIdentificacao(result.doc.tipo, snapshot.numero_sequencial)}`}
