@@ -87,7 +87,7 @@ export async function GET(request: Request) {
         referencedTable: 'matriculas',
       });
 
-    const alunos = [];
+    const alunos: NonNullable<Awaited<ReturnType<typeof buildAlunosQuery>>['data']> = [];
     let alunoCursor: string | undefined;
     for (;;) {
       let page = buildAlunosQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
