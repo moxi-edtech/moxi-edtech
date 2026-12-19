@@ -82,55 +82,22 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
     setExporting(true);
     setError(null);
     try {
-      const { pdf, Document, Page, Text, View } = await import("@react-pdf/renderer");
-      const { RodapeDocumento } = await import("@/templates/pdf/RodapeDocumento");
-      const { CabecalhoDocumento } = await import("@/templates/pdf/CabecalhoDocumento");
+      const { pdf } = await import("@react-pdf/renderer");
+      const { MapaAproveitamentoPdf } = await import("@/templates/pdf/MapaAproveitamento");
       const turma = turmas.find(t => t.id === turmaId);
       const periodo = periodos.find(p => p.id === periodoId);
-      const fmt = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n) ? n.toFixed(1) : "-";
-      const grupos = Array.from(new Set(linhas.map(l => l.estatisticas.status)));
       const blob = await pdf(
-        <Document title="Mapa de Aproveitamento">
-          <Page size="A3" orientation="landscape" style={{ padding: 30, paddingTop: 56, paddingBottom: 46, fontSize: 10 }}>
-            <CabecalhoDocumento
-              tutela="ministerio"
-              escola={data?.escola?.nome}
-              logoUrl={data?.escola?.logo_url}
-              provinciaCodigo={data?.escola?.provincia_codigo}
-              municipioCodigo={data?.escola?.municipio_codigo}
-              documento="Mapa de Aproveitamento"
-              natureza="oficial"
-              contexto={[
-                { rotulo: "Turma", valor: turma ? formatTurmaNomeHumano(turma) : null },
-                { rotulo: "Período", valor: periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos" },
-                { rotulo: "Matrículas", valor: linhas.length },
-              ]}
-            />
-            <CabecalhoDocumento
-              variante="compacto"
-              tutela="ministerio"
-              escola={data?.escola?.nome}
-              provinciaCodigo={data?.escola?.provincia_codigo}
-              municipioCodigo={data?.escola?.municipio_codigo}
-              documento="Mapa de Aproveitamento"
-              natureza="oficial"
-              contexto={[
-                { rotulo: "Turma", valor: turma ? formatTurmaNomeHumano(turma) : null },
-                { rotulo: "Período", valor: periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos" },
-              ]}
-            />
-            <Text style={{ marginBottom: 10 }}>{grupos.map(g => g + ": " + linhas.filter(l => l.estatisticas.status === g).length).join(" | ")}</Text>
-            {linhas.map(l => (
-              <View key={l.matricula_id} style={{ borderBottomWidth: 1, paddingVertical: 6 }}>
-                <Text style={{ fontSize: 11 }}>{l.nome_aluno} | Processo: {l.numero_processo || "-"}</Text>
-                <Text>{colunas.map(c => c.nome + ": " + fmt(l.notas?.[c.key])).join(" | ")}</Text>
-                <Text>Média: {fmt(l.estatisticas.media_geral)} | Negativas: {l.estatisticas.qtd_negativas} | {l.estatisticas.status}</Text>
-              </View>
-            ))}
-            {!linhas.length && <Text>Sem matrículas no relatório.</Text>}
-            <RodapeDocumento escola={data?.escola?.nome} documento="Mapa de Aproveitamento" natureza="oficial" emissao={new Date().toLocaleString("pt-PT")} />
-          </Page>
-        </Document>
+        <MapaAproveitamentoPdf natureza="oficial"
+          escola={data?.escola?.nome}
+          logoUrl={data?.escola?.logo_url}
+          provinciaCodigo={data?.escola?.provincia_codigo}
+          municipioCodigo={data?.escola?.municipio_codigo}
+          turma={turma ? formatTurmaNomeHumano(turma) : null}
+          periodo={periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos"}
+          colunas={colunas}
+          linhas={linhas}
+          emissao={new Date().toLocaleString("pt-PT")}
+        />
       ).toBlob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
