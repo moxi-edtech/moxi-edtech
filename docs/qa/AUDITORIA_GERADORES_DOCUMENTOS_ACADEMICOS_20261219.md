@@ -1,0 +1,37 @@
+# Auditoria dos geradores de documentos académicos — 19/12/2026
+
+## Âmbito e evidência
+Auditoria estática ao commit 46adb82691f39ade2d8286b4b06fb494aa8beae2. PR #788 corrige o leitor docente, não certifica os PDFs. Revalidar cada achado contra o HEAD antes de implementar. Não foram renderizados PDFs nem executados testes independentes. Sessão autenticada real do Zinga dispensada nesta etapa. Nenhum documento certificado.
+
+## Lacunas e correcções
+
+| Documento / evidência (paths relativos a apps/web/src) | Lacuna | Correcção e aceitação |
+|---|---|---|
+| Boletim em lote: hooks/useOfficialDocs.tsx; app/api/secretaria/documentos/boletim/batch/route.ts | Cliente omite ano_letivo_id obrigatório; continue omite alunos após falha de emissão; erros de leitura ignorados; apenas concluído/reprovado; emissão declaração_notas; N+1 | P0: propagar contexto explícito, separar boletim de acompanhamento/trimestral de emissão final, validar elegibilidade, devolver manifesto de sucesso/falha por matrícula, não anunciar lote incompleto como completo; agrupar leituras e paginar. |
+| templates/pdf/ministerio/BoletimBatchV1.tsx | Falta escola, curso, classificação final por disciplina, resultado e assinatura quando aplicáveis; conta_para_media_med confundido com oficialidade | P1: metadados e resultados oficiais conforme tipo de boletim; distinguir inclusão na média de oficialidade; preservar nulos. Verificar se hash cobre exactamente o conteúdo apresentado. |
+| templates/pdf/ministerio/MiniPautaV2.tsx | MAC/NPT/MT e limiar 10 fixos; marca oficial em conferência; QR preto fictício; página 1 de 1 fixa; turno diurno fixo; obs omitida | P0: contrato de componentes/escala do regime publicado; conferência inequivocamente não oficial; QR apenas quando verificável; P1: paginação real, cabeçalhos repetidos, turno real e observações. Todos os alunos da turma numa disciplina, sem recalcular notas. |
+| templates/pdf/ministerio/PautaTrimestralV1.tsx; hooks/useOfficialDocs.tsx | Recebe MiniPautaPayload e uma disciplina, não pauta consolidada; MAC/NPT/MT fixos; QR fictício; paginação fixa; largura MAC inconsistente | P0/P1: identificar consumidores; renomear como mini-pauta trimestral se necessário, encaminhar pauta administrativa para gerador consolidado; corrigir autenticidade, componentes e layout. Não eliminar consumidores sem migração. |
+| templates/pdf/ministerio/PautaGeralV1.tsx | Estrutura consolidada correcta, A3, 18 alunos/página; nomes truncados a 40/10 caracteres; componentes fixos; sem divisão horizontal; data em branco | P1: nomes completos ou legenda inequívoca, componentes do regime, paginação horizontal se necessária, distinguir data de emissão de data de assinatura. |
+| templates/pdf/ministerio/PautaAnualV1.tsx | Estrutura anual correcta; largura diminui com número de disciplinas; suporte técnico-profissional (PAP, estágio, projecto) não comprovado | P0: validar resultados contra leitor oficial e regime publicado, não inventar fórmulas; P1: legibilidade e paginação horizontal, tratamento explícito de vazio. |
+| lib/aluno/boletimPdf.ts | Documento de acompanhamento de avaliações lançadas, não boletim consolidado; nomes truncados; contexto de turma/ano não consta do contrato do renderer | P1: preservar distinção de acompanhamento vs resultados publicados; disponibilizar boletim consolidado quando autorizado; identificação académica e paginação legível. |
+| app/secretaria/(portal-secretaria)/relatorios/mapa-aproveitamento/ui.tsx | Gerar mapa apenas consulta e apresenta tabela; sem PDF nesta interface, sem agregados de aproveitamento, ano não enviado explicitamente | P1: exportação efectiva com contexto explícito, totais e percentagens por disciplina/turma, denominadores definidos e coerentes com resultados oficiais; não inferir reprovação de notas ausentes. |
+| lib/horarios/renderHorarioTurmaPdf.tsx; templates/pdf/horarios/QuadroHorario.tsx | versaoId explícito não validado como publicado; erro da consulta de versão ignorado; disciplina reduzida a 3 caracteres; sem professor/sala por aula ou aula conjunta | P0: validar versão, escola, turma, ano e estado; distinguir falha de consulta de ausência. P1: nomes completos ou legenda, professores, salas, turno oposto/sábado e aula conjunta mantendo turma de origem; preservar slots históricos referenciados. |
+
+## Pendências de inspecção (não são defeitos confirmados)
+- lib/documentos/oficiaisBatchServer.tsx e inngest/functions/pautas-lote.ts: reconciliar boletins alternativos, snapshots, filas, URLs e falhas parciais.
+- lib/pedagogico/pauta-geral.ts e pauta-anual.ts, publicação e processor nativo: validar fontes, regras, autorização e runtime Cloudflare.
+- Horário geral da escola e horário individual docente: localizar geradores efectivos; comprovar cobertura integral e deduplicação de aulas conjuntas.
+- Confirmar quais caminhos estão activos na UI, inclusive Direcção Pedagógica, Secretaria, professor e aluno.
+- Verificar cache de endpoints autenticados, QR externo (QuickChart) e integridade do hash; não transmitir dados pessoais a terceiros.
+
+## Critérios de aceitação
+- Fonte canónica única por resultado; tenant, ano, turma, matrícula, período e versão curricular explícitos; RLS intacta, sem service_role como atalho.
+- Mini-pauta: uma disciplina, todos os alunos elegíveis. Pauta trimestral administrativa: todas as disciplinas e alunos. Pauta final: resultados anuais oficiais. Boletim: um aluno, distinguir acompanhamento de resultados publicados. Mapa: agregados reconciliáveis. Horários: versão publicada, âmbito correcto e aulas conjuntas sem duplicar carga docente.
+- Testes com fixtures de 0, 1, 18, 19, 40, 41 e 60 alunos; 14+ disciplinas, nomes longos, notas nulas/zero, escala qualitativa, regimes distintos, anos históricos, sábado e aulas conjuntas.
+- Renderizar PDFs reais em testes, extrair texto e verificar contagem/identidade de alunos, notas, páginas, cabeçalhos, ausência de truncamento e correspondência com payload; inspecção visual de A4/A3.
+- Testar falhas de consulta, lote parcial, acesso entre tenants, versão não publicada e ausência de QR. Não confundir teste de presença de código com validação do PDF.
+- Reutilizar geradores e contratos existentes; sem novos módulos ou infraestrutura, sem replay histórico, sem alterar fórmulas regulamentares não certificadas.
+- Entregar evidências por documento, testes executados e bloqueios. Não declarar homologação integral apenas com CI verde.
+
+## Sequência
+P0: integridade de boletins, autenticidade, regime/escala, versão publicada. P1: reconciliação de pautas, horários completos, mapa exportável, paginação e legibilidade. P2: identidade visual consistente. A implementação deve ser tratada em delta próprio; este commit é exclusivamente documental.
