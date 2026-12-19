@@ -26,6 +26,8 @@ on:
       - 'supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_scheduler_pg17.py'
       - 'supabase/ops/candidates/student_shared_lesson_slots_v1.sql'
       - 'supabase/ops/tests/student_shared_lesson_slots_v1.sql'
       - 'supabase/ops/candidates/shared_attendance_*_v1.sql'
@@ -206,6 +208,15 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
 
+      - name: Shared lesson system executor (disposable PG17, no pg_cron)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          # Work in a clone of the two-member shared lesson seeded by the concurrency fixture.
+          PGHOST=127.0.0.1 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_shared_scheduler_fixture TEMPLATE setup_resolution_fixture'
+          export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_scheduler_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
+          python3 supabase/ops/tests/pedagogical_shared_lesson_scheduler_pg17.py
 
       - name: Own official shared lessons per student (disposable PG17)
         run: |

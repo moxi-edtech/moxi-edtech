@@ -19,7 +19,7 @@ const teacherHint = {
 };
 type Preview = Awaited<ReturnType<typeof readSharedLessonPreview>>;
 type Subject = Preview["subjects"][number];
-type Pending = "join" | "separate" | "edit" | "legacy" | null;
+type Pending = "join" | "separate" | "edit" | "legacy" | "cancel" | null;
 
 const selectClass = "min-h-11 w-full min-w-0 rounded-lg border border-border bg-background p-2 font-normal";
 const formatMoment = (value: string | Date) => new Intl.DateTimeFormat("pt-AO", {
@@ -142,6 +142,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     cell.slotId, groupSlots,
   ) : [];
   const canJoin = !hasLocalChanges && !!subject?.prerequisites.every(row => row.issues.length === 0) && joinPairs.length > 0 && !members.some(member => member.left_at);
+  const cancelTargets = members.filter(member => member.left_at);
+  const cancelTarget = cancelTargets.length === 1 ? cancelTargets[0] : undefined;
+  const canCancel = !hasLocalChanges && groupAtCell && !!cancelTarget && !!preview;
   const canSeparate = !hasLocalChanges && groupAtCell && !group?.separation_pending && !members.some(member => member.left_at) &&
     !!preview?.classRevisions.every(row=>row.published&&!row.hasDraft);
   const roomName = group
@@ -210,7 +213,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
         `/api/escolas/${encodeURIComponent(schoolId)}/horarios/aulas-partilhadas`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.ok || !result.data?.group_id)
+      if (!response.ok || !result?.ok || !result.data?.group_id ||
+          (body.acao === "cancel_separation" &&
+            (result.data.action !== "cancel_separation" || result.data.group_id !== body.grupo_id)))
         throw new Error(result?.error || "Não foi possível confirmar a alteração da aula conjunta.");
       confirmed = true;
       setNotice(success);
@@ -239,6 +244,14 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
         ...(pair.secondaryFromSlotId ? { secondary_from_slot_id: pair.secondaryFromSlotId } : {}),
       })),
     }, `Aula conjunta criada: ${nameOf(turmaId)} e ${nameOf(peer)} passam a ter ${subject.name} em conjunto.`);
+  };
+
+  const cancelSeparation = () => {
+    if (!canCancel || !preview || !group || !cancelTarget) return;
+    void write({
+      acao: "cancel_separation", expected_school_id: schoolId, expected_actor_id: preview.actorId,
+      ano_letivo_id: yearId, grupo_id: group.group_id, turma_a_separar_id: cancelTarget.turma_id,
+    }, "Separação cancelada. As turmas continuam juntas.");
   };
 
   const separate = () => {
@@ -310,9 +323,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     {sharedLessonTimeLabel(pair.day,pair.start,pair.end)}
     {pair.secondaryFrom && ` — a turma ${nameOf(peer)} passa de ${sharedLessonTimeLabel(pair.secondaryFrom.day,pair.secondaryFrom.start,pair.secondaryFrom.end)} para este tempo.`}
   </li>)}</ul>;
-  const confirmButtons = (label: string, onConfirm: () => void) => (
+  const confirmButtons = (label: string, onConfirm: () => void, blocked = false) => (
     <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" className="min-h-11" disabled={busy} onClick={onConfirm}>
+      <Button type="button" size="sm" className="min-h-11" disabled={busy || blocked} onClick={onConfirm}>
         {busy ? "A gravar…" : label}
       </Button>
       <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy}
@@ -413,6 +426,15 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
             {group.separation_pending && !members.some(member => member.left_at) &&
               <p className="font-medium">Há uma separação marcada para esta aula conjunta.</p>}
           </div>
+          {cell.mode === "separate" && cancelTarget && (
+            pending === "cancel" ? <div className="space-y-2 rounded-lg border border-border p-3">
+              <p className="font-medium">Cancelar a separação de {nameOf(cancelTarget.turma_id)}?</p>
+              <p>As turmas continuam juntas no horário actual.</p>
+              {confirmButtons("Confirmar cancelamento", cancelSeparation, !canCancel)}
+            </div> : <Button type="button" size="sm" variant="outline" className="min-h-11"
+              disabled={!canCancel || busy}
+              onClick={() => {setActionError("");setPending("cancel");}}>Cancelar separação</Button>
+          )}
 
           {cell.mode === "join" && !members.some(member => member.turma_id === peer) &&
             members.some(member => member.turma_id === turmaId) && <div className="space-y-2 border-t border-border pt-3">
@@ -435,7 +457,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
             </p>}
           </div>}
 
-          {cell.mode === "separate" && <div className="space-y-2">
+          {cell.mode === "separate" && !group.separation_pending && !members.some(member => member.left_at) && <div className="space-y-2">
             {separationOptions.length===0 ? <p>Não há próximas aulas conjuntas no quadro.</p> : <label className="grid min-w-0 gap-1 font-medium">
               Separar a partir de · hora de Angola
               <select className={selectClass} value={separateAt} disabled={busy} onChange={event=>{setSeparationPlan(null);setSeparateAt(event.target.value);}}>
@@ -466,7 +488,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
               onClick={() => {setSeparationPlan(null);setPending("separate");}}>Ver destinos da separação</Button>}
           </div>}
 
-          {cell.mode === "separate" && <details className="space-y-2 border-t border-border pt-3">
+          {cell.mode === "separate" && !group.separation_pending && !members.some(member => member.left_at) && <details className="space-y-2 border-t border-border pt-3">
             <summary className="font-medium">Editar aula conjunta</summary>
             <label className="grid min-w-0 gap-1 font-medium">Sala
               <select className={selectClass} value={editRoom} onChange={event => setEditRoom(event.target.value)}>

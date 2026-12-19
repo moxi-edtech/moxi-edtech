@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
+import { sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
 import { matchSharedLessonSeparationPreview, sharedLessonSeparationPreviewQuery } from "@/lib/horarios/shared-lesson-separation-preview";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -75,7 +75,29 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
     const { id } = await context.params;
     const school = await resolveEscolaIdForUser(db, auth.data.user.id, id, id);
     if (!school) return fail(403,"SHARED_LESSON_FORBIDDEN","Sem permissão para aceder a esta escola.");
-    const parsed = sharedLessonWriteSchema.safeParse(await request.json().catch(() => null));
+    const input: unknown = await request.json().catch(() => null);
+    if (input && typeof input === "object" && "acao" in input && input.acao === "cancel_separation") {
+      const parsed = sharedLessonCancelSeparationSchema.safeParse(input);
+      if (!parsed.success)
+        return fail(400,"SHARED_LESSON_INVALID","Seleccione a separação que pretende cancelar.");
+      const body = parsed.data;
+      if (body.expected_school_id !== school || body.expected_actor_id !== auth.data.user.id)
+        return fail(409,"SHARED_LESSON_CONTEXT_CHANGED","A escola ou a sessão mudou. Reabra o quadro.");
+      const { data, error } = await db.rpc("pedagogical_shared_lesson_cancel_separation_v1", {
+        p_school: school, p_year: body.ano_letivo_id, p_group: body.grupo_id, p_turma: body.turma_a_separar_id,
+      });
+      if (error) {
+        const failure = sharedLessonWriteFailure(error.code,error.message);
+        if (failure.status >= 500) console.error("shared lesson cancellation", {code:error.code});
+        return fail(failure.status,failure.code,failure.error);
+      }
+      const receipt = sharedLessonCancelSeparationReceipt(data,body.grupo_id);
+      if (!receipt)
+        return fail(409,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o cancelamento. Reabra o quadro para verificar o estado.");
+      return NextResponse.json({ok:true,data:receipt},{headers});
+    }
+
+    const parsed = sharedLessonWriteSchema.safeParse(input);
     if (!parsed.success)
       return fail(400,"SHARED_LESSON_INVALID","Verifique as turmas, a disciplina e os tempos seleccionados.");
     const body = parsed.data;

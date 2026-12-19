@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sharedLessonReadReceiptSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "../../src/lib/horarios/shared-lesson-write";
+import { sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadReceiptSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "../../src/lib/horarios/shared-lesson-write";
 const id = (i: number) => "77900000-0000-4000-8000-" + String(i).padStart(12,"0");
 const join = {
   expected_school_id:id(1),expected_actor_id:id(2),ano_letivo_id:id(3),turma_origem_id:id(4),
@@ -106,4 +106,19 @@ test("every writer reason maps to its own plain message, never a generic conflic
   assert.equal(messages.size, reasons.length);
   assert.match(sharedLessonWriteFailure("23514", "SHARED_LESSON_OFFICIAL_DETACHED").error, /Separar/);
   assert.match(sharedLessonWriteFailure("23514", "SHARED_LESSON_GROUP_EXISTS").error, /já faz parte/);
+});
+
+test("cancellation requires exact context and scope; only boolean true is a receipt", () => {
+  const scope = { acao:"cancel_separation", expected_school_id:id(1), expected_actor_id:id(2),
+    ano_letivo_id:id(3), grupo_id:id(6), turma_a_separar_id:id(5) };
+  assert.equal(sharedLessonCancelSeparationSchema.safeParse(scope).success, true);
+  assert.equal(sharedLessonCancelSeparationSchema.safeParse({...scope, expected_actor_id:undefined}).success, false);
+  assert.equal(sharedLessonCancelSeparationSchema.safeParse({...scope, p_school:id(11)}).success, false);
+  for (const value of [null, undefined, false, "true", [true], {ok:true}])
+    assert.equal(sharedLessonCancelSeparationReceipt(value,id(6)), null);
+  assert.deepEqual(sharedLessonCancelSeparationReceipt(true,id(6)), {action:"cancel_separation",group_id:id(6)});
+  const failure = sharedLessonWriteFailure("55000","SHARED_LESSON_SCHEDULER_UNAVAILABLE deployment details");
+  assert.equal(failure.status,503);
+  assert.match(failure.error,/O horário mantém-se/);
+  assert.doesNotMatch(failure.error,/deployment details/);
 });

@@ -13,6 +13,19 @@ const fields = {
   revisao_par: revision,
   disciplina_id: uuid,
 };
+export const sharedLessonCancelSeparationSchema = z.object({
+  acao: z.literal("cancel_separation"),
+  expected_school_id: uuid,
+  expected_actor_id: uuid,
+  ano_letivo_id: uuid,
+  grupo_id: uuid,
+  turma_a_separar_id: uuid,
+}).strict();
+
+export function sharedLessonCancelSeparationReceipt(data: unknown, groupId: string) {
+  return data === true ? { action: "cancel_separation" as const, group_id: groupId } : null;
+}
+
 const joinTempo = z.object({
   primary_slot_id: uuid, secondary_slot_id: uuid, secondary_from_slot_id: uuid.optional(),
 }).strict();
@@ -152,6 +165,7 @@ export function sharedLessonRpcArgs(school: string, request: Request) {
 // Every reason the writer can refuse with, in plain language for the screen.
 // The code stays in the API `code` field; the text never carries it.
 const reasons: Record<string, { status: number; error: string }> = {
+  SCHEDULER_UNAVAILABLE: { status: 503, error: "O serviço de separações não está disponível agora. O horário mantém-se. Tente novamente mais tarde." },
   NEEDS_PUBLISHED_BOARDS: { status: 409, error: "Falta publicar o horário de uma das turmas, ou há um rascunho por publicar. Publique os horários antes de continuar." },
   OFFERING_OR_TEACHER_CHANGED: { status: 409, error: "O professor desta disciplina é diferente entre as turmas ou ainda não está atribuído numa delas. Confirme a atribuição do professor antes de repetir." },
   GROUP_EXISTS: { status: 409, error: "Uma destas turmas já faz parte de uma aula conjunta desta disciplina." },
