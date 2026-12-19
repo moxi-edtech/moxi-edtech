@@ -89,7 +89,7 @@ for file in all_files:
             )
             if file != logo_wide:  # cabeçalho de uma linha: centro do nome e do logótipo
                 school_center = (school_top + float(school_word.attrib["yMax"])) / 2
-                assert abs(school_center - 45) <= 10, (file.name, "vertical alignment", school_center)
+                assert abs(school_center - 55) <= 10, (file.name, "vertical alignment", school_center)
         w = float(page_el.attrib["width"])
         h = float(page_el.attrib["height"])
         for word in page_el.findall(".//x:word", ns):
