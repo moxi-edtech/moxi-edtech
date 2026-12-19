@@ -112,6 +112,22 @@ export const sharedLessonReadReceiptSchema = z.object({
 });
 export type SharedLessonGroup = NonNullable<z.infer<typeof sharedLessonReadReceiptSchema>["group"]>;
 
+export function sharedLessonReadMatchesOrigin(
+  group: SharedLessonGroup,
+  args: z.infer<typeof sharedLessonReadSchema>,
+): boolean {
+  if (group.subject_id !== args.disciplina_id || group.primary_turma_id === group.secondary_turma_id) return false;
+  if (!group.members.length) {
+    const pair = [args.turma_origem_id, args.turma_par_id];
+    return pair.includes(group.primary_turma_id) && pair.includes(group.secondary_turma_id);
+  }
+  const memberIds = new Set(group.members.map(member => member.turma_id));
+  return memberIds.size === group.members.length &&
+    memberIds.has(group.primary_turma_id) &&
+    memberIds.has(group.secondary_turma_id) &&
+    memberIds.has(args.turma_origem_id);
+}
+
 export function sharedLessonRpcArgs(school: string, request: Request) {
   return {
     p_school: school, p_year: request.ano_letivo_id,

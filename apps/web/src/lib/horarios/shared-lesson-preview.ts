@@ -62,6 +62,44 @@ function checkScope(scope: Scope) {
  * Its subject offers come from published curriculum, not name matching.
  * Draft/official source revisions are retained, not silently mixed on write.
  */
+type SharedLessonWindow = {
+  day: number; start: string; end: string; blocked: boolean;
+  classes: readonly { state: "occupied" | "same-subject" | "open"; slotId: string }[];
+};
+export function buildSharedLessonJoinPairs(
+  windows: readonly SharedLessonWindow[], placements: readonly SharedLessonPlacement[],
+  peerId: string, primarySlots?: ReadonlySet<string>,
+): SharedLessonJoinPair[] {
+   // Join pairs: the current class keeps its placed times. The peer either
+   // already has the subject at the coinciding time, or moves one of its
+   // placed times into the coinciding time when that time is open.
+   const peerPlacements = placements.filter(row => row.turmaId === peerId);
+   const usedPeer = new Set<string>();
+   const joinPairs: SharedLessonJoinPair[] = [];
+   const coinciding = windows.filter(window =>
+     window.classes[0].state === "same-subject" && !window.blocked &&
+     (!primarySlots || primarySlots.has(window.classes[0].slotId)));
+   for (const window of coinciding) {
+     if (window.classes[1].state !== "same-subject") continue;
+     usedPeer.add(window.classes[1].slotId);
+     joinPairs.push({ primarySlotId: window.classes[0].slotId,
+       secondarySlotId: window.classes[1].slotId,
+       day: window.day, start: window.start, end: window.end });
+   }
+   for (const window of coinciding) {
+     if (window.classes[1].state !== "open") continue;
+     const from = peerPlacements.find(row => !usedPeer.has(row.slotId));
+     if (!from) continue;
+     usedPeer.add(from.slotId);
+     joinPairs.push({ primarySlotId: window.classes[0].slotId,
+       secondarySlotId: window.classes[1].slotId, secondaryFromSlotId: from.slotId,
+       day: window.day, start: window.start, end: window.end,
+       secondaryFrom: { day: from.day, start: from.start, end: from.end } });
+   }
+   joinPairs.sort((x,y) => x.day - y.day || x.start.localeCompare(y.start));
+   return joinPairs;
+}
+
 export function buildSharedLessonPreview(scope: Scope, snapshots: readonly ClassSnapshot[]) {
  checkScope(scope);
  const byClass = unique(snapshots, s => s.turmaId);
@@ -132,32 +170,7 @@ export function buildSharedLessonPreview(scope: Scope, snapshots: readonly Class
        const slot = slots.get(item.slot_id)!;
        return { turmaId, slotId: item.slot_id, day: at.day, start: slot.inicio, end: slot.fim };
      }));
-   // Join pairs: the current class keeps its placed times. The peer either
-   // already has the subject at the coinciding time, or moves one of its
-   // placed times into the coinciding time when that time is open.
-   const peerPlacements = placements.filter(row => row.turmaId === b.turmaId);
-   const usedPeer = new Set<string>();
-   const joinPairs: SharedLessonJoinPair[] = [];
-   const coinciding = windows.filter(window =>
-     window.classes[0].state === "same-subject" && !window.blocked);
-   for (const window of coinciding) {
-     if (window.classes[1].state !== "same-subject") continue;
-     usedPeer.add(window.classes[1].slotId);
-     joinPairs.push({ primarySlotId: window.classes[0].slotId,
-       secondarySlotId: window.classes[1].slotId,
-       day: window.day, start: window.start, end: window.end });
-   }
-   for (const window of coinciding) {
-     if (window.classes[1].state !== "open") continue;
-     const from = peerPlacements.find(row => !usedPeer.has(row.slotId));
-     if (!from) continue;
-     usedPeer.add(from.slotId);
-     joinPairs.push({ primarySlotId: window.classes[0].slotId,
-       secondarySlotId: window.classes[1].slotId, secondaryFromSlotId: from.slotId,
-       day: window.day, start: window.start, end: window.end,
-       secondaryFrom: { day: from.day, start: from.start, end: from.end } });
-   }
-   joinPairs.sort((x,y) => x.day - y.day || x.start.localeCompare(y.start));
+   const joinPairs = buildSharedLessonJoinPairs(windows, placements, b.turmaId);
    const prerequisites: SharedLessonPrerequisite[] = classes.map(({turmaId}, i) => {
      const issues: SharedLessonIssueCode[] = [];
      if (!classRevisions[i].published) issues.push("board-unpublished");

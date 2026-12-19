@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
+import { sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -36,14 +36,9 @@ export async function GET(request: Request, context: {params: Promise<{id:string
     const receipt=sharedLessonReadReceiptSchema.safeParse(data);
     if (!receipt.success) return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o estado da aula conjunta.");
     const group=receipt.data.group;
-    const pair=[body.turma_origem_id,body.turma_par_id];
-    // A joint lesson can hold more than these two classes; the anchor may be
-    // a third class, so membership of both requested classes is the check.
-    const memberIds=group?.members.map(member=>member.turma_id) ?? [];
-    if (group && (group.subject_id !== body.disciplina_id || group.primary_turma_id === group.secondary_turma_id ||
-      (memberIds.length
-        ? !pair.every(turmaId=>memberIds.includes(turmaId))
-        : !pair.includes(group.primary_turma_id) || !pair.includes(group.secondary_turma_id))))
+    // The authorized reader intentionally returns the origin's existing group
+    // when the selected peer is a new member. It checks all current members.
+    if (group && !sharedLessonReadMatchesOrigin(group,body))
       return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o estado da aula conjunta.");
     return NextResponse.json({ok:true,data:receipt.data},{headers});
   } catch {

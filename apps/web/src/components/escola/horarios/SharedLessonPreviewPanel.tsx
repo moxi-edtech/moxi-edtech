@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
-  nextSharedLessonOccurrence, readSharedLessonPreview,
+  buildSharedLessonJoinPairs, nextSharedLessonOccurrence, readSharedLessonPreview,
   sharedLessonPrerequisiteMessages, sharedLessonTimeLabel,
 } from "@/lib/horarios/shared-lesson-preview";
+import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
 import type { SharedLessonGroup } from "@/lib/horarios/shared-lesson-write";
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 
@@ -17,7 +18,7 @@ const teacherHint = {
 };
 type Preview = Awaited<ReturnType<typeof readSharedLessonPreview>>;
 type Subject = Preview["subjects"][number];
-type Pending = "join" | "separate" | "edit" | null;
+type Pending = "join" | "separate" | "edit" | "legacy" | null;
 
 const selectClass = "min-h-11 w-full min-w-0 rounded-lg border border-border bg-background p-2 font-normal";
 const formatMoment = (value: string | Date) => new Intl.DateTimeFormat("pt-AO", {
@@ -29,13 +30,18 @@ const toLocalInput = (date: Date) => {
 };
 const windowKey = (w: { day: number; start: string; end: string }) => `${w.day}:${w.start}:${w.end}`;
 
-export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }: {
-  schoolId: string; yearId: string; turmaId: string; onClose: () => void;
+export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasLocalChanges, onClose, onSaved, onLegacyUnlink }: {
+  schoolId: string; yearId: string; turmaId: string; cell: SharedLessonCell; hasLocalChanges: boolean; onClose: () => void;
+  onSaved: () => Promise<void> | void;
+  onLegacyUnlink?: () => boolean;
 }) {
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const writing = useRef(false);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [allTurmas, setAllTurmas] = useState<Turma[] | null>(null);
-  const [peer, setPeer] = useState("");
-  const [subjectId, setSubjectId] = useState("");
+  const [peer, setPeer] = useState(cell.initialPeerId ?? "");
+  const subjectId = cell.subjectId;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -48,7 +54,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
-  const [leavingId, setLeavingId] = useState("");
+  const leavingId = turmaId;
   const [separateAt, setSeparateAt] = useState("");
   const [editRoom, setEditRoom] = useState("");
   const [editWindows, setEditWindows] = useState<Record<string, string>>({});
@@ -64,7 +70,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
 
   useEffect(() => {
     const controller = new AbortController();
-    setAllTurmas(null); setPreview(null); setPeer(""); setError(""); setLoading(true);
+    setAllTurmas(null); setError(""); setLoading(true);
     void fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/overview`, { cache: "no-store", signal: controller.signal })
       .then(async response => {
         const result = await response.json();
@@ -86,9 +92,6 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
       .then(result => {
         if (controller.signal.aborted) return;
         setPreview(result);
-        setSubjectId(current => result.subjects.some(row => row.subjectId === current)
-          ? current
-          : result.subjects.length === 1 ? result.subjects[0].subjectId : "");
       })
       .catch(() => { if (!controller.signal.aborted) setError("Não foi possível comparar estas turmas. Confirme se ambas têm currículo publicado e acesso ao horário."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -101,7 +104,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
     setPending(null); setActionError("");
     if (!peer || !subjectId) { setGroup(null); setGroupState("idle"); return; }
     const controller = new AbortController();
-    setGroupState("loading");
+    setGroup(null); setGroupState("loading");
     const query = new URLSearchParams({
       ano_letivo_id: yearId, turma_origem_id: turmaId, turma_par_id: peer, disciplina_id: subjectId,
     });
@@ -124,23 +127,27 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
     }));
   }, [group]);
   const anchorId = members.find(member => member.anchor)?.turma_id ?? group?.primary_turma_id ?? turmaId;
+  const groupSlots = useMemo(() => group ? sharedLessonGroupSlots(group, turmaId) : undefined, [group, turmaId]);
+  const groupAtCell = groupSlots?.has(cell.slotId) ?? false;
+  const joinPairs = subject ? sharedLessonCellJoinPairs(
+    buildSharedLessonJoinPairs(subject.windows, subject.placements, peer, groupSlots ?? new Set([cell.slotId])),
+    cell.slotId, groupSlots,
+  ) : [];
+  const canJoin = !hasLocalChanges && !!subject?.prerequisites.every(row => row.issues.length === 0) && joinPairs.length > 0 && !members.some(member => member.left_at);
+  const canSeparate = !hasLocalChanges && groupAtCell && !group?.separation_pending && !members.some(member => member.left_at);
   const revisionOf = (id: string) =>
     members.find(member => member.turma_id === id)?.revision ||
     preview?.classRevisions.find(row => row.turmaId === id)?.revision || "";
 
   // Default separation moment: the next joint lesson, shown before confirming.
   useEffect(() => {
-    if (!group || !subject) return;
-    setLeavingId(current => members.some(member => member.turma_id === current)
-      ? current
-      : members.find(member => member.turma_id === peer)?.turma_id
-        ?? members.find(member => !member.anchor)?.turma_id ?? peer);
+    if (!group || !subject || !groupSlots) return;
     setEditRoom(group.room_id ?? "");
     setEditWindows({});
-    const next = nextSharedLessonOccurrence(subject.placements);
+    const next = nextSharedLessonOccurrence(subject.placements.filter(row => row.turmaId === turmaId && groupSlots.has(row.slotId)));
     setSeparateAt(next ? toLocalInput(next) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group?.group_id, subjectId]);
+  }, [group?.group_id, subjectId, !!subject]);
 
   const base = preview && subject ? {
     expected_school_id: schoolId, expected_actor_id: preview.actorId,
@@ -148,6 +155,8 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
   } : null;
 
   async function write(body: Record<string, unknown>, success: string) {
+    if (writing.current || hasLocalChanges) return;
+    writing.current = true;
     setBusy(true); setActionError(""); setNotice("");
     try {
       const response = await fetch(
@@ -160,17 +169,18 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
       setPending(null);
       setPreviewRevision(v => v + 1);
       setGroupRevision(v => v + 1);
+      await onSaved();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Não foi possível confirmar a alteração da aula conjunta.");
-    } finally { setBusy(false); }
+    } finally { writing.current = false; setBusy(false); }
   }
 
   const join = () => {
-    if (!base || !preview || !subject) return;
+    if (!base || !preview || !subject || !canJoin) return;
     void write({
       ...base, acao: "join", turma_origem_id: turmaId, turma_par_id: peer,
       revisao_origem: revisionOf(turmaId), revisao_par: revisionOf(peer),
-      tempos: subject.joinPairs.map(pair => ({
+      tempos: joinPairs.map(pair => ({
         primary_slot_id: pair.primarySlotId, secondary_slot_id: pair.secondarySlotId,
         ...(pair.secondaryFromSlotId ? { secondary_from_slot_id: pair.secondaryFromSlotId } : {}),
       })),
@@ -178,7 +188,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
   };
 
   const separate = () => {
-    if (!base || !group || !subject || !leavingId) return;
+    if (!base || !group || !subject || !canSeparate || !separateAt || !Number.isFinite(new Date(separateAt).getTime())) return;
     const origem = leavingId === anchorId
       ? members.find(member => member.turma_id !== leavingId)?.turma_id ?? turmaId
       : anchorId;
@@ -222,7 +232,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
   }) : [];
   const roomChanged = !!group && !!editRoom && editRoom !== (group.room_id ?? "");
   const edit = () => {
-    if (!base || !group || !subject) return;
+    if (!base || !group || !subject || !groupAtCell || hasLocalChanges) return;
     const par = peer !== anchorId && members.some(member => member.turma_id === peer)
       ? peer : members.find(member => member.turma_id !== anchorId)?.turma_id ?? peer;
     void write({
@@ -237,6 +247,14 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
 
   const prerequisiteMessages = subject
     ? sharedLessonPrerequisiteMessages(subject.prerequisites, nameOf, subject.name) : [];
+  const confirmLegacyUnlink = () => {
+    if (cell.mode !== "separate" || groupState !== "ready" || group || !onLegacyUnlink || hasLocalChanges || busy) return;
+    if (!onLegacyUnlink()) setActionError("O quadro mudou. Feche e abra novamente este tempo.");
+  };
+  const pairTimes = <ul className="space-y-1">{joinPairs.map(pair => <li key={pair.primarySlotId}>
+    {sharedLessonTimeLabel(pair.day,pair.start,pair.end)}
+    {pair.secondaryFrom && ` — a turma ${nameOf(peer)} passa de ${sharedLessonTimeLabel(pair.secondaryFrom.day,pair.secondaryFrom.start,pair.secondaryFrom.end)} para este tempo.`}
+  </li>)}</ul>;
   const confirmButtons = (label: string, onConfirm: () => void) => (
     <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" className="min-h-11" disabled={busy} onClick={onConfirm}>
@@ -250,23 +268,16 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
   return (
     <section aria-labelledby={titleId} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 text-sm">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h3 id={titleId} className="font-semibold">Planear aula conjunta</h3>
-        <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={onClose}>Fechar prévia</Button>
+        <h3 id={titleId} ref={heading} tabIndex={-1} className="font-semibold">{cell.mode === "separate" ? "Separar aula conjunta" : "Juntar com outra turma"}</h3>
+        <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Fechar</Button>
       </div>
-      <p className="text-muted-foreground">Junte turmas na mesma aula, separe uma turma ou altere a sala e os tempos da aula conjunta.</p>
+      <p className="font-medium">{cell.subjectName} · {sharedLessonTimeLabel(cell.day, cell.start, cell.end)}</p>
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-        {roster.length > 0 && <label className="grid min-w-0 gap-1 font-medium">Outra turma
+        {cell.mode === "join" && roster.length > 0 && <label className="grid min-w-0 gap-1 font-medium">Outra turma
           <select className={selectClass} value={peer}
-            onChange={event => { setPreview(null); setSubjectId(""); setNotice(""); setError(""); setLoading(false); setPeer(event.target.value); }}>
+            disabled={busy} onChange={event => { setPreview(null); setGroup(null); setPending(null); setNotice(""); setError(""); setLoading(false); setPeer(event.target.value); }}>
             <option value="">Seleccione a turma</option>
             {roster.map(row => <option key={row.id} value={row.id}>{formatHorarioTurmaNome(row)}</option>)}
-          </select>
-        </label>}
-        {preview && preview.subjects.length > 0 && <label className="grid min-w-0 gap-1 font-medium">Disciplina em comum
-          <select className={selectClass} value={subjectId}
-            onChange={event => { setNotice(""); setSubjectId(event.target.value); }}>
-            <option value="">Seleccione a disciplina</option>
-            {preview.subjects.map(row => <option key={row.subjectId} value={row.subjectId}>{row.name}</option>)}
           </select>
         </label>}
       </div>
@@ -275,46 +286,39 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
         <p role="alert" className="text-destructive">{error}</p>
         <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => peer ? setPreviewRevision(v => v + 1) : setRevision(v => v + 1)}>Tentar novamente</Button>
       </div>}
-      {!loading && allTurmas && roster.length === 0 && <p>Não há outra turma activa para comparar.</p>}
-      {preview && preview.subjects.length === 0 && <p>Nenhuma disciplina em comum nos currículos publicados destas turmas.</p>}
+      {cell.mode === "join" && !loading && allTurmas && roster.length === 0 && <p>Não há outra turma activa para comparar.</p>}
+      {preview && !subject && <p>A outra turma não tem {cell.subjectName} no currículo publicado.</p>}
+      {hasLocalChanges && <p role="status">Publique as alterações do quadro antes de mexer na aula conjunta.</p>}
       {notice && <p role="status" className="font-medium">{notice}</p>}
       {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
       {subject && <div className="space-y-3 border-t border-border pt-2">
         <p className="text-muted-foreground">{teacherHint[subject.teacherState]}</p>
-        {subject.windows.length ? <>
-          <ul className="max-h-44 space-y-1 overflow-y-auto">
-            {subject.windows.map(window => <li className="flex flex-wrap items-baseline justify-between gap-x-2" key={windowKey(window)}>
-              <span>{sharedLessonTimeLabel(window.day, window.start, window.end)}</span>
-              <span className={window.blocked ? "font-medium text-destructive" : "text-muted-foreground"}>
-                {window.blocked ? "Ocupado numa das turmas" : "Mesmo tempo nos dois quadros"}
-              </span>
-            </li>)}
-          </ul>
-        </> : <p>Os dois quadros não têm tempos coincidentes para esta disciplina.</p>}
-
         {groupState === "loading" && <p role="status" className="text-muted-foreground">A verificar se já existe aula conjunta…</p>}
         {groupState === "error" && <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-destructive">Não foi possível verificar se já existe aula conjunta destas turmas.</p>
           <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setGroupRevision(v => v + 1)}>Tentar novamente</Button>
         </div>}
 
-        {groupState === "ready" && !group && <>
+        {groupState === "ready" && cell.mode === "separate" && (!group || !groupAtCell) && (
+          !group && onLegacyUnlink ? <div className="space-y-2">
+            <p>Esta aula usa um vínculo antigo. Retire-o no rascunho e ajuste o tempo, se necessário, antes de republicar.</p>
+            {pending === "legacy" ? confirmButtons("Retirar vínculo do rascunho",confirmLegacyUnlink)
+              : <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={hasLocalChanges||busy} onClick={() => setPending("legacy")}>Preparar separação</Button>}
+          </div> : <p>{group
+            ? "Este tempo não pertence à aula conjunta registada. Abra o cartão do tempo de origem."
+            : `Se esta aula tiver um vínculo antigo, abra o cartão da turma ${nameOf(peer)} para o preparar no rascunho.`}</p>
+        )}
+        {groupState === "ready" && cell.mode === "join" && group && !groupAtCell && <p>Esta disciplina já tem uma aula conjunta noutro tempo. Abra o cartão dessa aula.</p>}
+        {groupState === "ready" && cell.mode === "join" && !group && <>
           {prerequisiteMessages.length > 0 && <ul className="space-y-1">
             {prerequisiteMessages.map(message => <li key={message} className="font-medium">{message}</li>)}
           </ul>}
-          {subject.canJoin ? <>
-            <ul className="space-y-1">
-              {subject.joinPairs.map(pair => <li key={pair.primarySlotId}>
-                {sharedLessonTimeLabel(pair.day, pair.start, pair.end)}
-                {pair.secondaryFrom
-                  ? ` — a turma ${nameOf(peer)} passa de ${sharedLessonTimeLabel(pair.secondaryFrom.day, pair.secondaryFrom.start, pair.secondaryFrom.end)} para este tempo.`
-                  : ` — as duas turmas já têm ${subject.name} neste tempo.`}
-              </li>)}
-            </ul>
+          {canJoin ? <>
+            {pairTimes}
             {pending === "join" ? <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="font-medium">Juntar {nameOf(turmaId)} e {nameOf(peer)} em {subject.name}?</p>
               <p className="text-muted-foreground">
-                As duas turmas passam a ter a mesma aula nos {subject.joinPairs.length === 1 ? "tempo indicado" : `${subject.joinPairs.length} tempos indicados`},
+                As duas turmas passam a ter a mesma aula nos {joinPairs.length === 1 ? "tempo indicado" : `${joinPairs.length} tempos indicados`},
                 com o mesmo professor e a mesma sala. Os restantes tempos dos horários não mudam.
               </p>
               {confirmButtons("Confirmar junção", join)}
@@ -326,7 +330,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
           </p>}
         </>}
 
-        {groupState === "ready" && group && <div className="space-y-3">
+        {groupState === "ready" && group && groupAtCell && <div className="space-y-3">
           <div className="space-y-1">
             <p className="font-medium">Aula conjunta activa de {subject.name}</p>
             <p className="text-muted-foreground">Turmas juntas: {members.map(member => nameOf(member.turma_id)).join(", ")}.</p>
@@ -339,17 +343,18 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
               <p className="font-medium">Há uma separação marcada para esta aula conjunta.</p>}
           </div>
 
-          {!members.some(member => member.turma_id === peer) &&
+          {cell.mode === "join" && !members.some(member => member.turma_id === peer) &&
             members.some(member => member.turma_id === turmaId) && <div className="space-y-2 border-t border-border pt-3">
             <p className="font-medium">Juntar a turma {nameOf(peer)} a esta aula conjunta</p>
+            {canJoin && pairTimes}
             {prerequisiteMessages.length > 0 && <ul className="space-y-1">
               {prerequisiteMessages.map(message => <li key={message} className="font-medium">{message}</li>)}
             </ul>}
-            {subject.canJoin ? pending === "join" ? <div className="space-y-2 rounded-lg border border-border p-3">
+            {canJoin ? pending === "join" ? <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="font-medium">Juntar {nameOf(peer)} às turmas {members.map(member => nameOf(member.turma_id)).join(", ")} em {subject.name}?</p>
               <p className="text-muted-foreground">
                 A turma {nameOf(peer)} passa a ter a mesma aula, com o mesmo professor e a mesma sala,
-                nos {subject.joinPairs.length === 1 ? "tempo indicado acima" : `${subject.joinPairs.length} tempos indicados acima`}.
+                nos {joinPairs.length === 1 ? "tempo indicado acima" : `${joinPairs.length} tempos indicados acima`}.
               </p>
               {confirmButtons("Confirmar junção", join)}
             </div> : <Button type="button" size="sm" className="min-h-11" disabled={busy}
@@ -359,14 +364,10 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
             </p>}
           </div>}
 
+          {cell.mode === "separate" && <div className="space-y-2">
           <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-            <label className="grid min-w-0 gap-1 font-medium">Turma a separar
-              <select className={selectClass} value={leavingId} onChange={event => setLeavingId(event.target.value)}>
-                {members.map(member => <option key={member.turma_id} value={member.turma_id}>{nameOf(member.turma_id)}</option>)}
-              </select>
-            </label>
             <label className="grid min-w-0 gap-1 font-medium">Separar a partir de
-              <input type="datetime-local" className={selectClass} value={separateAt}
+              <input type="datetime-local" className={selectClass} value={separateAt} disabled={busy}
                 onChange={event => setSeparateAt(event.target.value)} />
             </label>
           </div>
@@ -383,11 +384,13 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
               {" "}As aulas já realizadas não mudam.
             </p>
             {confirmButtons("Confirmar separação", separate)}
-          </div> : <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !leavingId}
-            onClick={() => setPending("separate")}>Separar turma</Button>}
+          </div> : <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !canSeparate || !separateAt}
+            onClick={() => setPending("separate")}>Separar esta turma</Button>}
 
-          <div className="space-y-2 border-t border-border pt-3">
-            <p className="font-medium">Editar aula conjunta</p>
+          </div>}
+
+          {cell.mode === "separate" && <details className="space-y-2 border-t border-border pt-3">
+            <summary className="font-medium">Editar aula conjunta</summary>
             <label className="grid min-w-0 gap-1 font-medium">Sala
               <select className={selectClass} value={editRoom} onChange={event => setEditRoom(event.target.value)}>
                 <option value="">Seleccione a sala</option>
@@ -426,9 +429,9 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, onClose }:
               </ul>
               {confirmButtons("Confirmar edição", edit)}
             </div> : <Button type="button" size="sm" variant="outline" className="min-h-11"
-              disabled={busy || (!roomChanged && editTempos.length === 0) || members.some(member => !revisionOf(member.turma_id))}
+              disabled={busy || hasLocalChanges || (!roomChanged && editTempos.length === 0) || members.some(member => !revisionOf(member.turma_id))}
               onClick={() => setPending("edit")}>Editar aula conjunta</Button>}
-          </div>
+          </details>}
         </div>}
       </div>}
     </section>
