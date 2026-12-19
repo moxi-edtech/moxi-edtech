@@ -22,6 +22,7 @@ import {
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
+import { lerDocumentoMiniPauta } from '@/lib/academico/mini-pauta-documento.server'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -316,10 +317,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     })
 
+    // Metadados do documento para «Baixar mini-pauta» no ecrã onde o
+    // utilizador já está; a autorização acima é a do leitor.
+    const documento = await lerDocumentoMiniPauta(supabase as any, escolaId, {
+      turmaDisciplinaId: turmaDisciplina.id,
+      anoLectivo: academicContext?.anoLetivoLabel ?? null,
+    })
     return NextResponse.json({
       ok: true,
       items: payload,
       meta: {
+        documento,
         componentes_ativos: componentesAtivos,
         media_modo: averageMode,
         turma_disciplina_id: turmaDisciplina.id,
