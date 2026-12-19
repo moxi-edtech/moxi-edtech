@@ -27,6 +27,8 @@ on:
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
       - 'supabase/ops/candidates/student_shared_lesson_slots_v1.sql'
       - 'supabase/ops/tests/student_shared_lesson_slots_v1.sql'
+      - 'supabase/ops/candidates/shared_attendance_*_v1.sql'
+      - 'supabase/ops/tests/shared_attendance_*_pg17.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
@@ -209,3 +211,13 @@ jobs:
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_student_shared_fixture'
           psql -X -v ON_ERROR_STOP=1 -d setup_resolution_student_shared_fixture -f supabase/ops/tests/student_shared_lesson_slots_v1.sql
+
+      - name: Shared attendance capture and atomic write (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          for test in capture group_write; do
+            fixture="setup_resolution_attendance_${test}_fixture"
+            psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $fixture"
+            psql -X -v ON_ERROR_STOP=1 -d "$fixture" -f "supabase/ops/tests/shared_attendance_${test}_pg17.sql"
+          done

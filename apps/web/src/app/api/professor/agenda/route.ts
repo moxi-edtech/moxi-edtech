@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { selectTeacherAgendaRows } from '@/lib/professor/select-agenda-rows'
+import { linkJointAttendance } from '@/lib/professor/link-joint-attendance'
 import { groupTeacherAgendaOccurrences } from '@/lib/professor/group-agenda-occurrences'
 import { readTeacherAssignments, TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
 import type { Database } from '~types/supabase'
@@ -131,8 +132,23 @@ export async function GET(req: Request) {
     // Keep legacy attendance/activity consumers on one item per turma, while
     // exposing one physical occurrence for consumers that can handle both groups.
     const items = entries.map(({ item }) => item)
-    const occurrences = groupTeacherAgendaOccurrences(entries)
-    return NextResponse.json({ ok: true, context: academicContext, items, occurrences, ...assignmentPayload })
+    const grouped = groupTeacherAgendaOccurrences(entries)
+    // A legacy link can group the agenda without authorizing an occurrence
+    // for attendance. Only the signed-session canonical projection adds that action.
+    const jointRefs = grouped.some(row => row.kind === 'joint')
+      ? await (supabase as any).rpc('shared_attendance_agenda_refs_v1', { p_year: academicContext.anoLetivoId }).limit(1000)
+      : null
+    if (jointRefs?.error) {
+      console.warn({ event: 'academico.professor_agenda_joint_attendance_unavailable' })
+    }
+    const occurrences = linkJointAttendance(
+      grouped,
+      !jointRefs?.error && Array.isArray(jointRefs?.data) && jointRefs.data.length < 1000 ? jointRefs.data : [],
+    )
+    return NextResponse.json(
+      { ok: true, context: academicContext, items, occurrences, ...assignmentPayload },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    )
   } catch (err) {
     if (err instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: err.code, message: err.message }, { status: err.status })
@@ -142,3 +158,4 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: 'Não foi possível consultar a agenda.' }, { status: 500 })
   }
 }
+

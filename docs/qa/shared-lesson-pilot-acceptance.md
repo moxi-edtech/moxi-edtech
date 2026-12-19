@@ -10,3 +10,10 @@ Base: #779 reconciliada com os contratos de horário e atribuição que já est�
 4. **Publicação controlada.** Confirmar separação agendada sem sessão aberta, preservação de rascunhos e arquivos, permissões por perfil e isolamento entre escolas. Testar com dados sintéticos e perfis reais de homologação, sem pedir ao cliente para usar a primeira versão como teste.
 
 A agenda agrupada e a chamada agrupada são critérios distintos. Teste da prévia, existência de candidatos SQL ou CI parcial não aprovam o piloto.
+
+## Dependências e evidência desta entrega
+
+1. Reconciliar os candidatos com o catálogo exacto de homologação. Aplicar apenas incrementos, sem replay: escritor de grupos da #779; correcção do UUID de presença da #776 se o default ainda não existir; identidade privada da ocorrência; escritor transaccional; captura/consulta da agenda; projecção do horário do aluno. Verificar a existência do contrato curricular canónico exigido pelo leitor do aluno. A #776 não é aplicada por esta PR.
+2. As rotas novas usam a sessão normal e as permissões canónicas de cada turma. A agenda só oferece a chamada em grupo quando recebe prova do conjunto exacto de turmas/tempos. Ligações antigas mantêm «Chamada por turma» explícita; não são promovidas a grupo por semelhança de horário.
+3. A captura nova só é admitida para o dia actual em Angola e a partir do início da aula publicada. Se uma ocorrência já foi capturada, mantém a identidade e as turmas de origem. Se não houver prova da ocorrência, não é criada chamada; não há preenchimento retroactivo.
+4. Ensaios locais: Chromium com dados sintéticos para célula, aluno e formulário do professor; PostgreSQL 17 para captura, autorização, dois tempos no mesmo dia, três turmas, turma sem alunos, preservação da chamada normal, repetição sem duplicar e reversão integral quando uma turma falha. Ainda não é homologação autenticada ponta a ponta do portal nem confirmação do agendamento autónomo.
