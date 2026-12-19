@@ -29,6 +29,36 @@ DO $guard$ BEGIN
  THEN RAISE EXCEPTION 'Joint coordinated predecessor changed; reconcile before installing perf increment.'; END IF;
 END $guard$;
 
+-- Preserve editor integrity checks without serializing the full board.
+CREATE OR REPLACE FUNCTION internal.joint_editor_integrity_v1(p_school uuid,p_turma uuid,p_year uuid)
+RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $integrity$
+DECLARE v_count bigint; v_distinct bigint; v_opposite boolean; v_turn text;
+BEGIN
+ SELECT CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END
+ INTO v_turn FROM public.turmas t WHERE t.escola_id=p_school AND t.id=p_turma;
+ IF v_turn IS NULL THEN RAISE EXCEPTION 'HORARIO_INVALID_YEAR_OR_SHIFT' USING ERRCODE='23514'; END IF;
+ SELECT count(*),count(DISTINCT d.id),coalesce(bool_or(d.janela='turno_oposto'),false)
+ INTO v_count,v_distinct,v_opposite FROM (
+ SELECT cm.disciplina_id id,coalesce(w.janela_horario,'turno_da_turma') janela
+ FROM public.turma_disciplinas td LEFT JOIN public.turma_disciplina_janelas w ON w.turma_disciplina_id=td.id
+ JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+ JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
+ JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.ano_letivo_id=p_year AND cc.status='published'
+ JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=td.escola_id
+ LEFT JOIN public.professores pr ON pr.id=td.professor_id AND pr.escola_id=td.escola_id
+ LEFT JOIN public.teachers te ON te.profile_id=pr.profile_id AND te.escola_id=pr.escola_id
+ WHERE td.escola_id=p_school AND td.turma_id=p_turma AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
+ LIMIT 501) d;
+ IF v_count>500 OR v_count<>v_distinct
+ OR (SELECT count(*) FROM (SELECT 1 FROM public.salas WHERE escola_id=p_school LIMIT 501) r)>500
+ OR (SELECT count(*) FROM (SELECT 1 FROM public.horario_slots hs
+ WHERE hs.escola_id=p_school AND hs.retired_at IS NULL AND NOT coalesce(hs.is_intervalo,false)
+ AND (hs.turno_id=v_turn OR (v_opposite AND klasse_private.timetable_slot_matches_window(v_turn,'turno_oposto',hs.turno_id,hs.dia_semana)))
+ LIMIT 501) sl)>500
+ THEN RAISE EXCEPTION 'HORARIO_EDITOR_INCOMPLETE' USING ERRCODE='PT409'; END IF;
+END $integrity$;
+REVOKE ALL ON FUNCTION internal.joint_editor_integrity_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION internal.pedagogical_joint_coordinated_moves_v1(
  p_school uuid,p_year uuid,p_target uuid,p_peer uuid,p_subject uuid,p_professor uuid
 ) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $f$
@@ -156,12 +186,15 @@ BEGIN
    SELECT p_turma c UNION SELECT p_peer UNION SELECT m.turma_id FROM jsonb_to_recordset(p_moves) m(turma_id uuid)
  ) s;
  FOREACH v_t IN ARRAY v_turmas LOOP
-  PERFORM 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.id=v_t AND t.ano_letivo_id=p_year
+  PERFORM 1 FROM public.turmas t JOIN public.anos_letivos y
+   ON y.id=t.ano_letivo_id AND y.id=t.session_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
+   WHERE y.ativo AND y.arquivado_em IS NULL AND t.escola_id=p_school AND t.id=v_t AND t.ano_letivo_id=p_year
    AND t.session_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
    AND upper(t.turno) IN ('M','T','N')
    AND cc_security.allowed_turma(p_school,t.id,t.ano_letivo)
-   AND coalesce(klasse_private.pedagogical_assignment_allowed(p_school,t.id,p_year),false) FOR UPDATE;
+   AND coalesce(klasse_private.pedagogical_assignment_allowed(p_school,t.id,p_year),false) FOR UPDATE OF t;
   IF NOT FOUND THEN RAISE EXCEPTION 'JOINT_REPAIR_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  PERFORM internal.joint_editor_integrity_v1(p_school,v_t,p_year);
   v_snapshot:=klasse_private.pedagogical_timetable_snapshot(p_school,v_t);
   IF v_snapshot->>'official_id' IS NULL OR v_snapshot->>'revision' IS NULL
   THEN RAISE EXCEPTION 'JOINT_REPAIR_STALE' USING ERRCODE='PT409'; END IF;
@@ -308,6 +341,7 @@ BEGIN
         AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND upper(t.turno) IN ('M','T','N')
         AND cc_security.allowed_turma(p_school,v_t,t.ano_letivo))
    THEN RAISE EXCEPTION 'JOINT_REPAIR_FORBIDDEN' USING ERRCODE='42501'; END IF;
+   PERFORM internal.joint_editor_integrity_v1(p_school,v_t,v_year);
    v_revisions:=coalesce(v_revisions,'{}')||jsonb_build_object(v_t::text,
         klasse_private.pedagogical_timetable_snapshot(p_school,v_t)->>'revision');
  END LOOP;

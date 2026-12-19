@@ -29,6 +29,7 @@ on:
       - 'supabase/migrations/20280325000002_notificacoes_push_pending_idx.sql'
       - 'supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
@@ -178,7 +179,10 @@ jobs:
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
