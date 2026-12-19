@@ -1,4 +1,8 @@
 -- P0: a superseded official overlap is not a conflict in the next version.
+\if :{?joint_actor_role}
+\else
+\set joint_actor_role diretor_pedagogico
+\endif
 BEGIN;
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after)
@@ -62,7 +66,7 @@ $test$;
 
 SELECT set_config('request.jwt.claim.role','authenticated',true),
  set_config('request.jwt.claims','{"role":"authenticated","sub":"a7000000-0000-4000-8000-000000000020","session_id":"a7000000-0000-4000-8000-000000000098"}',true);
-SELECT set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),set_config('fixture.live','true',true),set_config('fixture.role','diretor_pedagogico',true),set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
+SELECT set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),set_config('fixture.live','true',true),set_config('fixture.role','diretor_pedagogico',true),set_config('fixture.joint_actor_role',:'joint_actor_role',true),set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
 
 
 DO $acl$ BEGIN
@@ -109,6 +113,12 @@ BEGIN
  INTO raw FROM (VALUES (s31,h,NULL::uuid),(s32,h,NULL::uuid),(s35,h,NULL::uuid),(s39,pt,room)) i(slot,subj,room);
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  draft_b:=(public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',raw,false)->>'draft_id')::uuid;
+ IF current_setting('fixture.joint_actor_role',true)='diretor' THEN
+   RESET ROLE;
+   UPDATE public.escola_users SET papel='diretor' WHERE escola_id=s AND user_id=auth.uid();
+   SET LOCAL ROLE authenticated;
+   PERFORM set_config('fixture.role','diretor',true);
+ END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NULL OR jsonb_array_length(plan)<>3 THEN RAISE EXCEPTION 'fixture missing three matches: %',plan; END IF;
  BEGIN
@@ -134,6 +144,27 @@ BEGIN
    RAISE EXCEPTION 'split shared lesson accepted';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM <> 'JOINT_REPAIR_SHARED_PEER_CHANGED' THEN RAISE; END IF;
  END;
+ -- None of these denied reads may look like an empty proposal.
+ IF current_setting('fixture.role',true)='diretor' THEN
+   RESET ROLE;
+   UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id='a7000000-0000-4000-8000-000000000098';
+   SET LOCAL ROLE authenticated;
+   PERFORM set_config('fixture.live','false',true);
+   BEGIN
+     PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p);
+     RAISE EXCEPTION 'expired director session accepted';
+   EXCEPTION WHEN insufficient_privilege THEN NULL;
+   END;
+   RESET ROLE;
+   UPDATE auth.sessions SET not_after=now()+interval '1 hour' WHERE id='a7000000-0000-4000-8000-000000000098';
+   SET LOCAL ROLE authenticated;
+   PERFORM set_config('fixture.live','true',true);
+   BEGIN
+     PERFORM public.pedagogical_joint_first_assignment_v1('a7000000-0000-4000-8000-000000000002',b,m,p);
+     RAISE EXCEPTION 'cross-school joint preview accepted';
+   EXCEPTION WHEN insufficient_privilege THEN NULL;
+   END;
+ END IF;
  preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
  IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes')<>4
  THEN RAISE EXCEPTION 'planner did not find four coordinated moves: %',preview; END IF;
@@ -153,6 +184,10 @@ BEGIN
      IS DISTINCT FROM original_rows THEN RAISE EXCEPTION 'archived lessons rewritten'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.quadro_horarios WHERE escola_id=s AND versao_id=draft_b AND slot_id=s39 AND disciplina_id=pt AND sala_id=room)
  THEN RAISE EXCEPTION 'unrelated draft changes lost'; END IF;
+ IF current_setting('fixture.role',true)='diretor' AND (
+   SELECT count(*) FROM public.quadro_horarios q WHERE q.escola_id=s AND q.versao_id=draft_b
+      AND q.professor_id=p AND q.disciplina_id=h AND q.aula_conjunta_turma_id=a
+ )<>3 THEN RAISE EXCEPTION 'director write did not synchronise the preserved draft'; END IF;
  IF EXISTS(SELECT 1 FROM public.quadro_horarios WHERE escola_id=s AND versao_id=(repaired->'published'->>b::text)::uuid AND slot_id=s39)
  THEN RAISE EXCEPTION 'unrelated draft edits leaked to official'; END IF;
  IF (SELECT count(*) FROM public.quadro_horarios q WHERE q.escola_id=s AND q.versao_id=(repaired->'published'->>b::text)::uuid
