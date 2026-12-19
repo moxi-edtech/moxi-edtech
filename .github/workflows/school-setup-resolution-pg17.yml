@@ -165,6 +165,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
 
       - name: Rebind retired slots without changing clocks (disposable PG17)
         run: |
@@ -180,10 +181,12 @@ jobs:
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v director_write=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
       - name: Distinguish teacher assignment contention from stale state (disposable PG17)

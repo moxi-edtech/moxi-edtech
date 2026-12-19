@@ -1,5 +1,10 @@
 -- P0: a superseded official overlap is not a conflict in the next version.
+\if :{?director_write}
+\else
+\set director_write false
+\endif
 BEGIN;
+SELECT set_config('test.director_write', :'director_write', true);
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after)
  VALUES('a7000000-0000-4000-8000-000000000098','a7000000-0000-4000-8000-000000000020',now()+interval '1 hour');
@@ -213,6 +218,14 @@ BEGIN
  SET LOCAL ROLE authenticated;
  IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
    RAISE EXCEPTION 'role/session negative cases changed plan';
+ END IF;
+ IF current_setting('test.director_write')='true' THEN
+   RESET ROLE;
+   UPDATE public.escola_users SET papel='diretor' WHERE escola_id=s AND user_id='a7000000-0000-4000-8000-000000000020';
+   PERFORM set_config('fixture.role','diretor',true);
+   SET LOCAL ROLE authenticated;
+   preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
+   IF preview->>'confirmation' IS NULL THEN RAISE EXCEPTION 'director cannot confirm publication'; END IF;
  END IF;
  repaired:=public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
  IF (repaired->>'joint_slots')::int<>3 THEN RAISE EXCEPTION 'repair did not publish three periods %',repaired; END IF;
