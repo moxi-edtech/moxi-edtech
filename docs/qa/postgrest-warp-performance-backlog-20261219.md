@@ -70,3 +70,9 @@ Próximo passo para 04-A.2/05: portar a optimização sobre as definições post
 O workflow compara o JSON integral dos planos novo e anterior sobre as mesmas linhas, antes de confirmar a publicação de três tempos nos cenários da Direcção-Geral e Pedagógica. O candidato antigo mantém-se isolado e não é instalável depois da #794. Nenhum SQL executado em produção.
 
 Ainda não medido: benchmark com distribuição realista e concorrência. **A substituição do editor inteiro por um leitor leve não faz parte desta fatia**: primeiro é preciso reutilizar as verificações do editor, incluindo autorização, ordem das rejeições e limites 500/501, sem duplicar ou enfraquecer o contrato. O PG17 verifica casos sintéticos; comparação entre sessões independentes e certificação integral continuam pendentes.
+
+## 04-A.2 — identidades distintas (fixture PG17)
+
+No head `ea921b6`, o [PG17 aprovou](https://github.com/moxi-edtech/moxi-edtech/actions/runs/50531667856) a comparação integral do plano optimizado e a publicação nos dois perfis. O CI geral continuou vermelho (12/22 workflows); o typecheck acusa a paginação financeira em `api/financeiro/alunos/route.ts`. Não confundir o gate PostgreSQL com certificação do release.
+
+O ensaio agora usa sujeitos, vínculos e linhas de sessão distintas para Direcção-Geral e Pedagógico, com publicação exercitada em invocações separadas de psql. Compara o conteúdo dos planos sem a confirmação, que deve permanecer vinculada ao actor. Inclui negação de confirmação por outra identidade, professor, secretaria, anónimo, sessão expirada e revogada; após as negativas, a proposta original continua igual. São fixtures descartáveis, não sessões reais de produção. Ainda não prova concorrência entre os dois directores. Nenhuma alteração da autoridade ou instalação em produção neste bloco.
