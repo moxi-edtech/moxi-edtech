@@ -1,1 +1,151 @@
-aW1wb3J0IGFzc2VydCBmcm9tICdub2RlOmFzc2VydC9zdHJpY3QnCmltcG9ydCB7IHJlYWRGaWxlU3luYyB9IGZyb20gJ25vZGU6ZnMnCmltcG9ydCB7IHRlc3QgfSBmcm9tICdub2RlOnRlc3QnCmltcG9ydCB7IHJ1bkluVGhpc0NvbnRleHQgfSBmcm9tICdub2RlOnZtJwppbXBvcnQgdHMgZnJvbSAndHlwZXNjcmlwdCcKaW1wb3J0IHsgeiB9IGZyb20gJ3pvZCcKaW1wb3J0IHsgaXNUZWFjaGVyQXNzaWdubWVudEJ1c3ksIHJldHJ5Q29udGVuZGVkVGVhY2hlckFzc2lnbm1lbnQgfSBmcm9tICcuLi8uLi9zcmMvbGliL3Byb2Zlc3NvcmVzL3RlYWNoZXItYXNzaWdubWVudC1jb25jdXJyZW5jeScKCmNvbnN0IGJ1c3kgPSB7IGRhdGE6IG51bGwsIGVycm9yOiB7IGNvZGU6ICdQVDQwOScsIG1lc3NhZ2U6ICdURUFDSEVSX0FTU0lHTk1FTlRfQlVTWScgfSB9CmNvbnN0IHN1Y2Nlc3MgPSB7IGRhdGE6IFt7IG1vZGU6ICdjcmVhdGVkJyB9XSwgZXJyb3I6IG51bGwgfQoKdGVzdCgnaW5pdGlhbCBsb2NrIG1pc3MgcmV0cmllcyB3aXRoIHRoZSBzYW1lIHJlcXVlc3QgYW5kIHN0b3BzIGFmdGVyIHRoZSBmaXJzdCBjb21taXR0ZWQgcmVzdWx0JywgYXN5bmMgKCkgPT4gewogIGNvbnN0IHdhaXRzOiBudW1iZXJbXSA9IFtdCiAgbGV0IGNhbGxzID0gMAogIGNvbnN0IHJlc3VsdCA9IGF3YWl0IHJldHJ5Q29udGVuZGVkVGVhY2hlckFzc2lnbm1lbnQ8dHlwZW9mIGJ1c3kgfCB0eXBlb2Ygc3VjY2Vzcz4oCiAgICBhc3luYyAoKSA9PiArK2NhbGxzIDwgMyA/IGJ1c3kgOiBzdWNjZXNzLAogICAgeyBlbmFibGVkOiB0cnVlLCBzbGVlcDogYXN5bmMgbXMgPT4geyB3YWl0cy5wdXNoKG1zKSB9IH0sCiAgKQogIGFzc2VydC5lcXVhbChyZXN1bHQsIHN1Y2Nlc3MpCiAgYXNzZXJ0LmVxdWFsKGNhbGxzLCAzKQogIGFzc2VydC5kZWVwRXF1YWwod2FpdHMsIFsxMDAsIDI1MF0pCiAgY29uc3QgaGFuZGxlciA9IHJlYWRGaWxlU3luYyhuZXcgVVJMKCcuLi8uLi9zcmMvbGliL3Byb2Zlc3NvcmVzL2F0cmlidWlyLXByb2Zlc3Nvci5zZXJ2ZXIudHMnLCBpbXBvcnQubWV0YS51cmwpLCAndXRmOCcpCiAgYXNzZXJ0LmVxdWFsKGhhbmRsZXIubWF0Y2goL2F3YWl0IGRpc3BhdGNoUHJvZmVzc29yTm90aWZpY2FjYW9cKC9nKT8ubGVuZ3RoLCAxKQogIGFzc2VydC5tYXRjaChoYW5kbGVyLCAvaWYgXChwcm9mZXNzb3JQcm9maWxlSWQgJiYgcnBjUm93XD9cLm1vZGUgPT09ICdjcmVhdGVkJ1wpIFx7XHMqYXdhaXQgZGlzcGF0Y2hQcm9mZXNzb3JOb3RpZmljYWNhby8pCiAgYXNzZXJ0Lm9rKGhhbmRsZXIuaW5kZXhPZignY29uc3QgeyBkYXRhOiBycGNSb3dzJykgPCBoYW5kbGVyLmluZGV4T2YoJ2F3YWl0IGRpc3BhdGNoUHJvZmVzc29yTm90aWZpY2FjYW8nKSkKfSkKCnRlc3QoJ3N1c3RhaW5lZCBjb250ZW50aW9uIHN0YXlzIGJvdW5kZWQ7IGluZWxpZ2libGUgcGF0aHdheXMgbmV2ZXIgcmV0cnknLCBhc3luYyAoKSA9PiB7CiAgZm9yIChjb25zdCBlbmFibGVkIG9mIFt0cnVlLCBmYWxzZV0pIHsKICAgIGxldCBjYWxscyA9IDAKICAgIGNvbnN0IHJlc3VsdCA9IGF3YWl0IHJldHJ5Q29udGVuZGVkVGVhY2hlckFzc2lnbm1lbnQoYXN5bmMgKCkgPT4geyBjYWxscysrOyByZXR1cm4gYnVzeSB9LCB7CiAgICAgIGVuYWJsZWQsIHNsZWVwOiBhc3luYyAoKSA9PiB7fSwKICAgIH0pCiAgICBhc3NlcnQuZXF1YWwocmVzdWx0LCBidXN5KQogICAgYXNzZXJ0LmVxdWFsKGNhbGxzLCBlbmFibGVkID8gMyA6IDEpCiAgfQp9KQoKdGVzdCgnbmV2ZXIgcmVwbGF5cyBzdGFsZSBzdGF0ZSwgcGVybWlzc2lvbnMsIG5ldHdvcmsgZXJyb3JzIG9yIGEgZGlzY29ubmVjdGVkIHJlcXVlc3QnLCBhc3luYyAoKSA9PiB7CiAgY29uc3QgZXJyb3JzID0gWwogICAgeyBjb2RlOiAnUFQ0MDknLCBtZXNzYWdlOiAnVEVBQ0hFUl9QUk9QT1NBTF9DSEFOR0VEJyB9LAogICAgeyBjb2RlOiAnNDAwMDEnLCBtZXNzYWdlOiAnSE9SQVJJT19SRVRSWTogcmVjYXJyZWd1ZScgfSwKICAgIHsgY29kZTogJzQyNTAxJywgbWVzc2FnZTogJ1BFREFHT0dJQ0FMX0FTU0lHTk1FTlRfT05MWScgfSwKICAgIHsgY29kZTogJzUwNCcsIG1lc3NhZ2U6ICd1cHN0cmVhbSB0aW1lb3V0JyB9LAogICAgeyBjb2RlOiAnJywgbWVzc2FnZTogJ2ZldGNoIGZhaWxlZCcgfSwKICAgIHsgY29kZTogJ1BUNDA5JywgbWVzc2FnZTogJ25vdCBURUFDSEVSX0FTU0lHTk1FTlRfQlVTWScgfSwKICBdCiAgZm9yIChjb25zdCBlcnJvciBvZiBlcnJvcnMpIHsKICAgIGxldCBjYWxscyA9IDAKICAgIGFzc2VydC5kZWVwRXF1YWwoYXdhaXQgcmV0cnlDb250ZW5kZWRUZWFjaGVyQXNzaWdubWVudChhc3luYyAoKSA9PiB7IGNhbGxzKys7IHJldHVybiB7IGRhdGE6IG51bGwsIGVycm9yIH0gfSwgewogICAgICBlbmFibGVkOiB0cnVlLCBzbGVlcDogYXN5bmMgKCkgPT4gYXNzZXJ0LmZhaWwoJ2Nhbm5vdCByZXBsYXkgYW4gYW1iaWd1b3VzIG9yIHBlcm1hbmVudCBmYWlsdXJlJyksCiAgICB9KSwgeyBkYXRhOiBudWxsLCBlcnJvciB9KQogICAgYXNzZXJ0LmVxdWFsKGNhbGxzLCAxKQogIH0KICBsZXQgY2FsbHMgPSAwCiAgY29uc3QgYWJvcnQgPSBuZXcgQWJvcnRDb250cm9sbGVyKCkKICBhd2FpdCByZXRyeUNvbnRlbmRlZFRlYWNoZXJBc3NpZ25tZW50KGFzeW5jICgpID0+IHsgY2FsbHMrKzsgcmV0dXJuIGJ1c3kgfSwgewogICAgZW5hYmxlZDogdHJ1ZSwgc2lnbmFsOiBhYm9ydC5zaWduYWwsIHNsZWVwOiBhc3luYyAoKSA9PiBhYm9ydC5hYm9ydCgpLAogIH0pCiAgYXNzZXJ0LmVxdWFsKGNhbGxzLCAxKQp9KQoKCnRlc3QoJ2Nhbm9uaWNhbCBQT1NUIHNlbmRzIGV4YWN0bHkgb25lIG5vdGlmaWNhdGlvbiBhZnRlciBjb250ZW5kZWQgc3VjY2VzcyBhbmQgbm9uZSBhZnRlciBhIHN0YWxlIHJlc3VsdCcsIGFzeW5jICgpID0+IHsKICBjb25zdCBzb3VyY2UgPSByZWFkRmlsZVN5bmMobmV3IFVSTCgnLi4vLi4vc3JjL2xpYi9wcm9mZXNzb3Jlcy9hdHJpYnVpci1wcm9mZXNzb3Iuc2VydmVyLnRzJywgaW1wb3J0Lm1ldGEudXJsKSwgJ3V0ZjgnKQogIGNvbnN0IGNvbXBpbGVkID0gdHMudHJhbnNwaWxlTW9kdWxlKHNvdXJjZSwgeyBjb21waWxlck9wdGlvbnM6IHsgbW9kdWxlOiB0cy5Nb2R1bGVLaW5kLkNvbW1vbkpTLCB0YXJnZXQ6IHRzLlNjcmlwdFRhcmdldC5FUzIwMjIgfSB9KS5vdXRwdXRUZXh0CiAgY29uc3QgaW5pdCA9IHJ1bkluVGhpc0NvbnRleHQoJyhmdW5jdGlvbihyZXF1aXJlLCBleHBvcnRzLCBwcm9jZXNzKSB7JyArIGNvbXBpbGVkICsgJ30pJykKICBjb25zdCBhY3RvciA9ICdhNzAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMjAnCiAgY29uc3QgdGVhY2hlciA9ICdhNzAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMjQnCiAgY29uc3Qgc2Nob29sID0gJ2E3MDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMScKICBjb25zdCB0dXJtYSA9ICdhNzAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUnCiAgY29uc3QgbWF0cml4ID0gJ2E3MDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxNCcKICBjb25zdCByb3dzOiBSZWNvcmQ8c3RyaW5nLCB1bmtub3duPiA9IHsKICAgIHByb2ZpbGVzOiB7IHJvbGU6ICdkaXJldG9yX3BlZGFnb2dpY28nIH0sIHByb2Zlc3NvcmVzOiB7IGlkOiB0ZWFjaGVyIH0sCiAgICB0dXJtYXM6IHsgaWQ6IHR1cm1hLCBub21lOiAnVHVybWEgZGUgZW5zYWlvJyB9LCBjdXJzb19tYXRyaXo6IHsgZGlzY2lwbGluYV9pZDogbWF0cml4IH0sCiAgfQogIGZvciAoY29uc3Qgc2NlbmFyaW8gb2YgWyd0cmFuc2llbnQnLCAnc3VzdGFpbmVkJywgJ3N0YWxlJywgJ2pvaW50LXBlZGFnb2dpY2FsJywgJ2pvaW50LWRpcmVjdG9yJywgJ2pvaW50LWRlbmllZCddIGFzIGNvbnN0KSB7CiAgICBjb25zdCBqb2ludCA9IHNjZW5hcmlvLnN0YXJ0c1dpdGgoJ2pvaW50LScpCiAgICBjb25zdCByb2xlID0gc2NlbmFyaW8gPT09ICdqb2ludC1kaXJlY3RvcicgPyAnZGlyZXRvcicgOiAnZGlyZXRvcl9wZWRhZ29naWNvJwogICAgY29uc3Qgc2VudDogdW5rbm93bltdID0gW10KICAgIGNvbnN0IGludm9jYXRpb25zOiB7IG5hbWU6IHN0cmluZzsgYXJnczogdW5rbm93biB9W10gPSBbXQogICAgY29uc3QgcGVybWlzc2lvbnM6IHN0cmluZ1tdID0gW10KICAgIGNvbnN0IGV4cG9ydHM6IHsgaGFuZGxlQXRyaWJ1aXJQcm9mZXNzb3I/OiAocmVxOiBSZXF1ZXN0LCBjdHg6IHVua25vd24pID0+IFByb21pc2U8UmVzcG9uc2U+IH0gPSB7fQogICAgY29uc3QgZGVwZW5kZW5jaWVzOiBSZWNvcmQ8c3RyaW5nLCB1bmtub3duPiA9IHsKICAgICAgJ25leHQvc2VydmVyJzogeyBOZXh0UmVzcG9uc2U6IHsganNvbjogUmVzcG9uc2UuanNvbi5iaW5kKFJlc3BvbnNlKSB9IH0sCiAgICAgIHpvZDogeyB6IH0sCiAgICAgICdAL2xpYi9pbnN0aXR1dGlvbmFsLWFjY2Vzcy9hdXRob3JpdHkuc2VydmVyJzogewogICAgICAgIGhhc1BlZGFnb2dpY2FsQ2FwYWJpbGl0eTogYXN5bmMgKCkgPT4geyBwZXJtaXNzaW9ucy5wdXNoKCdhY2FkZW1pYycpOyByZXR1cm4gdHJ1ZSB9LAogICAgICAgIHJlYWRJbnN0aXR1dGlvbmFsQXV0aG9yaXR5OiBhc3luYyAoX2NsaWVudDogdW5rbm93biwgc2Nob29sSWQ6IHN0cmluZywgYWN0b3JJZDogc3RyaW5nKSA9PiB7CiAgICAgICAgICBhc3NlcnQuZXF1YWwoc2Nob29sSWQsIHNjaG9vbCkKICAgICAgICAgIGFzc2VydC5lcXVhbChhY3RvcklkLCBhY3RvcikKICAgICAgICAgIHJldHVybiB7IG1lbWJlcnNoaXBSb2xlOiByb2xlLCBjYXBhYmlsaXRpZXM6IHNjZW5hcmlvID09PSAnam9pbnQtZGVuaWVkJyA/IFsndGVhY2hlcnMuYXNzaWduJ10gOiBbJ3RlYWNoZXJzLmFzc2lnbicsICdzY2hlZHVsZXMuc3luY19hc3NpZ25tZW50cyddIH0KICAgICAgICB9LAogICAgICB9LAogICAgICAnQC9saWIvZXNjb2xhL2Rpc2NpcGxpbmFzJzogeyBhdXRob3JpemVUZWFjaGVyTWFuYWdlOiBhc3luYyAoKSA9PiB7IHBlcm1pc3Npb25zLnB1c2goJ3RlYWNoZXInKTsgcmV0dXJuIHsgYWxsb3dlZDogc2NlbmFyaW8gPT09ICdqb2ludC1kaXJlY3RvcicgfSB9IH0sCiAgICAgICdAL2xpYi90ZW5hbnQvcmVzb2x2ZUVzY29sYUlkRm9yVXNlcic6IHsgcmVzb2x2ZUVzY29sYUlkRm9yVXNlcjogYXN5bmMgKCkgPT4gc2Nob29sIH0sCiAgICAgICdAL3V0aWxzL2Zvcm1hdHRlcnMnOiB7IGZvcm1hdFR1cm1hTm9tZUh1bWFubzogKCkgPT4gJycgfSwKICAgICAgJ0AvbGliL3Byb2Zlc3NvcmVzL2pvaW50LWFzc2lnbm1lbnQnOiB7IGpvaW50UmVwYWlyUGxhbjogKCkgPT4gbnVsbCB9LAogICAgICAnQC9saWIvbm90aWZpY2Fjb2VzL2Rpc3BhdGNoUHJvZmVzc29yTm90aWZpY2FjYW8nOiB7IGRpc3BhdGNoUHJvZmVzc29yTm90aWZpY2FjYW86IGFzeW5jIChhOiB1bmtub3duKSA9PiB7IHNlbnQucHVzaChhKSB9IH0sCiAgICAgICcuL3RlYWNoZXItYXNzaWdubWVudC1jb25jdXJyZW5jeSc6IHsKICAgICAgICBpc1RlYWNoZXJBc3NpZ25tZW50QnVzeSwKICAgICAgICByZXRyeUNvbnRlbmRlZFRlYWNoZXJBc3NpZ25tZW50OiA8UiBleHRlbmRzIHsgZGF0YTogdW5rbm93biwgZXJyb3I6IHsgY29kZTogc3RyaW5nLCBtZXNzYWdlOiBzdHJpbmcgfSB8IG51bGwgfT4oCiAgICAgICAgICBjYWxsOiAoKSA9PiBQcm9taXNlPFI+LCBvcHRzOiB7IGVuYWJsZWQ6IGJvb2xlYW4sIHNpZ25hbD86IEFib3J0U2lnbmFsIH0sCiAgICAgICAgKSA9PiByZXRyeUNvbnRlbmRlZFRlYWNoZXJBc3NpZ25tZW50KGNhbGwsIHsgLi4ub3B0cywgc2xlZXA6IGFzeW5jICgpID0+IHt9IH0pLAogICAgICB9LAogICAgICAnQC9saWIvc3VwYWJhc2VTZXJ2ZXInOiB7CiAgICAgICAgc3VwYWJhc2VTZXJ2ZXJUeXBlZDogYXN5bmMgKCkgPT4gKHsKICAgICAgICAgIGF1dGg6IHsgZ2V0VXNlcjogYXN5bmMgKCkgPT4geyBwZXJtaXNzaW9ucy5wdXNoKCdhdXRoZW50aWNhdGVkJyk7IHJldHVybiB7IGRhdGE6IHsgdXNlcjogeyBpZDogYWN0b3IgfSB9IH0gfSB9LAogICAgICAgICAgZnJvbTogKHRhYmxlOiBzdHJpbmcpID0+IHsKICAgICAgICAgICAgY29uc3QgcXVlcnkgPSB7IHNlbGVjdDogKCkgPT4gcXVlcnksIGVxOiAoKSA9PiBxdWVyeSwgb3JkZXI6ICgpID0+IHF1ZXJ5LCBsaW1pdDogKCkgPT4gcXVlcnksIG1heWJlU2luZ2xlOiBhc3luYyAoKSA9PiAoeyBkYXRhOiByb3dzW3RhYmxlXSA/PyBudWxsLCBlcnJvcjogbnVsbCB9KSB9CiAgICAgICAgICAgIHJldHVybiBxdWVyeQogICAgICAgICAgfSwKICAgICAgICAgIHJwYzogYXN5bmMgKG5hbWU6IHN0cmluZywgYXJnczogdW5rbm93bikgPT4gewogICAgICAgICAgICBpbnZvY2F0aW9ucy5wdXNoKHsgbmFtZSwgYXJncyB9KQogICAgICAgICAgICBpZiAoc2NlbmFyaW8gPT09ICdzdGFsZScpIHJldHVybiB7IGRhdGE6IG51bGwsIGVycm9yOiB7IGNvZGU6ICdQVDQwOScsIG1lc3NhZ2U6ICdURUFDSEVSX1BST1BPU0FMX0NIQU5HRUQnIH0gfQogICAgICAgICAgICBpZiAoc2NlbmFyaW8gPT09ICd0cmFuc2llbnQnICYmIGludm9jYXRpb25zLmxlbmd0aCA9PT0gMikgcmV0dXJuIHsgZGF0YTogW3sgbW9kZTogJ2NyZWF0ZWQnLCBwcm9mZXNzb3JfcHJvZmlsZV9pZDogdGVhY2hlciB9XSwgZXJyb3I6IG51bGwgfQogICAgICAgICAgICByZXR1cm4gYnVzeQogICAgICAgICAgfSwKICAgICAgICB9KSwKICAgICAgfSwKICAgIH0KICAgIGluaXQoKGtleTogc3RyaW5nKSA9PiB7IGFzc2VydC5vayhrZXkgaW4gZGVwZW5kZW5jaWVzLCBrZXkpOyByZXR1cm4gZGVwZW5kZW5jaWVzW2tleV0gfSwgZXhwb3J0cywgeyBlbnY6IHsgLi4ucHJvY2Vzcy5lbnYsIEtMQVNTRV9JTlNUSVRVVElPTkFMX1BPUlRBTDogc2NlbmFyaW8gPT09ICdqb2ludC1kaXJlY3RvcicgPyAnZmFsc2UnIDogJ3RydWUnIH0gfSkKICAgIGFzc2VydC5vayhleHBvcnRzLmhhbmRsZUF0cmlidWlyUHJvZmVzc29yKQogICAgY29uc3QgcmVxdWVzdCA9IG5ldyBSZXF1ZXN0KCdodHRwczovL2FwcC5leGFtcGxlLnRlc3QvYXBpL2F0cmlidWljYW8nLCB7CiAgICAgIG1ldGhvZDogJ1BPU1QnLAogICAgICBib2R5OiBKU09OLnN0cmluZ2lmeSh7IGN1cnNvX21hdHJpel9pZDogbWF0cml4LCBwcm9mZXNzb3JfaWQ6IHRlYWNoZXIsCiAgICAgICAgLi4uKGpvaW50ID8geyBjb25maXJtYWNhb19hanVzdGVfY29uanVudG86ICdhJy5yZXBlYXQoMzIpIH0gOiB7fSkgfSksCiAgICB9KQogICAgY29uc3QgcmVzcG9uc2UgPSBhd2FpdCBleHBvcnRzLmhhbmRsZUF0cmlidWlyUHJvZmVzc29yKHJlcXVlc3QsIHsgZXNjb2xhSWQ6IHNjaG9vbCwgcGFyYW1zOiBQcm9taXNlLnJlc29sdmUoeyBpZDogdHVybWEgfSkgfSkKICAgIGNvbnN0IGJvZHkgPSBhd2FpdCByZXNwb25zZS5qc29uKCkKICAgIGFzc2VydC5kZWVwRXF1YWwocGVybWlzc2lvbnMsIHNjZW5hcmlvID09PSAnam9pbnQtZGlyZWN0b3InCiAgICAgID8gWydhdXRoZW50aWNhdGVkJywgJ3RlYWNoZXInXSA6IFsnYXV0aGVudGljYXRlZCcsICd0ZWFjaGVyJywgJ2FjYWRlbWljJ10pCiAgICBhc3NlcnQuZXF1YWwoaW52b2NhdGlvbnMubGVuZ3RoLCBzY2VuYXJpbyA9PT0gJ3RyYW5zaWVudCcgPyAyIDogc2NlbmFyaW8gPT09ICdzdXN0YWluZWQnID8gMyA6IHNjZW5hcmlvID09PSAnam9pbnQtZGVuaWVkJyA/IDAgOiAxKQogICAgYXNzZXJ0LmVxdWFsKHNlbnQubGVuZ3RoLCBzY2VuYXJpbyA9PT0gJ3RyYW5zaWVudCcgPyAxIDogMCkKICAgIGlmIChzY2VuYXJpbyA9PT0gJ3RyYW5zaWVudCcpIHsKICAgICAgYXNzZXJ0LmVxdWFsKHJlc3BvbnNlLnN0YXR1cywgMjAwKQogICAgICBhc3NlcnQuZXF1YWwoYm9keS5vaywgdHJ1ZSkKICAgICAgYXNzZXJ0LmRlZXBFcXVhbChpbnZvY2F0aW9uc1swXSwgaW52b2NhdGlvbnNbMV0pCiAgICB9IGVsc2UgaWYgKHNjZW5hcmlvID09PSAnc3VzdGFpbmVkJykgewogICAgICBhc3NlcnQuZXF1YWwocmVzcG9uc2Uuc3RhdHVzLCA0MDkpCiAgICAgIGFzc2VydC5lcXVhbChib2R5LmNvZGUsICdURUFDSEVSX0FTU0lHTk1FTlRfQlVTWScpCiAgICAgIGFzc2VydC5kb2VzTm90TWF0Y2goYm9keS5lcnJvciwgL3Byb3Bvc3RhIG11ZG91L2kpCiAgICB9IGVsc2UgaWYgKHNjZW5hcmlvID09PSAnc3RhbGUnKSB7CiAgICAgIGFzc2VydC5lcXVhbChyZXNwb25zZS5zdGF0dXMsIDQwOSkKICAgICAgYXNzZXJ0Lm1hdGNoKGJvZHkuZXJyb3IsIC9wcm9wb3N0YSBtdWRvdS9pKQogICAgfSBlbHNlIHsKICAgICAgYXNzZXJ0LmVxdWFsKHJlc3BvbnNlLnN0YXR1cywgNDA5KQogICAgICBpZiAoc2NlbmFyaW8gIT09ICdqb2ludC1kZW5pZWQnKSBhc3NlcnQuZXF1YWwoaW52b2NhdGlvbnNbMF0ubmFtZSwgJ3BlZGFnb2dpY2FsX2pvaW50X2Nvb3JkaW5hdGVkX3YxJykKICAgIH0KICB9Cn0pCg==
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { runInThisContext } from 'node:vm'
+import ts from 'typescript'
+import { z } from 'zod'
+import { isTeacherAssignmentBusy, retryContendedTeacherAssignment } from '../../src/lib/professores/teacher-assignment-concurrency'
+
+const busy = { data: null, error: { code: 'PT409', message: 'TEACHER_ASSIGNMENT_BUSY' } }
+const success = { data: [{ mode: 'created' }], error: null }
+
+test('initial lock miss retries with the same request and stops after the first committed result', async () => {
+  const waits: number[] = []
+  let calls = 0
+  const result = await retryContendedTeacherAssignment<typeof busy | typeof success>(
+    async () => ++calls < 3 ? busy : success,
+    { enabled: true, sleep: async ms => { waits.push(ms) } },
+  )
+  assert.equal(result, success)
+  assert.equal(calls, 3)
+  assert.deepEqual(waits, [100, 250])
+  const handler = readFileSync(new URL('../../src/lib/professores/atribuir-professor.server.ts', import.meta.url), 'utf8')
+  assert.equal(handler.match(/await dispatchProfessorNotificacao\(/g)?.length, 1)
+  assert.match(handler, /if \(professorProfileId && rpcRow\?\.mode === 'created'\) \{\s*await dispatchProfessorNotificacao/)
+  assert.ok(handler.indexOf('const { data: rpcRows') < handler.indexOf('await dispatchProfessorNotificacao'))
+})
+
+test('sustained contention stays bounded; ineligible pathways never retry', async () => {
+  for (const enabled of [true, false]) {
+    let calls = 0
+    const result = await retryContendedTeacherAssignment(async () => { calls++; return busy }, {
+      enabled, sleep: async () => {},
+    })
+    assert.equal(result, busy)
+    assert.equal(calls, enabled ? 3 : 1)
+  }
+})
+
+test('never replays stale state, permissions, network errors or a disconnected request', async () => {
+  const errors = [
+    { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' },
+    { code: '40001', message: 'HORARIO_RETRY: recarregue' },
+    { code: '42501', message: 'PEDAGOGICAL_ASSIGNMENT_ONLY' },
+    { code: '504', message: 'upstream timeout' },
+    { code: '', message: 'fetch failed' },
+    { code: 'PT409', message: 'not TEACHER_ASSIGNMENT_BUSY' },
+  ]
+  for (const error of errors) {
+    let calls = 0
+    assert.deepEqual(await retryContendedTeacherAssignment(async () => { calls++; return { data: null, error } }, {
+      enabled: true, sleep: async () => assert.fail('cannot replay an ambiguous or permanent failure'),
+    }), { data: null, error })
+    assert.equal(calls, 1)
+  }
+  let calls = 0
+  const abort = new AbortController()
+  await retryContendedTeacherAssignment(async () => { calls++; return busy }, {
+    enabled: true, signal: abort.signal, sleep: async () => abort.abort(),
+  })
+  assert.equal(calls, 1)
+})
+
+
+test('canonical POST sends exactly one notification after contended success and none after a stale result', async () => {
+  const source = readFileSync(new URL('../../src/lib/professores/atribuir-professor.server.ts', import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const init = runInThisContext('(function(require, exports, process) {' + compiled + '})')
+  const actor = 'a7000000-0000-4000-8000-000000000020'
+  const teacher = 'a7000000-0000-4000-8000-000000000024'
+  const school = 'a7000000-0000-4000-8000-000000000001'
+  const turma = 'a7000000-0000-4000-8000-000000000005'
+  const matrix = 'a7000000-0000-4000-8000-000000000014'
+  const rows: Record<string, unknown> = {
+    profiles: { role: 'diretor_pedagogico' }, professores: { id: teacher },
+    turmas: { id: turma, nome: 'Turma de ensaio' }, curso_matriz: { disciplina_id: matrix },
+  }
+  for (const scenario of ['transient', 'sustained', 'stale', 'joint-pedagogical', 'joint-director', 'joint-denied'] as const) {
+    const joint = scenario.startsWith('joint-')
+    const role = scenario === 'joint-director' ? 'diretor' : 'diretor_pedagogico'
+    const sent: unknown[] = []
+    const invocations: { name: string; args: unknown }[] = []
+    const permissions: string[] = []
+    const exports: { handleAtribuirProfessor?: (req: Request, ctx: unknown) => Promise<Response> } = {}
+    const dependencies: Record<string, unknown> = {
+      'next/server': { NextResponse: { json: Response.json.bind(Response) } },
+      zod: { z },
+      '@/lib/institutional-access/authority.server': {
+        hasPedagogicalCapability: async () => { permissions.push('academic'); return true },
+        readInstitutionalAuthority: async (_client: unknown, schoolId: string, actorId: string) => {
+          assert.equal(schoolId, school)
+          assert.equal(actorId, actor)
+          return { membershipRole: role, capabilities: scenario === 'joint-denied' ? ['teachers.assign'] : ['teachers.assign', 'schedules.sync_assignments'] }
+        },
+      },
+      '@/lib/escola/disciplinas': { authorizeTeacherManage: async () => { permissions.push('teacher'); return { allowed: scenario === 'joint-director' } } },
+      '@/lib/tenant/resolveEscolaIdForUser': { resolveEscolaIdForUser: async () => school },
+      '@/utils/formatters': { formatTurmaNomeHumano: () => '' },
+      '@/lib/professores/joint-assignment': { jointRepairPlan: () => null },
+      '@/lib/notificacoes/dispatchProfessorNotificacao': { dispatchProfessorNotificacao: async (a: unknown) => { sent.push(a) } },
+      './teacher-assignment-concurrency': {
+        isTeacherAssignmentBusy,
+        retryContendedTeacherAssignment: <R extends { data: unknown, error: { code: string, message: string } | null }>(
+          call: () => Promise<R>, opts: { enabled: boolean, signal?: AbortSignal },
+        ) => retryContendedTeacherAssignment(call, { ...opts, sleep: async () => {} }),
+      },
+      '@/lib/supabaseServer': {
+        supabaseServerTyped: async () => ({
+          auth: { getUser: async () => { permissions.push('authenticated'); return { data: { user: { id: actor } } } } },
+          from: (table: string) => {
+            const query = { select: () => query, eq: () => query, order: () => query, limit: () => query, maybeSingle: async () => ({ data: rows[table] ?? null, error: null }) }
+            return query
+          },
+          rpc: async (name: string, args: unknown) => {
+            invocations.push({ name, args })
+            if (scenario === 'stale') return { data: null, error: { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' } }
+            if (scenario === 'transient' && invocations.length === 2) return { data: [{ mode: 'created', professor_profile_id: teacher }], error: null }
+            return busy
+          },
+        }),
+      },
+    }
+    init((key: string) => { assert.ok(key in dependencies, key); return dependencies[key] }, exports, { env: { ...process.env, KLASSE_INSTITUTIONAL_PORTAL: scenario === 'joint-director' ? 'false' : 'true' } })
+    assert.ok(exports.handleAtribuirProfessor)
+    const request = new Request('https://app.example.test/api/atribuicao', {
+      method: 'POST',
+      body: JSON.stringify({ curso_matriz_id: matrix, professor_id: teacher,
+        ...(joint ? { confirmacao_ajuste_conjunto: 'a'.repeat(32) } : {}) }),
+    })
+    const response = await exports.handleAtribuirProfessor(request, { escolaId: school, params: Promise.resolve({ id: turma }) })
+    const body = await response.json()
+    assert.deepEqual(permissions, scenario === 'joint-director'
+      ? ['authenticated', 'teacher'] : ['authenticated', 'teacher', 'academic'])
+    assert.equal(invocations.length, scenario === 'transient' ? 2 : scenario === 'sustained' ? 3 : scenario === 'joint-denied' ? 0 : 1)
+    assert.equal(sent.length, scenario === 'transient' ? 1 : 0)
+    if (scenario === 'transient') {
+      assert.equal(response.status, 200)
+      assert.equal(body.ok, true)
+      assert.deepEqual(invocations[0], invocations[1])
+    } else if (scenario === 'sustained') {
+      assert.equal(response.status, 409)
+      assert.equal(body.code, 'TEACHER_ASSIGNMENT_BUSY')
+      assert.doesNotMatch(body.error, /proposta mudou/i)
+    } else if (scenario === 'stale') {
+      assert.equal(response.status, 409)
+      assert.match(body.error, /proposta mudou/i)
+    } else {
+      assert.equal(response.status, 409)
+      if (scenario !== 'joint-denied') assert.equal(invocations[0].name, 'pedagogical_joint_coordinated_v1')
+    }
+  }
+})
