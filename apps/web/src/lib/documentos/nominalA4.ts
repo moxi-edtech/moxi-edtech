@@ -32,6 +32,9 @@ export type NominalA4Options = {
   colunas?: readonly { key: keyof NominalA4Row; label: string; width: number }[];
   contexto?: readonly string[];
   vazio?: string;
+  /** Códigos Lei 8/25 da escola para a tutela do cabeçalho. */
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
 };
 
 type CellColumn = { key: keyof NominalA4Row; label: string; width: number };
@@ -92,11 +95,12 @@ function wrap(text: string, width: number, font: PDFFont, size = TEXT_SIZE): str
 
 function drawFit(
   page: PDFPage, value: string, x: number, top: number, width: number,
-  font: PDFFont, size: number, lineHeight: number, maxLines = 10
+  font: PDFFont, size: number, lineHeight: number, maxLines = 10, centrado = false
 ): number {
   const lines = wrap(value, width, font, size).slice(0, maxLines);
   for (let i = 0; i < lines.length; i++) {
-    page.drawText(lines[i], { x, y: top - (i * lineHeight), font, size, color: rgb(0.13, 0.17, 0.23) });
+    const lx = centrado ? x + (width - font.widthOfTextAtSize(lines[i], size)) / 2 : x;
+    page.drawText(lines[i], { x: lx, y: top - (i * lineHeight), font, size, color: rgb(0.13, 0.17, 0.23) });
   }
   return lines.length;
 }
@@ -109,7 +113,7 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
   const {
     escola, turma, anoLetivo, modo, alunos, excluidos, emissor,
     emitidoEm = new Date(), camposSensiveis = false, logoBytes, qrImageBytes,
-    titulo = "LISTA NOMINAL DE ALUNOS", colunas, contexto, vazio,
+    titulo = "LISTA NOMINAL DE ALUNOS", colunas, contexto, vazio, provinciaCodigo, municipioCodigo,
   } = options;
 
   const doc = await PDFDocument.create();
@@ -163,6 +167,9 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
     escola,
     documento: tituloDocumento,
     natureza: "oficial",
+    tutela: "ministerio",
+    provinciaCodigo,
+    municipioCodigo,
     contexto: [
       { rotulo: "Ano lectivo", valor: anoLetivo },
       { rotulo: "Turma", valor: turma },
@@ -188,7 +195,7 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
     const natureza = cabecalhoLinhas.natureza.toUpperCase();
     const desenhaNatureza = (y: number) => {
       page.drawText(printable(natureza, bold), {
-        x: pageW - MARGIN - bold.widthOfTextAtSize(printable(natureza, bold), 7),
+        x: (pageW - bold.widthOfTextAtSize(printable(natureza, bold), 7)) / 2,
         y, font: bold, size: 7, color: rgb(0.122, 0.42, 0.231),
       });
     };
@@ -199,53 +206,53 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
         bold,
       );
       page.drawText(continuacao, {
-        x: MARGIN, y: headerTop - 8, font: bold, size: 7.5, color: rgb(0.2, 0.255, 0.333),
+        x: (pageW - bold.widthOfTextAtSize(continuacao, 7.5)) / 2, y: headerTop - 8, font: bold, size: 7.5, color: rgb(0.2, 0.255, 0.333),
       });
-      desenhaNatureza(headerTop - 8);
-      y = headerTop - 19;
+      desenhaNatureza(headerTop - 19);
+      y = headerTop - 30;
       if (cabecalhoLinhas.contexto) {
-        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 7.5, 10, 1) * 10;
+        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 7.5, 10, 1, true) * 10;
       }
       page.drawLine({ start: { x: MARGIN, y }, end: { x: pageW - MARGIN, y }, thickness: 0.5, color: rgb(0.796, 0.835, 0.882) });
       y -= 16;
     } else {
-      const logoBox = 42;
-      const schoolFontSize = 13;
-      const schoolLineHeight = 16;
-      const left = embeddedLogo ? MARGIN + 52 : MARGIN;
-      const headingWidth = available - (embeddedLogo ? 52 : 0) - 150;
-      const schoolLines = cabecalhoLinhas.escola
-        ? wrap(cabecalhoLinhas.escola.toUpperCase(), Math.max(120, headingWidth), bold, schoolFontSize)
-        : [];
-      const schoolHeight = schoolLines.length
-        ? schoolFontSize + (schoolLines.length - 1) * schoolLineHeight
-        : 0;
-      const headerHeight = Math.max(embeddedLogo ? 46 : 18, schoolHeight + 6);
-
+      // Cabeçalho institucional centrado: logótipo acima, tutela,
+      // escola, natureza, regra, título e contexto ao centro.
+      let hy = headerTop - 8;
       if (embeddedLogo) {
-        const size = embeddedLogo.scaleToFit(logoBox, logoBox);
+        const size = embeddedLogo.scaleToFit(42, 42);
         page.drawImage(embeddedLogo, {
-          x: MARGIN + (logoBox - size.width) / 2,
-          y: headerTop - (headerHeight + size.height) / 2,
-          width: size.width,
-          height: size.height,
+          x: (pageW - size.width) / 2, y: hy - size.height + 8,
+          width: size.width, height: size.height,
         });
+        hy -= size.height + 4;
       }
-      const firstBaseline = headerTop - (headerHeight - schoolHeight) / 2 - schoolFontSize;
-      schoolLines.forEach((line, index) => {
-        page.drawText(line, {
-          x: left, y: firstBaseline - index * schoolLineHeight,
-          font: bold, size: schoolFontSize, color: rgb(0.058, 0.09, 0.165),
+      for (const linha of cabecalhoLinhas.tutela) {
+        const texto = printable(linha.toUpperCase(), font);
+        page.drawText(texto, {
+          x: (pageW - font.widthOfTextAtSize(texto, 7.5)) / 2, y: hy,
+          font, size: 7.5, color: rgb(0.392, 0.455, 0.545),
         });
-      });
-      desenhaNatureza(headerTop - 8);
-      y = headerTop - headerHeight - 9;
+        hy -= 10;
+      }
+      if (cabecalhoLinhas.escola) {
+        for (const linha of wrap(cabecalhoLinhas.escola.toUpperCase(), available, bold, 13).slice(0, 2)) {
+          page.drawText(linha, {
+            x: (pageW - bold.widthOfTextAtSize(linha, 13)) / 2, y: hy - 4,
+            font: bold, size: 13, color: rgb(0.058, 0.09, 0.165),
+          });
+          hy -= 16;
+        }
+      }
+      desenhaNatureza(hy - 2);
+      y = hy - 14;
       page.drawLine({ start: { x: MARGIN, y }, end: { x: pageW - MARGIN, y }, thickness: 1.5, color: rgb(0.122, 0.42, 0.231) });
       y -= 24;
-      page.drawText(printable(tituloDocumento.toUpperCase(), bold), { x: MARGIN, y, font: bold, size: 15, color: rgb(0.058, 0.09, 0.165) });
+      const tituloTexto = printable(tituloDocumento.toUpperCase(), bold);
+      page.drawText(tituloTexto, { x: (pageW - bold.widthOfTextAtSize(tituloTexto, 15)) / 2, y, font: bold, size: 15, color: rgb(0.058, 0.09, 0.165) });
       y -= 17;
       if (cabecalhoLinhas.contexto) {
-        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 8.5, 12, 2) * 12;
+        y -= drawFit(page, cabecalhoLinhas.contexto, MARGIN, y, available, font, 8.5, 12, 2, true) * 12;
       }
       if (contexto) {
         for (const linha of contexto) {

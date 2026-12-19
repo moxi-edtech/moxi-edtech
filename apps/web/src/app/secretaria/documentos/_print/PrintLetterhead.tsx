@@ -28,6 +28,8 @@ export function PrintLetterhead({
   tutela = "ministerio",
   provincia,
   municipio,
+  provinciaCodigo,
+  municipioCodigo,
 }: {
   escolaNome?: string | null;
   logoUrl?: string | null;
@@ -35,6 +37,8 @@ export function PrintLetterhead({
   tutela?: TutelaDocumento;
   provincia?: string | null;
   municipio?: string | null;
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
   /** Título do documento, ex.: "Certificado de Habilitações". */
   titulo: string;
   /** Data por extenso já formatada. Omitida, a linha não é renderizada. */
@@ -53,6 +57,8 @@ export function PrintLetterhead({
     tutela,
     provincia,
     municipio,
+    provinciaCodigo,
+    municipioCodigo,
   });
   return (
     <header className="space-y-2 text-center">
@@ -63,11 +69,11 @@ export function PrintLetterhead({
           className="h-20 w-20 max-h-20 max-w-20 object-contain"
         />
       </div>
-      {linhas.tutela.length ? (
-        <p className="text-xs font-semibold uppercase text-muted-foreground">
-          {linhas.tutela.join(" · ")}
+      {linhas.tutela.map((linha) => (
+        <p key={linha} className="text-xs font-semibold uppercase text-muted-foreground">
+          {linha}
         </p>
-      ) : null}
+      ))}
       {linhas.escola ? (
         <h1 className="text-2xl font-semibold">{linhas.escola}</h1>
       ) : null}

@@ -264,6 +264,8 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
               tutela="ministerio"
               provincia={item.escola_provincia}
               municipio={item.escola_municipio}
+              provinciaCodigo={item.escola_provincia_codigo}
+              municipioCodigo={item.escola_municipio_codigo}
               escola={item.escola_nome}
               documento="Certificado"
               subtitulo={buildHeaderSubtitle(item)}

@@ -42,19 +42,19 @@ const s = StyleSheet.create({
     marginBottom: 12,
     fontFamily: "Helvetica",
   },
+  // Formato institucional angolano: identidade centrada, logótipo
+  // centrado acima das linhas de tutela.
   linhaIdentidade: {
-    flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   logo: {
     width: CABECALHO_GEOMETRIA.logo,
     height: CABECALHO_GEOMETRIA.logo,
     objectFit: "contain",
-    marginRight: 10,
+    marginBottom: 4,
   },
   identidade: {
-    flexGrow: 1,
-    flexShrink: 1,
+    alignItems: "center",
   },
   tutela: {
     fontSize: 7.5,
@@ -62,21 +62,22 @@ const s = StyleSheet.create({
     textTransform: "uppercase",
     color: ARDOSIA_500,
     marginBottom: 1,
+    textAlign: "center",
   },
   escola: {
     fontSize: 13,
     fontWeight: "bold",
     textTransform: "uppercase",
     color: ARDOSIA_900,
+    textAlign: "center",
   },
   natureza: {
     fontSize: 7,
     fontWeight: "bold",
     letterSpacing: 0.4,
     textTransform: "uppercase",
-    textAlign: "right",
-    maxWidth: 240,
-    paddingLeft: 12,
+    textAlign: "center",
+    marginTop: 4,
   },
   titulo: {
     fontSize: 15,
@@ -84,16 +85,19 @@ const s = StyleSheet.create({
     textTransform: "uppercase",
     color: ARDOSIA_900,
     marginTop: 8,
+    textAlign: "center",
   },
   subtitulo: {
     fontSize: 9,
     color: ARDOSIA_700,
     marginTop: 2,
+    textAlign: "center",
   },
   contexto: {
     fontSize: 8.5,
     color: ARDOSIA_700,
     marginTop: 4,
+    textAlign: "center",
   },
   compactoFixo: {
     position: "absolute",
@@ -112,16 +116,13 @@ const s = StyleSheet.create({
     paddingBottom: 5,
   },
   compactoLinha: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   continuacao: {
     fontSize: 7.5,
     fontWeight: "bold",
     color: ARDOSIA_700,
-    flexShrink: 1,
-    paddingRight: 12,
+    textAlign: "center",
     height: 10,
     overflow: "hidden",
   },
@@ -129,6 +130,7 @@ const s = StyleSheet.create({
     fontSize: 7.5,
     color: ARDOSIA_500,
     marginTop: 2,
+    textAlign: "center",
     height: 10,
     overflow: "hidden",
   },
@@ -188,11 +190,11 @@ export function CabecalhoDocumento({
           ))}
           {linhas.escola ? <Text style={s.escola}>{linhas.escola}</Text> : null}
         </View>
-        <Text style={[s.natureza, { color: corNatureza }]}>{linhas.natureza}</Text>
       </View>
       <Text style={s.titulo}>{linhas.titulo}</Text>
       {linhas.subtitulo ? <Text style={s.subtitulo}>{linhas.subtitulo}</Text> : null}
       {linhas.contexto ? <Text style={s.contexto}>{linhas.contexto}</Text> : null}
+      <Text style={[s.natureza, { color: corNatureza }]}>{linhas.natureza}</Text>
     </View>
   );
 }

@@ -2,6 +2,7 @@ import React from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { QuadroHorarioPdf } from "@/templates/pdf/horarios/QuadroHorario";
 import { buildPublishedPdfGrid } from "./published-pdf-grid";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 type SupabaseLike = any;
 
@@ -123,7 +124,7 @@ export async function renderHorarioTurmaPdfBuffer({
 
   const effectiveVersionId = await resolvePublishedVersionId(supabase, escolaId, turmaId, versaoId);
 
-  const [escolaRes, cursoRes, classeRes, quadroRes] = await Promise.all([
+  const [escolaRes, cursoRes, classeRes, quadroRes, territorio] = await Promise.all([
     supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
     (turma as TurmaRow).curso_id
       ? supabase.from("cursos").select("nome").eq("id", (turma as TurmaRow).curso_id).eq("escola_id", escolaId).maybeSingle()
@@ -133,6 +134,7 @@ export async function renderHorarioTurmaPdfBuffer({
       : Promise.resolve({ data: null, error: null }),
     readAllExact(supabase, "quadro_horarios", "id, slot_id, disciplina_id", (q) =>
       q.eq("escola_id", escolaId).eq("turma_id", turmaId).eq("versao_id", effectiveVersionId)),
+    lerTerritorioEscola(supabase, escolaId),
   ]);
 
   if (escolaRes.error || cursoRes.error || classeRes.error) throw unavailable();
@@ -162,6 +164,8 @@ export async function renderHorarioTurmaPdfBuffer({
   const element = (
     <QuadroHorarioPdf
       escola={escolaRes.data?.nome ?? "Escola"}
+      provinciaCodigo={territorio.provinciaCodigo}
+      municipioCodigo={territorio.municipioCodigo}
       curso={cursoRes.data?.nome ?? "Curso"}
       classe={classeRes.data?.nome ?? "Classe"}
       turma={turmaNome}

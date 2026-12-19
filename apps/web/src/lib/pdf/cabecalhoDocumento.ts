@@ -1,6 +1,7 @@
 import { ROTULO_NATUREZA, type NaturezaDocumento } from "./rodapeDocumento";
 import { provincialLabel } from "../documentos/institutionalHeader";
 import { findMunicipality } from "../documentos/territorialMunicipalities";
+import { resolverTerritorioEscola } from "../documentos/escolaTerritorio";
 
 /**
  * Cabeçalho comum dos documentos académicos.
@@ -16,9 +17,11 @@ import { findMunicipality } from "../documentos/territorialMunicipalities";
  * Regras de verdade:
  * - escola e logótipo só quando vêm dos metadados canónicos (nunca
  *   inventados; o fallback genérico "Escola" é omitido);
- * - província/localidade só quando existe campo canónico — o registo
- *   `escolas` não tem província, por isso a linha é omitida, nunca
+ * - província/município só dos códigos canónicos da escola
+ *   (`escolas.provincia_codigo/municipio_codigo`, Lei 8/25) ou de
+ *   nomes validados no catálogo; sem dado, a linha é omitida, nunca
  *   impressa como "Governo da Província de —";
+ * - alinhamento institucional centrado em todos os geradores;
  * - contexto só com valores reais, sempre na mesma ordem canónica;
  * - conferência e acompanhamento nunca se apresentam como oficiais.
  */
@@ -40,6 +43,9 @@ export type CabecalhoDocumentoDados = {
   provincia?: string | null;
   /** Município canónico; designação só com par válido e certificada. */
   municipio?: string | null;
+  /** Códigos Lei 8/25 guardados na escola; têm precedência sobre nomes. */
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
   tutela?: TutelaDocumento;
   /** Título do documento, ex.: "Mini-Pauta", "Boletim Trimestral". */
   documento: string;
@@ -99,8 +105,9 @@ export function linhasCabecalhoDocumento(
   dados: CabecalhoDocumentoDados,
 ): CabecalhoDocumentoLinhas {
   const escola = escolaCanonica(dados.escola);
-  const provincia = limpo(dados.provincia);
-  const municipio = limpo(dados.municipio);
+  const porCodigos = resolverTerritorioEscola(dados.provinciaCodigo, dados.municipioCodigo);
+  const provincia = porCodigos.provincia ?? limpo(dados.provincia);
+  const municipio = porCodigos.municipio ?? limpo(dados.municipio);
   // Tutela territorial só com geografia validada no catálogo Lei 8/25
   // (resolver único): província conhecida entra com a preposição
   // canónica; município só com par válido E designação certificada
@@ -112,9 +119,17 @@ export function linhasCabecalhoDocumento(
     rotuloProvincial && provincia && municipio
       ? findMunicipality(provincia, municipio)?.proposedDesignation ?? null
       : null;
+  // Formato institucional centrado: República, Ministério, Governo
+  // Provincial e Administração Municipal (esta só com designação
+  // registada) quando a geografia da escola está validada.
   const tutela =
     dados.tutela === "ministerio"
-      ? ["República de Angola", "Ministério da Educação"]
+      ? [
+          "República de Angola",
+          "Ministério da Educação",
+          rotuloProvincial ? `Governo Provincial ${rotuloProvincial}` : null,
+          designacaoMunicipal,
+        ].filter((linha): linha is string => Boolean(linha))
       : dados.tutela === "provincial"
         ? [
             "República de Angola",

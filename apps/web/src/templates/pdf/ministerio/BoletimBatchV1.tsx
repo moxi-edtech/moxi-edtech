@@ -14,6 +14,8 @@ export type BoletimDisciplina = {
 export type BoletimSnapshot = {
   aluno_nome: string
   escola_nome?: string | null
+  escola_provincia_codigo?: string | null
+  escola_municipio_codigo?: string | null
   curso_nome?: string | null
   classe_nome?: string | null
   resultado?: string | null
@@ -52,6 +54,9 @@ export function BoletimBatchV1({ snapshots }: { snapshots: BoletimSnapshot[] }) 
         <Page key={`${item.aluno_nome}-${idx}-${pageIndex}`} size="A4" style={s.page}>
           {pageIndex === 0 ? (
           <CabecalhoDocumento
+            tutela="ministerio"
+            provinciaCodigo={item.escola_provincia_codigo}
+            municipioCodigo={item.escola_municipio_codigo}
             escola={item.escola_nome}
             documento="Boletim Trimestral"
             natureza="oficial"

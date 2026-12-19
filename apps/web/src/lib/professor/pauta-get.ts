@@ -17,6 +17,7 @@ import {
 import { ACTIVE_MATRICULA_STATUSES } from '../matriculas/status'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '../academic-year/context'
 import { resolveRegimeAcademico } from '../academico/regime-academico'
+import { lerTerritorioEscola } from '../documentos/escolaTerritorio.server'
 import {
   classifyPautaRefusalForTurma,
   resolveProfessorAcademicContext,
@@ -234,10 +235,11 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
     // Metadados institucionais canónicos para o documento: nome/logo da
     // escola do tenant, ano do contexto, professor atribuído e Director
     // Pedagógico da escola. Ausência/RLS omite o campo — nunca inventa.
-    const [escolaRes, professorRes, diretorRes] = await Promise.all([
+    const [escolaRes, professorRes, diretorRes, territorio] = await Promise.all([
       admin.from('escolas').select('nome, logo_url').eq('id', escolaId).maybeSingle(),
       admin.from('professores').select('profile_id').eq('id', professorContext.professorId).eq('escola_id', escolaId).maybeSingle(),
       admin.from('escola_users').select('user_id').eq('escola_id', escolaId).eq('papel', 'diretor_pedagogico').limit(2),
+      lerTerritorioEscola(admin, escolaId),
     ])
     const profileNome = async (userId: string | null | undefined) => {
       if (!userId) return ''
@@ -265,6 +267,10 @@ export async function handleProfessorPautaGet(req: Request, deps: ProfessorPauta
       'x-klasse-ano-lectivo': metaHeader(academicContext.anoLetivoLabel),
       'x-klasse-professor-nome': metaHeader(professorNome),
       'x-klasse-diretor-pedagogico-nome': metaHeader(diretorNome),
+      'x-klasse-escola-provincia-codigo': metaHeader(territorio.provinciaCodigo),
+      'x-klasse-escola-municipio-codigo': metaHeader(territorio.municipioCodigo),
+      'x-klasse-escola-provincia': metaHeader(territorio.provincia),
+      'x-klasse-escola-municipio': metaHeader(territorio.municipio),
     }
 
     // Roster completo: paginação estável com contagem exacta, sem o

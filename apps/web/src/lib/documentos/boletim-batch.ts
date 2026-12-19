@@ -74,6 +74,8 @@ export async function runBoletimBatch(input: {
   supabase: any
   escolaId: string
   escolaNome: string | null
+  provinciaCodigo?: string | null
+  municipioCodigo?: string | null
   turma: { id: string; nome: string | null; classeNome: string | null; cursoNome: string | null; anoLetivo: number | null }
   anoLetivoId: string
   alunosIds?: string[]
@@ -208,6 +210,8 @@ export async function runBoletimBatch(input: {
       classe_nome: turma.classeNome,
       curso_nome: turma.cursoNome,
       escola_nome: input.escolaNome,
+      escola_provincia_codigo: input.provinciaCodigo ?? null,
+      escola_municipio_codigo: input.municipioCodigo ?? null,
       ano_letivo: turma.anoLetivo,
       tipo_documento: BOLETIM_BATCH_TIPO,
       origem_emissao: 'boletim_batch_secretaria',

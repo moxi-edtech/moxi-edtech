@@ -19,6 +19,7 @@ import type {
   PautaGeralAlunoRow,
 } from "@/lib/pedagogico/pauta-geral-types"
 import { PautaGeralV1 } from "@/templates/pdf/ministerio/PautaGeralV1"
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server"
 
 type Client = SupabaseClient<Database>
 
@@ -361,11 +362,10 @@ async function buildPautaGeralBase({
   const cursoNome = (turma as any)?.cursos?.nome ?? "—"
   const classeNome = (turma as any)?.classes?.nome ?? "—"
 
-  const { data: escola } = await supabase
-    .from("escolas")
-    .select("nome")
-    .eq("id", escolaId)
-    .maybeSingle()
+  const [{ data: escola }, territorio] = await Promise.all([
+    supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
+    lerTerritorioEscola(supabase, escolaId),
+  ])
 
   let diretorNome: string | null = null
   if (turma.diretor_turma_id) {
@@ -436,9 +436,12 @@ async function buildPautaGeralBase({
 
   return {
     metadata: {
-      // Sem campo canónico de província em `escolas`: omitida no
-      // cabeçalho comum, nunca impressa como "Província de —".
-      provincia: "",
+      // Território canónico da escola (códigos Lei 8/25); sem
+      // código, omitido no cabeçalho, nunca "Província de —".
+      provincia: territorio.provincia ?? "",
+      municipio: territorio.municipio ?? undefined,
+      provinciaCodigo: territorio.provinciaCodigo,
+      municipioCodigo: territorio.municipioCodigo,
       escola: escola?.nome ?? "",
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
