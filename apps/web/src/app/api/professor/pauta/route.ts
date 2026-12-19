@@ -4,7 +4,6 @@ import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
-import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import {
   buildComponentesAtivos,
@@ -18,6 +17,8 @@ import type { Database } from '~types/supabase'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { resolveProfessorAcademicContext } from '@/lib/professor/resolveProfessorAcademicContext'
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
+import { TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
+import { classifyPautaResolution, selectPublishedOfferings } from '@/lib/professor/pauta-resolution'
 
 type TurmaRow = { id: string; curso_id: string | null; classe_id: string | null; ano_letivo: number }
 type TurmaDisciplinaRow = { id: string; curso_matriz_id: string | null; professor_id: string | null }
@@ -42,6 +43,12 @@ type MatriculaRow = {
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
+export const fetchCache = 'force-no-store'
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+function pautaError(error: string, status: number) {
+  return NextResponse.json({ error }, { status, headers: NO_STORE })
+}
 
 const Query = z.object({
   turmaId: z.string().uuid(),
@@ -53,9 +60,10 @@ const Query = z.object({
 export async function GET(req: Request) {
   try {
     const supabase = await supabaseServerTyped<Database>()
-    const { data: userRes } = await supabase.auth.getUser()
+    const { data: userRes, error: authError } = await supabase.auth.getUser()
+    if (authError) return pautaError('Não foi possível confirmar a sessão. Tente novamente.', 503)
     const user = userRes?.user
-    if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
+    if (!user) return pautaError('Não autenticado', 401)
 
     const { searchParams } = new URL(req.url)
     const turmaId = searchParams.get('turmaId') ?? searchParams.get('turma_id')
@@ -69,7 +77,7 @@ export async function GET(req: Request) {
       trimestre: trimestreRaw ?? undefined,
     })
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Parâmetros inválidos' }, { status: 400 })
+      return pautaError('Parâmetros inválidos', 400)
     }
     const turmaIdValue = parsed.data.turmaId
     const disciplinaIdValue = parsed.data.disciplinaId
@@ -78,105 +86,119 @@ export async function GET(req: Request) {
     const detalhadoRaw = searchParams.get('detalhado') ?? ''
     const detalhado = ['1', 'true', 'yes'].includes(detalhadoRaw.toLowerCase())
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id)
-    if (!escolaId) return NextResponse.json({ error: 'Escola não encontrada' }, { status: 400 })
+    // Sessão -> tenant -> ano lectivo: uma só resolução de escola/ano, a
+    // mesma do selector de atribuições (escola_id explícito incluído).
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: searchParams.get('ano_letivo_id'),
+      requestedEscolaId: searchParams.get('escola_id'),
       operation: 'READ',
     })
+    const escolaId = academicContext.escolaId
     await assertAcademicYearEntity(supabase, {
       table: 'turmas', entityId: turmaIdValue,
-      escolaId: academicContext.escolaId, anoLetivoId: academicContext.anoLetivoId,
+      escolaId, anoLetivoId: academicContext.anoLetivoId,
     })
 
     const admin = supabase
 
-    const { data: turma } = await admin
+    const { data: turma, error: turmaError } = await admin
       .from('turmas')
       .select('id, curso_id, classe_id, ano_letivo')
       .eq('id', turmaIdValue)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Turma não encontrada' }, { status: 404 }))
+    if (turmaError) return pautaError('Não foi possível consultar a turma. Tente novamente.', 503)
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", pautaError('Turma não encontrada', 404))
     const turmaRow = turma as TurmaRow
     if (!turmaRow.curso_id || !turmaRow.classe_id) {
-      return NextResponse.json({ error: 'Turma sem curso/classe associada' }, { status: 422 })
+      return pautaError('Turma sem curso/classe associada', 422)
     }
 
-    let matrizFallback:
-      | { id: string; disciplina_id: string | null; avaliacao_mode: string | null; avaliacao_modelo_id: string | null; avaliacao_disciplina_id: string | null }
-      | null = null
-
-    let turmaDisciplina: { id: string; curso_matriz_id: string | null; professor_id: string | null } | null = null
-
-    if (turmaDisciplinaIdValue) {
-      const { data } = await admin
-        .from('turma_disciplinas')
-        .select('id, curso_matriz_id, professor_id')
-        .eq('escola_id', escolaId)
-        .eq('turma_id', turmaIdValue)
-        .eq('id', turmaDisciplinaIdValue)
-        .maybeSingle()
-      turmaDisciplina = data as TurmaDisciplinaRow | null
-    } else {
-      const { data: matrizData } = await admin
-        .from('curso_matriz')
-        .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
-        .eq('escola_id', escolaId)
-        .eq('curso_id', turmaRow.curso_id)
-        .eq('classe_id', turmaRow.classe_id)
-        .eq('disciplina_id', disciplinaIdValue)
-        .eq('ativo', true)
-        .maybeSingle()
-      matrizFallback = (matrizData as CursoMatrizRow | null) ?? null
-
-      if (matrizFallback?.id) {
-        const { data } = await admin
-          .from('turma_disciplinas')
-          .select('id, curso_matriz_id, professor_id')
-          .eq('escola_id', escolaId)
-          .eq('turma_id', turmaIdValue)
-          .eq('curso_matriz_id', matrizFallback.id)
-          .maybeSingle()
-        turmaDisciplina = data as TurmaDisciplinaRow | null
-      }
-    }
-
-    if (!turmaDisciplina) {
-      return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Disciplina não atribuída à turma' }, { status: 404 }))
-    }
-
+    // Atribuição canónica primeiro: a mesma fonte do selector de turmas
+    // (turma_disciplinas + matriz do currículo publicado do ano). Nenhuma
+    // consulta prévia por curso_matriz pode produzir 404 nem escolher uma
+    // versão curricular diferente da do selector.
     const professorContext = await resolveProfessorAcademicContext({
       supabase: admin,
       escolaId,
       userId: user.id,
       turmaId: turmaIdValue,
       disciplinaId: disciplinaIdValue,
-      turmaDisciplinaId: turmaDisciplina.id,
+      turmaDisciplinaId: turmaDisciplinaIdValue,
+      anoLetivoId: academicContext.anoLetivoId,
     })
     if (!professorContext) {
-      return NextResponse.json({ error: 'Professor não atribuído à disciplina' }, { status: 403 })
+      // Só para distinguir 404/403/409: existe vínculo publicado desta
+      // disciplina nesta turma, delimitado pelo ano e pela versão publicada?
+      // Existência não concede acesso.
+      const { data: publishedCurriculos, error: curriculosError } = await admin
+        .from('curso_curriculos')
+        .select('id')
+        .eq('escola_id', escolaId)
+        .eq('ano_letivo_id', academicContext.anoLetivoId)
+        .eq('status', 'published')
+        .limit(1000)
+      if (curriculosError) return pautaError('Não foi possível consultar o currículo. Tente novamente.', 503)
+      const publishedIds = new Set((publishedCurriculos ?? []).map((row) => row.id))
+      let offerings: ReturnType<typeof selectPublishedOfferings> = []
+      if (publishedIds.size > 0) {
+        const { data: matrices, error: matricesError } = await admin
+          .from('curso_matriz')
+          .select('id, curso_id, classe_id, disciplina_id, curso_curriculo_id, ativo')
+          .eq('escola_id', escolaId)
+          .eq('curso_id', turmaRow.curso_id)
+          .eq('classe_id', turmaRow.classe_id)
+          .eq('disciplina_id', disciplinaIdValue)
+          .eq('ativo', true)
+          .in('curso_curriculo_id', [...publishedIds])
+          .limit(1000)
+        if (matricesError) return pautaError('Não foi possível consultar o currículo. Tente novamente.', 503)
+        const matrixIds = (matrices ?? []).map((row) => row.id)
+        const { data: links, error: linksError } = matrixIds.length
+          ? await admin
+              .from('turma_disciplinas')
+              .select('id, turma_id, curso_matriz_id, professor_id')
+              .eq('escola_id', escolaId)
+              .eq('turma_id', turmaIdValue)
+              .in('curso_matriz_id', matrixIds)
+              .limit(1000)
+          : { data: [], error: null }
+        if (linksError) return pautaError('Não foi possível consultar as atribuições. Tente novamente.', 503)
+        offerings = selectPublishedOfferings({
+          turma: { id: turmaIdValue, curso_id: turmaRow.curso_id, classe_id: turmaRow.classe_id },
+          disciplinaId: disciplinaIdValue,
+          publishedCurriculumIds: publishedIds,
+          matrices: matrices ?? [],
+          links: links ?? [],
+        })
+      }
+      const verdict = classifyPautaResolution({
+        resolved: false, offerings, turmaDisciplinaId: turmaDisciplinaIdValue,
+      })
+      if (verdict.kind === 'disciplina-nao-vinculada') {
+        return reportProfessor404(escolaId, "/api/professor/pauta", pautaError(verdict.error, verdict.status))
+      }
+      return pautaError(verdict.kind === 'ok' ? 'Professor não atribuído à disciplina' : verdict.error,
+        verdict.kind === 'ok' ? 403 : verdict.status)
     }
 
-    if (!turmaDisciplina.curso_matriz_id) {
-      return NextResponse.json({ error: 'Disciplina sem matriz associada' }, { status: 400 })
+    const turmaDisciplina: TurmaDisciplinaRow = {
+      id: professorContext.turmaDisciplinaId,
+      curso_matriz_id: professorContext.cursoMatrizId,
+      professor_id: professorContext.professorId,
     }
 
-    const { data: matrizData } = await admin
+    const { data: matrizData, error: matrizError } = await admin
       .from('curso_matriz')
       .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
       .eq('escola_id', escolaId)
       .eq('id', turmaDisciplina.curso_matriz_id)
       .maybeSingle()
-    const matriz = (matrizData as CursoMatrizRow | null) ?? matrizFallback
-
-    if (!matriz) {
-      return NextResponse.json({ error: 'Disciplina não vinculada à matriz da turma' }, { status: 400 })
-    }
-
-    if (matriz.disciplina_id && matriz.disciplina_id !== disciplinaIdValue) {
-      return NextResponse.json({ error: 'Disciplina não vinculada à matriz da turma' }, { status: 400 })
+    if (matrizError) return pautaError('Não foi possível consultar o currículo. Tente novamente.', 503)
+    const matriz = matrizData as CursoMatrizRow | null
+    if (!matriz || (matriz.disciplina_id && matriz.disciplina_id !== disciplinaIdValue)) {
+      return pautaError('Disciplina não vinculada à matriz da turma', 409)
     }
 
     const cursoId = turmaRow.curso_id
@@ -193,7 +215,7 @@ export async function GET(req: Request) {
     const periodContract = modelo.formula.raa_106_26_periods !== undefined
     // Annual aggregate has a different legal formula. Do not expose a misleading average.
     if (periodContract && (!detalhado || !trimestreValue)) {
-      return NextResponse.json({ error: 'RAA_ANNUAL_READER_PENDING' }, { status: 409 })
+      return pautaError('RAA_ANNUAL_READER_PENDING', 409)
     }
     const periodComponents = periodContract ? resolvePeriodComponents(modelo, trimestreValue!) : modelo.componentes
     const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, trimestreValue!)
@@ -214,6 +236,7 @@ export async function GET(req: Request) {
           ? 10
           : null
     const responseHeaders = {
+      ...NO_STORE,
       'x-klasse-academic-mode': academicContext.mode,
       'x-klasse-grade-scale': regime.escala,
       'x-klasse-grade-max': notaMaxima === null ? '' : String(notaMaxima),
@@ -259,7 +282,7 @@ export async function GET(req: Request) {
 
     const { data: matriculas, error: matriculasError } = await matriculasQuery
     if (matriculasError) {
-      return NextResponse.json({ error: matriculasError.message }, { status: 400 })
+      return pautaError('Não foi possível consultar os alunos da turma. Tente novamente.', 503)
     }
 
     const candidates = (matriculas || []).filter((row: MatriculaRow) => row?.alunos)
@@ -298,7 +321,7 @@ export async function GET(req: Request) {
       const { data: notasRows, error: notasError } = await notasQuery
 
       if (notasError) {
-        return NextResponse.json({ error: notasError.message }, { status: 400 })
+        return pautaError('Não foi possível consultar as notas. Tente novamente.', 503)
       }
 
       for (const row of (notasRows || []) as Array<{
@@ -462,9 +485,13 @@ export async function GET(req: Request) {
     return NextResponse.json(payload, { headers: responseHeaders })
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: e.status })
+      return NextResponse.json({ error: e.code, message: e.message }, { status: e.status, headers: NO_STORE })
     }
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ error: message }, { status: 500 })
+    if (e instanceof TeacherAssignmentReadError) {
+      return pautaError(e.message, e.status)
+    }
+    // Erro de consulta nunca vira 404 nem expõe a mensagem crua do PostgREST.
+    console.error({ event: 'professor.pauta_read', error_code: 'UNEXPECTED_ERROR' })
+    return pautaError('Não foi possível consultar a pauta. Tente novamente.', 503)
   }
 }

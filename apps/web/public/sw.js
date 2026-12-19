@@ -1,5 +1,5 @@
 const STATIC_CACHE = "klasse-static-v6";
-const DATA_CACHE = "klasse-data-v2";
+const DATA_CACHE = "klasse-data-v3";
 const OFFLINE_URL = "/offline.html";
 
 const STATIC_ASSETS = [
@@ -48,26 +48,22 @@ self.addEventListener("fetch", (event) => {
   // Recovery links and their navigations are never served from the offline cache.
   if (/^\/(reset-password|forgot-password|mudar-senha)\/?$/.test(url.pathname)) return;
 
-  // Attendance identity and roster must never be served from a shared URL cache.
-  if (url.pathname === "/api/professor/presencas" || /^\/api\/professor\/turmas\/[^/]+\/alunos$/.test(url.pathname)) return;
+  // Authenticated teacher academic data (pauta, assignments, classes,
+  // periods, attendance, rosters) is never served from a shared URL cache:
+  // stale-while-revalidate would show a revoked assignment or another
+  // teacher's pauta on a shared device. Network only.
+  if (url.pathname.startsWith("/api/professor/")) return;
 
   // Bypass cache for hard refreshes (manual refresh or post-action refresh)
   if (request.cache === 'no-store' || request.cache === 'no-cache') {
     return;
   }
 
-  // 2. DATA STRATEGY: Stale-While-Revalidate (only for API student/public routes, plus safe professor routes)
-  const PROFESSOR_CACHED_ENDPOINTS = [
-    "/api/professor/atribuicoes",
-    "/api/professor/pauta",
-    "/api/professor/turmas", // matches turmas/[id]/alunos
-    "/api/professor/periodos"
-  ];
-
+  // 2. DATA STRATEGY: Stale-While-Revalidate (student/public routes only;
+  // professor academic endpoints returned above, network only)
   const isStudentOrPublicData = url.pathname.startsWith("/api/aluno/") || url.pathname.startsWith("/api/public/");
-  const isCachedProfessorData = PROFESSOR_CACHED_ENDPOINTS.some(path => url.pathname.startsWith(path));
 
-  if ((isStudentOrPublicData || isCachedProfessorData) && !url.pathname.includes("/perfil/senha")) {
+  if (isStudentOrPublicData && !url.pathname.includes("/perfil/senha")) {
     event.respondWith(
       caches.open(DATA_CACHE).then((cache) => {
         return cache.match(request).then((cachedResponse) => {
