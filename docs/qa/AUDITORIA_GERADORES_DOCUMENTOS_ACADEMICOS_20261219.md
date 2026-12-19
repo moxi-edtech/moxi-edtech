@@ -35,3 +35,44 @@ Auditoria estática ao commit 46adb82691f39ade2d8286b4b06fb494aa8beae2. PR #788 
 
 ## Sequência
 P0: integridade de boletins, autenticidade, regime/escala, versão publicada. P1: reconciliação de pautas, horários completos, mapa exportável, paginação e legibilidade. P2: identidade visual consistente. A implementação deve ser tratada em delta próprio; este commit é exclusivamente documental.
+
+
+## Backlog actualizado — PR #788
+
+Estado: intervenções incrementais gravadas na branch; compilação, CI e renderização real ainda não comprovados nesta auditoria. A tabela original mantém-se como histórico dos achados, não como lista de defeitos necessariamente presentes no HEAD.
+
+| Prioridade | Entrega pendente | Critério de conclusão |
+|---|---|---|
+| P0 | Leitor comum de mini-pauta | Reutilizar metadados institucionais reais e classificações persistidas; autorização própria por perfil, sessão e RLS intactas. Não chamar endpoint docente a partir da administração. |
+| P0 | Botões administrativos | Ligar GradeEntryWorkspace (Secretaria e Pedagógico) e modal de notas de TurmaDetailClient ao mesmo MiniPautaV2; contexto explícito de ano, turma, disciplina, oferta e período; exportar dados persistidos, não alterações locais. |
+| P0 | Contratos de leitura | Reconciliar pauta-grid, /api/secretaria/notas (roster) e lib/professor/pauta-get.ts; respeitar componentes, escala, isenções, médias diferidas e distinguir resultados anuais de trimestrais. Não duplicar fórmulas. |
+| P0 | Cobertura de alunos | Investigar limite padrão 50 em pauta-get.ts e limites de notas; paginação completa e estável, sem omissões nem duplicações por matrícula. |
+| P0 | Autorização e cache | Cruzar sidebar, guards, endpoints, RPCs e RLS para cada perfil; verificar cache autenticado de /api/aluno/; testar isolamento entre escolas e anos. |
+| P0 | Boletim em lote | Confirmar todos os consumidores com ano explícito; tratar efeitos parciais de emissão e idempotência antes de repetir lote; confirmar elegibilidade e tipo documental. |
+| P0 | Horário publicado | Completar validação explícita do ano; verificar acesso de leitura da Secretaria e Direcção Pedagógica sem exigir escrita indevidamente. |
+| P0 | Homologação | Typecheck, testes comportamentais, CI e PDFs reais; verificar regressões das alterações incrementais antes de merge/deploy. |
+| P1 | Pautas | Passar componentes e nota de corte reais ao template; não mostrar MT diferida como resultado final; cabeçalhos repetidos, observações, nomes completos e paginação horizontal; certificar regime técnico-profissional. |
+| P1 | Boletim individual | Distinguir acompanhamento de boletim oficial; corrigir quebras de linha/página e completar metadados académicos. |
+| P1 | Mapa de aproveitamento | Validar exportação adicionada, ano explícito, identificação da escola e agregados por disciplina com denominadores correctos. |
+| P1 | Horários | Nomes legíveis, professor/sala, aulas conjuntas, sábado e turno oposto; exportações geral da escola e individual docente. |
+| P1 | Autenticidade | Reconciliar snapshots, hash, QR, emissão oficial vs conferência e serviços alternativos; evitar envio de dados pessoais a terceiros. |
+
+### Progresso já registado (não equivale a homologação)
+- Horário: filtro de versão publicada por escola e turma e propagação de erro de consulta.
+- Mini-pauta: marca de conferência, QR condicional, paginação dinâmica; contrato opcional de componentes e nota de corte no template e hook (consumidores ainda por ligar).
+- Pauta trimestral de disciplina: identificação como mini-pauta, QR condicional e paginação dinâmica.
+- Pautas geral/anual: alterações incrementais de layout e tratamento de vazio; confirmar resultado efectivo no HEAD e em PDF.
+- Boletim em lote: ano no hook, erros explícitos no endpoint e botão na ficha da turma. Não é uma emissão atómica comprovada.
+- Ficha da turma: modelos vazios de mini-pauta identificados como Excel; rascunhos geral/anual recebem ano explícito.
+- Boletim do aluno: título de acompanhamento e tentativa de quebra de nomes de disciplinas.
+- Mapa de aproveitamento: botão de exportação PDF e protecção contra filtros desactualizados.
+
+### Pontos estratégicos de acesso
+- Aluno: Notas/Documentos; preservar autorização e gate financeiro.
+- Professor: grelha de notas da disciplina; mesmo gerador de mini-pauta.
+- Secretaria e Direcção Pedagógica: grelha partilhada GradeEntryWorkspace e modal de notas da turma; mini-pauta preenchida, não modelo vazio.
+- Ficha da turma: boletins em lote, pautas consolidadas e modelos explicitamente identificados.
+- Quadro de horários: exportação da turma e, futuramente, da escola; agenda docente: horário individual.
+- Relatórios: mapa de aproveitamento.
+
+Não criar módulos, templates duplicados, permissões artificiais ou novas fórmulas para fechar este backlog. Sessão real do Zinga dispensada pelo utilizador nesta etapa; testes autenticados com fixtures e isolamento continuam necessários.
