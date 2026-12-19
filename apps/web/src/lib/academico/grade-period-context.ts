@@ -17,7 +17,7 @@ export function schoolCalendarDate(now: Date, timeZone = "Africa/Luanda"): strin
 }
 
 /** Exclusive upper bound for the ordinary KLASSE grade window, in Luanda time.
- * A later configured deadline never silently extends the official trimester.
+ * The configured deadline governs grading only; it does not change official dates.
  * PostgreSQL remains authoritative for writes. */
 export function effectiveGradeDeadline(period: Pick<GradePeriodRow,"data_fim"|"trava_notas_em">): string | null {
   if (!period.data_fim || !/^\d{4}-\d{2}-\d{2}$/.test(period.data_fim)) return null;
@@ -28,7 +28,7 @@ export function effectiveGradeDeadline(period: Pick<GradePeriodRow,"data_fim"|"t
   const end = midnight + 86_400_000;
   const configured = period.trava_notas_em ? Date.parse(period.trava_notas_em) : end;
   if (!Number.isFinite(configured)) return null;
-  return new Date(Math.min(end,configured)).toISOString();
+  return new Date(configured).toISOString();
 }
 
 export function gradePeriodState(
@@ -49,7 +49,7 @@ export function gradePeriodState(
     if (!Number.isFinite(lock)) return "unconfigured";
     if (lock <= now.getTime()) return "locked";
   }
-  if (timeZone === "Africa/Luanda" ? now.getTime() >= Date.parse(effective) : today > end) return "past";
+  if (!period.trava_notas_em && (timeZone === "Africa/Luanda" ? now.getTime() >= Date.parse(effective) : today > end)) return "past";
   return "current";
 }
 

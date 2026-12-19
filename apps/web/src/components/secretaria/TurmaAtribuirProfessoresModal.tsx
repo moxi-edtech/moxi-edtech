@@ -79,6 +79,7 @@ export default function TurmaAtribuirProfessoresModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [jointPreviewId, setJointPreviewId] = useState<string | null>(null);
   const [singleSelection,setSingleSelection]=useState<{matrizId:string;userId:string}|null>(null);
   const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; repair?: JointRepairPlan | null; labels?: JointAssignmentLabels; conflict?: boolean } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
@@ -182,6 +183,7 @@ export default function TurmaAtribuirProfessoresModal({
     if (!isOpen) {
       setSingleSelection(null);
       setSingleRetry(null);
+      setJointPreviewId(null);
       setBulkDisciplinaId(null);
       setBulkCandidates([]);
       setBulkSelected([]);
@@ -342,7 +344,7 @@ export default function TurmaAtribuirProfessoresModal({
     }
   };
 
-  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[], confirmation?: string) => {
+  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[], confirmation?: string, previewOnly = false) => {
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
@@ -357,20 +359,22 @@ export default function TurmaAtribuirProfessoresModal({
           curso_matriz_id: disc.curso_matriz_id,
           professor_user_id: professor.user_id,
           replace_existing: false,
-          ...(confirmation ? {confirmacao_ajuste_conjunto:confirmation} : joint ? { aula_conjunta: joint } : isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
+          ...(confirmation ? {confirmacao_ajuste_conjunto:confirmation} : joint ? { aula_conjunta: joint } : previewOnly || isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
       if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
         setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
-          error: busyCandidate(disc.curso_matriz_id,professor.user_id)?.timetableConflictDetail
+          error: previewOnly ? 'Não foi encontrada uma proposta de aula conjunta com os horários actuais.' : busyCandidate(disc.curso_matriz_id,professor.user_id)?.timetableConflictDetail
             ? teacherConflictLabel(busyCandidate(disc.curso_matriz_id,professor.user_id)) : json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), repair: jointRepairPlan(json.ajuste_conjunto), labels: json.aula_conjunta_rotulos });
         return;
       }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
       patchProfessor([disc.curso_matriz_id], professor);
+      if (previewOnly) throw new Error('A prévia devolveu um estado inesperado. Actualize a turma antes de continuar.');
       setSingleSelection(null);
       setSingleRetry(null);
+      setJointPreviewId(null);
       success("Atribuição guardada", "O professor foi associado à turma.");
       onUpdated?.();
     } catch (err) {
@@ -580,6 +584,7 @@ export default function TurmaAtribuirProfessoresModal({
             const hasProf = Boolean(disc.professor?.id);
             const expanded = bulkDisciplinaId === disc.curso_matriz_id;
             const isSaving = savingId === disc.curso_matriz_id;
+            const previewOnly = jointPreviewId === disc.curso_matriz_id;
             const isPublished = !disc.curriculo_status || disc.curriculo_status === "published";
             const currentTeacher = selectedProfessorForLegacyId(disc.professor?.id, professores);
             const source = expanded ? bulkCandidates.find((item) => item.turma_id === turma.id) : null;
@@ -605,7 +610,7 @@ export default function TurmaAtribuirProfessoresModal({
                       value={singleSelection?.matrizId===disc.curso_matriz_id ? singleSelection.userId : ""} disabled={Boolean(savingId) || bulkSaving}
                       onChange={(e) => {
                         const prof = professores.find((item) => item.user_id === e.target.value);
-                        if (prof) void handleAssign(disc, prof);
+                        if (prof) void handleAssign(disc, prof, undefined, undefined, previewOnly);
                         else {setSingleSelection(null);setSingleRetry(null);}
                       }}
                       className="min-w-[180px] max-w-full rounded-xl border border-border bg-card px-3 py-2 text-xs focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
@@ -615,19 +620,33 @@ export default function TurmaAtribuirProfessoresModal({
                   )}
                   {isSaving && <Loader2 aria-label="A guardar" size={17} className="animate-spin text-klasse-gold"/>}
                 </div>
+                {permissions.assign && !expanded && !hasProf && isPublished && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button type="button" aria-pressed={previewOnly} disabled={Boolean(savingId)||bulkSaving}
+                      className="text-sm font-medium text-klasse-green disabled:opacity-50"
+                      onClick={() => {
+                        setSingleSelection(null);
+                        setSingleRetry(null);
+                        setJointPreviewId(previewOnly ? null : disc.curso_matriz_id);
+                      }}>{previewOnly ? "Voltar à atribuição directa" : "Preparar aula conjunta"}</button>
+                    {previewOnly && <p role="status" className="text-xs text-muted-foreground">
+                      Seleccione um professor para ver a proposta sem guardar.
+                    </p>}
+                  </div>
+                )}
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
                     {singleRetry.joint ? (
                       <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Turmas e horários da aula conjunta">
                         {jointAssignmentGroups(singleRetry.joint,singleRetry.labels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong> · {group.times}</li>)}
                       </ul>
-                    ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict?" Escolha outro professor na lista.":""}</p>}
+                    ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict&&!previewOnly?" Escolha outro professor na lista.":""}</p>}
                     {singleRetry.repair&&<JointRepairChanges plan={singleRetry.repair}/>}
                     <div className="flex flex-wrap gap-2">
                       {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
                         onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint,singleRetry.repair?.confirmation);}}>{singleRetry.repair?"Juntar e ajustar":"Confirmar aula conjunta"}</button>}
                       {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
-                        onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
+                        onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (!p) return; if (previewOnly) void handleAssign(disc, p, undefined, undefined, true); else void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}
                     </div>
                   </div>
