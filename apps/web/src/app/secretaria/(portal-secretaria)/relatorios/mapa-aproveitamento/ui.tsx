@@ -2,7 +2,7 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useMemo, useState } from "react";
-import { BarChart3, Filter } from "lucide-react";
+import { BarChart3, Filter, Download } from "lucide-react";
 import { formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 
 type TurmaOption = { id: string; nome: string; codigo: string | null; turno: string | null };
@@ -28,6 +28,8 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
   const [periodoId, setPeriodoId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [reportKey, setReportKey] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
 
   const turmas = data?.filtros?.turmas ?? [];
@@ -45,6 +47,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
   );
 
   async function carregar(incluirDados: boolean) {
+    setReportKey("");
     setLoading(true);
     setError(null);
 
@@ -62,11 +65,55 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
         throw new Error(json.error || "Falha ao carregar mapa de aproveitamento.");
       }
       setData(json);
+      setReportKey(incluirDados && json.report ? JSON.stringify([escolaId, turmaId, periodoId]) : "");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro inesperado.");
       if (!data) setData({ ok: false, filtros: { turmas: [], periodos: [] }, report: null });
     } finally {
       setLoading(false);
+    }
+  }
+
+  const reportReady = !loading && !!data?.report && reportKey === JSON.stringify([escolaId, turmaId, periodoId]);
+
+  async function exportarPdf() {
+    if (!reportReady || exporting) return;
+    setExporting(true);
+    setError(null);
+    try {
+      const { pdf, Document, Page, Text, View } = await import("@react-pdf/renderer");
+      const turma = turmas.find(t => t.id === turmaId);
+      const periodo = periodos.find(p => p.id === periodoId);
+      const fmt = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n) ? n.toFixed(1) : "-";
+      const grupos = Array.from(new Set(linhas.map(l => l.estatisticas.status)));
+      const blob = await pdf(
+        <Document title="Mapa de Aproveitamento">
+          <Page size="A3" orientation="landscape" style={{ padding: 30, fontSize: 10 }}>
+            <Text fixed style={{ fontSize: 16, marginBottom: 8 }}>Mapa de Aproveitamento — {turma ? formatTurmaNomeHumano(turma) : turmaId}</Text>
+            <Text fixed style={{ marginBottom: 10 }}>Período: {periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos"} | Matrículas: {linhas.length}</Text>
+            <Text style={{ marginBottom: 10 }}>{grupos.map(g => g + ": " + linhas.filter(l => l.estatisticas.status === g).length).join(" | ")}</Text>
+            {linhas.map(l => (
+              <View key={l.matricula_id} style={{ borderBottomWidth: 1, borderBottomColor: "#ddd", paddingVertical: 6 }}>
+                <Text style={{ fontSize: 11 }}>{l.nome_aluno} | Processo: {l.numero_processo || "-"}</Text>
+                <Text>{colunas.map(c => c.nome + ": " + fmt(l.notas?.[c.key])).join(" | ")}</Text>
+                <Text>Média: {fmt(l.estatisticas.media_geral)} | Negativas: {l.estatisticas.qtd_negativas} | {l.estatisticas.status}</Text>
+              </View>
+            ))}
+            {!linhas.length && <Text>Sem matrículas no relatório.</Text>}
+            <Text fixed style={{ position: "absolute", bottom: 12, right: 30 }} render={({pageNumber,totalPages}) => "Página " + pageNumber + " de " + totalPages} />
+          </Page>
+        </Document>
+      ).toBlob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Mapa_Aproveitamento_" + turmaId + ".pdf";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao gerar PDF.");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -131,6 +178,8 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
           </div>
         </div>
       </div>
+
+      <button type="button" disabled={!reportReady || exporting} onClick={() => void exportarPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exporting ? "A gerar PDF..." : "Descarregar PDF"}</button>
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
