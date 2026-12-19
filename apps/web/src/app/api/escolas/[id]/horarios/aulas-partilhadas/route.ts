@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
+import { matchSharedLessonSeparationPreview, sharedLessonSeparationPreviewQuery } from "@/lib/horarios/shared-lesson-separation-preview";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -19,6 +20,25 @@ export async function GET(request: Request, context: {params: Promise<{id:string
     const school = await resolveEscolaIdForUser(db,auth.data.user.id,id,id);
     if (!school) return fail(403,"SHARED_LESSON_FORBIDDEN","Sem permissão para aceder a esta escola.");
     const params = new URL(request.url).searchParams;
+    if (params.get("acao") === "prever_separacao") {
+      const parsed = sharedLessonSeparationPreviewQuery.safeParse({
+        ano_letivo_id:params.get("ano_letivo_id"),grupo_id:params.get("grupo_id"),
+        turma_a_separar_id:params.get("turma_a_separar_id"),data_efectiva:params.get("data_efectiva"),
+      });
+      if (!parsed.success) return fail(400,"SHARED_LESSON_INVALID","Escolha uma próxima aula para separar.");
+      const body = parsed.data;
+      const {data,error}=await db.rpc("pedagogical_shared_lesson_separation_preview_v1",{
+        p_school:school,p_year:body.ano_letivo_id,p_group:body.grupo_id,
+        p_leaving_turma:body.turma_a_separar_id,p_effective_from:body.data_efectiva,
+      });
+      if (error) {
+        const failure=sharedLessonWriteFailure(error.code,error.message);
+        return fail(failure.status,failure.code,failure.status>=500?"Não foi possível confirmar os tempos de destino.":failure.error);
+      }
+      const plan=matchSharedLessonSeparationPreview(data,body);
+      if (!plan) return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar os tempos de destino.");
+      return NextResponse.json({ok:true,data:plan},{headers});
+    }
     const parsed = sharedLessonReadSchema.safeParse({
       ano_letivo_id:params.get("ano_letivo_id"), turma_origem_id:params.get("turma_origem_id"),
       turma_par_id:params.get("turma_par_id"), disciplina_id:params.get("disciplina_id"),

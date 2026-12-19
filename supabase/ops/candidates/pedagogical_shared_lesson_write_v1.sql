@@ -731,7 +731,8 @@ BEGIN
  OR p_action IS NULL OR p_action NOT IN ('join','separate','edit')
  OR (p_action IN ('separate','edit') AND p_group IS NULL)
  OR (p_action<>'separate' AND p_effective_from IS NOT NULL)
- OR (p_action<>'edit' AND (p_teacher IS NOT NULL OR p_room IS NOT NULL OR p_revisions IS NOT NULL))
+ OR (p_action<>'edit' AND (p_teacher IS NOT NULL OR p_room IS NOT NULL))
+ OR (p_action='join' AND p_revisions IS NOT NULL)
  OR jsonb_typeof(p_slots) IS DISTINCT FROM 'array'
  OR (p_revisions IS NOT NULL AND jsonb_typeof(p_revisions) IS DISTINCT FROM 'object')
  THEN RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023'; END IF;
@@ -819,6 +820,14 @@ BEGIN
      THEN RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023'; END IF;
      v_expected:=coalesce(p_revisions->>m.turma_id::text,v_expected);
      IF v_expected IS NULL THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+   END IF;
+   IF p_action='separate' AND p_revisions IS NOT NULL THEN
+     -- A reviewed separation must use every snapshot returned by the
+     -- preview. Unreviewed legacy callers can still send just two.
+     IF p_revisions->>m.turma_id::text IS NULL
+        OR (v_expected IS NOT NULL AND p_revisions->>m.turma_id::text IS DISTINCT FROM v_expected)
+     THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+     v_expected:=p_revisions->>m.turma_id::text;
    END IF;
    IF v_expected IS NOT NULL AND v_snapshot->>'revision' IS DISTINCT FROM v_expected
    THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;

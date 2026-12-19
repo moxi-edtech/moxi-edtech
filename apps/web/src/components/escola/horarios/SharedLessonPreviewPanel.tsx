@@ -7,6 +7,7 @@ import {
   sharedLessonPrerequisiteMessages, sharedLessonTimeLabel,
 } from "@/lib/horarios/shared-lesson-preview";
 import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
+import { readSharedLessonSeparationPreview, type SharedLessonSeparationPlan } from "@/lib/horarios/shared-lesson-separation-preview";
 import type { SharedLessonGroup } from "@/lib/horarios/shared-lesson-write";
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 
@@ -52,6 +53,10 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
   const [actionError, setActionError] = useState("");
   const leavingId = turmaId;
   const [separateAt, setSeparateAt] = useState("");
+  const [separationOptions, setSeparationOptions] = useState<Date[]>([]);
+  const [separationPlan, setSeparationPlan] = useState<SharedLessonSeparationPlan | null>(null);
+  const [separationError, setSeparationError] = useState("");
+  const [separationRetry, setSeparationRetry] = useState(0);
   const [editRoom, setEditRoom] = useState("");
   const [editWindows, setEditWindows] = useState<Record<string, string>>({});
 
@@ -59,6 +64,13 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     .filter(row => row.id !== turmaId)
     .sort((a, b) => formatHorarioTurmaNome(a).localeCompare(formatHorarioTurmaNome(b), "pt")),
   [allTurmas, turmaId]);
+  const candidateIds = new Set(cell.suggestedPeerIds ?? []);
+  const suggested = roster.filter(row => candidateIds.has(row.id));
+  const otherTurmas = roster.filter(row => !candidateIds.has(row.id));
+  const choosePeer = (id: string) => {
+    if(peer===id)return;
+    setPreview(null); setGroup(null); setPending(null); setNotice(""); setError(""); setLoading(false); setPeer(id);
+  };
   const nameOf = (id: string) => {
     const row = allTurmas?.find(item => item.id === id);
     return row ? formatHorarioTurmaNome(row) : id === turmaId ? "esta turma" : "outra turma";
@@ -130,7 +142,13 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     cell.slotId, groupSlots,
   ) : [];
   const canJoin = !hasLocalChanges && !!subject?.prerequisites.every(row => row.issues.length === 0) && joinPairs.length > 0 && !members.some(member => member.left_at);
-  const canSeparate = !hasLocalChanges && groupAtCell && !group?.separation_pending && !members.some(member => member.left_at);
+  const canSeparate = !hasLocalChanges && groupAtCell && !group?.separation_pending && !members.some(member => member.left_at) &&
+    !!preview?.classRevisions.every(row=>row.published&&!row.hasDraft);
+  const roomName = group
+    ? preview?.roomOptions.find(room=>room.id===group.room_id)?.nome
+      ?? (group.room_id && group.room_id===cell.roomId ? cell.roomName : undefined)
+    : cell.roomName;
+  const professorName = !group || group.professor_id===cell.professorId ? cell.professorName : undefined;
   const revisionOf = (id: string) =>
     members.find(member => member.turma_id === id)?.revision ||
     preview?.classRevisions.find(row => row.turmaId === id)?.revision || "";
@@ -140,10 +158,33 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
     if (!group || !subject || !groupSlots) return;
     setEditRoom(group.room_id ?? "");
     setEditWindows({});
-    const next = nextSharedLessonOccurrence(subject.placements.filter(row => row.turmaId === turmaId && groupSlots.has(row.slotId)));
-    setSeparateAt(next ? luandaInputValue(next) : "");
+    const times = subject.placements.filter(row => row.turmaId === turmaId && groupSlots.has(row.slotId));
+    const nextDates: Date[] = [];
+    let cursor = new Date();
+    for(let i=0;i<4;i++){
+      const next = nextSharedLessonOccurrence(times,cursor);
+      if(!next)break;
+      nextDates.push(next);cursor=next;
+    }
+    setSeparationOptions(nextDates);
+    setSeparateAt(nextDates.length ? luandaInputValue(nextDates[0]) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group?.group_id, subjectId, !!subject]);
+
+  useEffect(() => {
+    setSeparationPlan(null);setSeparationError("");
+    const effectiveAt = luandaInputToDate(separateAt);
+    if(pending!=="separate"||!canSeparate||!group?.group_id||!effectiveAt)return;
+    const controller = new AbortController();
+    void readSharedLessonSeparationPreview(schoolId,{
+      ano_letivo_id:yearId,grupo_id:group.group_id,turma_a_separar_id:leavingId,data_efectiva:effectiveAt.toISOString(),
+    },controller.signal).then(plan=>{
+      if(!controller.signal.aborted)setSeparationPlan(plan);
+    }).catch(cause=>{
+      if(!controller.signal.aborted)setSeparationError(cause instanceof Error?cause.message:"Não foi possível confirmar os tempos de destino.");
+    });
+    return ()=>controller.abort();
+  },[pending,canSeparate,group?.group_id,separateAt,separationRetry,schoolId,yearId,leavingId]);
 
   const base = preview && subject ? {
     expected_school_id: schoolId, expected_actor_id: preview.actorId,
@@ -185,19 +226,19 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
 
   const separate = () => {
     const effectiveAt = luandaInputToDate(separateAt);
-    if (!base || !group || !subject || !canSeparate || !effectiveAt) return;
-    const origem = leavingId === anchorId
-      ? members.find(member => member.turma_id !== leavingId)?.turma_id ?? turmaId
-      : anchorId;
+    const plan = separationPlan;
+    if (!base || !group || !subject || !canSeparate || !effectiveAt || !plan ||
+        plan.group_id!==group.group_id || plan.leaving_turma_id!==leavingId ||
+        Date.parse(plan.effective_from)!==effectiveAt.getTime() || effectiveAt.getTime()<=Date.now() ||
+        members.some(member=>!plan.revisions[member.turma_id])) return;
     void write({
       ...base, acao: "separate", grupo_id: group.group_id,
-      turma_origem_id: origem, turma_par_id: leavingId,
-      revisao_origem: revisionOf(origem), revisao_par: revisionOf(leavingId),
-      tempos: [],
-      data_efectiva: effectiveAt.toISOString(),
-    }, effectiveAt.getTime() > Date.now()
-      ? `Separação marcada: a turma ${nameOf(leavingId)} deixa a aula conjunta a partir de ${formatMoment(effectiveAt)}.`
-      : `A turma ${nameOf(leavingId)} deixou a aula conjunta de ${subject.name}.`);
+      turma_origem_id: plan.primary_turma_id, turma_par_id: leavingId,
+      revisao_origem: plan.revisions[plan.primary_turma_id], revisao_par: plan.revisions[leavingId],
+      revisoes: plan.revisions,
+      tempos: plan.tempos.map(({primary_slot_id,secondary_slot_id})=>({primary_slot_id,secondary_slot_id})),
+      data_efectiva: plan.effective_from,
+    }, `Separação marcada: ${nameOf(leavingId)} deixa a aula conjunta a partir de ${formatMoment(effectiveAt)}.`);
   };
 
   // Weekly occurrences of the joint lesson, by the anchor class's times.
@@ -269,15 +310,26 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
         <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Fechar</Button>
       </div>
       <p className="font-medium">{cell.subjectName} · {sharedLessonTimeLabel(cell.day, cell.start, cell.end)}</p>
-      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-        {cell.mode === "join" && roster.length > 0 && <label className="grid min-w-0 gap-1 font-medium">Outra turma
-          <select className={selectClass} value={peer}
-            disabled={busy} onChange={event => { setPreview(null); setGroup(null); setPending(null); setNotice(""); setError(""); setLoading(false); setPeer(event.target.value); }}>
-            <option value="">Seleccione a turma</option>
-            {roster.map(row => <option key={row.id} value={row.id}>{formatHorarioTurmaNome(row)}</option>)}
-          </select>
-        </label>}
-      </div>
+      {(professorName||roomName)&&<p className="text-muted-foreground">
+        {[professorName?`Professor nesta turma: ${professorName}`:null,roomName?`Sala no quadro: ${roomName}`:null].filter(Boolean).join(" · ")}
+      </p>}
+      {cell.mode === "join" && <>
+        {suggested.length>0&&<div className="space-y-2">
+          <p className="font-medium">Turmas com a mesma disciplina e professor neste tempo</p>
+          <div className="flex flex-wrap gap-2">{suggested.map(row=><Button key={row.id} type="button" size="sm"
+            variant={peer===row.id?"default":"outline"} aria-pressed={peer===row.id} disabled={busy} className="min-h-11"
+            onClick={()=>choosePeer(row.id)}>{formatHorarioTurmaNome(row)}</Button>)}</div>
+        </div>}
+        {otherTurmas.length>0&&<details className="space-y-2">
+          <summary className="min-h-11 cursor-pointer py-2 font-medium">Ver outras turmas</summary>
+          <label className="grid min-w-0 gap-1 font-medium">Outra turma
+            <select className={selectClass} value={candidateIds.has(peer)?"":peer} disabled={busy} onChange={event=>choosePeer(event.target.value)}>
+              <option value="">Seleccione a turma</option>
+              {otherTurmas.map(row=><option key={row.id} value={row.id}>{formatHorarioTurmaNome(row)}</option>)}
+            </select>
+          </label>
+        </details>}
+      </>}
       {loading && <p role="status" className="text-muted-foreground">{peer ? "A comparar as duas turmas…" : "A carregar turmas…"}</p>}
       {error && <div className="flex flex-wrap items-center gap-2">
         <p role="alert" className="text-destructive">{error}</p>
@@ -285,7 +337,10 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
       </div>}
       {cell.mode === "join" && !loading && allTurmas && roster.length === 0 && <p>Não há outra turma activa para comparar.</p>}
       {preview && !subject && <p>A outra turma não tem {cell.subjectName} no currículo publicado.</p>}
-      {hasLocalChanges && <p role="status">Publique as alterações do quadro antes de mexer na aula conjunta.</p>}
+      {(hasLocalChanges || preview?.classRevisions.some(row=>row.turmaId===turmaId&&(!row.published||row.hasDraft))) && <div className="space-y-2">
+        <p role="status">Publique o quadro desta turma antes de alterar a aula conjunta.</p>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Voltar ao quadro</Button>
+      </div>}
       {notice && <p role="status" className="font-medium">{notice}</p>}
       {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
       {subject && <div className="space-y-3 border-t border-border pt-2">
@@ -362,28 +417,34 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
           </div>}
 
           {cell.mode === "separate" && <div className="space-y-2">
-          <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-            <label className="grid min-w-0 gap-1 font-medium">Separar a partir de (hora de Luanda)
-              <input type="datetime-local" className={selectClass} value={separateAt} disabled={busy}
-                onChange={event => setSeparateAt(event.target.value)} />
-            </label>
-          </div>
-          <p className="text-xs text-muted-foreground">Por omissão, a separação começa na próxima aula conjunta. Pode escolher outra data e hora.</p>
-          {pending === "separate" ? <div className="space-y-2 rounded-lg border border-border p-3">
-            <p className="font-medium">Separar a turma {nameOf(leavingId)}?</p>
-            <p className="text-muted-foreground">
-              A turma {nameOf(leavingId)} deixa a aula conjunta de {subject.name}
-              {separateAt ? ` a partir de ${formatMoment(separateAt)}` : " a partir da próxima aula"}.
-              Os tempos de {subject.name} dessa turma passam para tempos livres do mesmo turno, escolhidos automaticamente.
-              {members.length > 2
-                ? " As restantes turmas continuam juntas."
-                : " A aula conjunta termina e cada turma fica com o seu horário."}
-              {" "}As aulas já realizadas não mudam.
-            </p>
-            {confirmButtons("Confirmar separação", separate)}
-          </div> : <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !canSeparate || !separateAt}
-            onClick={() => setPending("separate")}>Separar esta turma</Button>}
-
+            {separationOptions.length===0 ? <p>Não há próximas aulas conjuntas no quadro.</p> : <label className="grid min-w-0 gap-1 font-medium">
+              Separar a partir de · hora de Angola
+              <select className={selectClass} value={separateAt} disabled={busy} onChange={event=>{setSeparationPlan(null);setSeparateAt(event.target.value);}}>
+                {separationOptions.map(date=><option key={date.toISOString()} value={luandaInputValue(date)}>{formatMoment(date)}</option>)}
+              </select>
+            </label>}
+            {pending === "separate" ? <div className="space-y-2 rounded-lg border border-border p-3">
+              <p className="font-medium">Tempos de destino de {nameOf(leavingId)}</p>
+              {separationError ? <>
+                <p role="alert" className="text-destructive">{separationError}</p>
+                <Button type="button" variant="outline" className="min-h-11" onClick={()=>setSeparationRetry(v=>v+1)}>Rever destinos</Button>
+              </> : !separationPlan ? <p role="status">A procurar tempos livres…</p> : <>
+                <ul className="space-y-1">{separationPlan.tempos.map(row=><li key={row.occurrence_no}>
+                  {sharedLessonTimeLabel(row.source.day,row.source.start,row.source.end)} → {sharedLessonTimeLabel(row.destination.day,row.destination.start,row.destination.end)}
+                  {" · primeira aula em "}{formatMoment(row.destination.first_at)}
+                </li>)}</ul>
+                <p className="font-medium">{separationPlan.dissolves_group
+                  ? "A aula conjunta termina. Cada turma fica com o seu horário."
+                  : `Continuam juntas: ${separationPlan.remaining_turma_ids.map(nameOf).join(", ")}.`}</p>
+                {separationPlan.new_anchor_turma_id && <p>Turma de referência: {nameOf(separationPlan.new_anchor_turma_id)}.</p>}
+                <p>Matrículas activas nesta disciplina: {Object.entries(separationPlan.counts_by_turma)
+                  .map(([id,count])=>`${nameOf(id)} ${count}`).join(" · ")}.</p>
+                <p className="text-muted-foreground">O horário anterior mantém-se até à data escolhida. Os destinos serão validados ao confirmar.</p>
+                {confirmButtons("Confirmar separação", separate)}
+              </>}
+              {!separationPlan&&<Button type="button" variant="outline" className="min-h-11" onClick={()=>setPending(null)}>Voltar</Button>}
+            </div> : <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !canSeparate || !separateAt}
+              onClick={() => {setSeparationPlan(null);setPending("separate");}}>Ver destinos da separação</Button>}
           </div>}
 
           {cell.mode === "separate" && <details className="space-y-2 border-t border-border pt-3">

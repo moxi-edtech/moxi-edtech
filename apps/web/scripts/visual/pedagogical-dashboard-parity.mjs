@@ -81,6 +81,7 @@ try{
     const jointTrigger=editor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Juntar com outra turma",exact:true});
     await jointTrigger.click();
     const joint=editor.getByRole("region",{name:"Juntar com outra turma"});
+    await joint.getByText("Ver outras turmas",{exact:true}).click();
     await joint.getByLabel("Outra turma").selectOption({label:"10.ª B · Humanas"});
     await joint.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
     await joint.getByText(/Falta publicar o horário/).first().waitFor();

@@ -153,7 +153,11 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      conflictReasons[key]=[`Professor ocupado na turma ${assignmentTurmaLabel(peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
    }
    if(!canEdit||!online)continue;
-   sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim},peerId:peer?.turma_id,joinedPeerId,
+   sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim,
+     suggestedPeerIds:[...new Set(peers.filter(p=>p.turma_id!==joinedPeerId&&!p.joint_with_current).map(p=>p.turma_id))],
+     professorId:lesson.professor_id, professorName:subject.professor_id===lesson.professor_id?subject.professor??undefined:undefined,
+     roomId:lesson.sala_id??undefined,roomName:snapshot?.rooms.find(r=>r.id===lesson.sala_id)?.nome,
+   },peerId:peer?.turma_id,joinedPeerId,
      legacyLinkVerified:!!lesson.aula_conjunta_turma_id&&peers.some(p=>p.turma_id===lesson.aula_conjunta_turma_id&&p.sala_id===lesson.sala_id)});
    jointActions[key]=[{label:"Juntar com outra turma",mode:"join"}];
    if(joinedPeerId)jointActions[key].push({label:"Separar",mode:"separate"});

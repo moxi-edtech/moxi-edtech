@@ -80,8 +80,36 @@ BEGIN
  END LOOP;
 END $cross$;
 INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000022'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-0000-4000-8000-000000000005' ON CONFLICT DO NOTHING;
+-- The reduced school-setup fixture omits the historical curricular eligibility
+-- function. Install a transaction-scoped stand-in that excludes one optional
+-- registration; the candidate must still call the actual function name.
+DO $eligibility_fixture$
+BEGIN
+ IF to_regprocedure('internal.matricula_curricular_eligible_v1(uuid,uuid,uuid)') IS NULL THEN
+   EXECUTE $create$CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid)
+     RETURNS boolean LANGUAGE sql STABLE AS $f$
+       SELECT $1='a7000000-0000-4000-8000-000000000001'::uuid
+         AND $2<>'a7000000-0000-4000-8000-000000000138'::uuid AND $3 IS NOT NULL
+     $f$$create$;
+   PERFORM set_config('fixture.shared_roster_eligibility_shim','true',true);
+ END IF;
+END $eligibility_fixture$;
+INSERT INTO public.matriculas(id,escola_id,session_id,turma_id,ano_letivo,ativo,status)
+SELECT
+ ('a7000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
+ CASE WHEN n=137 THEN 'a7000000-0000-4000-8000-000000000002'::uuid ELSE 'a7000000-0000-4000-8000-000000000001'::uuid END,
+ CASE WHEN n=136 THEN 'a7000000-0000-4000-8000-000000000004'::uuid ELSE 'a7000000-0000-4000-8000-000000000003'::uuid END,
+ CASE WHEN n IN (131,136,137) THEN 'a7000000-0000-4000-8000-000000000005'::uuid
+      WHEN n IN (132,133,134,135,138) THEN 'a7000000-0000-4000-8000-000000000096'::uuid
+      ELSE 'a7000000-0000-4000-8000-000000000113'::uuid END,
+ (SELECT ano FROM public.anos_letivos WHERE id='a7000000-0000-4000-8000-000000000003'),
+ n<>134,
+ CASE n WHEN 132 THEN 'ativa' WHEN 133 THEN 'active'
+        WHEN 135 THEN 'pendente' WHEN 139 THEN 'cancelada' ELSE 'ativo' END
+FROM generate_series(131,139) n;
 SET LOCAL ROLE authenticated;
 DO $assert$
+<<preview_fixture>>
 DECLARE
  s uuid:='a7000000-0000-4000-8000-000000000001'; y uuid:='a7000000-0000-4000-8000-000000000003';
  a uuid:='a7000000-0000-4000-8000-000000000005'; b uuid:='a7000000-0000-4000-8000-000000000096';
@@ -96,6 +124,8 @@ DECLARE
  move_slot uuid:=current_setting('fixture.move_slot')::uuid;
  busy_slot uuid:=current_setting('fixture.busy_slot')::uuid;
  old uuid; snapshot jsonb; original_secondary uuid; plan jsonb; receipt jsonb; readback jsonb;
+ preview jsonb; preview_after jsonb; preview_pairs jsonb;
+ preview_started timestamptz; preview_ms numeric[]:='{}'::numeric[];
  group_id uuid; ra text; rb text; rc text; oa uuid; ob uuid; oc uuid;
  carga_anterior integer;
 BEGIN
@@ -232,10 +262,93 @@ BEGIN
      clock_timestamp()-interval '1 day');
    RAISE EXCEPTION 'PAST_SEPARATION_ACCEPTED';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_EFFECTIVE_IN_PAST' THEN RAISE; END IF; END;
- -- Separate one member from a future instant: pending, boards unchanged,
- -- destinations auto-allocated and stored.
- receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,'[]'::jsonb,'separate',group_id,
-   clock_timestamp()+interval '2 days');
+ -- Preview then separate one member from a future instant:
+ -- boards unchanged and the proposed destinations stored exactly.
+ IF has_function_privilege('anon','public.pedagogical_shared_lesson_separation_preview_v1(uuid,uuid,uuid,uuid,timestamptz)','execute')
+ OR has_function_privilege('service_role','public.pedagogical_shared_lesson_separation_preview_v1(uuid,uuid,uuid,uuid,timestamptz)','execute')
+ OR NOT has_function_privilege('authenticated','public.pedagogical_shared_lesson_separation_preview_v1(uuid,uuid,uuid,uuid,timestamptz)','execute')
+ THEN RAISE EXCEPTION 'SEPARATION_PREVIEW_WRONG_ACL'; END IF;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()-interval '1 day');
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_PAST_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+   IF SQLERRM<>'SHARED_LESSON_EFFECTIVE_IN_PAST' THEN RAISE; END IF;
+ END;
+ -- The authorised preview is repeatable and has no write side effects.
+ BEGIN
+   RESET ROLE;
+   UPDATE public.horario_slots h SET retired_at=clock_timestamp()
+   WHERE h.escola_id=s AND h.retired_at IS NULL AND NOT EXISTS (
+     SELECT 1 FROM internal.shared_lesson_group_slots gs WHERE gs.group_id=preview_fixture.group_id AND gs.slot_id=h.id
+   );
+   SET LOCAL ROLE authenticated;
+   PERFORM public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_NO_FREE_SLOT_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+   IF SQLERRM<>'SHARED_LESSON_NO_FREE_SLOT' THEN RAISE; END IF;
+ END;
+ preview:=public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+ preview_after:=public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+ IF preview IS DISTINCT FROM preview_after
+ OR preview->>'primary_turma_id' IS DISTINCT FROM a::text
+ OR preview->'revisions'->>c::text IS DISTINCT FROM rc
+ OR jsonb_array_length(preview->'tempos')<>1
+ OR (preview->'tempos'->0->'destination'->>'first_at')::timestamptz<(preview->>'effective_from')::timestamptz
+ THEN RAISE EXCEPTION 'SEPARATION_PREVIEW_INVALID %',preview; END IF;
+ IF preview->'remaining_turma_ids' IS DISTINCT FROM jsonb_build_array(a,c)
+ OR preview->>'dissolves_group' IS DISTINCT FROM 'false'
+ OR preview->>'new_anchor_turma_id' IS NOT NULL
+ OR preview->'counts_by_turma'->>a::text IS DISTINCT FROM '1'
+ OR preview->'counts_by_turma'->>b::text IS DISTINCT FROM
+   (CASE WHEN current_setting('fixture.shared_roster_eligibility_shim',true)='true' THEN '2' ELSE '3' END)
+ OR preview->'counts_by_turma'->>c::text IS DISTINCT FROM '0'
+ THEN RAISE EXCEPTION 'SEPARATION_PREVIEW_COUNTS_OR_IMPACT %',preview; END IF;
+ preview_after:=public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,a,now()+interval '2 days');
+ IF preview_after->>'primary_turma_id' IS DISTINCT FROM b::text
+ OR preview_after->'remaining_turma_ids' IS DISTINCT FROM jsonb_build_array(b,c)
+ OR preview_after->>'new_anchor_turma_id' IS DISTINCT FROM b::text
+ THEN RAISE EXCEPTION 'SEPARATION_PREVIEW_WRONG_ANCHOR %',preview_after; END IF;
+ FOR iteration IN 1..12 LOOP
+   preview_started:=clock_timestamp();
+   PERFORM public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+   preview_ms:=array_append(preview_ms,1000*extract(epoch FROM clock_timestamp()-preview_started));
+ END LOOP;
+ RAISE NOTICE 'separation read timings ms (3 turmas, 9 seeded registrations): %',preview_ms;
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,b,d);
+ IF EXISTS (SELECT 1 FROM jsonb_array_elements(readback->'group'->'members') e
+   WHERE e->>'separation_pending'='true' OR e->>'separation_destinations' IS NOT NULL)
+ THEN RAISE EXCEPTION 'PREVIEW_RESERVED_A_DESTINATION'; END IF;
+ SELECT jsonb_agg(jsonb_build_object('primary_slot_id',x->'primary_slot_id','secondary_slot_id',x->'secondary_slot_id'))
+   INTO preview_pairs FROM jsonb_array_elements(preview->'tempos') x;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,preview_pairs,'separate',group_id,
+     (preview->>'effective_from')::timestamptz,NULL,NULL,(preview->'revisions')-c::text);
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_INCOMPLETE_CAS_ACCEPTED';
+ EXCEPTION WHEN serialization_failure THEN
+   IF SQLERRM <> 'SHARED_LESSON_STALE' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,preview_pairs,'separate',group_id,
+     (preview->>'effective_from')::timestamptz,NULL,NULL,(preview->'revisions')||jsonb_build_object(c,repeat('0',32)));
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_THIRD_MEMBER_STALE_ACCEPTED';
+ EXCEPTION WHEN serialization_failure THEN
+   IF SQLERRM <> 'SHARED_LESSON_STALE' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.pedagogical_shared_lesson_separation_preview_v1(
+     'a7000000-0000-4000-8000-000000000002',y,group_id,b,now()+interval '2 days');
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_CROSS_TENANT_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM set_config('request.jwt.claims',
+     (current_setting('request.jwt.claims')::jsonb||jsonb_build_object('session_id','a7000000-0000-4000-8000-000000000140'))::text,true);
+   PERFORM public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+   RAISE EXCEPTION 'SEPARATION_PREVIEW_EXPIRED_SESSION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ receipt:=public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,preview_pairs,'separate',group_id,
+   (preview->>'effective_from')::timestamptz,NULL,NULL,preview->'revisions');
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  IF receipt->>'separation_pending' IS DISTINCT FROM 'true' OR receipt->>'valid_until' IS NOT NULL
  OR receipt->>'effective_from' IS NULL OR receipt->>'secondary_official_id' IS DISTINCT FROM ob::text
@@ -243,7 +356,10 @@ BEGIN
  THEN RAISE EXCEPTION 'SHARED_LESSON_FUTURE_SEPARATION_NOT_PENDING %',receipt; END IF;
  readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,b,d);
  IF (SELECT e->>'separation_pending' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text) IS DISTINCT FROM 'true'
- OR (SELECT e->'separation_destinations' FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=b::text) IS NULL
+ OR (SELECT jsonb_agg(jsonb_build_object('primary_slot_id',x->'primary_slot_id','secondary_slot_id',x->'secondary_slot_id'))
+      FROM jsonb_array_elements(readback->'group'->'members') e
+      CROSS JOIN LATERAL jsonb_array_elements(e->'separation_destinations') x WHERE e->>'turma_id'=b::text)
+    IS DISTINCT FROM preview_pairs
  THEN RAISE EXCEPTION 'SHARED_LESSON_PENDING_NOT_READABLE %',readback; END IF;
  PERFORM set_config('fixture.group_id',group_id::text,true),
          set_config('fixture.ra',ra,true),set_config('fixture.rb',rb,true),
@@ -354,6 +470,11 @@ BEGIN
  SELECT e->>'revision',(e->>'official_id')::uuid INTO rc,oc2 FROM jsonb_array_elements(readback->'group'->'members') e WHERE e->>'turma_id'=c::text;
  -- Anchor leaves again with one member remaining: sole survivor is
  -- unlinked and the group dissolves at the effective instant.
+ receipt:=public.pedagogical_shared_lesson_separation_preview_v1(s,y,group_id,b,now()+interval '2 days');
+ IF receipt->>'dissolves_group' IS DISTINCT FROM 'true'
+ OR receipt->'remaining_turma_ids' IS DISTINCT FROM jsonb_build_array(c)
+ OR receipt->>'new_anchor_turma_id' IS NOT NULL
+ THEN RAISE EXCEPTION 'SEPARATION_PREVIEW_DISSOLUTION_MISMATCH %',receipt; END IF;
  receipt:=public.pedagogical_shared_lesson_write_v1(s,y,c,b,rc,rb,d,'[]'::jsonb,'separate',group_id);
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  IF receipt->>'valid_until' IS NULL OR receipt->>'separation_pending' IS DISTINCT FROM 'false'

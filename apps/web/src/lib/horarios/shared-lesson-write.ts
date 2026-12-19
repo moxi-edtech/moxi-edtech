@@ -30,6 +30,7 @@ export const sharedLessonWriteSchema = z.discriminatedUnion("acao", [
     // When the separation takes effect; absent means from the next lesson
     // the caller confirmed. The writer rejects a moment already past.
     data_efectiva: instant.optional(),
+    revisoes: z.record(uuid, revision).optional(),
   }).strict(),
   z.object({
     ...fields, acao: z.literal("edit"), grupo_id: uuid,
@@ -52,6 +53,11 @@ export const sharedLessonWriteSchema = z.discriminatedUnion("acao", [
   if (!distinct(tempos.map(time => time.primary_slot_id)) || !distinct(tempos.map(time => time.secondary_slot_id)) ||
       !distinct(movedFrom)) {
     ctx.addIssue({ code: "custom", path: ["tempos"], message: "O mesmo tempo não pode entrar duas vezes." });
+  }
+  if (body.acao === "separate" && body.revisoes &&
+      (!body.revisoes[body.turma_origem_id] || !body.revisoes[body.turma_par_id] ||
+        body.revisoes[body.turma_origem_id] !== body.revisao_origem || body.revisoes[body.turma_par_id] !== body.revisao_par)) {
+    ctx.addIssue({ code:"custom", path:["revisoes"], message:"A prévia da separação já não corresponde ao quadro." });
   }
   if (body.acao === "edit") {
     if (body.professor_id === undefined && body.sala_id === undefined && !body.tempos?.length) {
@@ -139,7 +145,7 @@ export function sharedLessonRpcArgs(school: string, request: Request) {
     p_teacher: request.acao === "edit" ? request.professor_id ?? null : null,
     // p_room NULL keeps the current room; a joint lesson always has a room.
     p_room: request.acao === "edit" ? request.sala_id ?? null : null,
-    p_revisions: request.acao === "edit" ? request.revisoes : null,
+    p_revisions: request.acao === "join" ? null : request.revisoes ?? null,
   };
 }
 

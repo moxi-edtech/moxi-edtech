@@ -6,6 +6,11 @@ export type SharedLessonCell = {
   day: number; start: string; end: string;
   mode: "join" | "separate";
   initialPeerId?: string;
+  suggestedPeerIds?: string[];
+  professorId?: string;
+  professorName?: string;
+  roomId?: string;
+  roomName?: string;
   legacyLinkVerified?: boolean;
 };
 

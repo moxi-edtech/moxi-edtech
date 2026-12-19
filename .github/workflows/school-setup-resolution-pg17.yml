@@ -23,6 +23,7 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_working_version_p0.sql'
       - 'supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
       - 'supabase/ops/candidates/student_shared_lesson_slots_v1.sql'
@@ -199,6 +200,7 @@ jobs:
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql
           # Re-run the deployed coordinated repair with the new shared group guard installed.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
