@@ -75,7 +75,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [windowBusy,setWindowBusy]=useState(false);
  const [slotsBusy,setSlotsBusy]=useState(false);
  const [sharedLessonCell,setSharedLessonCell]=useState<SharedLessonCell|null>(null);
- const sharedLessonTrigger=useRef<HTMLElement|null>(null);
+ const sharedLessonTrigger=useRef<{key:string;mode:JointCellMode;element:HTMLElement|null}|null>(null);
+ const sharedLessonBoard=useRef<HTMLDivElement|null>(null);
  const [boardTimeSlots,setBoardTimeSlots]=useState<BreakSlot[]>([]);
  const breakLock=useRef(false);
  const [inlineTime,setInlineTime]=useState<{key:string;mode:"start"|"duration"|"break";afterId?:string|null}|null>(null);
@@ -161,7 +162,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
    const selected=sharedCellByKey.get(key);
    if(!selected||(mode==="separate"&&!selected.joinedPeerId))return;
-   sharedLessonTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+   sharedLessonTrigger.current={key,mode,element:document.activeElement instanceof HTMLElement?document.activeElement:null};
    setSharedLessonCell({...selected.cell,mode,initialPeerId:mode==="separate"?selected.joinedPeerId:selected.peerId,legacyLinkVerified:mode==="separate"&&selected.legacyLinkVerified});
  }
  function unlinkVerifiedLegacyLesson(){
@@ -175,8 +176,19 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  }
  function closeSharedLesson(){
    setSharedLessonCell(null);
-   requestAnimationFrame(()=>sharedLessonTrigger.current?.focus());
  }
+ // Day-view cells remove their action while the joint panel owns interaction.
+ // Resolve the new DOM button after React restores the board, not a stale node.
+ useEffect(()=>{
+   if(sharedLessonCell||quickOpen||busy)return;
+   const request=sharedLessonTrigger.current,grid=sharedLessonBoard.current;
+   if(!request||!grid)return;
+   sharedLessonTrigger.current=null;
+   const candidates=Array.from(grid.querySelectorAll<HTMLButtonElement>("button[data-joint-slot]"))
+     .filter(button=>button.dataset.jointSlot===request.key&&!button.disabled&&button.getClientRects().length>0);
+   const attached=request.element?.isConnected&&candidates.some(button=>button===request.element)?request.element:null;
+   (attached??candidates.find(button=>button.dataset.jointMode===request.mode)??candidates[0]??grid).focus({preventScroll:true});
+ },[sharedLessonCell,quickOpen,busy]);
  const readyForSetup=async()=>{
    if(!online||busy||stale||quickOpen||!persistence.ready)return false;
    if(dirty&&!await save(false,true))return false;
@@ -443,7 +455,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          cell={sharedLessonCell} hasLocalChanges={dirty} onClose={closeSharedLesson}
          onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
-       {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid"><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
+       {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid" ref={sharedLessonBoard} tabIndex={-1}><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={openSharedLesson} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
