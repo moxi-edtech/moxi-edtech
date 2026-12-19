@@ -1,13 +1,16 @@
 import { createInstitutionalPdf } from "@/lib/pdf/documentTemplate";
 import type { DisciplinaBoletim } from "@/lib/aluno/boletimNotas";
 
-type EscolaBoletim = { nome?: string | null; nif?: string | null; endereco?: string | null; logo_url?: string | null };
+type EscolaBoletim = { nome?: string | null; nif?: string | null; endereco?: string | null; logo_url?: string | null; provincia_codigo?: string | null; municipio_codigo?: string | null };
 
 export async function criarPdfBoletim(params: { nomeAluno: string; escola: EscolaBoletim; disciplinas: DisciplinaBoletim[]; dataEmissao: string }) {
   const { nomeAluno, escola, disciplinas, dataEmissao } = params;
     return createInstitutionalPdf({
       rodape: { documento: "Acompanhamento de notas", natureza: "acompanhamento", emissao: dataEmissao, extra: "Não substitui pauta ou certificado oficial" },
       cabecalho: {
+        tutela: "ministerio",
+        provinciaCodigo: escola.provincia_codigo ?? null,
+        municipioCodigo: escola.municipio_codigo ?? null,
         natureza: "acompanhamento",
         subtitulo: `Notas lançadas até ${dataEmissao}`,
         contexto: [{ rotulo: "Aluno", valor: nomeAluno }],

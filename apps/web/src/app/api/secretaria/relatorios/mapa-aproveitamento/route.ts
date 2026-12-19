@@ -6,6 +6,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,19 @@ export async function GET(req: Request) {
       throw new Error("Refine a selecção de turmas para consultar este relatório.");
     }
 
+    // Identidade da escola para o cabeçalho do mapa: derivada do tenant
+    // autorizado no servidor, nunca de nome/província enviados pelo cliente.
+    const [escolaRes, territorio] = await Promise.all([
+      supabase.from("escolas").select("nome, logo_url").eq("id", escolaId).maybeSingle(),
+      lerTerritorioEscola(supabase, escolaId),
+    ]);
+    const escola = {
+      nome: escolaRes.data?.nome ?? null,
+      logo_url: escolaRes.data?.logo_url ?? null,
+      provincia_codigo: territorio.provinciaCodigo,
+      municipio_codigo: territorio.municipioCodigo,
+    };
+
     const [turmasRes, periodos] = await Promise.all([
       readClasses(escolaId),
       readVerifiedAcademicTrimesters(supabase, {
@@ -91,7 +105,7 @@ export async function GET(req: Request) {
     }
 
     if (!turmaId) {
-      return NextResponse.json({ ok: true, context: academicContext, filtros: { turmas, periodos: periodoOptions }, report: null });
+      return NextResponse.json({ ok: true, context: academicContext, escola, filtros: { turmas, periodos: periodoOptions }, report: null });
     }
 
     await assertAcademicYearEntity(supabase, {
@@ -111,7 +125,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: rpcError.message, filtros: { turmas, periodos: periodoOptions } }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true, context: academicContext, filtros: { turmas, periodos: periodoOptions }, report: report ?? { colunas: [], linhas: [] } });
+    return NextResponse.json({ ok: true, context: academicContext, escola, filtros: { turmas, periodos: periodoOptions }, report: report ?? { colunas: [], linhas: [] } });
   } catch (error) {
     if (error instanceof CanonicalPeriodReadError) {
       return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });
