@@ -1,6 +1,8 @@
 import React from "react"
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer"
 import type { PautaGeralPayload } from "@/lib/pedagogico/pauta-geral-types"
+import { RodapeDocumento } from "../RodapeDocumento"
+import { CabecalhoDocumento } from "../CabecalhoDocumento"
 
 type Props = PautaGeralPayload
 
@@ -9,26 +11,9 @@ const ROWS_PER_PAGE = 18
 const s = StyleSheet.create({
   page: {
     padding: 18,
+    paddingBottom: 46,
     fontSize: 7,
     fontFamily: "Helvetica",
-  },
-  header: {
-    marginBottom: 8,
-  },
-  headerTitle: {
-    fontSize: 10,
-    fontWeight: "bold",
-    textAlign: "center",
-  },
-  headerSub: {
-    fontSize: 8,
-    textAlign: "center",
-  },
-  meta: {
-    marginTop: 6,
-    marginBottom: 8,
-    fontSize: 7,
-    textAlign: "center",
   },
   table: {
     width: "100%",
@@ -90,7 +75,7 @@ const s = StyleSheet.create({
     borderRightColor: "#1f2937",
   },
   subjectHeaderTop: {
-    height: 16,
+    minHeight: 32,
     borderBottomWidth: 1,
     borderBottomColor: "#1f2937",
     justifyContent: "center",
@@ -148,23 +133,29 @@ const chunkRows = <T,>(rows: T[], size: number) => {
 }
 
 export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
-  const pages = chunkRows(alunos, ROWS_PER_PAGE)
+  const pages = alunos.length ? chunkRows(alunos, ROWS_PER_PAGE) : [[]]
 
   return (
     <Document>
       {pages.map((pageRows, pageIndex) => (
         <Page key={`page-${pageIndex}`} size="A3" orientation="landscape" style={s.page}>
-          <View style={s.header}>
-            <Text style={s.headerTitle}>República de Angola</Text>
-            <Text style={s.headerSub}>Governo Provincial de {metadata.provincia}</Text>
-            <Text style={s.headerSub}>Gabinete Provincial da Educação</Text>
-            <Text style={s.headerSub}>{metadata.escola}</Text>
-          </View>
-
-          <Text style={s.meta}>
-            Pauta de Classificação do {metadata.trimestre}º Trimestre • Classe: {metadata.classe} • Turma: {metadata.turma} •
-            Curso: {metadata.curso} • Ano Lectivo: {metadata.anoLectivo} • Turno: {metadata.turno}
-          </Text>
+          <CabecalhoDocumento
+            variante={pageIndex === 0 ? "completo" : "compacto"}
+            fixo={false}
+            tutela="provincial"
+            provincia={metadata.provincia}
+            escola={metadata.escola}
+            documento={`Pauta de Classificação do ${metadata.trimestre}º Trimestre`}
+            natureza="oficial"
+            contexto={[
+              { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+              { rotulo: "Curso", valor: metadata.curso },
+              { rotulo: "Classe", valor: metadata.classe },
+              { rotulo: "Turma", valor: metadata.turma },
+              { rotulo: "Turno", valor: metadata.turno },
+              { rotulo: "Trimestre", valor: `${metadata.trimestre}º` },
+            ]}
+          />
 
           <View style={s.table}>
             <View style={[s.row, s.headerRow, { minHeight: 32 }]} wrap={false}>
@@ -190,7 +181,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
                     ]}
                   >
                     <View style={s.subjectHeaderTop}>
-                      <Text style={s.textBold}>{disciplina.nome.substring(0, 10)}</Text>
+                      <Text style={s.textBold}>{disciplina.nome}</Text>
                     </View>
                     <View style={s.subjectHeaderBottom}>
                       <View style={s.gradeCell}>
@@ -217,7 +208,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
                   <Text style={s.text}>{String(aluno.numero).padStart(2, "0")}</Text>
                 </View>
                 <View style={s.colNome}>
-                  <Text style={s.text}>{aluno.nome.substring(0, 40)}</Text>
+                  <Text style={s.text}>{aluno.nome}</Text>
                 </View>
                 <View style={s.colIdade}>
                   <Text style={s.text}>{aluno.idade}</Text>
@@ -262,6 +253,7 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
             ))}
           </View>
 
+          {pageRows.length === 0 && <Text>Não existem alunos neste documento.</Text>}
           <View style={s.footer}>
             {alunos.some(aluno=>Object.values(aluno.disciplinas).some(nota=>nota.mac==="NF")) && <Text>NF — Não frequenta</Text>}
             <Text>Local e Data: {metadata.local}, aos ____ de ____________ de 20__</Text>
@@ -271,6 +263,12 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
               <Text style={s.assinaturaBox}>O(A) Director(a) Geral</Text>
             </View>
           </View>
+          <RodapeDocumento
+            escola={metadata.escola}
+            documento={`Pauta de Classificação do ${metadata.trimestre}º Trimestre`}
+            natureza="oficial"
+            emissao={metadata.emissao || null}
+          />
         </Page>
       ))}
     </Document>

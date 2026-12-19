@@ -1,8 +1,14 @@
+import React from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { QuadroHorarioPdf } from "@/templates/pdf/horarios/QuadroHorario";
 import { buildPublishedPdfGrid } from "./published-pdf-grid";
 
 type SupabaseLike = any;
+
+export class HorarioPdfError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+const unavailable = () => new HorarioPdfError("Não foi possível consultar o horário. Tente novamente.", 503);
 
 type TurmaRow = {
   id: string;
@@ -38,19 +44,50 @@ async function resolvePublishedVersionId(
   turmaId: string,
   requestedVersionId?: string | null
 ) {
-  if (requestedVersionId) return requestedVersionId;
-
-  const { data } = await supabase
+  // Versão pedida explicitamente só é aceite se for publicada desta turma
+  // nesta escola; rascunho, outra turma ou outra escola são recusados sem
+  // revelar qual dos casos é.
+  let query = supabase
     .from("horario_versoes")
     .select("id")
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
-    .eq("status", "publicada")
+    .eq("status", "publicada");
+  if (requestedVersionId) query = query.eq("id", requestedVersionId);
+  const { data, error } = await query
     .order("publicado_em", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  return data?.id ?? null;
+  if (error) throw unavailable();
+  if (!data?.id) {
+    throw new HorarioPdfError(
+      requestedVersionId
+        ? "A versão indicada não é o horário publicado desta turma."
+        : "Esta turma ainda não tem horário publicado.",
+      409,
+    );
+  }
+  return data.id;
+}
+
+async function readAllExact(supabase: SupabaseLike, table: string, columns: string, apply: (q: any) => any) {
+  const rows: any[] = [];
+  let expected: number | null = null;
+  for (let from = 0; ; from += 500) {
+    const { data, error, count } = await apply(
+      supabase.from(table).select(columns, { count: "exact" }),
+    ).order("id", { ascending: true }).range(from, from + 499);
+    if (error || !data || count === null) throw unavailable();
+    if (expected === null) expected = count;
+    if (count !== expected) throw unavailable();
+    rows.push(...data);
+    if (rows.length >= (expected as number)) break;
+    if (data.length === 0) throw unavailable();
+  }
+  if (rows.length !== expected) throw unavailable();
+  return rows;
 }
 
 function disciplinaLabel(nome?: string | null) {
@@ -63,24 +100,28 @@ export async function renderHorarioTurmaPdfBuffer({
   escolaId,
   turmaId,
   versaoId,
+  anoLetivoId,
 }: {
   supabase: SupabaseLike;
   escolaId: string;
   turmaId: string;
   versaoId?: string | null;
+  anoLetivoId?: string | null;
 }) {
   const { data: turma, error: turmaError } = await supabase
     .from("turmas")
-    .select("id, escola_id, nome, turma_codigo, sala, turno, ano_letivo, curso_id, classe_id")
+    .select("id, escola_id, nome, turma_codigo, sala, turno, ano_letivo, ano_letivo_id, curso_id, classe_id")
     .eq("id", turmaId)
     .eq("escola_id", escolaId)
     .maybeSingle();
 
-  if (turmaError) throw new Error(turmaError.message);
-  if (!turma) throw new Error("Turma não encontrada");
+  if (turmaError) throw unavailable();
+  if (!turma) throw new HorarioPdfError("Turma não encontrada", 404);
+  if (anoLetivoId && (turma as any).ano_letivo_id !== anoLetivoId) {
+    throw new HorarioPdfError("O ano lectivo indicado não corresponde a esta turma.", 409);
+  }
 
   const effectiveVersionId = await resolvePublishedVersionId(supabase, escolaId, turmaId, versaoId);
-  if (!effectiveVersionId) throw new Error("Esta turma ainda não tem horário publicado.");
 
   const [escolaRes, cursoRes, classeRes, quadroRes] = await Promise.all([
     supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
@@ -90,38 +131,24 @@ export async function renderHorarioTurmaPdfBuffer({
     (turma as TurmaRow).classe_id
       ? supabase.from("classes").select("nome").eq("id", (turma as TurmaRow).classe_id).eq("escola_id", escolaId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase
-      .from("quadro_horarios")
-      .select("slot_id, disciplina_id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .eq("versao_id", effectiveVersionId),
+    readAllExact(supabase, "quadro_horarios", "id, slot_id, disciplina_id", (q) =>
+      q.eq("escola_id", escolaId).eq("turma_id", turmaId).eq("versao_id", effectiveVersionId)),
   ]);
 
-  if (escolaRes.error) throw new Error(escolaRes.error.message);
-  if (cursoRes.error) throw new Error(cursoRes.error.message);
-  if (classeRes.error) throw new Error(classeRes.error.message);
-  if (quadroRes.error) throw new Error(quadroRes.error.message);
+  if (escolaRes.error || cursoRes.error || classeRes.error) throw unavailable();
 
-  const quadroItems = (quadroRes.data ?? []) as {slot_id:string;disciplina_id:string}[];
-  if (quadroItems.length === 0) throw new Error("Esta turma ainda não tem horário publicado.");
+  const quadroItems = quadroRes as {slot_id:string;disciplina_id:string}[];
+  if (quadroItems.length === 0) throw new HorarioPdfError("Esta turma ainda não tem horário publicado.", 409);
   const slotIds = [...new Set(quadroItems.map(item => item.slot_id))];
   // A retired time is still authoritative where this version refers to its ID.
-  const slotsRes = await supabase.from("horario_slots").select("id, dia_semana, inicio, fim")
-    .eq("escola_id", escolaId).in("id", slotIds);
-  if (slotsRes.error) throw new Error(slotsRes.error.message);
-  const slots = (slotsRes.data ?? []) as SlotRow[];
+  const slots = (await readAllExact(supabase, "horario_slots", "id, dia_semana, inicio, fim", (q) =>
+    q.eq("escola_id", escolaId).in("id", slotIds))) as SlotRow[];
 
   const disciplinaIds = Array.from(new Set(quadroItems.map((item: any) => item.disciplina_id).filter(Boolean))) as string[];
-  const { data: disciplinas, error: disciplinasError } = disciplinaIds.length
-    ? await supabase
-        .from("disciplinas_catalogo")
-        .select("id, nome")
-        .eq("escola_id", escolaId)
-        .in("id", disciplinaIds)
-    : { data: [] as any[], error: null };
-
-  if (disciplinasError) throw new Error(disciplinasError.message);
+  const disciplinas = disciplinaIds.length
+    ? await readAllExact(supabase, "disciplinas_catalogo", "id, nome", (q) =>
+        q.eq("escola_id", escolaId).in("id", disciplinaIds))
+    : [];
 
   const disciplinaById = new Map<string, string>();
   for (const disciplina of disciplinas ?? []) {

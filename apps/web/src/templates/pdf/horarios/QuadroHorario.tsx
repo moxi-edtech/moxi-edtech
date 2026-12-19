@@ -1,4 +1,7 @@
+import React from "react";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { RodapeDocumento } from "../RodapeDocumento";
+import { CabecalhoDocumento } from "../CabecalhoDocumento";
 
 type QuadroHorarioPdfProps = {
   escola: string;
@@ -29,63 +32,10 @@ const COLORS = {
 const styles = StyleSheet.create({
   page: {
     padding: 32,
+    paddingBottom: 46,
     fontSize: 9,
     fontFamily: "Helvetica",
     backgroundColor: COLORS.white,
-  },
-  // ─── CABEÇALHO (AUTORIDADE) ───
-  headerBrandBar: {
-    height: 4,
-    backgroundColor: COLORS.primary,
-    marginBottom: 20,
-    borderRadius: 2,
-  },
-  headerContent: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 24,
-  },
-  titleBlock: {
-    maxWidth: "60%",
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "heavy",
-    color: COLORS.slate950,
-    textTransform: "uppercase",
-    letterSpacing: 1,
-  },
-  subtitle: {
-    fontSize: 10,
-    marginTop: 4,
-    color: COLORS.primary,
-    fontWeight: "bold",
-  },
-  // ─── BLOCO DE METADADOS (CAIXA CLEAN) ───
-  metaBox: {
-    backgroundColor: COLORS.slate50,
-    borderWidth: 1,
-    borderColor: COLORS.slate200,
-    borderRadius: 4,
-    padding: 10,
-    width: "35%",
-  },
-  metaItem: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 4,
-  },
-  metaLabel: {
-    color: COLORS.slate500,
-    fontSize: 8,
-    textTransform: "uppercase",
-  },
-  metaValue: {
-    color: COLORS.slate950,
-    fontSize: 9,
-    fontWeight: "bold",
-    textAlign: "right",
   },
   // ─── TABELA DE HORÁRIOS ───
   table: {
@@ -146,27 +96,6 @@ const styles = StyleSheet.create({
   cellNoBorder: {
     borderRightWidth: 0,
   },
-  // ─── RODAPÉ ───
-  footer: {
-    position: "absolute",
-    bottom: 24,
-    left: 32,
-    right: 32,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    borderTopWidth: 1,
-    borderTopColor: COLORS.slate200,
-    paddingTop: 8,
-  },
-  footerText: {
-    fontSize: 7,
-    color: COLORS.slate500,
-  },
-  footerBrand: {
-    fontSize: 7,
-    color: COLORS.slate950,
-    fontWeight: "bold",
-  },
 });
 
 export function QuadroHorarioPdf({
@@ -186,36 +115,19 @@ export function QuadroHorarioPdf({
     <Document>
       <Page size="A4" orientation="landscape" style={styles.page}>
         
-        {/* Barra de Marca no Topo */}
-        <View style={styles.headerBrandBar} />
-
-        {/* Cabeçalho */}
-        <View style={styles.headerContent}>
-          <View style={styles.titleBlock}>
-            <Text style={styles.title}>{escola}</Text>
-            <Text style={styles.subtitle}>Quadro de Horários Oficial</Text>
-          </View>
-
-          {/* Ficha Técnica (Box lateral) */}
-          <View style={styles.metaBox}>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Ano Letivo</Text>
-              <Text style={styles.metaValue}>{anoLetivo || "—"}</Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Curso</Text>
-              <Text style={styles.metaValue}>{curso}</Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Classe / Turma</Text>
-              <Text style={styles.metaValue}>{classe} • {turma}</Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Text style={styles.metaLabel}>Turno / Sala</Text>
-              <Text style={styles.metaValue}>{turno} {sala ? `• ${sala}` : ""}</Text>
-            </View>
-          </View>
-        </View>
+        <CabecalhoDocumento
+          escola={escola}
+          documento="Quadro de Horários"
+          natureza="oficial"
+          contexto={[
+            { rotulo: "Ano lectivo", valor: anoLetivo },
+            { rotulo: "Curso", valor: curso },
+            { rotulo: "Classe", valor: classe },
+            { rotulo: "Turma", valor: turma },
+            { rotulo: "Turno", valor: turno },
+            { rotulo: "Sala", valor: sala },
+          ]}
+        />
 
         {/* Tabela Principal */}
         <View style={styles.table}>
@@ -263,15 +175,12 @@ export function QuadroHorarioPdf({
           })}
         </View>
 
-        {/* Rodapé Oficial */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            Documento emitido em {generatedAt}
-          </Text>
-          <Text style={styles.footerBrand}>
-            Powered by KLASSE
-          </Text>
-        </View>
+        <RodapeDocumento
+          escola={escola}
+          documento="Quadro de Horários"
+          natureza="oficial"
+          emissao={generatedAt}
+        />
 
       </Page>
     </Document>
