@@ -200,7 +200,7 @@ export async function GET(req: Request) {
       .from('curso_matriz')
       .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
       .eq('escola_id', escolaId)
-      .eq('id', turmaDisciplina.curso_matriz_id)
+      .eq('id', professorContext.cursoMatrizId)
       .maybeSingle()
     if (matrizError) return pautaError('Não foi possível consultar o currículo. Tente novamente.', 503)
     const matriz = matrizData as CursoMatrizRow | null
