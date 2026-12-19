@@ -82,13 +82,14 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
     setError(null);
     try {
       const { pdf, Document, Page, Text, View } = await import("@react-pdf/renderer");
+      const { RodapeDocumento } = await import("@/templates/pdf/RodapeDocumento");
       const turma = turmas.find(t => t.id === turmaId);
       const periodo = periodos.find(p => p.id === periodoId);
       const fmt = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n) ? n.toFixed(1) : "-";
       const grupos = Array.from(new Set(linhas.map(l => l.estatisticas.status)));
       const blob = await pdf(
         <Document title="Mapa de Aproveitamento">
-          <Page size="A3" orientation="landscape" style={{ padding: 30, fontSize: 10 }}>
+          <Page size="A3" orientation="landscape" style={{ padding: 30, paddingBottom: 46, fontSize: 10 }}>
             <Text fixed style={{ fontSize: 16, marginBottom: 8 }}>Mapa de Aproveitamento — {turma ? formatTurmaNomeHumano(turma) : turmaId}</Text>
             <Text fixed style={{ marginBottom: 10 }}>Período: {periodo ? [periodo.numero, periodo.tipo].filter(Boolean).join(" - ") : "Todos"} | Matrículas: {linhas.length}</Text>
             <Text style={{ marginBottom: 10 }}>{grupos.map(g => g + ": " + linhas.filter(l => l.estatisticas.status === g).length).join(" | ")}</Text>
@@ -100,7 +101,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
               </View>
             ))}
             {!linhas.length && <Text>Sem matrículas no relatório.</Text>}
-            <Text fixed style={{ position: "absolute", bottom: 12, right: 30 }} render={({pageNumber,totalPages}) => "Página " + pageNumber + " de " + totalPages} />
+            <RodapeDocumento documento="Mapa de Aproveitamento" natureza="acompanhamento" emissao={new Date().toLocaleString("pt-PT")} />
           </Page>
         </Document>
       ).toBlob();

@@ -1,5 +1,6 @@
 import React from "react";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { RodapeDocumento } from "../RodapeDocumento";
 
 type QuadroHorarioPdfProps = {
   escola: string;
@@ -30,6 +31,7 @@ const COLORS = {
 const styles = StyleSheet.create({
   page: {
     padding: 32,
+    paddingBottom: 46,
     fontSize: 9,
     fontFamily: "Helvetica",
     backgroundColor: COLORS.white,
@@ -147,27 +149,6 @@ const styles = StyleSheet.create({
   cellNoBorder: {
     borderRightWidth: 0,
   },
-  // ─── RODAPÉ ───
-  footer: {
-    position: "absolute",
-    bottom: 24,
-    left: 32,
-    right: 32,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    borderTopWidth: 1,
-    borderTopColor: COLORS.slate200,
-    paddingTop: 8,
-  },
-  footerText: {
-    fontSize: 7,
-    color: COLORS.slate500,
-  },
-  footerBrand: {
-    fontSize: 7,
-    color: COLORS.slate950,
-    fontWeight: "bold",
-  },
 });
 
 export function QuadroHorarioPdf({
@@ -264,15 +245,12 @@ export function QuadroHorarioPdf({
           })}
         </View>
 
-        {/* Rodapé Oficial */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            Documento emitido em {generatedAt}
-          </Text>
-          <Text style={styles.footerBrand}>
-            Powered by KLASSE
-          </Text>
-        </View>
+        <RodapeDocumento
+          escola={escola}
+          documento="Quadro de Horários"
+          natureza="oficial"
+          emissao={generatedAt}
+        />
 
       </Page>
     </Document>

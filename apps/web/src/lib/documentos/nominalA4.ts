@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { RODAPE_GEOMETRIA, linhasRodapeDocumento, rotuloPagina } from "@/lib/pdf/rodapeDocumento";
 
 /** PDF nominal isolado. Nunca incluir nomes de alunos nos metadados. */
 export type NominalA4Row = {
@@ -277,24 +278,41 @@ export async function renderNominalA4(options: NominalA4Options): Promise<Uint8A
     } catch { /* QR não pode invalidar a lista nominal. */ }
   }
 
+  // Rodapé comum (contrato em lib/pdf/rodapeDocumento): mesma
+  // posição, tipografia e assinatura dos restantes documentos.
+  const linhas = linhasRodapeDocumento({
+    escola,
+    documento: titulo === "LISTA NOMINAL DE ALUNOS" ? "Lista Nominal de Alunos" : titulo,
+    natureza: "oficial",
+    emissao: dateLabel,
+    extra: "Utilizador: " + printable(emissor, font),
+  });
   const pages = doc.getPages();
   pages.forEach((p, idx) => {
+    const left = RODAPE_GEOMETRIA.lateral;
+    const right = pageW - RODAPE_GEOMETRIA.lateral;
+    const lineY = RODAPE_GEOMETRIA.bottom + 22;
+    const size = RODAPE_GEOMETRIA.fontSize;
     p.drawLine({
-      start: { x: MARGIN, y: FOOTER_BOTTOM + 24 },
-      end: { x: pageW - MARGIN, y: FOOTER_BOTTOM + 24 },
-      thickness: 0.5, color: rgb(0.84, 0.86, 0.89),
+      start: { x: left, y: lineY },
+      end: { x: right, y: lineY },
+      thickness: 0.5, color: rgb(0.796, 0.835, 0.882),
     });
-    const left = "Emitido em " + dateLabel + "  |  Utilizador: " + printable(emissor, font);
-    const safeLeft = wrap(left, available - 90, font, 7)[0] ?? "Emissão KLASSE";
-    p.drawText(safeLeft, { x: MARGIN, y: FOOTER_BOTTOM + 12, font, size: 7 });
-    p.drawText("Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao", {
-      x: MARGIN, y: FOOTER_BOTTOM - 1, font: bold, size: 7,
-      color: rgb(0.12, 0.40, 0.23),
+    p.drawText(printable(linhas.identificacao, bold), {
+      x: left, y: lineY - 10, font: bold, size, color: rgb(0.2, 0.255, 0.333),
     });
-    const label = "Página " + (idx + 1) + " de " + pages.length;
+    const label = rotuloPagina(idx + 1, pages.length);
     p.drawText(label, {
-      x: pageW - MARGIN - bold.widthOfTextAtSize(label, 8),
-      y: FOOTER_BOTTOM + 12, font: bold, size: 8,
+      x: right - bold.widthOfTextAtSize(label, size),
+      y: lineY - 10, font: bold, size, color: rgb(0.2, 0.255, 0.333),
+    });
+    p.drawText(printable(linhas.detalhe, font), {
+      x: left, y: lineY - 20, font, size, color: rgb(0.392, 0.455, 0.545),
+    });
+    const assinatura = printable(linhas.assinatura, bold).toUpperCase();
+    p.drawText(assinatura, {
+      x: right - bold.widthOfTextAtSize(assinatura, size - 0.5),
+      y: lineY - 20, font: bold, size: size - 0.5, color: rgb(0.122, 0.42, 0.231),
     });
   });
   return doc.save();

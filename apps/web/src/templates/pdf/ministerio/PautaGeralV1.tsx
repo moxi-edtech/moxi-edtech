@@ -1,6 +1,7 @@
 import React from "react"
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer"
 import type { PautaGeralPayload } from "@/lib/pedagogico/pauta-geral-types"
+import { RodapeDocumento } from "../RodapeDocumento"
 
 type Props = PautaGeralPayload
 
@@ -9,6 +10,7 @@ const ROWS_PER_PAGE = 18
 const s = StyleSheet.create({
   page: {
     padding: 18,
+    paddingBottom: 46,
     fontSize: 7,
     fontFamily: "Helvetica",
   },
@@ -272,6 +274,12 @@ export function PautaGeralV1({ metadata, disciplinas, alunos }: Props) {
               <Text style={s.assinaturaBox}>O(A) Director(a) Geral</Text>
             </View>
           </View>
+          <RodapeDocumento
+            escola={metadata.escola}
+            documento={`Pauta de Classificação do ${metadata.trimestre}º Trimestre`}
+            natureza="oficial"
+            emissao={metadata.emissao || null}
+          />
         </Page>
       ))}
     </Document>

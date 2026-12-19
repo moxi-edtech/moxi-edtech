@@ -336,6 +336,11 @@ export async function renderListaNominalPdfBuffer({
       validationBaseUrl: validationBase,
     },
     verificationToken,
+    rodape: {
+      natureza: "oficial",
+      emissao: new Date().toLocaleString("pt-PT"),
+      extra: `Utilizador: ${emissor}`,
+    },
     content: async ({
       page,
       pdfDoc,

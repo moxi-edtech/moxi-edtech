@@ -1,6 +1,7 @@
 import React from 'react'
 import { Page, Text, View, Document, Image } from '@react-pdf/renderer'
 import { medStyles as s } from './styles'
+import { RodapeDocumento } from '../RodapeDocumento'
 
 type NotaTrimestre = {
   mac: number | null
@@ -61,7 +62,7 @@ const getNotas = (aluno: AlunoPauta, trimestre: 1 | 2 | 3) => {
 
 export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, alunos, trimestre }) => (
   <Document title={`Mini-Pauta Trimestral - ${metadata.turma} - ${metadata.disciplina}`}>
-    <Page size="A4" orientation="landscape" style={s.page}>
+    <Page size="A4" orientation="landscape" style={[s.page, { paddingBottom: 46 }]}>
       <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
 
       <View style={s.headerWrapper}>
@@ -148,7 +149,13 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         </View>
       </View>
 
-      <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao} • ${metadata.hash} • Página ${pageNumber} de ${totalPages}`} />
+      <RodapeDocumento
+        escola={metadata.escola}
+        documento={metadata.conferencia ? "Mini-Pauta Trimestral de Conferência" : "Mini-Pauta Trimestral"}
+        natureza={metadata.conferencia ? "conferencia" : "oficial"}
+        emissao={metadata.emissao}
+        referencia={metadata.hash || null}
+      />
     </Page>
   </Document>
 )

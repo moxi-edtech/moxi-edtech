@@ -1,4 +1,10 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import {
+  RODAPE_GEOMETRIA,
+  linhasRodapeDocumento,
+  rotuloPagina,
+  type RodapeDocumentoDados,
+} from "./rodapeDocumento";
 
 export type InstitutionalPdfOptions = {
   title: string;
@@ -15,6 +21,8 @@ export type InstitutionalPdfOptions = {
   };
   verificationToken?: string;
   footerText?: string;
+  /** Rodapé comum; por omissão deriva de escola + título (oficial). */
+  rodape?: Partial<Omit<RodapeDocumentoDados, "escola">>;
   content: (ctx: {
     page: ReturnType<PDFDocument["addPage"]>;
     pdfDoc: PDFDocument;
@@ -116,6 +124,7 @@ export async function createInstitutionalPdf({
   school,
   verificationToken,
   footerText: customFooterText,
+  rodape,
   orientation = "portrait",
   content,
 }: InstitutionalPdfOptions) {
@@ -188,25 +197,45 @@ export async function createInstitutionalPdf({
     });
   };
 
-  const drawFooter = (p: any) => {
-    const footerY = margin + 15;
+  // Rodapé comum: mesma posição/tipografia/assinatura dos templates
+  // React-PDF (contrato em ./rodapeDocumento). Texto personalizado
+  // antigo entra como detalhe, sem partir a identidade.
+  const linhas = linhasRodapeDocumento({
+    escola: school.name,
+    documento: rodape?.documento ?? title,
+    natureza: rodape?.natureza ?? "oficial",
+    emissao: rodape?.emissao ?? null,
+    referencia:
+      rodape?.referencia ??
+      (verificationUrl ? `Autenticidade verificável em ${verificationUrl}` : null),
+  });
+  const detalhe = customFooterText ?? linhas.detalhe;
+  const drawFooter = (p: any, pageNumber: number, totalPages: number) => {
+    const left = RODAPE_GEOMETRIA.lateral;
+    const right = width - RODAPE_GEOMETRIA.lateral;
+    const lineY = RODAPE_GEOMETRIA.bottom + 22;
     p.drawLine({
-      start: { x: margin, y: footerY },
-      end: { x: width - margin, y: footerY },
+      start: { x: left, y: lineY },
+      end: { x: right, y: lineY },
       thickness: 0.5,
-      color: rgb(0.9, 0.9, 0.9),
+      color: rgb(0.796, 0.835, 0.882),
     });
-
-    const footerText = verificationUrl
-      ? `Autenticidade verificável via QR Code ou em: ${verificationUrl}`
-      : customFooterText ?? "Documento oficial gerado pelo sistema de gestão académica.";
-
-    p.drawText(footerText, {
-      x: margin,
-      y: footerY - 12,
-      size: 7,
-      font,
-      color: SLATE_500,
+    const size = RODAPE_GEOMETRIA.fontSize;
+    p.drawText(linhas.identificacao, {
+      x: left, y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+    });
+    const pagina = rotuloPagina(pageNumber, totalPages);
+    p.drawText(pagina, {
+      x: right - boldFont.widthOfTextAtSize(pagina, size),
+      y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+    });
+    p.drawText(detalhe, {
+      x: left, y: lineY - 20, size, font, color: SLATE_500,
+    });
+    const assinatura = linhas.assinatura.toUpperCase();
+    p.drawText(assinatura, {
+      x: right - boldFont.widthOfTextAtSize(assinatura, size - 0.5),
+      y: lineY - 20, size: size - 0.5, font: boldFont, color: KLASSE_GREEN,
     });
   };
 
@@ -252,9 +281,7 @@ export async function createInstitutionalPdf({
 
   // Draw footer on all pages
   const pages = pdfDoc.getPages();
-  for (const p of pages) {
-    drawFooter(p);
-  }
+  pages.forEach((p, index) => drawFooter(p, index + 1, pages.length));
 
   return pdfDoc.save();
 }

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Page, Text, View, Document, Image } from '@react-pdf/renderer'
 import { medStyles as s } from './styles'
+import { RodapeDocumento } from '../RodapeDocumento'
 
 interface NotaTrimestre {
   componentes?: Record<string, number | null>
@@ -72,7 +73,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
   const largura = `${60 / visiveis.length}%`
   return (
     <Document title={`Mini-Pauta - ${metadata.turma} - ${metadata.disciplina}`}>
-      <Page size="A4" orientation="landscape" style={s.page}>
+      <Page size="A4" orientation="landscape" style={[s.page, { paddingBottom: 46 }]}>
         <Text style={s.watermark}>{metadata.conferencia ? "NÃO OFICIAL" : "DOCUMENTO OFICIAL"}</Text>
 
         <View style={s.headerWrapper}>
@@ -181,7 +182,13 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
           </View>
         </View>
 
-        <Text fixed style={{ position: 'absolute', bottom: 10, left: 30, fontSize: 7, color: '#9ca3af' }} render={({ pageNumber, totalPages }) => `Processado pelo Sistema KLASSE em ${metadata.emissao}${metadata.hash ? ` • ${metadata.hash}` : ""} • Página ${pageNumber} de ${totalPages}`} />
+        <RodapeDocumento
+          escola={metadata.escola}
+          documento={metadata.conferencia ? "Mini-Pauta de Conferência" : "Mini-Pauta"}
+          natureza={metadata.conferencia ? "conferencia" : "oficial"}
+          emissao={metadata.emissao}
+          referencia={metadata.hash || null}
+        />
       </Page>
     </Document>
   )

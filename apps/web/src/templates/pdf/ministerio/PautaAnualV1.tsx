@@ -1,6 +1,7 @@
 import React from "react"
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer"
 import type { PautaAnualPayload } from "@/lib/pedagogico/pauta-anual-types"
+import { RodapeDocumento } from "../RodapeDocumento"
 
 type Props = PautaAnualPayload
 
@@ -9,6 +10,7 @@ const ROWS_PER_PAGE = 18
 const s = StyleSheet.create({
   page: {
     padding: 18,
+    paddingBottom: 46,
     fontSize: 7,
     fontFamily: "Helvetica",
   },
@@ -238,7 +240,12 @@ export function PautaAnualV1({ metadata, disciplinas, alunos, qualitativa = fals
               <Text style={s.assinaturaBox}>O(A) Director(a) Geral</Text>
             </View>
           </View>
-          <Text fixed style={{ position: 'absolute', bottom: 8, right: 18, fontSize: 7 }} render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} />
+          <RodapeDocumento
+            escola={metadata.escola}
+            documento="Pauta Final de Classificação"
+            natureza="oficial"
+            emissao={metadata.emissao || null}
+          />
         </Page>
       ))}
     </Document>

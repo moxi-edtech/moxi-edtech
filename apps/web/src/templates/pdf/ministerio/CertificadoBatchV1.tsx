@@ -2,6 +2,7 @@ import React from "react";
 import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
 import type { CertificadoSnapshot as CertificadoSnapshotType } from "@/lib/documentos/certificadoSnapshot";
 import { clean } from "@/lib/documentos/snapshotUtils";
+import { RodapeDocumento } from "../RodapeDocumento";
 
 export type CertificadoSnapshot = CertificadoSnapshotType;
 
@@ -9,7 +10,7 @@ const s = StyleSheet.create({
   page: {
     paddingTop: 24,
     paddingHorizontal: 22,
-    paddingBottom: 18,
+    paddingBottom: 46,
     fontSize: 9,
     fontFamily: "Times-Roman",
     backgroundColor: "#fff",
@@ -154,12 +155,6 @@ const s = StyleSheet.create({
     fontSize: 6.6,
     textAlign: "center",
     lineHeight: 1.2,
-  },
-  footerLine: {
-    marginTop: 6,
-    fontSize: 6.4,
-    textAlign: "center",
-    color: "#4b5563",
   },
 });
 
@@ -366,9 +361,13 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
             </View>
           </View>
 
-          <Text style={s.footerLine}>
-            Documento oficial emitido digitalmente pelo sistema KLASSE.
-          </Text>
+          <RodapeDocumento
+            escola={item.escola_nome}
+            documento="Certificado"
+            natureza="oficial"
+            emissao={formatDateLong(item.data_emissao)}
+            referencia={clean(item.hash_validacao)}
+          />
         </Page>
       ))}
     </Document>

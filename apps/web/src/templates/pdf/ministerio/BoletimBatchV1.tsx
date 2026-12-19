@@ -1,5 +1,6 @@
 import React from "react"
 import { Document, Page, StyleSheet, Text, View, Image } from '@react-pdf/renderer'
+import { RodapeDocumento } from '../RodapeDocumento'
 
 export type BoletimDisciplina = {
   nome: string
@@ -25,7 +26,7 @@ export type BoletimSnapshot = {
 }
 
 const s = StyleSheet.create({
-  page: { padding: 24, fontSize: 10, fontFamily: 'Helvetica' },
+  page: { padding: 24, paddingBottom: 46, fontSize: 10, fontFamily: 'Helvetica' },
   title: { fontSize: 16, marginBottom: 8, fontWeight: 700 },
   row: { marginBottom: 4 },
   tableHeader: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#d1d5db', marginTop: 8, paddingBottom: 4 },
@@ -67,6 +68,12 @@ export function BoletimBatchV1({ snapshots }: { snapshots: BoletimSnapshot[] }) 
             <Text>Hash validação: {item.hash_validacao ?? '—'}</Text>
             {item.qrCodeDataUrl ? <Image src={item.qrCodeDataUrl} style={{ width: 76, height: 76 }} /> : <Text>QR indisponível</Text>}
           </View>
+          <RodapeDocumento
+            escola={item.escola_nome}
+            documento="Boletim Trimestral"
+            natureza="oficial"
+            referencia={item.hash_validacao || null}
+          />
         </Page>
       ))}
     </Document>
