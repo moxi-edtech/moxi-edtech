@@ -69,7 +69,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
       if (expectedMatriculas === null) expectedMatriculas = count;
       matriculasData.push(...data);
-      if (matriculasData.length >= expectedMatriculas) break;
+      if (matriculasData.length >= (expectedMatriculas as number)) break;
       if (data.length === 0) return new NextResponse('Não foi possível consultar todos os alunos.', { status: 503, headers: NO_STORE });
     }
     if (matriculasData.length !== expectedMatriculas) {

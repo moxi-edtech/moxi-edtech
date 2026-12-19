@@ -81,8 +81,9 @@ async function readAllExact(supabase: SupabaseLike, table: string, columns: stri
     ).order("id", { ascending: true }).range(from, from + 499);
     if (error || !data || count === null) throw unavailable();
     if (expected === null) expected = count;
+    if (count !== expected) throw unavailable();
     rows.push(...data);
-    if (rows.length >= expected) break;
+    if (rows.length >= (expected as number)) break;
     if (data.length === 0) throw unavailable();
   }
   if (rows.length !== expected) throw unavailable();
