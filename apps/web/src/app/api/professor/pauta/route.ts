@@ -171,8 +171,13 @@ export async function GET(req: Request) {
           turma: { id: turmaIdValue, curso_id: turmaRow.curso_id, classe_id: turmaRow.classe_id },
           disciplinaId: disciplinaIdValue,
           publishedCurriculumIds: publishedIds,
-          matrices: matrices ?? [],
-          links,
+          matrices: (matrices ?? []).map((row) => ({
+            id: row.id, curso_id: row.curso_id, classe_id: row.classe_id,
+            disciplina_id: row.disciplina_id, curso_curriculo_id: row.curso_curriculo_id, ativo: row.ativo,
+          })),
+          links: links.map((row) => ({
+            id: row.id, turma_id: row.turma_id, curso_matriz_id: row.curso_matriz_id, professor_id: row.professor_id,
+          })),
         })
       }
       const verdict = classifyPautaResolution({
@@ -181,8 +186,8 @@ export async function GET(req: Request) {
       if (verdict.kind === 'disciplina-nao-vinculada') {
         return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: verdict.error }, { status: 404, headers: NO_STORE }))
       }
-      return pautaError(verdict.kind === 'ok' ? 'Professor não atribuído à disciplina' : verdict.error,
-        verdict.kind === 'ok' ? 403 : verdict.status)
+      if (verdict.kind === 'vinculo-ambiguo') return pautaError(verdict.error, 409)
+      return pautaError('Professor não atribuído à disciplina', 403)
     }
 
     const turmaDisciplina: TurmaDisciplinaRow = {
