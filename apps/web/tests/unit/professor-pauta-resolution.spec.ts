@@ -106,7 +106,7 @@ describe('Pauta docente: resolução canónica', () => {
 
   it('turma inexistente/cross-tenant/ano errado: entidade validada no tenant e ano antes da pauta', () => {
     assert.ok(route.indexOf('assertAcademicYearEntity') < route.indexOf('resolveProfessorAcademicContext({'))
-    assert.ok(route.includes("'Turma não encontrada', 404"))
+    assert.ok(route.includes("'Turma não encontrada'") && route.includes('status: 404'))
   })
 
   it('erro PostgREST nunca vira 404 nem expõe mensagem crua', () => {
