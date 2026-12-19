@@ -1,9 +1,11 @@
 import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
-import {SchedulerBoard} from "@/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,TimetableBreakDragHandle} from "@/components/escola/horarios/SchedulerBoard";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 import {BoardBreakControl,readBoardTimeSlots,saveBoardBreak} from "@/components/escola/horarios/BoardBreakControl";
+import {BoardDayTimeEdit,saveBoardDayTime} from "@/components/escola/horarios/BoardDayTimeEdit";
+import type {BoardTimeEdit} from "@/lib/horarios/board-time-plan";
 import {type BreakSlot} from "@/lib/horarios/move-break";
 import {slotPermitidoParaDisciplina} from "@/lib/horarios/janela-disciplina";
 import {readTimetableEditor,saveTimetableRevision,TimetableEditorError,type TimetableEditorSnapshot} from "@/lib/horarios/timetable-editor-contract";
@@ -92,6 +94,26 @@ function BreakInBoard(){
    return success;
  }catch(err){setNotice(String(err));return false;}finally{setBusy(false);}}}/>}/><p role="status">{notice}</p></>;
 }
+function DirectTimesInBoard(){
+ const [slots,setSlots]=useState<BreakSlot[]>([]);
+ const [target,setTarget]=useState<{key:string;mode:"start"|"duration"|"break";afterId?:string}|null>(null);
+ useEffect(()=>{void readBoardTimeSlots(scope.schoolId).then(setSlots);},[]);
+ const board=pedagogicalSchedulerAdapter(slots,[],"matinal");
+ const save=async(previous:BreakSlot[],edit:BoardTimeEdit)=>{
+   setSlots((await saveBoardDayTime(scope.schoolId,previous,edit)).after);return true;
+ };
+ const render=(key:string,day:string,id:string)=>{
+   const anchor=slots.find(s=>s.id===id);
+   return anchor&&target?.key===key?<BoardDayTimeEdit key={key+target.afterId} day={day} mode={target.mode} anchor={anchor} afterId={target.afterId}
+     slots={slots} disabled={false} onSave={save} onClose={()=>setTarget(null)}/>:null;
+ };
+ return <SchedulerBoard {...board} externalActions onEditTime={key=>setTarget({key,mode:"duration"})}
+   renderTimeEdit={key=>render(key,"Segunda",board.slotLookup[key])}
+   renderDayStart={day=><><button type="button" onClick={()=>setTarget({key:day,mode:"start"})}>Início de {day}</button>{render(day,day,slots[0]?.id)}</>}
+   onBreakDrop={(key,destination)=>setTarget({key,mode:"break",afterId:board.slotLookup[destination]})}
+   renderBreak={(key,day,range)=><div><TimetableBreakDragHandle slotKey={key} disabled={false}/>
+     <button type="button" onClick={()=>setTarget({key,mode:"break"})}>{range} · Intervalo</button>{render(key,day,board.breakLookup[key])}</div>}/>;
+}
 const args=new URLSearchParams(window.location.search);
-createRoot(document.getElementById("root")!).render(args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+createRoot(document.getElementById("root")!).render(args.has("direct")?<DirectTimesInBoard/>:args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
 

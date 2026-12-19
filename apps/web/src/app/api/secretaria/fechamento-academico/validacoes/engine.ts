@@ -96,8 +96,73 @@ export async function executarValidacoesFechamento(params: {
     periodoNumero = chosenPeriod?.numero ?? null;
   }
 
+  // Batch reads for the trimester checks: one query per table (chunked by
+  // enrollment id) instead of three sequential queries per class. The loop
+  // below only reads these maps, in the original order, so pendencies,
+  // severities and strict-mode failures are unchanged.
+  const matriculasByTurma = new Map<string, typeof enrollmentRows>();
+  for (const m of enrollmentRows) {
+    const rows = matriculasByTurma.get(m.turma_id) ?? [];
+    rows.push(m);
+    matriculasByTurma.set(m.turma_id, rows);
+  }
+  const pautaByTurma = new Map<string, { status: string | null }>();
+  const notasByTurma = new Map<string, Set<string>>();
+  const freqByTurma = new Map<string, Set<string>>();
+  if (acao === "fechar_trimestre" && periodoNumero && turmaIds.length) {
+    const activeIds = [...new Set(enrollmentRows
+      .filter((m: any) => turmaIds.includes(m.turma_id) && ["ativo", "ativa", "active"].includes(String(m.status || "").toLowerCase()))
+      .map((m: any) => String(m.id)))];
+    const chunks: string[][] = [];
+    for (let i = 0; i < activeIds.length; i += 100) chunks.push(activeIds.slice(i, i + 100));
+    // PostgREST caps a response at 1000 rows: page with an exact count so a
+    // large school is never silently truncated (the per-class reads never hit
+    // the cap). Pages of one chunk run in parallel; chunks run in parallel.
+    const fetchAll = async (makeQuery: () => any) => {
+      const first = await makeQuery().range(0, 999);
+      if (first.error || typeof first.count !== "number" || first.count <= (first.data ?? []).length) return first;
+      const pages = await Promise.all(
+        Array.from({ length: Math.ceil(first.count / 1000) - 1 }, (_, i) => makeQuery().range((i + 1) * 1000, (i + 2) * 1000 - 1)),
+      );
+      const failed = pages.find(page => page.error);
+      if (failed) return failed;
+      return { data: [...(first.data ?? []), ...pages.flatMap(page => page.data ?? [])], error: null, count: first.count };
+    };
+    const [pautas, notasChunks, freqChunks] = await Promise.all([
+      fetchAll(() => supabase.from("pautas_oficiais").select("id,status,turma_id", { count: "exact" })
+        .eq("escola_id", escolaId).in("turma_id", turmaIds)
+        .eq("periodo_letivo_id", periodoLetivoId).eq("tipo", "trimestral")),
+      Promise.all(chunks.map(ids => fetchAll(() => supabase.from("vw_boletim_por_matricula")
+        .select("matricula_id,turma_id", { count: "exact" }).eq("escola_id", escolaId)
+        .in("turma_id", turmaIds).eq("trimestre", periodoNumero).in("matricula_id", ids)))),
+      Promise.all(chunks.map(ids => fetchAll(() => supabase.from("frequencia_status_periodo")
+        .select("matricula_id,turma_id", { count: "exact" }).eq("escola_id", escolaId)
+        .in("turma_id", turmaIds).eq("periodo_letivo_id", periodoLetivoId).in("matricula_id", ids)))),
+    ]);
+    if (params.strict && pautas.error) throw new CanonicalPeriodReadError("Não foi possível confirmar a pauta oficial.");
+    for (const row of pautas.data ?? []) {
+      if (!pautaByTurma.has(String(row.turma_id))) pautaByTurma.set(String(row.turma_id), { status: row.status ?? null });
+    }
+    for (const chunk of notasChunks) {
+      if (params.strict && chunk.error) throw new CanonicalPeriodReadError("Não foi possível confirmar as notas do fecho.");
+      for (const row of chunk.data ?? []) {
+        const set = notasByTurma.get(String(row.turma_id)) ?? new Set<string>();
+        set.add(String(row.matricula_id));
+        notasByTurma.set(String(row.turma_id), set);
+      }
+    }
+    for (const chunk of freqChunks) {
+      if (params.strict && chunk.error) throw new CanonicalPeriodReadError("Não foi possível confirmar a frequência do fecho.");
+      for (const row of chunk.data ?? []) {
+        const set = freqByTurma.get(String(row.turma_id)) ?? new Set<string>();
+        set.add(String(row.matricula_id));
+        freqByTurma.set(String(row.turma_id), set);
+      }
+    }
+  }
+
   for (const turmaId of turmaIds) {
-    const turmaMatriculas = enrollmentRows.filter(m=>m.turma_id===turmaId);
+    const turmaMatriculas = matriculasByTurma.get(turmaId) ?? [];
     const ativos = turmaMatriculas.filter((m: any) => ["ativo", "ativa", "active"].includes(String(m.status || "").toLowerCase()));
 
     for (const m of turmaMatriculas) {
@@ -147,16 +212,7 @@ export async function executarValidacoesFechamento(params: {
     }
 
     if (acao === "fechar_trimestre" && periodoNumero) {
-      const { data: pauta, error: pautaError } = await supabase
-        .from("pautas_oficiais")
-        .select("id,status")
-        .eq("escola_id", escolaId)
-        .eq("turma_id", turmaId)
-        .eq("periodo_letivo_id", periodoLetivoId)
-        .eq("tipo", "trimestral")
-        .maybeSingle();
-
-      if(params.strict && pautaError)throw new CanonicalPeriodReadError("Não foi possível confirmar a pauta oficial.");
+      const pauta = pautaByTurma.get(turmaId) ?? null;
       if (!pauta || pauta.status !== "SUCCESS") {
         pendencias.push({
           id: randomUUID(),
@@ -170,18 +226,7 @@ export async function executarValidacoesFechamento(params: {
       }
 
       if (ativos.length > 0) {
-        const ids = ativos.map((m: any) => String(m.id));
-
-        const { data: notasRows, error: notasError } = await supabase
-          .from("vw_boletim_por_matricula")
-          .select("matricula_id")
-          .eq("escola_id", escolaId)
-          .eq("turma_id", turmaId)
-          .eq("trimestre", periodoNumero)
-          .in("matricula_id", ids);
-
-        if(params.strict && notasError)throw new CanonicalPeriodReadError("Não foi possível confirmar as notas do fecho.");
-        const notasSet = new Set((notasRows ?? []).map((r: any) => String(r.matricula_id)));
+        const notasSet = notasByTurma.get(turmaId) ?? new Set<string>();
         for (const m of ativos) {
           if (!notasSet.has(String(m.id))) {
             pendencias.push({
@@ -198,16 +243,7 @@ export async function executarValidacoesFechamento(params: {
           }
         }
 
-        const { data: freqRows, error: freqError } = await supabase
-          .from("frequencia_status_periodo")
-          .select("matricula_id")
-          .eq("escola_id", escolaId)
-          .eq("turma_id", turmaId)
-          .eq("periodo_letivo_id", periodoLetivoId)
-          .in("matricula_id", ids);
-
-        if(params.strict && freqError)throw new CanonicalPeriodReadError("Não foi possível confirmar a frequência do fecho.");
-        const freqSet = new Set((freqRows ?? []).map((r: any) => String(r.matricula_id)));
+        const freqSet = freqByTurma.get(turmaId) ?? new Set<string>();
         for (const m of ativos) {
           if (!freqSet.has(String(m.id))) {
             pendencias.push({

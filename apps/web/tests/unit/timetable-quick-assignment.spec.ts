@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
+import {jointAssignmentItems} from "../../src/lib/professores/joint-assignment";
 import {selectQuickAssignmentProposals,quickAssignmentRequest,teacherConflictLabel} from "../../src/lib/professores/quick-assignment";
 import {canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft,canReplaceWithSyncedDraft} from "../../src/lib/horarios/timetable-editor-contract";
 
@@ -97,6 +98,7 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
 test("conflict message uses the scoped peer and time, otherwise stays generic",()=>{
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"11.ª B",inicio:"10:00:00",dia:1}}),"Professor ocupado — já tem aula na turma 11.ª B às 10:00.");
  assert.equal(teacherConflictLabel({...candidate,timetableConflict:true}),"Professor ocupado noutra turma.");
+ assert.equal(teacherConflictLabel({...candidate,timetableConflict:true,timetableConflictDetail:{turma:"ESG-8-M-A",inicio:"08:15:00",dia:2,disciplina:"Matemática"}}),"Já lecciona Matemática à 8ª Classe — Turma A (Manhã), terça-feira, às 08:15.");
 });
 
  test("replacement on first draft follows installed writer scope; coexistence is not bypassed",()=>{
@@ -121,4 +123,16 @@ test("replacement preserves the working draft only with scoped sync",()=>{
  assert.equal(canReplaceWithSyncedDraft(official,false,true),false);
  assert.equal(canReplaceWithSyncedDraft({...both,source_id:"archived"},true,true),false);
  assert.equal(canReplaceWithSyncedDraft(null,true,true),false);
+});
+
+
+test("joint working timetable keeps the exact revision for explicit publication",()=>{
+ const revision="1".repeat(32);
+ const item={item_id:"i",slot_id:"s",peer_item_id:"pi",peer_turma_id:"other",turma:"12.ª A",dia:4,inicio:"10:20",fim:"11:10",versao:"draft",sala_id:null,publish_revision:revision};
+ const joint=jointAssignmentItems([item]);
+ assert.ok(joint);
+ const result=quickAssignmentRequest({...scope,matrixId:"math"},unassigned,candidate.profileId,joint);
+ assert.ok("aula_conjunta" in result.body);
+ assert.deepEqual(result.body.aula_conjunta,[item]);
+ assert.equal(jointAssignmentItems([{...item,publish_revision:"invalid"}]),null);
 });

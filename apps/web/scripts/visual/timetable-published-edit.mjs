@@ -120,15 +120,14 @@ try{
  const cell=jointPage.locator('[data-timetable-slot="Segunda-tempo-1"]');
  await cell.getByRole("button",{name:"Atribuir professor"}).click();
  await cell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
- // The candidate option also includes this context; assert the live notice in the cell.
- const conflictNotice=cell.getByRole("status").filter({hasText:"Professor ocupado — já tem aula na turma 11.ª B às 10:00."});
- await conflictNotice.waitFor();
- assert.equal(jointWrites.length,0,"displaying a conflict does not write any assignment");
- await cell.getByRole("button",{name:"Ver opções"}).click();
- await conflictNotice.waitFor();
- await cell.getByText(/11.ª B: Seg 10:00/).waitFor();
- await cell.getByRole("button",{name:"Trocar professor"}).waitFor();
- assert.equal(jointWrites.length,1,"preview does not confirm assignment");
+ // Selecting a conflicted teacher only consults the joint lesson (read-only
+ // preview); the joint schedule appears in the cell without any assignment.
+ await cell.getByRole("button",{name:"Confirmar aula conjunta"}).waitFor();
+ await cell.getByText(/Seg 10:00–10:45/).waitFor();
+ assert.match(await cell.textContent(),/11\.ª B/,"joint lesson shows the peer class");
+ assert.equal(jointWrites.length,1,"selecting only previews the joint lesson");
+ assert.equal(jointWrites[0].apenas_verificar_conflito,true,"preview is read-only");
+ assert.equal(jointWrites.filter(body=>!body.apenas_verificar_conflito).length,0,"selecting does not assign the teacher");
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).click();
  await cell.getByText("Professor A",{exact:true}).waitFor();
  assert.equal(jointWrites.length,2,"one explicit confirmation");
@@ -212,6 +211,55 @@ try{
  assert.equal(breakWrites,1);
  assert.equal(daySlots.find(slot=>slot.id==="break").ordem,3);
  assert.equal(daySlots.find(slot=>slot.id==="first").inicio,"08:00");
+ daySlots=[["first",1,"08:00","08:45",false],["break",2,"08:45","09:00",true],["second",3,"09:00","09:45",false]].map(([id,ordem,inicio,fim,is_intervalo])=>({id,ordem,inicio,fim,is_intervalo,turno_id:"matinal",dia_semana:1}));
+ const directWrites=[];
+ let rejectNext=false;
+ const direct=await context.newPage();
+ const protectedTimes="Há tempos usados num horário oficial ou arquivado. Nenhum tempo foi alterado.";
+ await direct.route("**/api/escolas/school-fixture/horarios/slots",async route=>{
+   if(route.request().method()==="GET")return route.fulfill({json:{ok:true,items:daySlots}});
+   const {board_edit,previous_slots}=route.request().postDataJSON();
+   directWrites.push(board_edit);
+   assert.equal(previous_slots.length,3);
+   if(rejectNext)return route.fulfill({status:409,json:{ok:false,error:protectedTimes}});
+   assert.deepEqual(board_edit,{kind:"start",id:"first",start:"08:10"});
+   const slot_id_map=Object.fromEntries(daySlots.map(row=>[row.id,row.id+"-revision"]));
+   daySlots=daySlots.map((row,i)=>({...row,id:slot_id_map[row.id],inicio:["08:10","08:55","09:10"][i],fim:["08:55","09:10","09:55"][i]}));
+   return route.fulfill({json:{ok:true,items:daySlots,slot_id_map}});
+ });
+ await direct.goto(url+"?direct=1");
+ await direct.getByRole("button",{name:"Por dia"}).click();
+ await direct.getByRole("button",{name:"Início de Segunda"}).click();
+ await direct.getByLabel("Novo início do dia").fill("08:10");
+ await direct.getByText("08:00–08:45 → 08:10–08:55").waitFor();
+ assert.equal(directWrites.length,0,"preview must not write");
+ await direct.getByRole("button",{name:"Aplicar",exact:true}).click();
+ await direct.getByText("08:55–09:10 · Intervalo").waitFor();
+ assert.equal(directWrites.length,1);
+ const dragHandle=await direct.getByRole("button",{name:"Arrastar intervalo"}).boundingBox();
+ const dropCell=await direct.locator('[data-timetable-slot="Segunda-tempo-3"]').boundingBox();
+ assert.ok(dragHandle&&dropCell);
+ await direct.mouse.move(dragHandle.x+dragHandle.width/2,dragHandle.y+dragHandle.height/2);
+ await direct.mouse.down();
+ await direct.mouse.move(dropCell.x+dropCell.width/2,dropCell.y+dropCell.height/2,{steps:12});
+ await direct.mouse.up();
+ await direct.getByLabel("Nova posição do intervalo de Segunda").waitFor();
+ assert.equal(await direct.getByLabel("Nova posição do intervalo de Segunda").inputValue(),"second-revision");
+ assert.equal(directWrites.length,1,"drag previews and never writes");
+ rejectNext=true;
+ // Dnd Kit removes its click-capture listener 50 ms after the pointer drop.
+ // Confirm with a fresh pointer action, not an accidental click from the drag.
+ await new Promise(resolve=>setTimeout(resolve,100));
+ const [blockedTimeMove]=await Promise.all([
+   direct.waitForResponse(response=>response.url().endsWith("/horarios/slots")&&response.request().method()==="POST"),
+   direct.getByRole("button",{name:"Mover",exact:true}).click(),
+ ]);
+ assert.equal(blockedTimeMove.status(),409);
+ assert.deepEqual(directWrites.at(-1),{kind:"break",id:"break-revision",afterId:"second-revision"});
+ await direct.getByRole("alert").filter({hasText:protectedTimes}).waitFor();
+ assert.equal(directWrites.length,2);
+ await direct.getByText("08:55–09:10 · Intervalo").waitFor();
+ console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
  console.log("PASS interval move: inline position, previous-slot guard, canonical write and board readback");
  console.log("PASS week board: 11 lessons, click swap across days, undo, opposite-turn click/drag move, rejected illegal swap, direct publication");
  console.log("PASS inline joint lesson: conflict, scoped peer, choose another teacher, explicit confirmation");

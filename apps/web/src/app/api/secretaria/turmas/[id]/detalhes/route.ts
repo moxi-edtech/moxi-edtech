@@ -40,6 +40,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const disciplinaClient = supabase;
 
     const { id: turmaId } = await params;
+    const canReorderRollPromise=(supabase as any).rpc('turma_reordenar_chamada_v1',{
+      p_escola_id:escolaId,p_turma_id:turmaId,p_mode:'check',p_revision:null,
+    });
     console.log('Fetching turma ID:', turmaId);
 
     // 1. Query principal da turma - simplificada primeiro
@@ -430,6 +433,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       disciplinas,
       canEmitLista: true, // A rota já exigiu authorizeTurmasManage.
       canManageDesistencia,
+      canReorderRoll:(await canReorderRollPromise).data?.allowed===true,
       canManageClassDirection: !memberError && ["admin","admin_escola","admin_financeiro","admin_secretaria","admin_secretario","diretor","staff_admin"].includes(String(member?.papel ?? "")),
     };
 

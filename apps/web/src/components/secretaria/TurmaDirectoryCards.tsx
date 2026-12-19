@@ -143,7 +143,7 @@ export default function SecretaryCardView({
   detailHrefFor?: (t: TurmaItem) => string;
   onAssignProfessors?: (t: TurmaItem) => void;
   onManageCurriculum?: (t: TurmaItem) => void;
-  onOpenHorario?: (t: TurmaItem) => void;
+  onOpenHorario?: (t: TurmaItem, trigger: HTMLButtonElement) => void;
   canManagePedagogy: boolean;
   canPrint: boolean;
   nominalOrder: NominalNameOrder;
@@ -390,7 +390,7 @@ export default function SecretaryCardView({
                           <>
                             {onOpenHorario && (
                               <button
-                                onClick={() => onOpenHorario?.(turma)}
+                                onClick={event => onOpenHorario?.(turma, event.currentTarget)}
                                 className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
                                 aria-label={"Horário de " + turma.nome}
                                 title="Montar/Ver Grade de Horários"

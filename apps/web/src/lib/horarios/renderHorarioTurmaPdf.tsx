@@ -1,5 +1,6 @@
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { QuadroHorarioPdf } from "@/templates/pdf/horarios/QuadroHorario";
+import { buildPublishedPdfGrid } from "./published-pdf-grid";
 
 type SupabaseLike = any;
 
@@ -18,16 +19,9 @@ type TurmaRow = {
 type SlotRow = {
   id: string;
   dia_semana: number | null;
-  ordem: number | null;
   inicio: string | null;
   fim: string | null;
 };
-
-const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
-
-function formatSlotTime(value?: string | null) {
-  return String(value ?? "").slice(0, 5);
-}
 
 function sanitizeFilename(value: string) {
   return value
@@ -59,33 +53,6 @@ async function resolvePublishedVersionId(
   return data?.id ?? null;
 }
 
-function buildSlotMaps(slots: SlotRow[]) {
-  const byOrder = new Map<number, SlotRow[]>();
-  const slotKeyById = new Map<string, string>();
-
-  for (const slot of slots) {
-    if (!slot.id || !slot.ordem || !slot.dia_semana || slot.dia_semana < 1 || slot.dia_semana > 5) continue;
-    const list = byOrder.get(slot.ordem) ?? [];
-    list.push(slot);
-    byOrder.set(slot.ordem, list);
-    slotKeyById.set(slot.id, `${DIAS_SEMANA[slot.dia_semana - 1]}-${slot.ordem}`);
-  }
-
-  const rows = Array.from(byOrder.entries())
-    .sort(([a], [b]) => a - b)
-    .map(([ordem, items]) => {
-      const first = [...items].sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)))[0];
-      const inicio = formatSlotTime(first?.inicio);
-      const fim = formatSlotTime(first?.fim);
-      return {
-        key: String(ordem),
-        tempo: inicio && fim ? `${inicio} - ${fim}` : String(ordem),
-      };
-    });
-
-  return { rows, slotKeyById };
-}
-
 function disciplinaLabel(nome?: string | null) {
   const value = String(nome ?? "").trim();
   return value.slice(0, 3).toUpperCase() || "DISC";
@@ -115,7 +82,7 @@ export async function renderHorarioTurmaPdfBuffer({
   const effectiveVersionId = await resolvePublishedVersionId(supabase, escolaId, turmaId, versaoId);
   if (!effectiveVersionId) throw new Error("Esta turma ainda não tem horário publicado.");
 
-  const [escolaRes, cursoRes, classeRes, slotsRes, quadroRes] = await Promise.all([
+  const [escolaRes, cursoRes, classeRes, quadroRes] = await Promise.all([
     supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
     (turma as TurmaRow).curso_id
       ? supabase.from("cursos").select("nome").eq("id", (turma as TurmaRow).curso_id).eq("escola_id", escolaId).maybeSingle()
@@ -123,12 +90,6 @@ export async function renderHorarioTurmaPdfBuffer({
     (turma as TurmaRow).classe_id
       ? supabase.from("classes").select("nome").eq("id", (turma as TurmaRow).classe_id).eq("escola_id", escolaId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase
-      .from("horario_slots")
-      .select("id, dia_semana, ordem, inicio, fim")
-      .eq("escola_id", escolaId)
-      .order("ordem", { ascending: true })
-      .order("dia_semana", { ascending: true }),
     supabase
       .from("quadro_horarios")
       .select("slot_id, disciplina_id")
@@ -140,13 +101,16 @@ export async function renderHorarioTurmaPdfBuffer({
   if (escolaRes.error) throw new Error(escolaRes.error.message);
   if (cursoRes.error) throw new Error(cursoRes.error.message);
   if (classeRes.error) throw new Error(classeRes.error.message);
-  if (slotsRes.error) throw new Error(slotsRes.error.message);
   if (quadroRes.error) throw new Error(quadroRes.error.message);
 
-  const slots = (slotsRes.data ?? []) as SlotRow[];
-  const quadroItems = quadroRes.data ?? [];
-  if (slots.length === 0) throw new Error("Configure os tempos da escola antes de baixar o horário.");
+  const quadroItems = (quadroRes.data ?? []) as {slot_id:string;disciplina_id:string}[];
   if (quadroItems.length === 0) throw new Error("Esta turma ainda não tem horário publicado.");
+  const slotIds = [...new Set(quadroItems.map(item => item.slot_id))];
+  // A retired time is still authoritative where this version refers to its ID.
+  const slotsRes = await supabase.from("horario_slots").select("id, dia_semana, inicio, fim")
+    .eq("escola_id", escolaId).in("id", slotIds);
+  if (slotsRes.error) throw new Error(slotsRes.error.message);
+  const slots = (slotsRes.data ?? []) as SlotRow[];
 
   const disciplinaIds = Array.from(new Set(quadroItems.map((item: any) => item.disciplina_id).filter(Boolean))) as string[];
   const { data: disciplinas, error: disciplinasError } = disciplinaIds.length
@@ -164,13 +128,7 @@ export async function renderHorarioTurmaPdfBuffer({
     disciplinaById.set(String(disciplina.id), disciplinaLabel(disciplina.nome));
   }
 
-  const { rows, slotKeyById } = buildSlotMaps(slots);
-  const gridByKey = new Map<string, string>();
-  for (const item of quadroItems) {
-    const key = slotKeyById.get(String(item.slot_id));
-    if (!key) continue;
-    gridByKey.set(key, disciplinaById.get(String(item.disciplina_id)) ?? "");
-  }
+  const grid = buildPublishedPdfGrid(slots, quadroItems, disciplinaById);
 
   const turmaRow = turma as TurmaRow;
   const turmaNome = turmaRow.turma_codigo || turmaRow.nome || "Turma";
@@ -183,9 +141,7 @@ export async function renderHorarioTurmaPdfBuffer({
       turno={turmaRow.turno ?? "Turno"}
       sala={turmaRow.sala ?? null}
       anoLetivo={turmaRow.ano_letivo ?? null}
-      dias={DIAS_SEMANA}
-      tempos={rows.map((row) => row.tempo)}
-      grid={rows.map((row) => DIAS_SEMANA.map((dia) => gridByKey.get(`${dia}-${row.key}`) ?? ""))}
+      {...grid}
       generatedAt={new Date().toLocaleString("pt-PT")}
     />
   ) as React.ReactElement<DocumentProps>;

@@ -17,6 +17,7 @@ import { calculateGradePreview, gradeCompleteness, missingGradeComponents, requi
 export type StudentGradeRow = {
   id: string
   numero: number
+  callNumber?: number | null
   nome: string
   foto?: string | null
   mac1: number | null
@@ -29,6 +30,7 @@ export type StudentGradeRow = {
 
 type GradeEntryGridProps = {
   initialData: StudentGradeRow[]
+  useOfficialRollNumber?: boolean
   title?: string
   subtitle?: string
   debounceMs?: number
@@ -73,6 +75,7 @@ export const calculateMT = calculateGradePreview
 
 export function GradeEntryGrid({
   initialData,
+  useOfficialRollNumber = false,
   title = "Lançamento de Notas",
   subtitle,
   debounceMs = 800,
@@ -409,10 +412,10 @@ export function GradeEntryGrid({
   const columns = useMemo(
     () => [
       columnHelper.accessor("numero", {
-        header: "Nº",
+        header: useOfficialRollNumber ? "Chamada" : "Nº",
         size: 40,
         cell: (info) => (
-          <span className="font-mono text-muted-foreground text-xs font-bold">{info.getValue()}</span>
+          <span className="font-mono text-muted-foreground text-xs font-bold">{useOfficialRollNumber ? info.row.original.callNumber ?? "—" : info.getValue()}</span>
         ),
       }),
       columnHelper.accessor("nome", {
@@ -513,7 +516,7 @@ export function GradeEntryGrid({
         ],
       }),
     ],
-    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage, singleAssessment, strictRaw]
+    [flushNow, gradeInputs, handleBatchPaste, notaCorte, notaMaxima, readOnly, showIsento, updateGrade, updateIsento, required, showCompleteness, averageLabel, deferredAverage, singleAssessment, strictRaw, useOfficialRollNumber]
   )
 
   const table = useReactTable({
@@ -765,7 +768,7 @@ export function GradeEntryGrid({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-muted-foreground text-xs font-bold">Nº {row.original.numero}</span>
+                      <span className="font-mono text-muted-foreground text-xs font-bold">{useOfficialRollNumber ? `Chamada ${row.original.callNumber ?? "—"}` : `Nº ${row.original.numero}`}</span>
                       <p className="text-sm font-bold text-foreground">{row.original.nome}</p>
                     </div>
                     {row.original._status === "synced" && missingGradeComponents(row.original, required).length > 0 ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Incompleto · guardado</span> : <SyncIndicator
