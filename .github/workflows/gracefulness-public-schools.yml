@@ -18,8 +18,8 @@ on:
       - "apps/web/src/app/api/secretaria/balcao/rematriculas/**"
       - "apps/web/src/app/api/secretaria/rematricula/**"
       - "apps/web/tests/unit/school-profile-capabilities.spec.ts"
-      - "supabase/migrations/20270826128000_public_school_finance_capability_guards.sql"
-      - "supabase/migrations/20270826129000_public_school_rematricula_capabilities.sql"
+      - "supabase/migrations/20280401000000_public_school_finance_capability_guards.sql"
+      - "supabase/migrations/20280401000100_public_school_rematricula_capabilities.sql"
       - "supabase/ops/tests/bootstrap_public_school_capabilities.sql"
       - "supabase/ops/tests/regression_public_school_capabilities.sql"
       - ".github/workflows/gracefulness-public-schools.yml"
@@ -76,8 +76,8 @@ jobs:
       - name: Bootstrap public-school contract
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_public_school_capabilities.sql
       - name: Apply finance capability guards
-        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20270826128000_public_school_finance_capability_guards.sql
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20280401000000_public_school_finance_capability_guards.sql
       - name: Apply rematriculation capability guards
-        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20270826129000_public_school_rematricula_capabilities.sql
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20280401000100_public_school_rematricula_capabilities.sql
       - name: Public-school regression
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_public_school_capabilities.sql

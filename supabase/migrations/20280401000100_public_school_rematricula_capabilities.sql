@@ -7,47 +7,34 @@ BEGIN;
 -- additional gate when the school operating profile enables that capability.
 -- ---------------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION public.prevent_rematricula_grant_with_origin_debt()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path TO 'public'
-AS $$
+-- Origin-debt trigger: main owns the function body (REM-GR-001/002: only
+-- overdue debt blocks). Patch the CURRENT definition instead of replacing it,
+-- so main's logic is preserved. Idempotent; fails closed if the anchor moves.
+DO $patch_origin_debt$
 DECLARE
-  v_open_count integer;
-  v_matricula_origem_id uuid;
+  v_definition text;
+  v_anchor text := E'     AND OLD.status IS DISTINCT FROM ''granted'' THEN';
+  v_gate text := E'     AND OLD.status IS DISTINCT FROM ''granted''\n     AND public.school_finance_allows_operation(NEW.escola_id, ''financial_suspension'') THEN';
 BEGIN
-  IF NEW.servico_codigo = 'SERV_REMATRICULA'
-     AND NEW.status = 'granted'
-     AND OLD.status IS DISTINCT FROM 'granted'
-     AND public.school_finance_allows_operation(NEW.escola_id, 'financial_suspension') THEN
-    v_matricula_origem_id := coalesce(
-      nullif(NEW.contexto->>'origem_matricula_id', '')::uuid,
-      OLD.matricula_id
-    );
+  SELECT pg_get_functiondef(p.oid) INTO v_definition
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public' AND p.proname = 'prevent_rematricula_grant_with_origin_debt';
 
-    SELECT count(*)
-      INTO v_open_count
-    FROM public.mensalidades m
-    WHERE m.escola_id = NEW.escola_id
-      AND m.aluno_id = NEW.aluno_id
-      AND m.matricula_id = v_matricula_origem_id
-      AND greatest(
-        coalesce(m.valor_previsto, m.valor, 0) - coalesce(m.valor_pago_total, 0),
-        0
-      ) > 0
-      AND lower(coalesce(m.status, '')) NOT IN ('pago', 'isento', 'cancelado');
-
-    IF v_open_count > 0 THEN
-      RAISE EXCEPTION USING
-        ERRCODE = '23514',
-        MESSAGE = 'REMATRICULA_DEBT_REQUIRED',
-        DETAIL = 'A matrícula de origem possui mensalidades pendentes.';
-    END IF;
+  IF v_definition IS NULL THEN
+    RAISE EXCEPTION 'DATA: prevent_rematricula_grant_with_origin_debt não encontrada';
   END IF;
 
-  RETURN NEW;
+  IF position(v_gate IN v_definition) > 0 THEN
+    RETURN; -- already patched
+  END IF;
+
+  IF (length(v_definition) - length(replace(v_definition, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION 'DATA: guard de origem de prevent_rematricula_grant_with_origin_debt não é único';
+  END IF;
+
+  EXECUTE replace(v_definition, v_anchor, v_gate);
 END;
-$$;
+$patch_origin_debt$;
 
 -- rematricula_em_massa: preserve the current implementation and only change
 -- the financial-suspension predicate. Fail the migration if the expected

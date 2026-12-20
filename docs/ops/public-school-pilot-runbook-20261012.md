@@ -21,8 +21,8 @@ Merging application code is NOT permission to apply SQL.
 
 ## Migration gate
 The branch adds two migrations:
-20270826128000_public_school_finance_capability_guards.sql
-20270826129000_public_school_rematricula_capabilities.sql
+20280401000000_public_school_finance_capability_guards.sql
+20280401000100_public_school_rematricula_capabilities.sql
 Application deployment does NOT imply supabase db push, migration repair,
 or execution against production. Demand separate owner/DBA sign-off,
 disposable Postgres contract tests, snapshot and rollback plan.
