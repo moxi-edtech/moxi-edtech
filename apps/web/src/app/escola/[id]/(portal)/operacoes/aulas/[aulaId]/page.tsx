@@ -40,12 +40,11 @@ export default function RelatorioAulaPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [pdfState, setPdfState] = useState<"idle" | "loading" | "error">("idle");
 
-  const inFlightRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async (silent = false) => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (silent && abortRef.current) return;
+    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     if (!silent) setLoading(true);
@@ -59,9 +58,9 @@ export default function RelatorioAulaPage() {
       if (controller.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório.");
     } finally {
-      inFlightRef.current = false;
-      if (abortRef.current === controller) abortRef.current = null;
-      if (!silent) setLoading(false);
+      const current = abortRef.current === controller;
+      if (current) abortRef.current = null;
+      if (current && !silent) setLoading(false);
     }
   }, [aulaId]);
 
