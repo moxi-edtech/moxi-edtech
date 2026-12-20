@@ -7,6 +7,7 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 - Presence: janela de cinco minutos, limitada a 50 itens; count actual representa itens retornados, não total. Presença não equivale a login.
 - Access: histórico de logins paginado, contagem de logins e page views, último login. Não oferece histórico detalhado de page views.
 - Activity: feed paginado de eventos curados; não é inventário exaustivo de operações.
+- Users, Errors, Modules e Adoption: implementados no contrato (secções `users`, `errors`, `modules`, `adoption`) com intervalo explícito `Africa/Luanda` e [início, fim); execução local em PG14 descartável e aplicação no projecto de homologação, sem homologação autenticada nem integração frontend.
 - Autorização global e testes SQL escritos; execução, isolamento e performance ainda por homologar.
 
 ## P0 — antes de fechar backend
@@ -34,5 +35,14 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 - Identificar freshness, retenção, cobertura e ausência de dados; não transformar ausência de telemetria em zero confirmado.
 - Homologar sessões reais de Super Admin e perfis escolares, isolamento entre escolas, limites de datas, paginação, contagens e performance. Testes sem fixture válida não comprovam autorização positiva.
 
+## Estado P0 — implementado (não homologado)
+- Migração: `supabase/migrations/20280126000500_super_admin_school_observability_p0_reports.sql` (commit `d8214dd55`); alarga a assinatura para 8 argumentos com `p_from_date`/`p_to_date`, limita a 1/7/30 dias ou intervalo explícito máximo de 31 dias e valida cursores.
+- `users`: operações curadas por actor, logins e page views validados, separação automático/desconhecido, cursor `(at, id)`.
+- `errors`: grupos por rota normalizada da allowlist e status a partir de `audit_logs` (`server_operation`/`http_404`), com cobertura parcial explícita e sem expor rotas não normalizadas; 5xx/timeouts não persistidos continuam fora.
+- `modules`: seis módulos fixos com eventos, operações, entidades únicas, actores e última actividade; distingue ausência de fonte (`events` nulo em atribuições) e eventos não mapeados.
+- `adoption`: membros não-aluno com perfil activo e estados `active`/`inactive`/`never_observed`; histórico parcial declarado.
+- Testes: `super_admin_school_observability_v1.sql` actualizado para 8 argumentos e novo par `super_admin_school_observability_p0_fixture.sql` + `super_admin_school_observability_p0_assert.sql`; asserções passaram em PostgreSQL 14 descartável local.
+- Aplicado em homologação (`klasse-homologacao`) por psql, incluindo a base `20280126000400_super_admin_school_observability_v1.sql`; ACL verificada (`authenticated` executa, `anon` não). Produção não foi alterada.
+
 ## Gate de entrega
-P0 implementado e testado; CI verde; contratos e fontes verificados; integração frontend e homologação autenticada antes de considerar entrega completa. Nenhuma migração ou deploy autorizado por este documento. P1/P2 permanecem backlog.
+P0 implementado e testado localmente; falta CI PG17 verde, teste com sessão autenticada real em homologação e integração frontend antes de considerar entrega completa. P1/P2 permanecem backlog.

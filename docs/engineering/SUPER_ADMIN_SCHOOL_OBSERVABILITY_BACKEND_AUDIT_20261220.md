@@ -400,3 +400,26 @@ A matriz negativa cobre:
 
 
 **Validação executada:** migration + teste foram carregados numa transacção revertida no projecto de homologação PG17; parser, ACL e blocos PL/pgSQL passaram. Isso não substitui CI nem homologação com sessão real persistente.
+
+
+## 12. Bloco P0 — relatórios escolares (commit `d8214dd55`)
+
+**Implementado no branch, validado localmente e aplicado em homologação; não aplicado em produção.**
+
+Artefactos:
+
+- `supabase/migrations/20280126000500_super_admin_school_observability_p0_reports.sql`
+- `supabase/ops/tests/super_admin_school_observability_v1.sql`
+- `supabase/ops/tests/super_admin_school_observability_p0_fixture.sql`
+- `supabase/ops/tests/super_admin_school_observability_p0_assert.sql`
+
+O contrato passa a aceitar `p_from_date`/`p_to_date`, com intervalo explícito `Africa/Luanda` `[início, fim)`, máximo de 31 dias, mantendo os períodos móveis 1/7/30 dias. Novas secções:
+
+- `users`: operações de `admin_activity_events` e acessos validados (`LOGIN` e `PAGE_VIEW` de `portal_report`), com buckets automático/desconhecido e paginação keyset.
+- `errors`: 404 operacionais de `audit_logs` (`server_operation`, `http_404`) agrupados por rota da allowlist e status; cobertura parcial explícita; 5xx/timeouts não persistidos continuam excluídos; rotas fora da allowlist não são expostas.
+- `modules`: notas, pagamentos, matrículas, documentos, horários e atribuições, distinguindo eventos, operações e entidades únicas; `atribuicoes.events` é nulo por ausência de fonte de eventos.
+- `adoption`: membros de `escola_users` com papel diferente de aluno e perfil activo; estados `active`, `inactive` e `never_observed`, com histórico parcial declarado.
+
+**Evidência:** fixture + migração + asserções executadas em PostgreSQL 14 descartável local com resultado positivo, incluindo isolamento entre escolas, paginação, cursores inválidos, intervalos inválidos, exclusão de alunos e negação a utilizador não global e sessão revogada. Aplicadas em homologação (`klasse-homologacao`) as migrações `20280126000400_super_admin_school_observability_v1.sql` (não existia nesse projecto) e `20280126000500_super_admin_school_observability_p0_reports.sql`; ACL confirmada (`authenticated` executa, `anon` não). Nota: os números `20280126000400`/`20280126000500` colidem com outras migrações do repositório no ledger remoto, pelo que a aplicação foi feita por psql e não por `db push`.
+
+**Limitações:** sem execução em CI PG17, sem sessão autenticada real persistente, sem benchmark/EXPLAIN, sem integração frontend e sem refresh de MVs. Produção não foi tocada. Gate de homologação autenticada continua pendente.
