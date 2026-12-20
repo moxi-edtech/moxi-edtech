@@ -1,7 +1,7 @@
 "use client";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Filter, Download } from "lucide-react";
 import { formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 
@@ -33,6 +33,10 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
   const [exportingEstatistico, setExportingEstatistico] = useState(false);
   const [reportKey, setReportKey] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
+
+  useEffect(() => { void carregar(false); // filtros (turmas/períodos) visíveis à entrada
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const turmas = data?.filtros?.turmas ?? [];
   const periodos = data?.filtros?.periodos ?? [];
@@ -155,6 +159,30 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
   return (
     <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-4`}>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+        <div className="mb-1 flex items-center gap-2 text-klasse-green dark:text-klasse-green-300">
+          <BarChart3 className="h-5 w-5" />
+          <h1 className="text-lg font-semibold">Mapa Estatístico de Aproveitamento</h1>
+        </div>
+        <p className="mb-4 text-sm text-muted-foreground">A escola toda no trimestre, por área, classe e turma: matriculados, avaliados, positivas, negativas, desistidos, anulados, transferidos, aproveitamento e rendimento.</p>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-foreground">Período letivo</label>
+            <select value={periodoId} onChange={(e) => setPeriodoId(e.target.value)} className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:border-amber focus:ring-4 focus:ring-amber/20">
+              <option value="">Todos</option>
+              {periodos.map((periodo) => (
+                <option key={periodo.id} value={periodo.id}>
+                  {periodo.numero ? `${periodo.numero}º` : "Período"} {periodo.tipo ? `• ${periodo.tipo}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button type="button" disabled={exportingEstatistico} onClick={() => void exportarEstatisticoPdf()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2 text-sm font-medium text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"><Download className="h-4 w-4" />{exportingEstatistico ? "A gerar mapa estatístico..." : "Descarregar mapa estatístico (PDF)"}</button>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2 text-klasse-green dark:text-klasse-green-300">
           <BarChart3 className="h-5 w-5" />
           <h1 className="text-lg font-semibold">Mapa de Aproveitamento da Turma</h1>
@@ -216,7 +244,6 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
 
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!reportReady || exporting} onClick={() => void exportarPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exporting ? "A gerar PDF..." : "Descarregar PDF da turma"}</button>
-        <button type="button" disabled={exportingEstatistico} onClick={() => void exportarEstatisticoPdf()} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50"><Download className="h-4 w-4" />{exportingEstatistico ? "A gerar mapa estatístico..." : "Mapa estatístico (PDF)"}</button>
       </div>
 
       {error ? (
