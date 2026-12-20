@@ -42,6 +42,7 @@ contra PostgreSQL nem por typecheck nesta revisão.
 
 ### Em falta
 - **Componentes e rotas de rematrícula/balcão** ficaram na versão de `main`. As escritas
+  **Atualização:** os cinco gates de dívida do servidor passam por `resolveRematriculaDebtGate` (só com `financialSuspension`). Os componentes de UI leem o estado do servidor, por isso herdam a regra; não foram alterados.
   continuam protegidas pelas migrações, mas a UI não reflete o perfil:
   `TabFinanceiro`, `RematriculaBanner`, `BalcaoAtendimento`, `RematriculaBalcaoModal`,
   `useRematriculaBalcao`, `api/secretaria/balcao/rematriculas/*`, `api/secretaria/rematricula/*`,
