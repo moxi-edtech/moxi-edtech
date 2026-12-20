@@ -26,8 +26,17 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
       - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql'
+      - 'supabase/ops/candidates/warp_pending_notifications_index_v1.sql'
+      - 'supabase/ops/candidates/warp_quadro_horarios_indexes_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_editor_projection_parity.py'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_rpc_profile.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
       - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
@@ -171,6 +180,21 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
 
+      - name: Legacy Warp experiment on its pinned predecessor (isolated disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          createdb --template="$PGDATABASE" setup_resolution_warp_legacy_fixture
+          export PGDATABASE=setup_resolution_warp_legacy_fixture
+          trap 'dropdb --if-exists setup_resolution_warp_legacy_fixture' EXIT
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/warp_quadro_horarios_indexes_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+
       - name: Distinguish teacher assignment contention from stale state (disposable PG17)
         run: |
           set -euo pipefail
@@ -184,5 +208,62 @@ jobs:
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
-          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_authority_installed=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -v joint_authority_installed=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          # The experiment must not overwrite the authority contract already in production.
+          log="$(mktemp)"
+          if psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql >"$log" 2>&1; then
+            echo "::error::Legacy Warp candidate unexpectedly accepted the installed director authority"
+            exit 1
+          fi
+          cat "$log"
+          grep -F 'Joint coordinated predecessor changed; reconcile before installing perf increment.' "$log"
+
+
+      - name: Compare Warp moves against the installed-authority predecessor (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          moves_db=setup_resolution_warp_moves_fixture
+          createdb --template="$PGDATABASE" "$moves_db"
+          trap 'dropdb --if-exists --force "$moves_db"' EXIT
+          export PGDATABASE="$moves_db"
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $clone$
+          DECLARE ddl text:=pg_get_functiondef('internal.pedagogical_joint_coordinated_moves_v1(uuid,uuid,uuid,uuid,uuid,uuid)'::regprocedure);
+          BEGIN
+            EXECUTE replace(ddl,'FUNCTION internal.pedagogical_joint_coordinated_moves_v1(', 'FUNCTION internal.warp_test_baseline_moves(');
+          END $clone$;
+          REVOKE ALL ON FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -v joint_authority_installed=true -v compare_warp_moves=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          (
+            set -euo pipefail
+            db=setup_resolution_warp_concurrency_fixture
+            createdb --template="$PGDATABASE" "$db"
+            trap 'dropdb --if-exists --force "$db"' EXIT
+            export PGDATABASE="$db"
+            psql -X -v ON_ERROR_STOP=1 -v joint_seed_only=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+            python3 supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py
+          )
+          DROP_SQL='DROP FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid)'
+          psql -X -v ON_ERROR_STOP=1 -c "$DROP_SQL"
+
+
+      - name: Editor projection parity and publication (incremental disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          db=setup_resolution_warp_concurrency_fixture
+          candidate=setup_resolution_warp_profile_fixture
+          trap 'dropdb --if-exists --force "$candidate"; dropdb --if-exists --force "$db"' EXIT
+          createdb --template="$PGDATABASE" "$db"
+          export PGDATABASE="$db"
+          psql -X -v ON_ERROR_STOP=1 -v joint_seed_only=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          createdb --template="$db" "$candidate"
+          psql -X -d "$candidate" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql
+          python3 supabase/ops/tests/pedagogical_joint_editor_projection_parity.py
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql
+          python3 supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py

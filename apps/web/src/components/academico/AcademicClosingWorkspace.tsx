@@ -413,12 +413,19 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
 
   useEffect(() => {
     if (currentState !== "rodando" || !runId) return;
+    let disposed = false;
+    let inFlight = false;
+    let controller: AbortController | null = null;
 
     const poll = async () => {
+      if (disposed || inFlight) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      inFlight = true;
+      controller = new AbortController();
       try {
         const query = new URLSearchParams({run_id:runId});
         if (escolaId) query.set("escola_id",escolaId);
-        const res = await fetch(`/api/secretaria/fechamento-academico?${query}`, { cache: "no-store" });
+        const res = await fetch(`/api/secretaria/fechamento-academico?${query}`, { cache: "no-store", signal: controller.signal });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.ok) {
           throw new Error(mensagemDeErro(res.status, "Não foi possível acompanhar o fecho. Tente novamente."));
@@ -442,15 +449,25 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
 
         setCurrentJobStep(mapEstadoToStep(estado));
       } catch (err) {
+        if (disposed || controller?.signal.aborted) return;
         setErroFatal(mensagemDeExcepcao(err, "Não foi possível acompanhar o fecho. Tente novamente."));
         setCurrentState("falha");
+      } finally {
+        inFlight = false;
       }
     };
 
-    poll();
-    pollingRef.current = setInterval(poll, 4000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    void poll();
+    document.addEventListener("visibilitychange", onVisibility);
+    pollingRef.current = setInterval(() => void poll(), 4000);
 
     return () => {
+      disposed = true;
+      controller?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
       if (pollingRef.current) clearInterval(pollingRef.current);
     };
   }, [currentState, runId, escolaId]);

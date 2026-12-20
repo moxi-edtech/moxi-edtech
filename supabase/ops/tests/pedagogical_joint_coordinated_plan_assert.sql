@@ -3,7 +3,43 @@
 \else
 \set joint_actor_role diretor_pedagogico
 \endif
+\if :{?joint_authority_installed}
+\else
+\set joint_authority_installed false
+\endif
+\if :{?compare_warp_moves}
+\else
+\set compare_warp_moves false
+\endif
+\if :{?joint_seed_only}
+\else
+\set joint_seed_only false
+\endif
+\if :{?profile_warp_rpc}
+\else
+\set profile_warp_rpc false
+\endif
 BEGIN;
+\if :profile_warp_rpc
+DO $profile_guard$ BEGIN
+  IF current_setting('server_version_num')::int NOT BETWEEN 170000 AND 179999
+     OR current_database() NOT IN ('setup_resolution_fixture','setup_resolution_warp_profile_fixture') THEN
+    RAISE EXCEPTION 'Warp RPC profile requires a dedicated disposable PG17 fixture';
+  END IF;
+END $profile_guard$;
+SET LOCAL track_functions='all';
+\ir pedagogical_joint_coordinated_rpc_profile.sql
+\endif
+SELECT set_config('test.profile_warp_rpc', :'profile_warp_rpc', true);
+SELECT set_config('test.joint_seed_only', :'joint_seed_only', true);
+DO $seed_guard$
+BEGIN
+  IF current_setting('test.joint_seed_only')='true'
+     AND current_database() <> 'setup_resolution_warp_concurrency_fixture'
+  THEN RAISE EXCEPTION 'seed-only requires the dedicated disposable concurrency fixture'; END IF;
+END $seed_guard$;
+SELECT set_config('test.joint_authority_installed', :'joint_authority_installed', true),
+ set_config('test.compare_warp_moves', :'compare_warp_moves', true);
 INSERT INTO auth.users(id) VALUES('a7000000-0000-4000-8000-000000000020') ON CONFLICT DO NOTHING;
 INSERT INTO auth.sessions(id,user_id,not_after)
  VALUES('a7000000-0000-4000-8000-000000000098','a7000000-0000-4000-8000-000000000020',now()+interval '1 hour');
@@ -15,6 +51,19 @@ WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-00
 INSERT INTO public.escola_user_polos(escola_id,user_id,polo_id)
 SELECT 'a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000020',polo_id FROM public.escola_turma_polos
 WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-0000-4000-8000-000000000005' ON CONFLICT DO NOTHING;
+-- Distinct synthetic subjects and session IDs; no director changes roles.
+INSERT INTO auth.users(id) VALUES('07830000-0000-4000-8000-000000000201'),('07830000-0000-4000-8000-000000000203'),('a7000000-0000-4000-8000-000000000080') ON CONFLICT DO NOTHING;
+INSERT INTO auth.sessions(id,user_id,not_after) VALUES
+ ('07830000-0000-4000-8000-000000000202','07830000-0000-4000-8000-000000000201',now()+interval '1 hour'),
+ ('07830000-0000-4000-8000-000000000204','07830000-0000-4000-8000-000000000203',now()+interval '1 hour'),
+ ('07830000-0000-4000-8000-000000000205','a7000000-0000-4000-8000-000000000080',now()+interval '1 hour');
+INSERT INTO public.profiles(user_id,role) VALUES ('07830000-0000-4000-8000-000000000201','diretor'),('07830000-0000-4000-8000-000000000203','secretaria');
+INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES
+ ('a7000000-0000-4000-8000-000000000001','07830000-0000-4000-8000-000000000201','diretor'),
+ ('a7000000-0000-4000-8000-000000000001','07830000-0000-4000-8000-000000000203','secretaria');
+INSERT INTO public.escola_user_polos(escola_id,user_id,polo_id)
+ SELECT escola_id,'07830000-0000-4000-8000-000000000201',polo_id FROM public.escola_user_polos
+ WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND user_id='a7000000-0000-4000-8000-000000000020' ON CONFLICT DO NOTHING;
 INSERT INTO public.profiles(user_id,role) VALUES('a7000000-0000-4000-8000-000000000080','professor');
 INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES('a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','professor');
 INSERT INTO public.teachers(id,escola_id,profile_id,nome_completo,carga_horaria_maxima,turnos_disponiveis) VALUES('a7000000-0000-4000-8000-000000000090','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000080','DP joint fixture',20,ARRAY['Manhã']);
@@ -64,6 +113,78 @@ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $test$
  SELECT internal.pedagogical_joint_coordinated_apply_v1(s,y,b,m,p,a,expected,moves)
 $test$;
 
+-- Fixture only: reach the two private planners without RESET ROLE, which
+-- would remove the authenticated caller identity the class authority requires.
+CREATE FUNCTION pg_temp.assert_warp_move_equivalence(s uuid,y uuid,b uuid,a uuid,h uuid,p uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $test$
+DECLARE baseline jsonb; candidate jsonb;
+ starts_at timestamptz;
+ baseline_ms double precision[]:=ARRAY[]::double precision[];
+ candidate_ms double precision[]:=ARRAY[]::double precision[];
+ sample double precision;
+ baseline_summary double precision[];
+ candidate_summary double precision[];
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'authenticated' THEN
+   RAISE EXCEPTION 'Warp comparator requires the same authenticated role as the public planner';
+ END IF;
+ baseline:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
+ IF jsonb_typeof(baseline) IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Warp fixture produced no predecessor move plan';
+ END IF;
+ IF jsonb_array_length(baseline)<>4 THEN
+   RAISE EXCEPTION 'Warp fixture expected four predecessor moves, got %',jsonb_array_length(baseline);
+ END IF;
+ candidate:=internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p);
+ IF candidate IS DISTINCT FROM baseline THEN
+   RAISE EXCEPTION 'Warp move plan differs from the predecessor'
+     USING DETAIL=jsonb_build_object('predecessor',baseline,'candidate',candidate)::text;
+ END IF;
+ -- Warm planner smoke on the same snapshot and authenticated actor. The five
+ -- discarded pairs permit plan reuse; AB/BA alternation limits order bias.
+ -- This is the move reader only, not an RPC/load or publication benchmark.
+ FOR i IN 1..105 LOOP
+   FOR j IN 1..2 LOOP
+     starts_at:=clock_timestamp();
+     IF (i+j)%2=0 THEN
+       baseline:=internal.warp_test_baseline_moves(s,y,b,a,h,p);
+       sample:=1000*extract(epoch FROM clock_timestamp()-starts_at);
+       IF i>5 THEN baseline_ms:=array_append(baseline_ms,sample); END IF;
+     ELSE
+       candidate:=internal.pedagogical_joint_coordinated_moves_v1(s,y,b,a,h,p);
+       sample:=1000*extract(epoch FROM clock_timestamp()-starts_at);
+       IF i>5 THEN candidate_ms:=array_append(candidate_ms,sample); END IF;
+     END IF;
+   END LOOP;
+   IF candidate IS DISTINCT FROM baseline THEN
+     RAISE EXCEPTION 'Warp move plans differ at benchmark pair %',i;
+   END IF;
+ END LOOP;
+ SELECT percentile_cont(ARRAY[0.0,0.5,0.95,0.99,1.0]::double precision[]) WITHIN GROUP (ORDER BY ms)
+   INTO baseline_summary FROM unnest(baseline_ms) AS latency(ms);
+ SELECT percentile_cont(ARRAY[0.0,0.5,0.95,0.99,1.0]::double precision[]) WITHIN GROUP (ORDER BY ms)
+   INTO candidate_summary FROM unnest(candidate_ms) AS latency(ms);
+ RAISE NOTICE 'WARP_PLANNER_BENCH %',jsonb_build_object(
+   'actor_role',current_setting('fixture.role',true),
+   'pairs',cardinality(baseline_ms),'discarded_pairs',5,
+   'stat_order',jsonb_build_array('min','p50','p95','p99','max'),
+   'predecessor_ms',baseline_summary,'candidate_ms',candidate_summary,
+   'predecessor_samples_ms',baseline_ms,'candidate_samples_ms',candidate_ms
+ );
+END $test$;
+
+-- Only session claims in the disposable fixture; the installed contract
+-- still reads real membership and session rows for each synthetic identity.
+CREATE FUNCTION pg_temp.set_joint_fixture_actor(p_actor uuid,p_session uuid,p_role text)
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $fixture_actor$
+BEGIN
+ PERFORM set_config('request.jwt.claims',jsonb_build_object(
+   'role','authenticated','sub',p_actor,'session_id',p_session)::text,true);
+ PERFORM set_config('request.jwt.claim.sub',p_actor::text,true);
+ PERFORM set_config('fixture.actor',p_actor::text,true);
+ PERFORM set_config('fixture.role',p_role,true);
+END $fixture_actor$;
+
 SELECT set_config('request.jwt.claim.role','authenticated',true),
  set_config('request.jwt.claims','{"role":"authenticated","sub":"a7000000-0000-4000-8000-000000000020","session_id":"a7000000-0000-4000-8000-000000000098"}',true);
 SELECT set_config('fixture.tenant','a7000000-0000-4000-8000-000000000001',true),set_config('fixture.live','true',true),set_config('fixture.role','diretor_pedagogico',true),set_config('fixture.joint_actor_role',:'joint_actor_role',true),set_config('fixture.actor','a7000000-0000-4000-8000-000000000020',true),set_config('request.jwt.claim.sub','a7000000-0000-4000-8000-000000000020',true);
@@ -88,7 +209,8 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid
  s37 CONSTANT uuid:='07830000-0000-4000-8000-000000000037'; s38 CONSTANT uuid:='07830000-0000-4000-8000-000000000038';
  s39 CONSTANT uuid:='07830000-0000-4000-8000-000000000039';
  snap jsonb; raw jsonb; official_a uuid; official_b uuid; official_c uuid; draft_b uuid;
- plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb;
+ plan jsonb; expected jsonb; moves jsonb; preview jsonb; alternate_preview jsonb; repaired jsonb; original_rows jsonb;
+ v_actor uuid:='a7000000-0000-4000-8000-000000000020'; v_session uuid:='a7000000-0000-4000-8000-000000000098'; v_actor_role text:='diretor_pedagogico';
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,pm,ep);
@@ -113,11 +235,13 @@ BEGIN
  INTO raw FROM (VALUES (s31,h,NULL::uuid),(s32,h,NULL::uuid),(s35,h,NULL::uuid),(s39,pt,room)) i(slot,subj,room);
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  draft_b:=(public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',raw,false)->>'draft_id')::uuid;
+ IF current_setting('test.joint_seed_only')='true' THEN RETURN; END IF;
  IF current_setting('fixture.joint_actor_role',true)='diretor' THEN
-   RESET ROLE;
-   UPDATE public.escola_users SET papel='diretor' WHERE escola_id=s AND user_id=auth.uid();
-   SET LOCAL ROLE authenticated;
-   PERFORM set_config('fixture.role','diretor',true);
+   v_actor:='07830000-0000-4000-8000-000000000201'; v_session:='07830000-0000-4000-8000-000000000202'; v_actor_role:='diretor';
+   PERFORM pg_temp.set_joint_fixture_actor(v_actor,v_session,v_actor_role);
+ END IF;
+ IF current_setting('test.compare_warp_moves')='true' THEN
+   PERFORM pg_temp.assert_warp_move_equivalence(s,y,b,a,h,p);
  END IF;
  plan:=public.pedagogical_joint_first_assignment_v1(s,b,m,p);
  IF plan IS NULL OR jsonb_array_length(plan)<>3 THEN RAISE EXCEPTION 'fixture missing three matches: %',plan; END IF;
@@ -147,7 +271,7 @@ BEGIN
  -- None of these denied reads may look like an empty proposal.
  IF current_setting('fixture.role',true)='diretor' THEN
    RESET ROLE;
-   UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id='a7000000-0000-4000-8000-000000000098';
+   UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=v_session AND user_id=v_actor;
    SET LOCAL ROLE authenticated;
    PERFORM set_config('fixture.live','false',true);
    BEGIN
@@ -156,7 +280,7 @@ BEGIN
    EXCEPTION WHEN insufficient_privilege THEN NULL;
    END;
    RESET ROLE;
-   UPDATE auth.sessions SET not_after=now()+interval '1 hour' WHERE id='a7000000-0000-4000-8000-000000000098';
+   UPDATE auth.sessions SET not_after=now()+interval '1 hour' WHERE id=v_session AND user_id=v_actor;
    SET LOCAL ROLE authenticated;
    PERFORM set_config('fixture.live','true',true);
    BEGIN
@@ -175,6 +299,83 @@ BEGIN
    RAISE EXCEPTION 'forged digest accepted';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'JOINT_REPAIR_STALE' THEN RAISE; END IF;
  END;
+ -- Negative authorization on the same valid plan, before any successful apply.
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1('20000000-0000-4000-8000-000000000001',b,m,p,preview->>'confirmation');
+   RAISE EXCEPTION 'cross-tenant confirmation accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,'invalid-token');
+   RAISE EXCEPTION 'malformed confirmation accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
+   RAISE EXCEPTION 'negative authorization changed plan';
+ END IF;
+ IF current_setting('test.joint_authority_installed')='true' THEN
+  -- Schedule content is equal; confirmation is deliberately bound to its actor.
+  IF v_actor_role='diretor' THEN
+    PERFORM pg_temp.set_joint_fixture_actor('a7000000-0000-4000-8000-000000000020','a7000000-0000-4000-8000-000000000098','diretor_pedagogico');
+  ELSE
+    PERFORM pg_temp.set_joint_fixture_actor('07830000-0000-4000-8000-000000000201','07830000-0000-4000-8000-000000000202','diretor');
+  END IF;
+  alternate_preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
+  IF (alternate_preview-'confirmation') IS DISTINCT FROM (preview-'confirmation')
+    OR alternate_preview->>'confirmation' IS NULL
+    OR alternate_preview->>'confirmation' = preview->>'confirmation'
+  THEN RAISE EXCEPTION 'director plan parity or actor-bound confirmation failed'; END IF;
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+    RAISE EXCEPTION 'confirmation accepted for a different authorised actor';
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'JOINT_REPAIR_STALE' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.set_joint_fixture_actor('a7000000-0000-4000-8000-000000000080','07830000-0000-4000-8000-000000000205','professor');
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+    RAISE EXCEPTION 'professor without capabilities accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM pg_temp.set_joint_fixture_actor('07830000-0000-4000-8000-000000000203','07830000-0000-4000-8000-000000000204','secretaria');
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+    RAISE EXCEPTION 'secretaria without capabilities accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM pg_temp.set_joint_fixture_actor(v_actor,v_session,v_actor_role);
+  RESET ROLE;
+  UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=v_session AND user_id=v_actor;
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+    RAISE EXCEPTION 'expired session accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RESET ROLE;
+  DELETE FROM auth.sessions WHERE id=v_session AND user_id=v_actor;
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
+    RAISE EXCEPTION 'revoked session accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RESET ROLE;
+  INSERT INTO auth.sessions(id,user_id,not_after) VALUES(v_session,v_actor,now()+interval '1 hour');
+  SET LOCAL ROLE anon;
+  BEGIN
+    PERFORM public.pedagogical_joint_coordinated_v1(s,b,m,p);
+    RAISE EXCEPTION 'anonymous preview accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('fixture.live','true',true);
+  IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
+    RAISE EXCEPTION 'role/session negative cases changed plan';
+  END IF;
+ END IF;
+ IF current_setting('test.profile_warp_rpc')='true' THEN
+   PERFORM pg_temp.warp_rpc_profile(s,b,m,p,preview);
+ END IF;
  repaired:=public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
  IF (repaired->>'joint_slots')::int<>3 THEN RAISE EXCEPTION 'repair did not publish three periods %',repaired; END IF;
  SELECT public.pedagogical_timetable_editor_v1(s,b,y) INTO snap;
@@ -206,5 +407,9 @@ BEGIN
  THEN RAISE EXCEPTION 'teacher authority not synchronized'; END IF;
 END $fixture$;
 RESET ROLE;
+\if :joint_seed_only
+COMMIT;
+\else
 ROLLBACK;
 SELECT 'PASS: canonical assignment and coordinated official publication preserve the working draft';
+\endif

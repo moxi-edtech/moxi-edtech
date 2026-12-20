@@ -161,11 +161,16 @@ export default function ComunicacaoConfigPage({ params }: Props) {
     // Não substituir um QR já exibido durante a leitura; a actualização fica manual.
     if (qrDataUrl || qrStatus !== "pending_qr") return;
 
-    const timer = window.setInterval(() => {
-      loadQr();
-    }, 5000);
+    const tick = () => {
+      if (document.visibilityState === "visible") loadQr();
+    };
+    const timer = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
 
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [escolaParam, qrDataUrl, qrStatus]);
 
   const statusBadgeClass =

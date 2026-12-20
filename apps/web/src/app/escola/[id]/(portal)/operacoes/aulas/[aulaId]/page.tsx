@@ -4,7 +4,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, BookOpen, CalendarDays, CheckCircle2, Download, FileText, Loader2, RefreshCw, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 
 type Report = {
@@ -40,26 +40,45 @@ export default function RelatorioAulaPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [pdfState, setPdfState] = useState<"idle" | "loading" | "error">("idle");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (silent = false) => {
+    if (silent && abortRef.current) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    if (!silent) setLoading(true);
     try {
-      const response = await fetch(`/api/secretaria/aulas/${aulaId}/relatorio`, { cache: "no-store" });
+      const response = await fetch(`/api/secretaria/aulas/${aulaId}/relatorio`, { cache: "no-store", signal: controller.signal });
       const payload = await response.json() as { ok?: boolean; report?: Report; error?: string };
       if (!response.ok || !payload.ok || !payload.report) throw new Error(payload.error ?? "Não foi possível carregar o relatório.");
       setReport(payload.report);
       setError(null);
     } catch (cause) {
+      if (controller.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório.");
     } finally {
-      setLoading(false);
+      const current = abortRef.current === controller;
+      if (current) abortRef.current = null;
+      if (current && !silent) setLoading(false);
     }
   }, [aulaId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => abortRef.current?.abort();
+  }, [load]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [load]);
 
   const refresh = async () => {

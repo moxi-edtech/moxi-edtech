@@ -75,7 +75,13 @@ test("frontend reconhece cada turma e usa endpoint canónico sem bypass", () => 
   const endpoint = source("app/api/secretaria/documentos-oficiais/lote/route.ts");
   const legacy = source("app/api/escola/[id]/admin/turmas/bulk-print/route.ts");
   assert.match(hub, /Resultado por turma/);
-  assert.match(hub, /\}, 15000\)/);
+  assert.match(hub, /if \(!hasActiveJobs\) return/);
+  assert.match(hub, /if \(inFlight \|\| document\.visibilityState !== "visible"\) return/);
+  assert.match(hub, /inFlight = true;\s*void loadJobs\(\)\.finally\(\(\) => \{ inFlight = false; \}\)/);
+  assert.match(hub, /const timer = window\.setInterval\(tick, 15000\)/);
+  assert.match(hub, /document\.addEventListener\("visibilitychange", tick\)/);
+  assert.match(hub, /window\.clearInterval\(timer\)/);
+  assert.match(hub, /document\.removeEventListener\("visibilitychange", tick\)/);
   assert.match(turmas, /\/api\/secretaria\/documentos-oficiais\/lote/);
   assert.match(turmas, /const years = Array\.from\(new Set/);
   assert.match(endpoint, /MAX_TURMAS_POR_LOTE/);

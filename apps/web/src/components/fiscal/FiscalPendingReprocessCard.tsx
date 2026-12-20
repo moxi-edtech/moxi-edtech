@@ -99,11 +99,17 @@ export function FiscalPendingReprocessCard({ empresaId }: FiscalPendingReprocess
 
   useEffect(() => {
     if (!activeJob) return;
-    const interval = window.setInterval(() => {
-      void loadStatus();
-    }, 5000);
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      void loadStatus().finally(() => { inFlight = false; });
+    };
+    const interval = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [activeJob, loadStatus]);
 

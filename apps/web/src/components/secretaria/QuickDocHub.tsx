@@ -497,10 +497,18 @@ export default function QuickDocHub({
   useEffect(() => {
     const hasActiveJobs = jobs.some((job) => job.status === "PROCESSING");
     if (!hasActiveJobs) return;
-    const timer = window.setInterval(() => {
-      void loadJobs();
-    }, 15000);
-    return () => window.clearInterval(timer);
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      void loadJobs().finally(() => { inFlight = false; });
+    };
+    const timer = window.setInterval(tick, 15000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [jobs, loadJobs]);
 
   useEffect(() => {

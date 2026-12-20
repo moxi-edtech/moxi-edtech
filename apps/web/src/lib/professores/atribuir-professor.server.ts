@@ -85,8 +85,13 @@ export async function handleAtribuirProfessor(
     // extra capability read.
     const pedagogicalEligible = ctx.escolaId === escolaId &&
       !body.replace_existing && body.horarios == null && body.planejamento == null
-    const probePedagogical = () =>
-      hasPedagogicalCapability(supabase as any,escolaId,"teachers.assign",user.id)
+    let pedagogicalPromise: Promise<boolean> | null = null
+    const probePedagogical = () => {
+      if (!pedagogicalPromise) {
+        pedagogicalPromise = hasPedagogicalCapability(supabase as any, escolaId, "teachers.assign", user.id)
+      }
+      return pedagogicalPromise
+    }
     const pedagogicalAssignment = Boolean(
       !authz.allowed && pedagogicalEligible && await probePedagogical())
     if (!authz.allowed && !pedagogicalAssignment) {
@@ -246,13 +251,35 @@ export async function handleAtribuirProfessor(
       return {aula_conjunta:joint, aula_conjunta_rotulos:labels}
     }
     const repairArgs = {p_school:escolaId,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId}
+    const observeJointRpc = (phase: 'preview' | 'apply', started: number, code?: string) => {
+      // Do not log tokens, plans, raw errors or actor/resource identifiers.
+      const sqlstate = code && /^[A-Z0-9]{5}$/.test(code) ? code : undefined
+      console.info({ event: 'academico.aula_conjunta.rpc', phase, request_id: requestId,
+        outcome: code === undefined ? 'ok' : 'error', rpc_code: sqlstate,
+        duration_ms: Math.round(performance.now() - started) })
+    }
+    const previewJoint = async () => {
+      const start = performance.now()
+      try {
+        const result = await supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs)
+        observeJointRpc('preview', start, result.error ? (result.error.code || 'unknown') : undefined)
+        return result
+      } catch (error) {
+        observeJointRpc('preview', start, 'unknown')
+        throw error
+      }
+    }
     const presentOptions = async (joint: z.infer<typeof JointItem>[] | null) => {
       if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
-      const {data,error}=await supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs)
+      // Fetch display labels concurrently with the coordinated plan RPC; both
+      // depend only on the joint option already returned above.
+      const presenting = presentJoint(joint)
+      presenting.catch(() => {}) // unused when there is no repair plan
+      const {data,error} = await previewJoint()
       const repair=error?null:jointRepairPlan(data)
       // Never re-offer "publish entire draft" for this path. An uninstalled
       // incremental RPC leaves ordinary assignments unchanged.
-      return repair ? {...await presentJoint(joint), ajuste_conjunto:repair} : {}
+      return repair ? {...await presenting, ajuste_conjunto:repair} : {}
     }
     if ((body.confirmacao_ajuste_conjunto || body.aula_conjunta) &&
       (!pedagogicalEligible || existingProfessorId || !await canUseJointAssignment())) {
@@ -274,6 +301,7 @@ export async function handleAtribuirProfessor(
 
     const canRetryManualAssignment = pedagogicalEligible && !existingProfessorId &&
       !body.confirmacao_ajuste_conjunto && !body.aula_conjunta && !body.proposal_year_id
+    const confirmationStarted = body.confirmacao_ajuste_conjunto ? performance.now() : null
     const { data: rpcRows, error: rpcErr } = await retryContendedTeacherAssignment(
       () => (supabase as any).rpc(
         body.confirmacao_ajuste_conjunto ? 'pedagogical_joint_coordinated_v1' : body.aula_conjunta ? 'pedagogical_joint_first_assignment_v1' : body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
@@ -288,6 +316,10 @@ export async function handleAtribuirProfessor(
       ),
       { enabled: canRetryManualAssignment, signal: req.signal },
     )
+
+    if (confirmationStarted !== null) {
+      observeJointRpc('apply', confirmationStarted, rpcErr ? (rpcErr.code || 'unknown') : undefined)
+    }
 
     if (rpcErr) {
       const msg = rpcErr.message || 'Falha ao atribuir professor'

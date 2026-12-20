@@ -553,10 +553,15 @@ export default function WhatsAppKlassePage({ params }: Props) {
   useEffect(() => {
     if (selectedThread) {
       loadMessages(selectedThread.id);
-      const interval = setInterval(() => {
-        loadMessages(selectedThread.id);
-      }, 15000);
-      return () => clearInterval(interval);
+      const tick = () => {
+        if (document.visibilityState === "visible") loadMessages(selectedThread.id);
+      };
+      const interval = setInterval(tick, 15000);
+      document.addEventListener("visibilitychange", tick);
+      return () => {
+        clearInterval(interval);
+        document.removeEventListener("visibilitychange", tick);
+      };
     }
   }, [selectedThread?.id]);
 

@@ -45,7 +45,8 @@ test("DP manual assignment and proposal confirmation use narrow canonical routes
  assert.match(writer,/if \(!authz\.allowed && !pedagogicalAssignment\)/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
- assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",user.id\)/);
+ assert.match(writer,/hasPedagogicalCapability\(supabase as any,\s*escolaId,\s*"teachers\.assign",\s*user\.id\)/);
+ assert.match(writer,/!authz\.allowed && pedagogicalEligible && await probePedagogical\(\)/);
  assert.match(shell,/showAssignments&&!canAssign/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
