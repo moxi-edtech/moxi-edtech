@@ -104,3 +104,15 @@ describe('mapa estatístico de aproveitamento (modelo Estatística Compilada)', 
     assert.equal(l.aproveitamento.mf, null)
   })
 })
+
+describe('mapa estatístico visível em Relatórios (DG, Pedagógico e Secretaria)', () => {
+  it('cartão próprio no topo, antes do mapa da turma, sem gate de papel', () => {
+    const estatistico = ui.indexOf('Mapa Estatístico de Aproveitamento')
+    const turma = ui.indexOf('Mapa de Aproveitamento da Turma')
+    assert.ok(estatistico >= 0 && turma > estatistico, 'estatístico primeiro e visível')
+    assert.match(ui, /Descarregar mapa estatístico \(PDF\)/)
+    // mesmo cliente montado na Direcção (DG+DP) e na Secretaria: sem
+    // condição de papel a esconder o cartão a quem já entra na tela
+    assert.doesNotMatch(ui, /diretor_pedagogico|membershipRole|reports\.academic/)
+  })
+})
