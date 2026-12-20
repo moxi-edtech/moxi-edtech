@@ -273,14 +273,13 @@ export async function handleAtribuirProfessor(
       if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
       // Fetch display labels concurrently with the coordinated plan RPC; both
       // depend only on the joint option already returned above.
-      const [{data,error}, presented] = await Promise.all([
-        previewJoint(),
-        presentJoint(joint),
-      ])
+      const presenting = presentJoint(joint)
+      presenting.catch(() => {}) // unused when there is no repair plan
+      const {data,error} = await previewJoint()
       const repair=error?null:jointRepairPlan(data)
       // Never re-offer "publish entire draft" for this path. An uninstalled
       // incremental RPC leaves ordinary assignments unchanged.
-      return repair ? {...presented, ajuste_conjunto:repair} : {}
+      return repair ? {...await presenting, ajuste_conjunto:repair} : {}
     }
     if ((body.confirmacao_ajuste_conjunto || body.aula_conjunta) &&
       (!pedagogicalEligible || existingProfessorId || !await canUseJointAssignment())) {
