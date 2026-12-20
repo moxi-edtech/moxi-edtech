@@ -22,10 +22,32 @@ test("list only opens the review; approvals use evidence from the detail, not li
  const panel=src("components/layout/operacoes/NotasReaberturaPanel.tsx");
  assert.match(panel,/Abrir pedido/);
  assert.match(panel,/params.set\("detail","1"\)/);
- assert.match(panel,/Aprovar não altera nenhuma nota/);
+ assert.match(panel,/Aprovar reabertura/);
+ assert.match(panel,/bg-klasse-gold/);
+ assert.match(panel,/Motivo da decisão/);
+ assert.doesNotMatch(panel,/Âmbito da autorização|não contém valores|selecciona alunos|pauta oficial histórica|fora do seu escopo|contexto curricular|alunos no escopo/);
  assert.match(panel,/review_revision:review\?\.revision/);
  assert.match(panel,/review.assessments.map/);
  assert.match(panel,/marks\[0\]\?\.valor\?\?"—"/);
  assert.match(panel,/seenRevision.current&&data.review.revision!==seenRevision.current/);
  assert.doesNotMatch(panel,/setInterval|\.channel\(/);
+});
+
+test("approval surfaces share the lesson-plan pattern without compliance text",()=>{
+ const panel=src("components/layout/operacoes/NotasReaberturaPanel.tsx");
+ const excecoes=src("components/escola/settings/ExcecoesPautaPanel.tsx");
+ const provas=src("components/provas/ProvasWorkspace.tsx");
+ const presentation=src("lib/academico/experience-presentation.ts");
+ // list -> readable context grid -> Devolver/recusar with motivo / Aprovar gold
+ assert.match(panel,/Abrir pedido/);
+ assert.match(panel,/\["Professor",item\.professor_nome\],\["Turma",item\.turma_nome\],\["Disciplina",item\.disciplina_nome\]/);
+ assert.match(panel,/Rejeitar/);
+ assert.match(panel,/Aprovar reabertura/);
+ assert.match(panel,/Duração da autorização/);
+ assert.match(panel,/Nenhum pedido neste estado\./);
+ assert.match(provas,/Devolver/);
+ assert.match(provas,/Publicar prova/);
+ for(const source of [panel,excecoes,provas,presentation]){
+  assert.doesNotMatch(source,/Âmbito da autorização|não garante por si só|Não altera nenhuma nota|não altera o calendário|Sem autoridade para editar|ainda não está activa nesta escola|só fica disponível se a atribuição|confirmação é feita pelo servidor|não representa uma pauta oficial/i);
+ }
 });

@@ -268,34 +268,30 @@ function scopeText(scope: ReopeningScope): string {
   return parts.join(" · ");
 }
 
-/**
- * Impact shown before confirming an approval or a revocation, so the
- * decision is never confirmed without its scope and its limits.
- */
+function horasLabel(duracaoHoras?: number): string {
+  if (!duracaoHoras) return "";
+  return duracaoHoras === 1 ? "1 hora" : `${duracaoHoras} horas`;
+}
+
+/** One factual line before confirming: who, which turma/disciplina, how long. */
 export function reopeningDecisionImpact(decision: ReopeningDecision, scope: ReopeningScope, duracaoHoras?: number): string {
   const ambito = scopeText(scope);
   if (decision === "APROVADO") {
-    const prazo = duracaoHoras ? ` durante ${duracaoHoras} hora(s) a partir da aprovação` : " dentro do prazo aprovado";
-    return `Aprovar autoriza apenas ${ambito}${prazo}. Não altera nenhuma nota nem o calendário. O lançamento só fica disponível se a atribuição do professor estiver activa neste âmbito; essa confirmação é feita pelo servidor quando o professor abre a pauta.`;
+    const prazo = duracaoHoras ? `, durante ${horasLabel(duracaoHoras)}` : "";
+    return `Aprovar a reabertura para ${ambito}${prazo}.`;
   }
-  if (decision === "EXPIRADO") {
-    return `Revogar termina já a autorização de ${ambito}. As notas já guardadas não são apagadas, mas o professor deixa de poder lançar ou corrigir neste âmbito.`;
-  }
-  return `Rejeitar fecha o pedido de ${ambito} sem autorizar lançamento. O professor vê o motivo da decisão.`;
+  if (decision === "EXPIRADO") return `Revogar a autorização de ${ambito}.`;
+  return `Rejeitar o pedido de ${ambito}. O professor vê o motivo.`;
 }
 
-/**
- * Success wording after the server confirms a decision. Approval is
- * administrative; effective entry still depends on the server confirming
- * the exact scope when the teacher opens the grade sheet.
- */
+/** Short confirmation after the decision is saved, like the lesson plans. */
 export function reopeningDecisionConfirmed(decision: ReopeningDecision, duracaoHoras?: number): string {
   if (decision === "APROVADO") {
-    const prazo = duracaoHoras ? ` por ${duracaoHoras} hora(s)` : "";
-    return `Aprovação registada${prazo}. Isto não garante por si só o lançamento: o professor confirma na pauta se a autorização está disponível para a sua atribuição actual.`;
+    const prazo = duracaoHoras ? ` por ${horasLabel(duracaoHoras)}` : "";
+    return `Reabertura aprovada${prazo}.`;
   }
-  if (decision === "EXPIRADO") return "Revogação registada. O professor já não pode lançar neste âmbito.";
-  return "Rejeição registada. O professor vê o motivo da decisão.";
+  if (decision === "EXPIRADO") return "Autorização revogada.";
+  return "Pedido rejeitado. O professor vê o motivo.";
 }
 
 /**

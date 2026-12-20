@@ -390,6 +390,7 @@ export function derivePendencyPresentation(input: {
 }
 
 const KIND_MODULE: Record<ResolutionKind, string> = {
+  "grades-launch": "avaliacao",
   prices: "mensalidades",
   "financial-start": "mensalidades",
   banking: "identidade",

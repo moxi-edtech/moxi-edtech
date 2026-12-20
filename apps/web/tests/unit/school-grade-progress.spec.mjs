@@ -9,6 +9,8 @@ test("progress is scoped to official academic year/term and is read only",()=>{
  assert.match(api,/resolveAcademicYearScope/);
  assert.match(api,/readVerifiedAcademicTrimesters/);
  assert.match(api,/private, no-store/);
+ assert.match(api,/prazo_efectivo_em:period\.prazo_efectivo_em\?\?null/);
+ assert.match(api,/periodos:periods\.map\(p=>\(\{id:p\.id,numero:p\.numero,prazo_efectivo_em:p\.prazo_efectivo_em\?\?null\}\)\)/);
  assert.match(sql,/klasse_auth_session_live/);
  assert.match(sql,/cc_security.allowed_turma/);
  assert.match(sql,/cc_security.allowed_aluno/);
@@ -25,11 +27,74 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.match(panel,/Notas lançadas · por concluir/);
  assert.match(panel,/Notas por lançar/);
  assert.match(panel,/Pauta concluída/);
- assert.match(panel,/não equivale a fecho oficial/);
+ assert.match(panel,/gradeLaunchDeadlineLabel\(headline\.prazo_efectivo_em\)/);
+ assert.match(panel,/gradeLaunchSummaryLabel\(headline\.summary\)/);
+ assert.doesNotMatch(panel,/não equivale a fecho oficial|Por reconciliar|elegibilidade curricular/);
  assert.match(panel,/page\*50>=result.total/);
  assert.doesNotMatch(panel,/\.channel\(|setInterval/);
  assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/gradeSchoolId&&<GradeProgressCard/);
  assert.match(src("components/institutional-access/DirectorAcademicDashboard.tsx"),/gradeSchoolId=\{canGrades\?schoolId:undefined\}/);
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
- assert.match(panel,/new URLSearchParams\(\{ano:String\(result.ano\),turma:row.turma_id,disciplina:row.disciplina_id,periodo:String\(result.trimestre\)\}\)/);
+ // Consultar notas abre no lugar, dentro do painel: sem navegação.
+ assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
+ assert.match(panel,/onConsultar=\{\(pauta,professorNome\)=>openPauta/);
+ assert.match(panel,/onClick=\{\(\)=>openPauta\(\{id:row\.id/);
+ assert.match(panel,/PautaConsulta pauta=\{selectedPauta\} onBack=\{closePauta\}/);
+ assert.match(panel,/selectedPauta\?"hidden":"space-y-4"/);
+ assert.match(panel,/Voltar à lista/);
+ assert.match(panel,/listScroll\.current=scrollParent\(\)\?\.scrollTop/);
+ assert.match(panel,/el\.scrollTop=listScroll\.current/);
+ // Mesmo leitor pauta-grid, validado contra a pauta seleccionada.
+ assert.match(panel,/\/pauta-grid\?/);
+ assert.match(panel,/data\.meta\?\.turma_disciplina_id!==pauta\.id/);
+ const grid=src("app/api/secretaria/turmas/[id]/pauta-grid/route.ts");
+ assert.match(grid,/authorizePedagogicalOperation\(supabase as any, escolaId, user\.id, 'grades\.read'/);
+ assert.match(grid,/!gradesRead\.allowed/);
+ // Abertura do consultar: sem metadados de documento e sem estágios
+ // sequenciais desnecessários (auth+turma, contexto+atribuição,
+ // modelo+regime+matrículas em paralelo; assert sem reler a turma).
+ assert.match(panel,/documento:"0"/);
+ assert.match(grid,/documento: z\.enum\(\['0', '1'\]\)/);
+ assert.match(grid,/const turmaPromise = Promise\.resolve\(supabase/);
+ assert.match(grid,/\[membership, canWriteAcademic, canWritePending, authz, gradesRead\] = await Promise\.all/);
+ assert.match(grid,/const assignmentPromise = \(async/);
+ assert.match(grid,/\[modelo, regime, matriculasResult\] = await Promise\.all/);
+ assert.doesNotMatch(grid,/assertAcademicYearEntity/);
+});
+
+test("dashboard card shows canonical summary and deadline, never page aggregation",()=>{
+ const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
+ assert.match(panel,/gradeLaunchDeadlineLabel\(data\.prazo_efectivo_em\)/);
+ assert.match(panel,/gradeLaunchSummaryLabel\(data\.summary\)/);
+ assert.match(panel,/row\.professor_nome/);
+ // The client never aggregates rows into teacher totals: it asks the server
+ // for the exact aggregate and renders the sections it receives.
+ assert.doesNotMatch(panel,/\.reduce\(/);
+ assert.match(panel,/aggregate:"professores"/);
+ assert.match(panel,/Terminaram tudo/);
+ assert.match(panel,/Faltam \(/);
+ assert.match(panel,/Sem professor atribuído/);
+ assert.match(panel,/Ver situação do professor/);
+ assert.match(panel,/profileId=\{teacher\.profile_id\}/);
+ assert.doesNotMatch(panel,/setInterval|\.channel\(/);
+ // No teacher-reminder writer exists yet, so no such button is offered.
+ assert.doesNotMatch(panel,/Lembrar professor|dispatchAssistNotificacao/);
+});
+
+test("per-teacher aggregate is exact server-side over the canonical reader",()=>{
+ const api=src("app/api/secretaria/notas/acompanhamento/route.ts");
+ assert.match(api,/aggregate:z\.enum\(\["professores"\]\)/);
+ assert.match(api,/aggregateTeacherGradeProgress\(pages,\{trimestre:period\.numero,ano:year\.ano\}\)/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_MAX_TOTAL/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_AGGREGATE_TOO_LARGE/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_AGGREGATE_INCONSISTENT/);
+ assert.match(api,/p_q:args\.aggregate\?"":args\.q/);
+ assert.match(api,/p_state:args\.aggregate\?"todos":args\.state/);
+ // profile_id comes from the canonical professores mapping, gated by the
+ // same capability the situation route requires; never professor_id itself.
+ assert.match(api,/authorizePedagogicalOperation\(db,school,userId,"teachers\.read",roles\)/);
+ assert.match(api,/\.from\("professores"\)\.select\("id,profile_id"\)\.eq\("escola_id",school\)/);
+ assert.doesNotMatch(api,/service_role/);
+ const situation=src("components/professores/TeacherOperationalSituation.tsx");
+ assert.doesNotMatch(situation,/Por reconciliar/);
 });
