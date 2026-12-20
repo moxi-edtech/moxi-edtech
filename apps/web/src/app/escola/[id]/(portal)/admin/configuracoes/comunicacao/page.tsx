@@ -162,7 +162,7 @@ export default function ComunicacaoConfigPage({ params }: Props) {
     if (qrDataUrl || qrStatus !== "pending_qr") return;
 
     const timer = window.setInterval(() => {
-      loadQr();
+      if (!document.hidden) loadQr();
     }, 5000);
 
     return () => window.clearInterval(timer);
