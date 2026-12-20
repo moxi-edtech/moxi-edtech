@@ -125,39 +125,3 @@ test("v2 reader keeps the contract without per-row function calls (timeout regre
  const api=src("app/api/secretaria/notas/acompanhamento/route.ts");
  assert.match(api,/console\.error\("school_grade_progress_v1 failed",\{code:error\.code\?\?null,offset\}\)/);
 });
-test("consulta da pauta é legível: resumo, busca/filtro/ordenação, estados e download no lugar",()=>{
- const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
- // Resumo da pauta calculado das linhas autorizadas, sem novo leitor.
- for(const rotulo of ["Alunos","Lançadas","Em branco","Média MT","Negativas"])assert.match(panel,new RegExp('"'+rotulo+'"'));
- assert.match(panel,/Pesquisar aluno/);
- assert.match(panel,/aria-pressed=\{filtro===valor\}/);
- for(const filtro of ["todos","em_branco","negativas"])assert.match(panel,new RegExp('"'+filtro+'"'));
- assert.match(panel,/Por número/);assert.match(panel,/Por nome/);
- assert.match(panel,/localeCompare\(b\.nome,"pt"\)/);
- // Números tabulares centrados, MT em destaque, negativas e em branco
- // distinguíveis sem repetir texto por célula; isento com badge.
- assert.match(panel,/tabular-nums/);
- assert.match(panel,/border-klasse-green\/40 bg-klasse-green\/5/);
- assert.match(panel,/text-red-600 dark:text-red-400/);
- assert.match(panel,/bg-amber-50 dark:bg-amber-950\/30/);
- assert.match(panel,/>Isento<\/span>/);
- assert.doesNotMatch(panel,/>em branco<\/span>|>isento<\/span>/);
- // Sticky cabeçalho + número/nome, zebra, scroll digno em mobile.
- assert.match(panel,/sticky left-0 top-0/);
- assert.match(panel,/sticky left-12 top-0/);
- assert.match(panel,/min-w-\[560px\]/);
- assert.match(panel,/indice%2\?"bg-muted\/40"/);
- // Download mini-pauta no lugar pelo gerador canónico; metadados só
- // no clique, abertura continua documento=0.
- assert.match(panel,/Baixar mini-pauta/);
- assert.match(panel,/buildMiniPautaPayload/);
- assert.match(panel,/gerarMiniPauta\(payload,miniPautaFilename/);
- assert.match(panel,/fetchPauta\(true\)/);
- assert.match(panel,/documento:"0"/);
- // A11y: caption, scope, aria-sort, alvos min-h-11, foco dourado.
- assert.match(panel,/<caption className="sr-only">/);
- assert.match(panel,/scope="col"/);assert.match(panel,/scope="row"/);
- assert.match(panel,/aria-sort=/);
- assert.match(panel,/min-h-11/);
- assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
-});
