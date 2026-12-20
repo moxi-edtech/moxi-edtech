@@ -425,7 +425,6 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
           anoLetivo={rematricula.anoLetivo}
           cicloVida={rematricula.cicloVida}
           service={rematricula.service}
-          paymentRequired={rematricula.paymentRequired}
           itensPagamento={rematriculaTarget.itens_pagamento}
           paymentAlreadyValidated
           skipTurmaSelection={rematricula.cardState === "RECONFIRMATION_REQUIRED"}
