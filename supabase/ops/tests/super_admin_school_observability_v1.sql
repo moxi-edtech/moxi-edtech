@@ -3,7 +3,7 @@ BEGIN;
 
 DO $$
 DECLARE
-  fn oid := 'public.klasse_admin_school_observability_v1(uuid,text,integer,integer,timestamptz,text)'::regprocedure;
+  fn oid := 'public.klasse_admin_school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date)'::regprocedure;
 BEGIN
   IF has_function_privilege('anon', fn, 'EXECUTE') THEN
     RAISE EXCEPTION 'anon can execute school observability contract';
@@ -11,8 +11,8 @@ BEGIN
   IF NOT has_function_privilege('authenticated', fn, 'EXECUTE') THEN
     RAISE EXCEPTION 'authenticated cannot execute school observability contract';
   END IF;
-  IF NOT has_function_privilege('authenticated', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text)', 'EXECUTE')
-     OR has_function_privilege('anon', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text)', 'EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date)', 'EXECUTE')
+     OR has_function_privilege('anon', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date)', 'EXECUTE') THEN
     RAISE EXCEPTION 'private reader delegation ACL mismatch';
   END IF;
   IF NOT EXISTS (
@@ -23,7 +23,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
-    WHERE p.oid = 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text)'::regprocedure
+    WHERE p.oid = 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date)'::regprocedure
       AND p.prosecdef = true
   ) THEN
     RAISE EXCEPTION 'private reader must be security definer';
@@ -62,7 +62,7 @@ DO $$
 BEGIN
   BEGIN
     PERFORM public.klasse_admin_school_observability_v1(
-      '00000000-0000-4000-8000-000000000001','summary',1,50,NULL,NULL
+      '00000000-0000-4000-8000-000000000001','summary',1,50,NULL,NULL,NULL,NULL
     );
     RAISE EXCEPTION 'untrusted identity was accepted';
   EXCEPTION WHEN insufficient_privilege THEN
@@ -91,15 +91,15 @@ BEGIN
     true
   );
 
-  v_payload := public.klasse_admin_school_observability_v1(v_school,'summary',1,50,NULL,NULL);
+  v_payload := public.klasse_admin_school_observability_v1(v_school,'summary',1,50,NULL,NULL,NULL,NULL);
   IF v_payload->>'ok' IS DISTINCT FROM 'true'
      OR v_payload->'school'->>'id' IS DISTINCT FROM v_school::text
      OR v_payload->'school' ? 'settings' THEN
     RAISE EXCEPTION 'global summary contract leaked or is incomplete: %',v_payload;
   END IF;
 
-  FOREACH v_section IN ARRAY ARRAY['presence','access','activity'] LOOP
-    v_payload := public.klasse_admin_school_observability_v1(v_school,v_section,1,1,NULL,NULL);
+  FOREACH v_section IN ARRAY ARRAY['presence','access','activity','users','errors','adoption'] LOOP
+    v_payload := public.klasse_admin_school_observability_v1(v_school,v_section,1,1,NULL,NULL,NULL,NULL);
     IF v_payload->>'ok' IS DISTINCT FROM 'true'
        OR v_payload->>'section' IS DISTINCT FROM v_section
        OR jsonb_typeof(v_payload->'items') IS DISTINCT FROM 'array'
@@ -108,15 +108,66 @@ BEGIN
     END IF;
   END LOOP;
 
+  v_payload := public.klasse_admin_school_observability_v1(v_school,'modules',1,50,NULL,NULL,NULL,NULL);
+  IF v_payload->>'ok' IS DISTINCT FROM 'true'
+     OR jsonb_typeof(v_payload->'items') IS DISTINCT FROM 'array'
+     OR jsonb_array_length(v_payload->'items') <> 6 THEN
+    RAISE EXCEPTION 'invalid modules payload: %',v_payload;
+  END IF;
+
+  v_payload := public.klasse_admin_school_observability_v1(
+    v_school,'users',30,50,NULL,NULL,(now() AT TIME ZONE 'Africa/Luanda')::date,((now() AT TIME ZONE 'Africa/Luanda')::date + 1)
+  );
+  IF v_payload#>>'{period,mode}' IS DISTINCT FROM 'explicit'
+     OR v_payload#>>'{period,timezone}' IS DISTINCT FROM 'Africa/Luanda'
+     OR v_payload->>'as_of' IS NULL THEN
+    RAISE EXCEPTION 'explicit range contract mismatch: %',v_payload;
+  END IF;
+
   BEGIN
-    PERFORM public.klasse_admin_school_observability_v1(v_school,'activity',2,50,NULL,NULL);
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'users',30,50,NULL,NULL,(now() AT TIME ZONE 'Africa/Luanda')::date,NULL);
+    RAISE EXCEPTION 'incomplete range accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'users',30,50,NULL,NULL,(now() AT TIME ZONE 'Africa/Luanda')::date,(now() AT TIME ZONE 'Africa/Luanda')::date);
+    RAISE EXCEPTION 'empty range accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'users',30,50,NULL,NULL,(now() AT TIME ZONE 'Africa/Luanda')::date,((now() AT TIME ZONE 'Africa/Luanda')::date + 40));
+    RAISE EXCEPTION 'oversized range accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'errors',1,50,now(),'404 /api/desconhecido',NULL,NULL);
+    RAISE EXCEPTION 'invalid errors cursor accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'adoption',1,50,now(),'not-a-uuid',NULL,NULL);
+    RAISE EXCEPTION 'invalid adoption cursor accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'activity',2,50,NULL,NULL,NULL,NULL);
     RAISE EXCEPTION 'invalid period accepted';
   EXCEPTION WHEN invalid_parameter_value THEN
     NULL;
   END;
 
   BEGIN
-    PERFORM public.klasse_admin_school_observability_v1(v_school,'unknown',1,50,NULL,NULL);
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'unknown',1,50,NULL,NULL,NULL,NULL);
     RAISE EXCEPTION 'invalid section accepted';
   EXCEPTION WHEN invalid_parameter_value THEN
     NULL;
