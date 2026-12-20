@@ -66,8 +66,8 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
     setSaving(true);setError("");
     try{
       const json=await request(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:teacher,turma_id:turma,disciplina_id:subject,ano_letivo_id:year,trimestre:Number(term),duracao_horas:Number(duration),motivo:reason.trim()})});
-      if(!json.item?.id)throw new Error("Não foi possível confirmar a autorização no servidor. Consulte a lista antes de repetir.");
-      setOpen(false);setConfirming(false);setMessage("Autorização registada. O lançamento só fica disponível se a atribuição do professor estiver activa neste âmbito; o professor confirma na pauta e consulta o prazo no seu portal.");setRevision(v=>v+1);
+      if(!json.item?.id)throw new Error("Não foi possível confirmar a autorização. Consulte a lista antes de repetir.");
+      setOpen(false);setConfirming(false);setMessage("Reabertura autorizada por "+(Number(duration)===1?"1 hora":duration+" horas")+".");setRevision(v=>v+1);
       window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
     }catch(err){setError(err instanceof Error?err.message:"Não foi possível confirmar a autorização.");}finally{setSaving(false);}
   }
@@ -79,18 +79,17 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
     {message&&<p role="status" className="rounded-xl border border-emerald-200 p-3 text-sm text-emerald-700">{message}</p>}
     <ModalShell open={open} title="Nova exceção de pauta" onClose={()=>{if(!saving)setOpen(false);}} mobileFullscreen>
       <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">A autorização não altera o calendário nem concede novas atribuições docentes. Só se aplica ao período bloqueado seleccionado.</p>
         <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium sm:col-span-2">Professor<select className={field} value={teacher} disabled={!year||loading&&!teacher} onChange={e=>setTeacher(e.target.value)}><option value="">Seleccionar professor</option>{teachers.map(t=><option key={t.user_id} value={t.user_id}>{t.nome||"Professor sem nome registado"}</option>)}</select></label>
           <label className="text-sm font-medium">Turma<select className={field} disabled={!teacher||loading} value={turma} onChange={e=>{setTurma(e.target.value);setSubject("");}}><option value="">Seleccionar turma</option>{turmas.map(t=><option key={t.id} value={t.id}>{t.nome||"Turma sem nome"}</option>)}</select></label>
           <label className="text-sm font-medium">Disciplina<select className={field} disabled={!turma||loading} value={subject} onChange={e=>setSubject(e.target.value)}><option value="">Seleccionar disciplina</option>{assignments.filter(a=>a.turma.id===turma).map(a=><option key={a.turma_disciplina_id} value={a.disciplina.id}>{a.disciplina.nome||"Disciplina sem nome"}</option>)}</select></label>
           <label className="text-sm font-medium">Trimestre<select className={field} value={term} onChange={e=>setTerm(e.target.value)}><option value="">Seleccionar trimestre</option>{[1,2,3].map(t=><option key={t} value={t}>{t}.º trimestre</option>)}</select></label>
-          <label className="text-sm font-medium">Duração<select className={field} value={duration} onChange={e=>setDuration(e.target.value)}>{[1,4,12,24].map(h=><option key={h} value={h}>{h} hora(s)</option>)}</select></label>
+          <label className="text-sm font-medium">Duração<select className={field} value={duration} onChange={e=>setDuration(e.target.value)}>{[1,4,12,24].map(h=><option key={h} value={h}>{h===1?"1 hora":h+" horas"}</option>)}</select></label>
           <label className="text-sm font-medium sm:col-span-2">Motivo<textarea className={field} rows={3} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Indique por que razão a nota precisa de ser corrigida."/></label>
         </fieldset>
-        {loading&&<p role="status" className="text-sm text-muted-foreground">A consultar vínculos…</p>}
-        {!loading&&!error&&year&&!teachers.length&&<p className="text-sm text-muted-foreground">Nenhum professor com vínculo disponível nesta escola.</p>}
-        {!loading&&!error&&teacher&&!assignments.length&&<p className="text-sm text-muted-foreground">Este professor não tem atribuições curriculares disponíveis no ano activo.</p>}
+        {loading&&<p role="status" className="text-sm text-muted-foreground">A consultar professores…</p>}
+        {!loading&&!error&&year&&!teachers.length&&<p className="text-sm text-muted-foreground">Nenhum professor disponível nesta escola.</p>}
+        {!loading&&!error&&teacher&&!assignments.length&&<p className="text-sm text-muted-foreground">Este professor não tem turmas atribuídas no ano lectivo activo.</p>}
         {error&&<div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm"><p>{error}</p><button type="button" disabled={saving} onClick={()=>{setTeacher("");setError("");setRetry(v=>v+1);}} className="mt-2 font-semibold underline">Actualizar opções</button></div>}
         {confirming?<div className="space-y-3">
           <p role="status" className="rounded-xl bg-muted p-3 text-sm">{reopeningDecisionImpact("APROVADO",{professor:selectedTeacher,turma:selectedAssignment?.turma.nome,disciplina:selectedAssignment?.disciplina.nome,trimestre:Number(term)||null},Number(duration))}</p>

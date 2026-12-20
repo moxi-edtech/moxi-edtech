@@ -37,7 +37,7 @@ export type AssistPresentation = typeof ASSIST_PRESENTATIONS[number];
 export const ASSIST_SOURCES = ["ambient","host","queue","radar","estado","alerta"] as const;
 export type AssistSource = typeof ASSIST_SOURCES[number];
 export type AssistMetricDimensions = { presentation?: AssistPresentation; kind?: string; source?: AssistSource };
-const KINDS = new Set(["prices","financial-start","teachers","timetables","banking","evaluation","assessment-realization","council-minutes","calendar","curriculum","academic","fee-review"]);
+const KINDS = new Set(["prices","financial-start","teachers","timetables","banking","evaluation","assessment-realization","council-minutes","grades-launch","calendar","curriculum","academic","fee-review"]);
 export const ASSIST_DURATION_BUCKETS = ["<10s","10-60s","1-5m","5-30m",">30m"] as const;
 export function assistDurationBucket(elapsedMs: number): typeof ASSIST_DURATION_BUCKETS[number] | null {
   if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;

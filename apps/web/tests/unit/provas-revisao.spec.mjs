@@ -63,7 +63,7 @@ test("labels and operational error messages hide internal codes", () => {
   assert.equal(revisionStateLabel("revisao_rascunho"), "Revisão em curso");
   assert.equal(revisionStateLabel("revisao_em_revisao"), "Revisão submetida");
   assert.equal(revisionStateLabel(null), null);
-  assert.match(revisionErrorMessage("42501", "provas_revisao_disabled"), /ainda não está activa/);
+  assert.equal(revisionErrorMessage("42501", "provas_revisao_disabled"), "A edição desta prova não está disponível.");
   assert.match(revisionErrorMessage("22023", "prova_ja_realizada"), /já foi realizada/);
   assert.match(revisionErrorMessage("40001", "version_conflict"), /foi alterada/);
   assert.equal(revisionErrorMessage("500", "boom"), null);
