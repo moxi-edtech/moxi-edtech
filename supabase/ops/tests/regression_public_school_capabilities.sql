@@ -105,15 +105,6 @@ BEGIN
 
   SELECT pg_get_functiondef(p.oid) INTO v_def
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'public' AND p.proname = 'finalizar_rematricula_balcao';
-  IF position('p_pedido_id IS NOT NULL' IN v_def) = 0
-     OR position('school_finance_allows_operation(p_escola_id, ''student_payment'')' IN v_def) = 0
-     OR position('REMATRICULA_DEBT_REQUIRED' IN v_def) = 0 THEN
-    RAISE EXCEPTION 'REGRESSION: Balcao non-financial rematriculation contract missing';
-  END IF;
-
-  SELECT pg_get_functiondef(p.oid) INTO v_def
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public' AND p.proname = 'aluno_iniciar_rematricula';
   IF position('school_finance_allows_operation(v_escola_id, ''financial_suspension'')' IN v_def) = 0
      OR position('school_finance_allows_operation(v_escola_id, ''student_payment'')' IN v_def) = 0

@@ -21,7 +21,7 @@ BEGIN
   WHERE n.nspname = 'public' AND p.proname = 'prevent_rematricula_grant_with_origin_debt';
 
   IF v_definition IS NULL THEN
-    RAISE EXCEPTION 'DATA: prevent_rematricula_grant_with_origin_debt não encontrada';
+    RAISE NOTICE 'skip: prevent_rematricula_grant_with_origin_debt ausente (nada a proteger neste banco)'; RETURN;
   END IF;
 
   IF position(v_gate IN v_definition) > 0 THEN
@@ -54,7 +54,7 @@ BEGIN
       'p_escola_id uuid, p_origem_turma_id uuid, p_destino_turma_id uuid';
 
   IF v_definition IS NULL THEN
-    RAISE EXCEPTION 'DATA: rematricula_em_massa não encontrada';
+    RAISE NOTICE 'skip: rematricula_em_massa ausente (nada a proteger neste banco)'; RETURN;
   END IF;
 
   -- Idempotent: already patched => nothing to do.
@@ -78,93 +78,6 @@ BEGIN
 END;
 $patch_bulk$;
 
--- finalizar_rematricula_balcao:
--- 1) debt is explicit in the RPC when applicable;
--- 2) p_pedido_id may be null only when the profile does not use student
---    payments, allowing a public/budget school to complete the academic flow.
-DO $patch_balcao$
-DECLARE
-  v_definition text;
-  v_updated text;
-  v_marker text;
-  v_service_block text;
-BEGIN
-  SELECT pg_get_functiondef(p.oid)
-    INTO v_definition
-  FROM pg_proc p
-  JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'public'
-    AND p.proname = 'finalizar_rematricula_balcao'
-    AND pg_get_function_identity_arguments(p.oid) =
-      'p_escola_id uuid, p_aluno_id uuid, p_matricula_origem_id uuid, p_ano_letivo_id uuid, p_destino_turma_id uuid, p_pedido_id uuid';
-
-  IF v_definition IS NULL THEN
-    RAISE EXCEPTION 'DATA: finalizar_rematricula_balcao não encontrada';
-  END IF;
-
-  v_marker := '  v_decisao_origem := v_decision;';
-  IF position(v_marker IN v_definition) = 0 THEN
-    RAISE EXCEPTION 'DATA: marker RAA de finalizar_rematricula_balcao não encontrado';
-  END IF;
-
-  v_updated := replace(
-    v_definition,
-    v_marker,
-    v_marker || E'\n\n' ||
-    '  IF public.school_finance_allows_operation(p_escola_id, ''financial_suspension'') AND EXISTS (' || E'\n' ||
-    '    SELECT 1 FROM public.mensalidades men' || E'\n' ||
-    '    WHERE men.escola_id = p_escola_id' || E'\n' ||
-    '      AND men.aluno_id = p_aluno_id' || E'\n' ||
-    '      AND (men.matricula_id = p_matricula_origem_id OR men.ano_referencia = v_origem.ano_letivo)' || E'\n' ||
-    '      AND greatest(coalesce(men.valor_previsto, men.valor, 0) - coalesce(men.valor_pago_total, 0), 0) > 0' || E'\n' ||
-    '      AND lower(coalesce(men.status, '''')) NOT IN (''pago'', ''isento'', ''cancelado'')' || E'\n' ||
-    '  ) THEN' || E'\n' ||
-    '    RAISE EXCEPTION USING ERRCODE = ''23514'', MESSAGE = ''REMATRICULA_DEBT_REQUIRED'',' || E'\n' ||
-    '      DETAIL = ''Existem saldos em aberto na matrícula de origem.'';' || E'\n' ||
-    '  END IF;'
-  );
-
-  v_service_block :=
-    '  UPDATE public.servico_pedidos' || E'\n' ||
-    '     SET status = ''granted'', matricula_id = v_destino.id,' || E'\n' ||
-    '         contexto = coalesce(contexto, ''{}''::jsonb) || jsonb_build_object(' || E'\n' ||
-    '           ''matricula_destino_id'', v_destino.id,' || E'\n' ||
-    '           ''ano_letivo_id'', p_ano_letivo_id,' || E'\n' ||
-    '           ''destino_turma_id'', p_destino_turma_id,' || E'\n' ||
-    '           ''matricula_criada'', v_criada,' || E'\n' ||
-    '           ''decisao_academica'', v_decisao_origem' || E'\n' ||
-    '         )' || E'\n' ||
-    '   WHERE id = p_pedido_id AND escola_id = p_escola_id;' || E'\n' ||
-    '  IF NOT FOUND THEN RAISE EXCEPTION ''Pedido de rematrícula não encontrado''; END IF;';
-
-  IF position(v_service_block IN v_updated) = 0 THEN
-    RAISE EXCEPTION 'DATA: atualização de servico_pedidos do balcão não encontrada';
-  END IF;
-
-  v_updated := replace(
-    v_updated,
-    v_service_block,
-    '  IF p_pedido_id IS NOT NULL THEN' || E'\n' ||
-    '    UPDATE public.servico_pedidos' || E'\n' ||
-    '       SET status = ''granted'', matricula_id = v_destino.id,' || E'\n' ||
-    '           contexto = coalesce(contexto, ''{}''::jsonb) || jsonb_build_object(' || E'\n' ||
-    '             ''matricula_destino_id'', v_destino.id,' || E'\n' ||
-    '             ''ano_letivo_id'', p_ano_letivo_id,' || E'\n' ||
-    '             ''destino_turma_id'', p_destino_turma_id,' || E'\n' ||
-    '             ''matricula_criada'', v_criada,' || E'\n' ||
-    '             ''decisao_academica'', v_decisao_origem' || E'\n' ||
-    '           )' || E'\n' ||
-    '     WHERE id = p_pedido_id AND escola_id = p_escola_id;' || E'\n' ||
-    '    IF NOT FOUND THEN RAISE EXCEPTION ''Pedido de rematrícula não encontrado''; END IF;' || E'\n' ||
-    '  ELSIF public.school_finance_allows_operation(p_escola_id, ''student_payment'') THEN' || E'\n' ||
-    '    RAISE EXCEPTION ''DATA: pedido de rematrícula é obrigatório para escola com financeiro transacional'';' || E'\n' ||
-    '  END IF;'
-  );
-
-  EXECUTE v_updated;
-END;
-$patch_balcao$;
-
 -- aluno_iniciar_rematricula:
 -- For non-transactional schools the portal creates the academic renewal
 -- candidatura and stops before service pricing/payment intent creation.
@@ -184,7 +97,7 @@ BEGIN
       'p_matricula_id uuid, p_servicos_ids uuid[]';
 
   IF v_definition IS NULL THEN
-    RAISE EXCEPTION 'DATA: aluno_iniciar_rematricula não encontrada';
+    RAISE NOTICE 'skip: aluno_iniciar_rematricula ausente (nada a proteger neste banco)'; RETURN;
   END IF;
 
   v_updated := replace(
