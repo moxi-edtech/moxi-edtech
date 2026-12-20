@@ -15,7 +15,22 @@
 \else
 \set joint_seed_only false
 \endif
+\if :{?profile_warp_rpc}
+\else
+\set profile_warp_rpc false
+\endif
 BEGIN;
+\if :profile_warp_rpc
+DO $profile_guard$ BEGIN
+  IF current_setting('server_version_num')::int NOT BETWEEN 170000 AND 179999
+     OR current_database() NOT IN ('setup_resolution_fixture','setup_resolution_warp_profile_fixture') THEN
+    RAISE EXCEPTION 'Warp RPC profile requires a dedicated disposable PG17 fixture';
+  END IF;
+END $profile_guard$;
+SET LOCAL track_functions='all';
+\ir pedagogical_joint_coordinated_rpc_profile.sql
+\endif
+SELECT set_config('test.profile_warp_rpc', :'profile_warp_rpc', true);
 SELECT set_config('test.joint_seed_only', :'joint_seed_only', true);
 DO $seed_guard$
 BEGIN
@@ -357,6 +372,9 @@ BEGIN
   IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview THEN
     RAISE EXCEPTION 'role/session negative cases changed plan';
   END IF;
+ END IF;
+ IF current_setting('test.profile_warp_rpc')='true' THEN
+   PERFORM pg_temp.warp_rpc_profile(s,b,m,p,preview);
  END IF;
  repaired:=public.pedagogical_joint_coordinated_v1(s,b,m,p,preview->>'confirmation');
  IF (repaired->>'joint_slots')::int<>3 THEN RAISE EXCEPTION 'repair did not publish three periods %',repaired; END IF;

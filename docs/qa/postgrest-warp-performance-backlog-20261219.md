@@ -98,3 +98,61 @@ O novo teste cria um clone PG17 descartável com a fixture aprovada, abre sessõ
 - O boletim horário domina a duração observada (24/0, 119,7 s total, p95 19,952 s). Já ignora estado limpo e serve RAA e fecho académico. Não alterar a cadência: medir primeiro o caminho com alterações pendentes numa fixture e preservar o limite de desactualização. O leitor financeiro novo não usa a vista antiga, mas a vista tem consultas autenticadas no histórico de `pg_stat_statements`; faltam deltas recentes para dizer que já não é usada. Duração de cron não prova carga de CPU nem causa dos timeouts.
 
 A auditoria foi somente de leitura (`pg_catalog.pg_publication_tables`, `cron.job`, `cron.job_run_details`, `pg_stat_user_tables` e `pg_stat_statements`). Nenhum cron, publicação nem dado de produção alterado.
+
+### Correcção isolada: não montar o ecrã inteiro para ler a revisão
+
+**Decisão:** retirar o planeador de movimentos anterior do plano de rollout. A
+mediana e o p95 do microbenchmark pioraram 39–42%. O novo candidato não altera
+esse planeador. No perfil da operação inteira, o editor foi chamado 4 vezes na
+prévia e 7 na aplicação, por operação. Em tempo inclusivo acumulado, o editor
+representou cerca de 89% da prévia no Pedagógico e 60% na Direcção-Geral. O
+planeador isolado representou cerca de 7% e 28%, respectivamente. Tempos
+inclusivos podem conter outros leitores e não se somam entre si.
+
+**Fronteira:** `pedagogical_joint_editor_projection_v1.sql` extrai um corpo
+canónico para uma função privada invoker. O editor público continua a devolver
+os mesmos dados; só o coordenador e o aplicador deixam de calcular candidatos
+visuais e histórico de versões quando precisam apenas do snapshot canónico. A
+autorização, ano/turno, integridade, limites, confirmação e locks mantêm-se.
+Não modifica a atribuição inicial, cujo corpo instalado difere do da fixture.
+Os três predecessores e donos foram conferidos em leitura no catálogo; o
+candidato recusa definições diferentes, reaplicação e alterações de metadados
+das funções existentes. A função privada não é executável pelos papéis da API.
+Sem alteração de interface, serviço, cron, quota ou dados de produção.
+
+**Perfil local PG17.12**, mesma base sintética, cache quente, 5 aquecimentos
+descartados e 30 amostras por configuração/papel/fase, execução em blocos
+separados (ordem dos papéis invertida), publicação com verificação dos
+constraints diferidos e rollback por amostra. p50/p95 em ms:
+
+| Perfil/operação | Anterior | Candidato |
+| --- | ---: | ---: |
+| Pedagógico — prévia | 135,4 / 204,3 | 41,9 / 60,2 |
+| Pedagógico — publicação | 297,2 / 387,3 | 110,1 / 157,1 |
+| Direcção-Geral — prévia | 28,8 / 44,7 | 22,6 / 36,2 |
+| Direcção-Geral — publicação | 117,1 / 169,5 | 86,6 / 128,3 |
+
+O ensaio regista amostras, mínimo/máximo, quantis e tempo inclusivo/exclusivo por
+função em `WARP_RPC_PROFILE` (activar com `-v profile_warp_rpc=true -v
+joint_authority_installed=true` no teste de plano, após preparar o PG17
+incremental). Compara a via SQL autenticada, não o HTTP PostgREST nem o tempo
+de commit. Dados pequenos, sem cache fria ou concorrência no benchmark; não
+extrapolar percentagens para escolas reais nem tratar a medição como causa
+demonstrada dos timeouts em produção.
+
+**Verificação e reprodução:** sobre a fixture incremental, aplicar só o
+candidato num clone descartável e correr
+`pedagogical_joint_coordinated_plan_assert.sql` nos dois papéis. O ensaio de
+paridade `pedagogical_joint_editor_projection_parity.py` exige dois clones da
+mesma fixture com `joint_seed_only=true`:
+`setup_resolution_warp_concurrency_fixture` (anterior) e
+`setup_resolution_warp_profile_fixture` (candidato), e verifica igualdade
+integral do editor e da prévia, 500/501 salas, nos dois papéis. Correr também
+`pedagogical_joint_coordinated_concurrent.py` com a fixture do candidato na
+base de corrida descartável. Sem replay histórico.
+
+**Release:** candidato, não migração aplicada. Sem merge, deploy ou cargas em
+produção. Antes de instalar: repetir numa fixture de volume representativo e
+com HTTP autenticado, verificar locks em carga controlada, e resolver de forma
+explícita os dois gates full-schema sem fingir que a validação incremental os
+substitui. Manter a #797 em rascunho.
