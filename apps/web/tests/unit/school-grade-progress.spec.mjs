@@ -98,3 +98,30 @@ test("per-teacher aggregate is exact server-side over the canonical reader",()=>
  const situation=src("components/professores/TeacherOperationalSituation.tsx");
  assert.doesNotMatch(situation,/Por reconciliar/);
 });
+
+test("v2 reader keeps the contract without per-row function calls (timeout regression)",()=>{
+ const v2=readFileSync(new URL("../../../../supabase/ops/candidates/school_grade_progress_read_v2.sql",import.meta.url),"utf8");
+ // Predecessor is the installed production body, not the v1 candidate.
+ assert.match(v2,/c2a7f623f089fc6c1e95a4064a63073b/);
+ assert.match(v2,/SCHOOL_GRADE_PROGRESS_V2_BASELINE_CHANGED/);
+ // Same authorisation and contract guard as installed v1.
+ assert.match(v2,/klasse_auth_session_live/);
+ assert.match(v2,/faec644fca446ffb7cd52edc49165304/);
+ assert.match(v2,/pf\.nome AS professor_nome/);
+ assert.match(v2,/raa_general_period_components_v1\(avaliacao_modelo_snapshot,term\)/);
+ // Shortcuts proven equivalent from the installed function bodies:
+ // polo visibility computed once, curricular function only for enrolments
+ // with options, model resolved once per distinct key.
+ assert.match(v2,/v_all_visible := NOT cc_security\.is_enforced\(p_school\) OR cc_security\.is_school_admin\(p_school\)/);
+ assert.match(v2,/WHERE NOT v_all_visible/);
+ assert.match(v2,/opcao_matriculas AS MATERIALIZED/);
+ assert.match(v2,/model_keys AS MATERIALIZED/);
+ assert.match(v2,/GROUP BY curso_id,classe_id,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,avaliacao_modelo_snapshot/);
+ // Recorded components counted set-based, NPT/PT alias preserved.
+ assert.match(v2,/recorded AS MATERIALIZED/);
+ assert.match(v2,/WHEN upper\(trim\(av\.tipo\)\) IN \('NPT','PT'\) THEN 'NPT'/);
+ assert.doesNotMatch(v2,/EXISTS\(SELECT 1 FROM public\.notas/);
+ assert.doesNotMatch(v2,/INSERT INTO|UPDATE public\.|DELETE FROM/);
+ const api=src("app/api/secretaria/notas/acompanhamento/route.ts");
+ assert.match(api,/console\.error\("school_grade_progress_v1 failed",\{code:error\.code\?\?null,offset\}\)/);
+});
