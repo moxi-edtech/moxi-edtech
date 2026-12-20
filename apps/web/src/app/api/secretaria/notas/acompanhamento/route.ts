@@ -31,7 +31,7 @@ export async function GET(req:Request){
   if(!period)return respond({ok:false,error:"Seleccione um trimestre válido."},409);
   const {data,error}=await db.rpc("school_grade_progress_v1",{p_school:school,p_year:year.id,p_period:period.id,p_q:args.q,p_state:args.state,p_offset:(args.page-1)*50}).abortSignal(req.signal);
   if(error||!data?.ok||data.trimestre!==period.numero||data.ano!==year.ano||!Array.isArray(data.items)||data.items.length>50||!Number.isSafeInteger(data.total))return respond({ok:false,error:"Não foi possível confirmar o acompanhamento das notas."},error?.code==="42501"?403:503);
-  return respond({...data,escolaId:school,anoLetivoId:year.id,periodoId:period.id,periodos:periods.map(p=>({id:p.id,numero:p.numero})),page:args.page});
+  return respond({...data,escolaId:school,anoLetivoId:year.id,periodoId:period.id,prazo_efectivo_em:period.prazo_efectivo_em??null,periodos:periods.map(p=>({id:p.id,numero:p.numero,prazo_efectivo_em:p.prazo_efectivo_em??null})),page:args.page});
  }catch(cause){
   if(cause instanceof AcademicYearContextError)return respond({ok:false,error:cause.message},cause.status);
   if(cause instanceof CanonicalPeriodReadError)return respond({ok:false,error:"Calendário lectivo por reconciliar."},409);

@@ -3,19 +3,37 @@ import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {ClipboardCheck,ChevronRight,RefreshCw,Search} from "lucide-react";
 import {ModalShell} from "@/components/ui/ModalShell";
+import {gradeLaunchDeadlineLabel,gradeLaunchSummaryLabel} from "@/lib/academico/grade-launch-deadline";
 
-const labels={concluida:"Pauta concluída",por_concluir:"Notas lançadas · por concluir",notas_pendentes:"Notas por lançar",sem_alunos:"Sem alunos elegíveis",indisponivel:"Por reconciliar"} as const;
+const labels={concluida:"Pauta concluída",por_concluir:"Notas lançadas · por concluir",notas_pendentes:"Notas por lançar",sem_alunos:"Sem alunos elegíveis",indisponivel:"Indisponível"} as const;
 type Status=keyof typeof labels;
 type Row={id:string;turma_id:string;turma_nome:string|null;turno:string|null;disciplina_id:string;disciplina_nome:string|null;professor_nome:string|null;estado:Status;motivo:string|null;alunos:number|null;expected:number|null;missing:number|null;concluido_em:string|null;componentes:{tipo:string;total:number;registadas:number;pendentes:number}[]|null};
-type Result={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;periodos:{id:string;numero:number}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;items:Row[];page:number};
+type Result={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;items:Row[];page:number};
 const control="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20 outline-none";
 
 export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaId:string;portalBase?:"admin"|"operacoes"}){
  const [open,setOpen]=useState(false);const trigger=useRef<HTMLButtonElement>(null);
+ const [headline,setHeadline]=useState<string|null>(null);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const timer=window.setTimeout(()=>controller.abort(),15000);
+  void(async()=>{
+   try{
+    const params=new URLSearchParams({school:escolaId,state:"todos",page:"1"});
+    const response=await fetch("/api/secretaria/notas/acompanhamento?"+params,{cache:"no-store",signal:controller.signal});
+    const data=await response.json().catch(()=>null);
+    if(controller.signal.aborted||!response.ok||!data?.ok||data.escolaId!==escolaId||!data.summary)return;
+    const parts=[data.trimestre+".º trimestre",gradeLaunchDeadlineLabel(data.prazo_efectivo_em),gradeLaunchSummaryLabel(data.summary)].filter(Boolean);
+    setHeadline(parts.join(" · "));
+   }catch{/* o painel volta a consultar ao abrir */}
+   finally{window.clearTimeout(timer);}
+  })();
+  return()=>{controller.abort();window.clearTimeout(timer);};
+ },[escolaId]);
  return <>
   <button ref={trigger} type="button" onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left hover:border-klasse-gold/50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-klasse-green"><ClipboardCheck size={20} aria-hidden="true"/></span>
-   <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Conclusão das notas</span><span className="block text-xs text-muted-foreground">Lançamentos e pautas por concluir</span></span>
+   <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Conclusão das notas</span><span className="block text-xs text-muted-foreground">{headline??"Lançamentos e pautas por concluir"}</span></span>
    <ChevronRight size={16} className="text-muted-foreground" aria-hidden="true"/>
   </button>
   <ModalShell open={open} onClose={()=>setOpen(false)} onRestoreFocus={()=>trigger.current?.focus()} title="Conclusão das notas" description="Acompanhamento por turma, disciplina, professor e trimestre" size="wide">
@@ -71,7 +89,7 @@ export function GradeProgressPanel({escolaId,portalBase="admin"}:{escolaId:strin
    {(["concluida","por_concluir","notas_pendentes","indisponivel"] as Status[]).map(key=><button key={key} type="button" aria-pressed={state===key} disabled={!result} onClick={()=>changeState(state===key?"todos":key)} className="rounded-xl border border-border bg-card p-3 text-left aria-pressed:border-klasse-gold disabled:opacity-60"><span className="block text-lg font-semibold tabular-nums">{result?.summary[key]??"—"}</span><span className="text-xs text-muted-foreground">{labels[key]}</span></button>)}
   </div>
   <label className="flex flex-wrap items-center gap-2 text-sm">Estado<select className={control} value={state} onChange={e=>changeState(e.target.value as Status|"todos")}><option value="todos">Todos</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-  <p className="text-xs text-muted-foreground">Lançamentos calculados sobre a elegibilidade curricular actual. Pauta concluída é um registo formal existente; não equivale a fecho oficial do trimestre.</p>
+  {result&&<p role="status" className="text-sm">{[result.trimestre+".º trimestre",gradeLaunchDeadlineLabel(result.prazo_efectivo_em),gradeLaunchSummaryLabel(result.summary)].filter(Boolean).join(" · ")}</p>}
   {loading?<p role="status" className="py-6 text-sm text-muted-foreground">A consultar as notas…</p>:error?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{error}<button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-semibold text-klasse-green">Tentar novamente</button></div>:result&&<>
    {result.items.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhuma pauta nesta selecção.</p>:<div className="space-y-2">{result.items.map(row=><article key={row.id} className="rounded-xl border border-border p-3">
     <div className="flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><p className="font-semibold text-sm">{row.turma_nome??"Turma"} · {row.disciplina_nome??"Disciplina"}</p><p className="text-xs text-muted-foreground">{row.professor_nome??"Sem professor atribuído"}</p></div><span className="text-sm font-medium">{labels[row.estado]}</span>{row.missing!=null&&<span className="text-sm tabular-nums">{row.missing} por lançar</span>}
