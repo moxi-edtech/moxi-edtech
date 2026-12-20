@@ -592,7 +592,8 @@ async function validateDashboardNavigation() {
       for (const label of ["Chamada","Notas","Horário da turma","Materiais","Plano de aula"]) await tab(label);
     }, "Turma: alternância entre abas visitadas");
     await tab("Notas");
-    const grade = dialog.locator('input[inputmode="decimal"]:visible:enabled').first();
+    await dialog.getByRole("button",{name:/^Editar (MAC|NPP|NPT) de /}).first().click();
+    const grade = dialog.getByRole("textbox",{name:"Nota em edição",exact:true});
     await grade.fill("16");
     await tab("Chamada");
     await tab("Notas");
