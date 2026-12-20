@@ -1,6 +1,65 @@
 -- Run only after super_admin_school_observability_p0_fixture.sql and the P0 observability migration.
 \set ON_ERROR_STOP on
 BEGIN;
+DROP TRIGGER IF EXISTS trg_ingest_admin_activity_events_from_audit ON public.audit_logs;
+CREATE TRIGGER trg_ingest_admin_activity_events_from_audit
+AFTER INSERT ON public.audit_logs
+FOR EACH ROW
+EXECUTE FUNCTION public.ingest_admin_activity_event_from_audit();
+
+DO $$
+DECLARE
+  v_id bigint;
+  v_payload jsonb;
+BEGIN
+  IF has_function_privilege('anon', 'klasse_super_admin_private.bounded_activity_payload(jsonb,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'klasse_super_admin_private.bounded_activity_payload(jsonb,integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'klasse_super_admin_private.school_observability_staff_roles()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'klasse_super_admin_private.school_observability_staff_roles()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'observability private helper ACL too broad';
+  END IF;
+
+  INSERT INTO public.audit_logs(
+    escola_id, actor_id, action, portal, details, created_at
+  ) VALUES (
+    '10000000-0000-4000-8000-000000000005',
+    '00000000-0000-4000-8000-0000000000a1',
+    'NOTA_LANCADA_BATCH',
+    'professor',
+    jsonb_build_object(
+      'turma_id', 'turma-payload',
+      'aluno_id', 'aluno-payload',
+      'inserted_count', 4,
+      'updated_count', 3,
+      'observacao', repeat('x', 5000),
+      'nested', jsonb_build_object('conteudo', repeat('y', 3000))
+    ),
+    now() - interval '1 minute'
+  ) RETURNING id INTO v_id;
+
+  SELECT payload INTO v_payload
+  FROM public.admin_activity_events
+  WHERE escola_id = '10000000-0000-4000-8000-000000000005'
+    AND source_audit_log_id = v_id;
+
+  IF v_payload IS NULL OR jsonb_typeof(v_payload) <> 'object' THEN
+    RAISE EXCEPTION 'audit trigger did not persist valid jsonb payload';
+  END IF;
+  IF octet_length(v_payload::text) > 2000 THEN
+    RAISE EXCEPTION 'ingested payload exceeds 2000 bytes: %', octet_length(v_payload::text);
+  END IF;
+  IF (v_payload->>'inserted_count')::int <> 4
+     OR (v_payload->>'updated_count')::int <> 3
+     OR v_payload->>'turma_id' <> 'turma-payload'
+     OR v_payload->>'aluno_id' <> 'aluno-payload'
+     OR v_payload#>>'{_truncated}' <> 'true'
+     OR (v_payload->>'_original_bytes')::int <= 2000
+     OR length(v_payload->>'observacao') <> 200
+     OR (v_payload->>'_omitted_fields')::int < 1 THEN
+    RAISE EXCEPTION 'bounded payload lost essential fields or truncation metadata: %', v_payload;
+  END IF;
+END $$;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a0', true);
 SELECT set_config('request.jwt.claim.session_id', '00000000-0000-4000-8000-0000000000b0', true);
@@ -9,6 +68,8 @@ DO $$
 DECLARE
   s uuid := '10000000-0000-4000-8000-000000000001';
   s2 uuid := '10000000-0000-4000-8000-000000000002';
+  s3 uuid := '10000000-0000-4000-8000-000000000003';
+  s4 uuid := '10000000-0000-4000-8000-000000000004';
   d0 date := (now() AT TIME ZONE 'Africa/Luanda')::date;
   p jsonb;
   tot int := 0;
@@ -110,7 +171,7 @@ BEGIN
   SELECT value INTO m FROM jsonb_array_elements(p->'items') WHERE value->>'module' = 'notas';
   IF (m->>'events')::int <> 1 OR (m->>'operations')::int <> 1
      OR (m->>'records_created')::int <> 1 OR (m->>'records_updated')::int <> 2
-     OR (m->>'unique_entities')::int <> 1 OR (m->>'actors')::int <> 1 THEN
+     OR (m->>'unique_entities')::int <> 2 OR (m->>'actors')::int <> 1 THEN
     RAISE EXCEPTION 'notas module %', m;
   END IF;
   SELECT value INTO m FROM jsonb_array_elements(p->'items') WHERE value->>'module' = 'frequencias';
@@ -150,6 +211,20 @@ BEGIN
   IF (p->>'unmapped_events')::int <> 0 THEN RAISE EXCEPTION 'unmapped %', p->'unmapped_events'; END IF;
   IF p#>>'{semantics,records_updated}' IS NULL THEN RAISE EXCEPTION 'modules semantics missing'; END IF;
 
+  p := public.klasse_admin_school_observability_v1(s4, 'modules', 1, 50, NULL, NULL, d0, d0 + 1);
+  SELECT value INTO m FROM jsonb_array_elements(p->'items') WHERE value->>'module' = 'notas';
+  IF (m->>'events')::int <> 1 OR (m->>'operations')::int <> 1
+     OR (m->>'records_created')::int <> 1 OR (m->>'records_updated')::int <> 2
+     OR (m->>'unique_entities')::int <> 3 OR (m->>'actors')::int <> 2 THEN
+    RAISE EXCEPTION 'notas union module %', m;
+  END IF;
+  SELECT value INTO m FROM jsonb_array_elements(p->'items') WHERE value->>'module' = 'frequencias';
+  IF (m->>'events')::int <> 1 OR (m->>'operations')::int <> 1
+     OR (m->>'records_created')::int <> 2 OR (m->>'records_updated')::int <> 1
+     OR (m->>'unique_entities')::int <> 2 OR (m->>'actors')::int <> 2 THEN
+    RAISE EXCEPTION 'frequencias union module %', m;
+  END IF;
+
   p := public.klasse_admin_school_observability_v1(s, 'adoption', 1, 50, NULL, NULL, d0, d0 + 1);
   IF (p#>>'{summary,eligible_members}')::int <> 4 THEN RAISE EXCEPTION 'eligible %', p->'summary'; END IF;
   IF (p#>>'{summary,active}')::int <> 2 OR (p#>>'{summary,inactive}')::int <> 1 OR (p#>>'{summary,never_observed}')::int <> 1 THEN RAISE EXCEPTION 'adoption summary %', p->'summary'; END IF;
@@ -162,11 +237,46 @@ BEGIN
   END IF;
   IF NOT (p#>'{eligibility,excluded_roles}' ? 'formando')
      OR NOT (p#>'{eligibility,excluded_roles}' ? 'encarregado')
-     OR JSONB_array_length(p#>'{eligibility,allowed_roles}') <> 16 THEN
+     OR p#>>'{eligibility,tenant_reconciled}' <> 'true'
+     OR JSONB_array_length(p#>'{eligibility,allowed_roles}') <> 16
+     OR JSONB_array_length(p#>'{eligibility,allowed_roles_by_tenant,k12}') <> 12
+     OR JSONB_array_length(p#>'{eligibility,allowed_roles_by_tenant,formacao}') <> 4 THEN
     RAISE EXCEPTION 'adoption eligibility metadata wrong %', p->'eligibility';
+  END IF;
+  IF p#>>'{coverage,status}' <> 'partial'
+     OR (p#>>'{coverage,history_lookback_days}')::int <> 30
+     OR p#>>'{coverage,history_since}' IS NULL
+     OR p#>>'{coverage,history_until}' IS NULL THEN
+    RAISE EXCEPTION 'adoption coverage window wrong %', p->'coverage';
   END IF;
   IF p#>>'{semantics,operations}' NOT LIKE '%eventos curados%' THEN
     RAISE EXCEPTION 'adoption operation semantics missing';
+  END IF;
+
+  p := public.klasse_admin_school_observability_v1(s, 'adoption', 1, 50, NULL, NULL, d0 - 10, d0 - 9);
+  IF (p#>>'{summary,eligible_members}')::int <> 4
+     OR (p#>>'{summary,active}')::int <> 0
+     OR (p#>>'{summary,inactive}')::int <> 1
+     OR (p#>>'{summary,never_observed}')::int <> 3 THEN
+    RAISE EXCEPTION 'adoption retrospective summary %', p->'summary';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' = 'Ana Professora' AND e->>'status' = 'inactive')
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' = 'Bruno Secretario' AND e->>'status' = 'never_observed')
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' = 'Carla Financeiro' AND e->>'status' = 'never_observed')
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' = 'Duarte Admin' AND e->>'status' = 'never_observed') THEN
+    RAISE EXCEPTION 'adoption retrospective statuses wrong %', p->'items';
+  END IF;
+
+  p := public.klasse_admin_school_observability_v1(s3, 'adoption', 1, 50, NULL, NULL, d0, d0 + 1);
+  IF (p#>>'{summary,eligible_members}')::int <> 1
+     OR (p#>>'{summary,active}')::int <> 0
+     OR (p#>>'{summary,inactive}')::int <> 0
+     OR (p#>>'{summary,never_observed}')::int <> 1 THEN
+    RAISE EXCEPTION 'adoption formacao summary %', p->'summary';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' = 'Helena Formação')
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') e WHERE e->>'nome' IN ('Ivo Tenant Errado', 'Joana Papel Errado')) THEN
+    RAISE EXCEPTION 'adoption tenant reconciliation wrong %', p->'items';
   END IF;
 
   c_at := NULL;

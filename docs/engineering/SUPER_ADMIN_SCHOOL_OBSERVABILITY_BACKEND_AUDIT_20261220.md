@@ -450,3 +450,22 @@ Alterações:
 - `OBS-09`: paginação keyset sob escrita concorrente continua sujeita a timestamps mutáveis; período móvel não é snapshot entre chamadas — clientes devem usar intervalo explícito.
 - `OBS-10`: alterações/remoções de atribuições não têm fonte persistida; apenas criações em `turma_disciplinas_professores`.
 - Falta CI PG17, integração frontend e refresh de MVs.
+
+## 14. Remediação da segunda auditoria externa
+
+**Implementada no branch, validada localmente (PG14) e reaplicada em homologação; não aplicada em produção.**
+
+Artefacto: `supabase/migrations/20280325000004_super_admin_school_observability_p0_semantics.sql` (actualizado).
+
+Alterações:
+- Truncagem segura de payload: `ingest_admin_activity_event_from_audit()` deixa de usar `left(v_payload::text, 2000)::jsonb` e passa a chamar a função privada `klasse_super_admin_private.bounded_activity_payload(jsonb, integer)`, que devolve sempre `jsonb` válido e limitado a 2000 bytes, preservando IDs/contadores essenciais e metadados `_truncated`, `_original_bytes`, `_omitted_fields` e `_truncated_fields`. ACL revogada a `PUBLIC`, `anon` e `authenticated`.
+- `modules.notas`: `unique_entities` conta a união de turmas no feed, em `audit_logs` e em `notas` (em vez de `greatest()`); `actors` conta a união de actores no feed e em `audit_logs`.
+- `modules.frequencias`: `unique_entities` e `actors` contam a união de turmas/actores no feed e em `audit_logs`.
+- `adoption.history`: deixa de varrer todo o histórico; usa janela de 30 dias antes de `v_since` e termina em `v_until` (actividade posterior ao período não é considerada). Cobertura declara `history_since`, `history_until` e `history_lookback_days`.
+- `adoption.eligibility`: catálogo canónico de papéis staff alinhado com `PAPEIS_ESCOLA_VALIDOS` (subconjunto staff) + alias `admin_secretario`, filtrado por `tenant_type` de `escolas` e `escola_users`; metadados `tenant_reconciled`, `role_catalog_source`, `allowed_roles` e `allowed_roles_by_tenant`. A função candidata `klasse_institutional_membership_authority` não está aplicada nas migrações e governa o próprio chamador, pelo que não foi usada como catálogo de papéis.
+
+**Evidência local (PG14 descartável):** fixture + base + relatórios P0 + remediação + `p0_assert` passaram. O teste cobre payload com mais de 2000 bytes inserido via trigger (`jsonb` válido, limitado, contadores/IDs preservados), uniões distintas de notas/frequências entre fontes, janela histórica de 30 dias, actividade futura excluída em relatório retrospectivo, reconciliação de papéis por `tenant_type`, e ACL das helpers privadas. `node scripts/ci/check-supabase-migration-ledger.mjs`: PASS (1134 migrações, zero duplicadas).
+
+**Aplicação em homologação:** migração semântica reaplicada por psql (`COMMIT`); helpers privadas criadas com ACL restrita, ingestão contém a chamada segura e contrato mantém `authenticated` executa/`anon` não. Produção intacta.
+
+**Bloqueios remanescentes:** mantêm-se `OBS-03`, `OBS-06`, `OBS-07`, `OBS-09`, `OBS-10`, CI PG17, integração frontend e refresh de MVs.

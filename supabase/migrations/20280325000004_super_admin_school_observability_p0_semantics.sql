@@ -2,6 +2,113 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
+CREATE OR REPLACE FUNCTION klasse_super_admin_private.school_observability_staff_roles()
+RETURNS TABLE(tenant_type text, papel text)
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  VALUES
+    ('k12'::text, 'admin'::text),
+    ('k12'::text, 'staff_admin'::text),
+    ('k12'::text, 'admin_escola'::text),
+    ('k12'::text, 'secretaria'::text),
+    ('k12'::text, 'admin_secretaria'::text),
+    ('k12'::text, 'admin_secretario'::text),
+    ('k12'::text, 'financeiro'::text),
+    ('k12'::text, 'secretaria_financeiro'::text),
+    ('k12'::text, 'admin_financeiro'::text),
+    ('k12'::text, 'diretor'::text),
+    ('k12'::text, 'diretor_pedagogico'::text),
+    ('k12'::text, 'professor'::text),
+    ('formacao'::text, 'formacao_admin'::text),
+    ('formacao'::text, 'formacao_secretaria'::text),
+    ('formacao'::text, 'formacao_financeiro'::text),
+    ('formacao'::text, 'formador'::text)
+$$;
+
+CREATE OR REPLACE FUNCTION klasse_super_admin_private.bounded_activity_payload(
+  p_payload jsonb,
+  p_max_bytes integer DEFAULT 2000
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = ''
+AS $$
+DECLARE
+  v_limit integer := greatest(512, coalesce(p_max_bytes, 2000));
+  v_budget integer;
+  v_payload jsonb := CASE
+    WHEN p_payload IS NULL OR jsonb_typeof(p_payload) = 'null' THEN '{}'::jsonb
+    ELSE p_payload
+  END;
+  v_bytes integer;
+  v_out jsonb := '{}'::jsonb;
+  v_candidate jsonb;
+  v_row record;
+  v_value jsonb;
+  v_text text;
+  v_omitted integer := 0;
+  v_truncated integer := 0;
+BEGIN
+  v_budget := v_limit - 256;
+  IF jsonb_typeof(v_payload) <> 'object' THEN
+    v_payload := jsonb_build_object('value', v_payload);
+  END IF;
+  v_bytes := octet_length(v_payload::text);
+  IF v_bytes <= v_limit THEN
+    RETURN v_payload;
+  END IF;
+
+  FOR v_row IN
+    SELECT kv.key, kv.value
+    FROM jsonb_each(v_payload) kv
+    ORDER BY CASE WHEN kv.key IN (
+      'aluno_id','turma_id','periodo_id','matricula_id','avaliacao_id','disciplina_id',
+      'professor_id','tipo_documento','mes_referencia',
+      'inserted_count','updated_count','success_count','failed_count','total_count','critical'
+    ) THEN 0 ELSE 1 END, length(kv.key), kv.key
+  LOOP
+    IF octet_length(v_row.key) > 80 THEN
+      v_omitted := v_omitted + 1;
+      CONTINUE;
+    END IF;
+    v_value := v_row.value;
+    IF jsonb_typeof(v_value) = 'string' THEN
+      v_text := v_value #>> '{}';
+      IF length(v_text) > 200 THEN
+        v_text := left(v_text, 200);
+        v_truncated := v_truncated + 1;
+      END IF;
+      v_value := to_jsonb(v_text);
+    ELSIF jsonb_typeof(v_value) IN ('number', 'boolean') THEN
+      IF length(v_value::text) > 64 THEN
+        v_text := left(v_value::text, 64);
+        v_value := to_jsonb(v_text);
+        v_truncated := v_truncated + 1;
+      END IF;
+    ELSE
+      v_omitted := v_omitted + 1;
+      CONTINUE;
+    END IF;
+    v_candidate := v_out || jsonb_build_object(v_row.key, v_value);
+    IF octet_length(v_candidate::text) <= v_budget THEN
+      v_out := v_candidate;
+    ELSE
+      v_omitted := v_omitted + 1;
+    END IF;
+  END LOOP;
+
+  RETURN v_out || jsonb_build_object(
+    '_truncated', true,
+    '_original_bytes', v_bytes,
+    '_omitted_fields', v_omitted,
+    '_truncated_fields', v_truncated
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION klasse_super_admin_private.school_observability_v1(
   p_escola_id uuid,
   p_section text,
@@ -26,6 +133,7 @@ DECLARE
   v_today date := (statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
   v_since timestamptz;
   v_until timestamptz;
+  v_history_since timestamptz;
   v_mode text;
   v_period jsonb;
   v_limit integer := greatest(1, least(coalesce(p_limit, 50), 50));
@@ -80,6 +188,7 @@ BEGIN
     v_until := v_now;
     v_mode := 'rolling';
   END IF;
+  v_history_since := v_since - interval '30 days';
   v_period := jsonb_build_object(
     'mode', v_mode,
     'from', v_since,
@@ -475,6 +584,7 @@ BEGIN
   IF v_section = 'modules' THEN
     WITH curated AS (
       SELECT upper(e.event_type) AS event_type, e.event_family, e.actor_id, e.occurred_at,
+             nullif(btrim(e.payload->>'turma_id'), '') AS turma_id,
              CASE
                WHEN upper(e.event_type) IN ('FREQUENCIA_UPSERT_BATCH','FREQUENCIA_LANCADA_BATCH','FREQUENCIA_FECHADA') THEN 'frequencias'
                WHEN upper(e.event_type) IN ('NOTA_LANCADA_BATCH','PAUTA_FECHADA','AVALIACAO_CRIADA','AVALIACAO_EDITADA') THEN 'notas'
@@ -509,8 +619,6 @@ BEGIN
              CASE WHEN count(*) FILTER (WHERE details ? 'updated_count') > 0 THEN
                sum(CASE WHEN coalesce(details->>'updated_count','') ~ '^[0-9]+$' THEN (details->>'updated_count')::int ELSE 0 END)::int
              END AS records_updated,
-             count(DISTINCT nullif(btrim(details->>'turma_id'), ''))::int AS unique_entities,
-             count(DISTINCT actor_id) FILTER (WHERE actor_id IS NOT NULL)::int AS actors,
              max(created_at) AS last_at
       FROM canon
       WHERE action IN ('NOTA_LANCADA_BATCH','PAUTA_FECHADA')
@@ -522,8 +630,6 @@ BEGIN
              CASE WHEN count(*) FILTER (WHERE details ? 'updated_count') > 0 THEN
                sum(CASE WHEN coalesce(details->>'updated_count','') ~ '^[0-9]+$' THEN (details->>'updated_count')::int ELSE 0 END)::int
              END AS records_updated,
-             count(DISTINCT nullif(btrim(details->>'turma_id'), ''))::int AS unique_entities,
-             count(DISTINCT actor_id) FILTER (WHERE actor_id IS NOT NULL)::int AS actors,
              max(created_at) AS last_at
       FROM canon
       WHERE action IN ('FREQUENCIA_UPSERT_BATCH','FREQUENCIA_LANCADA_BATCH','FREQUENCIA_FECHADA')
@@ -565,14 +671,51 @@ BEGIN
       WHERE t.escola_id = p_escola_id
         AND t.created_at >= v_since AND t.created_at < v_until
     ), notas_fact AS (
-      SELECT count(DISTINCT td.turma_id)::int AS entities,
-             max(n.updated_at) AS last_at
+      SELECT td.turma_id::text AS entity_id, n.updated_at AS last_at
       FROM public.notas n
       JOIN public.avaliacoes a ON a.id = n.avaliacao_id
       JOIN public.turma_disciplinas_professores td ON td.id = a.turma_disciplina_id AND td.escola_id = p_escola_id
       WHERE n.escola_id = p_escola_id
         AND ((n.created_at >= v_since AND n.created_at < v_until)
              OR (n.updated_at >= v_since AND n.updated_at < v_until))
+    ), notas_entities AS (
+      SELECT count(DISTINCT entity_id)::int AS n
+      FROM (
+        SELECT nullif(btrim(details->>'turma_id'), '') AS entity_id
+        FROM canon
+        WHERE action IN ('NOTA_LANCADA_BATCH','PAUTA_FECHADA')
+        UNION
+        SELECT turma_id FROM curated WHERE module = 'notas'
+        UNION
+        SELECT entity_id FROM notas_fact
+      ) x
+      WHERE entity_id IS NOT NULL
+    ), notas_actors AS (
+      SELECT count(*)::int AS n
+      FROM (
+        SELECT actor_id FROM canon
+        WHERE action IN ('NOTA_LANCADA_BATCH','PAUTA_FECHADA') AND actor_id IS NOT NULL
+        UNION
+        SELECT actor_id FROM curated WHERE module = 'notas' AND actor_id IS NOT NULL
+      ) x
+    ), freq_entities AS (
+      SELECT count(DISTINCT entity_id)::int AS n
+      FROM (
+        SELECT nullif(btrim(details->>'turma_id'), '') AS entity_id
+        FROM canon
+        WHERE action IN ('FREQUENCIA_UPSERT_BATCH','FREQUENCIA_LANCADA_BATCH','FREQUENCIA_FECHADA')
+        UNION
+        SELECT turma_id FROM curated WHERE module = 'frequencias'
+      ) x
+      WHERE entity_id IS NOT NULL
+    ), freq_actors AS (
+      SELECT count(*)::int AS n
+      FROM (
+        SELECT actor_id FROM canon
+        WHERE action IN ('FREQUENCIA_UPSERT_BATCH','FREQUENCIA_LANCADA_BATCH','FREQUENCIA_FECHADA') AND actor_id IS NOT NULL
+        UNION
+        SELECT actor_id FROM curated WHERE module = 'frequencias' AND actor_id IS NOT NULL
+      ) x
     ), rows AS (
       SELECT 1 AS ord, 'notas'::text AS module, 'Notas'::text AS label,
              'admin_activity_events+audit_logs+notas'::text AS source,
@@ -580,10 +723,10 @@ BEGIN
              (SELECT operations FROM notas_ops) AS operations,
              (SELECT records_created FROM notas_ops) AS records_created,
              (SELECT records_updated FROM notas_ops) AS records_updated,
-             greatest(coalesce((SELECT unique_entities FROM notas_ops), 0), coalesce((SELECT entities FROM notas_fact), 0)) AS unique_entities,
-             greatest(coalesce((SELECT actors FROM notas_ops), 0), coalesce((SELECT actors FROM ev_agg WHERE module = 'notas'), 0)) AS actors,
-             greatest((SELECT last_at FROM ev_agg WHERE module = 'notas'), (SELECT last_at FROM notas_ops), (SELECT last_at FROM notas_fact)) AS last_activity_at,
-             'Eventos = feed curado académico; operações = lotes/fechos canónicos em audit_logs; records_created/records_updated = notas individuais declaradas pelo lote (inserted_count/updated_count); unique_entities = turmas com notas no período.'::text AS semantics,
+             (SELECT n FROM notas_entities) AS unique_entities,
+             (SELECT n FROM notas_actors) AS actors,
+             greatest((SELECT last_at FROM ev_agg WHERE module = 'notas'), (SELECT last_at FROM notas_ops), (SELECT max(last_at) FROM notas_fact)) AS last_activity_at,
+             'Eventos = feed curado académico; operações = lotes/fechos canónicos em audit_logs; records_created/records_updated = notas individuais declaradas pelo lote (inserted_count/updated_count); unique_entities = turmas distintas no feed/audit_logs/notas; actors = actores distintos no feed/audit_logs.'::text AS semantics,
              'partial'::text AS coverage
       UNION ALL
       SELECT 2, 'frequencias', 'Frequências', 'admin_activity_events+audit_logs',
@@ -591,10 +734,10 @@ BEGIN
              (SELECT operations FROM freq_ops),
              (SELECT records_created FROM freq_ops),
              (SELECT records_updated FROM freq_ops),
-             (SELECT unique_entities FROM freq_ops),
-             greatest(coalesce((SELECT actors FROM freq_ops), 0), coalesce((SELECT actors FROM ev_agg WHERE module = 'frequencias'), 0)),
+             (SELECT n FROM freq_entities),
+             (SELECT n FROM freq_actors),
              greatest((SELECT last_at FROM ev_agg WHERE module = 'frequencias'), (SELECT last_at FROM freq_ops)),
-             'Eventos = feed curado de frequências (FREQUENCIA_UPSERT_BATCH ingerido apenas após esta migração, sem replay histórico); operações = acções canónicas em audit_logs; records_created/records_updated = registos individuais declarados pelo lote; unique_entities = turmas no payload. public.frequencias não tem created_at/updated_at.',
+             'Eventos = feed curado de frequências (FREQUENCIA_UPSERT_BATCH ingerido apenas após esta migração, sem replay histórico); operações = acções canónicas em audit_logs; records_created/records_updated = registos individuais declarados pelo lote; unique_entities = turmas distintas no feed/audit_logs; actors = actores distintos no feed/audit_logs. public.frequencias não tem created_at/updated_at.',
              'partial'
       UNION ALL
       SELECT 3, 'pagamentos', 'Pagamentos', 'admin_activity_events+pagamentos',
@@ -682,14 +825,12 @@ BEGIN
     SELECT eu.user_id, eu.papel,
            coalesce(nullif(btrim(p.nome), ''), 'Perfil não disponível') AS nome
     FROM public.escola_users eu
+    JOIN public.escolas e ON e.id = eu.escola_id AND e.tenant_type = eu.tenant_type
+    JOIN klasse_super_admin_private.school_observability_staff_roles() sr
+      ON sr.tenant_type = eu.tenant_type
+     AND sr.papel = lower(btrim(eu.papel))
     JOIN public.profiles p ON p.user_id = eu.user_id AND p.deleted_at IS NULL
     WHERE eu.escola_id = p_escola_id
-      AND lower(btrim(eu.papel)) IN (
-        'admin','staff_admin','financeiro','secretaria','professor','admin_escola',
-        'admin_financeiro','secretaria_financeiro','diretor','formacao_admin',
-        'formacao_secretaria','formacao_financeiro','formador','admin_secretaria',
-        'admin_secretario','diretor_pedagogico'
-      )
   ), period_access AS (
     SELECT coalesce(al.actor_id, al.user_id) AS user_id,
            count(*) FILTER (WHERE upper(coalesce(al.action, al.acao, '')) = 'LOGIN')::int AS logins,
@@ -717,6 +858,7 @@ BEGIN
       SELECT coalesce(al.actor_id, al.user_id) AS user_id, al.created_at AS ts
       FROM public.audit_logs al
       WHERE al.escola_id = p_escola_id
+        AND al.created_at >= v_history_since AND al.created_at < v_until
         AND coalesce(al.actor_id, al.user_id) IS NOT NULL
         AND (upper(coalesce(al.action, al.acao, '')) = 'LOGIN'
              OR (al.command_center_source = 'portal_report' AND al.action = 'PAGE_VIEW'))
@@ -724,22 +866,10 @@ BEGIN
       SELECT e.actor_id AS user_id, e.occurred_at AS ts
       FROM public.admin_activity_events e
       WHERE e.escola_id = p_escola_id
+        AND e.occurred_at >= v_history_since AND e.occurred_at < v_until
         AND e.actor_id IS NOT NULL
     ) h
     GROUP BY h.user_id
-  ), school_history AS (
-    SELECT min(s.ts) AS history_since
-    FROM (
-      SELECT min(al.created_at) AS ts
-      FROM public.audit_logs al
-      WHERE al.escola_id = p_escola_id
-        AND (upper(coalesce(al.action, al.acao, '')) = 'LOGIN'
-             OR (al.command_center_source = 'portal_report' AND al.action = 'PAGE_VIEW'))
-      UNION ALL
-      SELECT min(e.occurred_at) AS ts
-      FROM public.admin_activity_events e
-      WHERE e.escola_id = p_escola_id
-    ) s
   ), combined AS (
     SELECT m.user_id, m.nome, m.papel,
            coalesce(pa.logins, 0) AS logins,
@@ -774,20 +904,23 @@ BEGIN
     'ok', true, 'section', v_section, 'as_of', v_now, 'days', p_days, 'period', v_period,
     'source', 'escola_users+audit_logs+admin_activity_events',
     'semantics', jsonb_build_object(
-      'eligible_members', 'escola_users com papel staff explicitamente permitido e perfil activo; aluno, formando, encarregados e papéis desconhecidos excluídos',
+      'eligible_members', 'escola_users com papel staff do catálogo canónico compatível com o tenant_type da escola e do vínculo, e perfil activo; aluno, formando, encarregados, papéis desconhecidos e vínculos com tenant_type divergente excluídos',
       'active', 'com evidência validada no período',
-      'inactive', 'sem evidência no período mas com evidência histórica observada',
-      'never_observed', 'sem evidência em todo o histórico observado; não prova que nunca acedeu',
+      'inactive', 'sem evidência no período mas com evidência na janela histórica observada de 30 dias antes do início do período',
+      'never_observed', 'sem evidência no período nem na janela histórica observada; não prova que nunca acedeu',
       'operations', 'contagem de eventos curados do feed, não operações de negócio individualizadas'
     ),
     'eligibility', jsonb_build_object(
-      'allowed_roles', jsonb_build_array(
-        'admin','staff_admin','financeiro','secretaria','professor','admin_escola',
-        'admin_financeiro','secretaria_financeiro','diretor','formacao_admin',
-        'formacao_secretaria','formacao_financeiro','formador','admin_secretaria',
-        'admin_secretario','diretor_pedagogico'
+      'tenant_reconciled', true,
+      'role_catalog_source', 'PAPEIS_ESCOLA_VALIDOS staff subset + admin_secretario alias, seleccionado por tenant_type',
+      'allowed_roles', (SELECT jsonb_agg(papel ORDER BY papel) FROM (
+        SELECT DISTINCT papel FROM klasse_super_admin_private.school_observability_staff_roles()
+      ) r),
+      'allowed_roles_by_tenant', jsonb_build_object(
+        'k12', (SELECT jsonb_agg(papel ORDER BY papel) FROM klasse_super_admin_private.school_observability_staff_roles() r WHERE r.tenant_type = 'k12'),
+        'formacao', (SELECT jsonb_agg(papel ORDER BY papel) FROM klasse_super_admin_private.school_observability_staff_roles() r WHERE r.tenant_type = 'formacao')
       ),
-      'excluded_roles', jsonb_build_array('aluno','formando','encarregado','outros_desconhecidos'),
+      'excluded_roles', jsonb_build_array('aluno','formando','encarregado','outros_desconhecidos','tenant_type_incompativel'),
       'link_revocation', 'escola_users não possui estado de revogação; membros removidos dessa tabela deixam de ser elegíveis'
     ),
     'summary', jsonb_build_object(
@@ -798,9 +931,11 @@ BEGIN
     ),
     'coverage', jsonb_build_object(
       'status', 'partial',
-      'history_since', (SELECT history_since FROM school_history),
+      'history_since', v_history_since,
+      'history_until', v_until,
+      'history_lookback_days', 30,
       'sources', jsonb_build_array('audit_logs:LOGIN','audit_logs:portal_report:PAGE_VIEW','admin_activity_events'),
-      'note', 'Ausência de evidência não prova que o membro nunca acedeu; apenas fontes validadas contam e o histórico de auditoria é parcial.'
+      'note', 'A janela histórica é limitada a 30 dias antes do início do período e termina no fim do período; actividade posterior não é considerada. Ausência de evidência não prova que o membro nunca acedeu; o histórico de auditoria é parcial.'
     ),
     'items', coalesce((SELECT jsonb_agg(to_jsonb(pi) ORDER BY pi.last_activity_at DESC NULLS LAST, pi.user_id DESC) FROM page_items pi), '[]'::jsonb),
     'count', (SELECT count(*)::int FROM shown),
@@ -927,7 +1062,7 @@ BEGIN
     new.escola_id, coalesce(new.created_at, now()), v_action,
     public.map_admin_activity_family(v_action), new.actor_id, new.actor_role,
     coalesce(new.entity, new.tabela), coalesce(new.entity_id, new.registro_id),
-    left(v_payload::text, 2000)::jsonb, new.id, v_dedupe_key
+    klasse_super_admin_private.bounded_activity_payload(v_payload, 2000), new.id, v_dedupe_key
   )
   ON CONFLICT (escola_id, dedupe_key)
   WHERE dedupe_key IS NOT NULL
@@ -937,6 +1072,8 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION klasse_super_admin_private.school_observability_staff_roles() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION klasse_super_admin_private.bounded_activity_payload(jsonb,integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.klasse_admin_school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text,date,date) TO authenticated;
