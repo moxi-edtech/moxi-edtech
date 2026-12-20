@@ -2,7 +2,7 @@ name: Fiscal Provider · PostgreSQL 17 sandbox
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20271205010000_fiscal_provider_persistence_sandbox.sql'
+      - 'supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql'
       - 'supabase/ops/tests/fiscal_provider_pg17_*'
       - '.github/workflows/fiscal-provider-pg17.yml'
   workflow_dispatch:
@@ -39,5 +39,12 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271205010000_fiscal_provider_persistence_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_assert.sql
+      - name: Real concurrent transactions (two sessions via dblink)
+        run: |
+          set -euo pipefail
+          # dblink connects from inside the service container to the same disposable database.
+          psql -X -v ON_ERROR_STOP=1 \
+            -v conn="host=localhost port=5432 dbname=${PGDATABASE} user=${PGUSER} password=${PGPASSWORD}" \
+            -f supabase/ops/tests/fiscal_provider_pg17_concurrency.sql
