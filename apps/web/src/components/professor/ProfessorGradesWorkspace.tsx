@@ -2,7 +2,7 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { PortalFrameActiveContext, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
@@ -15,7 +15,7 @@ import { useOfficialDocs } from "@/hooks/useOfficialDocs"
 import { buildMiniPautaPayload } from "@/lib/academico/mini-pauta-download"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { PortalSheet } from "@/components/portal/ui/PortalSheet"
-import { SlidersHorizontal } from "lucide-react"
+import { ChevronDown, SlidersHorizontal } from "lucide-react"
 import { DashboardHeader } from "@/components/layout/DashboardHeader"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page"
 import { formatTurmaDisplayName } from "@/utils/formatters"
@@ -213,6 +213,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [savingExam, setSavingExam] = useState(false)
   const [raaStudentId, setRaaStudentId] = useState("")
   const [raaOpen, setRaaOpen] = useState(false)
+  const [raaExpanded, setRaaExpanded] = useState(false)
+  const raaPanelId = useId()
   const raaInFlight = useRef(false)
   const raaScope = JSON.stringify([turmaId, disciplinaId, anoLetivoId, turmaDisciplinaId, trimestreSelecionado])
   const [loadedPautaScope, setLoadedPautaScope] = useState<string | null>(null)
@@ -230,7 +232,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [reapreciacaoMotivo, setReapreciacaoMotivo] = useState("")
   const [submittingReapreciacao, setSubmittingReapreciacao] = useState(false)
 
-  useLayoutEffect(() => { raaScopeRef.current = raaScope; setRaaOpen(false); setRaaStudentId(""); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); setExportOpen(false) }, [raaScope])
+  useLayoutEffect(() => { raaScopeRef.current = raaScope; setRaaExpanded(false); setRaaOpen(false); setRaaStudentId(""); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); setExportOpen(false) }, [raaScope])
   const { online } = useOfflineStatus()
   const { success, error: toastError, warning } = useToast()
   const { gerarMiniPauta } = useOfficialDocs()
@@ -1311,6 +1313,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   initialData={data}
                   saveControl={saveControl}
                   mobileSequential
+                  onMobileEditStart={() => setRaaExpanded(false)}
                   confirmedProgressRows={confirmedProgressRows}
                   mobileOffline={!online}
                   showCompleteness
@@ -1328,14 +1331,17 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   readOnly={academicMode !== "CURRENT" || gradeMaxima === null}
                 />
                 {turmaId && disciplinaId && pauta.length > 0 && (
-                  <details key={`raa:${raaScope}`} className="rounded-xl border border-border bg-card">
-                    <summary className="min-h-11 cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold">
+                  <div className="rounded-xl border border-border bg-card">
+                    <button type="button" aria-expanded={raaExpanded} aria-controls={raaPanelId}
+                      onClick={() => setRaaExpanded(value => !value)}
+                      className="group flex min-h-11 w-full items-center gap-2 rounded-xl px-4 py-3 text-left text-sm font-semibold">
+                      <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-aria-expanded:rotate-180" />
                       Ver situação do aluno
                       {!loadingRaaRisks && raaRisksLoaded && !raaRisksError && raaRisks.length > 0 && (
                         <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">{raaRisks.length} pendências</span>
                       )}
-                    </summary>
-                    <div className="space-y-3 p-3 pt-0">
+                    </button>
+                    <div id={raaPanelId} hidden={!raaExpanded} className="space-y-3 p-3 pt-0">
                       <div className="rounded-xl border border-border bg-card p-4 ">
                         <div>
                           <p className="text-sm font-bold text-foreground">Análise RAA do aluno</p>
@@ -1417,7 +1423,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                       </div>
                     )}
                     </div>
-                  </details>
+                  </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">

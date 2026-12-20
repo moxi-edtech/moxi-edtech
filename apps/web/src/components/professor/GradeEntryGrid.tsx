@@ -50,6 +50,7 @@ type GradeEntryGridProps = {
   studentMode?: boolean
   compact?: boolean
   mobileSequential?: boolean
+  onMobileEditStart?: () => void
   confirmedProgressRows?: readonly StudentGradeRow[]
   mobileOffline?: boolean
   showCompleteness?: boolean
@@ -100,6 +101,7 @@ export function GradeEntryGrid({
   studentMode = false,
   compact = false,
   mobileSequential = false,
+  onMobileEditStart,
   confirmedProgressRows,
   mobileOffline = false,
   readOnly: requestedReadOnly = false,
@@ -564,6 +566,7 @@ export function GradeEntryGrid({
     const row = dataRef.current.find(item => item.id === target.studentId && !item.is_isento)
     if (readOnly || !row || !gradeInputs.some(item => item.key === target.column)) return
     const value = row[target.column] == null ? "" : String(row[target.column])
+    onMobileEditStart?.()
     if (origin) mobileOrigin.current = origin
     const completeFocus = () => {
       mobileField.current?.focus({ preventScroll: true })
