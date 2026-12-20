@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql'
       - 'supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql'
+      - 'supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql'
+      - 'apps/web/src/app/api/super-admin/fiscal/**'
       - 'supabase/ops/tests/fiscal_provider_pg17_*'
       - 'apps/web/src/lib/fiscal/providers/**'
       - 'apps/web/tests/unit/fiscal-provider-*.spec.ts'
@@ -44,8 +46,10 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_worker_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_resolution_assert.sql
       - name: Real concurrent transactions (two sessions via dblink)
         run: |
           set -euo pipefail
@@ -88,6 +92,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
       - name: Provider contract, worker decisions and real lifecycle against PG17
         env:
           FISCAL_PROVIDER_PG_URL: postgres://postgres:postgres@localhost:5432/fiscal_provider_test
@@ -96,4 +101,5 @@ jobs:
           node --test --import tsx \
             tests/unit/fiscal-provider-foundation.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \
+            tests/unit/fiscal-provider-dead-resolution.spec.ts \
             tests/unit/fiscal-provider-worker-pg.spec.ts

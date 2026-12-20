@@ -112,3 +112,35 @@ test("crash after the provider issued: reclaim recovers the same document withou
   assert.equal(await trail(op), "enqueued:0,claimed:1,reclaimed:2,succeeded:2");
   assert.ok(parseSandboxIssueRequest({ operationId: op, idempotencyKey: "it-crash-after", documentType: "FR", payload }));
 });
+
+test("dead operation: Super Admin confirms non-issuance, the worker issues once", { skip }, async () => {
+  const store = createPostgresFiscalWorkStore(sql);
+  const registry = new FiscalProviderRegistry([new MockFiscalProvider()]);
+  const op = await enqueue("it-dead");
+  await store.claim({ workerId: "crashed-worker", leaseSeconds: 60, limit: 50 });
+  await asAdmin(() => sql`update public.fiscal_operation_processing
+    set attempts = 8, lease_expires_at = now() - interval '1 second' where operation_id = ${op}::uuid`);
+  assert.equal((await store.claim({ workerId: "it-worker", leaseSeconds: 60, limit: 50 })).length, 0);
+  assert.equal((await state(op)).status, "dead");
+  // The backend alone cannot decide.
+  await assert.rejects(
+    (async () => { await sql`select public.fiscal_provider_resolve_dead_sandbox(${op}::uuid, 'abandon', 'backend decides alone', 'it-k0')`; })(),
+    /permission denied/);
+  // A Super Admin session (fixture profile) records the decision.
+  const [decision] = await asAdmin(async () => {
+    await sql`select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', false)`;
+    await sql`set role authenticated`;
+    try {
+      return await sql<{ r: { status: string } }[]>`select public.fiscal_provider_resolve_dead_sandbox(${op}::uuid,
+        'confirm_not_issued', 'partner confirmed no document', 'it-k1', 'ticket-it') as r`;
+    } finally {
+      await sql`reset role`;
+      await sql`select set_config('request.jwt.claim.sub', '', false)`;
+    }
+  });
+  assert.equal(decision.r.status, "retry");
+  const summary = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(summary.outcomes.issued, 1);
+  assert.equal((await state(op)).status, "succeeded");
+  assert.equal(await trail(op), "enqueued:0,claimed:1,dead:1,resolved:1,claimed:2,succeeded:2");
+});

@@ -310,3 +310,89 @@ BEGIN
   PERFORM dblink_disconnect('adm');
   RAISE NOTICE 'fiscal provider worker concurrency: 4/4 races passed';
 END $$;
+
+-- Manual resolution of dead work under real concurrency (migration 20280326000300).
+INSERT INTO public.fiscal_empresas VALUES ('00000000-0000-4000-8000-000000000012');
+INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment,status) VALUES
+ ('00000000-0000-4000-8000-00000000c012','00000000-0000-4000-8000-000000000012','mock','sandbox','active');
+UPDATE public.fiscal_provider_connections SET status = 'disabled'
+WHERE status = 'active' AND empresa_id <> '00000000-0000-4000-8000-000000000012';
+
+-- Remote session acting as a signed-in Super Admin (authenticated role + JWT subject).
+CREATE FUNCTION pg_temp.open_super_admin(p_conn text, p_user uuid) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v_pid int;
+BEGIN
+  PERFORM dblink_connect(p_conn, current_setting('fiscal_test.conn'));
+  PERFORM dblink_exec(p_conn, format('SELECT set_config(''request.jwt.claim.sub'', %L, false)', p_user));
+  PERFORM dblink_exec(p_conn, 'SET ROLE authenticated');
+  PERFORM dblink_exec(p_conn, 'SET statement_timeout = 0');
+  SELECT pid INTO v_pid FROM dblink(p_conn, 'SELECT pg_backend_pid()') AS t(pid int);
+  RETURN v_pid;
+END $$;
+
+-- Committed dead operation through the worker path, as the fixture superuser.
+CREATE FUNCTION pg_temp.make_dead(p_key text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  v := public.fiscal_provider_enqueue_sandbox('00000000-0000-4000-8000-000000000012','00000000-0000-4000-8000-00000000c012',
+                                              'payment',gen_random_uuid(),'FR',p_key,'{}');
+  PERFORM 1 FROM public.fiscal_provider_claim_sandbox('setup',60,50);
+  UPDATE public.fiscal_operation_processing SET attempts = 8, lease_expires_at = now() - interval '1 second'
+  WHERE operation_id = v;
+  RETURN v;
+END $$;
+
+SELECT pg_temp.make_dead('k-121') AS op121 \gset
+SELECT pg_temp.make_dead('k-122') AS op122 \gset
+SELECT count(*) FROM public.fiscal_provider_claim_sandbox('setup',60,50);
+SELECT set_config('fiscal_test.op121', :'op121', false), set_config('fiscal_test.op122', :'op122', false);
+
+DO $$
+DECLARE
+  op121 constant uuid := current_setting('fiscal_test.op121')::uuid;
+  op122 constant uuid := current_setting('fiscal_test.op122')::uuid;
+  pid_x int := pg_temp.open_super_admin('x','00000000-0000-4000-8000-0000000000a1');
+  pid_y int := pg_temp.open_super_admin('y','00000000-0000-4000-8000-0000000000a2');
+  res text;
+  n int;
+BEGIN
+  IF (SELECT count(*) FROM public.fiscal_operation_processing WHERE operation_id IN (op121,op122) AND status = 'dead') <> 2 THEN
+    RAISE EXCEPTION 'K5 setup: dead operations missing';
+  END IF;
+
+  -- K5 Two Super Admins decide the same dead operation at once: the second waits, then is refused.
+  PERFORM dblink_exec('x','BEGIN');
+  res := pg_temp.run('x', format('SELECT public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''abandon'',''source payment was cancelled'',''k-x'')->>''status''', op121));
+  IF res <> 'failed' THEN RAISE EXCEPTION 'K5 first decision failed: %', res; END IF;
+  PERFORM dblink_exec('y','BEGIN');
+  PERFORM pg_temp.send('y', format('SELECT public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''requeue_reconcile'',''partner was offline, verify'',''k-y'')->>''status''', op121));
+  PERFORM pg_temp.await_blocked(pid_y, pid_x, 'K5');
+  PERFORM dblink_exec('x','COMMIT');
+  res := pg_temp.collect('y');
+  PERFORM dblink_exec('y','ROLLBACK');
+  IF res NOT LIKE 'ERROR:55000:%FISCAL_OPERATION_NOT_DEAD%' THEN RAISE EXCEPTION 'K5 second decision not refused: %', res; END IF;
+  SELECT count(*) INTO n FROM public.fiscal_operation_resolutions WHERE operation_id = op121;
+  IF n <> 1 OR (SELECT status FROM public.fiscal_operation_processing WHERE operation_id = op121) <> 'failed' THEN
+    RAISE EXCEPTION 'K5 concurrent decisions both applied';
+  END IF;
+
+  -- K6 A double-submitted decision (same key) waits and returns the first decision.
+  PERFORM dblink_exec('x','BEGIN');
+  res := pg_temp.run('x', format('SELECT public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''requeue_reconcile'',''partner was offline, verify'',''k-dup'')->>''resolution_id''', op122));
+  PERFORM dblink_exec('y','BEGIN');
+  PERFORM dblink_exec('y', format('SELECT set_config(''request.jwt.claim.sub'', %L, true)', '00000000-0000-4000-8000-0000000000a1'));
+  PERFORM pg_temp.send('y', format('SELECT (public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''requeue_reconcile'',''partner was offline, verify'',''k-dup''))::text', op122));
+  PERFORM pg_temp.await_blocked(pid_y, pid_x, 'K6');
+  PERFORM dblink_exec('x','COMMIT');
+  res := res || '|' || pg_temp.collect('y');
+  PERFORM dblink_exec('y','COMMIT');
+  IF res NOT LIKE '%|%"replayed": true%' OR split_part(res,'|',2)::jsonb->>'resolution_id' <> split_part(res,'|',1) THEN
+    RAISE EXCEPTION 'K6 double submit not idempotent: %', res;
+  END IF;
+  SELECT count(*) INTO n FROM public.fiscal_operation_resolutions WHERE operation_id = op122;
+  IF n <> 1 THEN RAISE EXCEPTION 'K6 double submit wrote % decisions', n; END IF;
+
+  PERFORM dblink_disconnect('x');
+  PERFORM dblink_disconnect('y');
+  RAISE NOTICE 'fiscal provider dead resolution concurrency: 2/2 races passed';
+END $$;
