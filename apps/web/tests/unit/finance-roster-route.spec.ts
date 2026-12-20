@@ -70,7 +70,7 @@ const paginationUrl = new URL("../../src/lib/financeiro/roster-pagination.ts", i
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(specifier, context, next) {
   if (!context.parentURL?.endsWith("/src/app/api/financeiro/alunos/route.ts")) return next(specifier, context);
-  if (specifier === "@/lib/financeiro/roster-pagination") return { shortCircuit: true, url: ${JSON.stringify(paginationUrl)} };
+  if (specifier === "@/lib/financeiro/roster-pagination") return next(${JSON.stringify(paginationUrl)}, context);
   const adapters = ${JSON.stringify(adapters)};
   if (adapters[specifier]) return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(adapters[specifier]) };
   return next(specifier, context);

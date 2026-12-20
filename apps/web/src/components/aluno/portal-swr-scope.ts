@@ -1,7 +1,7 @@
 type Flight = { promise: Promise<unknown>; controller: AbortController; users: Set<symbol>; preload: boolean };
 
 /** No resolved payloads are retained; only concurrent reads in a single auth epoch coalesce. */
-export function createPortalReadScope(fetcher: typeof fetch = (...args) => fetch(...args)) {
+export function createPortalReadScope(fetcher: typeof fetch = (input, init) => fetch(input, init)) {
   const flights = new Map<string, Flight>();
   const lastAt = new Map<string, number>();
   return {
