@@ -35,7 +35,21 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.match(src("components/layout/escola-admin/PedagogicalDashboardPresentation.tsx"),/gradeSchoolId&&<GradeProgressCard/);
  assert.match(src("components/institutional-access/DirectorAcademicDashboard.tsx"),/gradeSchoolId=\{canGrades\?schoolId:undefined\}/);
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
- assert.match(panel,/new URLSearchParams\(\{ano:String\(result.ano\),turma:row.turma_id,disciplina:row.disciplina_id,periodo:String\(result.trimestre\)\}\)/);
+ // Consultar notas abre no lugar, dentro do painel: sem navegação.
+ assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
+ assert.match(panel,/onConsultar=\{\(pauta,professorNome\)=>openPauta/);
+ assert.match(panel,/onClick=\{\(\)=>openPauta\(\{id:row\.id/);
+ assert.match(panel,/PautaConsulta pauta=\{selectedPauta\} onBack=\{closePauta\}/);
+ assert.match(panel,/selectedPauta\?"hidden":"space-y-4"/);
+ assert.match(panel,/Voltar à lista/);
+ assert.match(panel,/listScroll\.current=scrollParent\(\)\?\.scrollTop/);
+ assert.match(panel,/el\.scrollTop=listScroll\.current/);
+ // Mesmo leitor pauta-grid, validado contra a pauta seleccionada.
+ assert.match(panel,/\/pauta-grid\?/);
+ assert.match(panel,/data\.meta\?\.turma_disciplina_id!==pauta\.id/);
+ const grid=src("app/api/secretaria/turmas/[id]/pauta-grid/route.ts");
+ assert.match(grid,/authorizePedagogicalOperation\(supabase as any, escolaId, user\.id, 'grades\.read'/);
+ assert.match(grid,/!gradesRead\.allowed/);
 });
 
 test("dashboard card shows canonical summary and deadline, never page aggregation",()=>{

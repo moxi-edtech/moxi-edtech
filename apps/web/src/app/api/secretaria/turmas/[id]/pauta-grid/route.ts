@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
-import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
+import { authorizePedagogicalOperation, authorizeTurmasManage } from '@/lib/escola/disciplinas'
 import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
 import { readK12SchoolAuthority } from '@/lib/auth/k12-school-authority'
 import { applyKf2ListInvariants } from '@/lib/kf2'
@@ -65,14 +65,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     // Academic staff may read the selected student's pauta without the
     // unrelated permission to manage the school's classes.
     const membership = await readK12SchoolAuthority(supabase as any, user.id, escolaId)
-    const [canWriteAcademic, canWritePending, authz] = await Promise.all([
+    const [canWriteAcademic, canWritePending, authz, gradesRead] = await Promise.all([
       authorizeBalcaoAcademicWrite(supabase as any, escolaId, user.id),
       authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id),
       authorizeTurmasManage(supabase as any, escolaId, user.id),
+      // Director Geral/Pedagógico consultam a pauta no lugar (acompanhamento
+      // do lançamento) com a mesma autorização de leitura desse painel.
+      authorizePedagogicalOperation(supabase as any, escolaId, user.id, 'grades.read', ["admin_financeiro","admin","admin_escola","diretor","secretaria","admin_secretaria","admin_secretario","staff_admin"]),
     ])
     const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
     const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
-    if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
+    if (!authz.allowed && !canPreviewPending && !canReadAcademic && !gradesRead.allowed) {
       return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403, headers: NO_STORE })
     }
 
