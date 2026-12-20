@@ -1436,7 +1436,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                     {completedScopes[completionKey] ? "Lançamento concluído" : completingGrades ? "A concluir..." : "Concluir lançamento"}
                   </button>
                   <span className="text-xs text-muted-foreground">
-                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Componentes por confirmar; a conclusão será validada pelo servidor." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos. Utilize Próxima pendência na grelha." : "Todos os componentes preenchidos. A conclusão será validada pelo servidor."}
+                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Ainda não foi possível confirmar os componentes." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos." : "Todas as notas obrigatórias preenchidas."}
                   </span>
                 </div>
               </div>

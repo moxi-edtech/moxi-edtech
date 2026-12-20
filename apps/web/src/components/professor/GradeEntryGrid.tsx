@@ -1,7 +1,7 @@
 "use client"
 
 import { flushSync } from "react-dom"
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState"
 import {
   createColumnHelper,
@@ -124,6 +124,7 @@ export function GradeEntryGrid({
   const [mobileDraft, setMobileDraft] = useState<MobileGradeDraft | null>(null)
   const [mobileError, setMobileError] = useState<string | null>(null)
   const mobileField = useRef<HTMLInputElement>(null)
+  const mobileGradeIdentity = useId()
   const mobileOrigin = useRef<HTMLButtonElement | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const lastPendingIndex = useRef(-1)
@@ -568,21 +569,16 @@ export function GradeEntryGrid({
     const value = row[target.column] == null ? "" : String(row[target.column])
     onMobileEditStart?.()
     if (origin) mobileOrigin.current = origin
-    const completeFocus = () => {
-      mobileField.current?.focus({ preventScroll: true })
-      mobileField.current?.select()
-    }
-    if (mobileField.current) {
+    // Keep the current DOM input and do not re-focus it when it is already active.
+    // The initial mount still happens in the gesture so iOS can open the keyboard.
+    flushSync(() => {
       setMobileError(null)
       setMobileDraft({ ...target, value, original: value })
-      completeFocus()
-    } else {
-      // Mobile Safari only opens the keyboard inside the originating user gesture.
-      flushSync(() => {
-        setMobileError(null)
-        setMobileDraft({ ...target, value, original: value })
-      })
-      completeFocus()
+    })
+    const input = mobileField.current
+    if (input) {
+      if (input.ownerDocument.activeElement !== input) input.focus({ preventScroll: true })
+      input.setSelectionRange(0, input.value.length)
     }
   }
   const commitMobile = () => {
@@ -612,11 +608,12 @@ export function GradeEntryGrid({
     activateMobileCell(target, origin)
   }
   const closeMobile = () => {
+    const returnTarget = gridRef.current?.querySelector<HTMLButtonElement>('[data-mobile-grade-cell][aria-pressed="true"]') ?? mobileOrigin.current
     flushSync(() => {
       setMobileDraft(null)
       setMobileError(null)
     })
-    mobileOrigin.current?.focus({ preventScroll: true })
+    returnTarget?.focus({ preventScroll: true })
   }
   const stepMobile = (target?: MobileGradeCell) => {
     if (!commitMobile()) { mobileField.current?.focus(); return }
@@ -624,10 +621,7 @@ export function GradeEntryGrid({
     else closeMobile()
   }
   const activeMobileStudentId = activeMobileRow?.id
-  useEffect(() => {
-    if (!activeMobileStudentId) return
-    gridRef.current?.querySelector('[data-mobile-row-active="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [activeMobileStudentId])
+  // Stepping changes the active cell without scrolling the page or the drawer.
 
   const hasSaveError = data.some((row) => row._status === "error")
   const hasPendingSave = data.some((row) => row._status === "pending")
@@ -636,6 +630,50 @@ export function GradeEntryGrid({
     : hasSaveError
       ? { label: "Falha ao guardar", icon: <AlertCircle className="w-3.5 h-3.5" />, tone: "text-red-700 bg-red-50 border-red-200" }
       : { label: "Guardado", icon: <CheckCircle2 className="w-3.5 h-3.5" />, tone: "text-emerald-700 bg-emerald-50 border-emerald-200" }
+
+  const compactMobileEditor = mobileSequential && !readOnly && gradeInputs.length > 0
+  const classSummary = singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
+            <TrendingUp size={16} className="text-emerald-600" />
+          </div>
+          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
+            {stats.mediaTurma !== null ? `${stats.mediaTurma} / ${notaMaxima}` : "—"}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{`Aprovados (≥${notaCorte})`}</span>
+            <CheckCircle size={16} className="text-emerald-600" />
+          </div>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="text-xl font-semibold tabular-nums text-emerald-700">{stats.aprovados}</span>
+            <span className="text-xs font-bold text-muted-foreground">({stats.percAprovados}%)</span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{`Em risco (<${notaCorte})`}</span>
+            <AlertCircle size={16} className="text-rose-500" />
+          </div>
+          <p className="text-xl font-black text-rose-600 mt-1">
+            {stats.reprovados}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{showCompleteness ? "Alunos completos" : "Lançamentos"}</span>
+            <Users size={16} className="text-muted-foreground" />
+          </div>
+          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
+            {stats.lancados} <span className="text-xs font-bold text-muted-foreground">/ {stats.total}</span>
+          </p>
+        </div>
+      </div> : null
 
   if (studentMode && data[0]) {
     const row = data[0]
@@ -717,50 +755,9 @@ export function GradeEntryGrid({
       {inputError && <p role="alert" className="rounded-xl border border-red-200 p-3 text-sm text-red-700">{inputError}</p>}
       {!singleAssessment && !requiredGradeComponents(componentesAtivos) && <p role="status" className="rounded-xl border border-border p-3 text-sm">Componentes de avaliação indisponíveis. Actualize a pauta.</p>}
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
-      {singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
-            <TrendingUp size={16} className="text-emerald-600" />
-          </div>
-          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
-            {stats.mediaTurma !== null ? `${stats.mediaTurma} / ${notaMaxima}` : "—"}
-          </p>
-        </div>
+      {compactMobileEditor ? <div className="hidden md:block">{classSummary}</div> : classSummary}
 
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{`Aprovados (≥${notaCorte})`}</span>
-            <CheckCircle size={16} className="text-emerald-600" />
-          </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-semibold tabular-nums text-emerald-700">{stats.aprovados}</span>
-            <span className="text-xs font-bold text-muted-foreground">({stats.percAprovados}%)</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{`Em risco (<${notaCorte})`}</span>
-            <AlertCircle size={16} className="text-rose-500" />
-          </div>
-          <p className="text-xl font-black text-rose-600 mt-1">
-            {stats.reprovados}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{showCompleteness ? "Alunos completos" : "Lançamentos"}</span>
-            <Users size={16} className="text-muted-foreground" />
-          </div>
-          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
-            {stats.lancados} <span className="text-xs font-bold text-muted-foreground">/ {stats.total}</span>
-          </p>
-        </div>
-      </div> : null}
-
-      {showCompleteness && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5" aria-live="polite">
+      {showCompleteness && <div className={`${compactMobileEditor && completeness.known ? "hidden md:flex" : "flex"} flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5`} aria-live="polite">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{!completeness.known ? "Componentes por confirmar" : completeness.missing ? completeness.missing + " notas em falta · " + completeness.incomplete + " alunos" : "Todos os componentes preenchidos"}</p>
           {completeness.known && completeness.missing > 0 && <p className="text-xs text-muted-foreground">{Object.entries(completeness.byComponent).map(([code, count]) => code + ": " + count).join(" · ")} · médias incompletas são provisórias.</p>}
@@ -769,9 +766,9 @@ export function GradeEntryGrid({
       </div>}
 
       {/* CONTAINER DA GRELHA PRINCIPAL */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+      <div className={`bg-card rounded-xl border border-border shadow-sm ${compactMobileEditor ? "md:overflow-hidden" : "overflow-hidden"}`}>
         {/* HEADER DA GRELHA */}
-        <div className="p-4 border-b border-border bg-muted/80 flex flex-wrap justify-between items-center gap-3">
+        <div className="rounded-t-xl p-3 md:p-4 border-b border-border bg-muted/80 flex flex-wrap justify-between items-center gap-2 md:gap-3">
           <div>
             <h3 className="text-sm font-semibold text-foreground uppercase tracking-tight">{title}</h3>
             {subtitle ? <p className="text-xs font-medium text-muted-foreground">{subtitle}</p> : null}
@@ -787,7 +784,7 @@ export function GradeEntryGrid({
               <span>Colar Coluna do Excel</span>
             </button> : null}
 
-            <MotionFeedback label={savingIndicator.label} icon={savingIndicator.icon} className={savingIndicator.tone} />
+            <span className={compactMobileEditor ? "hidden md:inline-flex" : "inline-flex"}><MotionFeedback label={savingIndicator.label} icon={savingIndicator.icon} className={savingIndicator.tone} /></span>
           </div>
         </div>
 
@@ -860,12 +857,12 @@ export function GradeEntryGrid({
 
         {/* VISÃO MOBILE DE CARDS */}
         <div className={compact ? "block" : "block md:hidden"}>
-          {mobileSequential && !readOnly && gradeInputs.length > 0 && (
-            <div className="klasse-academic-mobile sticky top-0 z-10 space-y-3 border-b border-border bg-card px-4 py-4 md:hidden">
+          {compactMobileEditor && (
+            <div className="klasse-academic-mobile sticky top-0 z-10 space-y-2 border-b border-border bg-card px-3 py-2 md:hidden">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-foreground">{mobileProgress.complete} de {mobileProgress.total} alunos completos</span>
                 {mobileOffline ? <span className="text-xs text-muted-foreground">Sem ligação</span> : <MotionFeedback
-                  label={confirmedProgressRows && !isSaving && !hasPendingSave && !hasSaveError ? "No servidor" : savingIndicator.label}
+                  label={savingIndicator.label}
                   icon={savingIndicator.icon} className={savingIndicator.tone} />}
               </div>
               <div role="progressbar" aria-label="Alunos com notas guardadas" aria-valuemin={0}
@@ -878,13 +875,15 @@ export function GradeEntryGrid({
               {activeMobileRow && activeMobileColumn && mobileDraft ? (
                 <div className="space-y-2 rounded-xl border border-border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="min-w-0 break-words text-sm font-semibold" aria-live="polite">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
+                    <div className="min-w-0 flex-1">
+                      <p id={mobileGradeIdentity} className="h-10 overflow-y-auto break-words text-sm font-semibold leading-5" aria-live="polite" aria-atomic="true">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
+                    </div>
                     <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
-                      aria-label="Concluir edição" className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Concluir</button>
+                      className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Voltar à lista</button>
                   </div>
                   <div className="flex items-center gap-2">
                     <input ref={mobileField} type="text" inputMode="decimal" value={mobileDraft.value}
-                      aria-label="Nota em edição" aria-invalid={Boolean(mobileError)}
+                      aria-label="Nota em edição" aria-describedby={mobileGradeIdentity} aria-invalid={Boolean(mobileError)}
                       enterKeyHint={nextMobileCell ? "next" : "done"}
                       onChange={event=>{setMobileError(null);setMobileDraft({...mobileDraft,value:event.target.value})}}
                       onBlur={()=>{commitMobile()}}
@@ -915,16 +914,17 @@ export function GradeEntryGrid({
               )}
             </div>
           )}
-          <div className="divide-y divide-border">
+          <div className={compactMobileEditor && activeMobileStudentId ? "min-h-36 divide-y divide-border md:min-h-0" : "divide-y divide-border"}>
             {table.getRowModel().rows.map((row) => {
               const isHighlighted = highlightId && row.original.id === highlightId
+              const isEditingAnotherStudent = compactMobileEditor && activeMobileStudentId && activeMobileStudentId !== row.original.id
               return (
                 <div
                   key={row.id}
                   data-grade-row={row.index}
                   data-mobile-row-active={activeMobileStudentId === row.original.id ? "true" : undefined}
                   tabIndex={-1}
-                  className={`p-4 ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
+                  className={`${isEditingAnotherStudent ? "hidden md:block " : ""}${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -950,11 +950,12 @@ export function GradeEntryGrid({
                     </label>
                   )}
 
-                  <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className={compactMobileEditor ? `mt-2 grid ${gradeInputs.length === 2 && !singleAssessment ? "grid-cols-3" : "grid-cols-2"} gap-2 md:mt-4 md:grid-cols-2 md:gap-3` : "mt-4 grid grid-cols-2 gap-3"}>
                     {gradeInputs.map((item) => (
-                      <div key={item.label} className="rounded-xl border border-border bg-muted p-2.5">
+                      <div key={item.label} className={compactMobileEditor ? "min-w-0 rounded-lg border border-border bg-muted px-1.5 py-1 md:rounded-xl md:p-2.5" : "rounded-xl border border-border bg-muted p-2.5"}>
                         <p className="text-[10px] font-black uppercase text-muted-foreground">{item.label}</p>
                         {mobileSequential && <button type="button"
+                          data-mobile-grade-cell
                           aria-label={`Editar ${item.label} de ${row.original.nome}`}
                           aria-pressed={mobileDraft?.studentId === row.original.id && mobileDraft?.column === item.key}
                           disabled={readOnly || row.original.is_isento}
@@ -980,7 +981,7 @@ export function GradeEntryGrid({
                         </div>
                       </div>
                     ))}
-                    {!singleAssessment && <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                    {!singleAssessment && <div className={compactMobileEditor ? "min-w-0 rounded-lg border border-border bg-card px-1.5 py-1 text-center md:rounded-xl md:p-2.5" : "rounded-xl border border-border bg-card p-2.5 text-center"}>
                       <p className="text-[10px] font-black uppercase text-muted-foreground">{averageLabel}</p>
                       <div className="mt-1.5 text-base font-black text-foreground">
                         {deferredAverage ? "A calcular" : row.original.mt1 ?? "—"}
@@ -993,6 +994,13 @@ export function GradeEntryGrid({
             })}
           </div>
         </div>
+
+        {compactMobileEditor && !singleAssessment && (
+          <details className="border-t border-border px-3 md:hidden">
+            <summary className="cursor-pointer py-3 text-sm font-semibold">Resumo da turma</summary>
+            <div className="pb-3">{classSummary}</div>
+          </details>
+        )}
 
         {/* TABELA DESKTOP COM NAVEGAÇÃO E CORES VIVAS */}
         <div className={compact ? "hidden" : "hidden md:block overflow-x-auto"}>
