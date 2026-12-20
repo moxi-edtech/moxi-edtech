@@ -28,6 +28,7 @@ DECLARE
   v_limit integer := greatest(1, least(coalesce(p_limit, 50), 50));
   v_section text := lower(btrim(coalesce(p_section, '')));
   v_cursor uuid;
+  v_access_cursor bigint;
   v_result jsonb;
 BEGIN
   IF v_uid IS NULL
@@ -54,9 +55,15 @@ BEGIN
   IF p_days IS NULL OR p_days NOT IN (1,7,30) THEN
     RAISE EXCEPTION 'INVALID_OBSERVABILITY_PERIOD' USING ERRCODE = '22023';
   END IF;
-  IF p_cursor_id IS NOT NULL THEN
+  IF p_cursor_id IS NOT NULL AND v_section = 'activity' THEN
     BEGIN
       v_cursor := p_cursor_id::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+      RAISE EXCEPTION 'INVALID_OBSERVABILITY_CURSOR' USING ERRCODE = '22023';
+    END;
+  ELSIF p_cursor_id IS NOT NULL AND v_section = 'access' THEN
+    BEGIN
+      v_access_cursor := p_cursor_id::bigint;
     EXCEPTION WHEN invalid_text_representation THEN
       RAISE EXCEPTION 'INVALID_OBSERVABILITY_CURSOR' USING ERRCODE = '22023';
     END;
@@ -66,7 +73,7 @@ BEGIN
   IF v_section = 'summary' THEN
     SELECT jsonb_build_object(
       'ok', true, 'section', v_section, 'as_of', v_now,
-      'school', to_jsonb(e),
+      'school', jsonb_build_object('id',e.id,'nome',e.nome,'status',e.status,'plano_atual',e.plano_atual,'onboarding_finalizado',e.onboarding_finalizado),
       'school_metrics', to_jsonb(sm),
       'audit_metrics', to_jsonb(am),
       'freshness', jsonb_build_object(
@@ -127,7 +134,7 @@ BEGIN
           WHERE al.escola_id = p_escola_id
             AND upper(coalesce(al.action, al.acao, '')) = 'LOGIN'
             AND al.created_at >= v_since AND al.created_at <= v_now
-            AND (p_cursor_at IS NULL OR (al.created_at, al.id) < (p_cursor_at, coalesce(p_cursor_id::bigint, 9223372036854775807)))
+            AND (p_cursor_at IS NULL OR (al.created_at, al.id) < (p_cursor_at, coalesce(v_access_cursor, 9223372036854775807)))
           ORDER BY al.created_at DESC, al.id DESC
           LIMIT v_limit
         ) x),'[]'::jsonb)
