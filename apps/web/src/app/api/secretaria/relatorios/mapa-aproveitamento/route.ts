@@ -50,23 +50,29 @@ export async function GET(req: Request) {
     }
 
     async function readClasses(schoolId: string) {
-      const rows: Array<any> = [];
-      for (let offset = 0; offset < 200; offset += 50) {
-        const result = await supabase.from("turmas").select("id,nome,turma_codigo,turno,curso_id,classe_id,letra")
-          .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId)
-          .order("nome").order("id").range(offset, offset + 49);
-        if (result.error) return { data: [], error: result.error };
-        rows.push(...(result.data ?? []));
-        if ((result.data ?? []).length < 50) return { data: rows, error: null };
+      // Uma só leitura até ao tecto de 200 turmas (antes: páginas de 50
+      // sequenciais); contagem exacta mantém o mesmo erro acima do tecto.
+      const result = await supabase.from("turmas")
+        .select("id,nome,turma_codigo,turno,curso_id,classe_id,letra", { count: "exact" })
+        .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId)
+        .order("nome").order("id").range(0, 199);
+      if (result.error) return { data: [], error: result.error };
+      if ((result.count ?? 0) > 200) {
+        throw new Error("Refine a selecção de turmas para consultar este relatório.");
       }
-      throw new Error("Refine a selecção de turmas para consultar este relatório.");
+      return { data: result.data ?? [], error: null };
     }
 
     // Identidade da escola para o cabeçalho do mapa: derivada do tenant
     // autorizado no servidor, nunca de nome/província enviados pelo cliente.
-    const [escolaRes, territorio] = await Promise.all([
+    const [escolaRes, territorio, turmasRes, periodos] = await Promise.all([
       supabase.from("escolas").select("nome, logo_url").eq("id", escolaId).maybeSingle(),
       lerTerritorioEscola(supabase, escolaId),
+      readClasses(escolaId),
+      readVerifiedAcademicTrimesters(supabase, {
+        escolaId, anoLetivoId: academicContext.anoLetivoId,
+        yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+      }),
     ]);
     const escola = {
       nome: escolaRes.data?.nome ?? null,
@@ -74,14 +80,6 @@ export async function GET(req: Request) {
       provincia_codigo: territorio.provinciaCodigo,
       municipio_codigo: territorio.municipioCodigo,
     };
-
-    const [turmasRes, periodos] = await Promise.all([
-      readClasses(escolaId),
-      readVerifiedAcademicTrimesters(supabase, {
-        escolaId, anoLetivoId: academicContext.anoLetivoId,
-        yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
-      }),
-    ]);
 
     if (turmasRes.error) {
       return NextResponse.json({ ok: false, error: turmasRes.error.message }, { status: 500 });
@@ -135,9 +133,12 @@ export async function GET(req: Request) {
       }
       const sexoPorAluno = new Map<string, string | null>();
       const alunoIds = Array.from(new Set(matriculas.map((m) => String(m.aluno_id))));
-      for (let i = 0; i < alunoIds.length; i += 500) {
-        const res = await supabase.from("alunos").select("id,sexo").eq("escola_id", escolaId)
-          .in("id", alunoIds.slice(i, i + 500));
+      const alunoLotes: string[][] = [];
+      for (let i = 0; i < alunoIds.length; i += 500) alunoLotes.push(alunoIds.slice(i, i + 500));
+      const alunoRes = await Promise.all(alunoLotes.map((lote) =>
+        supabase.from("alunos").select("id,sexo").eq("escola_id", escolaId).in("id", lote),
+      ));
+      for (const res of alunoRes) {
         if (res.error) return NextResponse.json({ ok: false, error: "Falha ao carregar alunos." }, { status: 500 });
         for (const a of res.data ?? []) sexoPorAluno.set(String((a as any).id), (a as any).sexo ?? null);
       }
