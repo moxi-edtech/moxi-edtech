@@ -50,6 +50,16 @@ test("both director experiences reuse the on-demand component and distinct concl
  const grid=src("app/api/secretaria/turmas/[id]/pauta-grid/route.ts");
  assert.match(grid,/authorizePedagogicalOperation\(supabase as any, escolaId, user\.id, 'grades\.read'/);
  assert.match(grid,/!gradesRead\.allowed/);
+ // Abertura do consultar: sem metadados de documento e sem estágios
+ // sequenciais desnecessários (auth+turma, contexto+atribuição,
+ // modelo+regime+matrículas em paralelo; assert sem reler a turma).
+ assert.match(panel,/documento:"0"/);
+ assert.match(grid,/documento: z\.enum\(\['0', '1'\]\)/);
+ assert.match(grid,/const turmaPromise = supabase/);
+ assert.match(grid,/\[membership, canWriteAcademic, canWritePending, authz, gradesRead\] = await Promise\.all/);
+ assert.match(grid,/const assignmentPromise = \(async/);
+ assert.match(grid,/\[modelo, regime, matriculasResult\] = await Promise\.all/);
+ assert.doesNotMatch(grid,/assertAcademicYearEntity/);
 });
 
 test("dashboard card shows canonical summary and deadline, never page aggregation",()=>{

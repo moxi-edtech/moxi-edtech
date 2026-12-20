@@ -192,7 +192,7 @@ function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
   const controller=new AbortController();let active=true;
   setAlunos(null);setError(null);
   const timer=window.setTimeout(()=>controller.abort(),15000);
-  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id});
+  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id,documento:"0"});
   void(async()=>{
    try{
     const response=await fetch("/api/secretaria/turmas/"+encodeURIComponent(pauta.turma_id)+"/pauta-grid?"+params,{cache:"no-store",signal:controller.signal});
