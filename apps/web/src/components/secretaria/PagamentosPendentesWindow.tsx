@@ -412,7 +412,7 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
         </button>
       </footer>
 
-      {rematriculaTarget && rematricula.modalOpen && rematricula.anoLetivo && (
+      {rematriculaTarget && rematricula.modalOpen && rematricula.anoLetivo && rematricula.service && (
         <RematriculaBalcaoModal
           open={rematricula.modalOpen}
           onClose={rematricula.closeModal}
