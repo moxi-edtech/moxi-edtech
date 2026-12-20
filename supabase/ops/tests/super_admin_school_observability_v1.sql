@@ -26,6 +26,23 @@ BEGIN
   END IF;
 END $$;
 
+CREATE TEMP TABLE _obs_live_fixture (
+  user_id uuid,
+  session_id uuid,
+  school_id uuid
+) ON COMMIT DROP;
+
+INSERT INTO _obs_live_fixture(user_id,session_id,school_id)
+SELECT p.user_id,s.id,e.id
+FROM public.profiles p
+JOIN auth.sessions s ON s.user_id=p.user_id
+CROSS JOIN LATERAL (SELECT id FROM public.escolas WHERE status='ativa' ORDER BY created_at LIMIT 1) e
+WHERE p.deleted_at IS NULL
+  AND lower(trim(p.role::text)) IN ('super_admin','global_admin','superadmin')
+  AND (s.not_after IS NULL OR s.not_after>now())
+LIMIT 1;
+GRANT SELECT ON _obs_live_fixture TO authenticated;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config(
   'request.jwt.claims',
@@ -49,22 +66,14 @@ BEGIN
   END;
 END $$;
 
-DO $$
+DO $
 DECLARE
   v_uid uuid;
   v_session uuid;
   v_school uuid;
   v_payload jsonb;
 BEGIN
-  SELECT p.user_id,s.id,e.id
-  INTO v_uid,v_session,v_school
-  FROM public.profiles p
-  JOIN auth.sessions s ON s.user_id=p.user_id
-  CROSS JOIN LATERAL (SELECT id FROM public.escolas WHERE status='ativa' ORDER BY created_at LIMIT 1) e
-  WHERE p.deleted_at IS NULL
-    AND lower(trim(p.role::text)) IN ('super_admin','global_admin','superadmin')
-    AND (s.not_after IS NULL OR s.not_after>now())
-  LIMIT 1;
+  SELECT user_id,session_id,school_id INTO v_uid,v_session,v_school FROM _obs_live_fixture LIMIT 1;
 
   IF v_uid IS NULL THEN
     RAISE NOTICE '04-A live global fixture unavailable; authorization ACL checks still executed';
