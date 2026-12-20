@@ -96,7 +96,7 @@ BEGIN
     (s_ended,100,'settled',now()), (s_future,100,'settled',now()),
     (s_connected,0,'settled',now());
   PERFORM set_config('role','none',true);
-  SELECT count(*) INTO n FROM public.fiscal_operations o JOIN public.pagamentos x ON x.id = o.source_id
+  SELECT count(*) INTO n FROM public.fiscal_operations fo JOIN public.pagamentos x ON x.id = fo.source_id
   WHERE x.escola_id IN (s_no_connection,s_unbound,s_ended,s_future) OR x.valor_pago = 0;
   IF n <> 0 THEN RAISE EXCEPTION 'P5 % requests for schools without Plug or zero amounts', n; END IF;
 
