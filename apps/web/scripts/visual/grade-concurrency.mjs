@@ -56,6 +56,7 @@ try {
   await field.fill("12");
   await field.press("Enter");
   await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
   const handle = await field.elementHandle();
   await waitForWrite(1);
   await writes[0].fulfill({status:200,body:"{}"});
@@ -74,6 +75,7 @@ try {
   });
   await mobile.getByRole("button",{name:"Seguinte",exact:true}).tap();
   await mobile.getByText("Aluno B · MAC",{exact:true}).waitFor();
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).isVisible(),false,"the previous student leaves the edit view");
   const afterNext = await field.boundingBox();
   assert.ok(afterNext && Math.abs(afterNext.y - beforeNext.y) <= 1, "the numeric field must not move between students");
   assert.equal(await field.evaluate(input=>{
@@ -88,5 +90,13 @@ try {
   assert.equal(await progress.getAttribute("aria-valuenow"),"0","an in-flight grade does not complete the student");
   await writes[1].fulfill({status:200,body:"{}"});
   await mobile.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")==="1");
+  await field.fill("16");
+  await mobile.getByRole("button",{name:"Voltar à lista",exact:true}).tap();
+  await field.waitFor({state:"hidden"});
+  await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).waitFor();
+  await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).waitFor();
+  await waitForWrite(3);
+  assert.deepEqual(writes[2].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["B",16,null]],"closing the editor only saves the active student");
+  await writes[2].fulfill({status:200,body:"{}"});
   await mobile.close();
 } finally { await browser.close(); }

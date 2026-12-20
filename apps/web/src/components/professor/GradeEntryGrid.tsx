@@ -607,11 +607,12 @@ export function GradeEntryGrid({
     activateMobileCell(target, origin)
   }
   const closeMobile = () => {
+    const returnTarget = gridRef.current?.querySelector<HTMLButtonElement>('[data-mobile-grade-cell][aria-pressed="true"]') ?? mobileOrigin.current
     flushSync(() => {
       setMobileDraft(null)
       setMobileError(null)
     })
-    mobileOrigin.current?.focus({ preventScroll: true })
+    returnTarget?.focus({ preventScroll: true })
   }
   const stepMobile = (target?: MobileGradeCell) => {
     if (!commitMobile()) { mobileField.current?.focus(); return }
@@ -875,7 +876,7 @@ export function GradeEntryGrid({
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-sm font-semibold" title={`${activeMobileRow.nome} · ${activeMobileColumn.label}`} aria-live="polite">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
                     <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
-                      aria-label="Concluir edição" className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Concluir</button>
+                      className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Voltar à lista</button>
                   </div>
                   <div className="flex items-center gap-2">
                     <input ref={mobileField} type="text" inputMode="decimal" value={mobileDraft.value}
@@ -910,16 +911,17 @@ export function GradeEntryGrid({
               )}
             </div>
           )}
-          <div className="divide-y divide-border">
+          <div className={compactMobileEditor && activeMobileStudentId ? "min-h-36 divide-y divide-border md:min-h-0" : "divide-y divide-border"}>
             {table.getRowModel().rows.map((row) => {
               const isHighlighted = highlightId && row.original.id === highlightId
+              const isEditingAnotherStudent = compactMobileEditor && activeMobileStudentId && activeMobileStudentId !== row.original.id
               return (
                 <div
                   key={row.id}
                   data-grade-row={row.index}
                   data-mobile-row-active={activeMobileStudentId === row.original.id ? "true" : undefined}
                   tabIndex={-1}
-                  className={`${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
+                  className={`${isEditingAnotherStudent ? "hidden md:block " : ""}${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -950,6 +952,7 @@ export function GradeEntryGrid({
                       <div key={item.label} className={compactMobileEditor ? "min-w-0 rounded-lg border border-border bg-muted px-1.5 py-1 md:rounded-xl md:p-2.5" : "rounded-xl border border-border bg-muted p-2.5"}>
                         <p className="text-[10px] font-black uppercase text-muted-foreground">{item.label}</p>
                         {mobileSequential && <button type="button"
+                          data-mobile-grade-cell
                           aria-label={`Editar ${item.label} de ${row.original.nome}`}
                           aria-pressed={mobileDraft?.studentId === row.original.id && mobileDraft?.column === item.key}
                           disabled={readOnly || row.original.is_isento}
