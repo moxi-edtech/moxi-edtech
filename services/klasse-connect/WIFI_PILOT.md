@@ -165,3 +165,15 @@ Referências oficiais verificadas (20/12/2026):
 - https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-mesh/guides/run-mesh-on-linux/
 - https://developers.cloudflare.com/cloudflare-one/traffic-controls/network-policies/
 - https://developers.cloudflare.com/cloudflare-one/traffic-controls/http-policies/tls-decryption/
+
+## Gateway local candidato (P3 parcial, offline)
+
+`wifi_gateway.py render` gera um ruleset nftables candidato, por defeito `drop`,
+sem o aplicar. Garante por construção: sem IPv6; DNS e DHCP do segmento apenas para
+o resolvedor local; encaminhamento apenas wireless → Mesh em TCP/443; nenhum caminho
+para o uplink (LAN escolar/ZTE); sem UDP a sair. `test_wifi_gateway.py` valida estes
+invariantes e corre `nft -c` (validação de sintaxe, sem aplicar) quando `nft` existe.
+
+Não cobre, e portanto não constitui prova de: controlo de destino (requer a política
+Cloudflare e o resolvedor controlado, P4), NAT/source IP com o Mesh real, aplicação
+no portátil, reversão e kill switch (P3 restante, com presença física).
