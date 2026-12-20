@@ -187,8 +187,8 @@ export function aggregateTeacherGradeProgress(
   pages: readonly GradeProgressPage[],
   expected: { trimestre: number; ano: number },
 ): TeacherAggregateResult {
-  if (!pages.length) return { ok: false, reason: "invalid" };
   const first = pages[0];
+  if (!first) return { ok: false, reason: "invalid" };
   if (first.trimestre !== expected.trimestre || first.ano !== expected.ano) {
     return { ok: false, reason: "inconsistent" };
   }
@@ -206,12 +206,12 @@ export function aggregateTeacherGradeProgress(
     GRADE_PROGRESS_STATES.map((state) => [state, 0]),
   ) as GradeProgressSummary;
   const byTeacher = new Map<string, TeacherGradeProgress>();
-  let semProfessor: TeacherGradeProgress | null = null;
+  const semProfessor: { current: TeacherGradeProgress | null } = { current: null };
   let rows = 0;
 
   const groupFor = (row: GradeProgressRow): TeacherGradeProgress => {
     if (row.professor_id === null) {
-      if (!semProfessor) semProfessor = {
+      if (!semProfessor.current) semProfessor.current = {
         professor_id: null,
         professor_nome: null,
         nome_divergente: false,
@@ -224,7 +224,7 @@ export function aggregateTeacherGradeProgress(
         missing_total: 0,
         em_falta: [],
       };
-      return semProfessor;
+      return semProfessor.current;
     }
     let group = byTeacher.get(row.professor_id);
     if (!group) {
@@ -316,8 +316,11 @@ export function aggregateTeacherGradeProgress(
   terminaram.sort(byName);
   faltam.sort(byName);
   semAccionaveis.sort(byName);
-  if (semProfessor && semProfessor.por_concluir + semProfessor.notas_pendentes === 0) {
-    semProfessor.em_falta = [];
+  if (
+    semProfessor.current &&
+    semProfessor.current.por_concluir + semProfessor.current.notas_pendentes === 0
+  ) {
+    semProfessor.current.em_falta = [];
   }
 
   return {
@@ -328,7 +331,7 @@ export function aggregateTeacherGradeProgress(
       terminaram,
       faltam,
       sem_pautas_accionaveis: semAccionaveis,
-      sem_professor: semProfessor,
+      sem_professor: semProfessor.current,
     },
   };
 }

@@ -73,6 +73,7 @@ test("partial teacher is in faltam with x/y and exactly what is missing", () => 
   if (!result.ok) return;
   assert.equal(result.aggregate.terminaram.length, 0);
   const [ana] = result.aggregate.faltam;
+  assert.ok(ana);
   assert.equal(ana.concluidas, 2);
   assert.equal(ana.pautas_total, 4);
   assert.equal(ana.missing_total, 7);
@@ -101,16 +102,16 @@ test("sem_alunos and indisponivel are neither missing nor finished", () => {
   if (!result.ok) return;
   // Ana has no actionable pauta: in neither main list.
   assert.deepEqual(result.aggregate.sem_pautas_accionaveis.map((t) => t.professor_nome), ["Ana"]);
-  assert.equal(result.aggregate.sem_pautas_accionaveis[0].sem_alunos, 1);
-  assert.equal(result.aggregate.sem_pautas_accionaveis[0].indisponivel, 1);
+  assert.equal(result.aggregate.sem_pautas_accionaveis[0]?.sem_alunos, 1);
+  assert.equal(result.aggregate.sem_pautas_accionaveis[0]?.indisponivel, 1);
   // Bruno finished his only actionable pauta; the rest is reported apart.
   assert.deepEqual(result.aggregate.terminaram.map((t) => t.professor_nome), ["Bruno"]);
-  assert.equal(result.aggregate.terminaram[0].pautas_total, 1);
-  assert.equal(result.aggregate.terminaram[0].sem_alunos, 1);
+  assert.equal(result.aggregate.terminaram[0]?.pautas_total, 1);
+  assert.equal(result.aggregate.terminaram[0]?.sem_alunos, 1);
   // Carla is missing one pauta; indisponivel does not add to the fault.
   assert.deepEqual(result.aggregate.faltam.map((t) => t.professor_nome), ["Carla"]);
-  assert.equal(result.aggregate.faltam[0].em_falta.length, 1);
-  assert.equal(result.aggregate.faltam[0].indisponivel, 1);
+  assert.equal(result.aggregate.faltam[0]?.em_falta.length, 1);
+  assert.equal(result.aggregate.faltam[0]?.indisponivel, 1);
 });
 
 test("rows without a teacher form their own group, never merged by name", () => {
@@ -141,8 +142,8 @@ test("divergent names for one id keep one teacher and flag the divergence", () =
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.aggregate.terminaram.length, 1);
-  assert.equal(result.aggregate.terminaram[0].nome_divergente, true);
-  assert.equal(result.aggregate.terminaram[0].concluidas, 2);
+  assert.equal(result.aggregate.terminaram[0]?.nome_divergente, true);
+  assert.equal(result.aggregate.terminaram[0]?.concluidas, 2);
 });
 
 test("inconsistent pages are rejected instead of aggregated partially", () => {
@@ -154,7 +155,7 @@ test("inconsistent pages are rejected instead of aggregated partially", () => {
   assert.equal(aggregate([first, second]).ok, true);
 
   // Duplicate row id across pages.
-  const dupSecond = { ...second, items: [rows[0]] };
+  const dupSecond = { ...second, items: rows.slice(0, 1) };
   assert.deepEqual(aggregate([first, dupSecond]), { ok: false, reason: "inconsistent" });
 
   // Total changed between pages.
