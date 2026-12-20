@@ -6,6 +6,8 @@ on:
       - 'supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql'
       - 'supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql'
       - 'apps/web/src/app/api/super-admin/fiscal/**'
+      - 'apps/web/src/components/super-admin/health/FiscalDeadOperationsTab.tsx'
+      - 'apps/web/src/app/super-admin/health/page.tsx'
       - 'supabase/ops/tests/fiscal_provider_pg17_*'
       - 'apps/web/src/lib/fiscal/providers/**'
       - 'apps/web/tests/unit/fiscal-provider-*.spec.ts'
@@ -102,4 +104,5 @@ jobs:
             tests/unit/fiscal-provider-foundation.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \
             tests/unit/fiscal-provider-dead-resolution.spec.ts \
+            tests/unit/fiscal-provider-dead-resolution-ui.spec.ts \
             tests/unit/fiscal-provider-worker-pg.spec.ts
