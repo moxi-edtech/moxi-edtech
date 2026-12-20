@@ -19,10 +19,10 @@ import {
  *
  * Fail-closed: gate por escola desligado por omissão; sem as tabelas/
  * contrato do candidato grade_deadline_digest_job_v1.sql aplicado, responde
- * 503 contrato_pendente e nada é enviado. O snapshot vem do contrato
- * grade_deadline_job_snapshot_v1 (Core: reutilizar o núcleo do leitor
- * canónico school_grade_progress_v1, que exige sessão+capability e por
- * isso não pode ser chamado por um job nem impersonado).
+ * 503 contrato_pendente e nada é enviado. O snapshot vem de
+ * grade_deadline_job_snapshot_v1 (só service_role, escola gated), que
+ * reutiliza o núcleo partilhado do leitor canónico — sem impersonar
+ * utilizador nem segundo diagnóstico.
  */
 
 export const dynamic = "force-dynamic";
@@ -47,7 +47,7 @@ function getAdminClient() {
 type SnapshotContract = {
   snapshot: Parameters<typeof planGradeDeadlineSchool>[0]["snapshot"];
   directores: Array<{ user_id: string; email: string | null }>;
-  professores: Array<{ professor_id: string; email: string | null }>;
+  professores: Array<{ professor_id: string; user_id: string | null; email: string | null }>;
   pendencias: Array<{
     professor_id: string; turma_nome: string; disciplina_nome: string;
     notas_em_falta: number; lancar_url: string | null;
@@ -85,8 +85,13 @@ async function runJob(req: Request) {
     try {
       const { data, error } = await (admin as any).rpc(
         "grade_deadline_job_snapshot_v1", { p_escola_id: escolaId });
-      if (error || !data) {
+      if (error) {
         escolas.push({ escola_id: escolaId, accoes: 0, erro: "snapshot_indisponivel" });
+        continue;
+      }
+      if (!data) {
+        // Gate desligado entre a leitura e o snapshot: nada acontece.
+        escolas.push({ escola_id: escolaId, accoes: 0 });
         continue;
       }
       const contract = data as SnapshotContract;
@@ -116,9 +121,9 @@ async function runJob(req: Request) {
         })),
         professores: (contract.professores ?? []).map((p) => ({
           professorId: p.professor_id, email: p.email,
-          // Opt-in do professor registado pelo profile quando existir;
-          // sem preferência persistida não envia (fail-closed).
-          preference: prefByUser.get(p.professor_id) ?? null,
+          // Opt-in persistido por user_id (profile); sem preferência
+          // registada não envia (fail-closed).
+          preference: (p.user_id ? prefByUser.get(p.user_id) : undefined) ?? null,
         })),
         pendencias: (contract.pendencias ?? []).map((p) => ({
           professorId: p.professor_id, escolaId,

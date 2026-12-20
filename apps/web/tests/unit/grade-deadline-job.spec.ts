@@ -88,3 +88,29 @@ test("custo: 275 pautas nunca viram e-mail por pauta nem por nota", () => {
   // Por trimestre inteiro: 4 marcos × 31 = tecto de 124 e-mails/escola.
   assert.ok(emails.length * 4 <= 124);
 });
+
+test("candidato SQL: núcleo partilhado, job só service_role, gate fechado", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL(
+    "../../../../supabase/ops/candidates/grade_deadline_digest_job_v1.sql",
+    import.meta.url), "utf8");
+  // Um só núcleo: leitor de sessão delega, job reutiliza.
+  assert.match(sql, /school_grade_progress_core_v1/);
+  assert.match(sql, /RETURN klasse_private\.school_grade_progress_core_v1/);
+  assert.match(sql, /v_first := klasse_private\.school_grade_progress_core_v1/);
+  // Autorização de sessão intacta no wrapper.
+  assert.match(sql, /klasse_auth_session_live/);
+  assert.match(sql, /pedagogical_grade_allowed\(p_school,'grades\.read'\)/);
+  // Snapshot do job: só service_role, escola gated, sem nomes de alunos.
+  assert.match(sql, /current_setting\('role',true\) IS DISTINCT FROM 'service_role'/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.grade_deadline_job_snapshot_v1\(uuid\) TO service_role/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.grade_deadline_job_snapshot_v1\(uuid\) FROM PUBLIC,anon,authenticated/);
+  assert.match(sql, /grade_deadline_digest_gates g[\s\S]*g\.enabled/);
+  assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
+  // Gate/opt-in desligados por omissão; predecessor guardado.
+  assert.match(sql, /enabled boolean NOT NULL DEFAULT false/);
+  assert.match(sql, /GRADE_DEADLINE_JOB_BASELINE_CHANGED/);
+  assert.match(sql, /937d6cc3aa94f53051fe46e9da0ec63f/);
+  // Allowlist de destinatários passa a aceitar o Director Pedagógico.
+  assert.match(sql, /'diretor','diretor_pedagogico','financeiro'/);
+});
