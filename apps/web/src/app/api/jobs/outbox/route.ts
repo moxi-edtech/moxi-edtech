@@ -831,6 +831,14 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
   if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
 }
 
+async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
+  const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
+  if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
+  const html="<p>"+text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br/>")+"</p>";
+  const result=await sendMail({to,subject,text,html,idempotencyKey:event.idempotency_key??event.id});
+  if(!result.ok)throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -892,7 +900,8 @@ async function runOutboxWorker(req: Request) {
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
-  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
+  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
   return NextResponse.json({
     ok: !queuedBillingReminders.error,
     billingReminders: { queued: Number(queuedBillingReminders.data??0), ok: !queuedBillingReminders.error },
