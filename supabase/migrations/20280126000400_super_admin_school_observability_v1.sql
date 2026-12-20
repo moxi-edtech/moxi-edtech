@@ -151,7 +151,7 @@ BEGIN
   INTO v_result
   FROM (
     SELECT e.id, e.occurred_at, e.event_type, e.event_family,
-           e.actor_id, coalesce(p.nome, 'Sistema') AS actor_name,
+           e.actor_id, CASE WHEN e.actor_id IS NULL THEN 'Sistema' ELSE coalesce(p.nome, 'Utilizador não identificado') END AS actor_name,
            e.actor_role, e.entity_type, e.entity_id,
            CASE
              WHEN e.event_type = 'NOTA_LANCADA_BATCH' THEN 'Lançamento de notas concluído'
@@ -194,6 +194,9 @@ $$;
 
 REVOKE ALL ON FUNCTION klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.klasse_admin_school_observability_v1(uuid,text,integer,integer,timestamptz,text) FROM PUBLIC, anon, authenticated;
+-- The invoker wrapper needs EXECUTE on the guarded private reader.
+-- The private schema must remain outside the Data API exposed schemas.
+GRANT EXECUTE ON FUNCTION klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.klasse_admin_school_observability_v1(uuid,text,integer,integer,timestamptz,text) TO authenticated;
 
 COMMIT;
