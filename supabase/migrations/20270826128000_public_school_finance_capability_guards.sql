@@ -5,7 +5,8 @@ BEGIN;
 --
 -- Safe rollout rules:
 --   tuition          => recurring tuition + one-off student payments
---   budget           => no transactional student finance
+--   budget           => emolumentos only (charged in public schools); no
+--                       recurring tuition and no ad-hoc student payments
 --   emoluments_only  => one-off student payments only
 --   mixed            => one-off student payments only; recurring tuition is
 --                       intentionally NOT inferred from this ambiguous label
@@ -88,7 +89,8 @@ BEGIN
     WHEN 'financial_suspension' THEN v_model = 'tuition'
     WHEN 'finance_charge_message' THEN v_model = 'tuition'
     WHEN 'budget' THEN v_model = 'budget'
-    WHEN 'emolument' THEN v_model IN ('tuition', 'emoluments_only', 'mixed')
+    -- Emolumentos are charged in public schools under every model (budget too).
+    WHEN 'emolument' THEN true
     WHEN 'student_payment' THEN v_model IN ('tuition', 'emoluments_only', 'mixed')
     ELSE false
   END, false);

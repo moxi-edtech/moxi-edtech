@@ -35,6 +35,10 @@ BEGIN
   IF public.school_finance_allows_operation(v_public_budget, 'student_payment') THEN
     RAISE EXCEPTION 'REGRESSION: public budget allows student payment';
   END IF;
+  -- Emolumentos are charged in public schools under every model, budget included.
+  IF NOT public.school_finance_allows_operation(v_public_budget, 'emolument') THEN
+    RAISE EXCEPTION 'REGRESSION: public budget cannot charge emolumentos';
+  END IF;
   IF public.school_finance_allows_operation(v_public_budget, 'financial_suspension') THEN
     RAISE EXCEPTION 'REGRESSION: public budget allows financial suspension';
   END IF;
