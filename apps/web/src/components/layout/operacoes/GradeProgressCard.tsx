@@ -50,7 +50,7 @@ export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaI
 const teacherKey=(teacher:Teacher)=>teacher.professor_id??"sem-professor";
 const pautasLabel=(count:number)=>count===1?"1 pauta":count+" pautas";
 
-function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null)=>void;escolaId:string}){
+function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar,escolaId}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null)=>void;escolaId:string}){
  const name=teacher.professor_id?(teacher.professor_nome??"Professor sem nome registado"):"Sem professor atribuído";
  const apart=[teacher.sem_alunos?teacher.sem_alunos+" sem alunos":null,teacher.indisponivel?teacher.indisponivel+" indisponível":null].filter(Boolean).join(" · ");
  const falta=[teacher.por_concluir?teacher.por_concluir+" por concluir":null,teacher.notas_pendentes?teacher.notas_pendentes+" com notas por lançar":null].filter(Boolean).join(" · ");
