@@ -162,6 +162,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [disciplinaNome, setDisciplinaNome] = useState<string | null>(fixedAssignment?.disciplina.nome ?? null)
   const saveControl = useRef<(() => Promise<void>) | null>(null)
   const [loadedRows, setLoadedRows] = useState<StudentGradeRow[]>([])
+  const [confirmedProgressRows, setConfirmedProgressRows] = useState<StudentGradeRow[]>([])
   const baselines = useRef(new Map<string, GradeBaseline>())
   const gradeConflictRef = useRef(false)
   const [gradeConflict, setGradeConflict] = useState(false)
@@ -439,6 +440,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             }))
           baselines.current = new Map(rows.map((row, index) => [row.id, { row, matriculaId: detailedRows[index].matricula_id, versions: detailedRows[index].versions }]))
           setLoadedRows(rows)
+          setConfirmedProgressRows(rows)
           setPauta(rows)
           setMatriculaIds(nextMatriculaIds)
           setLoadedPautaScope(raaScope)
@@ -776,6 +778,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         if (versions && baseline.versions) baseline.versions = { ...baseline.versions, [tipo]: versions[nota.matricula_id] }
       }
       const committed = new Map(notas.map(nota => [nota.aluno_id, nota.valor]))
+      // The offline queue is not an acknowledgement from the canonical writer.
+      if (versions) setConfirmedProgressRows(previous => previous.map(row =>
+        committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+
       setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
     }
 
@@ -1304,6 +1310,9 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   compact={embedded}
                   initialData={data}
                   saveControl={saveControl}
+                  mobileSequential
+                  confirmedProgressRows={confirmedProgressRows}
+                  mobileOffline={!online}
                   showCompleteness
                   onDataChange={setGradeDraft}
                   subtitle={`${disciplinaNome ?? "Disciplina"} • Trimestre ${trimestreSelecionado}`}
@@ -1321,7 +1330,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                 {turmaId && disciplinaId && pauta.length > 0 && (
                   <details key={`raa:${raaScope}`} className="rounded-xl border border-border bg-card">
                     <summary className="min-h-11 cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold">
-                      Consulta RAA
+                      Ver situação do aluno
                       {!loadingRaaRisks && raaRisksLoaded && !raaRisksError && raaRisks.length > 0 && (
                         <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">{raaRisks.length} pendências</span>
                       )}

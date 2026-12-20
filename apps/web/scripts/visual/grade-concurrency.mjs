@@ -39,22 +39,35 @@ try {
     console.log("Autosave, gravação manual e repetição confirmados na escala", max);
   }
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const saved = new Map();
-  await mobile.route("**/fixture/grade-save", async route => {
-    for (const row of route.request().postDataJSON()) saved.set(row.id, row);
-    await route.fulfill({ status: 200, body: "{}" });
-  });
+  const writes = [];
+  await mobile.route("**/fixture/grade-save", route => { writes.push(route); });
   await mobile.goto((process.env.STORYBOOK_BASE_URL || "http://127.0.0.1:6006") + "/grade-concurrency.html");
-  const macA = mobile.getByRole("textbox", { name: "MAC de Aluno A" });
-  const nptA = mobile.getByRole("textbox", { name: "NPT de Aluno A" });
-  const macB = mobile.getByRole("textbox", { name: "MAC de Aluno B" });
-  await macA.fill("12");
-  await macA.press("Enter");
-  assert.equal(await nptA.evaluate(input => document.activeElement === input), true, "Next transfers focus to the next assessment");
-  await nptA.fill("14");
-  await mobile.getByRole("button", { name: "Próxima nota depois de NPT de Aluno A" }).tap();
-  assert.equal(await macB.evaluate(input => document.activeElement === input), true, "Touch transfers focus across students");
-  for (let i=0; saved.get("A")?.npt1 !== 14 && i<100; i++) await mobile.waitForTimeout(50);
-  assert.deepEqual([saved.get("A")?.mac1, saved.get("A")?.npt1], [12, 14]);
+  const progress = mobile.getByRole("progressbar", {name:"Alunos com notas guardadas"});
+  const waitForWrite = async count => {
+    for(let i=0; writes.length<count && i<100;i++) await mobile.waitForTimeout(50);
+    assert.equal(writes.length,count);
+  };
+  await mobile.getByRole("button", { name: "Editar MAC de Aluno A" }).tap();
+  const field = mobile.getByRole("textbox",{name:"Nota em edição"});
+  await field.fill("23");
+  await field.press("Enter");
+  await mobile.getByRole("alert").filter({hasText:"Nota entre 0 e 20."}).waitFor();
+  assert.equal(writes.length,0);
+  await field.fill("12");
+  await field.press("Enter");
+  await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
+  const handle = await field.elementHandle();
+  await waitForWrite(1);
+  await writes[0].fulfill({status:200,body:"{}"});
+  assert.equal(await progress.getAttribute("aria-valuenow"),"0","a partial student is not complete");
+  await field.fill("14");
+  await mobile.getByRole("button",{name:"Seguinte",exact:true}).tap();
+  await mobile.getByText("Aluno B · MAC",{exact:true}).waitFor();
+  assert.equal(await field.evaluate((node, previous)=>node === previous && document.activeElement === node,handle),true,"the same field keeps focus");
+  await waitForWrite(2);
+  assert.deepEqual(writes[1].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["A",12,14]]);
+  assert.equal(await progress.getAttribute("aria-valuenow"),"0","an in-flight grade does not complete the student");
+  await writes[1].fulfill({status:200,body:"{}"});
+  await mobile.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")==="1");
   await mobile.close();
 } finally { await browser.close(); }

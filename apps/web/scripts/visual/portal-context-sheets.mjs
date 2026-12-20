@@ -700,7 +700,7 @@ async function validateGradeAndPaymentRequests() {
     gradeEntry = true;
     await open("grade-entry");
     await page.getByText("Aluno sintético",{exact:true}).first().waitFor();
-    const raa = page.locator("details").filter({ has: page.getByText("Consulta RAA", { exact:true }) });
+    const raa = page.locator("details").filter({ has: page.getByText("Ver situação do aluno", { exact:true }) });
     assert.equal(await raa.evaluate(node => node.open), false, "RAA starts collapsed");
     assert.equal(await page.getByRole("button", { name:"Consultar aluno", exact:true }).isVisible(), false);
     await raa.locator("summary").click();
