@@ -9,3 +9,12 @@ export function academicTurmaDirectoryState(query: Record<"q" | "curso_id" | "cl
   const turno = query.turno === "manha" || query.turno === "tarde" || query.turno === "noite" ? query.turno : "todos";
   return { search: search.valid ? search.value : "", course: id(query.curso_id), grade: id(query.classe_id), turno } as const;
 }
+
+export function academicTurmaTurnLabel(turno: string | null | undefined) {
+  switch (turno) {
+    case "M": case "manha": return "Manhã";
+    case "T": case "tarde": return "Tarde";
+    case "N": case "noite": return "Noite";
+    default: return null;
+  }
+}

@@ -41,7 +41,7 @@ test("both hosts use the same filter surface while the academic host retains sco
   const page = read("app/escola/[id]/direccao/page.tsx");
   assert.match(main, /from ".\/TurmaDirectoryFilters"/);
   assert.match(workspace, /<TurmaDirectoryFilters academicOnly/);
-  assert.match(workspace, /onAssignProfessors=\{canAssign\?/);
+  assert.match(workspace, /const assignClass=canAssign\?/);
   assert.match(workspace, /&&canAssign&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
   assert.doesNotMatch(workspace, /turmas\/financeiro/);
   assert.match(page, /if\(showAssignments&&!showClasses&&!canAssign\)notFound\(\)/);
@@ -50,4 +50,20 @@ test("both hosts use the same filter surface while the academic host retains sco
     assert.ok(scoped.includes('.eq("' + column + '"'), column);
   }
   assert.match(scoped, /rows\.range\(offset,offset\+rosterSize\)/);
+});
+
+test("the same table and class identity serve both portals without the administrative reader", () => {
+  const general = read("components/secretaria/TurmasListClient.tsx");
+  const workspace = read("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
+  const details = read("components/secretaria/TurmaDetailClient.tsx");
+  const table = read("components/secretaria/TurmaDirectoryTable.tsx");
+  assert.match(general, /<TurmaDirectoryTableHead virtual/);
+  assert.match(general, /<TurmaRow/);
+  assert.match(workspace, /<TurmaDirectoryTableHead academicOnly/);
+  assert.match(workspace, /<TurmaRow[^>]+academicOnly/);
+  assert.match(details, /<TurmaDetailIdentity/);
+  assert.match(workspace, /<TurmaDetailIdentity/);
+  assert.doesNotMatch(workspace, /TurmaDetailClient|\/api\/secretaria\/turmas.*detalhes/);
+  assert.match(table, /academicOnly && \(turma\.ocupacao_atual == null/);
+  assert.match(table, /onAssignProfessors && <button/);
 });

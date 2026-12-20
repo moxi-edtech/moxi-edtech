@@ -154,7 +154,8 @@ test("pedagogical lists share visual identity without importing administrative d
  assert.match(src("components/professores/TeacherDirectoryPresentation.tsx"),/<TeacherCardIdentity/);
  assert.match(classes,/<SecretaryCardView academicOnly/);
  assert.match(src("components/secretaria/TurmasListClient.tsx"),/<SecretaryCardView/);
- assert.match(src("components/secretaria/TurmasListClient.tsx"),/<ClassListIdentity/);
+ assert.match(src("components/secretaria/TurmasListClient.tsx"),/<TurmaRow/);
+ assert.match(src("components/secretaria/TurmaDirectoryTable.tsx"),/<ClassListIdentity/);
  assert.match(route,/\.eq\("escola_id",escolaId\)\.eq\("session_id",activeAssignmentYearId\)/);
  assert.match(classes,/closeGuardRef.current\?\.\(\)\)router.push\(teacherListHref\)/);
  assert.match(classes,/area!=="professores"[^\n]+<form[^\n]+\n[\s\S]*?<span>Pesquisar turma<\/span>/);
