@@ -650,7 +650,7 @@ async function validateDashboardNavigation() {
 }
 
 async function validateGradeAndPaymentRequests() {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch:true });
   const requests = [];
   const api = "/api/aluno/financeiro/appypay";
   const reference = { id: "fixture-reference", entity: "12345", reference: "123456789", amount: 500, currency: "AOA", expires_at: "2099-12-01T00:00:00Z", status: "active" };
@@ -709,10 +709,21 @@ async function validateGradeAndPaymentRequests() {
     await raa.click();
     await riskList.waitFor();
     await page.getByRole("button",{name:"Consultar aluno",exact:true}).waitFor();
-    await page.getByRole("button",{name:"Editar MAC de Aluno sintético",exact:true}).click();
+    await page.getByRole("button",{name:"Editar MAC de Aluno sintético",exact:true}).tap();
     await riskList.waitFor({state:"hidden"});
     assert.equal(await raa.getAttribute("aria-expanded"),"false","entering a mobile grade collapses the open RAA");
-    assert.equal(await page.getByRole("textbox",{name:"Nota em edição"}).evaluate(input=>document.activeElement===input),true);
+    const gradeEditor = page.getByRole("textbox",{name:"Nota em edição"});
+    assert.equal(await gradeEditor.evaluate(input=>document.activeElement===input),true);
+    await gradeEditor.evaluate(input=>{
+      input.dataset.directTapTracked = "true";
+      input.addEventListener("blur",()=>{input.dataset.directTapBlurred = "true";},{once:true});
+    });
+    await page.getByRole("button",{name:"Editar NPT de Aluno sintético",exact:true}).tap();
+    await page.getByRole("button",{name:"Editar NPT de Aluno sintético",exact:true,pressed:true}).waitFor();
+    assert.deepEqual(await gradeEditor.evaluate(input=>({
+      same:input.dataset.directTapTracked==="true", blurred:input.dataset.directTapBlurred==="true",
+      focused:document.activeElement===input,
+    })),{same:true,blurred:false,focused:true},"tapping a different grade must not blur or replace the numeric input");
     await page.waitForLoadState("networkidle");
     assert.equal(gradeReads().length,1,"grade entry must wait for canonical term rather than fetch default term 1");
     assert.ok(gradeReads()[0].key.includes("trimestre=2"));
