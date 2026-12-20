@@ -1,16 +1,19 @@
 """Apply/apply race through the public writer in a disposable PG17 clone."""
 import json
 import os
+from pathlib import Path
 import re
 import selectors
 import subprocess
 import tempfile
+import time
 
 DB = "setup_resolution_warp_concurrency_fixture"
 assert os.environ.get("PGDATABASE") == DB, "disposable fixture only"
 PSQL = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
 SCHOOL = "a7000000-0000-4000-8000-000000000001"
 TARGET = "a7000000-0000-4000-8000-000000000097"
+YEAR = "a7000000-0000-4000-8000-000000000003"
 ANCHOR = "a7000000-0000-4000-8000-000000000096"
 PEER = "07830000-0000-4000-8000-000000000001"
 OFFER = "a7000000-0000-4000-8000-000000000014"
@@ -25,17 +28,17 @@ DG = ("07830000-0000-4000-8000-000000000201",
       "07830000-0000-4000-8000-000000000202", "diretor")
 
 
-def auth(identity):
+def auth(identity, tenant=SCHOOL, db_role="authenticated", live=True):
     actor, session, role = identity
-    return f"""SET ROLE authenticated;
+    return f"""SET ROLE {db_role};
 SET "fixture.actor" = '{actor}';
-SET "fixture.tenant" = '{SCHOOL}';
-SET "fixture.live" = 'true';
+SET "fixture.tenant" = '{tenant}';
+SET "fixture.live" = '{str(live).lower()}';
 SET "fixture.role" = '{role}';
 SET "request.jwt.claim.sub" = '{actor}';
-SET "request.jwt.claim.role" = 'authenticated';
+SET "request.jwt.claim.role" = '{db_role}';
 SELECT set_config('request.jwt.claims',jsonb_build_object(
-  'role','authenticated','sub','{actor}','session_id','{session}')::text,false);
+  'role','{db_role}','sub','{actor}','session_id',NULLIF('{session}',''))::text,false);
 """
 
 
@@ -64,6 +67,21 @@ def ok(statement):
 
 assert ok("SELECT current_database();") == DB
 
+# Exercise the real GoTrue-row guard in this clone, not fixture.live.
+# Read only the isolated function + grants; no historical migration replay.
+guard_name = "20280126000300_school_staff_session_guard.sql"
+roots = [*Path(__file__).resolve().parents, Path.cwd()]
+guard_source = next(p for root in roots if (p := root / "supabase" / "migrations" / guard_name).is_file())
+guard, marker, _ = guard_source.read_text().partition("-- Extend the existing middleware authority")
+assert marker, "expected isolated session guard section"
+assert ok("""
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz,
+                       ADD COLUMN IF NOT EXISTS banned_until timestamptz;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $jwt$
+ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)
+$jwt$;
+""" + guard + "\nSELECT 'session guard installed';") == "session guard installed"
+
 
 def snapshot():
     # An independent observer inspects persisted state only; it bypasses no app writer.
@@ -89,6 +107,38 @@ dp_plan, dg_plan = preview(DP), preview(DG)
 dp_token, dg_token = dp_plan.pop("confirmation"), dg_plan.pop("confirmation")
 assert dp_plan == dg_plan and dp_token != dg_token
 assert snapshot() == before, "own previews must not write"
+
+# Fresh database connections exercise denial at the public coordinator.
+# These are synthetic fixture identities; no production credentials are used.
+def assert_denied(label, identity, token, prepare="", **context):
+    result = run("BEGIN;\n" + prepare + "\n" + auth(identity, **context) + f"SELECT {rpc(token)};\nROLLBACK;")
+    assert result.returncode != 0 and "42501:" in result.stderr, (
+        label, result.returncode, result.stderr,
+    )
+    assert snapshot() == before, f"{label}: denial changed persisted state"
+
+
+SECRETARIA = ("07830000-0000-4000-8000-000000000203",
+              "07830000-0000-4000-8000-000000000204", "secretaria")
+PROFESSOR = ("a7000000-0000-4000-8000-000000000080",
+             "07830000-0000-4000-8000-000000000205", "professor")
+OTHER_TENANT = "a7000000-0000-4000-8000-000000000002"
+for role, token in [(DP, dp_token), (DG, dg_token)]:
+    for endpoint_token in (None, token):
+        assert_denied("different current tenant", role, endpoint_token, tenant=OTHER_TENANT)
+        assert_denied("no current session", (role[0], "", role[2]), endpoint_token)
+        other = DG if role == DP else DP
+        assert_denied("session belongs to another actor",
+                      (role[0], other[1], role[2]), endpoint_token)
+        assert_denied("expired session", role, endpoint_token,
+                      prepare=f"UPDATE auth.sessions SET not_after=now()-interval '1 min' WHERE id='{role[1]}';")
+        assert_denied("revoked session", role, endpoint_token,
+                      prepare=f"DELETE FROM auth.sessions WHERE id='{role[1]}';")
+        assert_denied("anonymous role", role, endpoint_token, db_role="anon")
+        assert_denied("teacher without academic operation authority", PROFESSOR, endpoint_token)
+        assert_denied("secretary without academic operation authority", SECRETARIA, endpoint_token)
+print("PASS: negative role, tenant, and missing-session preview/apply matrix; no changes")
+
 
 
 def read_marker(stream, prefix, timeout):
@@ -126,10 +176,32 @@ SELECT 'WARP_APPLIED:' || jsonb_build_object('backend', pg_backend_pid(), 'resul
         # While winner remains uncommitted the same admissible request is attempted by DG;
         # its own token was proven valid for its identity and the same initial state.
         assert ok(f"SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND granted AND pid={int(info['backend'])});") == "t"
+        concurrent_read = preview(DG)
+        assert concurrent_read.pop("confirmation") == dg_token
+        assert concurrent_read == dg_plan, "preview observed uncommitted publication"
         failure = rejected(DG, dg_token)
         loser_pid = next(int(line.split(":", 1)[1]) for line in failure.stdout.splitlines()
                          if line.startswith("WARP_LOSER:"))
         assert loser_pid != info["backend"], "race requires distinct backends"
+        # The independent editor has a fresh working revision and valid payload;
+        # the writer must refuse it while the coordinator owns the school lock.
+        editor = f"public.pedagogical_timetable_editor_v1('{SCHOOL}','{TARGET}','{YEAR}')"
+        losing_publication = auth(DP) + f"""WITH board AS (SELECT {editor} AS v)
+          SELECT public.upsert_quadro_horarios_versao_atomic(
+           '{SCHOOL}','{TARGET}','{YEAR}',v->>'revision',v->'items',true) FROM board;"""
+        losing_assignment = auth(DP) + f"""SELECT mode FROM public.assign_professor_turma_disciplina_atomic(
+          '{SCHOOL}','{TARGET}','{OFFER}','{TEACHER}',NULL,NULL);"""
+        elapsed = {}
+        for name, request, code in (
+            ("publication", losing_publication, "HORARIO_RETRY"),
+            ("assignment", losing_assignment, "TEACHER_ASSIGNMENT_BUSY"),
+        ):
+            started = time.monotonic()
+            rejection = run(request)
+            elapsed[name] = round((time.monotonic() - started) * 1000, 1)
+            assert rejection.returncode != 0 and "PT409: " + code in rejection.stderr, rejection.stderr
+            assert snapshot() == before, f"contended {name} altered state"
+        print("PASS: coordinated apply excludes publication and assignment; rejection round-trip ms " + json.dumps(elapsed))
         assert snapshot() == before, "loser or uncommitted winner leaked a partial write"
         winner.stdin.write(b"COMMIT;\n\\q\n")
         winner.stdin.flush()

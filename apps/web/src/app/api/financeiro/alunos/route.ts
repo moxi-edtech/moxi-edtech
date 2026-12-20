@@ -2,23 +2,11 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
+import { chooseFinanceEnrollment, financeRosterPages } from '@/lib/financeiro/roster-pagination';
 import { resolveAcademicYearContext } from '@/lib/academic-year/context';
 
 export const dynamic = 'force-dynamic';
 
-const ACTIVE_MATRICULA_STATUSES = new Set(['ativa', 'ativo']);
-const HISTORICAL_MATRICULA_STATUSES = new Set([
-  'ativa',
-  'ativo',
-  'concluida',
-  'concluido',
-  'encerrada',
-  'encerrado',
-  'finalizada',
-  'finalizado',
-  'transferida',
-  'transferido',
-]);
 const MENSALIDADES_BATCH_SIZE = 50;
 const PAGE_SIZE = 1000;
 
@@ -83,31 +71,22 @@ export async function GET(request: Request) {
         )
       `)
       .eq('escola_id', escolaId)
-      .or(`session_id.eq.${academicContext.anoLetivoId},ano_letivo.eq.${academicYear}`, {
+      .or(`session_id.eq.${academicContext.anoLetivoId},and(session_id.is.null,ano_letivo.eq.${academicYear})`, {
         referencedTable: 'matriculas',
       });
 
     const alunos: NonNullable<Awaited<ReturnType<typeof buildAlunosQuery>>['data']> = [];
-    let alunoCursor: string | undefined;
-    for (;;) {
-      let page = buildAlunosQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
-      if (alunoCursor) page = page.gt('id', alunoCursor);
-      const { data, error } = await page;
-      if (error) throw error;
-      if (!data?.length) break;
-      alunos.push(...data);
-      alunoCursor = data[data.length - 1].id;
-    }
+    for await (const data of financeRosterPages((cursor) => {
+      const page = buildAlunosQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
+      return cursor ? page.gt('id', cursor) : page;
+    }, request.signal)) alunos.push(...data);
     alunos.sort((a, b) => (a.nome ?? '').localeCompare(b.nome ?? '', 'pt') || b.id.localeCompare(a.id));
 
     const alunosComTurma = (alunos ?? [])
-      .map((aluno: any) => {
-        const matriculas = (Array.isArray(aluno.matriculas) ? aluno.matriculas : [])
-          .filter((matricula: any) => matricula.session_id === academicContext.anoLetivoId || Number(matricula.ano_letivo) === academicYear)
-          .filter((matricula: any) => HISTORICAL_MATRICULA_STATUSES.has(String(matricula?.status ?? '').toLowerCase()));
-        const matriculaAtiva =
-          matriculas.find((matricula: any) => ACTIVE_MATRICULA_STATUSES.has(String(matricula?.status ?? '').toLowerCase())) ??
-          matriculas[0];
+      .map((aluno) => {
+        const matriculaAtiva = chooseFinanceEnrollment(
+          aluno.matriculas ?? [], academicContext.anoLetivoId, academicYear,
+        );
 
         return {
           id: aluno.id,
@@ -145,14 +124,10 @@ export async function GET(request: Request) {
           .in('matricula_id', matriculaIdsBatch)
           .eq('ano_letivo', String(academicYear));
 
-        let mensalidadeCursor: string | undefined;
-        for (;;) {
-          let page = buildMensalidadesQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
-          if (mensalidadeCursor) page = page.gt('id', mensalidadeCursor);
-          const { data: mensalidades, error: mensalidadesError } = await page;
-          if (mensalidadesError) throw mensalidadesError;
-          if (!mensalidades?.length) break;
-
+        for await (const mensalidades of financeRosterPages((cursor) => {
+          const page = buildMensalidadesQuery().order('id').limit(PAGE_SIZE).abortSignal(request.signal);
+          return cursor ? page.gt('id', cursor) : page;
+        }, request.signal)) {
           for (const mensalidade of mensalidades) {
             const key = String((mensalidade as any).aluno_id ?? '');
             if (!key) continue;
@@ -192,7 +167,6 @@ export async function GET(request: Request) {
 
             resumoFinanceiro.set(key, current);
           }
-          mensalidadeCursor = mensalidades[mensalidades.length - 1].id;
         }
       }
     }
@@ -221,7 +195,7 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json(formattedData);
+    return NextResponse.json(formattedData, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }

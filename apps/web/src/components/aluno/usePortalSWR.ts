@@ -1,33 +1,56 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createClient } from "@/lib/supabaseClient";
+import { createPortalReadScope } from "./portal-swr-scope";
 
-type Flight = { promise: Promise<unknown>; controller: AbortController; users: Set<symbol>; preload: boolean };
-const inFlight = new Map<string, Flight>();
-const identity = (key: string, url: string) => JSON.stringify([key, url]);
+const reads = createPortalReadScope();
+const listeners = new Set<() => void>();
+let epoch: number | null = null;
+let sequence = 0;
+let userId: string | null = null;
+let activeRefreshToken: string | undefined;
+let unsubscribe: (() => void) | undefined;
+const snapshot = () => epoch;
+const serverSnapshot = () => null;
 
-function acquire(id: string, url: string, preload = false): Flight {
-  const existing = inFlight.get(id);
-  if (existing) return existing;
-  const controller = new AbortController();
-  const flight: Flight = {
-    controller, users: new Set(), preload,
-    promise: fetch(url, { cache: "no-store", signal: controller.signal })
-      .then(r => r.json())
-      .finally(() => { if (inFlight.get(id) === flight) inFlight.delete(id); }),
-  };
-  inFlight.set(id, flight);
-  return flight;
-}
-
-function release(id: string, flight: Flight, user: symbol) {
-  flight.users.delete(user);
-  if (!flight.users.size && !flight.preload && inFlight.get(id) === flight) {
-    inFlight.delete(id);
-    flight.controller.abort();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (!unsubscribe) {
+    const { data: { subscription } } = createClient().auth.onAuthStateChange((event, session) => {
+      const next = session?.user.id ?? null;
+      // TOKEN_REFRESHED stays in the current session. SIGNED_IN may also
+      // fire on tab focus, so rotate only when it brings a different session.
+      // The token is compared privately, never used in a request key or output.
+      const token = session?.refresh_token;
+      const sameSession = userId === next && (
+        event === "TOKEN_REFRESHED" ||
+        (event !== "PASSWORD_RECOVERY" && activeRefreshToken === token)
+      );
+      activeRefreshToken = token;
+      if (sameSession && (epoch !== null || event !== "INITIAL_SESSION")) return;
+      reads.reset();
+      userId = next;
+      epoch = next ? ++sequence : 0;
+      for (const notify of listeners) notify();
+    });
+    unsubscribe = () => subscription.unsubscribe();
   }
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      unsubscribe?.();
+      unsubscribe = undefined;
+      reads.reset();
+      epoch = null;
+      userId = null;
+      activeRefreshToken = undefined;
+    }
+  };
 }
-const lastAt = new Map<string, number>();
+
+export const usePortalReadEpoch = () => useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+const identity = (key: string, url: string) => JSON.stringify([key, url]);
 
 function isDocumentVisible() {
   return typeof document === "undefined" || document.visibilityState === "visible";
@@ -44,8 +67,9 @@ type Options<T> = {
 };
 
 export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200, parse, onData, onError }: Options<T>) {
+  const authEpoch = usePortalReadEpoch();
   const id = identity(key, url);
-  const scopeRef = useRef<{ id: string; user: symbol; flight?: Flight } | null>(null);
+  const scopeRef = useRef<{ id: string; user: symbol; completion?: Promise<void>; flight?: NonNullable<ReturnType<typeof reads.acquire>> } | null>(null);
   const parseRef = useRef(parse);
   const onDataRef = useRef(onData);
   const onErrorRef = useRef(onError);
@@ -55,9 +79,9 @@ export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200,
     scopeRef.current = scope;
     return () => {
       if (scopeRef.current === scope) scopeRef.current = null;
-      if (scope.flight) release(id, scope.flight, scope.user);
+      if (scope.flight) reads.release(id, scope.flight, scope.user);
     };
-  }, [id]);
+  }, [id, authEpoch]);
 
   useEffect(() => {
     parseRef.current = parse;
@@ -67,30 +91,34 @@ export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200,
 
   const fetchNow = useCallback(
     async (force = false) => {
-      if (!force && !isDocumentVisible()) return;
+      if (!authEpoch || authEpoch !== epoch || (!force && !isDocumentVisible())) return;
       const scope = scopeRef.current;
-      if (!scope || scope.id !== id || scope.flight) return;
-      const now = Date.now();
-      const prev = lastAt.get(id) ?? 0;
-      if (!force && now - prev < minGapMs) return;
-      lastAt.set(id, now);
-
-      const flight = acquire(id, url);
+      if (!scope || scope.id !== id) return;
+      if (scope.flight) return scope.completion;
+      const flight = reads.acquire(id, url, { force, gap: minGapMs });
+      if (!flight) return;
       scope.flight = flight;
       flight.users.add(scope.user);
-      try {
-        const payload = await flight.promise;
-        if (scopeRef.current !== scope || flight.controller.signal.aborted) return;
-        onDataRef.current(parseRef.current(payload));
-      } catch (e) {
-        if (scopeRef.current !== scope || flight.controller.signal.aborted) return;
-        onErrorRef.current?.(e instanceof Error ? e.message : "Falha ao atualizar");
-      } finally {
-        release(id, flight, scope.user);
-        if (scope.flight === flight) scope.flight = undefined;
-      }
+      const completion = (async () => {
+        try {
+          const payload = await flight.promise;
+          if (authEpoch !== epoch || scopeRef.current !== scope || flight.controller.signal.aborted) return;
+          onDataRef.current(parseRef.current(payload));
+        } catch (e) {
+          if (authEpoch !== epoch || scopeRef.current !== scope || flight.controller.signal.aborted) return;
+          onErrorRef.current?.(e instanceof Error ? e.message : "Falha ao actualizar");
+        } finally {
+          reads.release(id, flight, scope.user);
+          if (scope.flight === flight) {
+            scope.flight = undefined;
+            scope.completion = undefined;
+          }
+        }
+      })();
+      scope.completion = completion;
+      return completion;
     },
-    [id, minGapMs, url],
+    [id, minGapMs, url, authEpoch],
   );
 
   useEffect(() => {
@@ -123,15 +151,11 @@ export function usePortalSWR<T>({ key, url, intervalMs = 45000, minGapMs = 1200,
  * This can be called externally (e.g. on mouse hover) to fill the inFlight map.
  */
 export async function preloadPortalData(key: string, url: string) {
-  const id = identity(key, url);
-  if (inFlight.has(id)) return;
-  const now = Date.now();
-  if (now - (lastAt.get(id) ?? 0) < 10000) return;
-  lastAt.set(id, now);
+  if (!epoch) return;
   try {
-    return await acquire(id, url, true).promise;
+    await reads.acquire(identity(key, url), url, { force: false, gap: 10_000, preload: true })?.promise;
+    // Never expose data from speculative preloads to callers.
   } catch {
     // Speculative prefetch must not produce an unhandled rejection.
-    return undefined;
   }
 }

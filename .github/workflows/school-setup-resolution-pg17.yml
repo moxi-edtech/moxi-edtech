@@ -28,8 +28,11 @@ on:
       - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_moves_perf_after_authority_v1.sql'
-      - 'supabase/migrations/20280325000002_notificacoes_push_pending_idx.sql'
-      - 'supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql'
+      - 'supabase/ops/candidates/warp_pending_notifications_index_v1.sql'
+      - 'supabase/ops/candidates/warp_quadro_horarios_indexes_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_editor_projection_parity.py'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_rpc_profile.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_perf_acl_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
@@ -184,7 +187,7 @@ jobs:
           createdb --template="$PGDATABASE" setup_resolution_warp_legacy_fixture
           export PGDATABASE=setup_resolution_warp_legacy_fixture
           trap 'dropdb --if-exists setup_resolution_warp_legacy_fixture' EXIT
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280325000003_quadro_horarios_perf_indexes.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/warp_quadro_horarios_indexes_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_perf_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
@@ -221,6 +224,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
+          moves_db=setup_resolution_warp_moves_fixture
+          createdb --template="$PGDATABASE" "$moves_db"
+          trap 'dropdb --if-exists --force "$moves_db"' EXIT
+          export PGDATABASE="$moves_db"
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           DO $clone$
           DECLARE ddl text:=pg_get_functiondef('internal.pedagogical_joint_coordinated_moves_v1(uuid,uuid,uuid,uuid,uuid,uuid)'::regprocedure);
@@ -243,3 +250,20 @@ jobs:
           )
           DROP_SQL='DROP FUNCTION internal.warp_test_baseline_moves(uuid,uuid,uuid,uuid,uuid,uuid)'
           psql -X -v ON_ERROR_STOP=1 -c "$DROP_SQL"
+
+
+      - name: Editor projection parity and publication (incremental disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          db=setup_resolution_warp_concurrency_fixture
+          candidate=setup_resolution_warp_profile_fixture
+          trap 'dropdb --if-exists --force "$candidate"; dropdb --if-exists --force "$db"' EXIT
+          createdb --template="$PGDATABASE" "$db"
+          export PGDATABASE="$db"
+          psql -X -v ON_ERROR_STOP=1 -v joint_seed_only=true -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          createdb --template="$db" "$candidate"
+          psql -X -d "$candidate" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql
+          python3 supabase/ops/tests/pedagogical_joint_editor_projection_parity.py
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_editor_projection_v1.sql
+          python3 supabase/ops/tests/pedagogical_joint_coordinated_concurrent.py

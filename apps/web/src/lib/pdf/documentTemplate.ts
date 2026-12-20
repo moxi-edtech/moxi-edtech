@@ -15,6 +15,8 @@ export type InstitutionalPdfOptions = {
   title: string;
   subtitle?: string;
   orientation?: "portrait" | "landscape";
+  /** Formato da página; A4 por omissão (pautas usam A3). */
+  pageSize?: "A4" | "A3";
   school: {
     name: string;
     nif?: string | null;
@@ -134,11 +136,12 @@ export async function createInstitutionalPdf({
   rodape,
   cabecalho,
   orientation = "portrait",
+  pageSize = "A4",
   content,
 }: InstitutionalPdfOptions) {
   const pdfDoc = await PDFDocument.create();
-  const pageSize = orientation === "landscape" ? [841.89, 595.28] : [595.28, 841.89]; // A4
-  const page = pdfDoc.addPage(pageSize as any);
+  const [curto, longo] = pageSize === "A3" ? [841.89, 1190.55] : [595.28, 841.89];
+  const page = pdfDoc.addPage((orientation === "landscape" ? [longo, curto] : [curto, longo]) as any);
   const width = page.getWidth();
   const height = page.getHeight();
   const margin = 40;

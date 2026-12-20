@@ -20,8 +20,8 @@ export type PautaNotaRow = {
   is_isento?: boolean | null
   matricula_id: string
   avaliacoes:
-    | { tipo?: string | null; nome?: string | null }
-    | Array<{ tipo?: string | null; nome?: string | null }>
+    | { tipo?: string | null; nome?: string | null; trimestre?: number | null }
+    | Array<{ tipo?: string | null; nome?: string | null; trimestre?: number | null }>
     | null
 }
 
@@ -111,4 +111,60 @@ export function buildPautaComponentes(
     componentes,
     is_isento: Boolean(stats?.isIsento),
   }
+}
+
+export type MtTrimestreResolver = (trimestre: 1 | 2 | 3) => {
+  componentesAtivos: readonly string[]
+  periodContract: boolean
+  averageMode: string
+  periodComponents: PeriodComponents
+  pesoPorTipo: Map<string, number>
+}
+
+/**
+ * MT de cada trimestre por matrícula, com a mesma agregação e a
+ * mesma regra de MT do trimestre seleccionado (componentes, alias
+ * NPT/PT, isenção e MT diferida por trimestre). É o transporte que
+ * alimenta a MFD da mini-pauta: trimestre incompleto, diferido ou
+ * isento devolve MT null — nunca média parcial inventada.
+ */
+export function calcularMtPorTrimestre(
+  rows: readonly PautaNotaRow[],
+  resolveTrimestre: MtTrimestreResolver,
+) {
+  const porTrimestre = new Map<string, Map<number, PautaNotaRow[]>>()
+  for (const row of rows) {
+    const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
+    const trimestre = avaliacao?.trimestre
+    if (trimestre !== 1 && trimestre !== 2 && trimestre !== 3) continue
+    let trimestres = porTrimestre.get(row.matricula_id)
+    if (!trimestres) {
+      trimestres = new Map()
+      porTrimestre.set(row.matricula_id, trimestres)
+    }
+    const lista = trimestres.get(trimestre) ?? []
+    lista.push(row)
+    trimestres.set(trimestre, lista)
+  }
+  const resultado = new Map<string, [number | null, number | null, number | null]>()
+  for (const [matriculaId, trimestres] of porTrimestre) {
+    const mts = ([1, 2, 3] as const).map((trimestre) => {
+      const stats = aggregatePautaComponentes(trimestres.get(trimestre) ?? []).get(matriculaId)
+      if (!stats || stats.isIsento) return null
+      const regra = resolveTrimestre(trimestre)
+      const built = buildPautaComponentes(stats, regra.componentesAtivos)
+      // MFD só com trimestres completos: componente em falta não
+      // produz MT parcial para alimentar a média final.
+      if (regra.componentesAtivos.some((tipo) => typeof built.componentes[tipo] !== 'number')) return null
+      return calcularPautaMt({
+        values: regra.componentesAtivos.map((tipo) => ({ tipo, valor: built.componentes[tipo] ?? null })),
+        periodContract: regra.periodContract,
+        averageMode: regra.averageMode,
+        periodComponents: regra.periodComponents,
+        pesoPorTipo: regra.pesoPorTipo,
+      })
+    }) as [number | null, number | null, number | null]
+    resultado.set(matriculaId, mts)
+  }
+  return resultado
 }

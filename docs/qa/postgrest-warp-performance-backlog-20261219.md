@@ -156,3 +156,89 @@ produção. Antes de instalar: repetir numa fixture de volume representativo e
 com HTTP autenticado, verificar locks em carga controlada, e resolver de forma
 explícita os dois gates full-schema sem fingir que a validação incremental os
 substitui. Manter a #797 em rascunho.
+
+## Homologação incremental de 20/12
+
+Consultar [procedimento de promoção e telemetria](postgrest-warp-797-release.md).
+O escopo proposto não muda nenhuma migração histórica, gate de replay ou
+script de compatibilidade histórica. Os dois índices experimentais de horário
+e notificações não fazem parte da instalação do leitor. Os runs antigos de
+schema integral permanecem falhados; o erro está na reconstrução do histórico,
+não nos testes da patch. Na revisão nova, o diff líquido contra a main não tem
+paths que disparem esses dois workflows. O workflow incremental executa a
+compatibilidade/autorização e paridade da projecção em clones separados.
+
+- **PG17.12, execução local da sequência incremental:** passou. Mesma resposta
+  completa do editor e da prévia com ambos os directores, inclusive com 500
+  salas; 501 recusado pelo mesmo contrato. A conferência usa cópia da mesma
+  base sintética, não horários reais.
+- **Matriz negativa do coordenador:** prévia e confirmação, em conexões
+  separadas: outro tenant, sessão ausente, expirada, revogada ou de outro
+  actor, anon, docente e Secretaria sem a capacidade. A guarda de sessão
+  consulta as linhas reais do fixture em `auth.sessions` (claims sintéticos,
+  sem JWT HTTP). Antes e depois não mudam quadros, versões e vínculos. A suíte
+  incremental também cobre o âmbito escola/ano/polo no escritor e editor.
+- **Concorrência:** apply/apply e leitura durante apply não confirmado. Apply
+  concorrente do DG é recusado; o vencedor DP grava apenas uma vez, preserva o
+  arquivo e o rascunho não relacionado. Novo ensaio contra publicador e
+  atribuidor reais, enquanto o vencedor mantém os seus locks, recusa ambos
+  sem alteração parcial. Ainda não simula duas escolas em edição simultânea
+  neste RPC; não é ensaio de disponibilidade de produção.
+- **Financeiro e cache:** testes de cursor, paginação, filtros de matrícula e
+  cache por sessão. O handler Financeiro retorna 1.450 alunos e as 17
+  mensalidades vencidas de cada, em fixture com cap REST de 700; prova
+  recusa de sessão ausente, tenant externo e erro tardio sem dados parciais.
+  Transporte, fornecedor de auth e dados são simulados. A lista usa matrícula
+  da sessão pedida primeiro e aceita ano numérico só quando a sessão antiga
+  está vazia. A versão do Top de Incumprimento baseada em outra vista fica
+  fora: o catálogo confirma que o Radar actual aplica papéis financeiros
+  específicos e a vista substituta tem contrato diferente de âmbito e
+  agregação. A rota de Radar publicada deve ficar como está até provar
+  equivalência de autorização, valores e actualidade.
+- **Cache SWR:** resposta HTTP não-2xx não é cacheada como dados; encerramento
+  ou troca de sessão cancela leituras, invalida mistura de dados e reidrata
+  a página pelo novo contexto. Revalidação com token actualizado da mesma
+  sessão preserva leituras válidas. Homologação autenticada com o fornecedor
+  e verificações de browser real continuam separadas da fixture.
+
+### Volume histórico e concorrência na RPC inteira
+
+Executar `supabase/ops/tests/run_pedagogical_joint_rpc_performance_matrix_pg17.sh`
+sobre a base local incremental, com clones independentes e sem replay. O ensaio
+concentra 5.901 itens em três turmas, sendo 5.885 arquivados; é um cenário de
+stresse de histórico, não a distribuição do tráfego real. Perfil completo por
+actor e fase: 5 chamadas de aquecimento, 30 medidas; o apply passa pelo
+publicador, força checks diferidos e é revertido para repetir o mesmo estado.
+Os ensaios de carga da prévia usam 1/2/5 conexões em paralelo; os ensaios de
+concorrência de escrita que verificam persistência estão na suíte incremental.
+Sem HTTP, disco frio ou latência de commit, e sem causalidade comprovada para os
+timeouts Warp. O teste de UI do hook foi montado com React e DOM simulado:
+comprovou troca de sessão, resposta obsoleta ignorada, 403 e recuperação, não
+homologação em browser real. O handler e a camada SWR integram a bateria
+focada de 29 testes TypeScript, toda aprovada.
+
+Comparação no perfil de histórico (p50/p95, ms):
+
+| Configuração | DP prévia | DP apply | DG apply |
+| --- | ---: | ---: | ---: |
+| Predecessor | 143,0 / 182,9 | 387,5 / 470,9 | 369,9 / 435,3 |
+| Só projecção | 129,2 / 180,5 | 379,9 / 481,7 | 401,6 / 507,2 |
+| Só índices de horários | 195,7 / 274,8 | 594,2 / 719,3 | 557,0 / 635,5 |
+| Projecção e índices | 211,6 / 433,5 | 653,5 / 1.132,3 | não usado para a decisão |
+
+Com cinco conexões concorrentes do DP (70 prévias por variante), p50/p95 de
+245,5/471,5 para 200,0/260,4 ms com a projecção. É um ensaio curto, por blocos
+de ordem fixa; não certifica o ganho global. A mediana de publicação muito menor
+na base pequena não se repetiu e o p95 de DG piorou na base de stresse. A
+instalação da projecção ou do pacote de índices fica retida: primeiro repetir
+em ordem alternada, com distribuição de versões mais representativa, e
+confirmar resultados no fluxo HTTP com sessão. A instalação das notificações
+não é pré-requisito e não teve benefício comprovado.
+
+No perfil da prévia do Pedagógico sob histórico, a primeira atribuição
+(`pedagogical_joint_first_assignment_v1`) ocupou cerca de 124 dos 148 ms
+inclusivos da RPC base. A projecção baixou a família de chamadas do editor de
+cerca de 20 para 8 ms, mas deixou a primeira atribuição em cerca de 123 ms.
+Na publicação, o escritor e o publicador também são substanciais. A próxima
+medição deve abrir os planos dessas rotinas sobre a definição instalada,
+sem eliminar validações ou reduzir o tempo limite para esconder lentidão.

@@ -10,7 +10,8 @@ import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-p
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
 import { gradeCompleteness, parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
-import { useOfficialDocs, type MiniPautaPayload } from "@/hooks/useOfficialDocs"
+import { useOfficialDocs } from "@/hooks/useOfficialDocs"
+import { buildMiniPautaPayload } from "@/lib/academico/mini-pauta-download"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { PortalSheet } from "@/components/portal/ui/PortalSheet"
 import { SlidersHorizontal } from "lucide-react"
@@ -41,6 +42,8 @@ type PautaDetalhadaRow = {
   npp?: number | null
   npt?: number | null
   mt?: number | null
+  mt_trimestres?: Array<number | null> | null
+  is_isento?: boolean
   versions?: Record<GradeComponent, GradeRevision | null>
 }
 
@@ -411,6 +414,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               npp1: row.npp ?? null,
               npt1: row.npt ?? null,
               mt1: row.mt ?? null,
+              mt_trimestres: row.mt_trimestres ?? null,
+              is_isento: Boolean(row.is_isento),
               _status: "synced",
             }))
           baselines.current = new Map(rows.map((row, index) => [row.id, { row, matriculaId: detailedRows[index].matricula_id, versions: detailedRows[index].versions }]))
@@ -871,62 +876,32 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       disciplinaNome || atribs.find((a) => a.disciplina.id === disciplinaId)?.disciplina.nome || disciplinaId
     const emissao = new Date().toLocaleString("pt-PT")
 
-    const alunos: MiniPautaPayload["alunos"] = pauta.map((row, index) => {
-      const t = row.mt1 ?? null
-      const trim1 = {
-        mac: trimestreSelecionado === 1 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 1 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 1 ? t : null,
-      }
-      const trim2 = {
-        mac: trimestreSelecionado === 2 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 2 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 2 ? t : null,
-      }
-      const trim3 = {
-        mac: trimestreSelecionado === 3 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 3 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 3 ? t : null,
-      }
-      return {
-        id: row.id,
-        numero: row.numero ?? index + 1,
-        nome: row.nome,
-        genero: "M",
-        trim1,
-        trim2,
-        trim3,
-        mfd: null,
-        obs: "",
-      }
-    })
-
-    const payload: MiniPautaPayload = {
-      metadata: {
-        // Metadados reais do leitor canónico, território dos códigos
-        // da escola; sem código, a tutela é omitida, nunca inventada.
-        // Conferência não tem hash/QR de autenticidade.
-        provincia: pautaMetadata.provincia,
-        municipio: pautaMetadata.municipio,
-        provinciaCodigo: pautaMetadata.provinciaCodigo,
-        municipioCodigo: pautaMetadata.municipioCodigo,
+    // Mesmo builder canónico dos outros pontos (DG/DP/Secretaria):
+    // mini-pauta oficial, NPP transportado e MT do leitor ou do
+    // preview canónico com componentes completos.
+    const payload = buildMiniPautaPayload({
+      documento: {
         escola: pautaMetadata.escola,
+        logo: pautaMetadata.logo,
         anoLectivo: pautaMetadata.anoLectivo,
-        turma: turmaNome,
-        disciplina: disciplinaNomeResolved,
         professor: pautaMetadata.professor,
         diretor: pautaMetadata.diretor,
-        emissao,
-        hash: "",
-        ...(pautaMetadata.logo ? { brasaoUrl: pautaMetadata.logo } : {}),
-        trimestresAtivos: [trimestreSelecionado],
-        mostrarTrimestresInativos: showInactiveTerms,
-        conferencia: true,
-        componentesPorTrimestre: { [trimestreSelecionado]: gradeComponentes },
-        notaCorte: gradeCorte,
+        provincia: pautaMetadata.provincia,
+        municipio: pautaMetadata.municipio,
+        provinciaCodigo: pautaMetadata.provinciaCodigo || null,
+        municipioCodigo: pautaMetadata.municipioCodigo || null,
       },
-      alunos,
-    }
+      turma: turmaNome,
+      disciplina: disciplinaNomeResolved,
+      trimestre: trimestreSelecionado,
+      linhas: pauta,
+      componentes: gradeComponentes,
+      pesoPorTipo: gradePesos,
+      mediaModo: gradeAverageMode,
+      mostrarTrimestresInativos: showInactiveTerms,
+      notaCorte: gradeCorte,
+      emissao,
+    })
 
     exportInFlight.current = true
     setExporting(true)

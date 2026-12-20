@@ -71,7 +71,7 @@ const GERADORES_REACT_PDF = [
   'src/templates/pdf/ministerio/CertificadoBatchV1.tsx',
   'src/templates/pdf/ministerio/DeclaracaoMatriculaV1.tsx',
   'src/templates/pdf/horarios/QuadroHorario.tsx',
-  'src/app/secretaria/(portal-secretaria)/relatorios/mapa-aproveitamento/ui.tsx',
+  'src/templates/pdf/MapaAproveitamento.tsx',
   'src/components/layout/operacoes/LessonPlanDocument.tsx',
 ]
 

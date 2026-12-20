@@ -618,21 +618,6 @@ manifest.append({"original": audit_name, "staged": audit_name,
                  "sha256": audit_sha, "staged_sha256": hashlib.sha256(audit_path.read_bytes()).hexdigest()})
 print("STAGED-COMPAT exact audit exclusion predicate", audit_name)
 
-# The November patch independently renames an OUT parameter, but both the
-# March predecessor and the final school-staff reader use numero_processo_login.
-# Keep that OUT name in disposable replay so CREATE OR REPLACE preserves the
-# function identity and ACL; the select, cast, filtering and body are unchanged.
-tenant_profile_name = "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
-tenant_profile_path = root / tenant_profile_name
-tenant_profile_before = hashlib.sha256(tenant_profile_path.read_bytes()).hexdigest()
-once(tenant_profile_name,
-     "  role text,\n  numero_login text,\n  escola_id uuid,",
-     "  role text,\n  numero_processo_login text,\n  escola_id uuid,")
-manifest.append({"original": tenant_profile_name, "staged": tenant_profile_name,
-                 "reason": "retain tenant_profiles_by_ids OUT name from predecessor and final reader; disposable PG replay only",
-                 "sha256": tenant_profile_before,
-                 "staged_sha256": hashlib.sha256(tenant_profile_path.read_bytes()).hexdigest()})
-
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 
