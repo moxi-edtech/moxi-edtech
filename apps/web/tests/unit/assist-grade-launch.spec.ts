@@ -80,6 +80,8 @@ test("ambiente na Direcção: discreto, contagens, sem nomes; outra escola não 
   };
   const candidate = ambientResolutionCandidate(state, "/escola/123e4567-e89b-12d3-a456-426614174000/direccao");
   assert.equal(candidate?.code, "GRADES_LAUNCH_PENDING");
+  // Dashboard transversal também sugere, com o mesmo facto canónico.
+  assert.equal(ambientResolutionCandidate(state, "/escola/123e4567-e89b-12d3-a456-426614174000/operacoes/dashboard")?.code, "GRADES_LAUNCH_PENDING");
   assert.ok(!/professor [A-Z]/.test(candidate?.detail ?? ""));
   // Cross-tenant: segmento UUID divergente nunca sugere.
   assert.equal(ambientResolutionCandidate(state, "/escola/123e4567-e89b-12d3-a456-426614174001/direccao"), null);
