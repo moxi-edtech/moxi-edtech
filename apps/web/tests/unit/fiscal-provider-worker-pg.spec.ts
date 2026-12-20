@@ -26,7 +26,7 @@ async function asAdmin<T>(work: () => Promise<T>): Promise<T> {
 async function enqueue(key: string, body: unknown = payload): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
     select public.fiscal_provider_enqueue_sandbox(${empresaId}::uuid, ${connectionId}::uuid, 'payment',
-      ${randomUUID()}::uuid, 'FR', ${key}, ${JSON.stringify(body)}::jsonb) as id`;
+      ${randomUUID()}::uuid, 'FR', ${key}, ${sql.json(body as postgres.JSONValue)}) as id`;
   return row.id;
 }
 async function state(operationId: string) {
