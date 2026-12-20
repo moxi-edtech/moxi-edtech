@@ -323,7 +323,7 @@ CREATE FUNCTION pg_temp.open_super_admin(p_conn text, p_user uuid) RETURNS int L
 DECLARE v_pid int;
 BEGIN
   PERFORM dblink_connect(p_conn, current_setting('fiscal_test.conn'));
-  PERFORM dblink_exec(p_conn, format('SELECT set_config(''request.jwt.claim.sub'', %L, false)', p_user));
+  PERFORM dblink_exec(p_conn, format('SET request.jwt.claim.sub = %L', p_user));
   PERFORM dblink_exec(p_conn, 'SET ROLE authenticated');
   PERFORM dblink_exec(p_conn, 'SET statement_timeout = 0');
   SELECT pid INTO v_pid FROM dblink(p_conn, 'SELECT pg_backend_pid()') AS t(pid int);
@@ -380,7 +380,7 @@ BEGIN
   PERFORM dblink_exec('x','BEGIN');
   res := pg_temp.run('x', format('SELECT public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''requeue_reconcile'',''partner was offline, verify'',''k-dup'')->>''resolution_id''', op122));
   PERFORM dblink_exec('y','BEGIN');
-  PERFORM dblink_exec('y', format('SELECT set_config(''request.jwt.claim.sub'', %L, true)', '00000000-0000-4000-8000-0000000000a1'));
+  PERFORM dblink_exec('y', format('SET LOCAL request.jwt.claim.sub = %L', '00000000-0000-4000-8000-0000000000a1'));
   PERFORM pg_temp.send('y', format('SELECT (public.fiscal_provider_resolve_dead_sandbox(%L::uuid,''requeue_reconcile'',''partner was offline, verify'',''k-dup''))::text', op122));
   PERFORM pg_temp.await_blocked(pid_y, pid_x, 'K6');
   PERFORM dblink_exec('x','COMMIT');
