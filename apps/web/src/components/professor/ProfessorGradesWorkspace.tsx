@@ -8,6 +8,7 @@ import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
+import { shouldPollReopenRequests, reopenPollDelayMs } from "@/lib/professor/reopen-polling"
 import { gradeCompleteness, parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
 import { useOfficialDocs } from "@/hooks/useOfficialDocs"
@@ -291,28 +292,46 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
     const key = params.toString()
     let inFlight = false
+    let failures = 0
+    let timer: number | undefined
+    const schedule = (canEdit: boolean | null, currentStatus: string | null) => {
+      if (controller.signal.aborted || !shouldPollReopenRequests({ canEdit, currentStatus })) return
+      timer = window.setTimeout(() => void loadReopenRequests(true), reopenPollDelayMs(failures))
+    }
     const loadReopenRequests = async (fresh = false) => {
-      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) return
+      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) {
+        if (fresh) schedule(null, "PENDENTE")
+        return
+      }
       inFlight = true
+      let canEdit: boolean | null = null
+      let currentStatus: string | null = null
       try {
         const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
         const payload = await response.json().catch(() => null)
         if (!controller.signal.aborted && response.ok && payload?.ok) {
+          failures = 0
+          canEdit = payload.can_edit === true
+          currentStatus = payload.current?.status ?? null
           reopenLoadedKey.current = key
-          setReopenAuthorizedScope(payload.can_edit === true ? key : null)
+          setReopenAuthorizedScope(canEdit ? key : null)
           setReopenRequest(payload.current ?? null)
           setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
         } else if (!controller.signal.aborted) {
+          failures += 1
+          currentStatus = "PENDENTE"
           setReopenAuthorizedScope(null)
         }
       } catch {
+        failures += 1
+        currentStatus = "PENDENTE"
         if (!controller.signal.aborted) setReopenAuthorizedScope(null)
         // History may remain visible, but do not retain write authorization.
-      } finally { inFlight = false }
+      } finally { inFlight = false; schedule(canEdit, currentStatus) }
     }
     if (reopenLoadedKey.current !== key) void loadReopenRequests()
-    const timer = window.setInterval(() => void loadReopenRequests(true), 30_000)
-    return () => { controller.abort(); window.clearInterval(timer) }
+    else schedule(reopenAuthorizedScope === key, reopenRequest?.status ?? null)
+    return () => { controller.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, read, selectedPeriodReady])
 
   const handleRequestReopen = async () => {

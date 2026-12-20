@@ -18,19 +18,22 @@ export async function readTeacherAssignments(
   supabase: SupabaseClient<Database>, userId: string, academicContext: Pick<AcademicWorkspaceContext, 'escolaId' | 'anoLetivoId'>, turmaId?: string,
 ): Promise<{ items: TeacherAcademicAssignment[]; candidateTurmaCount: number; professorId: string | null }> {
   const escolaId = academicContext.escolaId
-  const { data: professor, error: professorError } = await supabase
-    .from('professores').select('id').eq('profile_id', userId).eq('escola_id', escolaId).maybeSingle()
+  // Professor e currículos publicados são independentes: uma só ida.
+  const [professorResult, curriculosResult] = await Promise.all([
+    supabase.from('professores').select('id').eq('profile_id', userId).eq('escola_id', escolaId).maybeSingle(),
+    supabase.from('curso_curriculos')
+      .select('id', { count: 'exact' })
+      .eq('escola_id', escolaId)
+      .eq('ano_letivo_id', academicContext.anoLetivoId)
+      .eq('status', 'published').limit(1000),
+  ])
+  const { data: professor, error: professorError } = professorResult
   if (professorError) throw new TeacherAssignmentReadError('Não foi possível identificar o professor.', 503)
   const professorId = professor?.id
   if (!professorId) return { items: [], candidateTurmaCount: 0, professorId: null }
   // Academic-year identity is the curriculum UUID, not a shared numeric year.
   // Reject old/draft matrices even when the legacy assignment RPC includes them.
-  const { data: publishedCurriculos, count: curriculumCount, error: curriculosError } = await supabase
-    .from('curso_curriculos')
-    .select('id', { count: 'exact' })
-    .eq('escola_id', escolaId)
-    .eq('ano_letivo_id', academicContext.anoLetivoId)
-    .eq('status', 'published').limit(1000)
+  const { data: publishedCurriculos, count: curriculumCount, error: curriculosError } = curriculosResult
   if (curriculosError || curriculumCount !== (publishedCurriculos ?? []).length) {
     throw new TeacherAssignmentReadError('Não foi possível consultar o currículo.', 503)
   }
