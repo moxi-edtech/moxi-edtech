@@ -43,10 +43,10 @@ contra PostgreSQL nem por typecheck nesta revisão.
 ### Em falta
 - **Componentes e rotas de rematrícula/balcão** ficaram na versão de `main`. As escritas
   continuam protegidas pelas migrações, mas a UI não reflete o perfil:
-  **Atualização:** os cinco gates de dívida do servidor passam por `resolveRematriculaDebtGate` (só com `financialSuspension`). Os componentes de UI leem o estado do servidor, por isso herdam a regra; não foram alterados.
   `TabFinanceiro`, `RematriculaBanner`, `BalcaoAtendimento`, `RematriculaBalcaoModal`,
   `useRematriculaBalcao`, `api/secretaria/balcao/rematriculas/*`, `api/secretaria/rematricula/*`,
   `api/aluno/rematricula/status`.
+  **Atualização:** os cinco gates de dívida do servidor passam por `resolveRematriculaDebtGate` (só com `financialSuspension`). Os componentes de UI leem o estado do servidor, por isso herdam a regra; não foram alterados.
 - **PUB-002 (escritores):** `financeiro_lancamentos` (balcão, origem `servico_balcao`) não tem
   guarda; confirmar que emolumentos não criam mensalidades nesse caminho. Rotas da lista do
   documento de 1 de outubro ainda por verificar uma a uma.
