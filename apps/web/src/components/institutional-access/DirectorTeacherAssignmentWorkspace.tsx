@@ -122,7 +122,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
   {area==="turmas"&&turma&&<div className="rounded-xl bg-muted/50 p-5">
     <TurmaDetailIdentity backHref={rosterHref(rosterPage)} turma={{name:formatHorarioTurmaNome(turma),className:turma.classe?.nome,courseName:turma.curso?.nome,turno:academicTurmaTurnLabel(turma.turno),sala:turma.sala}}
       actions={classItem&&<>
-        {openClassHorario&&<button type="button" className={detailActionClass} onClick={event=>openClassHorario(classItem,event.currentTarget)}>Horário</button>}
+        {canReadTimetables&&<button type="button" className={detailActionClass} onClick={event=>openClassHorario?.(classItem,event.currentTarget)}>Horário</button>}
         {assignClass&&<button type="button" className={detailActionClass} onClick={()=>assignClass(classItem)}>Atribuir professores</button>}
         {manageCurriculum&&<button type="button" className={detailActionClass} onClick={()=>manageCurriculum(classItem)}>Currículo</button>}
         {editClass&&<button type="button" className={detailActionClass} onClick={()=>editClass(classItem)}>Editar turma</button>}
