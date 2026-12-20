@@ -3,6 +3,10 @@ import { createRouteClient } from "@/lib/supabase/route-client";
 import { loadSchoolSetup } from "@/lib/api/loadSchoolSetup";
 import { authenticateSetupRequest, resolveSetupAccess } from "@/lib/api/setupAccess";
 import { instrumentSupabaseClient, withRequestTelemetry } from "@/lib/perf/requestTelemetry";
+import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
+import { readGradeLaunchSnapshot, luandaToday } from "@/lib/api/gradeLaunchSnapshot";
+import { gradeLaunchFinding } from "@/lib/assist/grade-launch";
+import { filterSnapshotForAcademicScope } from "@/lib/assist/academic-snapshot";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -25,12 +29,48 @@ export const GET = withRequestTelemetry<RouteContext>(
         user: auth.user,
         requestedEscolaId: escolaId,
         route: "/api/escola/[id]/admin/setup/state",
+        allowAcademicScope: true,
+        authorizeAcademic: async (escolaId) =>
+          (await authorizePedagogicalOperation(supabase, escolaId, auth.user.id, "grades.read", ["diretor"])).allowed,
       }));
       if (!access.ok) return access.response;
 
       const loaded = await telemetry.measure("loader", () =>
         loadSchoolSetup(supabase, access.escolaId, anoParam, telemetry, sessionParam));
-      if (!loaded.ok) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
+      if (!loaded.ok && access.scope !== "academic") return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
+      if (!loaded.ok || (access.scope === "academic" && loaded.operationalReadiness == null && loaded.anoLetivo !== null)) {
+        // Âmbito académico sem prontidão canónica legível por este actor:
+        // snapshot mínimo só com o facto canónico de lançamento de notas.
+        // Sem facto, sem finding; nunca dados financeiros nem diagnóstico novo.
+        let ano = loaded.ok ? loaded.anoLetivo : null;
+        let anoId = loaded.ok ? loaded.anoLetivoId : null;
+        let ativo = loaded.ok ? loaded.anoLetivoAtivo : false;
+        if (ano === null || !anoId) {
+          const q = supabase.from("anos_letivos").select("id, ano, ativo").eq("escola_id", access.escolaId);
+          const { data: year } = sessionParam ? await q.eq("id", sessionParam).maybeSingle()
+            : await q.eq("ativo", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          if (year && sessionParam && year.id !== sessionParam) return NextResponse.json({ ok: false, error: "Ano lectivo alvo não encontrado." }, { status: 404 });
+          ano = typeof year?.ano === "number" ? year.ano : null;
+          anoId = typeof year?.id === "string" ? year.id : null;
+          ativo = year?.ativo === true;
+        }
+        if (ano === null || !anoId) return NextResponse.json({ ok: false, error: "Ano lectivo alvo não encontrado." }, { status: 404 });
+        const gradeLaunch = ativo ? await readGradeLaunchSnapshot(supabase, access.escolaId, anoId, ano) : null;
+        const finding = gradeLaunch ? gradeLaunchFinding(gradeLaunch, luandaToday()) : null;
+        return NextResponse.json({ ok: true, data: {
+          escola_id: access.escolaId, actor_id: auth.user.id, ano_letivo_id: anoId,
+          ano_letivo_ativo: ativo, ano_letivo: ano, stage: "OPERATIONAL",
+          badges: {}, blockers: finding ? [finding] : [], assist_scope: "academic",
+          onboarding_finalizado: loaded.ok ? loaded.onboardingFinalizado : true,
+          needs_academic_setup: false, completion_percent: 0,
+          operational_readiness_unavailable: gradeLaunch === null,
+          operational_readiness: gradeLaunch === null ? null : {
+            ok: true, ano_letivo: ano, summary: { academico_ok: !finding },
+            blockers: finding ? [finding] : [],
+            resolution: { session_id: anoId, active: ativo, prices: [], grade_launch: gradeLaunch },
+          },
+        } }, { headers: { "Cache-Control": "private, no-store" } });
+      }
       const { anoLetivo, anoLetivoId, anoLetivoAtivo, state: data, operationalReadiness, readinessUnavailable, progress: completionPercent, onboardingFinalizado, needsAcademicSetup } = loaded;
       if (anoLetivo === null) {
         return NextResponse.json({ ok: true, data: {
@@ -42,10 +82,28 @@ export const GET = withRequestTelemetry<RouteContext>(
         } }, { headers: { "Cache-Control": "private, no-store" } });
       }
 
-      return NextResponse.json({
-        ok: true,
-        data: {
+      // Finding canónico de lançamento de notas: emitido pelo servidor a
+      // partir do leitor canónico, só para quem pode ler notas nesta escola.
+      let readiness = operationalReadiness;
+      let blockers = Array.isArray(data?.blockers) ? data.blockers : undefined;
+      if (readiness?.ok === true && anoLetivoAtivo && anoLetivoId && anoLetivo !== null) {
+        const grades = access.scope === "academic" ? { allowed: true }
+          : await authorizePedagogicalOperation(supabase, access.escolaId, auth.user.id, "grades.read",
+              ["admin_financeiro", "admin", "admin_escola", "diretor", "secretaria", "admin_secretaria", "admin_secretario", "staff_admin"]);
+        if (grades.allowed) {
+          const gradeLaunch = await readGradeLaunchSnapshot(supabase, access.escolaId, anoLetivoId, anoLetivo);
+          if (gradeLaunch) {
+            const finding = gradeLaunchFinding(gradeLaunch, luandaToday());
+            readiness = { ...readiness,
+              blockers: [...(readiness.blockers ?? []).filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING"), ...(finding ? [finding] : [])],
+              resolution: { ...readiness.resolution, grade_launch: gradeLaunch } };
+            if (blockers) blockers = [...blockers.filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING"), ...(finding ? [finding] : [])];
+          }
+        }
+      }
+      const payload = {
           ...data,
+          ...(blockers ? { blockers } : {}),
           escola_id: access.escolaId,
           actor_id: auth.user.id,
           ano_letivo_id: anoLetivoId,
@@ -54,9 +112,12 @@ export const GET = withRequestTelemetry<RouteContext>(
           completion_percent: completionPercent,
           onboarding_finalizado: onboardingFinalizado,
           needs_academic_setup: needsAcademicSetup,
-          operational_readiness: operationalReadiness,
+          operational_readiness: readiness,
           operational_readiness_unavailable: readinessUnavailable,
-        },
+      };
+      return NextResponse.json({
+        ok: true,
+        data: access.scope === "academic" ? filterSnapshotForAcademicScope(payload) : payload,
       }, { headers: { "Cache-Control": "private, no-store" } });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro inesperado";
