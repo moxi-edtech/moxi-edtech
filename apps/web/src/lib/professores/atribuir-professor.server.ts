@@ -1,4 +1,4 @@
-import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -210,9 +210,19 @@ export async function handleAtribuirProfessor(
       return NextResponse.json({ ok: false, code: 'DISCIPLINA_ALREADY_ASSIGNED', error: message, requestId }, { status: 409, headers })
     }
 
+    // This is an operation-specific bridge, not a wider role alias. SQL
+    // rechecks the current tenant, session, role and every affected class.
+    let jointAuthority: Promise<boolean> | undefined
+    const canUseJointAssignment = () => jointAuthority ??= readInstitutionalAuthority(supabase as any, escolaId, user.id)
+      .then(authority => authority?.membershipRole === 'diretor' || (
+        authority?.membershipRole === 'diretor_pedagogico' &&
+        process.env.KLASSE_INSTITUTIONAL_PORTAL === 'true' &&
+        authority.capabilities.includes('teachers.assign') &&
+        authority.capabilities.includes('schedules.sync_assignments')
+      ))
     const jointArgs = { p_escola_id: escolaId, p_turma_id: turmaId, p_matrix: cursoMatrizId, p_professor: professorId }
     const readJoint = async (reportUnavailable = false) => {
-      if (existingProfessorId || !pedagogicalEligible || !await probePedagogical()) return null
+      if (existingProfessorId || !pedagogicalEligible || !await canUseJointAssignment()) return null
       const { data, error } = await supabase.rpc('pedagogical_joint_first_assignment_v1', jointArgs)
       if (error && reportUnavailable) {
         emitObs('error', 503, { error_code: 'JOINT_PREVIEW_UNAVAILABLE', rpc_code: error.code })
@@ -244,7 +254,8 @@ export async function handleAtribuirProfessor(
       // incremental RPC leaves ordinary assignments unchanged.
       return repair ? {...await presentJoint(joint), ajuste_conjunto:repair} : {}
     }
-    if (body.confirmacao_ajuste_conjunto && (!pedagogicalEligible || existingProfessorId || !await probePedagogical())) {
+    if ((body.confirmacao_ajuste_conjunto || body.aula_conjunta) &&
+      (!pedagogicalEligible || existingProfessorId || !await canUseJointAssignment())) {
       return NextResponse.json({ ok: false, error: 'A atribuição deixou de estar disponível. Actualize a turma.', requestId }, { status: 409, headers })
     }
     if (body.aula_conjunta?.some(item=>item.publish_revision)) {

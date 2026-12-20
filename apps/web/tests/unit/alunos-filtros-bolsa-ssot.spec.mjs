@@ -78,9 +78,9 @@ test("PDF geral partilha template institucional da lista nominal e recebe dados 
   assert.match(nominal, /titulo\?: string/);
   assert.match(nominal, /colunas\?: readonly/);
   assert.match(nominal, /contexto\?: readonly string\[\]/);
-  assert.match(nominal, /Gerado pelo KLASSE/);
+  assert.match(nominal, /linhasRodapeDocumento/);
   assert.match(nominal, /Assinatura da Direcção/);
-  assert.match(nominal, /Página /);
+  assert.match(nominal, /rotuloPagina/);
   assert.match(meta, /\.from\("escolas"\)/);
   assert.match(meta, /\.eq\("id", escolaId\)/);
   assert.match(meta, /\.from\("anos_letivos"\)/);

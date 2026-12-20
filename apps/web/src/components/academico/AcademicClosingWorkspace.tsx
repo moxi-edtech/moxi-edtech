@@ -448,7 +448,7 @@ function FechoAcademicoContent({schoolId,embedded=false,academicOnly=false,annua
     };
 
     poll();
-    pollingRef.current = setInterval(poll, 4000);
+    pollingRef.current = setInterval(() => { if (!document.hidden) void poll(); }, 4000);
 
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);

@@ -100,7 +100,7 @@ export function FiscalPendingReprocessCard({ empresaId }: FiscalPendingReprocess
   useEffect(() => {
     if (!activeJob) return;
     const interval = window.setInterval(() => {
-      void loadStatus();
+      if (!document.hidden) void loadStatus();
     }, 5000);
     return () => {
       window.clearInterval(interval);
