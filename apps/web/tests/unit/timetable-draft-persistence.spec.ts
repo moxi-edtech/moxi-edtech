@@ -52,7 +52,7 @@ test("revision payload binds actor and school and autosaves only drafts",()=>{
  const manager=source("lib/horarios/timetable-draft-session.ts");
  assert.match(manager,/this.tail=this.tail.then/);
  assert.match(manager,/lessonsFingerprint\(snapshot.items\)!==lessonsFingerprint\(this.record!.items\)/);
- assert.match(manager,/this.key=prefix\+":"\+crypto.randomUUID\(\)/);
+ assert.match(manager,/this.key=prefix\+":"\+createUuid\(\)/);
  assert.match(hook,/if\(!online\)attempted.current=null/);
  assert.doesNotMatch(hook,/setInterval|publish\(/);
  const queue=source("lib/offline/queue.ts");
