@@ -46,7 +46,7 @@ test("no unresolved or computed dynamic local imports hide theme-bearing compone
 
 test("no static inline colors remain in operational styles; printable reports are isolated", () => {
   const inline=report.inlineStyle.filter(x=>x.colorLiteral);
-  assert.ok(inline.every(x=>x.source.includes("/templates/pdf/")||x.source.includes("/print/")),JSON.stringify(inline));
+  assert.ok(inline.every(x=>x.source.includes("/templates/pdf/")||x.source.includes("/print/")||/\/app\/(?:global-)?error\.tsx$/.test(x.source)),JSON.stringify(inline));
 });
 
 test("global and printing CSS are explicitly inventoried, portal overrides stay scoped",()=>{

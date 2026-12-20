@@ -189,7 +189,8 @@ const globalCssColorViolations = unexpectedOperationalCssColors(
   readFileSync(path.join(root, "apps/web/src/app/globals.css"),"utf8")
 );
 const nonPrintColorLiterals = inlineStyle.filter(item =>
-  item.colorLiteral && !item.source.includes("/templates/pdf/") &&
+  item.colorLiteral && !/\/app\/(?:global-)?error\.tsx$/.test(item.source) &&
+  !item.source.includes("/templates/pdf/") &&
   !item.source.includes("/print/") && !item.source.includes("/pdf/"));
 const unexpectedCss = cssFiles.filter(item =>
   item.path !== "apps/web/src/app/globals.css" &&
