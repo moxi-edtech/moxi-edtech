@@ -119,6 +119,10 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   const [currentSearch, setCurrentSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { userRole } = useUserRoleContext();
@@ -352,6 +356,9 @@ export default function AppShell({
     return items;
   }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
 
+  // Escola info belongs to the shell, not the page: refetch only when the
+  // school/role changes, never on every navigation (pathname is read via ref
+  // solely for the suspended-school redirect guard).
   useEffect(() => {
     if (directorPresentation || !navEscolaId || staleDirectionScope) return;
 
@@ -375,7 +382,7 @@ export default function AppShell({
         setStatus(escolaStatus);
 
         // Redirecionar se suspensa (e não for superadmin)
-        if (escolaStatus === 'suspensa' && userRole !== 'superadmin' && pathname !== '/escola/suspensa') {
+        if (escolaStatus === 'suspensa' && userRole !== 'superadmin' && pathnameRef.current !== '/escola/suspensa') {
           router.push('/escola/suspensa');
         }
       } catch {
@@ -390,7 +397,7 @@ export default function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [navEscolaId, navRole, userRole, pathname, router, staleDirectionScope, directorPresentation]);
+  }, [navEscolaId, navRole, userRole, router, staleDirectionScope, directorPresentation]);
 
   useEffect(() => {
     let cancelled = false;

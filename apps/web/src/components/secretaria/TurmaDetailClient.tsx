@@ -14,8 +14,11 @@ import {
   AlertCircle, CheckCircle2, Lock, Unlock, ChevronLeft,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useOfficialDocs } from "@/hooks/useOfficialDocs";
 import { usePlanFeature } from "@/hooks/usePlanFeature";
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid";
+import { BaixarMiniPautaButton } from "@/components/academico/BaixarMiniPautaButton";
+import type { DocumentoMiniPauta } from "@/lib/academico/mini-pauta-download";
 import { Skeleton } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref, buildContextualPortalHref } from "@/lib/navigation";
@@ -126,6 +129,7 @@ type PautaDetalhadaRow = {
   npp?: number | null;
   npt?: number | null;
   mt?: number | null;
+  mt_trimestres?: Array<number | null> | null;
   is_isento?: boolean;
 };
 
@@ -475,6 +479,8 @@ export default function TurmaDetailClient({
   const [periodoId,     setPeriodoId]     = useState("");
   const [periodoNumero, setPeriodoNumero] = useState<number>(1);
   const [periodoClosed, setPeriodoClosed] = useState(false);
+  const { gerarBoletimBatch } = useOfficialDocs();
+  const [boletimBatchLoading, setBoletimBatchLoading] = useState(false);
   const [pautaGeralLoading, setPautaGeralLoading] = useState(false);
   const [pautaAnualLoading, setPautaAnualLoading] = useState(false);
   const [horarioPdfLoading, setHorarioPdfLoading] = useState(false);
@@ -510,6 +516,7 @@ export default function TurmaDetailClient({
   const [notasPesoPorTipo, setNotasPesoPorTipo] = useState<Record<string, number> | null>(null);
   const [notasAverageMode, setNotasAverageMode] = useState<GradeAverageMode>("legacy")
   const [notasComponentes, setNotasComponentes] = useState<string[]>([]);
+  const [notasDocumento, setNotasDocumento] = useState<DocumentoMiniPauta | null>(null);
   const [notasScale,setNotasScale]=useState<{max:number;cutoff:number;mode:string;anoLetivoId:string;scope:string}|null>(null);
   const [professoresDisponiveis, setProfessoresDisponiveis] = useState<ProfessorOption[]>([]);
   const [professoresLoading, setProfessoresLoading] = useState(false);
@@ -709,6 +716,7 @@ export default function TurmaDetailClient({
             npp1: row.npp ?? null,
             npt1: row.npt ?? null,
             mt1: row.mt ?? null,
+            mt_trimestres: row.mt_trimestres ?? null,
             is_isento: Boolean(row.is_isento),
             _status: "synced" as const,
           }));
@@ -718,6 +726,7 @@ export default function TurmaDetailClient({
           setNotasAverageMode(parseGradeAverageMode(json.meta?.media_modo));
           setNotasScale(Number.isFinite(json.meta?.nota_maxima)&&Number.isFinite(json.meta?.nota_corte)?{max:json.meta.nota_maxima,cutoff:json.meta.nota_corte,mode:json.meta.academic_mode,anoLetivoId:json.meta.ano_letivo_id,scope:notasScope}:null);
           setNotasComponentes(Array.isArray(json.meta?.componentes_ativos) ? json.meta.componentes_ativos : []);
+          setNotasDocumento(json.meta?.documento ?? null);
         } else {
           setNotasInitial([]);
           setNotasPauta([]);
@@ -953,6 +962,18 @@ export default function TurmaDetailClient({
       setNotasSaving(false);
     }
   }, [actionModal, turmaId, notasPeriodoNumero, notasComponentes, notasScope, notasScale]);
+
+  const handleBoletimBatch = async () => {
+    if (!academicYearId || boletimBatchLoading) return;
+    setBoletimBatchLoading(true);
+    try {
+      await gerarBoletimBatch(turmaId, [], academicYearId);
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : "Falha ao gerar boletins", type: "error" });
+    } finally {
+      setBoletimBatchLoading(false);
+    }
+  };
 
   const handleDownloadPautaGeralOficial = useCallback(async () => {
     if (!periodoId) return
@@ -1865,22 +1886,29 @@ export default function TurmaDetailClient({
                 onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-branca`)}
               />
               <DocCard
+                icon={Download}
+                title={boletimBatchLoading ? "A gerar boletins…" : "Boletins em lote"}
+                desc="Boletins das matrículas elegíveis para emissão final."
+                onClick={() => void handleBoletimBatch()}
+                locked={!academicYearId || boletimBatchLoading}
+              />
+              <DocCard
                 icon={BookOpen}
-                title="Mini-Pautas"
-                desc="Fichas individuais por disciplina."
+                title="Modelos de mini-pautas (Excel)"
+                desc="Grelhas vazias por disciplina para preenchimento manual."
                 onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/mini-pautas`)}
               />
               <DocCard
                 icon={FileText}
                 title="Pauta Geral (Rascunho)"
                 desc="Documento completo do trimestre atual."
-                onClick={periodoId
+                onClick={periodoId && academicYearId
                   ? () => triggerDownload(
-                      `/api/secretaria/turmas/${turmaId}/pauta-geral?periodo_letivo_id=${encodeURIComponent(periodoId)}&periodoNumero=${encodeURIComponent(String(periodoNumero))}`
+                      `/api/secretaria/turmas/${turmaId}/pauta-geral?periodo_letivo_id=${encodeURIComponent(periodoId)}&periodoNumero=${encodeURIComponent(String(periodoNumero))}&ano_letivo_id=${encodeURIComponent(academicYearId ?? "")}`
                     )
                   : undefined
                 }
-                locked={!periodoId}
+                locked={!periodoId || !academicYearId}
               />
               <DocCard
                 icon={FileText}
@@ -1901,7 +1929,8 @@ export default function TurmaDetailClient({
                 icon={FileText}
                 title="Pauta Anual (Rascunho)"
                 desc="Visão final com MT1, MT2, MT3 e MFD."
-                onClick={() => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-anual`)}
+                onClick={academicYearId ? () => triggerDownload(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`) : undefined}
+                locked={!academicYearId}
               />
               <DocCard
                 icon={FileText}
@@ -1981,6 +2010,19 @@ export default function TurmaDetailClient({
                       </option>
                     ))}
                   </select>
+                  <BaixarMiniPautaButton
+                    documento={notasDocumento}
+                    turma={turma?.nome ?? ""}
+                    disciplina={actionModal.disciplina?.nome ?? ""}
+                    trimestre={(notasPeriodoNumero>=1&&notasPeriodoNumero<=3?notasPeriodoNumero:1) as 1|2|3}
+                    linhas={notasPauta}
+                    componentes={notasComponentes}
+                    pesoPorTipo={notasPesoPorTipo}
+                    mediaModo={notasAverageMode}
+                    notaCorte={notasScale?.cutoff ?? null}
+                    disabled={notasSaving || notasLoading || notasPauta.some(r=>r._status!=="synced")}
+                    disabledReason={notasPauta.some(r=>r._status!=="synced")?"Guarde as alterações antes de baixar a mini-pauta.":undefined}
+                  />
                   <button
                     onClick={() => handleSaveNotas(notasPauta)}
                     disabled={notasSaving || notasPauta.length === 0}

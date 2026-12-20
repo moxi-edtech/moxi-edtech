@@ -7,38 +7,6 @@ export const medStyles = StyleSheet.create({
     fontFamily: 'Helvetica',
     backgroundColor: '#fff',
   },
-  headerWrapper: {
-    alignItems: 'center',
-    marginBottom: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#000',
-    paddingBottom: 10,
-  },
-  republicaText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  subHeaderText: {
-    fontSize: 10,
-    textTransform: 'uppercase',
-    marginBottom: 2,
-  },
-  schoolName: {
-    fontSize: 14,
-    fontWeight: 'black',
-    textTransform: 'uppercase',
-    marginTop: 5,
-    marginBottom: 5,
-  },
-  docTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    marginTop: 10,
-    textDecoration: 'underline',
-  },
   table: {
     width: '100%',
     borderTopWidth: 1,

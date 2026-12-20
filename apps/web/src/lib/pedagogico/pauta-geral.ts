@@ -1,11 +1,8 @@
 import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
-import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
-import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
-import { createElement, type ReactElement } from "react"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 import { GradeEngine, type RawGradeRow, type GradeWeights } from "@/lib/pedagogico/grade-engine"
 import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status"
@@ -18,7 +15,8 @@ import type {
   PautaGeralDisciplinaNotas,
   PautaGeralAlunoRow,
 } from "@/lib/pedagogico/pauta-geral-types"
-import { PautaGeralV1 } from "@/templates/pdf/ministerio/PautaGeralV1"
+import { renderPautaGeralPdf } from "@/lib/pedagogico/pauta-pdf"
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server"
 
 type Client = SupabaseClient<Database>
 
@@ -278,15 +276,13 @@ export async function buildPautaGeralPayload({
 }
 
 export async function renderPautaGeralStream(payload: PautaGeralPayload) {
-  if (useNativeProcessor()) return Readable.from([await renderNativePauta("pauta-geral", payload)])
-  const element = createElement(PautaGeralV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToStream(element)
+  return Readable.from([await renderPautaGeralBuffer(payload)])
 }
 
+// Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
+// Worker em produção e o processador nativo está desactivado.
 export async function renderPautaGeralBuffer(payload: PautaGeralPayload) {
-  if (useNativeProcessor()) return renderNativePauta("pauta-geral", payload)
-  const element = createElement(PautaGeralV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToBuffer(element)
+  return Buffer.from(await renderPautaGeralPdf(payload))
 }
 
 export async function buildPautaGeralModeloPayload({
@@ -361,11 +357,10 @@ async function buildPautaGeralBase({
   const cursoNome = (turma as any)?.cursos?.nome ?? "—"
   const classeNome = (turma as any)?.classes?.nome ?? "—"
 
-  const { data: escola } = await supabase
-    .from("escolas")
-    .select("nome")
-    .eq("id", escolaId)
-    .maybeSingle()
+  const [{ data: escola }, territorio] = await Promise.all([
+    supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
+    lerTerritorioEscola(supabase, escolaId),
+  ])
 
   let diretorNome: string | null = null
   if (turma.diretor_turma_id) {
@@ -436,8 +431,13 @@ async function buildPautaGeralBase({
 
   return {
     metadata: {
-      provincia: "—",
-      escola: escola?.nome ?? "Escola",
+      // Território canónico da escola (códigos Lei 8/25); sem
+      // código, omitido no cabeçalho, nunca "Província de —".
+      provincia: territorio.provincia ?? "",
+      municipio: territorio.municipio ?? undefined,
+      provinciaCodigo: territorio.provinciaCodigo,
+      municipioCodigo: territorio.municipioCodigo,
+      escola: escola?.nome ?? "",
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,

@@ -35,6 +35,7 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
@@ -196,6 +197,14 @@ jobs:
           # Use the same restricted ACL and installed candidate in the #779 checks.
           psql -X -v ON_ERROR_STOP=1 -c 'REVOKE EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) TO authenticated,service_role'
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
+
+      - name: Joint assignment with institutional director and pedagogical roles (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
 
       - name: Shared lesson join and separation (disposable PG17)
         run: |

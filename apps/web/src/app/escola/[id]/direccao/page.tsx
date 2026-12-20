@@ -292,7 +292,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="relatorios"?<MapaAproveitamentoClient escolaId={escolaId} embedded/>
         :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")}/>
         :query.area==="configuracoes"?<SettingsHub escolaId={escolaId} moduleLinks={settingsLinks}/>
-        :query.area==="lancamento-notas"&&exactPedagogical?<GradeEntryWorkspace key={authority.userId+":"+escolaId} schoolId={escolaId}/>
+        :query.area==="lancamento-notas"&&exactPedagogical?<GradeEntryWorkspace key={authority.userId+":"+escolaId} schoolId={escolaId}/>:query.area==="lancamento-notas"&&authority.capabilities.includes("grades.write")?<GradeEntryWorkspace key={authority.userId+":"+escolaId} contextoPortal="direcao-geral"/>
         :query.area==="avaliacao"?<div className="space-y-4"><AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual startEditing={false}/><AssessmentModelSteps /></div>
         :query.area==="calendario-avaliacoes"?<CalendarioAvaliacoesClient escolaId={escolaId} embedded readOnly={!authority.capabilities.includes("calendar.manage")}/>
         :query.area==="oferta"?<CurriculumConfigurationWorkspace key={escolaId+":oferta"} schoolId={escolaId} academicOnly installationOnly canInstallCourses={courseInstallAllowed} canManageClasses={false}/>

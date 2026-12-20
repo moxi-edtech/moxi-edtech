@@ -23,6 +23,9 @@ export type PautaAnualAlunoRow = {
 
 export type PautaAnualMetadata = {
   provincia: string
+  municipio?: string
+  provinciaCodigo?: string | null
+  municipioCodigo?: string | null
   escola: string
   anoLectivo: string
   turma: string

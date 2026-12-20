@@ -8,9 +8,11 @@ import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
+import { shouldPollReopenRequests, reopenPollDelayMs } from "@/lib/professor/reopen-polling"
 import { gradeCompleteness, parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
-import { useOfficialDocs, type MiniPautaPayload } from "@/hooks/useOfficialDocs"
+import { useOfficialDocs } from "@/hooks/useOfficialDocs"
+import { buildMiniPautaPayload } from "@/lib/academico/mini-pauta-download"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { PortalSheet } from "@/components/portal/ui/PortalSheet"
 import { SlidersHorizontal } from "lucide-react"
@@ -41,6 +43,8 @@ type PautaDetalhadaRow = {
   npp?: number | null
   npt?: number | null
   mt?: number | null
+  mt_trimestres?: Array<number | null> | null
+  is_isento?: boolean
   versions?: Record<GradeComponent, GradeRevision | null>
 }
 
@@ -168,6 +172,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [gradeEscala, setGradeEscala] = useState<string | null>(null)
   const [gradeComponentes, setGradeComponentes] = useState<string[]>([])
   const [gradeAverageMode, setGradeAverageMode] = useState<GradeAverageMode>("legacy")
+  const [pautaMetadata, setPautaMetadata] = useState<{ escola: string; logo: string; anoLectivo: string; professor: string; diretor: string; provincia: string; municipio: string; provinciaCodigo: string; municipioCodigo: string }>({ escola: "", logo: "", anoLectivo: "", professor: "", diretor: "", provincia: "", municipio: "", provinciaCodigo: "", municipioCodigo: "" })
   const [gradePesos, setGradePesos] = useState<Record<string, number>>({})
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ">("CURRENT")
   const [loading, setLoading] = useState(false)
@@ -287,28 +292,46 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
     const key = params.toString()
     let inFlight = false
+    let failures = 0
+    let timer: number | undefined
+    const schedule = (canEdit: boolean | null, currentStatus: string | null) => {
+      if (controller.signal.aborted || !shouldPollReopenRequests({ canEdit, currentStatus })) return
+      timer = window.setTimeout(() => void loadReopenRequests(true), reopenPollDelayMs(failures))
+    }
     const loadReopenRequests = async (fresh = false) => {
-      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) return
+      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) {
+        if (fresh) schedule(null, "PENDENTE")
+        return
+      }
       inFlight = true
+      let canEdit: boolean | null = null
+      let currentStatus: string | null = null
       try {
         const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
         const payload = await response.json().catch(() => null)
         if (!controller.signal.aborted && response.ok && payload?.ok) {
+          failures = 0
+          canEdit = payload.can_edit === true
+          currentStatus = payload.current?.status ?? null
           reopenLoadedKey.current = key
-          setReopenAuthorizedScope(payload.can_edit === true ? key : null)
+          setReopenAuthorizedScope(canEdit ? key : null)
           setReopenRequest(payload.current ?? null)
           setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
         } else if (!controller.signal.aborted) {
+          failures += 1
+          currentStatus = "PENDENTE"
           setReopenAuthorizedScope(null)
         }
       } catch {
+        failures += 1
+        currentStatus = "PENDENTE"
         if (!controller.signal.aborted) setReopenAuthorizedScope(null)
         // History may remain visible, but do not retain write authorization.
-      } finally { inFlight = false }
+      } finally { inFlight = false; schedule(canEdit, currentStatus) }
     }
     if (reopenLoadedKey.current !== key) void loadReopenRequests()
-    const timer = window.setInterval(() => void loadReopenRequests(true), 30_000)
-    return () => { controller.abort(); window.clearInterval(timer) }
+    else schedule(reopenAuthorizedScope === key, reopenRequest?.status ?? null)
+    return () => { controller.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, read, selectedPeriodReady])
 
   const handleRequestReopen = async () => {
@@ -382,6 +405,18 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         )
         setGradePesos(parseGradeWeightsHeader(weightsHeader))
         setGradeAverageMode(parseGradeAverageMode(res.headers.get("x-klasse-grade-average-mode")))
+        const meta = (name: string) => { try { return decodeURIComponent(res.headers.get(name) ?? "") } catch { return "" } }
+        setPautaMetadata({
+          escola: meta("x-klasse-escola-nome"),
+          logo: meta("x-klasse-escola-logo"),
+          anoLectivo: meta("x-klasse-ano-lectivo"),
+          professor: meta("x-klasse-professor-nome"),
+          diretor: meta("x-klasse-diretor-pedagogico-nome"),
+          provincia: meta("x-klasse-escola-provincia"),
+          municipio: meta("x-klasse-escola-municipio"),
+          provinciaCodigo: meta("x-klasse-escola-provincia-codigo"),
+          municipioCodigo: meta("x-klasse-escola-municipio-codigo"),
+        })
 
         if (res.ok && Array.isArray(json)) {
           const detailedRows = json as PautaDetalhadaRow[]
@@ -398,6 +433,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               npp1: row.npp ?? null,
               npt1: row.npt ?? null,
               mt1: row.mt ?? null,
+              mt_trimestres: row.mt_trimestres ?? null,
+              is_isento: Boolean(row.is_isento),
               _status: "synced",
             }))
           baselines.current = new Map(rows.map((row, index) => [row.id, { row, matriculaId: detailedRows[index].matricula_id, versions: detailedRows[index].versions }]))
@@ -856,56 +893,34 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const turmaNome = turma ? formatTurmaDisplayName(turma) : turmaId
     const disciplinaNomeResolved =
       disciplinaNome || atribs.find((a) => a.disciplina.id === disciplinaId)?.disciplina.nome || disciplinaId
-    const hash = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}`
     const emissao = new Date().toLocaleString("pt-PT")
 
-    const alunos: MiniPautaPayload["alunos"] = pauta.map((row, index) => {
-      const t = row.mt1 ?? null
-      const trim1 = {
-        mac: trimestreSelecionado === 1 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 1 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 1 ? t : null,
-      }
-      const trim2 = {
-        mac: trimestreSelecionado === 2 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 2 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 2 ? t : null,
-      }
-      const trim3 = {
-        mac: trimestreSelecionado === 3 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 3 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 3 ? t : null,
-      }
-      return {
-        id: row.id,
-        numero: row.numero ?? index + 1,
-        nome: row.nome,
-        genero: "M",
-        trim1,
-        trim2,
-        trim3,
-        mfd: null,
-        obs: "",
-      }
-    })
-
-    const payload: MiniPautaPayload = {
-      metadata: {
-        provincia: "—",
-        escola: "Escola",
-        anoLectivo: "",
-        turma: turmaNome,
-        disciplina: disciplinaNomeResolved,
-        professor: "",
-        diretor: "",
-        emissao,
-        hash,
-        trimestresAtivos: [trimestreSelecionado],
-        mostrarTrimestresInativos: showInactiveTerms,
-        conferencia: true,
+    // Mesmo builder canónico dos outros pontos (DG/DP/Secretaria):
+    // mini-pauta oficial, NPP transportado e MT do leitor ou do
+    // preview canónico com componentes completos.
+    const payload = buildMiniPautaPayload({
+      documento: {
+        escola: pautaMetadata.escola,
+        logo: pautaMetadata.logo,
+        anoLectivo: pautaMetadata.anoLectivo,
+        professor: pautaMetadata.professor,
+        diretor: pautaMetadata.diretor,
+        provincia: pautaMetadata.provincia,
+        municipio: pautaMetadata.municipio,
+        provinciaCodigo: pautaMetadata.provinciaCodigo || null,
+        municipioCodigo: pautaMetadata.municipioCodigo || null,
       },
-      alunos,
-    }
+      turma: turmaNome,
+      disciplina: disciplinaNomeResolved,
+      trimestre: trimestreSelecionado,
+      linhas: pauta,
+      componentes: gradeComponentes,
+      pesoPorTipo: gradePesos,
+      mediaModo: gradeAverageMode,
+      mostrarTrimestresInativos: showInactiveTerms,
+      notaCorte: gradeCorte,
+      emissao,
+    })
 
     exportInFlight.current = true
     setExporting(true)

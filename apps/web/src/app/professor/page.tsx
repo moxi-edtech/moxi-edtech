@@ -227,8 +227,11 @@ export default function Page() {
     };
   }, [retryVersion, requestedAcademicYearId, escolaParam]);
 
+  const drawerOpen = Boolean(operation || expandedTurmaId || selectedLessonKey);
   useEffect(() => {
-    if (loading || historical || !lessonYearId || loadedLessonScope !== JSON.stringify([escolaParam ?? "", requestedAcademicYearId])) return;
+    // Drawer aberto (ex.: lançamento de notas) oculta a home: suspender o
+    // polling de aulas atrás dele, retomar ao fechar.
+    if (drawerOpen || loading || historical || !lessonYearId || loadedLessonScope !== JSON.stringify([escolaParam ?? "", requestedAcademicYearId])) return;
     let disposed = false;
     const poll = async () => {
       if (disposed || document.hidden || pollingInFlight.current || loadError) return;
@@ -267,7 +270,7 @@ export default function Page() {
       if (timeout !== undefined) clearTimeout(timeout);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadError, historical, escolaParam, requestedAcademicYearId, loadedLessonScope, lessonYearId, loading]);
+  }, [loadError, historical, escolaParam, requestedAcademicYearId, loadedLessonScope, lessonYearId, loading, drawerOpen]);
 
   const loadAgain = () => { setLoading(true); setRetryVersion((current) => current + 1); };
 
