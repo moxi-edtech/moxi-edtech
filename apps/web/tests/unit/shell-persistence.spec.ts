@@ -36,3 +36,37 @@ test("shell school info does not refetch on every navigation", () => {
     "pathname in the escola-info effect deps refetches shell data per page",
   );
 });
+
+// Every portal shell lives in a layout.tsx (persisting across its pages),
+// except Direcção whose shell is in the page — hence no loading boundary
+// there. Loading boundaries are only safe below a layout shell.
+test("loading boundaries exist only below layout shells", () => {
+  const withLoading = [
+    "src/app/professor/loading.tsx",
+    "src/app/escola/[id]/professor/loading.tsx",
+    "src/app/escola/[id]/aluno/loading.tsx",
+    "src/app/(portal-aluno)/aluno/loading.tsx",
+  ];
+  for (const loading of withLoading) {
+    const layout = loading.replace("loading.tsx", "layout.tsx");
+    assert.equal(existsSync(layout), true, `${loading} without layout shell at ${layout}`);
+  }
+});
+
+test("portal shells are mounted from layouts, not pages", () => {
+  const layoutShells: Array<[string, RegExp]> = [
+    ["src/app/escola/[id]/(portal)/layout.tsx", /<AppShell/],
+    ["src/app/super-admin/layout.tsx", /<AppShell/],
+    ["src/app/professor/layout.tsx", /ProfessorPortalLayout/],
+    ["src/app/escola/[id]/professor/layout.tsx", /ProfessorPortalLayout/],
+    ["src/app/(formacao-backoffice)/layout.tsx", /BackofficeShell/],
+    ["src/app/(formacao-formador)/layout.tsx", /FormacaoRoleShell/],
+    ["src/app/(formacao-formando)/layout.tsx", /FormacaoRoleShell/],
+    ["src/app/secretaria/layout.tsx", /ClientLayout/],
+    ["src/app/admin/layout.tsx", /ClientLayout/],
+    ["src/app/financeiro/layout.tsx", /ClientLayout/],
+  ];
+  for (const [file, pattern] of layoutShells) {
+    assert.match(readFileSync(file, "utf8"), pattern, file);
+  }
+});
