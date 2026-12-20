@@ -1,4 +1,5 @@
 "use client";
+import { createUuid } from "@/lib/browser-compat";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -45,7 +46,7 @@ export function ReverterPagamentoButton({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": `reverter-pagamento-${pagamentoId}-${crypto.randomUUID()}`,
+          "Idempotency-Key": `reverter-pagamento-${pagamentoId}-${createUuid()}`,
         },
         body: JSON.stringify({ motivo: motivo.trim() }),
         cache: "no-store",

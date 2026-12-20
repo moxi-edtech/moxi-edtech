@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  buildClientErrorReport, createUuid, sanitizeRoute, sanitizeText, shouldSendClientError,
+  anySignal, buildClientErrorReport, createUuid, sanitizeRoute, sanitizeText, shouldSendClientError, timeoutSignal,
 } from "../../src/lib/browser-compat";
 
 test("createUuid devolve UUID v4 mesmo sem crypto.randomUUID (Safari < 15.4)", () => {
@@ -55,4 +55,38 @@ test("guarda: fallback CSS Safari 15 e baseline browserslist", () => {
   assert.ok(css.indexOf("--sidebar-border: rgba(227,178,60,0.15)") < css.indexOf("--sidebar-border: color-mix("));
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   assert.ok(pkg.browserslist.includes("safari >= 15"));
+  assert.ok(pkg.browserslist.includes("chrome >= 90"));
+  assert.ok(pkg.browserslist.includes("and_chr >= 90"));
+  assert.ok(css.includes("@supports not (height: 100dvh)"));
+  assert.ok(css.includes("@supports not selector(:has(*))"));
+});
+
+test("timeoutSignal/anySignal sem AbortSignal.timeout/any (Chrome 90)", async () => {
+  const parent = new AbortController();
+  const combined = timeoutSignal(60_000, parent.signal);
+  assert.equal(combined.aborted, false);
+  parent.abort(new Error("cancelado"));
+  assert.equal(combined.aborted, true);
+  const fast = timeoutSignal(1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fast.aborted, true);
+  assert.equal(anySignal([new AbortController().signal]).aborted, false);
+});
+
+test("guarda: clientes Android/Safari antigos sem APIs modernas directas", () => {
+  for (const file of [
+    "src/components/secretaria/virada-ano/PreparationInputs.tsx",
+    "src/components/financeiro/ReverterPagamentoButton.tsx",
+    "src/app/secretaria/documentos/_print/ReceiptPrintTrigger.tsx",
+    "src/lib/horarios/timetable-draft-session.ts",
+    "src/lib/horarios/fetch-all-rooms.ts",
+    "src/lib/offline/queue.ts",
+    "src/components/ai/AiChatWidget.tsx",
+  ]) {
+    const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+    assert.ok(!source.includes("crypto.randomUUID"), file);
+    assert.ok(!source.includes("AbortSignal.timeout"), file);
+    assert.ok(!source.includes("AbortSignal.any"), file);
+    assert.ok(!source.includes("throwIfAborted"), file);
+  }
 });

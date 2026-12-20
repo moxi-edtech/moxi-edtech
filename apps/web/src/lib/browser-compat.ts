@@ -1,5 +1,6 @@
 /**
- * Compatibilidade Safari 15 (iPhone 6s / iOS 15) — APIs ausentes ou
+ * Compatibilidade Safari 15 (iPhone 6s / iOS 15) e Chrome/Android 90
+ * (WebView antiga actualizável) — APIs ausentes ou
  * restritas nesse baseline e captura sanitizada de erros do cliente.
  * Sem tokens, cookies, query strings ou dados pessoais em nenhum payload.
  */
@@ -14,6 +15,31 @@ export function createUuid(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** AbortSignal.timeout (Chrome 103/Safari 16) e AbortSignal.any
+ * (Chrome 116/Safari 17.4) não existem no baseline: combinar à mão. */
+export function anySignal(signals: AbortSignal[]): AbortSignal {
+  const live = signals.filter(Boolean);
+  if (live.length === 1) return live[0];
+  const anyFn = (AbortSignal as unknown as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof anyFn === "function") return anyFn.call(AbortSignal, live);
+  const controller = new AbortController();
+  for (const signal of live) {
+    if (signal.aborted) { controller.abort(signal.reason); break; }
+    signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
+export function timeoutSignal(ms: number, parent?: AbortSignal): AbortSignal {
+  const timeoutFn = (AbortSignal as unknown as { timeout?: (ms: number) => AbortSignal }).timeout;
+  const own = typeof timeoutFn === "function" ? timeoutFn.call(AbortSignal, ms) : (() => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("TimeoutError")), ms);
+    return controller.signal;
+  })();
+  return parent ? anySignal([parent, own]) : own;
 }
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

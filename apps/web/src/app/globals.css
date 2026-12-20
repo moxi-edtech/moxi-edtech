@@ -411,3 +411,33 @@
   body.printing-lesson-plan { margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; background: white !important; }
   body.printing-lesson-plan > :not([data-lesson-plan-print-root][data-print-active="true"]) { display: none !important; }
 }
+
+/* Baseline antigo (Safari 15 / Chrome Android 90): sem dvh (Chrome 108),
+   container queries nem :has (Chrome 105). Degradar sem partir layout. */
+@supports not (height: 100dvh) {
+  .h-dvh { height: 100vh; }
+  .min-h-dvh { min-height: 100vh; }
+  .max-h-dvh { max-height: 100vh; }
+  .klasse-portal-theme.klasse-context-sheet {
+    max-height: min(var(--portal-sheet-limit, 90vh), calc(100vh - env(safe-area-inset-top, 0px) - 1rem));
+  }
+}
+@media (min-width: 1024px) {
+  @supports not (height: 100dvh) {
+    .klasse-portal-theme.klasse-context-sheet[data-portal-navigator="true"] {
+      height: 100vh; max-height: 100vh;
+    }
+  }
+}
+@supports not selector(:has(*)) {
+  /* Sem container queries: aproximar pela viewport em vez de 1 coluna. */
+  @media (min-width: 840px) {
+    .operations-context-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }
+    .operations-actions-grid, .operations-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .operations-daily-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (min-width: 1200px) {
+    .operations-actions-grid, .operations-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .operations-dashboard-flow { gap: 2rem; }
+  }
+}

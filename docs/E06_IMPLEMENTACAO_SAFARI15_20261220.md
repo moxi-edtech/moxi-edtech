@@ -27,3 +27,19 @@ Ordem do responsável do produto: codar os pontos da PR #802.
 - Tailwind 4 continua a emitir `color-mix()`/`@property` em utilitários com
   opacidade: degrada, não parte; medir impacto visual em Safari 15 real.
 - Sem merge/deploy enquanto a homologação estiver pendente.
+
+## Android antigo (mesma baseline, 2026-12-20)
+- Baseline: Chrome/Android WebView 90 (2021, mesma era do Safari 15;
+  WebView actualizável via Play em Android 7+; WebView congelada mais
+  antiga não está garantida). `browserslist`: `chrome >= 90`,
+  `and_chr >= 90`, `samsung >= 15` em web/auth/landing.
+- CSS já coberto pelo fallback oklch/color-mix (Chrome < 111); novo
+  fallback `dvh`→`vh` (Chrome < 108) e, sem container queries/:has
+  (Chrome < 105), grelhas de Operações aproximadas por media queries.
+- JS: `timeoutSignal`/`anySignal` substituem `AbortSignal.timeout`
+  (Chrome 103) e `AbortSignal.any` (Chrome 116) nos clientes;
+  `throwIfAborted` removido; mais 6 clientes migrados de
+  `crypto.randomUUID` directo para `createUuid`.
+- Service Worker/Cache API e `Promise.allSettled` já existem no
+  Chrome 90; sem `structuredClone`/`Array.at`/`Object.hasOwn` no cliente.
+- Pendente: Android/WebView antigo real, tal como Safari 15 real.

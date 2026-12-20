@@ -45,6 +45,8 @@
     "safari >= 15",
     "ios_saf >= 15",
     "chrome >= 90",
+    "and_chr >= 90",
+    "samsung >= 15",
     "firefox >= 90",
     "edge >= 90"
   ]

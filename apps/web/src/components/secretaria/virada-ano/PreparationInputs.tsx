@@ -1,4 +1,5 @@
 "use client";
+import { createUuid } from "@/lib/browser-compat";
 
 import { useRef, useState } from "react";
 import { Archive, FileSpreadsheet, Loader2, Plus, ShieldCheck } from "lucide-react";
@@ -38,7 +39,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
   const [applied, setApplied] = useState(false);
   const [stagedId, setStagedId] = useState<string | null>(null);
   const [origem, setOrigem] = useState<"PLANILHA" | "MANUAL">("MANUAL");
-  const idempotencyKey = useRef(crypto.randomUUID());
+  const idempotencyKey = useRef(createUuid());
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -51,7 +52,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
     setOrigem("PLANILHA");
     setPreview(null);
     setStagedId(null);
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createUuid();
   };
 
   const addManual = () => {
@@ -60,7 +61,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
     setManual(emptyManual);
     setPreview(null);
     setStagedId(null);
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createUuid();
   };
 
   const updateRow = (index: number, field: keyof typeof emptyManual, value: string) => {
@@ -68,7 +69,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
     setPreview(null);
     setStagedId(null);
     setApplied(false);
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createUuid();
   };
 
   const removeRow = (index: number) => {
@@ -76,7 +77,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
     setPreview(null);
     setStagedId(null);
     setApplied(false);
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createUuid();
   };
 
   const addGridRows = (gridRows: Record<string, unknown>[]) => {
@@ -90,7 +91,7 @@ export function PreparationInputs({ anoLetivo = 2025 }: { anoLetivo?: number }) 
     setPreview(null);
     setStagedId(null);
     setApplied(false);
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createUuid();
   };
 
   const stageRows = async () => {
