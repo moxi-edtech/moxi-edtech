@@ -1,7 +1,7 @@
 "use client"
 
 import { flushSync } from "react-dom"
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState"
 import {
   createColumnHelper,
@@ -124,6 +124,7 @@ export function GradeEntryGrid({
   const [mobileDraft, setMobileDraft] = useState<MobileGradeDraft | null>(null)
   const [mobileError, setMobileError] = useState<string | null>(null)
   const mobileField = useRef<HTMLInputElement>(null)
+  const mobileGradeIdentity = useId()
   const mobileOrigin = useRef<HTMLButtonElement | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const lastPendingIndex = useRef(-1)
@@ -874,13 +875,16 @@ export function GradeEntryGrid({
               {activeMobileRow && activeMobileColumn && mobileDraft ? (
                 <div className="space-y-2 rounded-xl border border-border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="min-w-0 truncate text-sm font-semibold" title={`${activeMobileRow.nome} · ${activeMobileColumn.label}`} aria-live="polite">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-muted-foreground">A lançar nota para</p>
+                      <p id={mobileGradeIdentity} className="h-10 overflow-y-auto break-words text-sm font-semibold leading-5" aria-live="polite" aria-atomic="true">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
+                    </div>
                     <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
                       className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Voltar à lista</button>
                   </div>
                   <div className="flex items-center gap-2">
                     <input ref={mobileField} type="text" inputMode="decimal" value={mobileDraft.value}
-                      aria-label="Nota em edição" aria-invalid={Boolean(mobileError)}
+                      aria-label="Nota em edição" aria-describedby={mobileGradeIdentity} aria-invalid={Boolean(mobileError)}
                       enterKeyHint={nextMobileCell ? "next" : "done"}
                       onChange={event=>{setMobileError(null);setMobileDraft({...mobileDraft,value:event.target.value})}}
                       onBlur={()=>{commitMobile()}}

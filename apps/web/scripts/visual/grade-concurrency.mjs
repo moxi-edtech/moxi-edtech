@@ -56,6 +56,7 @@ try {
   await field.fill("12");
   await field.press("Enter");
   await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno A · NPT");
   assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
   const handle = await field.elementHandle();
   await waitForWrite(1);
@@ -75,6 +76,7 @@ try {
   });
   await mobile.getByRole("button",{name:"Seguinte",exact:true}).tap();
   await mobile.getByText("Aluno B · MAC",{exact:true}).waitFor();
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno B · MAC");
   assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).isVisible(),false,"the previous student leaves the edit view");
   const afterNext = await field.boundingBox();
   assert.ok(afterNext && Math.abs(afterNext.y - beforeNext.y) <= 1, "the numeric field must not move between students");
