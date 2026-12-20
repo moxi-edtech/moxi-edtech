@@ -1,5 +1,5 @@
-import {createUuid} from "@/lib/browser-compat";
 "use client";
+import {createUuid} from "@/lib/browser-compat";
 import {useEffect,useRef,useState} from "react";
 import {ShieldCheck,ShieldOff} from "lucide-react";
 import {Button} from "@/components/ui/Button";
