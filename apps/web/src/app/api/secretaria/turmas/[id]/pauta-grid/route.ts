@@ -69,12 +69,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     // unrelated permission to manage the school's classes.
     // Turma lê em paralelo com a autorização (cliente do utilizador, RLS);
     // o resultado só é usado depois da decisão de acesso, como antes.
-    const turmaPromise = supabase
+    const turmaPromise = Promise.resolve(supabase
       .from('turmas')
       .select('id, curso_id, classe_id, ano_letivo, session_id')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
-      .maybeSingle()
+      .maybeSingle())
     void turmaPromise.catch(() => undefined)
     const [membership, canWriteAcademic, canWritePending, authz, gradesRead] = await Promise.all([
       readK12SchoolAuthority(supabase as any, user.id, escolaId),
