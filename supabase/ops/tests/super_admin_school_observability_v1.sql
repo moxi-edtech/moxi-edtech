@@ -66,7 +66,7 @@ BEGIN
   END;
 END $$;
 
-DO $
+DO $$
 DECLARE
   v_uid uuid;
   v_session uuid;
