@@ -397,3 +397,6 @@ A matriz negativa cobre:
 - ausência de exposição de `settings`.
 
 **Gate 04-A: PENDENTE**, porque o teste ainda precisa passar no CI PG17 e com uma sessão autenticada real. Não houve DDL nem alteração de dados em produção. Os blocos 04-B (exactidão), 04-C (concorrência) e benchmark continuam pendentes.
+
+
+**Validação executada:** migration + teste foram carregados numa transacção revertida no projecto de homologação PG17; parser, ACL e blocos PL/pgSQL passaram. Isso não substitui CI nem homologação com sessão real persistente.
