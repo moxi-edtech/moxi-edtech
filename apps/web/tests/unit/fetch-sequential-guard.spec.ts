@@ -210,5 +210,10 @@ test("rotas não pioram fetches sequenciais (tecto + baseline ratchet)", () => {
       }
     }
   }
+  // Anotações ::error:: tornam os ofensores legíveis na página do job CI,
+  // onde o output completo do teste não é acessível.
+  for (const failure of failures) {
+    console.log(`::error title=fetch-guard::${failure.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
+  }
   assert.deepEqual(failures, [], `fetches sequenciais:\n${failures.join("\n")}`);
 });
