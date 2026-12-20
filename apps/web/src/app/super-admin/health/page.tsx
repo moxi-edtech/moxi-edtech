@@ -12,6 +12,7 @@ import { WorkersTab } from '@/components/super-admin/health/WorkersTab';
 import { StudentIntegrityTab } from "@/components/super-admin/health/StudentIntegrityTab";
 import { AcademicIntegrityPanel } from "@/components/super-admin/health/AcademicIntegrityPanel";
 import { ArchivedStudentIntegrityTab } from "@/components/super-admin/health/ArchivedStudentIntegrityTab";
+import { FiscalDeadOperationsTab } from "@/components/super-admin/health/FiscalDeadOperationsTab";
 import { InfraTab } from '@/components/super-admin/health/InfraTab';
 import { SystemStatus } from '@/components/super-admin/health/SystemStatus';
 import AuditPageView from '@/components/audit/AuditPageView';
@@ -20,6 +21,7 @@ import {
   School, 
   Database,
   Cpu,
+  FileWarning,
 } from 'lucide-react';
 
 export default function AdminHealthDashboard() {
@@ -85,7 +87,7 @@ export default function AdminHealthDashboard() {
 
         {/* Tabs Principal */}
         <Tabs defaultValue="alertas" className="min-w-0 space-y-3">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-5">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-6">
             <TabsTrigger value="alertas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" />
               Alertas
@@ -100,6 +102,9 @@ export default function AdminHealthDashboard() {
             </TabsTrigger>
             <TabsTrigger value="integridade" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" /> Integridade
+            </TabsTrigger>
+            <TabsTrigger value="fiscal" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
+              <FileWarning className="h-4 w-4" /> Fiscal
             </TabsTrigger>
             <TabsTrigger value="infra" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Cpu className="h-4 w-4" />
@@ -121,6 +126,7 @@ export default function AdminHealthDashboard() {
             />
           </TabsContent>
           <TabsContent value="integridade" className="space-y-6"><StudentIntegrityTab /><ArchivedStudentIntegrityTab /><AcademicIntegrityPanel schools={schoolsAvailable ? escolas : []} /></TabsContent>
+          <TabsContent value="fiscal"><FiscalDeadOperationsTab /></TabsContent>
           <TabsContent value="infra">
             {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}
