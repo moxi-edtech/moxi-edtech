@@ -669,6 +669,10 @@ async function validateGradeAndPaymentRequests() {
         const mac = 10 + Number(url.searchParams.get("trimestre")) + (url.searchParams.get("disciplinaId") === "disc-2" ? 3 : 0);
         return route.fulfill({ json: [{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", nome:"Aluno sintético", numero_chamada:1, mac, npt:17, mt:15 }], headers: { "x-klasse-grade-max":"20", "x-klasse-grade-components":"MAC,NPT" } });
       }
+      if (url.pathname === "/api/academico/raa/riscos") return route.fulfill({ json: {
+        ok:true, items:[{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", aluno_nome:"Aluno sintético",
+          risco:{label:"Dados pendentes",action:"Completar notas e frequência."} }],
+      } });
       if (url.pathname === api) {
         if (req.method() === "GET") return route.fulfill({ json: url.searchParams.get("action") === "status" ? { ok:true, enabled:true } : { ok:true, amount:500, environment:"sandbox", canIssue:!issued, reference:issued ? reference : null } });
         if (body.action === "issue") { issued = true; return route.fulfill({ json: { ok:true, reference } }); }
