@@ -498,7 +498,7 @@ export default function QuickDocHub({
     const hasActiveJobs = jobs.some((job) => job.status === "PROCESSING");
     if (!hasActiveJobs) return;
     const timer = window.setInterval(() => {
-      void loadJobs();
+      if (!document.hidden) void loadJobs();
     }, 15000);
     return () => window.clearInterval(timer);
   }, [jobs, loadJobs]);
