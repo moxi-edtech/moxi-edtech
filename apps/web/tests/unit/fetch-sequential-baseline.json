@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "generatedFrom": "seed snapshots locais + pauta-grid main 10145c53; baseline completa pendente de geração no checkout (724 rotas)",
+  "ceilings": {
+    "sequentialAwaits": 12,
+    "loopAwaits": 1,
+    "getUser": 1
+  },
+  "files": {
+    "src/app/api/escola/[id]/expediente/pdf/route.ts": {
+      "sequentialAwaits": 8,
+      "loopAwaits": 2,
+      "getUser": 0,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/escola/[id]/provas/route.ts": {
+      "sequentialAwaits": 9,
+      "loopAwaits": 2,
+      "getUser": 0,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/escolas/[id]/disciplinas/route.ts": {
+      "sequentialAwaits": 13,
+      "loopAwaits": 0,
+      "getUser": 1,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/escolas/[id]/horarios/overview/route.ts": {
+      "sequentialAwaits": 13,
+      "loopAwaits": 1,
+      "getUser": 1,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/secretaria/matriculas/[matriculaId]/declaracao/route.ts": {
+      "sequentialAwaits": 14,
+      "loopAwaits": 0,
+      "getUser": 1,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/secretaria/professores/route.ts": {
+      "sequentialAwaits": 18,
+      "loopAwaits": 0,
+      "getUser": 1,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/secretaria/turmas/[id]/disciplinas/route.ts": {
+      "sequentialAwaits": 16,
+      "loopAwaits": 0,
+      "getUser": 2,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    },
+    "src/app/api/secretaria/turmas/[id]/pauta-grid/route.ts": {
+      "sequentialAwaits": 16,
+      "loopAwaits": 1,
+      "getUser": 1,
+      "reason": "Histórico pré-guarda (snapshot local, 2026-12-20): ratchet, só pode descer; regenerar baseline completa no checkout com UPDATE_FETCH_GUARD_BASELINE=1."
+    }
+  }
+}
