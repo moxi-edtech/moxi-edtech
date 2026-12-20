@@ -53,3 +53,11 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 
 ## Gate de entrega
 Backend P0 implementado, remediado e testado localmente; falta CI PG17 verde, teste com sessão autenticada real em homologação, benchmark representativo e integração frontend antes de considerar entrega completa. `OBS-03`, `OBS-06`, `OBS-07` e `OBS-10` exigem trabalho/instrumentação adicional; P1/P2 restantes permanecem backlog.
+
+## Remediação P0 — hardening (2026-12-20)
+
+- Migração `20280325000005_super_admin_school_observability_p0_hardening.sql`: redefine `school_observability_v1` sem alterar a `20280325000004` já aplicada em homologação. Contadores JSON aceitam no máximo 9 dígitos antes do cast; termos somados em `bigint`; somas limitadas ao intervalo de `integer`.
+- Rótulo de `never_observed`: «Sem actividade observada na janela histórica; não prova que o membro nunca acedeu». A chave `never_observed` mantém-se.
+- Sincronização de papéis: `apps/web/tests/unit/school-observability-role-catalog.spec.ts` valida que o catálogo SQL é subconjunto de `PAPEIS_ESCOLA_VALIDOS`, com `admin_secretario` como alias documentado.
+- Verificação: ambas as migrações aplicam-se sem erro num PostgreSQL 16 temporário (apenas com schemas e roles mínimos). Não foram executados os testes SQL de asserção nem o CI PG17.
+- Pendente: paginação com referência temporal fixa (P1), ledger de migrações nos ambientes existentes, benchmark com volume representativo e sessões autenticadas reais.
