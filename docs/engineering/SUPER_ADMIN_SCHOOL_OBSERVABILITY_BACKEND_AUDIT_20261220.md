@@ -365,3 +365,35 @@ Fluxo desejado:
 6. **04-F — produção:** deploy, homologação autenticada e cinco janelas de refresh.
 
 Sem replay histórico. Eventos antigos sem proveniência continuam marcados como não certificados. A PR deve permanecer Draft até 04-A, 04-B e homologação autenticada.
+
+
+## 11. Bloco 04-A — estado da implementação
+
+**Candidato gravado na branch; não aplicado em produção.**
+
+Artefactos:
+
+- `supabase/migrations/20280126000400_super_admin_school_observability_v1.sql`
+- `supabase/ops/tests/super_admin_school_observability_v1.sql`
+
+O contrato `public.klasse_admin_school_observability_v1`:
+
+- exige perfil global activo;
+- exige `klasse_auth_session_live()`;
+- exige escola activa explícita;
+- limita secções a `summary`, `presence`, `access` e `activity`;
+- limita período a 1/7/30 dias e página a 50;
+- devolve projecção allowlist, sem configurações escolares ou payload bruto;
+- usa `admin_activity_events` como feed curado;
+- mantém `audit_logs` fora da leitura directa do browser;
+- revoga execução para `anon` e concede apenas a `authenticated`.
+
+A matriz negativa cobre:
+
+- anon sem execução;
+- identidade autenticada sem perfil/sessão válida;
+- secção inválida;
+- resumo global com escola explícita;
+- ausência de exposição de `settings`.
+
+**Gate 04-A: PENDENTE**, porque o teste ainda precisa passar no CI PG17 e com uma sessão autenticada real. Não houve DDL nem alteração de dados em produção. Os blocos 04-B (exactidão), 04-C (concorrência) e benchmark continuam pendentes.
