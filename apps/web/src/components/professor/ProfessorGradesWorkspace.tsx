@@ -1229,88 +1229,6 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             ) : (
               <div className="space-y-3">
                 {reaberturaAtiva && reopenRequest?.expira_em && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"><p className="font-bold">Reabertura aprovada.</p><p>Podes lançar notas até {new Intl.DateTimeFormat("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }).format(new Date(reopenRequest.expira_em))}.</p></div>}
-                {turmaId && disciplinaId && pauta.length > 0 && (
-                  <div className="rounded-xl border border-border bg-card p-4 ">
-                    <div>
-                      <p className="text-sm font-bold text-foreground">Análise RAA do aluno</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Consulte a elegibilidade sem sair da turma ou da disciplina atual.</p>
-                    </div>
-                    <button type="button" aria-haspopup="dialog" aria-expanded={raaOpen} disabled={!pautaReady || loadingRaa || submittingReapreciacao} onClick={() => setRaaOpen(true)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Consultar aluno</button>
-                    <PortalSheet open={raaOpen} busy={loadingRaa || submittingReapreciacao} inline={embedded} onClose={() => { if (submittingReapreciacao || (reapreciacaoMotivo.trim() && !window.confirm("Descartar pedido de reapreciação?"))) return; setReapreciacaoMotivo(""); setRaaOpen(false) }} title="Análise RAA do aluno" description={disciplinaNome ?? "Disciplina seleccionada"} size="expanded">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                      <label className="flex-1 text-xs font-semibold text-muted-foreground">Aluno<select value={raaStudentId} disabled={loadingRaa || submittingReapreciacao} onChange={(event) => { setRaaStudentId(event.target.value); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo("") }} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-normal text-foreground"><option value="">Selecione um aluno</option>{pauta.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}</select></label>
-                      <button type="button" onClick={() => void handleLoadRaaEligibility()} disabled={!raaStudentId || loadingRaa} className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{loadingRaa ? "A consultar..." : "Consultar elegibilidade"}</button>
-                    </div>
-                    {raaResult && (() => {
-                      const result = raaResult.canonical_result
-                      const formula = result?.regime?.formula_mfd
-                      const formulaText = formula && typeof formula === "object" ? Object.values(formula).find((value) => typeof value === "string" && value.includes("*")) : null
-                      const isPendingFormula = result?.status === "pendente_formula"
-                      const statusLabel = ({ aprovado: "Aprovado", reprovado: "Não aprovado", recurso: "Recurso previsto", reprovado_por_faltas: "Resultado por faltas", reprovado_por_indisciplina: "Situação em análise", pendente_formula: "Resultado em apuramento", pendente: "Em apuramento" } as Record<string, string>)[result?.status ?? raaResult.eligibility.status] ?? "Situação em análise"
-                      return <div className={`mt-3 rounded-xl border p-3 text-sm ${isPendingFormula ? "border-amber-200 bg-amber-50" : "border-border bg-muted"}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-foreground">{statusLabel}</span>
-                          <span className="text-xs text-muted-foreground">{raaResult.facts.quantidade_negativas} negativa(s) · {raaResult.facts.percentual_presenca == null ? "frequência pendente" : `${raaResult.facts.percentual_presenca}% presença`}</span>
-                        </div>
-                        {isPendingFormula ? <><p className="mt-2 font-semibold text-amber-900">O resultado final aguarda as notas do exame.</p><p className="mt-1 text-xs text-amber-800">Confirma a sessão e lança as notas do exame.</p></> : <p className="mt-2 text-xs text-muted-foreground">{raaResult.next_action}</p>}
-                        {result?.regime?.codigo_regime && <details className="mt-3 rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Ver critérios do resultado</summary><p className="mt-2 text-xs text-muted-foreground">Regime: {result.regime.codigo_regime}{formulaText ? ` · Fórmula: ${formulaText}` : ""}</p></details>}
-                        {(result?.status === "reprovado" || raaResult.eligibility.status === "reprovado") && (
-                          <div className="mt-3 rounded-lg border border-rose-200 bg-card p-3">
-                            {reapreciacaoItem ? (
-                              <div className="text-xs text-foreground">
-                                <p className="font-black text-foreground">Reapreciação {reapreciacaoItem.estado.replace(/_/g, " ")}</p>
-                                <p className="mt-1">Protocolo: <span className="font-mono font-bold">{reapreciacaoItem.protocolo_publico}</span></p>
-                                <p className="mt-1">Prazo: {new Date(reapreciacaoItem.prazo_em).toLocaleString("pt-PT")}</p>
-                              </div>
-                            ) : (
-                              <>
-                                <p className="text-xs font-bold text-rose-800">Pode solicitar reapreciação deste resultado.</p>
-                                <textarea value={reapreciacaoMotivo} onChange={(event) => setReapreciacaoMotivo(event.target.value)} rows={2} placeholder="Explique o motivo da reapreciação (mínimo 10 caracteres)." className="mt-2 w-full rounded-lg border border-rose-200 px-3 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-rose-200" />
-                                <button type="button" onClick={() => void handleRequestReapreciacao()} disabled={submittingReapreciacao || reapreciacaoMotivo.trim().length < 10} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{submittingReapreciacao ? "A registar…" : "Solicitar reapreciação"}</button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    })()}
-                    </PortalSheet>
-                  </div>
-                )}
-                {turmaId && disciplinaId && (loadingRaaRisks || raaRisksLoaded || raaRisksError) && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 ">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">Alunos que precisam de atenção</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{raaViewerScope === "school_management" ? "Pendências desta turma e disciplina." : "Pendências nas tuas turmas e disciplinas."}</p>
-                      </div>
-                      <span className="rounded-full bg-card px-3 py-1 text-xs font-black text-amber-900" aria-live="polite">{loadingRaaRisks ? "A atualizar…" : raaRisksError ? "Ação necessária" : `${raaRisks.length} pendência(s)`}</span>
-                    </div>
-                    {raaRisksError ? (
-                      <div className="mt-3 rounded-lg border border-amber-200 bg-card p-3 text-sm text-foreground">
-                        <p>{raaRisksError}</p>
-                        <button type="button" onClick={() => setRaaRisksRetry((value) => value + 1)} className="mt-3 min-h-11 w-full rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white sm:w-auto">Tentar novamente</button>
-                      </div>
-                    ) : loadingRaaRisks ? (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="A carregar riscos RAA">
-                        {[1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-card/80" />)}
-                      </div>
-                    ) : raaRisks.length === 0 ? (
-                      <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-                        <p className="font-bold">Nenhum aluno exige atenção nesta turma e disciplina.</p>
-                        <p className="mt-1 text-xs text-emerald-800">Continue a completar notas e frequência; o painel será atualizado quando os dados mudarem.</p>
-                      </div>
-                    ) : (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        {raaRisks.map((item) => (
-                          <button key={item.matricula_id} type="button" aria-label={`Ver elegibilidade de ${item.aluno_nome}`} disabled={!pautaReady || loadingRaa || submittingReapreciacao || !matriculaIds[item.aluno_id]} onClick={() => { setRaaOpen(true); setRaaStudentId(item.aluno_id); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); void handleLoadRaaEligibility(item.aluno_id) }} className="min-h-20 rounded-lg border border-amber-200 bg-card p-3 text-left transition hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1">
-                            <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words text-sm font-bold text-foreground">{item.aluno_nome}</span><span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-black uppercase text-amber-800">{item.risco?.label ?? "Atenção"}</span></div>
-                            <div className="mt-2 flex items-end justify-between gap-2"><p className="text-xs leading-5 text-muted-foreground">{item.risco?.action ?? "Consultar elegibilidade e completar os dados."}</p><span className="shrink-0 text-[10px] font-black uppercase text-muted-foreground">Ver detalhe →</span></div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
                 {turmaId && disciplinaId && (loadingExamSessions || examSessions.length > 0) && (
                   <div className="rounded-xl border border-border bg-card p-4 ">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1400,6 +1318,99 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   notaCorte={gradeCorte ?? 10}
                   readOnly={academicMode !== "CURRENT" || gradeMaxima === null}
                 />
+                {turmaId && disciplinaId && pauta.length > 0 && (
+                  <details key={`raa:${raaScope}`} className="rounded-xl border border-border bg-card">
+                    <summary className="min-h-11 cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold">
+                      Consulta RAA
+                      {!loadingRaaRisks && raaRisksLoaded && !raaRisksError && raaRisks.length > 0 && (
+                        <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">{raaRisks.length} pendências</span>
+                      )}
+                    </summary>
+                    <div className="space-y-3 p-3 pt-0">
+                      <div className="rounded-xl border border-border bg-card p-4 ">
+                        <div>
+                          <p className="text-sm font-bold text-foreground">Análise RAA do aluno</p>
+                          <p className="mt-1 text-xs text-muted-foreground">Consulte a elegibilidade sem sair da turma ou da disciplina atual.</p>
+                        </div>
+                        <button type="button" aria-haspopup="dialog" aria-expanded={raaOpen} disabled={!pautaReady || loadingRaa || submittingReapreciacao} onClick={() => setRaaOpen(true)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Consultar aluno</button>
+                        <PortalSheet open={raaOpen} busy={loadingRaa || submittingReapreciacao} inline={embedded} onClose={() => { if (submittingReapreciacao || (reapreciacaoMotivo.trim() && !window.confirm("Descartar pedido de reapreciação?"))) return; setReapreciacaoMotivo(""); setRaaOpen(false) }} title="Análise RAA do aluno" description={disciplinaNome ?? "Disciplina seleccionada"} size="expanded">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                          <label className="flex-1 text-xs font-semibold text-muted-foreground">Aluno<select value={raaStudentId} disabled={loadingRaa || submittingReapreciacao} onChange={(event) => { setRaaStudentId(event.target.value); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo("") }} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-normal text-foreground"><option value="">Selecione um aluno</option>{pauta.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}</select></label>
+                          <button type="button" onClick={() => void handleLoadRaaEligibility()} disabled={!raaStudentId || loadingRaa} className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{loadingRaa ? "A consultar..." : "Consultar elegibilidade"}</button>
+                        </div>
+                        {raaResult && (() => {
+                          const result = raaResult.canonical_result
+                          const formula = result?.regime?.formula_mfd
+                          const formulaText = formula && typeof formula === "object" ? Object.values(formula).find((value) => typeof value === "string" && value.includes("*")) : null
+                          const isPendingFormula = result?.status === "pendente_formula"
+                          const statusLabel = ({ aprovado: "Aprovado", reprovado: "Não aprovado", recurso: "Recurso previsto", reprovado_por_faltas: "Resultado por faltas", reprovado_por_indisciplina: "Situação em análise", pendente_formula: "Resultado em apuramento", pendente: "Em apuramento" } as Record<string, string>)[result?.status ?? raaResult.eligibility.status] ?? "Situação em análise"
+                          return <div className={`mt-3 rounded-xl border p-3 text-sm ${isPendingFormula ? "border-amber-200 bg-amber-50" : "border-border bg-muted"}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">{statusLabel}</span>
+                              <span className="text-xs text-muted-foreground">{raaResult.facts.quantidade_negativas} negativa(s) · {raaResult.facts.percentual_presenca == null ? "frequência pendente" : `${raaResult.facts.percentual_presenca}% presença`}</span>
+                            </div>
+                            {isPendingFormula ? <><p className="mt-2 font-semibold text-amber-900">O resultado final aguarda as notas do exame.</p><p className="mt-1 text-xs text-amber-800">Confirma a sessão e lança as notas do exame.</p></> : <p className="mt-2 text-xs text-muted-foreground">{raaResult.next_action}</p>}
+                            {result?.regime?.codigo_regime && <details className="mt-3 rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Ver critérios do resultado</summary><p className="mt-2 text-xs text-muted-foreground">Regime: {result.regime.codigo_regime}{formulaText ? ` · Fórmula: ${formulaText}` : ""}</p></details>}
+                            {(result?.status === "reprovado" || raaResult.eligibility.status === "reprovado") && (
+                              <div className="mt-3 rounded-lg border border-rose-200 bg-card p-3">
+                                {reapreciacaoItem ? (
+                                  <div className="text-xs text-foreground">
+                                    <p className="font-black text-foreground">Reapreciação {reapreciacaoItem.estado.replace(/_/g, " ")}</p>
+                                    <p className="mt-1">Protocolo: <span className="font-mono font-bold">{reapreciacaoItem.protocolo_publico}</span></p>
+                                    <p className="mt-1">Prazo: {new Date(reapreciacaoItem.prazo_em).toLocaleString("pt-PT")}</p>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <p className="text-xs font-bold text-rose-800">Pode solicitar reapreciação deste resultado.</p>
+                                    <textarea value={reapreciacaoMotivo} onChange={(event) => setReapreciacaoMotivo(event.target.value)} rows={2} placeholder="Explique o motivo da reapreciação (mínimo 10 caracteres)." className="mt-2 w-full rounded-lg border border-rose-200 px-3 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-rose-200" />
+                                    <button type="button" onClick={() => void handleRequestReapreciacao()} disabled={submittingReapreciacao || reapreciacaoMotivo.trim().length < 10} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{submittingReapreciacao ? "A registar…" : "Solicitar reapreciação"}</button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        })()}
+                        </PortalSheet>
+                      </div>
+                    {(loadingRaaRisks || raaRisksLoaded || raaRisksError) && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 ">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">Alunos que precisam de atenção</p>
+                            <p className="mt-1 text-xs text-muted-foreground">{raaViewerScope === "school_management" ? "Pendências desta turma e disciplina." : "Pendências nas tuas turmas e disciplinas."}</p>
+                          </div>
+                          <span className="rounded-full bg-card px-3 py-1 text-xs font-black text-amber-900" aria-live="polite">{loadingRaaRisks ? "A atualizar…" : raaRisksError ? "Ação necessária" : `${raaRisks.length} pendência(s)`}</span>
+                        </div>
+                        {raaRisksError ? (
+                          <div className="mt-3 rounded-lg border border-amber-200 bg-card p-3 text-sm text-foreground">
+                            <p>{raaRisksError}</p>
+                            <button type="button" onClick={() => setRaaRisksRetry((value) => value + 1)} className="mt-3 min-h-11 w-full rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white sm:w-auto">Tentar novamente</button>
+                          </div>
+                        ) : loadingRaaRisks ? (
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="A carregar riscos RAA">
+                            {[1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-card/80" />)}
+                          </div>
+                        ) : raaRisks.length === 0 ? (
+                          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                            <p className="font-bold">Nenhum aluno exige atenção nesta turma e disciplina.</p>
+                            <p className="mt-1 text-xs text-emerald-800">Continue a completar notas e frequência; o painel será atualizado quando os dados mudarem.</p>
+                          </div>
+                        ) : (
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                            {raaRisks.map((item) => (
+                              <button key={item.matricula_id} type="button" aria-label={`Ver elegibilidade de ${item.aluno_nome}`} disabled={!pautaReady || loadingRaa || submittingReapreciacao || !matriculaIds[item.aluno_id]} onClick={() => { setRaaOpen(true); setRaaStudentId(item.aluno_id); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); void handleLoadRaaEligibility(item.aluno_id) }} className="min-h-20 rounded-lg border border-amber-200 bg-card p-3 text-left transition hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1">
+                                <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words text-sm font-bold text-foreground">{item.aluno_nome}</span><span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-black uppercase text-amber-800">{item.risco?.label ?? "Atenção"}</span></div>
+                                <div className="mt-2 flex items-end justify-between gap-2"><p className="text-xs leading-5 text-muted-foreground">{item.risco?.action ?? "Consultar elegibilidade e completar os dados."}</p><span className="shrink-0 text-[10px] font-black uppercase text-muted-foreground">Ver detalhe →</span></div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    </div>
+                  </details>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
                   <button
                     type="button"

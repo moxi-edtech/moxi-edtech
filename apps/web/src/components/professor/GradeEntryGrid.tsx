@@ -526,6 +526,19 @@ export function GradeEntryGrid({
     getCoreRowModel: getCoreRowModel(),
   })
 
+  const mobileRows = table.getRowModel().rows
+  const lastEditableMobileRow = readOnly ? undefined : mobileRows.reduce<string | undefined>((last, row) => row.original.is_isento ? last : row.id, undefined)
+  const focusNextMobileGrade = (current: HTMLInputElement) => {
+    const fields = Array.from(gridRef.current?.querySelectorAll<HTMLInputElement>("input[data-mobile-grade]:not(:disabled)") ?? [])
+    const index = fields.indexOf(current)
+    const next = index >= 0 ? fields[index + 1] : undefined
+    if (!next) return false
+    // Keep focus transfer inside the same user gesture, including on iOS.
+    next.focus()
+    next.select()
+    return true
+  }
+
   const hasSaveError = data.some((row) => row._status === "error")
   const hasPendingSave = data.some((row) => row._status === "pending")
   const savingIndicator = isSaving || hasPendingSave
@@ -758,7 +771,7 @@ export function GradeEntryGrid({
         {/* VISÃO MOBILE DE CARDS */}
         <div className={compact ? "block" : "block md:hidden"}>
           <div className="divide-y divide-border">
-            {table.getRowModel().rows.map((row) => {
+            {mobileRows.map((row) => {
               const isHighlighted = highlightId && row.original.id === highlightId
               return (
                 <div
@@ -792,11 +805,14 @@ export function GradeEntryGrid({
                   )}
 
                   <div className="mt-4 grid grid-cols-2 gap-3">
-                    {gradeInputs.map((item) => (
+                    {gradeInputs.map((item, index) => (
                       <div key={item.label} className="rounded-xl border border-border bg-muted p-2.5">
                         <p className="text-[10px] font-black uppercase text-muted-foreground">{item.label}</p>
                         <div className="mt-1.5">
                           <GradeInput
+                            mobileAdvance={focusNextMobileGrade}
+                            showNext={!readOnly && !row.original.is_isento && (row.id !== lastEditableMobileRow || index < gradeInputs.length - 1)}
+                            label={`${item.label} de ${row.original.nome}`}
                             inputRef={() => null}
                             disabled={!!row.original.is_isento}
                             readOnly={readOnly}
@@ -879,6 +895,9 @@ const GradeInput = ({
   inputRef,
   onNavigate,
   onFlush,
+  mobileAdvance,
+  showNext = false,
+  label,
   disabled = false,
   readOnly = false,
   strictRaw = false,
@@ -892,6 +911,9 @@ const GradeInput = ({
   inputRef: (el: HTMLInputElement | null) => void
   onNavigate: (deltaRow: number, deltaCol: number) => void
   onFlush?: () => void
+  mobileAdvance?: (current: HTMLInputElement) => boolean
+  showNext?: boolean
+  label?: string
   disabled?: boolean
   readOnly?: boolean
   notaMaxima?: number
@@ -902,6 +924,7 @@ const GradeInput = ({
   const [draft, setDraft] = useState(value === null ? "" : String(value))
   const [invalid, setInvalid] = useState<string | null>(null)
   const isFocusedRef = useRef(false)
+  const mobileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (isFocusedRef.current || invalid) return
@@ -915,6 +938,19 @@ const GradeInput = ({
       const nextDraft = normalized === null ? "" : String(normalized)
       setInvalid(null);setDraft(nextDraft);onChange(nextDraft)
     } catch(error) {setInvalid((error as Error).message)}
+  }
+
+  const advanceMobile = (input: HTMLInputElement) => {
+    if (disabled || readOnly) return
+    try {
+      if (strictRaw) parseStoredGradeInput(input.value, notaMaxima)
+    } catch (error) {
+      setInvalid((error as Error).message)
+      input.focus()
+      return
+    }
+    // The existing blur handler commits and flushes the value once.
+    if (!mobileAdvance?.(input)) input.blur()
   }
 
   // Estilização por faixa de nota pedagógica (0 a 20)
@@ -932,9 +968,11 @@ const GradeInput = ({
     else gradeStyle = "bg-rose-50 text-rose-700 border-rose-300 font-extrabold"
   }
 
-  return (
+  const field = (
     <input
-      ref={inputRef}
+      ref={mobileAdvance ? mobileInputRef : inputRef}
+      data-mobile-grade={mobileAdvance ? "" : undefined}
+      enterKeyHint={mobileAdvance ? (showNext ? "next" : "done") : undefined}
       type="text"
       inputMode="decimal"
       value={disabled ? "ISENTO" : draft}
@@ -962,6 +1000,13 @@ const GradeInput = ({
         }
       }}
       onKeyDown={(e) => {
+        if (mobileAdvance) {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            advanceMobile(e.currentTarget)
+          }
+          return
+        }
         if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) {
           e.preventDefault()
         }
@@ -982,11 +1027,23 @@ const GradeInput = ({
           onNavigate(0, 1)
         }
       }}
-      className={`w-full h-11 md:h-8 text-center rounded-xl border text-xs font-extrabold outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all shadow-2xs ${invalid ? "border-red-600 bg-red-50 text-red-800" : gradeStyle}`}
+      className={`w-full min-w-0 h-11 md:h-8 text-center rounded-xl border ${mobileAdvance ? "text-base" : "text-xs"} font-extrabold outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all shadow-2xs ${invalid ? "border-red-600 bg-red-50 text-red-800" : gradeStyle}`}
       aria-invalid={Boolean(invalid)}
       title={invalid??undefined}
-      aria-label={invalid??(missing ? "Nota obrigatória em falta" : undefined)}
+      aria-label={label ?? invalid ?? (missing ? "Nota obrigatória em falta" : undefined)}
       placeholder={disabled ? "" : missing ? "Em falta" : "-"}
     />
+  )
+  if (!mobileAdvance || !showNext) return field
+  return (
+    <div className="flex items-center gap-1">
+      {field}
+      <button type="button" aria-label={label ? `Próxima nota depois de ${label}` : "Próxima nota"}
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-lg text-primary"
+        onMouseDown={event => event.preventDefault()}
+        onClick={() => { if (mobileInputRef.current) advanceMobile(mobileInputRef.current) }}>
+        <span aria-hidden="true">→</span>
+      </button>
+    </div>
   )
 }

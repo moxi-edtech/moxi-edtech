@@ -700,6 +700,12 @@ async function validateGradeAndPaymentRequests() {
     gradeEntry = true;
     await open("grade-entry");
     await page.getByText("Aluno sintético",{exact:true}).first().waitFor();
+    const raa = page.locator("details").filter({ has: page.getByText("Consulta RAA", { exact:true }) });
+    assert.equal(await raa.evaluate(node => node.open), false, "RAA starts collapsed");
+    assert.equal(await page.getByRole("button", { name:"Consultar aluno", exact:true }).isVisible(), false);
+    await raa.locator("summary").click();
+    await page.getByRole("button", { name:"Consultar aluno", exact:true }).waitFor();
+    await raa.locator("summary").click();
     await page.waitForLoadState("networkidle");
     assert.equal(gradeReads().length,1,"grade entry must wait for canonical term rather than fetch default term 1");
     assert.ok(gradeReads()[0].key.includes("trimestre=2"));

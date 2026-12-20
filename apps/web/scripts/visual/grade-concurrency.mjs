@@ -38,4 +38,23 @@ try {
     await page.close();
     console.log("Autosave, gravação manual e repetição confirmados na escala", max);
   }
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const saved = new Map();
+  await mobile.route("**/fixture/grade-save", async route => {
+    for (const row of route.request().postDataJSON()) saved.set(row.id, row);
+    await route.fulfill({ status: 200, body: "{}" });
+  });
+  await mobile.goto((process.env.STORYBOOK_BASE_URL || "http://127.0.0.1:6006") + "/grade-concurrency.html");
+  const macA = mobile.getByRole("textbox", { name: "MAC de Aluno A" });
+  const nptA = mobile.getByRole("textbox", { name: "NPT de Aluno A" });
+  const macB = mobile.getByRole("textbox", { name: "MAC de Aluno B" });
+  await macA.fill("12");
+  await macA.press("Enter");
+  assert.equal(await nptA.evaluate(input => document.activeElement === input), true, "Next transfers focus to the next assessment");
+  await nptA.fill("14");
+  await mobile.getByRole("button", { name: "Próxima nota depois de NPT de Aluno A" }).tap();
+  assert.equal(await macB.evaluate(input => document.activeElement === input), true, "Touch transfers focus across students");
+  for (let i=0; saved.get("A")?.npt1 !== 14 && i<100; i++) await mobile.waitForTimeout(50);
+  assert.deepEqual([saved.get("A")?.mac1, saved.get("A")?.npt1], [12, 14]);
+  await mobile.close();
 } finally { await browser.close(); }
