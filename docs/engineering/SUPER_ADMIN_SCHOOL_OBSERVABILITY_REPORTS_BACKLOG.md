@@ -1,0 +1,38 @@
+# Super Admin — cobertura de relatórios e backlog
+
+Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_observability_v1. Implementação não equivale a homologação.
+
+## Cobertura existente
+- Summary: indicadores agregados da escola, com freshness de read models agendados; validar completude e actualização.
+- Presence: janela de cinco minutos, limitada a 50 itens; count actual representa itens retornados, não total. Presença não equivale a login.
+- Access: histórico de logins paginado, contagem de logins e page views, último login. Não oferece histórico detalhado de page views.
+- Activity: feed paginado de eventos curados; não é inventário exaustivo de operações.
+- Autorização global e testes SQL escritos; execução, isolamento e performance ainda por homologar.
+
+## P0 — antes de fechar backend
+| Relatório | Critério de aceitação |
+|---|---|
+| Actividade por utilizador | Nome, papel, última actividade, contagens por operação e período; separar actores automáticos e desconhecidos. |
+| Erros operacionais | Agrupar por rota normalizada, status e período; contagem e última ocorrência; não expor tokens, payloads ou PII. Verificar fonte e cobertura da telemetria. |
+| Actividade por módulo | Notas, pagamentos, matrículas, documentos, horários e atribuições conforme fontes verificadas; distinguir eventos, operações e entidades únicas; não contar batch e eventos filhos como a mesma métrica. |
+| Adopção por funcionário | Cruzar membros elegíveis da escola com evidência de acesso; distinguir nunca observado, inactivo e activo; não afirmar nunca acedeu quando histórico incompleto. |
+
+## P1
+- Evolução diária da utilização e produtividade por funcionário (volume operacional, não avaliação de desempenho).
+- Saúde operacional: latência, timeouts, falhas e operações bloqueadas, quando telemetria atribuível à escola existir.
+- Entrega de credenciais: falhas, estado de entrega e reenvio; não expor credenciais ou tokens.
+- Histórico detalhado de visualizações de páginas, sujeito a retenção e minimização.
+
+## P2
+- Comparação de adopção entre escolas, com denominadores e períodos equivalentes.
+
+## Contratos transversais
+- Suportar hoje, ontem e intervalo explícito, usando Africa/Luanda e limites [início, fim); preservar compatibilidade dos períodos móveis 1/7/30 dias.
+- Limitar intervalos e paginação; cursor estável por timestamp e ID; validar pares de cursor. Separar total de presença de quantidade retornada.
+- Reutilizar fontes canónicas; verificar índices e EXPLAIN em volume representativo. Sem Realtime global, replay histórico ou duplicação de fontes.
+- Preservar RLS, sessão activa e autorização global; schema privado fora dos schemas expostos pela Data API; sem service_role no cliente.
+- Identificar freshness, retenção, cobertura e ausência de dados; não transformar ausência de telemetria em zero confirmado.
+- Homologar sessões reais de Super Admin e perfis escolares, isolamento entre escolas, limites de datas, paginação, contagens e performance. Testes sem fixture válida não comprovam autorização positiva.
+
+## Gate de entrega
+P0 implementado e testado; CI verde; contratos e fontes verificados; integração frontend e homologação autenticada antes de considerar entrega completa. Nenhuma migração ou deploy autorizado por este documento. P1/P2 permanecem backlog.
