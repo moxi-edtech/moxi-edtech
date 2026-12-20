@@ -122,5 +122,12 @@
     "vite-css-modules": "1.16.1",
     "postcss": "8.5.34"
   },
-  "type": "module"
+  "type": "module",
+  "browserslist": [
+    "safari >= 15",
+    "ios_saf >= 15",
+    "chrome >= 90",
+    "firefox >= 90",
+    "edge >= 90"
+  ]
 }
