@@ -231,13 +231,13 @@ function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
  const valorDe=(aluno:PautaAluno,c:string)=>aluno.componentes?.[c]??(c==="MAC"?aluno.mac:c==="NPP"?aluno.npp:c==="NPT"?aluno.npt:null);
  const resumo=useMemo(()=>{
   if(!alunos)return null;
-  let lancadas=0,total=0,emBranco=0,negativas=0;const mts:number[]=[];
+  let lancadas=0,total=0,emBranco=0,negativas=0,somaMt=0,comMt=0;
   for(const aluno of alunos){
    if(aluno.is_isento)continue;
    for(const c of componentes){total++;if(valorDe(aluno,c)==null)emBranco++;else lancadas++;}
-   if(aluno.mt!=null){mts.push(aluno.mt);if(aluno.mt<notaCorte)negativas++;}
+   if(aluno.mt!=null){somaMt+=aluno.mt;comMt++;if(aluno.mt<notaCorte)negativas++;}
   }
-  return{alunos:alunos.length,lancadas,total,emBranco,negativas,media:mts.length?mts.reduce((a,b)=>a+b,0)/mts.length:null};
+  return{alunos:alunos.length,lancadas,total,emBranco,negativas,media:comMt?somaMt/comMt:null};
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[alunos,componentes,notaCorte]);
  const visiveis=useMemo(()=>{
