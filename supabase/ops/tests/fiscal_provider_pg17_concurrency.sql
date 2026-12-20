@@ -396,3 +396,59 @@ BEGIN
   PERFORM dblink_disconnect('y');
   RAISE NOTICE 'fiscal provider dead resolution concurrency: 2/2 races passed';
 END $$;
+
+-- Payment settlement vs connection disable under real concurrency (migration 20280326000400).
+INSERT INTO public.fiscal_empresas VALUES ('00000000-0000-4000-8000-000000000015');
+INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment,status) VALUES
+ ('00000000-0000-4000-8000-00000000c015','00000000-0000-4000-8000-000000000015','mock','sandbox','active');
+INSERT INTO public.fiscal_escola_bindings(escola_id,empresa_id) VALUES
+ ('00000000-0000-4000-8000-0000000005c6','00000000-0000-4000-8000-000000000015');
+
+DO $$
+DECLARE
+  school constant text := '00000000-0000-4000-8000-0000000005c6';
+  c15 constant text := '00000000-0000-4000-8000-00000000c015';
+  pid_a int := pg_temp.open_session('a');
+  pid_b int := pg_temp.open_session('b');
+  pay text;
+  res text;
+BEGIN
+  PERFORM pg_temp.open_admin('adm');
+  PERFORM dblink_exec('a','SET statement_timeout = 0');
+  PERFORM dblink_exec('b','SET statement_timeout = 0');
+
+  -- K7 Disable in flight: the settlement waits for it, then commits without a fiscal request.
+  PERFORM dblink_exec('b','BEGIN');
+  PERFORM dblink_exec('b', format('UPDATE public.fiscal_provider_connections SET status = ''disabled'' WHERE id = %L', c15));
+  PERFORM dblink_exec('a','BEGIN');
+  PERFORM pg_temp.send('a', format('INSERT INTO public.pagamentos(escola_id,valor_pago,status,settled_at) VALUES (%L,100,''settled'',now()) RETURNING id::text', school));
+  PERFORM pg_temp.await_blocked(pid_a, pid_b, 'K7');
+  PERFORM dblink_exec('b','COMMIT');
+  pay := pg_temp.collect('a');
+  PERFORM dblink_exec('a','COMMIT');
+  IF pay IS NULL OR pay LIKE 'ERROR:%' THEN RAISE EXCEPTION 'K7 settlement failed: %', pay; END IF;
+  IF EXISTS (SELECT 1 FROM public.fiscal_operations WHERE source_id = pay::uuid) THEN
+    RAISE EXCEPTION 'K7 payment enqueued on a connection disabled before it committed';
+  END IF;
+
+  -- K8 Settlement in flight: the disable waits for it; the request commits with the payment.
+  PERFORM dblink_exec('adm', format('UPDATE public.fiscal_provider_connections SET status = ''active'' WHERE id = %L', c15));
+  PERFORM dblink_exec('a','BEGIN');
+  pay := pg_temp.run('a', format('INSERT INTO public.pagamentos(escola_id,valor_pago,status,settled_at) VALUES (%L,200,''settled'',now()) RETURNING id::text', school));
+  PERFORM dblink_exec('b','BEGIN');
+  PERFORM pg_temp.send('b', format('UPDATE public.fiscal_provider_connections SET status = ''disabled'' WHERE id = %L RETURNING status', c15));
+  PERFORM pg_temp.await_blocked(pid_b, pid_a, 'K8');
+  PERFORM dblink_exec('a','COMMIT');
+  res := pg_temp.collect('b');
+  PERFORM dblink_exec('b','COMMIT');
+  IF res IS DISTINCT FROM 'disabled' THEN RAISE EXCEPTION 'K8 disable failed: %', res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fiscal_operations o JOIN public.fiscal_operation_processing p ON p.operation_id = o.id
+                 WHERE o.source_id = pay::uuid AND o.connection_id = c15::uuid AND p.status = 'queued') THEN
+    RAISE EXCEPTION 'K8 settled payment lost its fiscal request';
+  END IF;
+
+  PERFORM dblink_disconnect('a');
+  PERFORM dblink_disconnect('b');
+  PERFORM dblink_disconnect('adm');
+  RAISE NOTICE 'fiscal provider payment outbox concurrency: 2/2 races passed';
+END $$;

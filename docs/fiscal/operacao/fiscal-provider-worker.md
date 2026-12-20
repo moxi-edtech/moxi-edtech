@@ -1,6 +1,6 @@
 # Fiscal Provider worker — phase 3 foundation (sandbox)
 
-Status: versioned proposal; no production application, no scheduler, no external call. Only mock/sandbox connections can be claimed. Existing fiscal, financial and native-engine tables remain unchanged.
+Status: versioned proposal; no production application, no scheduler, no external call. Only mock/sandbox connections can be claimed. Existing fiscal, financial and native-engine tables keep their columns and writers; the only change outside the provider tables is the approved settlement trigger on pagamentos (below).
 
 ## Model
 
@@ -35,6 +35,16 @@ Status: versioned proposal; no production application, no scheduler, no external
 - Super Admin API (caller session, `no-store`, no service role): `GET /api/super-admin/fiscal/operacoes-mortas` (keyset page ≤ 50) and `POST /api/super-admin/fiscal/operacoes-mortas/{operationId}/resolucao`. Screen: Super Admin → Saúde da rede → separador Fiscal (queue, reason, evidence and document fields per decision; one idempotency key per opened form, so a retried submit is never a second decision). School users cannot read the resolutions ledger.
 - Evidence: `fiscal_provider_pg17_resolution_assert.sql` D1–D9, races K5–K6 in `fiscal_provider_pg17_concurrency.sql`, `fiscal-provider-dead-resolution.spec.ts`, and the PG17 integration case "Super Admin confirms non-issuance, the worker issues once". The PG17 fixture models `auth.uid()`, `profiles` and `is_super_admin()` with the same body as main; the real Supabase auth path , the HTTP routes and the rendered screen are not exercised in CI (the screen logic and wiring are covered by `fiscal-provider-dead-resolution-ui.spec.ts`).
 
+## Atomic payment → fiscal outbox (migration 20280326000400)
+
+- Approved approach (2026-12-20): a trigger on `pagamentos`, so every settlement writer (balcão, Kwik/webhooks, comprovativos) is covered without changing any writer, column or existing trigger. Two `AFTER` triggers with `WHEN` clauses fire only when a row is inserted as `settled` or its status changes to `settled`; every other write costs nothing.
+- The SECURITY DEFINER function resolves the school's primary active binding (`fiscal_escola_bindings`: `is_primary`, `effective_to IS NULL`, `effective_from <= today`) and share-locks its active sandbox mock connection. No binding or connection: no-op (all schools today). Otherwise it calls `fiscal_provider_enqueue_sandbox` in the same transaction: source `payment`/payment id, `FR`, key `payment:<id>:FR`. Rolling back the payment rolls back the request.
+- One FR per payment: re-settlement after a void finds the existing request and does nothing (reversals and credit notes are a separate gate). Zero or negative amounts are skipped. Amounts with more than two decimals are never rounded: for a connected school the settlement fails with `FISCAL_PAYMENT_AMOUNT_INVALID`.
+- Snapshot: issue date = payment date, else the settlement date in Luanda, else `day_key`; AOA; one line with the exact amount. Placeholders until partner homologation: tax rate 0 without exemption code, customer "Consumidor final" / 999999999 (same fallback as the native adapter).
+- The native adapter still emits after commit, as today. A school with an active sandbox Plug therefore gets a native document and a simulated one; choosing one issuer per school is the activation gate. Existing settled payments are not backfilled.
+- Cost: one primary-key/indexed lookup on `fiscal_escola_bindings` per settlement; nothing on other writes. Applying the migration takes a brief lock on `pagamentos` to create the triggers.
+- Evidence: `fiscal_provider_pg17_payment_assert.sql` P1–P7 (exact snapshot, atomic rollback, only the transition to settled, no duplicates on re-settlement, schools without Plug or with ended/future bindings untouched, disabled connection, no rounding), races K7–K8 (settlement vs disable both ways, blocking proven), and the PG17 integration case where a settled payment is issued by the worker. The fixture models only the `pagamentos` columns the trigger reads; the real table's other triggers are not exercised.
+
 ## Not covered (separate gates)
 
-Scheduler/Inngest activation, official documents and webhook events, credit notes, atomic payment integration, private credentials, real partner adapter, resolution history view for Super Admin, authenticated read projections, full migration-history replay and hosted advisors.
+Scheduler/Inngest activation, official documents and webhook events, credit notes and payment reversals, one issuer per school (native vs Plug) at activation, tax/exemption mapping, private credentials, real partner adapter, resolution history view for Super Admin, authenticated read projections, full migration-history replay and hosted advisors.

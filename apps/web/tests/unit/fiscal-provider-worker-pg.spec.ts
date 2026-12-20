@@ -113,6 +113,24 @@ test("crash after the provider issued: reclaim recovers the same document withou
   assert.ok(parseSandboxIssueRequest({ operationId: op, idempotencyKey: "it-crash-after", documentType: "FR", payload }));
 });
 
+test("a settled payment of a connected school is enqueued atomically and issued by the worker", { skip }, async () => {
+  const store = createPostgresFiscalWorkStore(sql);
+  const registry = new FiscalProviderRegistry([new MockFiscalProvider()]);
+  const escolaId = randomUUID();
+  await asAdmin(() => sql`insert into public.fiscal_escola_bindings(escola_id, empresa_id) values (${escolaId}::uuid, ${empresaId}::uuid)`);
+  const [payment] = await sql<{ id: string }[]>`
+    insert into public.pagamentos(escola_id, valor_pago, status, data_pagamento, settled_at)
+    values (${escolaId}::uuid, 12500.75, 'settled', '2026-12-20', now()) returning id`;
+  const [operation] = await sql<{ id: string }[]>`
+    select id from public.fiscal_operations where source_kind = 'payment' and source_id = ${payment.id}::uuid`;
+  assert.ok(operation, "settled payment has no fiscal request");
+  const summary = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(summary.outcomes.issued, 1);
+  const final = await state(operation.id);
+  assert.equal(final.status, "succeeded");
+  assert.match(final.external_document_id ?? "", /^mock-/);
+});
+
 test("dead operation: Super Admin confirms non-issuance, the worker issues once", { skip }, async () => {
   const store = createPostgresFiscalWorkStore(sql);
   const registry = new FiscalProviderRegistry([new MockFiscalProvider()]);
