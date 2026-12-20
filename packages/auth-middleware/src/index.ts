@@ -552,12 +552,54 @@ function resolveMembershipTenantType(row: EscolaMembershipRow | null): TenantTyp
   return normalizeTenantType(row.tenant_type ?? escolaTenant ?? null);
 }
 
+function readUnverifiedSessionSubject(session: unknown): string | null {
+  // Speculation hint only: the subject is never trusted. Rows read with it are
+  // used solely when auth.getUser() confirms the exact same user id, and the
+  // queries themselves stay RLS-bound to the presented JWT.
+  const token = (session as { access_token?: unknown } | null)?.access_token;
+  if (typeof token !== "string") return null;
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof claims.sub === "string" && claims.sub ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveDbAuthContext(params: {
   supabase: SupabaseClient<Database>;
   preferredTenantType?: TenantType | null;
 }): Promise<DbAuthContext> {
-  const { data: authRes } = await params.supabase.auth.getUser();
-  const user = authRes?.user;
+  const readRows = (userId: string) => Promise.all([
+    params.supabase.from("profiles")
+      .select("current_escola_id,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    params.supabase.from("escola_users")
+      .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  // getSession() is local (cookie read; refresh only when expired). When it
+  // yields a subject, profile/membership reads run in parallel with the
+  // authoritative getUser() instead of after it: same fetches, one less
+  // sequential stage. Speculative rows are discarded unless getUser()
+  // confirms the identical user; on mismatch the reads repeat for the
+  // verified id, preserving the previous semantics exactly.
+  const { data: sessionRes } = await params.supabase.auth.getSession().catch(() => ({ data: null }));
+  const speculativeSubject = readUnverifiedSessionSubject(sessionRes?.session);
+
+  const [authRes, speculativeRows] = await Promise.all([
+    params.supabase.auth.getUser(),
+    speculativeSubject ? readRows(speculativeSubject) : Promise.resolve(null),
+  ]);
+  const user = authRes?.data?.user;
   if (!user) {
     return {
       hasSession: false,
@@ -568,17 +610,10 @@ export async function resolveDbAuthContext(params: {
     };
   }
 
-  const [profile, membership] = await Promise.all([
-    params.supabase.from("profiles")
-      .select("current_escola_id,created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1),
-    params.supabase.from("escola_users")
-      .select("escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false }),
-  ]);
+  const [profile, membership] =
+    speculativeRows && speculativeSubject === user.id
+      ? speculativeRows
+      : await readRows(user.id);
   const profileRows = profile.data;
   const membershipRows = membership.data;
   const currentEscolaId = profileRows?.[0]?.current_escola_id ?? null;
